@@ -334,3 +334,17 @@ test("Prusa global MakerVault settings use one shared form with native INI mappi
     assert.match(gate,new RegExp('"'+key+'"'));
   assert.match(prepare,/const prusaUnsupportedGlobalKeys/);
 });
+
+test("Existing MakerVault support painter reaches only signed Prusa MMU T1 colour route",()=>{
+  const support=prepare.slice(
+    prepare.indexOf("(object.support_paint?.regions?.length &&"),
+    prepare.indexOf("(object.seam_paint?.regions?.length &&"));
+  assert.match(support,/prusaSinglePaint/);
+  assert.match(support,/prusaNativeTools\?\.mode==="mmu"/);
+  assert.match(support,/prusaNativeTools\?\.colour_tools\?\.\[0\]\?\.tool===2/);
+  assert.match(support,/object\.support_paint\.regions\.length===1/);
+  assert.match(support,/object\.support_paint\.regions\[0\]\?\.slot===0/);
+  for(const other of ["modifier_volumes","seam_paint","fuzzy_skin_paint",
+                       "variable_layer_profile"])
+    assert.match(support,new RegExp(other));
+});
