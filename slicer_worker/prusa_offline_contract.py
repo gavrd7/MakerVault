@@ -336,6 +336,11 @@ def validate_prusa_offline_multi_colour_inputs(*, project, printer, filament,
     from .prusa_multi_colour import inspect_prusa_multi_colour
     signed=inspect_prusa_multi_colour(
         project,printer_ini=printer,tower=tower)
+    # The signed spatial auditor is deliberately reusable for one independent
+    # XL painted Object, but this separate multi-model request contract must
+    # still enforce two or more independently owned source ModelParts.
+    if not 2<=len(signed)<=200:
+        raise WorkerError("Prusa independent painted multi-model requires two or more sources.")
     if sorted({row["tool"] for row in signed})!=tools:
         raise WorkerError("Prusa independently painted source tool order changed.")
     return {"tools":tools,"tower":tower,"offline_only":True}
