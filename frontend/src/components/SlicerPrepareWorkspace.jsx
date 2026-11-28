@@ -1275,7 +1275,13 @@ export default function SlicerPrepareWorkspace({
       "outer_wall_speed",
       "inner_wall_speed","sparse_infill_speed",
       "travel_speed","top_surface_speed",
-      "brim_width","skirt_loops"
+      "brim_width","skirt_loops",
+      "initial_layer_speed","initial_layer_infill_speed",
+      "internal_solid_infill_speed","gap_infill_speed","bridge_speed",
+      "support_speed","support_interface_speed",
+      "support_interface_top_layers","support_threshold_angle",
+      "skirt_distance","skirt_height","resolution",
+      "elefant_foot_compensation"
     ].includes(key)) && !flushSettings &&
     (["xl","indx"].includes(prusaNativeTools.mode) && !primeTower ||
       prusaNativeTools.mode==="mmu" && !!primeTower &&
@@ -1338,7 +1344,13 @@ export default function SlicerPrepareWorkspace({
       "outer_wall_speed",
       "inner_wall_speed","sparse_infill_speed",
       "travel_speed","top_surface_speed",
-      "brim_width","skirt_loops"
+      "brim_width","skirt_loops",
+      "initial_layer_speed","initial_layer_infill_speed",
+      "internal_solid_infill_speed","gap_infill_speed","bridge_speed",
+      "support_speed","support_interface_speed",
+      "support_interface_top_layers","support_threshold_angle",
+      "skirt_distance","skirt_height","resolution",
+      "elefant_foot_compensation"
     ].includes(key)) : [];
   const prusaNativeBlockReason = activeEngine==="prusaslicer" &&
     prusaNativeTools && !prusaNativeReady
