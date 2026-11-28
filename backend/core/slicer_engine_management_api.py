@@ -12,6 +12,7 @@ from django.views.decorators.http import require_http_methods
 from .models import SliceJob, SlicerEngineOperation, SlicerEngineAccessSettings
 from .slicer_engine_installer_client import installer_request, EngineInstallerUnavailable
 from .slicer_engines import get_engine
+from .slicer_official_release_resolver import approved_catalogue_versions
 
 ACTIVE = ("queued", "downloading", "verifying", "staged", "activating")
 
@@ -79,8 +80,12 @@ def engine_operations(request):
                 except EngineInstallerUnavailable:
                     # GitHub may be offline without the local installer failing.
                     releases = []
+        releases = [row for row in releases if isinstance(row, dict)
+                    and isinstance(row.get("engine"), str)
+                    and isinstance(row.get("version"), str)
+                    and row["version"] in approved_catalogue_versions(row["engine"])] if isinstance(releases, list) else []
         return JsonResponse({
-            "approved_releases": releases if isinstance(releases, list) else [],
+            "approved_releases": releases,
             "installed_versions": installed if isinstance(installed, dict) else {},
             "can_manage": can_manage,
             "restrict_to_admins": policy.restrict_engine_management_to_admins,
@@ -89,7 +94,7 @@ def engine_operations(request):
             "host_updater_connected": connected,
             "installation_available": bool(connected and releases),
             "rollback_available": bool(connected and rollback_available),
-            "installation_note": "Downloads and integrity checks run automatically.",
+            "installation_note": "Downloads and integrity checks run automatically. New installations and updates require a matching reviewed official profile catalogue.",
         })
 
     if len(request.body) > 2048:
@@ -115,6 +120,8 @@ def engine_operations(request):
         return JsonResponse({"error": "Unsupported slicing engine."}, status=400)
     if not enabled:
         return JsonResponse({"error": "Engine installer is not configured."}, status=503)
+    if action in {"install", "update"} and version not in approved_catalogue_versions(engine):
+        return JsonResponse({"error": "This engine release has no matching reviewed official profile catalogue yet."}, status=409)
     if SliceJob.objects.filter(status__in=("queued", "running")).exists():
         return JsonResponse({"error": "Please finish active slicing jobs first."}, status=409)
 
