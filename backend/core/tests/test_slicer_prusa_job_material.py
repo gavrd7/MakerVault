@@ -68,6 +68,9 @@ class PrusaWorkbenchMaterialTests(TestCase):
         scope.enter_context(patch(
             "core.slicer_prusa_job_material.trusted_plate_dimensions",
             return_value=(250,210)))
+        scope.enter_context(patch(
+            "core.slicer_display_colours.loaded_slot_colours",
+            return_value={}))
         lookup=scope.enter_context(patch(
             "core.slicer_prusa_job_material.SlicerProfile.objects.filter",
             return_value=filaments))
