@@ -433,9 +433,9 @@ def main(binary,vendor):
     xl_project=build_prusa_multi_colour_candidate(
         [angled,rows[1]],printer_ini=xl_profile,colour_tool_indices={1:1,2:2},
         bed_width=360,bed_depth=360)
-    source=inspect_prusa_multi_colour(
+    angled_receipt=inspect_prusa_multi_colour(
         xl_project,printer_ini=xl_profile,tower=None)
-    assert "slanted" in source[0] and "painted" in source[1]
+    assert "slanted" in angled_receipt[0] and "painted" in angled_receipt[1]
     xl_filament=compile_prusa_filament_palette(xl_profile,[
         "".join(f"{k} = {v}\n" for k,v in sorted({
             **filament,"temperature":str(205+5*n),
