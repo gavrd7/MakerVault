@@ -192,3 +192,50 @@ class PrusaGcodeAuditTests(TestCase):
                     runner, Path("native"), folder,
                     timeout_seconds=20, max_bytes=2000)
             self.assertEqual(count,1)
+
+    def test_signed_mmu_cli_failure_retries_fresh_output_only_when_opted_in(self):
+        valid=self.gcode()
+        native_error="Slicing engine failed. Check the selected native presets."
+        for enabled in (False,True):
+            with self.subTest(enabled=enabled), TemporaryDirectory() as temporary:
+                folder=Path(temporary)
+                attempts=[]
+                def runner(_binary,workdir,*,timeout_seconds):
+                    self.assertFalse((workdir/"output.gcode").exists())
+                    attempts.append(timeout_seconds)
+                    if len(attempts)==1:
+                        (workdir/"output.gcode").write_bytes(b"partial")
+                        raise WorkerError(native_error)
+                    (workdir/"output.gcode").write_bytes(valid)
+                    return {"bytes":len(valid)}
+                if enabled:
+                    receipt,result=run_prusa_mmu_with_numeric_recheck(
+                        runner,Path("native"),folder,timeout_seconds=20,
+                        max_bytes=1024*1024,retry_native_failure=True)
+                    self.assertEqual(receipt["bytes"],len(valid))
+                    self.assertEqual(result,valid)
+                    self.assertEqual(len(attempts),2)
+                else:
+                    with self.assertRaisesRegex(WorkerError,"Slicing engine failed"):
+                        run_prusa_mmu_with_numeric_recheck(
+                            runner,Path("native"),folder,timeout_seconds=20,
+                            max_bytes=1024*1024)
+                    self.assertEqual(len(attempts),1)
+
+    def test_opted_in_mmu_cli_retry_never_accepts_persistent_or_other_failures(self):
+        native_error="Slicing engine failed. Check the selected native presets."
+        for message,expected_attempts in (
+                (native_error,3),("Native Prusa tool assignment invalid.",1)):
+            with self.subTest(message=message), TemporaryDirectory() as temporary:
+                folder=Path(temporary)
+                attempts=[]
+                def runner(_binary,workdir,*,timeout_seconds):
+                    self.assertFalse((workdir/"output.gcode").exists())
+                    attempts.append(True)
+                    (workdir/"output.gcode").write_bytes(b"partial")
+                    raise WorkerError(message)
+                with self.assertRaises(WorkerError):
+                    run_prusa_mmu_with_numeric_recheck(
+                        runner,Path("native"),folder,timeout_seconds=20,
+                        max_bytes=1024*1024,retry_native_failure=True)
+                self.assertEqual(len(attempts),expected_attempts)
