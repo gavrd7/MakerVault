@@ -120,6 +120,56 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                         data=ET.tostring(layer_one,encoding="utf-8",xml_declaration=True)
                     out.writestr(name,data)
             one=candidate.getvalue()
+            signed_faces=resources[index].findall(
+                "./"+NS+"mesh/"+NS+"triangles/"+NS+"triangle")
+            is_plain=not any(PAINT in face.attrib for face in signed_faces)
+            if is_plain:
+                # Never infer a painted tool for a plain neighbour. Rebuild
+                # its isolated source as a conventional native T0 project,
+                # strip only multi-tool paint metadata and the explicit T0
+                # volume binding, then validate its full geometry/config.
+                from .prusa_3mf_validation import validate_prusa_native_3mf
+                bare=SafeET.fromstring(ET.tostring(single))
+                for metadata in list(bare.findall(NS+"metadata")):
+                    if metadata.get("name")=="slic3rpe:MmPaintingVersion":
+                        bare.remove(metadata)
+                bare_config=SafeET.fromstring(ET.tostring(settings))
+                printable=bare_config.find("./object/volume")
+                if printable is None or len(bare_config.find("object").findall("volume"))!=1:
+                    raise ValueError("Plain mixed Prusa source contains unqualified volumes.")
+                extruders=[entry for entry in printable.findall("metadata")
+                           if entry.get("key")=="extruder"]
+                if len(extruders)!=1 or extruders[0].get("value")!="1":
+                    raise ValueError("Plain mixed Prusa source has no explicit T0 binding.")
+                printable.remove(extruders[0])
+                standalone=io.BytesIO()
+                with zipfile.ZipFile(standalone,"w",
+                        compression=zipfile.ZIP_DEFLATED,allowZip64=False) as isolated:
+                    for name,payload in parts.items():
+                        if name==TOWER:
+                            continue
+                        if name==MODEL:
+                            payload=ET.tostring(bare,encoding="utf-8",xml_declaration=True)
+                        elif name==CONFIG:
+                            payload=ET.tostring(bare_config,encoding="utf-8",xml_declaration=True)
+                        elif name==LAYER_RANGES:
+                            # No variable-Z is currently qualified on the
+                            # plain side of a multi-material mixed plate.
+                            raise ValueError("Plain mixed model cannot carry layer ranges.")
+                        isolated.writestr(name,payload)
+                proof=validate_prusa_native_3mf(standalone.getvalue())
+                if proof["objects"]!=1 or proof["paint_channels"]:
+                    raise ValueError("Plain mixed Prusa source was not truly unpainted.")
+                vertices=resources[index].findall(
+                    "./"+NS+"mesh/"+NS+"vertices/"+NS+"vertex")
+                points=[tuple(float(node.get(axis)) for axis in ("x","y","z"))
+                        for node in vertices]
+                bounds=tuple((min(p[axis] for p in points)-2,
+                              max(p[axis] for p in points)+2)
+                             for axis in range(2))
+                receipt.append({"tool":0,"plain_model":True,
+                                "bounds":bounds,"layer_bands":[]})
+                continue
             child_volumes=objects[index].findall("./volume")
             compound=len(child_volumes)==3
             if compound:
@@ -368,6 +418,12 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
             if not moving or role!="external perimeter":
                 continue
             for index,source in enumerate(sources):
+                if source.get("plain_model"):
+                    midpoint=((x+old_x)/2,(y+old_y)/2)
+                    if all(low<=midpoint[axis]<=high
+                           for axis,(low,high) in enumerate(source["bounds"])):
+                        counts[index][active]["plain"]+=1
+                    continue
                 if "slanted" in source:
                     if z is None or old_z is None:
                         continue
@@ -430,6 +486,13 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                         counts[index][active][kind]+=1
     for i,source in enumerate(sources):
         tool=source["tool"]
+        if source.get("plain_model"):
+            if (counts[i][0]["plain"]<20 or
+                    any(counts[i][other]["plain"]>2
+                        for other in selected)):
+                raise WorkerError(
+                    "Native Prusa painted tool leaked into an unpainted neighbouring model.")
+            continue
         if "slanted" in source:
             if (counts[i][tool]["painted"]<8 or counts[i][0]["plain"]<8 or
                     counts[i][tool]["plain"]>max(2,counts[i][tool]["painted"]//25) or
