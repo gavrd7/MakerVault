@@ -328,6 +328,51 @@ def main(binary,vendor):
             gcode,mixed,printer_ini=printer,tower=(55,150,0,250,210))
         print("PASS: native multi-object curved and planar paint",proof,flush=True)
 
+    # The same XL5 signed 30-degree planar mask must retain its native
+    # T1 material identity when sliced beside an independently painted cube.
+    from slicer_worker.prusa_slanted_surface import inspect_prusa_slanted_surface
+    slope_paint=left_paint["regions"][0]["patches"][0]
+    a,b,c=slope_paint["polygon"]
+    half=lambda p,q:[(p[i]+q[i])/2 for i in range(3)]
+    slope={**left_paint,"regions":[{"slot":1,"patches":[{
+        "face":slope_paint["face"],"polygon":[a,half(a,b),half(a,c)]}]}]}
+    angled=({**rows[0][0],"asset_id":"angled-painted","x_mm":-45,
+             "y_mm":-45,"rotation_xyz_deg":[30,0],"colour_paint":slope},stl)
+    # Use the reviewed, text-G-code XL profile and no MMU tower.
+    from scripts.prusa_native_indx_eight_tool_smoke import candidate_printer
+    xl_profile=preset("printer","Original Prusa XL - 5T 0.4 nozzle")
+    xl_profile=b"\n".join(
+        b"binary_gcode = 0" if line.split(b"=",1)[0].strip()==b"binary_gcode" else line
+        for line in xl_profile.splitlines())+b"\n"
+    xl_project=build_prusa_multi_colour_candidate(
+        [angled,rows[1]],printer_ini=xl_profile,colour_tool_indices={1:1,2:2},
+        bed_width=360,bed_depth=360)
+    source=inspect_prusa_multi_colour(
+        xl_project,printer_ini=xl_profile,tower=None)
+    assert "slanted" in source[0] and "painted" in source[1]
+    xl_filament=compile_prusa_filament_palette(xl_profile,[
+        "".join(f"{k} = {v}\n" for k,v in sorted({
+            **filament,"temperature":str(205+5*n),
+            "first_layer_temperature":str(205+5*n)}.items())).encode()
+        for n in range(5)])
+    opts=validate_flat_prusa_preset(preset("print","0.20mm NORMAL"),kind="print")
+    for key in ("wipe_tower","wipe_into_infill","wipe_into_objects"):
+        opts[key]="0"
+    xl_process=apply_prusa_process_overrides(
+        "".join(f"{k} = {v}\n" for k,v in sorted(opts.items())).encode(),
+        {"layer_height":.16,"wall_loops":3})
+    with TemporaryDirectory(prefix="prusa-xl-multi-angled-") as folder:
+        work=Path(folder)
+        for name,data in (("input.3mf",xl_project),("printer.ini",xl_profile),
+                          ("filament.ini",xl_filament),("process.ini",xl_process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-xl-colour.marker").write_text("v1")
+        run_prusa(Path(binary),work,timeout_seconds=300)
+        gcode=(work/"output.gcode").read_bytes()
+        proof=audit_prusa_multi_colour_gcode(
+            gcode,xl_project,printer_ini=xl_profile,tower=None)
+        print("PASS: native XL5 multi-model angled colour",proof,flush=True)
+
     # Independent heads use the identical model/tool mapping with no tower.
     # XL5 uses its reviewed vendor preset; INDX8 uses the existing synthetic
     # eight-head fixture, not a claim of physical INDX pickup validation.

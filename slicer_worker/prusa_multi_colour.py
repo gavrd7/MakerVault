@@ -152,8 +152,22 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                     mask=inspect_prusa_partial_wall(one,tool)
                 except WorkerError:
                     from .prusa_curved_surface import inspect_prusa_curved_surface
-                    surface=inspect_prusa_curved_surface(one,tool)
-                    receipt.append({"tool":tool,"curved":surface,"bounds":bounds,
+                    try:
+                        surface=inspect_prusa_curved_surface(one,tool)
+                    except WorkerError:
+                        from .prusa_material_validation import _qualified_topology
+                        count,changer=_qualified_topology(printer_ini)
+                        if changer or count!=5 or tool!=1:
+                            raise WorkerError("Native angled multi-model paint requires qualified XL5 T1.")
+                        from .prusa_slanted_surface import (
+                            inspect_prusa_slanted_surface,_surface_tree)
+                        slanted=inspect_prusa_slanted_surface(one,tool)
+                        receipt.append({"tool":tool,"slanted":slanted,
+                                        "slanted_index":_surface_tree(
+                                            slanted["painted"],slanted["unpainted"]),
+                                        "bounds":bounds,"layer_bands":layer_bands})
+                    else:
+                        receipt.append({"tool":tool,"curved":surface,"bounds":bounds,
                                     "layer_bands":layer_bands,
                                     **({"volume_project":volume_project}
                                        if volume_project is not None else {})})
@@ -220,6 +234,8 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
     x=y=z=None
     from .prusa_partial_surface import _inside_triangle
     from .prusa_curved_surface import _near_signed_faces
+    from .prusa_slanted_surface import (
+        _surface_labels,_dot as _slope_dot,_sub as _slope_sub)
     layers=[{t:{"painted":set(),"plain":set()} for t in active_tools} for _ in sources]
     e=0.
     role=""
@@ -291,6 +307,24 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
             if not moving or role!="external perimeter":
                 continue
             for index,source in enumerate(sources):
+                if "slanted" in source:
+                    if z is None or old_z is None:
+                        continue
+                    midpoint=((x+old_x)/2,(y+old_y)/2,(z+old_z)/2)
+                    if not all(source["bounds"][axis][0]<=midpoint[axis]<=
+                               source["bounds"][axis][1] for axis in range(2)):
+                        continue
+                    plane=source["slanted"]
+                    vector=_slope_sub(midpoint,plane["origin"])
+                    if abs(_slope_dot(vector,plane["normal"]))>.95:
+                        continue
+                    coords=(_slope_dot(vector,plane["u"]),
+                            _slope_dot(vector,plane["v"]))
+                    hits=_surface_labels(source["slanted_index"],coords)
+                    if len(hits)==1:
+                        label=next(iter(hits))
+                        counts[index][active]["plain" if label=="unpainted" else "painted"]+=1
+                    continue
                 if "curved" in source:
                     if z is None or old_z is None:
                         continue
@@ -332,6 +366,14 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                         counts[index][active][kind]+=1
     for i,source in enumerate(sources):
         tool=source["tool"]
+        if "slanted" in source:
+            if (counts[i][tool]["painted"]<8 or counts[i][0]["plain"]<8 or
+                    counts[i][tool]["plain"]>max(2,counts[i][tool]["painted"]//25) or
+                    counts[i][0]["painted"]>max(2,counts[i][tool]["painted"]//8) or
+                    any(counts[i][other]["painted"]>2 or
+                        counts[i][other]["plain"]>2 for other in selected if other!=tool)):
+                raise WorkerError("Native Prusa multi-model slanted deposition mismatched signed planar facets.")
+            continue
         if "curved" in source:
             if (counts[i][tool]["painted"]<20 or counts[i][0]["plain"]<35 or
                     counts[i][0]["painted"]>max(10,counts[i][tool]["painted"]//6) or
