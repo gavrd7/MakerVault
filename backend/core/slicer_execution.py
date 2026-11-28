@@ -1171,6 +1171,22 @@ def process_queued_job(job_id):
             profiles[1] = apply_creality_plate(
                 profiles[2], material_result["filament_profiles"][0],
                 job.plate, job.printer_profile)[1]
+        # Shared display-only palette, after native profile physics/bed
+        # assembly and before native 3MF packaging. All changes are job-local.
+        from .slicer_display_colours import resolve_loaded_job_colours, apply_job_palette
+        if material_result is None:
+            display_colours = resolve_loaded_job_colours(job, plate)
+            profiles[1], _ = apply_job_palette(profiles[1], None, display_colours)
+        else:
+            display_colours = resolve_loaded_job_colours(
+                job, plate, material_result["tool_bindings"],
+                len(material_result["filament_profiles"]))
+            if material_result.get("tool_colours"):
+                display_colours = tuple(value or previous for value, previous in
+                                        zip(display_colours, material_result["tool_colours"]))
+                material_result["tool_colours"] = display_colours
+            profiles[1], material_result["filament_profiles"] = apply_job_palette(
+                profiles[1], material_result["filament_profiles"], display_colours)
         if has_native_modifiers and job.engine == "crealityprint":
             # Preserve the proven native 7.3.1 external-component project
             # structure without ever treating modifier meshes as printables.
