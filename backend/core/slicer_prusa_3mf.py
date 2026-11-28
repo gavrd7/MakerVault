@@ -27,6 +27,7 @@ OBJECT_KEYS = frozenset({
     "wall_loops", "sparse_infill_density", "top_shell_layers",
     "bottom_shell_layers", "outer_wall_speed", "inner_wall_speed",
     "sparse_infill_speed", "top_surface_speed",
+    "internal_solid_infill_speed", "gap_infill_speed", "bridge_speed",
 })
 assert OBJECT_KEYS.issubset(FIELDS)
 CONFIG_PATH = "Metadata/Slic3r_PE_model.config"
@@ -36,7 +37,8 @@ CONFIG_PATH = "Metadata/Slic3r_PE_model.config"
 BASE = (b"layer_height = 0.2\nperimeters = 2\nfill_density = 15%\n"
         b"top_solid_layers = 3\nbottom_solid_layers = 3\n"
         b"external_perimeter_speed = 40\nperimeter_speed = 55\n"
-        b"infill_speed = 75\ntop_solid_infill_speed = 35\n")
+        b"infill_speed = 75\ntop_solid_infill_speed = 35\n"
+        b"solid_infill_speed = 55\ngap_fill_speed = 20\nbridge_speed = 25\n")
 
 
 def build_prusa_native_3mf(rows, *, bed_width, bed_depth):
