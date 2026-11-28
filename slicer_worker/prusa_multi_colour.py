@@ -109,8 +109,14 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                 front,back=_wall_regions(one,tool)
             except WorkerError:
                 from .prusa_partial_surface import inspect_prusa_partial_wall
-                mask=inspect_prusa_partial_wall(one,tool)
-                receipt.append({"tool":tool,"mask":mask,"bounds":bounds})
+                try:
+                    mask=inspect_prusa_partial_wall(one,tool)
+                except WorkerError:
+                    from .prusa_curved_surface import inspect_prusa_curved_surface
+                    surface=inspect_prusa_curved_surface(one,tool)
+                    receipt.append({"tool":tool,"curved":surface,"bounds":bounds})
+                else:
+                    receipt.append({"tool":tool,"mask":mask,"bounds":bounds})
             else:
                 if any(not math.isfinite(n) for box in (front,back) for n in box):
                     raise ValueError("Invalid native Prusa painted wall footprint.")
@@ -152,6 +158,7 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower):
     purge={tool:0 for tool in active_tools}
     x=y=z=None
     from .prusa_partial_surface import _inside_triangle
+    from .prusa_curved_surface import _near_signed_faces
     layers=[{t:{"painted":set(),"plain":set()} for t in active_tools} for _ in sources]
     e=0.
     role=""
@@ -217,6 +224,20 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower):
             if not moving or role!="external perimeter":
                 continue
             for index,source in enumerate(sources):
+                if "curved" in source:
+                    if z is None or old_z is None:
+                        continue
+                    midpoint=((x+old_x)/2,(y+old_y)/2,(z+old_z)/2)
+                    if not all(source["bounds"][axis][0]<=midpoint[axis]<=
+                               source["bounds"][axis][1] for axis in range(2)):
+                        continue
+                    plain,painted=_near_signed_faces(
+                        source["curved"]["spatial_index"],midpoint)
+                    if min(plain,painted)>.85 or abs(plain-painted)<.17:
+                        continue
+                    kind="painted" if painted<plain else "plain"
+                    counts[index][active][kind]+=1
+                    continue
                 if "mask" in source:
                     mask=source["mask"]
                     if z is None or old_z is None or abs(z-old_z)>.001:
@@ -244,6 +265,14 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower):
                         counts[index][active][kind]+=1
     for i,source in enumerate(sources):
         tool=source["tool"]
+        if "curved" in source:
+            if (counts[i][tool]["painted"]<20 or counts[i][0]["plain"]<35 or
+                    counts[i][0]["painted"]>max(10,counts[i][tool]["painted"]//6) or
+                    counts[i][tool]["plain"]>max(3,counts[i][tool]["painted"]//20) or
+                    any(counts[i][other]["painted"]>2 for other in selected if other!=tool) or
+                    any(counts[i][other]["plain"]>2 for other in selected)):
+                raise WorkerError("Native Prusa multi-model curved deposition mismatched signed 3D facets.")
+            continue
         if "mask" in source:
             if (counts[i][tool]["painted"]<8 or counts[i][0]["plain"]<8 or
                     len(layers[i][tool]["painted"])<3 or len(layers[i][0]["plain"])<3 or

@@ -259,6 +259,33 @@ def main(binary,vendor):
             gcode,split_project,printer_ini=printer,tower=tower)
         print("PASS: native independently split painted walls",proof,flush=True)
 
+    # Curved and planar models share a native project and source-scoped
+    # 3D facet auditor; their paint assignments must remain independent.
+    from scripts.prusa_native_indx_curved_smoke import cylinder_stl, mask_for
+    curved_mesh=cylinder_stl()
+    curved={"asset_id":"curved-independent","x_mm":-45,"y_mm":-45,
+            "z_mm":0,"rotation_deg":0,"scale_percent":100,
+            "colour_paint":mask_for(curved_mesh)}
+    mixed=build_prusa_multi_colour_candidate(
+        [(curved,curved_mesh),rows[1]],printer_ini=printer,
+        colour_tool_indices={1:1,2:2},bed_width=250,bed_depth=210)
+    mixed=add_prusa_native_wipe_tower(
+        mixed,x_mm=55,y_mm=150,rotation_deg=0,bed_width=250,bed_depth=210)
+    scoped=inspect_prusa_multi_colour(
+        mixed,printer_ini=printer,tower=(55,150,0,250,210))
+    assert "curved" in scoped[0] and "painted" in scoped[1]
+    with TemporaryDirectory(prefix="prusa-multi-curved-") as folder:
+        work=Path(folder)
+        for name,data in (("input.3mf",mixed),("printer.ini",printer),
+                          ("filament.ini",palette),("process.ini",process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-colour.marker").write_text("v1")
+        _,gcode=run_prusa_mmu_with_numeric_recheck(
+            run_prusa,Path(binary),work,timeout_seconds=300,max_bytes=64*1024*1024)
+        proof=audit_prusa_multi_colour_gcode(
+            gcode,mixed,printer_ini=printer,tower=(55,150,0,250,210))
+        print("PASS: native multi-object curved and planar paint",proof,flush=True)
+
     # Independent heads use the identical model/tool mapping with no tower.
     # XL5 uses its reviewed vendor preset; INDX8 uses the existing synthetic
     # eight-head fixture, not a claim of physical INDX pickup validation.

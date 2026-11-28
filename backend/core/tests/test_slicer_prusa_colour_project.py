@@ -1389,6 +1389,25 @@ class PrusaIndependentColourModelProjectTests(TestCase):
             audit_prusa_multi_colour_gcode(
                 payload.replace(b"T4",b"T3"),project,printer_ini=printer,tower=tower)
 
+    def test_mixed_curved_and_complete_wall_models_use_native_source_index(self):
+        from core.slicer_prusa_colour_project import build_prusa_multi_colour_candidate
+        from slicer_worker.prusa_multi_colour import inspect_prusa_multi_colour
+        from scripts.prusa_native_indx_curved_smoke import cylinder_stl, mask_for
+        rows=self.two_sources()
+        cylinder=cylinder_stl()
+        curved={"asset_id":"curved-model","x_mm":-45,"y_mm":-45,
+                "z_mm":0,"rotation_deg":0,"scale_percent":100,
+                "colour_paint":mask_for(cylinder)}
+        rows[0]=(curved,cylinder)
+        project=build_prusa_multi_colour_candidate(
+            rows,printer_ini=ini("0.4,0.4,0.4,0.4,0.4","0"),
+            colour_tool_indices={1:1,2:2},bed_width=360,bed_depth=360)
+        signed=inspect_prusa_multi_colour(
+            project,printer_ini=ini("0.4,0.4,0.4,0.4,0.4","0"),tower=None)
+        self.assertEqual([row["tool"] for row in signed],[1,2])
+        self.assertIn("curved",signed[0])
+        self.assertIn("painted",signed[1])
+
     def test_missing_second_painted_model_cannot_be_silently_encoded(self):
         from core.slicer_prusa_colour_project import (
             build_prusa_multi_colour_candidate)
