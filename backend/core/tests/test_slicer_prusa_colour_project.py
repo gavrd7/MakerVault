@@ -49,6 +49,56 @@ class PrusaNativeColourProjectTests(TestCase):
                              for x in metadata),1)
         self.assertEqual(config.find("./object/volume/metadata[@key='extruder']").get("value"),"1")
 
+    def test_signed_mmu_colour_plus_opposite_seam_is_audited_per_layer(self):
+        from core.slicer_plate_3mf import _triangles
+        from core.slicer_native_support_paint import _fingerprint
+        from slicer_worker.prusa_colour_seam import (
+            qualified_prusa_colour_seam,audit_prusa_colour_seam_gcode)
+        stl,_,_,paint=fixture(include_paint=True)
+        faces=list(_triangles(stl))
+        lo=[min(pt[i] for face in faces for pt in face) for i in range(3)]
+        hi=[max(pt[i] for face in faces for pt in face) for i in range(3)]
+        origin=((lo[0]+hi[0])/2,(lo[1]+hi[1])/2,lo[2])
+        local=[[tuple(pt[i]-origin[i] for i in range(3)) for pt in face]
+               for face in faces]
+        back=[{"face":index,"polygon":[list(p) for p in face]}
+              for index,face in enumerate(local)
+              if all(abs(p[1]-10)<1e-5 for p in face)]
+        self.assertEqual(len(back),2)
+        seam={"version":2,"signature":_fingerprint(local),
+              "regions":[{"slot":0,"patches":back}]}
+        item={"colour_paint":paint,"seam_paint":seam}
+        with self.assertRaises(SlicerProfileError):
+            self.candidate(settings=item)
+        project=build_prusa_colour_candidate(
+            {"asset_id":"native-colour-seam","x_mm":0,"y_mm":0,
+             "z_mm":0,"rotation_deg":0,"scale_percent":100,
+             **item},stl,printer_ini=ini("0.4,0.4,0.4,0.4,0.4","1"),
+            colour_tool_indices={1:1},bed_width=250,bed_depth=210,
+            research_compound=True)
+        with self.assertRaises(WorkerError):
+            validate_prusa_material_candidate(
+                project,printer_ini=ini("0.4,0.4,0.4,0.4,0.4","1"),
+                colour=True)
+        bounds=qualified_prusa_colour_seam(project)
+        self.assertEqual(len(bounds),6)
+        x=(bounds[0]+bounds[1])/2;y=(bounds[2]+bounds[3])/2
+        commands=["G90","M83","G92 E0"]
+        for n in range(7):
+            z=bounds[4]+.6+n*.3
+            commands.extend([";LAYER_CHANGE","T0",";TYPE:External perimeter",
+                             f"G0 X{x-1:.3f} Y{y:.3f} Z{z:.3f}",
+                             f"G1 X{x:.3f} Y{y:.3f} E.03"])
+        result=audit_prusa_colour_seam_gcode(
+            ("\n".join(commands)+"\n").encode(),project)
+        self.assertEqual(result["sampled_layers"],7)
+        self.assertEqual(result["matching_layers"],7)
+        invalid=[line.replace(f"Y{y:.3f}",f"Y{y+40:.3f}")
+                 for line in commands]
+        with self.assertRaises(WorkerError):
+            audit_prusa_colour_seam_gcode(
+                ("\n".join(invalid)+"\n").encode(),project)
+
     def test_five_tool_prusa_leaf_states_are_verified_by_independent_worker(self):
         machine = ini("0.4,0.4,0.4,0.4,0.4", "1")
         for selected, state in ((1, "8"), (2, "0C"), (3, "1C"), (4, "2C")):

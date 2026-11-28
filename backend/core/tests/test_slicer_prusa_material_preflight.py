@@ -601,6 +601,66 @@ class PrusaOfflineMmuPreflightTests(TestCase):
                    side_effect=assets),self.assertRaises(WorkerError):
             prepare_prusa_offline_colour_candidate(**data)
 
+    def test_mmu_colour_plus_opposite_seam_uses_authenticated_native_tools(self):
+        from core.slicer_prusa_material_preflight import (
+            prepare_prusa_offline_colour_candidate,slice_prusa_offline_colour_candidate)
+        from core.slicer_plate_3mf import _triangles
+        from core.slicer_native_support_paint import _fingerprint
+        from scripts.prusa_generate_mmu_paint import fixture
+        from slicer_worker.service import _decode_payload
+        import base64
+        values,assets=self.parts()
+        source,_,_,paint=fixture(include_paint=True)
+        faces=list(_triangles(source))
+        lo=[min(p[i] for face in faces for p in face) for i in range(3)]
+        hi=[max(p[i] for face in faces for p in face) for i in range(3)]
+        center=((lo[0]+hi[0])/2,(lo[1]+hi[1])/2,lo[2])
+        local=[[tuple(p[i]-center[i] for i in range(3)) for p in face]
+               for face in faces]
+        back=[{"face":i,"polygon":[list(p) for p in face]}
+              for i,face in enumerate(local)
+              if all(abs(p[1]-10)<1e-5 for p in face)]
+        seam={"version":2,"signature":_fingerprint(local),
+              "regions":[{"slot":0,"patches":back}]}
+        row={"asset_id":"native-seam","x_mm":0,"y_mm":0,"z_mm":0,
+             "rotation_deg":0,"scale_percent":100,
+             "colour_paint":paint,"seam_paint":seam}
+        data={key:values[key] for key in (
+            "owner_id","printer_profile","process_profile","filament_profiles",
+            "purge_matrix","tower_xy","bed_width","bed_depth")}
+        data.update(rows=[(row,source)],tools=[1],colour_tool_indices={1:1})
+        with patch("core.slicer_prusa_material_preflight.resolved_prusa_profile",
+                   side_effect=assets):
+            prepared=prepare_prusa_offline_colour_candidate(**data)
+        self.assertTrue(prepared["colour_seam"])
+        self.assertIn(b"seam_position = random",prepared["process"])
+        encoded=lambda raw:base64.b64encode(raw).decode()
+        request={"job_id":str(uuid.uuid4()),"engine":"prusaslicer",
+                 "engine_version":"2.9.7","model_format":"3mf",
+                 "model":encoded(prepared["model"]),
+                 "printer_profile":encoded(prepared["printer"]),
+                 "filament_profile":encoded(prepared["filament"]),
+                 "process_profile":encoded(prepared["process"]),
+                 "prusa_offline_colour":{"tool":1,"tower":list(prepared["tower"])}}
+        receipt=_decode_payload(request)["prusa_offline_colour"]
+        self.assertTrue(receipt["colour_seam"])
+        with self.assertRaises(WorkerError):
+            _decode_payload({**request,"prusa_offline_colour":{
+                **request["prusa_offline_colour"],"colour_seam":True}})
+        remote,context=self.offline_worker_stub()
+        remote.return_value=b"native-seam-output"
+        with context,patch(
+            "core.slicer_prusa_material_preflight.prepare_prusa_offline_colour_candidate",
+            return_value=prepared),patch(
+            "slicer_worker.prusa_colour_gcode_audit.audit_prusa_offline_colour_gcode"
+        ) as colour,patch(
+            "slicer_worker.prusa_colour_seam.audit_prusa_colour_seam_gcode"
+        ) as seam_audit:
+            output=slice_prusa_offline_colour_candidate(str(uuid.uuid4()),**data)
+        self.assertEqual(output,b"native-seam-output")
+        colour.assert_called_once()
+        seam_audit.assert_called_once_with(output,prepared["model"])
+
     def test_mmu_colour_and_opposite_fuzzy_owner_worker_both_require_deposition(self):
         from core.slicer_prusa_material_preflight import (
             prepare_prusa_offline_colour_candidate,
