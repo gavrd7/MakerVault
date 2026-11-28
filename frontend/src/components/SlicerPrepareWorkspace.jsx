@@ -312,10 +312,14 @@ export default function SlicerPrepareWorkspace({
   };
   const visibleNativeFields = Object.entries(nativeProcessFields)
     .filter(([key, spec]) => {
-      // Prusa 2.9.7 has native G-code evidence for precisely these two
-      // per-object options. Other controls remain available at Global scope.
+      // Match the exact Prusa Object configuration keys serialized by
+      // slicer_prusa_3mf. These use the same MakerVault controls as Global
+      // settings; the imported native printer/profile remains authoritative.
       if (editingObject && String(engine || "").split(" ")[0] === "prusaslicer" &&
-          !["wall_loops", "sparse_infill_density"].includes(key)) return false;
+          !["wall_loops", "sparse_infill_density",
+            "top_shell_layers", "bottom_shell_layers",
+            "outer_wall_speed", "inner_wall_speed",
+            "sparse_infill_speed", "top_surface_speed"].includes(key)) return false;
       const conditions = spec.enabled_when
         ? (Array.isArray(spec.enabled_when) ? spec.enabled_when : [spec.enabled_when])
         : [];

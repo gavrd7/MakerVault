@@ -280,3 +280,11 @@ test("MMU retains native modifier volumes while known upstream variable-layer fa
   assert.match(prepare,/prusaSinglePaint && object\.modifier_volumes\?\.length/);
   assert.doesNotMatch(prepare,/!prusaIndependentTools/);
 });
+
+test("Prusa Object settings selector matches all native 3MF Object mappings",()=>{
+  const keys=["wall_loops","sparse_infill_density","top_shell_layers",
+    "bottom_shell_layers","outer_wall_speed","inner_wall_speed",
+    "sparse_infill_speed","top_surface_speed"];
+  for(const key of keys) assert.match(prepare,new RegExp('"'+key+'"'));
+  assert.doesNotMatch(prepare,/precisely these two\s+per-object options/);
+});
