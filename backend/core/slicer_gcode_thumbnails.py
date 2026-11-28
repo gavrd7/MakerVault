@@ -14,13 +14,13 @@ THUMBNAIL = re.compile(rb"(?im)^;\s*(?:thumbnail(?:_[A-Z]+)?|png|jpg)\s+begin\b"
 FILAMENT_COLOURS = re.compile(r"^;\s*filament_colou?r\s*[:=]\s*(.+)$", re.I)
 NUMBER = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)"
 AXIS = re.compile(r"([XYZE])\s*(" + NUMBER + r")", re.I)
-TOOL = re.compile(r"^T(\d{1,2})\s*(?:;.*)?$", re.I)
+TOOL = re.compile(r"^T(\d{1,3})\s*(?:;.*)?$", re.I)
 HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 FEATURE = re.compile(r"^;\s*TYPE:\s*(.+)$", re.I)
 NON_MODEL_FEATURES = frozenset({"custom", "skirt/brim", "wipe tower", "prime tower"})
 MAX_LINES = 1_000_000
 MAX_SEGMENTS = 180_000
-MAX_RENDER_SEGMENTS = 48_000
+MAX_RENDER_SEGMENTS = 180_000
 SIZES = (96, 300)
 
 
@@ -59,7 +59,7 @@ def _paths(gcode):
                 feature = feature_match.group(1).strip().lower()
             match = FILAMENT_COLOURS.match(line)
             if match and not colours:
-                colours = [value.strip().strip('"') for value in match.group(1).split(";")][:16]
+                colours = [value.strip().strip('"') for value in match.group(1).split(";")]
             continue
         command = line.split(";", 1)[0].strip()
         upper = command.upper()
@@ -134,7 +134,7 @@ def _render_png(segments, colours, size):
     for x1, y1, x2, y2, z, tool in segments:
         projected.append(((x1 - y1) * 0.866, (x1 + y1) * 0.44 - z * 1.4,
                           (x2 - y2) * 0.866, (x2 + y2) * 0.44 - z * 1.4,
-                          tool, z))
+                          tool, z, (x1 + y1 + x2 + y2) * 0.5 + z * (0.88 / 1.4)))
     minx = min(min(p[0], p[2]) for p in projected)
     maxx = max(max(p[0], p[2]) for p in projected)
     miny = min(min(p[1], p[3]) for p in projected)
@@ -147,17 +147,11 @@ def _render_png(segments, colours, size):
     canvas_size = size * supersample
     im = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(im)
-    # At 96px subpixel strokes disappear on printer displays. Give small
-    # thumbnails an opaque, legible silhouette without changing the 300px.
-    line_width = (max(2, round(1.65 * supersample)) if size <= 96
-                  else max(2, round(size / 130 * supersample)))
-    # A narrow dark keyline separates pale filament from a light printer UI.
-    edge_width = line_width + max(1, supersample // 2)
-    low_z = min(p[5] for p in projected)
-    high_z = max(p[5] for p in projected)
-    z_span = max(high_z - low_z, 0.01)
-    # Render bottom first, top last; preserve distinct native tool colours.
-    for x1, y1, x2, y2, tool, z in sorted(projected, key=lambda p: p[5]):
+    # Render opaque deposited beads without outlining every extrusion.
+    # Painter order follows camera depth (not layer height alone).
+    # This is a bounded toolpath approximation, not a mesh renderer.
+    line_width = max(2, round(max(1.25, 0.45 * scale) * supersample))
+    for x1, y1, x2, y2, tool, z, depth in sorted(projected, key=lambda p: p[6]):
         points = (
             (size / 2 + (x1 - cx) * scale) * supersample,
             (size / 2 + (y1 - cy) * scale) * supersample,
@@ -165,12 +159,15 @@ def _render_png(segments, colours, size):
             (size / 2 + (y2 - cy) * scale) * supersample,
         )
         colour = _rgb(colours[tool]) if tool < len(colours) else _rgb("")
-        # Subtle height shading adds form without washing out the filament
-        # palette or changing the model's assigned tool colours.
-        light = 0.83 + 0.17 * ((z - low_z) / z_span)
-        colour = tuple(max(0, min(255, round(component * light))) for component in colour)
-        draw.line(points, fill=(39, 46, 53, 225), width=edge_width)
+        # Light the bead by projected orientation rather than applying a
+        # dark keyline that dominates small, densely tessellated details.
+        dx, dy = x2 - x1, y2 - y1
+        light = 0.82 + 0.18 * abs(dx) / max(math.hypot(dx, dy), 1e-9)
+        colour = tuple(round(component * light) for component in colour)
         draw.line(points, fill=(*colour, 255), width=line_width)
+        radius = line_width / 2
+        for x, y in ((points[0], points[1]), (points[2], points[3])):
+            draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill=(*colour, 255))
     im = im.resize((size, size), Image.Resampling.LANCZOS)
     output = BytesIO()
     im.save(output, format="PNG", optimize=True)
