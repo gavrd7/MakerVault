@@ -209,6 +209,7 @@ def audit_prusa_curved_surface_gcode(data,project,*,tool,tower=None,
     allowed=(0,tool)
     counts={t:{"painted":0,"unpainted":0,"ambiguous":0}
             for t in allowed}
+    painted_layers={t:{"painted":set(),"unpainted":set()} for t in allowed}
     if tower is not None:
         if (not isinstance(tower,(tuple,list)) or len(tower)!=5 or
                 any(type(n) not in (int,float) or not math.isfinite(n)
@@ -287,7 +288,10 @@ def audit_prusa_curved_surface_gcode(data,project,*,tool,tower=None,
             if min(plain,painted)>.85 or abs(plain-painted)<.17:
                 counts[tool_active]["ambiguous"]+=1
                 continue
-            counts[tool_active]["painted" if painted<plain else "unpainted"]+=1
+            label="painted" if painted<plain else "unpainted"
+            counts[tool_active][label]+=1
+            if allow_planar:
+                painted_layers[tool_active][label].add(round(midpoint[2],3))
     if (counts[tool]["painted"]<20 or counts[0]["unpainted"]<35 or
             counts[tool]["unpainted"]>max(3,counts[tool]["painted"]//20) or
             counts[0]["painted"]>max(
@@ -296,6 +300,11 @@ def audit_prusa_curved_surface_gcode(data,project,*,tool,tower=None,
         raise WorkerError(
             "Native Prusa curved positive-E toolpaths contradict the "
             "source-derived painted/unpainted 3D surface.")
+    if allow_planar and (
+            len(painted_layers[0]["unpainted"])<3 or
+            len(painted_layers[tool]["painted"])<max(
+                3,math.ceil(.6*len(painted_layers[0]["unpainted"])))):
+        raise WorkerError("Rotated native Prusa painted facet did not retain material across layers.")
     if purges is not None and any(value<10 for value in purges.values()):
         raise WorkerError("Prusa curved MMU colour output lacked T0/T1 native purging.")
     return {"tool":tool,"curved_surface_moves":counts,

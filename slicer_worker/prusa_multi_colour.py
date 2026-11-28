@@ -400,6 +400,8 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                         continue
                     kind="painted" if painted<plain else "plain"
                     counts[index][active][kind]+=1
+                    if "planar_xy" in source:
+                        layers[index][active][kind].add(round(z,3))
                     continue
                 if "mask" in source:
                     mask=source["mask"]
@@ -437,8 +439,15 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                 raise WorkerError("Native Prusa multi-model slanted deposition mismatched signed planar facets.")
             continue
         if "curved" in source or "planar_xy" in source:
-            base_painted_limit=(counts[i][tool]["painted"] if "planar_xy" in source
+            planar="planar_xy" in source
+            base_painted_limit=(counts[i][tool]["painted"] if planar
                                 else counts[i][tool]["painted"]//6)
+            if (planar and (
+                    len(layers[i][0]["plain"])<3 or
+                    len(layers[i][tool]["painted"])<max(
+                        3,math.ceil(.6*len(layers[i][0]["plain"]))))):
+                raise WorkerError(
+                    "Rotated multi-model Prusa paint did not retain material across layers.")
             if (counts[i][tool]["painted"]<20 or counts[i][0]["plain"]<35 or
                     counts[i][0]["painted"]>max(10,base_painted_limit) or
                     counts[i][tool]["plain"]>max(3,counts[i][tool]["painted"]//20) or
