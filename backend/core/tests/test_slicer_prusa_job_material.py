@@ -585,6 +585,35 @@ class PrusaVirtualToolDraftTests(TestCase):
         with self.assertRaises(SlicerProfileError):
             prepare_prusa_workbench_material(job)
 
+    def test_signed_mmu_colour_and_manual_support_reuse_the_existing_native_route(self):
+        from scripts.prusa_generate_support_overhang import cantilever, support_mask
+        from scripts.prusa_native_mmu_colour_support_research import paint_front
+        job,filaments,raw=self.config()
+        mesh=cantilever()
+        job.settings["plate_objects"]=job.settings["plate_objects"][:1]
+        row=job.settings["plate_objects"][0]
+        row["colour_paint"]=paint_front(mesh)
+        row["support_paint"]=support_mask(mesh)
+        job.settings["prusa_native_tools"]["model_tools"]=job.settings[
+            "prusa_native_tools"]["model_tools"][:1]
+        job.settings["prusa_native_tools"]["colour_tools"]=[
+            {"slot":1,"tool":2}]
+        PrusaWorkbenchMaterialTests.resolve(self,job,filaments,raw)
+        route,params=prepare_prusa_workbench_material(job)
+        self.assertEqual(route,"colour")
+        self.assertEqual(params["colour_tool_indices"],{1:1})
+        with patch("core.slicer_prusa_job_material.slice_prusa_offline_colour_candidate",
+                   return_value=b"native-audited-colour-support") as worker:
+            result=slice_prusa_workbench_material(job,[(dict(row),mesh)])
+        self.assertEqual(result,b"native-audited-colour-support")
+        self.assertEqual(
+            worker.call_args.kwargs["rows"][0][0]["support_paint"],
+            row["support_paint"])
+        # Browser placeholders and support blockers remain invalid at dispatch.
+        row["support_paint"]={"regions":[{"slot":0}]}
+        with self.assertRaises(SlicerProfileError):
+            prepare_prusa_workbench_material(job)
+
     def test_painted_mmu_rejects_unqualified_or_ambiguous_tool_assignments(self):
         from scripts.prusa_generate_mmu_paint import fixture as painted_fixture
         _source,_mesh,_states,paint=painted_fixture(include_paint=True)
