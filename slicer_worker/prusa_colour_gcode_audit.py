@@ -444,8 +444,13 @@ def audit_prusa_xl_colour_gcode(data, project, *, printer_ini, tool):
     admission. Native painted 3MF, machine identity and exact opposite wall
     geometry are checked before interpreting any emitted G-code movements.
     """
+    from .prusa_colour_compound import qualified_prusa_colour_compound
+    compound=qualified_prusa_colour_compound(project)
+    if compound and tool!=1:
+        raise WorkerError("Prusa signed XL modifier/cavity only qualifies with T1 paint.")
     receipt=validate_prusa_material_candidate(
-        project,printer_ini=printer_ini,colour=True,independent_colour=True)
+        project,printer_ini=printer_ini,colour=True,independent_colour=True,
+        compound_colour=compound)
     if receipt["tools"]!=(1,tool+1) or receipt["wipe_tower"]:
         raise WorkerError("Native XL painted tool identity changed.")
     front, back = _wall_regions(project, tool)
