@@ -182,6 +182,35 @@ class PrusaSingleMaterialAdmissionTests(TestCase):
         self.assertNotIn("initial_layer_speed",prusa_process_schema(
             b"first_layer_speed = 75%\n"))
 
+    def test_shared_layer_height_and_line_width_controls_use_native_prusa_options(self):
+        from core.slicer_prusa_process_settings import (
+            apply_prusa_process_overrides, prusa_process_schema, FIELDS)
+        from core.slicer_prusa_native_resolution import parse_prusa_profile
+        widths = {
+            "initial_layer_print_height": .28,
+            "line_width": .45,
+            "outer_wall_line_width": .42,
+            "inner_wall_line_width": .48,
+            "top_surface_line_width": .43,
+            "initial_layer_line_width": .5,
+            "sparse_infill_line_width": .55,
+            "support_line_width": .44,
+        }
+        raw="".join(f"{FIELDS[key][0]} = {value}\n"
+                    for key,value in widths.items()).encode()
+        schema=prusa_process_schema(raw)
+        self.assertEqual(set(schema),set(widths))
+        resolved=parse_prusa_profile(
+            apply_prusa_process_overrides(raw,widths),"process")
+        for key,value in widths.items():
+            self.assertAlmostEqual(float(resolved[FIELDS[key][0]]),value)
+        with self.assertRaises(ValueError):
+            apply_prusa_process_overrides(raw,{"line_width":2.5})
+        self.assertNotIn("line_width",prusa_process_schema(
+            b"extrusion_width = 0\n"))
+        self.assertNotIn("outer_wall_line_width",prusa_process_schema(
+            b"external_perimeter_extrusion_width = 110%\n"))
+
     def test_unverified_native_multimaterial_fails_before_worker_dispatch(self):
         from core.slicer_execution import _validate_plate_execution, SlicerExecutionError
         job = SimpleNamespace(engine="prusaslicer", engine_version="2.9.7",
