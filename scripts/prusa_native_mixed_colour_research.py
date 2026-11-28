@@ -136,7 +136,7 @@ def main(binary,vendor):
     printer=preset("printer","Original Prusa i3 MK3S & MK3S+ MMU3")
     original=validate_flat_prusa_preset(preset("filament","Generic PLA"),kind="filament")
     palette=compile_prusa_filament_palette(printer,[
-        "".join(f"{k} = {v}\\n" for k,v in sorted({
+        "".join(f"{k} = {v}\n" for k,v in sorted({
             **original,"temperature":str(temp),"first_layer_temperature":str(temp)}.items())).encode()
         for temp in (205,210,215,220,225)])
     process=compile_prusa_purge_matrix(printer,apply_prusa_process_overrides(
