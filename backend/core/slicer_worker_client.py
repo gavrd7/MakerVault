@@ -234,7 +234,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                 set(selected)!={"tools","tower"} or
                 not isinstance(selected["tools"],(tuple,list)) or
                 not 1<=len(selected["tools"])<=7 or
-                any(type(t) is not int or not 1<=t<=4 for t in selected["tools"]) or
+                any(type(t) is not int or not 1<=t<=7 for t in selected["tools"]) or
                 list(selected["tools"])!=sorted(set(selected["tools"])) or
                 (selected["tower"] is not None and (
                  not isinstance(selected["tower"],(tuple,list)) or
@@ -247,7 +247,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                      creality_native_project,native_modifier_project,
                      prusa_placed_stl,creality_placed_stl))):
             raise SlicerWorkerError(
-                "Invalid signed independent Prusa MMU colour model selection.")
+                "Invalid signed independent Prusa colour model selection.")
         payload["prusa_offline_multi_colour"]={
             "tools":list(selected["tools"]),"tower":list(selected["tower"]) if selected["tower"] is not None else None}
     if creality_placed_stl:

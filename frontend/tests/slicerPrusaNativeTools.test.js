@@ -228,7 +228,7 @@ test("Independent MMU painted objects bind native T0 bases to profile-derived sw
   assert.match(prepare,/prusaSinglePaint \|\| prusaMultiPaint/);
   assert.match(prepare,/Object\.keys\(object\.process_overrides\|\|\{\}\)\.length/);
   assert.match(editor,/MMU, XL and INDX also accept independent/);
-  assert.match(editor,/native wipe-tower purge checked/);
+  assert.match(editor,/wipe-tower purge checked where applicable/);
 });
 
 test("Shared Prusa colour help differentiates native split walls from unqualified geometries",()=>{

@@ -205,6 +205,63 @@ def main(binary,vendor):
         print("PASS: expanded native T4/T2/T4 painted ModelParts",
               proof,hashlib.sha256(gcode).hexdigest(),flush=True)
 
+    # Independent heads use the identical model/tool mapping with no tower.
+    # XL5 uses its reviewed vendor preset; INDX8 uses the existing synthetic
+    # eight-head fixture, not a claim of physical INDX pickup validation.
+    from scripts.prusa_native_indx_eight_tool_smoke import candidate_printer
+    from slicer_worker.prusa_offline_contract import validate_prusa_offline_multi_colour_inputs
+    from slicer_worker.service import _decode_payload
+    import base64
+    import uuid
+    xl=preset("printer","Original Prusa XL - 5T 0.4 nozzle")
+    xl=b"\n".join(
+        b"binary_gcode = 0" if line.split(b"=",1)[0].strip()==b"binary_gcode" else line
+        for line in xl.splitlines())+b"\n"
+    options=validate_flat_prusa_preset(preset("print","0.20mm NORMAL"),kind="print")
+    for key in ("wipe_tower","wipe_into_infill","wipe_into_objects"):
+        options[key]="0"
+    independent_process=apply_prusa_process_overrides(
+        "".join(f"{k} = {v}\n" for k,v in sorted(options.items())).encode(),
+        {"layer_height":.16,"wall_loops":3})
+    for count,machine,selected in ((5,xl,{1:4,2:2}),
+                                  (8,candidate_printer(xl),{1:7,2:5})):
+        independent_palette=compile_prusa_filament_palette(machine,[
+            "".join(f"{k} = {v}\n" for k,v in sorted({
+                **filament,"temperature":str(205+5*n),
+                "first_layer_temperature":str(205+5*n)}.items())).encode()
+            for n in range(count)])
+        independent=build_prusa_multi_colour_candidate(
+            [*rows,extra],printer_ini=machine,colour_tool_indices=selected,
+            bed_width=360,bed_depth=360)
+        tools=sorted(selected.values())
+        validate_prusa_offline_multi_colour_inputs(
+            project=independent,printer=machine,filament=independent_palette,
+            process=independent_process,tools=tools,tower=None)
+        enc=lambda raw:base64.b64encode(raw).decode()
+        receipt=_decode_payload({
+            "job_id":str(uuid.uuid4()),"engine":"prusaslicer",
+            "engine_version":"2.9.7","model_format":"3mf",
+            "model":enc(independent),"printer_profile":enc(machine),
+            "filament_profile":enc(independent_palette),
+            "process_profile":enc(independent_process),
+            "prusa_offline_multi_colour":{"tools":tools,"tower":None}})
+        assert receipt["prusa_offline_multi_colour"]=={"tools":tools,"tower":None}
+        with TemporaryDirectory(prefix="prusa-independent-head-paint-") as folder:
+            work=Path(folder)
+            for name,data in (("input.3mf",independent),("printer.ini",machine),
+                              ("filament.ini",independent_palette),
+                              ("process.ini",independent_process)):
+                (work/name).write_bytes(data)
+            (work/"prusa-offline-xl-colour.marker").write_text("v1")
+            run_prusa(Path(binary),work,timeout_seconds=300)
+            gcode=(work/"output.gcode").read_bytes()
+            audit_prusa_positive_e(gcode)
+            proof=audit_prusa_multi_colour_gcode(
+                gcode,independent,printer_ini=machine,tower=None)
+            assert not any(proof["tower_extrusion_moves"].values())
+            print("PASS: independent native multi-model colour",count,proof,
+                  hashlib.sha256(gcode).hexdigest(),flush=True)
+
 
 if __name__=="__main__":
     main(*sys.argv[1:])

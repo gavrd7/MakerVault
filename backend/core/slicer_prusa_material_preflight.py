@@ -560,7 +560,7 @@ def prepare_prusa_offline_multi_colour_candidate(
     rows,tools,bed_width,bed_depth,
     colour_tool_indices,process_overrides=None,purge_matrix=None,tower_xy=None
 ):
-    """Compile independently painted private ModelParts on a native MMU.
+    """Compile independently painted private ModelParts on native material tools.
 
     Every selected source is independently fingerprinted and imported via
     MakerVault's existing Prusa colour encoder; the worker verifies the
@@ -576,7 +576,7 @@ def prepare_prusa_offline_multi_colour_candidate(
             any(type(k) is not int or not 0<=k<16 or type(v) is not int or not 1<=v<=7
                 for k,v in colour_tool_indices.items())):
         raise SlicerProfileError(
-            "Prusa separate MMU colour models require T0 bases and valid native swatches.")
+            "Prusa separate colour models require T0 bases and valid native swatches.")
     for kind,profile in (("printer",printer_profile),("process",process_profile)):
         if (profile.owner_id!=owner_id or profile.kind!=kind or
                 profile.engine!="prusaslicer" or
@@ -616,7 +616,7 @@ def prepare_prusa_offline_multi_colour_candidate(
             not 2<=topology["logical_tool_count"]<=(5 if changer else 8) or
             len(filament_profiles)!=topology["logical_tool_count"] or
             any(v>=topology["logical_tool_count"] for v in colour_tool_indices.values())):
-        raise SlicerProfileError("Native Prusa independently painted models need a qualified MMU.")
+        raise SlicerProfileError("Native Prusa independently painted models need a qualified printer palette.")
     native_process=apply_prusa_process_overrides(
         resolved_prusa_profile(process_profile),
         {} if process_overrides is None else process_overrides)

@@ -1,9 +1,9 @@
-"""Signed independent native Prusa MMU colour ModelPart and G-code audits.
+"""Signed independent native Prusa colour ModelPart and G-code audits.
 
 Separate models may own distinct material masks, but the worker must never
 accept a combined file merely because each ModelPart contains paint tags.
 Revalidate each object's complete signed source and compare positive-E
-external walls and every native MMU purge against the combined G-code.
+external walls and applicable native MMU purges against the combined G-code.
 """
 import copy
 import io

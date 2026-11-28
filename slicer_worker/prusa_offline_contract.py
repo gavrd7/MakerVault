@@ -266,23 +266,23 @@ def validate_prusa_offline_xl_colour_inputs(*, project, printer, filament, proce
 
 def validate_prusa_offline_multi_colour_inputs(*, project, printer, filament,
                                                process, tools, tower):
-    """Authenticate independently signed painted MMU ModelParts.
+    """Authenticate independently signed painted native ModelParts.
 
     A successful multi-object 3MF import is not proof of print-ready material
     separation: this admission requires source-derived disjoint complete
-    walls, exact native MMU profile/colour topology and all selected native
+    walls, exact native printer/colour topology and applicable
     material purges in actual G-code after the CLI completes.
     """
     count,changer=_qualified_topology(printer)
     if (not isinstance(tools,list) or not 1<=len(tools)<count or
             any(type(t) is not int or not 1<=t<count for t in tools) or
             tools!=sorted(set(tools))):
-        raise WorkerError("Invalid native MMU painted tool selection.")
+        raise WorkerError("Invalid native painted tool selection.")
     if (not 2<=count<=(5 if changer else 8) or
             (changer and (not isinstance(tower,list) or len(tower)!=5 or
              any(type(n) not in (int,float) or not math.isfinite(n) for n in tower))) or
             (not changer and tower is not None)):
-        raise WorkerError("Prusa independently painted native MMU topology is invalid.")
+        raise WorkerError("Prusa independently painted native topology is invalid.")
     try:
         material=validate_flat_prusa_preset(filament,kind="filament")
         settings=validate_flat_prusa_preset(process,kind="print")
