@@ -199,8 +199,7 @@ def build_prusa_multi_colour_candidate(rows, *, printer_ini,
         if (not isinstance(item,dict) or not isinstance(raw,bytes) or
                 not (item.get("colour_paint") or {}).get("regions") or
                 any(item.get(key) for key in (
-                    "negative_volumes","support_paint",
-                    "seam_paint","fuzzy_skin_paint","material_slot"))):
+                    "negative_volumes","material_slot"))):
             raise SlicerProfileError(
                 "Prusa independent colour models require native colour-only source facets.")
     from .slicer_prusa_layer_ranges import prusa_layer_config_ranges, PATH as LAYER_PATH
@@ -238,6 +237,26 @@ def build_prusa_multi_colour_candidate(rows, *, printer_ini,
             other_model=SafeET.fromstring(archive.read("3D/3dmodel.model"))
             other_config=SafeET.fromstring(
                 archive.read("Metadata/Slic3r_PE_model.config"))
+        # Every independent object may carry a different native semantic
+        # paint channel. Retain its version metadata once on the merged 3MF,
+        # not just whichever channels happened to exist on the first model.
+        from .slicer_prusa_paint import HEADERS
+        permitted_headers=set(HEADERS.values())
+        known={entry.get("name"):entry.text
+               for entry in model.findall(ns+"metadata")}
+        for entry in other_model.findall(ns+"metadata"):
+            name=entry.get("name")
+            if name not in permitted_headers:
+                continue
+            if entry.attrib!={"name":name} or entry.text!="2":
+                raise SlicerProfileError(
+                    "Prusa secondary model has invalid native paint metadata.")
+            if name in known and known[name]!="2":
+                raise SlicerProfileError(
+                    "Prusa mixed object painting metadata conflicts.")
+            if name not in known:
+                model.insert(list(model).index(resources),copy.deepcopy(entry))
+                known[name]="2"
         other_resources=other_model.find(ns+"resources")
         other_build=other_model.find(ns+"build")
         other_objects=other_config.findall("./object")
@@ -272,9 +291,12 @@ def build_prusa_multi_colour_candidate(rows, *, printer_ini,
     native_xml=native_xml.replace(
         b'xmlns:'+namespace+b'="'+url+b'"',
         b'xmlns:slic3rpe="'+url+b'"')
-    native_xml=native_xml.replace(
-        b' '+namespace+b':mmu_segmentation=',
-        b' slic3rpe:mmu_segmentation=')
+    from .slicer_prusa_paint import NATIVE_ATTRIBUTES
+    for attribute in ("mmu_segmentation", *NATIVE_ATTRIBUTES.values()):
+        local_name=attribute.partition(":")[2] or attribute
+        native_xml=native_xml.replace(
+            b' '+namespace+b':'+local_name.encode()+b'=',
+            b' slic3rpe:'+local_name.encode()+b'=')
     if native_xml.count(b'slic3rpe:mmu_segmentation=')<len(rows):
         raise SlicerProfileError("Prusa source paint metadata lost during merge.")
     parts["3D/3dmodel.model"]=native_xml
