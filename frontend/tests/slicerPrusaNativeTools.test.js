@@ -306,3 +306,8 @@ test("Independent painted XL5 reuses the signed modifier/cavity ModelPart",()=>{
   assert.match(prepare,/prusaNativeTools\?\.mode==="xl" &&\s+prusaNativeTools\?\.tool_count===5/);
   assert.match(prepare,/object\.modifier_volumes\[1\]\?\.kind==="negative"/);
 });
+
+test("Native XL5 single painted ModelPart shares signed modifier/cavity pair",()=>{
+  assert.match(prepare,/prusaPaintedSlots\.length===1 &&\s+prusaNativeTools\?\.colour_tools\?\.\[0\]\?\.tool===2/);
+  assert.match(prepare,/\(prusaNativeTools\?\.mode==="mmu" \|\|\s+\(prusaNativeTools\?\.mode==="xl"/);
+});

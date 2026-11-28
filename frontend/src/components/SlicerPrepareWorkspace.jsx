@@ -1226,7 +1226,11 @@ export default function SlicerPrepareWorkspace({
                             "sparse_infill_density")) ||
              (object.modifier_volumes[0]?.kind==="negative" &&
               Object.keys(object.modifier_volumes[0]?.settings||{}).length===0))) ||
-          (prusaNativeTools?.mode==="mmu" &&
+          ((prusaNativeTools?.mode==="mmu" ||
+             (prusaNativeTools?.mode==="xl" &&
+              prusaNativeTools?.tool_count===5 &&
+              prusaPaintedSlots.length===1 &&
+              prusaNativeTools?.colour_tools?.[0]?.tool===2)) &&
             object.modifier_volumes.length===2 &&
             object.modifier_volumes[0]?.kind==="modifier" &&
             object.modifier_volumes[0]?.shape==="box" &&

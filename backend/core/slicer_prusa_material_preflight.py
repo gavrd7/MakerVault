@@ -439,9 +439,26 @@ def prepare_prusa_offline_xl_colour_candidate(
         {} if process_overrides is None else process_overrides)
     filaments=[resolved_prusa_profile(profile) for profile in filament_profiles]
     palette=compile_prusa_filament_palette(printer,filaments)
+    from .slicer_modifier_volumes import validate_modifier_volumes
+    from .slicer_prusa_colour_project import qualified_prusa_painted_volume_stack
+    try:
+        volumes=validate_modifier_volumes(row.get("modifier_volumes"))
+    except (ValueError,TypeError) as exc:
+        raise SlicerProfileError("Invalid native painted XL modifier.") from exc
+    paired=len(volumes)==2
+    if paired and (
+            topology["kind"]!="independent_tools" or
+            topology["logical_tool_count"]!=5 or
+            len(colour_tool_indices)!=1 or
+            not qualified_prusa_painted_volume_stack(volumes) or
+            row.get("variable_layer_profile") or
+            any((row.get(key) or {}).get("regions")
+                for key in ("support_paint","seam_paint","fuzzy_skin_paint"))):
+        raise SlicerProfileError(
+            "Native painted XL modifier/cavity pair requires one XL5 wall and disjoint box volumes.")
     project=build_prusa_colour_candidate(
         row,raw,printer_ini=printer,colour_tool_indices=colour_tool_indices,
-        bed_width=bed_width,bed_depth=bed_depth)
+        bed_width=bed_width,bed_depth=bed_depth,research_compound=paired)
     if len(colour_tool_indices)==4:
         from slicer_worker.prusa_four_wall_audit import four_painted_wall_regions
         from slicer_worker.runner import WorkerError

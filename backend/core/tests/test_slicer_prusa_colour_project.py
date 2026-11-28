@@ -1437,6 +1437,28 @@ class PrusaIndependentColourModelProjectTests(TestCase):
             self.assertIn("Metadata/Prusa_Slicer_layer_config_ranges.xml",
                           archive.namelist())
 
+    def test_single_xl_compound_requires_signed_native_pair(self):
+        from scripts.prusa_native_colour_composition_smoke import primitive
+        from core.slicer_prusa_colour_project import build_prusa_colour_candidate
+        from slicer_worker.prusa_offline_contract import validate_prusa_offline_xl_colour_inputs
+        item,raw=self.two_sources()[0]
+        item["modifier_volumes"]=[
+            primitive("modifier",-41),primitive("negative",-29)]
+        printer=ini("0.4,0.4,0.4,0.4,0.4","0")
+        project=build_prusa_colour_candidate(
+            item,raw,printer_ini=printer,colour_tool_indices={1:1},
+            bed_width=250,bed_depth=210,research_compound=True)
+        from slicer_worker.prusa_colour_compound import qualified_prusa_colour_compound
+        self.assertTrue(qualified_prusa_colour_compound(project))
+        from slicer_worker.prusa_material_validation import validate_prusa_material_candidate
+        receipt=validate_prusa_material_candidate(
+            project,printer_ini=printer,colour=True,independent_colour=True,
+            compound_colour=True)
+        self.assertEqual(receipt["tools"],(1,2))
+        with self.assertRaises(WorkerError):
+            validate_prusa_material_candidate(
+                project,printer_ini=printer,colour=True,independent_colour=True)
+
     def test_multi_colour_preserves_independent_layer_ranges_on_xl(self):
         from core.slicer_prusa_colour_project import build_prusa_multi_colour_candidate
         from slicer_worker.prusa_multi_colour import inspect_prusa_multi_colour

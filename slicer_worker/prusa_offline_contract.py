@@ -234,11 +234,16 @@ def validate_prusa_offline_xl_colour_inputs(*, project, printer, filament, proce
             painted_layers=LAYER_RANGES in archive.namelist()
     except (TypeError,ValueError,OSError,zipfile.BadZipFile):
         raise WorkerError("Invalid native Prusa painted layer archive.") from None
+    from .prusa_colour_compound import qualified_prusa_colour_compound
+    compound=qualified_prusa_colour_compound(project)
+    if compound and (count!=5 or selected!=(1,) or tools is not None or painted_layers):
+        raise WorkerError(
+            "Prusa independent painted modifier/cavity requires one XL5 T1 wall.")
     if painted_layers and (len(selected)!=1 or tools is not None):
         raise WorkerError("Object-local painted layer heights require one independent swatch.")
     receipt=validate_prusa_material_candidate(
         project, printer_ini=printer, colour=True, independent_colour=True,
-        painted_layers=painted_layers)
+        compound_colour=compound,painted_layers=painted_layers)
     expected=tuple(sorted((1, *(t+1 for t in selected))))
     if receipt["objects"]!=1 or receipt["tools"]!=expected or receipt["wipe_tower"]:
         raise WorkerError("Prusa XL painted model tool mapping changed: native="+repr(receipt["tools"])+" expected="+repr(expected))
