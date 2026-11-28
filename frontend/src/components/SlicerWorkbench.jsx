@@ -4,7 +4,8 @@ import { Modal } from "./Common";
 import { FileModelViewerModal, ModelThumbnail } from "./ModelViewer";
 import PrinterStartGcodeModal from "./PrinterStartGcodeModal";
 import GcodeViewerModal from "./GcodeViewerModal";
-import SlicerPlateEditor from "./SlicerPlateEditor";
+import SlicerPlateEditor, { newPlateInstance } from "./SlicerPlateEditor";
+import { threeMfGeometryToStl } from "./slicer3mfGeometry";
 import SlicerPrepareWorkspace from "./SlicerPrepareWorkspace";
 import {movePrintablesPreservingVolumes} from "./slicerPlateVolumeTransfers.js";
 import {canonicalPlate, hydratePlateObjects, updateCanonicalPlate} from "./slicerPlateVolumes.js";
@@ -243,9 +244,46 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setBusy(true);setError("");setNotice("");
     try{
       const data=new FormData();data.append("file",file);
-      const result=await apiFetch("/api/printing/slicer/projects/import/",{
-        method:"POST",body:data,
-      });
+      let result;
+      try {
+        result=await apiFetch("/api/printing/slicer/projects/import/",{
+          method:"POST",body:data,
+        });
+      } catch (err) {
+        // An external Creality/Bambu/Prusa 3MF is a valid geometry container,
+        // but it has no MakerVault project manifest. Reuse the exact same
+        // bounded 3MFLoader → STL → private upload flow as "Add model".
+        // Never silently substitute this path for a corrupt MakerVault project.
+        if (err.code !== "external_3mf_project") throw err;
+        const converted=await threeMfGeometryToStl(file);
+        const upload=new FormData();
+        upload.append("file",converted.file);
+        const stored=await apiFetch("/api/printing/slicer/meshes/temporary/",{
+          method:"POST",body:upload,
+        });
+        if (!stored?.asset_id) throw new Error("Could not store external 3MF geometry in the private slicer workspace.");
+        const assetId=String(stored.asset_id);
+        const plateId="plate-1";
+        const instance=newPlateInstance(assetId);
+        setProjectPlates([{id:plateId,name:"Plate 1",objects:[instance],volumes:[]}]);
+        setActivePlateId(plateId);
+        setPlateValidation(null);
+        setPlateLocalAssets(current=>[...current,{
+          id:assetId,category:"mesh",name:converted.file.name,
+          filename:converted.file.name,url:URL.createObjectURL(converted.file),
+          localOnly:true,
+        }]);
+        update("input_asset_id",assetId);
+        manuallyColouredModels.current=new Set();
+        setProjectName(file.name.replace(/\.3mf$/i,"")||"Imported project");
+        setEditorOpen(true);
+        setNotice("Opened external 3MF as editable plate geometry ("+
+          converted.meshes+" mesh"+(converted.meshes===1?"":"es")+"). "+
+          "Native manufacturer settings, painting and separate part editing were not restored; "+
+          "review your selected MakerVault profiles before slicing."+
+          (converted.exceedsPackagedSliceLimit?" The model exceeds the packaged slicing triangle limit.":""));
+        return;
+      }
       // Imported project volumes are canonical plate-level records, not STL
       // children. Migrate legacy inline world regions without losing them.
       setProjectPlates(result.plates.map(canonicalPlate));
