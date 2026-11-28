@@ -1422,8 +1422,8 @@ def official_profiles(request):
             provider = sources.get(selected)
             return JsonResponse({
                 "engine": selected,
-                "vendors": (available_official_vendors(version) if selected == "orcaslicer" else
-                            available_prusa_vendors(version) if selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION else provider[0]()) if provider else [],
+                "vendors": (provider[0](version) if selected in {"orcaslicer", "crealityprint", "bambustudio"} or
+                            (selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION) else provider[0]()) if provider else [],
                 "versions": approved_catalogue_versions(selected),
                 "selected_version": version,
                 "source_engine_version": selected_release.version,
@@ -1448,8 +1448,11 @@ def official_profiles(request):
                           orca_catalogue_models(request.GET.get("vendor", "Creality"), version)
                           if selected == "orcaslicer" else
                           prusa_catalogue_models(request.GET.get("vendor", "PrusaResearch"), version)
-                          if selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION else provider(request.GET.get(
-                               "vendor", "PrusaResearch" if selected == "prusaslicer" else "Creality")))
+                          if selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION else
+                          provider(request.GET.get("vendor", "Creality"), version)
+                          if (selected == "crealityprint" and version != OFFICIAL_CRE_VERSION) or
+                             (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) else
+                          provider(request.GET.get("vendor", "PrusaResearch" if selected == "prusaslicer" else "Creality")))
             except OfficialProfileError as exc:
                 return _error(str(exc), 400)
             return JsonResponse({"engine": selected, "models": models})
@@ -1504,6 +1507,9 @@ def official_profiles(request):
                                     if selected == "orcaslicer" else
                                     prusa_catalogue_models(request.GET.get("vendor", "PrusaResearch"), version)
                                     if selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION else
+                                    model_catalogues[selected](request.GET.get("vendor", "Creality"), version)
+                                    if (selected == "crealityprint" and version != OFFICIAL_CRE_VERSION) or
+                                       (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) else
                                     model_catalogues[selected](request.GET.get(
                                          "vendor", "PrusaResearch" if selected == "prusaslicer" else "Creality")))
                 if chosen_model not in catalogue_models:
@@ -1534,6 +1540,9 @@ def official_profiles(request):
                        search_prusa_profiles(*args, printer_model=printer_model, version=version,
                                              **page_kwargs)
                        if selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION else
+                       searcher(*args, printer_model=printer_model, version=version, **page_kwargs)
+                       if (selected == "crealityprint" and version != OFFICIAL_CRE_VERSION) or
+                          (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) else
                        searcher(*args, printer_model=printer_model, **page_kwargs) if printer_model else
                        searcher(*args, **page_kwargs))
             results["printer_model_filter"] = printer_model
