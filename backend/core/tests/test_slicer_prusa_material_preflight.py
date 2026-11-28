@@ -483,7 +483,7 @@ class PrusaOfflineMmuPreflightTests(TestCase):
         self.assertEqual(result,b"authenticated-dual-painted-gcode")
         audit.assert_called_once_with(
             result,prepared["model"],printer_ini=prepared["printer"],
-            tower=prepared["tower"])
+            tower=prepared["tower"],process_ini=prepared["process"])
         self.assertEqual(
             remote.call_args.kwargs["prusa_offline_multi_colour"]["tools"],
             [1,2])

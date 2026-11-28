@@ -224,8 +224,26 @@ def main(binary,vendor):
             run_prusa,Path(binary),work,timeout_seconds=300,
             max_bytes=64*1024*1024)
         audit_prusa_positive_e(gcode)
-        proof=audit_prusa_multi_colour_gcode(
-            gcode,expanded,printer_ini=printer,tower=(55,150,0,250,210))
+        # Capture exact moving, explicitly typed tower deposition for every
+        # selected tool. Never suppress the strict production audit failure.
+        from slicer_worker.runner import WorkerError
+        try:
+            proof=audit_prusa_multi_colour_gcode(
+                gcode,expanded,printer_ini=printer,tower=(55,150,0,250,210))
+        except WorkerError:
+            active=None
+            role=""
+            movements={0:0,2:0,4:0}
+            for line in gcode.decode("utf-8").splitlines():
+                if line.startswith(";TYPE:"):
+                    role=line.partition(":")[2].strip().lower()
+                elif line.startswith("T") and line[1:].isdigit():
+                    active=int(line[1:])
+                elif line.startswith(("G1 ","G01 ")) and role=="wipe tower" and active in movements:
+                    if " E" in line and (" X" in line or " Y" in line):
+                        movements[active]+=1
+            print("Expanded MMU tower evidence by active tool",movements,flush=True)
+            raise
         print("PASS: expanded native T4/T2/T4 painted ModelParts",
               proof,hashlib.sha256(gcode).hexdigest(),flush=True)
 

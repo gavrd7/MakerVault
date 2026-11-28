@@ -160,7 +160,7 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                 if any(not math.isfinite(n) for box in (front,back) for n in box):
                     raise ValueError("Invalid native Prusa painted wall footprint.")
                 receipt.append({"tool":tool,"painted":front,"unpainted":back,
-                                "bounds":bounds})
+                                "bounds":bounds,"layer_bands":layer_bands})
         # Neither object may overlap any face region of the other, otherwise
         # extrusion toolpaths cannot be attributed to independent sources.
         for i,left in enumerate(receipt):
