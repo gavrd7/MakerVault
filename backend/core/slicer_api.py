@@ -1575,7 +1575,7 @@ def official_profiles(request):
                             else default_catalogue_version(engine))
         release = resolve_official_release(engine, selected_version)
         if (source != release.source
-                or (ref != release.ref and engine not in {"orcaslicer", "prusaslicer"})):
+                or (ref != release.ref and engine not in {"orcaslicer", "prusaslicer", "crealityprint", "bambustudio"})):
             raise ValueError("Official provider configuration differs from the reviewed release.")
         version, source, ref = release.version, release.source, release.ref
         kind = selection.get("kind")
