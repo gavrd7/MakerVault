@@ -3,7 +3,7 @@
 Separate from OrcaSlicer; imported profiles remain unverified candidates.
 Profile sources follow the pinned Creality Print release, not printer brands.
 This source tag is for profile discovery only, not verified CLI execution.
-Pinning to 7.3.1 is essential: 7.3.0's K2 change_filament_gcode is 212
+Exact release selection is essential: 7.3.0's K2 change_filament_gcode is 212
 characters, whereas 7.3.1's is 7183 and contains the vendor purge
 sequence. A native 7.3.1 engine must not silently import 7.3.0 machine
 scripts under a 7.3.1 version label.
@@ -20,6 +20,17 @@ ENGINE_VERSION = "7.3.1"
 SOURCE = "CrealityOfficial/CrealityPrint"
 REF = "v7.3.1"
 BASE = f"https://raw.githubusercontent.com/{SOURCE}/{REF}/resources/profiles"
+
+
+def _release(version):
+    from .slicer_official_release_resolver import resolve_official_release
+    return resolve_official_release(ENGINE, version)
+
+
+def _base(version):
+    release = _release(version)
+    return f"https://raw.githubusercontent.com/{release.source}/{release.ref}/resources/profiles"
+
 # Pinned v7.3.1 manifest basenames, excluding non-profile metadata JSON.
 VENDORS = ("Anker", "Anycubic", "Artillery", "BBL", "BIQU", "CONSTRUCT3D", "Comgrow", "Creality", "Custom", "Dremel", "Elegoo", "FLSun", "Flashforge", "FlyingBear", "Folgertech", "InfiMech", "Kingroon", "MagicMaker", "OrcaArena", "Peopoly", "Positron3D", "Prusa", "Qidi", "Raise3D", "Ratrig", "SecKit", "Snapmaker", "Sovol", "Tronxy", "TwoTrees", "UltiMaker", "Vivedino", "Voron", "Voxelab", "Vzbot", "Wanhao",)
 KINDS = {"printer": "machine_list", "filament": "filament_list", "process": "process_list"}
@@ -27,11 +38,11 @@ MAX_INDEX = 512 * 1024
 MAX_PRESET = 1024 * 1024
 
 
-@lru_cache(maxsize=16)
-def _manifest(vendor="Creality"):
+@lru_cache(maxsize=128)
+def _manifest(vendor="Creality", version=ENGINE_VERSION):
     if vendor not in VENDORS:
         raise OfficialProfileError("Unsupported pinned Creality Print manufacturer catalogue.")
-    index, _raw = _get_json(BASE + "/" + vendor + ".json", MAX_INDEX)
+    index, _raw = _get_json(_base(version) + "/" + vendor + ".json", MAX_INDEX)
     if not isinstance(index.get("name"), str) or not 1 <= len(index["name"]) <= 100:
         raise OfficialProfileError("Upstream catalogue identity is invalid.")
     for key in KINDS.values():
@@ -40,17 +51,20 @@ def _manifest(vendor="Creality"):
     return index
 
 
-def available_creality_vendors():
+def available_creality_vendors(version=ENGINE_VERSION):
     """Pinned native Creality Print profile sources; not printer compatibility claims."""
+    _release(version)
     return [{"id": vendor, "label": vendor} for vendor in VENDORS]
 
 
-def _entries(kind, vendor="Creality"):
+def _entries(kind, vendor="Creality", version=ENGINE_VERSION):
     if kind not in KINDS:
         raise OfficialProfileError("Unknown Creality profile kind.")
     root = "machine" if kind == "printer" else kind
     entries = []
-    for row in _manifest(vendor)[KINDS[kind]]:
+    _release(version)
+    manifest = _manifest(vendor) if version == ENGINE_VERSION else _manifest(vendor, version)
+    for row in manifest[KINDS[kind]]:
         if not isinstance(row, dict):
             continue
         name, subpath = row.get("name"), row.get("sub_path")
@@ -64,29 +78,30 @@ def _entries(kind, vendor="Creality"):
     return entries
 
 
-def official_catalogue_models(vendor="Creality"):
-    return models_from_machines(_entries("printer", vendor))
+def official_catalogue_models(vendor="Creality", version=ENGINE_VERSION):
+    return models_from_machines(_entries("printer", vendor, version))
 
 
-def search_creality_profiles(query, kind, vendor="Creality", printer_model=None):
+def search_creality_profiles(query, kind, vendor="Creality", printer_model=None, version=ENGINE_VERSION):
+    release = _release(version)
     if vendor not in VENDORS or not isinstance(query, str) or len(query.strip()) > 80:
         raise OfficialProfileError("Choose an upstream manufacturer catalogue; search terms must be 80 characters or fewer.")
     term = query.strip().casefold()
-    matches = [(name, path) for name, path in _entries(kind, vendor) if not term or fuzzy_name_match(name, term)]
+    matches = [(name, path) for name, path in _entries(kind, vendor, version) if not term or fuzzy_name_match(name, term)]
     if printer_model:
         matches = narrow_catalogue(matches, kind, printer_model)
     return {
-        "engine": ENGINE, "engine_version": ENGINE_VERSION,
+        "engine": ENGINE, "engine_version": release.version,
         "vendor": vendor, "kind": kind,
-        "source": SOURCE, "ref": REF,
+        "source": release.source, "ref": release.ref,
         "profiles": [{"name": name, "sub_path": path} for name, path in matches[:40]],
         "total_matches": len(matches),
         "import_status": "candidate_only",
     }
 
 
-def fetch_creality_profile(kind, name, subpath, vendor="Creality"):
-    if vendor not in VENDORS or (name, subpath) not in _entries(kind, vendor):
+def fetch_creality_profile(kind, name, subpath, vendor="Creality", version=ENGINE_VERSION):
+    if vendor not in VENDORS or (name, subpath) not in _entries(kind, vendor, version):
         raise OfficialProfileError("Native preset is not in the pinned engine catalogue.")
     obj, raw = _get_json(BASE + "/" + vendor + "/" + subpath, MAX_PRESET)
     expected = "machine" if kind == "printer" else kind
