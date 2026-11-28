@@ -237,10 +237,10 @@ def run_probe(*, engine, version, binary, printer, filament, process, timeout=12
         raise WorkerError("Only approved candidate engine identifiers are supported by this probe.")
     if bambu_core_3mf and (engine != "bambustudio" or model is not None):
         raise WorkerError("Fixed Bambu 3MF fixture is only for Bambu with no external model.")
-    if engine == "bambustudio" and (version != "02.09.01.70" or expected_objects != 1
+    if engine == "bambustudio" and (not isinstance(version, str) or not re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", version) or expected_objects != 1
             or expected_islands != 1 or model is not None or second_filament is not None
             or audit_changeovers or verify_object_effects):
-        raise WorkerError("Bambu probe requires pinned v02.09.01.70, a single STL or fixed 3MF and one filament.")
+        raise WorkerError("Bambu probe requires an exact four-component native release, one STL or fixed 3MF and one filament.")
     if not isinstance(version, str) or not 1 <= len(version) <= 80:
         raise WorkerError("A pinned engine version is required.")
     if not isinstance(timeout, int) or not 1 <= timeout <= 900:
