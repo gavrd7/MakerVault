@@ -1700,17 +1700,21 @@ class PrusaIndependentColourModelProjectTests(TestCase):
         self.assertIn("curved",signed[0])
         self.assertIn("painted",signed[1])
 
-    def test_missing_second_painted_model_cannot_be_silently_encoded(self):
+    def test_plain_neighbour_remains_t0_without_forged_colour(self):
         from core.slicer_prusa_colour_project import (
             build_prusa_multi_colour_candidate)
+        from slicer_worker.prusa_multi_colour import inspect_prusa_multi_colour
         rows=self.two_sources()
-        with self.assertRaises(SlicerProfileError):
-            build_prusa_multi_colour_candidate(
-                [(rows[0][0],rows[0][1]),
-                 ({**rows[1][0],"colour_paint":None},rows[1][1])],
-                printer_ini=ini("0.4,0.4,0.4,0.4,0.4","1"),
-                colour_tool_indices={1:1,2:2},
-                bed_width=250,bed_depth=210)
+        project=build_prusa_multi_colour_candidate(
+            [(rows[0][0],rows[0][1]),
+             ({**rows[1][0],"colour_paint":None},rows[1][1])],
+            printer_ini=ini("0.4,0.4,0.4,0.4,0.4","0"),
+            colour_tool_indices={1:1}, bed_width=250,bed_depth=210)
+        signed=inspect_prusa_multi_colour(
+            project,printer_ini=ini("0.4,0.4,0.4,0.4,0.4","0"),
+            tower=None)
+        self.assertEqual([row["tool"] for row in signed],[1,0])
+        self.assertTrue(signed[1]["plain_model"])
 
 
 class PrusaSlantedFacetIndexTests(TestCase):
