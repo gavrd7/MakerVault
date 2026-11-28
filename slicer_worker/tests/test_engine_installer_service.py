@@ -280,10 +280,6 @@ class InstallerTests(unittest.TestCase):
                     installer.OPERATIONS.clear()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_new_bambu_release_is_discovered_without_changing_legacy_digest(self):
         from io import BytesIO
         newest = "02.10.00.01"
@@ -308,7 +304,7 @@ if __name__ == "__main__":
             if "bambulab/BambuStudio" in url:
                 return BytesIO(json.dumps(releases).encode())
             return BytesIO(b"[]")
-        with patch.object(installer.platform, "machine", return_value="x86_64"), \\
+        with patch.object(installer.platform, "machine", return_value="x86_64"), \
              patch.object(installer, "_request", side_effect=request):
             actual = [r for r in installer.release_catalogue()
                       if r["engine"] == "bambustudio"]
@@ -317,3 +313,8 @@ if __name__ == "__main__":
         self.assertEqual(next(r for r in actual if r["version"] == newest)["bundle_sha256"], "c" * 64)
         self.assertEqual(next(r for r in actual if r["version"] == installer.BAMBU_VERSION)["binary_sha256"],
                          installer.BAMBU_RUNTIME_SHA256)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
