@@ -343,6 +343,7 @@ def _decode_payload(payload):
             "partial_wall":receipt["partial_wall"],
             "partial_top":receipt["partial_top"],
             "partial_curved":receipt["partial_curved"],
+            **({"partial_planar_xy":True} if receipt["partial_planar_xy"] else {}),
             "dual_partial":receipt["dual_partial"],
             "compound_volume":receipt["compound_volume"],
             "colour_fuzzy":receipt["colour_fuzzy"],
@@ -606,6 +607,11 @@ class Handler(BaseHTTPRequestHandler):
                         audit_prusa_curved_surface_gcode(
                             data, files["model"], tool=details["tool"],
                             tower=details["tower"])
+                    elif details.get("partial_planar_xy"):
+                        from .prusa_curved_surface import audit_prusa_curved_surface_gcode
+                        audit_prusa_curved_surface_gcode(
+                            data, files["model"], tool=details["tool"],
+                            tower=details["tower"],allow_planar=True)
                     else:
                         audit_prusa_offline_colour_gcode(
                             data,files["model"],printer_ini=files["printer_profile"],

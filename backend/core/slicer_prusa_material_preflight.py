@@ -338,6 +338,7 @@ def prepare_prusa_offline_colour_candidate(
             "partial_wall":receipt.get("partial_wall", False),
             "partial_top":receipt["partial_top"],
             "partial_curved":receipt["partial_curved"],
+            "partial_planar_xy":receipt["partial_planar_xy"],
             **({"tool":selected[0]} if len(selected)==1 else {})}
 
 
@@ -380,6 +381,11 @@ def slice_prusa_offline_colour_candidate(job_id, **prepared):
         audit_prusa_curved_surface_gcode(
             output, candidate["model"], tool=candidate["tool"],
             tower=candidate["tower"])
+    elif candidate["partial_planar_xy"]:
+        from slicer_worker.prusa_curved_surface import audit_prusa_curved_surface_gcode
+        audit_prusa_curved_surface_gcode(
+            output, candidate["model"], tool=candidate["tool"],
+            tower=candidate["tower"],allow_planar=True)
     else:
         audit_prusa_offline_colour_gcode(
             output,candidate["model"],printer_ini=candidate["printer"],

@@ -168,8 +168,8 @@ def validate_prusa_offline_colour_inputs(*, project, printer, filament, process,
     else:
         from .prusa_partial_surface import qualified_prusa_single_colour_mode
         mode = qualified_prusa_single_colour_mode(project, tool)
-        if mode=="split_planar_xy":
-            raise WorkerError("Prusa MMU rotated vertical colour lacks independent native proof.")
+        if mode=="split_planar_xy" and (count!=5 or tool!=1):
+            raise WorkerError("Rotated vertical MMU paint requires qualified MMU5 T1.")
         if mode=="split_slanted":
             raise WorkerError(
                 "Prusa MMU angled painted faces still lack independent native "
@@ -189,7 +189,8 @@ def validate_prusa_offline_colour_inputs(*, project, printer, filament, process,
             "dual_partial": (dual and dual_mode == "split_opposite"),
             "partial_wall": (not dual and mode == "split_wall"),
             "partial_top": (not dual and mode == "split_top"),
-            "partial_curved": (not dual and mode == "split_curved")}
+            "partial_curved": (not dual and mode == "split_curved"),
+            "partial_planar_xy": (not dual and mode == "split_planar_xy")}
 
 
 def validate_prusa_offline_xl_colour_inputs(*, project, printer, filament, process,
