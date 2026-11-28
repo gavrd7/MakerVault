@@ -157,8 +157,8 @@ class PrusaSingleMaterialAdmissionTests(TestCase):
             "elefant_foot_compensation": .18,
         }
         source = "".join(
-            f"{FIELDS[key][0]} = {('0' if key in ('support_interface_top_layers', 'support_threshold_angle') else '1')}\n"
-            for key in edits
+            f"{FIELDS[key][0]} = {value}\n"
+            for key,value in edits.items()
         ).encode()
         fields = prusa_process_schema(source)
         self.assertEqual(set(fields), set(edits))
