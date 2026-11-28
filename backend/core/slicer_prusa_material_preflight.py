@@ -241,8 +241,7 @@ def prepare_prusa_offline_colour_candidate(
     if (topology["kind"]!="single_nozzle_changer" or
             not 2<=topology["logical_tool_count"]<=5 or
             any(tool>=topology["logical_tool_count"] for tool in colour_tool_indices.values()) or
-            len(filament_profiles)!=topology["logical_tool_count"] or
-            any(v>=topology["logical_tool_count"] for v in colour_tool_indices.values())):
+            len(filament_profiles)!=topology["logical_tool_count"]):
         raise SlicerProfileError("Prusa native painting requires a qualified MMU tool palette.")
     process=apply_prusa_process_overrides(
         resolved_prusa_profile(process_profile),
@@ -561,11 +560,11 @@ def prepare_prusa_offline_multi_colour_candidate(
     rows,tools,purge_matrix,tower_xy,bed_width,bed_depth,
     colour_tool_indices,process_overrides=None
 ):
-    """Compile two independently painted private ModelParts on a native MMU.
+    """Compile independently painted private ModelParts on a native MMU.
 
     Every selected source is independently fingerprinted and imported via
     MakerVault's existing Prusa colour encoder; the worker verifies the
-    signed T1/T2 source objects, their separated footprints and final
+    signed source objects, their separated footprints and final
     positive-E G-code before the owner may store the resulting slice.
     """
     if (type(owner_id) is not int or owner_id<1 or
@@ -615,7 +614,8 @@ def prepare_prusa_offline_multi_colour_candidate(
     topology=prusa_machine_topology(printer)
     if (topology["kind"]!="single_nozzle_changer" or
             not 2<=topology["logical_tool_count"]<=5 or
-            len(filament_profiles)!=topology["logical_tool_count"]):
+            len(filament_profiles)!=topology["logical_tool_count"] or
+            any(v>=topology["logical_tool_count"] for v in colour_tool_indices.values())):
         raise SlicerProfileError("Native Prusa independently painted models need a qualified MMU.")
     native_process=apply_prusa_process_overrides(
         resolved_prusa_profile(process_profile),
@@ -647,7 +647,7 @@ def prepare_prusa_offline_multi_colour_candidate(
 
 
 def slice_prusa_offline_multi_colour_candidate(job_id, **prepared):
-    """Only return two separately painted ModelParts with audited T1/T2 G-code."""
+    """Only return separately painted ModelParts with audited native G-code."""
     from .slicer_worker_client import run_remote_job
     from slicer_worker.prusa_multi_colour import audit_prusa_multi_colour_gcode
     candidate=prepare_prusa_offline_multi_colour_candidate(**prepared)

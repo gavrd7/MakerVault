@@ -236,8 +236,8 @@ export default function PrusaNativeToolEditor({
           both deposited effects audited. MMU also accepts independent
           painted models based on T0, with complete exterior colour walls
           bound to the selected native palette and each tool's native
-          wipe-tower purge checked. Split multi-model masks, curved surfaces with other MMU/INDX/XL tools, split multi-model
-          masks, alternate head combinations and overlapping mixed edits
+          wipe-tower purge checked. Split multi-model masks, curved surfaces with other MMU/INDX/XL tools,
+          alternate head combinations and overlapping mixed edits
           still require native toolpath qualification.</p>
         {paintedSlots.map(slot=><label key={slot} style={{display:"block",marginBottom:8}}>
           Painted swatch {slot} — native Prusa tool

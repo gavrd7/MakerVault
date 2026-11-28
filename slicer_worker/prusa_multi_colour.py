@@ -25,8 +25,7 @@ PARTS=frozenset((MODEL,CONFIG,"[Content_Types].xml","_rels/.rels",TOWER))
 def inspect_prusa_multi_colour(project, *, printer_ini, tower):
     """Revalidate each distinct signed object as an isolated native candidate.
 
-    Only two nonintersecting complete vertical colour masks are currently
-    qualified. Do not silently broaden this admission to multi-object
+    Each model must retain a nonintersecting complete vertical colour mask. Do not silently broaden this admission to multi-object
     partial or overlapping masks based on a successful 3MF import.
     """
     if not isinstance(project,bytes) or not 0<len(project)<=32*1024*1024:

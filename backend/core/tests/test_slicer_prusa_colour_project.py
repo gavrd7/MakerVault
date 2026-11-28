@@ -1327,6 +1327,47 @@ class PrusaIndependentColourModelProjectTests(TestCase):
                 ("\n".join(commands[:commands.index("T2")])+"\n").encode(),
                 project,printer_ini=printer,tower=(55,150,0,250,210))
 
+    def test_three_independent_models_keep_repeated_nonconsecutive_tools(self):
+        from core.slicer_prusa_colour_project import build_prusa_multi_colour_candidate
+        from core.slicer_prusa_wipe_tower import add_prusa_native_wipe_tower
+        from slicer_worker.prusa_multi_colour import (
+            inspect_prusa_multi_colour,audit_prusa_multi_colour_gcode)
+        rows=self.two_sources()
+        rows.append(({**rows[0][0],"asset_id":"third","x_mm":-85,
+                      "y_mm":-55},rows[0][1]))
+        printer=ini("0.4,0.4,0.4,0.4,0.4","1")
+        project=build_prusa_multi_colour_candidate(
+            rows,printer_ini=printer,colour_tool_indices={1:4,2:2},
+            bed_width=250,bed_depth=210)
+        project=add_prusa_native_wipe_tower(
+            project,x_mm=55,y_mm=150,rotation_deg=0,
+            bed_width=250,bed_depth=210)
+        tower=(55,150,0,250,210)
+        signed=inspect_prusa_multi_colour(
+            project,printer_ini=printer,tower=tower)
+        self.assertEqual(tuple(row["tool"] for row in signed),(4,2,4))
+        commands=["G90","M83","G92 E0"]
+        for source in signed:
+            for kind,tool in (("painted",source["tool"]),("unpainted",0)):
+                lo,hi,low,high=source[kind]
+                y=(low+high)/2
+                commands.extend([f"T{tool}",";TYPE:External perimeter",
+                                 f"G0 X{lo+.1} Y{y} Z6"])
+                for n in range(32):
+                    commands.append(f"G1 X{lo+.1+(hi-lo-.2)*(n+1)/32:.5f} Y{y} E.02")
+        for tool in (0,2,4):
+            commands.extend([f"T{tool}",";TYPE:Wipe tower","G0 X55 Y150 Z8"])
+            commands.extend([f"G1 X{55+(n+1)*.3:.4f} Y150 E.03"
+                             for n in range(15)])
+        payload=("\n".join(commands)+"\n").encode()
+        result=audit_prusa_multi_colour_gcode(
+            payload,project,printer_ini=printer,tower=tower)
+        self.assertEqual(len(result["per_model_wall_moves"]),3)
+        self.assertEqual(result["tower_extrusion_moves"],{0:15,2:15,4:15})
+        with self.assertRaises(WorkerError):
+            audit_prusa_multi_colour_gcode(
+                payload.replace(b"T4",b"T3"),project,printer_ini=printer,tower=tower)
+
     def test_missing_second_painted_model_cannot_be_silently_encoded(self):
         from core.slicer_prusa_colour_project import (
             build_prusa_multi_colour_candidate)

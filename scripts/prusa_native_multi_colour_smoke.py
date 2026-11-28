@@ -174,6 +174,37 @@ def main(binary,vendor):
               direct,proof,
               hashlib.sha256(gcode).hexdigest(),flush=True)
 
+    # Reuse exactly the same native project and auditor with three separated
+    # models, reordered nonconsecutive tools, and a repeated painted swatch.
+    # This is an additional genuine binary gate, not a mocked acceptance.
+    extra=({**rows[0][0],"asset_id":"third-painted","x_mm":-85,
+            "y_mm":-55},stl)
+    expanded=build_prusa_multi_colour_candidate(
+        [*rows,extra],printer_ini=printer,colour_tool_indices={1:4,2:2},
+        bed_width=250,bed_depth=210)
+    expanded=add_prusa_native_wipe_tower(
+        expanded,x_mm=55,y_mm=150,rotation_deg=0,
+        bed_width=250,bed_depth=210)
+    signed=inspect_prusa_multi_colour(
+        expanded,printer_ini=printer,tower=(55,150,0,250,210))
+    if tuple(obj["tool"] for obj in signed)!=(4,2,4):
+        raise AssertionError("Expanded native paint assignments changed.")
+    with TemporaryDirectory(prefix="prusa-expanded-painted-") as folder:
+        work=Path(folder)
+        for filename,data in (
+                ("input.3mf",expanded),("printer.ini",printer),
+                ("filament.ini",palette),("process.ini",process)):
+            (work/filename).write_bytes(data)
+        (work/"prusa-offline-colour.marker").write_text("v1")
+        _,gcode=run_prusa_mmu_with_numeric_recheck(
+            run_prusa,Path(binary),work,timeout_seconds=300,
+            max_bytes=64*1024*1024)
+        audit_prusa_positive_e(gcode)
+        proof=audit_prusa_multi_colour_gcode(
+            gcode,expanded,printer_ini=printer,tower=(55,150,0,250,210))
+        print("PASS: expanded native T4/T2/T4 painted ModelParts",
+              proof,hashlib.sha256(gcode).hexdigest(),flush=True)
+
 
 if __name__=="__main__":
     main(*sys.argv[1:])
