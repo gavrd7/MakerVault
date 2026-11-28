@@ -396,6 +396,22 @@ def slice_prusa_workbench_material(job, source_models):
     kind, prepared = prepare_prusa_workbench_material(job)
     if len(source_models) != len(prepared["tools"]):
         raise SlicerProfileError("Prusa native model source count changed.")
+    # This route returns before slicer_execution's ordinary native-palette
+    # block. Use the same central resolver with the *already authenticated*
+    # logical T0..Tn-1 assignments. A physical slot ID or RGB is never used
+    # to guess an extruder.
+    from .slicer_display_colours import resolve_loaded_job_colours
+    settings = job.settings or {}
+    bindings = None
+    if settings.get("prusa_native_tools") is None:
+        bindings = {row["slot_id"]: row["tool_index"] for row
+                    in settings["material_tool_bindings"]}
+    display_colours = resolve_loaded_job_colours(
+        job, [row for row, _source in source_models], bindings=bindings,
+        count=len(prepared["filament_profiles"]),
+        model_tools=[tool - 1 for tool in prepared["tools"]],
+        paint_tools=prepared.get("colour_tool_indices"))
+    prepared["display_colours"] = display_colours
     if (job.settings or {}).get("prusa_native_tools") is None:
         # The legacy physical-slot draft is an explicit operator mapping,
         # already owner/printer/tool-checked above. Prusa's native 3MF
