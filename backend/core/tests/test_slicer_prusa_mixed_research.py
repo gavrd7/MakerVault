@@ -1,0 +1,51 @@
+"""Research-only validation for a genuinely mixed painted/plain Prusa plate.
+
+These tests prove the native project keeps both sources. Production worker
+admission remains closed until positive-E attribution is qualified separately.
+"""
+import io
+import zipfile
+from unittest import TestCase
+from xml.etree import ElementTree as ET
+
+from core.slicer_prusa_3mf import build_prusa_native_3mf
+from core.slicer_prusa_colour_project import build_prusa_multi_colour_candidate
+from core.tests.test_slicer_prusa_machine_topology import ini
+from scripts.prusa_generate_mmu_paint import fixture
+from scripts.prusa_native_mixed_colour_research import mixed_plate
+from slicer_worker.prusa_3mf_validation import (
+    NS, COLOUR_FACET, validate_prusa_native_3mf,
+)
+
+
+class PrusaMixedPlateResearchTests(TestCase):
+    def test_one_signed_painted_model_one_true_plain_model(self):
+        raw, _, _, paint = fixture(include_paint=True)
+        printer = ini("0.4,0.4,0.4,0.4,0.4", "1")
+        left = {"asset_id": "painted", "x_mm": -35, "y_mm": 0, "z_mm": 0,
+                "rotation_deg": 0, "scale_percent": 100, "colour_paint": paint}
+        right = {"asset_id": "plain", "x_mm": 35, "y_mm": 0, "z_mm": 0,
+                 "rotation_deg": 0, "scale_percent": 100}
+        painted = build_prusa_multi_colour_candidate(
+            [(left, raw), ({**left, "asset_id": "temporary", "x_mm": 35}, raw)],
+            printer_ini=printer, colour_tool_indices={1: 1},
+            bed_width=250, bed_depth=210)
+        plain = build_prusa_native_3mf([(right, raw)],
+                                       bed_width=250, bed_depth=210)
+        candidate = mixed_plate(painted, plain)
+        proof = validate_prusa_native_3mf(candidate, research_colour=True)
+        self.assertEqual(proof["objects"], 2)
+        self.assertEqual(proof["paint_channels"], ["slic3rpe:MmPaintingVersion"])
+        with zipfile.ZipFile(io.BytesIO(candidate)) as archive:
+            model = ET.fromstring(archive.read("3D/3dmodel.model"))
+            resources = model.find(NS + "resources")
+            self.assertEqual(len(resources), 2)
+            painted_faces = resources[0].findall(
+                ".//" + NS + "triangles/" + NS + "triangle")
+            plain_faces = resources[1].findall(
+                ".//" + NS + "triangles/" + NS + "triangle")
+            self.assertTrue(any(COLOUR_FACET in face.attrib
+                                for face in painted_faces))
+            self.assertTrue(all(COLOUR_FACET not in face.attrib
+                                for face in plain_faces))
+            self.assertEqual(len(plain_faces), 12)
