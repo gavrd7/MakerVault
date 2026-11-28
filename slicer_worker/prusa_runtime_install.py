@@ -61,13 +61,16 @@ def _checked_members(archive):
     return members
 
 
-def unpack_reviewed_prusa(archive_path, destination, *, version=VERSION, source_commit=SOURCE_COMMIT,
-                          archive_digest=ARCHIVE_SHA256, archive_size=ASSET_SIZE):
+def unpack_reviewed_prusa(archive_path, destination, *, version=VERSION, source_commit=None,
+                          archive_digest=None, archive_size=None):
     """Verify pinned tar digest and manifest before returning a trusted binary.
 
     destination is the installer's fresh private staging directory.
     No version is activated here; caller commits the stage atomically.
     """
+    source_commit = SOURCE_COMMIT if source_commit is None else source_commit
+    archive_digest = ARCHIVE_SHA256 if archive_digest is None else archive_digest
+    archive_size = ASSET_SIZE if archive_size is None else archive_size
     if (not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version)
             or not re.fullmatch(r'[0-9a-f]{40}', source_commit)
             or not re.fullmatch(r'[0-9a-f]{64}', archive_digest)
