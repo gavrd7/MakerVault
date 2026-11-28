@@ -965,7 +965,7 @@ def process_queued_job(job_id):
                     mesh_pngs = prepared_plate_thumbnails(
                         source_models, colours,
                         model_tools=[tool - 1 for tool in plan["tools"]])
-            except (ValueError, OSError, OverflowError, MemoryError):
+            except Exception:
                 logger.warning("Prusa solid thumbnail unavailable for %s",
                                job.pk, exc_info=True)
             asset = (store_generated_gcode(job.pk, output, mesh_pngs=mesh_pngs)
@@ -1433,7 +1433,7 @@ def process_queued_job(job_id):
                 mesh_pngs = prepared_plate_thumbnails(
                     source_models, display_colours,
                     material_result["tool_bindings"] if material_result is not None else None)
-        except (ValueError, OSError, OverflowError, MemoryError):
+        except Exception:
             logger.warning("Solid thumbnail rendering unavailable for job %s", job.pk, exc_info=True)
         asset = (store_generated_gcode(job.pk, output, mesh_pngs=mesh_pngs)
                  if mesh_pngs else store_generated_gcode(job.pk, output))
