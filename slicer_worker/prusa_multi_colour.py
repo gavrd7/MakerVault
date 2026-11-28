@@ -153,9 +153,11 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                         elif name==CONFIG:
                             payload=ET.tostring(bare_config,encoding="utf-8",xml_declaration=True)
                         elif name==LAYER_RANGES:
-                            # No variable-Z is currently qualified on the
-                            # plain side of a multi-material mixed plate.
-                            raise ValueError("Plain mixed model cannot carry layer ranges.")
+                            # The isolated plain model has no layer schedule;
+                            # independently painted XL neighbours may have one.
+                            if layer_node is not None:
+                                raise ValueError("Plain mixed model cannot carry layer ranges.")
+                            continue
                         isolated.writestr(name,payload)
                 proof=validate_prusa_native_3mf(standalone.getvalue())
                 if proof["objects"]!=1 or proof["paint_channels"]:
@@ -318,7 +320,7 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
     if tower is not None:
         tx,ty=tower[:2]
         area=(tx-6,tx+65,ty-12,ty+45)
-    selected=sorted({source["tool"] for source in sources})
+    selected=sorted({source["tool"] for source in sources if source["tool"]!=0})
     active_tools=[0,*selected]
     counts=[{tool:{"painted":0,"plain":0} for tool in active_tools}
             for _ in sources]
