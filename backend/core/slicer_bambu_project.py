@@ -52,7 +52,9 @@ def _variant_values(document, count, key, low, high):
     return result
 
 
-def _mark_bambu_native_model(raw):
+def _mark_bambu_native_model(raw, version="02.09.01.70"):
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}", version):
+        raise SlicerProfileError("Invalid Bambu engine version.")
     try:
         root = safe_xml_fromstring(raw)
     except (ET.ParseError, DefusedXmlException) as exc:
@@ -62,7 +64,7 @@ def _mark_bambu_native_model(raw):
     existing = [(node.get("name"), node.text)
                 for node in root if node.tag == "{" + _CORE + "}metadata"
                 and node.get("name") in ("Application", "BambuStudio:3mfVersion")]
-    if existing == [("Application", "BambuStudio-02.09.01.70"),
+    if existing == [("Application", "BambuStudio-" + version),
                     ("BambuStudio:3mfVersion", "1")]:
         return raw
     for node in list(root):
@@ -70,7 +72,7 @@ def _mark_bambu_native_model(raw):
                 "Application", "BambuStudio:3mfVersion"):
             root.remove(node)
     for index, (name, value) in enumerate((
-            ("Application", "BambuStudio-02.09.01.70"),
+            ("Application", "BambuStudio-" + version),
             ("BambuStudio:3mfVersion", "1"))):
         node = ET.Element("{" + _CORE + "}metadata", {"name": name})
         node.text = value
@@ -102,7 +104,7 @@ def _field(document, key, *, label):
 
 
 def add_bambu_project_settings(project, *, printer, process, filaments,
-                               tool_colours):
+                               tool_colours, version="02.09.01.70"):
     """Bind N exact native filaments to N 3MF logical tools (2..16)."""
     if (not isinstance(project, bytes) or not 0 < len(project) <= project_archive_budget()
             or not isinstance(filaments, (list, tuple)) or not 2 <= len(filaments) <= 16
@@ -188,7 +190,7 @@ def add_bambu_project_settings(project, *, printer, process, filaments,
                             raise SlicerProfileError("Unsafe source native 3MF member.")
                         value = original.read(item.filename)
                         if item.filename == "3D/3dmodel.model":
-                            value = _mark_bambu_native_model(value)
+                            value = _mark_bambu_native_model(value, version)
                         target.writestr(item.filename, value)
                     target.writestr(_BAMBU, json.dumps(
                         vectors, ensure_ascii=False, separators=(",", ":")))
