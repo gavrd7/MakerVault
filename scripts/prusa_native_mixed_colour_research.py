@@ -176,12 +176,19 @@ def main(binary,vendor):
                           ("filament.ini",palette),("process.ini",process)):
             (work/name).write_bytes(data)
         (work/"prusa-offline-colour.marker").write_text("v1")
+        from slicer_worker.prusa_multi_colour import audit_prusa_multi_colour_gcode
+        def verify_output(gcode):
+            inspect_deposition(gcode)
+            return audit_prusa_multi_colour_gcode(
+                gcode,candidate,printer_ini=printer,
+                tower=(55,150,0,250,210),process_ini=process)
         _,gcode=run_prusa_mmu_with_numeric_recheck(
             run_prusa,Path(binary),work,timeout_seconds=300,max_bytes=64*1024*1024,
-            output_audit=inspect_deposition)
+            output_audit=verify_output)
         audit_prusa_positive_e(gcode)
-        print("RESEARCH PASS: one T1-painted and one plain T0 native ModelPart:",
-              inspect_deposition(gcode),hashlib.sha256(gcode).hexdigest(),flush=True)
+        print("RESEARCH PASS: signed painted/plain production auditor and "
+              "true Prusa 2.9.7 G-code:",verify_output(gcode),
+              hashlib.sha256(gcode).hexdigest(),flush=True)
 
 if __name__=="__main__":
     main(*sys.argv[1:])
