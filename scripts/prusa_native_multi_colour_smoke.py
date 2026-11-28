@@ -271,36 +271,6 @@ def main(binary,vendor):
         print("PASS: separate native painted ModelPart with typed modifier",
               proof,flush=True)
 
-    # Two different source-signed split masks on separate models.
-    def split(paint):
-        patch=paint["regions"][0]["patches"][0]
-        a,b,c=patch["polygon"]
-        ab=[(a[i]+b[i])/2 for i in range(3)]
-        ac=[(a[i]+c[i])/2 for i in range(3)]
-        return {**paint,"regions":[{"slot":paint["regions"][0]["slot"],
-                 "patches":[{"face":patch["face"],"polygon":[a,ab,ac]}]}]}
-    split_rows=[({**item,"colour_paint":split(item["colour_paint"])},raw)
-                for item,raw in rows]
-    split_project=build_prusa_multi_colour_candidate(
-        split_rows,printer_ini=printer,colour_tool_indices={1:1,2:2},
-        bed_width=250,bed_depth=210)
-    split_project=add_prusa_native_wipe_tower(
-        split_project,x_mm=55,y_mm=150,rotation_deg=0,bed_width=250,bed_depth=210)
-    tower=(55,150,0,250,210)
-    assert all("mask" in entry for entry in inspect_prusa_multi_colour(
-        split_project,printer_ini=printer,tower=tower))
-    with TemporaryDirectory(prefix="prusa-multi-split-paint-") as folder:
-        work=Path(folder)
-        for name,data in (("input.3mf",split_project),("printer.ini",printer),
-                          ("filament.ini",palette),("process.ini",process)):
-            (work/name).write_bytes(data)
-        (work/"prusa-offline-colour.marker").write_text("v1")
-        _,gcode=run_prusa_mmu_with_numeric_recheck(
-            run_prusa,Path(binary),work,timeout_seconds=300,max_bytes=64*1024*1024)
-        proof=audit_prusa_multi_colour_gcode(
-            gcode,split_project,printer_ini=printer,tower=tower)
-        print("PASS: native independently split painted walls",proof,flush=True)
-
     # Independent heads use the identical model/tool mapping with no tower.
     # XL5 uses its reviewed vendor preset; INDX8 uses the existing synthetic
     # eight-head fixture, not a claim of physical INDX pickup validation.
@@ -367,6 +337,37 @@ def main(binary,vendor):
             print("PASS: independent native multi-model colour",count,proof,
                   hashlib.sha256(gcode).hexdigest(),flush=True)
 
+
+    # Two different source-signed split masks on separate models.
+    def split(paint):
+        patches=[]
+        for patch in paint["regions"][0]["patches"]:
+            a,b,c=patch["polygon"]
+            ac=[(a[i]+c[i])/2 for i in range(3)]
+            patches.append({"face":patch["face"],"polygon":[a,b,ac]})
+        return {**paint,"regions":[{"slot":paint["regions"][0]["slot"],
+                 "patches":patches}]}
+    split_rows=[({**item,"colour_paint":split(item["colour_paint"])},raw)
+                for item,raw in rows]
+    split_project=build_prusa_multi_colour_candidate(
+        split_rows,printer_ini=printer,colour_tool_indices={1:1,2:2},
+        bed_width=250,bed_depth=210)
+    split_project=add_prusa_native_wipe_tower(
+        split_project,x_mm=55,y_mm=150,rotation_deg=0,bed_width=250,bed_depth=210)
+    tower=(55,150,0,250,210)
+    assert all("mask" in entry for entry in inspect_prusa_multi_colour(
+        split_project,printer_ini=printer,tower=tower))
+    with TemporaryDirectory(prefix="prusa-multi-split-paint-") as folder:
+        work=Path(folder)
+        for name,data in (("input.3mf",split_project),("printer.ini",printer),
+                          ("filament.ini",palette),("process.ini",process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-colour.marker").write_text("v1")
+        _,gcode=run_prusa_mmu_with_numeric_recheck(
+            run_prusa,Path(binary),work,timeout_seconds=300,max_bytes=64*1024*1024)
+        proof=audit_prusa_multi_colour_gcode(
+            gcode,split_project,printer_ini=printer,tower=tower)
+        print("PASS: native independently split painted walls",proof,flush=True)
 
     # Curved and planar models share a native project and source-scoped
     # 3D facet auditor; their paint assignments must remain independent.
