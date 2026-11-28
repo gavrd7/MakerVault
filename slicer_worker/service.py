@@ -343,7 +343,8 @@ def _decode_payload(payload):
             "partial_curved":receipt["partial_curved"],
             "dual_partial":receipt["dual_partial"],
             "compound_volume":receipt["compound_volume"],
-            "colour_fuzzy":receipt["colour_fuzzy"]}
+            "colour_fuzzy":receipt["colour_fuzzy"],
+            "colour_seam":receipt["colour_seam"]}
     if "prusa_offline_multi_colour" in payload:
         from .prusa_offline_contract import validate_prusa_offline_multi_colour_inputs
         details=payload["prusa_offline_multi_colour"]
@@ -610,6 +611,9 @@ class Handler(BaseHTTPRequestHandler):
                     if details.get("colour_fuzzy"):
                         from .prusa_colour_fuzzy import audit_prusa_colour_fuzzy_gcode
                         audit_prusa_colour_fuzzy_gcode(data,files["model"])
+                    if details.get("colour_seam"):
+                        from .prusa_colour_seam import audit_prusa_colour_seam_gcode
+                        audit_prusa_colour_seam_gcode(data,files["model"])
                 if files.get("prusa_offline_multi_colour"):
                     from .prusa_multi_colour import audit_prusa_multi_colour_gcode
                     details=files["prusa_offline_multi_colour"]

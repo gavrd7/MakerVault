@@ -94,6 +94,14 @@ def main(binary,vendor):
                 run_prusa,Path(binary),folder,timeout_seconds=300,
                 max_bytes=64*1024*1024)
             audit_prusa_positive_e(data)
+            if add:
+                from slicer_worker.prusa_offline_contract import validate_prusa_offline_colour_inputs
+                from slicer_worker.prusa_colour_seam import audit_prusa_colour_seam_gcode
+                signed=validate_prusa_offline_colour_inputs(
+                    project=project,printer=printer,filament=palette,process=process,
+                    tool=1,tower=[55,150,0,250,210])
+                assert signed["colour_seam"],signed
+                assert audit_prusa_colour_seam_gcode(data,project)["matching_layers"]>=5
             wall=painted_external_walls(data)
             if wall[1]["front"]<20 or wall[1]["back"]>2:
                 raise AssertionError(

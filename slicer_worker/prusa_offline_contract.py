@@ -145,15 +145,21 @@ def validate_prusa_offline_colour_inputs(*, project, printer, filament, process,
             raise WorkerError("Prusa offline painted purge entry is invalid.")
     from .prusa_colour_compound import qualified_prusa_colour_compound
     from .prusa_colour_fuzzy import qualified_prusa_colour_fuzzy
+    from .prusa_colour_seam import qualified_prusa_colour_seam
     compound = qualified_prusa_colour_compound(project)
     fuzzy = qualified_prusa_colour_fuzzy(project)
+    seam = qualified_prusa_colour_seam(project)
+    if seam and (dual or compound or fuzzy or tuple(selected)!=(1,)):
+        raise WorkerError("Native colour/seam requires T1 paint and opposite T0 seam.")
+    if seam and settings.get("seam_position")!="random":
+        raise WorkerError("Native colour/seam requires qualified random seam placement.")
     if (compound and (dual or tuple(selected)!=(1,))) or (
             fuzzy and (dual or compound or tuple(selected)!=(1,))):
         raise WorkerError(
             "Mixed Prusa paint needs exactly one signed T1 native effect.")
     receipt=validate_prusa_material_candidate(
         project,printer_ini=printer,colour=True,tower=tower,
-        compound_colour=compound,fuzzy_colour=fuzzy)
+        compound_colour=compound,fuzzy_colour=fuzzy,seam_colour=bool(seam))
     if receipt["objects"]!=1 or receipt["tools"]!=tuple(sorted((1, *(v+1 for v in selected)))):
         raise WorkerError("Prusa offline painted native tool selection changed.")
     if dual:
@@ -169,7 +175,7 @@ def validate_prusa_offline_colour_inputs(*, project, printer, filament, process,
         if mode=="split_curved" and tool!=1:
             raise WorkerError(
                 "Native Prusa MMU curved painting is qualified for T1 only.")
-    if (compound or fuzzy) and mode != "complete_wall":
+    if (compound or fuzzy or seam) and mode != "complete_wall":
         raise WorkerError(
             "Prusa colour with typed volumes or selective fuzzy needs "
             "the genuinely qualified complete T1 exterior wall.")
@@ -177,6 +183,7 @@ def validate_prusa_offline_colour_inputs(*, project, printer, filament, process,
             "tower":tower, "offline_only":True,
             "compound_volume": compound,
             "colour_fuzzy": fuzzy,
+            "colour_seam": bool(seam),
             "dual_partial": (dual and dual_mode == "split_opposite"),
             "partial_wall": (not dual and mode == "split_wall"),
             "partial_top": (not dual and mode == "split_top"),

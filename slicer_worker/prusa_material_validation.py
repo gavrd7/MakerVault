@@ -47,9 +47,12 @@ def _qualified_topology(printer_ini):
 
 def validate_prusa_material_candidate(data, *, printer_ini, tools=None, colour=False, tower=None,
                                       independent_colour=False, compound_colour=False,
-                                      fuzzy_colour=False, painted_layers=False):
+                                      fuzzy_colour=False, painted_layers=False,
+                                      seam_colour=False):
     if (type(compound_colour) is not bool or type(fuzzy_colour) is not bool or
-            type(painted_layers) is not bool or
+            type(painted_layers) is not bool or type(seam_colour) is not bool or
+            (seam_colour and (not colour or compound_colour or fuzzy_colour or
+                              independent_colour or tower is None)) or
             (painted_layers and (not colour or not independent_colour)) or
             ((compound_colour or fuzzy_colour) and not colour) or
             (compound_colour and fuzzy_colour) or
@@ -133,6 +136,13 @@ def validate_prusa_material_candidate(data, *, printer_ini, tools=None, colour=F
                         or headers[0].text!="2"):
                     _refuse()
                 model.remove(headers[0])
+            if seam_colour:
+                from .prusa_colour_seam import qualified_prusa_colour_seam,SEAM,HEADER
+                if not qualified_prusa_colour_seam(data):_refuse()
+                headers=[node for node in model.findall(NS+"metadata")
+                         if node.get("name")==HEADER]
+                if len(headers)!=1 or headers[0].text!="2":_refuse()
+                model.remove(headers[0])
             facets=model.findall("./"+NS+"resources/"+NS+"object/"+NS+"mesh/"+NS+"triangles/"+NS+"triangle")
             marked=0
             selected={1}
@@ -151,6 +161,8 @@ def validate_prusa_material_candidate(data, *, printer_ini, tools=None, colour=F
                     marked+=1
             if marked<1 or len(selected)<2:
                 _refuse()
+            if seam_colour:
+                for face in facets:face.attrib.pop(SEAM,None)
             if fuzzy_colour:
                 # Exact opposite-surface geometry and state 4 were proven
                 # above from signed native 3MF. The base 3MF validator must

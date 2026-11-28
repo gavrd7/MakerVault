@@ -198,6 +198,11 @@ def prepare_prusa_workbench_material(job, *, settings=None):
         if not isinstance(row, dict):
             raise SlicerProfileError("Prusa native material model is invalid.")
         rejected = [key for key in forbidden if row.get(key)]
+        if ("seam_paint" in rejected and single_colour and
+                kind=="single_nozzle_changer" and
+                isinstance(row.get("seam_paint"),dict) and
+                row["seam_paint"].get("regions")):
+            rejected.remove("seam_paint")
         if ("fuzzy_skin_paint" in rejected and single_colour and
                 kind=="single_nozzle_changer" and
                 isinstance(row.get("fuzzy_skin_paint"),dict) and
