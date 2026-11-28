@@ -12,7 +12,16 @@ from django.views.decorators.http import require_http_methods
 from .models import SliceJob, SlicerEngineOperation, SlicerEngineAccessSettings
 from .slicer_engine_installer_client import installer_request, EngineInstallerUnavailable
 from .slicer_engines import get_engine
-from .slicer_official_release_resolver import approved_catalogue_versions
+from .slicer_official_release_resolver import resolve_official_release
+from .slicer_official_profiles import OfficialProfileError
+
+
+def _catalogue_available(engine, version):
+    try:
+        resolve_official_release(engine, version)
+        return True
+    except OfficialProfileError:
+        return False
 
 ACTIVE = ("queued", "downloading", "verifying", "staged", "activating")
 
@@ -83,7 +92,7 @@ def engine_operations(request):
         releases = [row for row in releases if isinstance(row, dict)
                     and isinstance(row.get("engine"), str)
                     and isinstance(row.get("version"), str)
-                    and row["version"] in approved_catalogue_versions(row["engine"])] if isinstance(releases, list) else []
+                    and _catalogue_available(row["engine"], row["version"])] if isinstance(releases, list) else []
         return JsonResponse({
             "approved_releases": releases,
             "installed_versions": installed if isinstance(installed, dict) else {},
@@ -120,7 +129,7 @@ def engine_operations(request):
         return JsonResponse({"error": "Unsupported slicing engine."}, status=400)
     if not enabled:
         return JsonResponse({"error": "Engine installer is not configured."}, status=503)
-    if action in {"install", "update"} and version not in approved_catalogue_versions(engine):
+    if action in {"install", "update"} and not _catalogue_available(engine, version):
         return JsonResponse({"error": "This engine release has no matching reviewed official profile catalogue yet."}, status=409)
     if SliceJob.objects.filter(status__in=("queued", "running")).exists():
         return JsonResponse({"error": "Please finish active slicing jobs first."}, status=409)
