@@ -328,6 +328,7 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
     # roles, including infill/support, not just external perimeters.
     # Plate-level skirt/brim may geometrically surround several models.
     plain_deposition=[{tool:0 for tool in active_tools} for _ in sources]
+    plain_roles=[{tool:{} for tool in active_tools} for _ in sources]
     purge={tool:0 for tool in active_tools}
     model_z=[set() for _ in sources]
     observed_xy={tool:[math.inf,-math.inf,math.inf,-math.inf,0] for tool in active_tools}
@@ -422,6 +423,8 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                 if owner is not None:
                     if sources[owner].get("plain_model"):
                         plain_deposition[owner][active]+=1
+                        by_role=plain_roles[owner][active]
+                        by_role[role]=by_role.get(role,0)+1
                     if z is not None and old_z is not None:
                         model_z[owner].add(round(z,4))
             if not moving or role!="external perimeter":
@@ -500,7 +503,11 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                     plain_deposition[i][0]<20 or
                     any(plain_deposition[i][other]>2 for other in selected)):
                 raise WorkerError(
-                    "Native Prusa painted tool leaked into an unpainted neighbouring model.")
+                    "Native Prusa mixed plain object lost T0 extrusion or received "
+                    "unqualified alternate-tool deposition: " +
+                    repr({"model":i+1,"all_roles":plain_roles[i],
+                          "model_moves":plain_deposition[i],
+                          "exterior_moves":counts[i]}))
             continue
         if "slanted" in source:
             if (counts[i][tool]["painted"]<8 or counts[i][0]["plain"]<8 or
