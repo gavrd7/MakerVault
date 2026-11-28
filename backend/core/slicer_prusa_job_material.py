@@ -70,12 +70,20 @@ def _virtual_native_tools(job, settings, objects, kind, count, *, single_colour=
         colour_rows=config.get("colour_tools",[])
         slots=[]
         for item in objects:
-            regions=(item.get("colour_paint") or {}).get("regions") or []
-            if (not regions or any(not isinstance(region,dict) or
+            paint=item.get("colour_paint")
+            regions=(paint or {}).get("regions") or []
+            if not regions:
+                # Plain T0 models may share a plate with genuinely painted
+                # models; never manufacture a colour state for them.
+                if paint:
+                    raise SlicerProfileError(
+                        "Prusa plain models cannot carry unbound paint metadata.")
+                continue
+            if (any(not isinstance(region,dict) or
                     type(region.get("slot")) is not int for region in regions) or
                     len({region["slot"] for region in regions})!=1):
                 raise SlicerProfileError(
-                    "Prusa independently painted sources require one swatch per model.")
+                    "Prusa independently painted sources require one swatch per painted model.")
             slots.extend(region["slot"] for region in regions)
         if (len(colour_rows)!=len(set(slots)) or
                 {row["slot"] for row in colour_rows}!=set(slots) or
@@ -168,8 +176,9 @@ def prepare_prusa_workbench_material(job, *, settings=None):
                    isinstance(objects[0],dict) and bool(
                        (objects[0].get("colour_paint") or {}).get("regions")))
     multi_colour=(isinstance(objects,list) and 2<=len(objects)<=200 and
-                  all(isinstance(row,dict) and isinstance(row.get("colour_paint"),dict)
-                      and row["colour_paint"].get("regions") for row in objects))
+                  all(isinstance(row,dict) for row in objects) and
+                  any(isinstance(row.get("colour_paint"),dict) and
+                      row["colour_paint"].get("regions") for row in objects))
     if multi_colour and kind not in ("single_nozzle_changer","independent_tools","indx"):
         raise SlicerProfileError(
             "Independently painted Prusa models require native material tools.")
