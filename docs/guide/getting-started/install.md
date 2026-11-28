@@ -16,7 +16,7 @@ Install the remaining tools on Debian/Ubuntu:
 
 ```bash
 sudo apt update
-sudo apt install git python3 nano
+sudo apt install curl python3 nano
 ```
 
 Verify Docker:
@@ -31,18 +31,16 @@ sudo docker run --rm hello-world
 
 ## 2. Download the deployment files
 
-Clone the public MakerVault repository:
+Download only the deployment files (no Git checkout):
 
 ```bash
-mkdir -p ~/apps
-cd ~/apps
-git clone https://github.com/gavrd7/MakerVault.git
-cd MakerVault
+mkdir -p ~/apps/MakerVault
+cd ~/apps/MakerVault
+curl -fLO https://raw.githubusercontent.com/gavrd7/MakerVault/main/docker-compose.yml
+curl -fLO https://raw.githubusercontent.com/gavrd7/MakerVault/main/.env.example
 ```
 
-The repository contains one Compose file (`docker-compose.yml`), `.env.example`, and the application and slicer source. The normal installation uses the published container image rather than compiling that source.
-
-The default image is:
+The normal installation uses published images, not source code. The default image is:
 
 ```text
 ghcr.io/gavrd7/makervault:latest
@@ -66,7 +64,7 @@ chmod 600 .env
 python3 -c "import secrets; print(secrets.token_urlsafe(64))"
 ```
 
-Copy the generated random value. It is your **Django secret key**, not your login password or file-encryption key. Generate a second value for the database password by running the Python command again.
+Copy the generated random value. It is your **Django secret key**, not your login password or file-encryption key. Generate separate values for the database password, `MAKERVAULT_SLICER_WORKER_TOKEN` and `MAKERVAULT_SLICER_INSTALLER_TOKEN` by running the Python command three more times. Never reuse tokens.
 
 Find your server's network address:
 
@@ -127,7 +125,7 @@ Press **Ctrl+C** to stop following logs; this does not stop MakerVault.
 
 The standard `docker compose up -d` starts four long-running containers: MakerVault, **`makervault-slicer`**, PostgreSQL and Redis. There are **no profiles, extra Compose files or local builds**. The application and slicer are downloaded from GHCR. Only MakerVault's web/camera ports are published; the slicer, database and Redis are accessible only on the Docker network.
 
-Your private `.env` contains different, automatically generated worker and installer tokens. The slicer uses a verified GHCR image; individual OrcaSlicer, Creality Print and Bambu Studio engines are managed separately in MakerVault. The engine-store volume is initialised from the published image on first deployment.
+Your private `.env` must contain distinct strong worker and installer tokens. The slicer uses a verified GHCR image; individual OrcaSlicer, Creality Print and Bambu Studio engines are managed separately in MakerVault. The engine-store volume is initialised from the published image on first deployment.
 
 When the `v1.7.0` release tag is published, the same GitHub Actions workflow builds and publishes both GHCR images, recording the combined slicer's immutable digest in the application image. The deployment uses `ghcr.io/gavrd7/makervault-slicer:1.7.0` automatically. Do not substitute the earlier `0.1.0` image, which lacks the combined worker/installer. See [MakerVault Slicer](../3d-printing/slicer.md) for engine setup and compatibility checks, and [storage options](storage.md) to place the slicer engine store and other persistent data on selected host disks.
 
