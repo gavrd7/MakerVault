@@ -1323,6 +1323,21 @@ class PrusaIndependentColourModelProjectTests(TestCase):
         self.assertLess(bounds[0][1],bounds[1][0])
         self.assertEqual(len(config.findall("./object/volume")),2)
 
+    def test_worker_native_multimodel_audit_receives_owned_process_profile(self):
+        from unittest.mock import patch
+        from slicer_worker.prusa_multi_colour import (
+            audit_prusa_multi_colour_worker_output)
+        files={"model":b"signed-model","printer_profile":b"owned-printer",
+               "process_profile":b"owned-native-process",
+               "prusa_offline_multi_colour":{"tools":[1,2],"tower":None}}
+        with patch("slicer_worker.prusa_multi_colour.audit_prusa_multi_colour_gcode",
+                   return_value={"offline_only":True}) as audit:
+            receipt=audit_prusa_multi_colour_worker_output(b"native-output",files)
+        self.assertTrue(receipt["offline_only"])
+        audit.assert_called_once_with(
+            b"native-output",b"signed-model",printer_ini=b"owned-printer",
+            tower=None,process_ini=b"owned-native-process")
+
     def test_native_variable_layer_segment_attribution_uses_both_xy_axes(self):
         from slicer_worker.prusa_multi_colour import _deposition_model_index
         sources=(

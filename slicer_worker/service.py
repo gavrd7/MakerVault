@@ -615,11 +615,8 @@ class Handler(BaseHTTPRequestHandler):
                         from .prusa_colour_seam import audit_prusa_colour_seam_gcode
                         audit_prusa_colour_seam_gcode(data,files["model"])
                 if files.get("prusa_offline_multi_colour"):
-                    from .prusa_multi_colour import audit_prusa_multi_colour_gcode
-                    details=files["prusa_offline_multi_colour"]
-                    audit_prusa_multi_colour_gcode(
-                        data,files["model"],printer_ini=files["printer_profile"],
-                        tower=details["tower"])
+                    from .prusa_multi_colour import audit_prusa_multi_colour_worker_output
+                    audit_prusa_multi_colour_worker_output(data,files)
                 if files.get("prusa_offline_xl_colour"):
                     details=files["prusa_offline_xl_colour"]
                     if "tools" in details and len(details["tools"])==4:

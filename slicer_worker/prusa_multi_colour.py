@@ -440,3 +440,15 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
     return {"per_model_wall_moves":counts,
             "tower_extrusion_moves":purge,
             "offline_only":True}
+
+
+def audit_prusa_multi_colour_worker_output(data, files):
+    """Use the exact authenticated process profile for worker-side layer audit.
+
+    The owner repeats the identical signed project/process audit before storing
+    the result. Neither side may infer layer-height compliance from 3MF alone.
+    """
+    details=files["prusa_offline_multi_colour"]
+    return audit_prusa_multi_colour_gcode(
+        data,files["model"],printer_ini=files["printer_profile"],
+        tower=details["tower"],process_ini=files["process_profile"])
