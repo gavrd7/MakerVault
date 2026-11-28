@@ -311,8 +311,16 @@ def main(binary,vendor):
                 **filament,"temperature":str(205+5*n),
                 "first_layer_temperature":str(205+5*n)}.items())).encode()
             for n in range(count)])
+        selected_rows=[*rows,extra]
+        # Real variable-Z proof is needed only for native independent heads:
+        # upstream MMU with layer ranges produced no output.
+        if count==5:
+            selected_rows[0]=({**selected_rows[0][0],
+                "variable_layer_profile":{"version":1,"bands":[
+                    {"from_mm":4,"to_mm":16,"layer_mm":.12}]}},
+                selected_rows[0][1])
         independent=build_prusa_multi_colour_candidate(
-            [*rows,extra],printer_ini=machine,colour_tool_indices=selected,
+            selected_rows,printer_ini=machine,colour_tool_indices=selected,
             bed_width=360,bed_depth=360)
         tools=sorted(selected.values())
         validate_prusa_offline_multi_colour_inputs(
@@ -338,7 +346,8 @@ def main(binary,vendor):
             gcode=(work/"output.gcode").read_bytes()
             audit_prusa_positive_e(gcode)
             proof=audit_prusa_multi_colour_gcode(
-                gcode,independent,printer_ini=machine,tower=None)
+                gcode,independent,printer_ini=machine,tower=None,
+                process_ini=independent_process)
             assert not any(proof["tower_extrusion_moves"].values())
             print("PASS: independent native multi-model colour",count,proof,
                   hashlib.sha256(gcode).hexdigest(),flush=True)

@@ -64,8 +64,9 @@ def build_prusa_colour_candidate(item, source, *, printer_ini, colour_tool_indic
             or not colour_tool_indices
             or any(type(k) is not int or type(v) is not int or not 1 <= v <= 7 or not v < count
                    for k,v in colour_tool_indices.items())
-            or any(item.get(k) for k in ("negative_volumes",
-                   "variable_layer_profile", "material_slot")) or
+            or any(item.get(k) for k in ("negative_volumes", "material_slot")) or
+            (item.get("variable_layer_profile") and
+             topology["kind"]=="single_nozzle_changer") or
             any(item.get(k) for k in ("support_paint","seam_paint","fuzzy_skin_paint")
                 if k not in channels)):
         raise SlicerProfileError("Unsupported Prusa native colour candidate.")
@@ -186,6 +187,10 @@ def build_prusa_multi_colour_candidate(rows, *, printer_ini,
                     "material_slot"))):
             raise SlicerProfileError(
                 "Prusa independent colour models require native colour-only source facets.")
+    from .slicer_prusa_layer_ranges import prusa_layer_config_ranges, PATH as LAYER_PATH
+    if (prusa_machine_topology(printer_ini)["kind"]=="single_nozzle_changer" and
+            any((item.get("variable_layer_profile") or {}).get("bands") for item,_ in rows)):
+        raise SlicerProfileError("Prusa MMU cannot combine painted model layer ranges.")
     projects=[build_prusa_colour_candidate(
         item,raw,printer_ini=printer_ini,
         colour_tool_indices=colour_tool_indices,
@@ -249,6 +254,10 @@ def build_prusa_multi_colour_candidate(rows, *, printer_ini,
     if native_xml.count(b'slic3rpe:mmu_segmentation=')<len(rows):
         raise SlicerProfileError("Prusa source paint metadata lost during merge.")
     parts["3D/3dmodel.model"]=native_xml
+    layer_ranges=prusa_layer_config_ranges(rows)
+    parts.pop(LAYER_PATH,None)
+    if layer_ranges is not None:
+        parts[LAYER_PATH]=layer_ranges
     parts["Metadata/Slic3r_PE_model.config"]=ET.tostring(
         config,encoding="utf-8",xml_declaration=True)
     merged=io.BytesIO()

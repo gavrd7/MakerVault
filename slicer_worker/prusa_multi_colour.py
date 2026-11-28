@@ -15,6 +15,8 @@ from defusedxml import ElementTree as SafeET
 
 from .prusa_material_validation import (
     MODEL, CONFIG, TOWER, PAINT, validate_prusa_material_candidate)
+from .prusa_3mf_validation import LAYER_RANGES
+from .prusa_vendor_profiles import validate_flat_prusa_preset
 from .prusa_colour_gcode_audit import (
     NS, WORD, PAINTED_STATES, _wall_regions)
 from .runner import WorkerError
@@ -34,6 +36,10 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
         with zipfile.ZipFile(io.BytesIO(project)) as archive:
             infos=archive.infolist()
             expected_parts=PARTS if tower is not None else PARTS-{TOWER}
+            if any(entry.filename==LAYER_RANGES for entry in infos):
+                if tower is not None:
+                    raise ValueError("Native MMU painted layers are not qualified.")
+                expected_parts=expected_parts|{LAYER_RANGES}
             if (len(infos)!=len(expected_parts) or
                     {part.filename for part in infos}!=expected_parts or
                     any(part.is_dir() or part.file_size<=0 or
@@ -61,6 +67,17 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                 name not in ("slic3rpe:MmPaintingVersion","slic3rpe:Version3mf")
                 for name in metadata):
             raise ValueError("Unqualified multi-object paint metadata.")
+        layer_root=SafeET.fromstring(parts[LAYER_RANGES]) if LAYER_RANGES in parts else None
+        if layer_root is not None and (layer_root.tag!="objects" or layer_root.attrib):
+            raise ValueError("Unexpected native Prusa layer configuration.")
+        layer_by_id={}
+        if layer_root is not None:
+            for node in layer_root:
+                key=node.get("id")
+                if (node.tag!="object" or not key or key in layer_by_id or
+                        key not in ids):
+                    raise ValueError("Invalid native painted layer owner.")
+                layer_by_id[key]=node
         receipt=[]
         for index in range(len(objects)):
             # Reconstruct a single signed candidate with no other printable
@@ -81,6 +98,7 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
             volume=copy.deepcopy(objects[index])
             volume.set("id","1")
             settings.append(volume)
+            layer_node=layer_by_id.get(str(index+1))
             candidate=io.BytesIO()
             with zipfile.ZipFile(candidate,"w",
                                  compression=zipfile.ZIP_DEFLATED,
@@ -92,15 +110,34 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                     elif name==CONFIG:
                         data=ET.tostring(settings,encoding="utf-8",
                                          xml_declaration=True)
+                    elif name==LAYER_RANGES:
+                        if layer_node is None:
+                            continue
+                        layer_one=ET.Element("objects")
+                        single_layer=copy.deepcopy(layer_node)
+                        single_layer.set("id","1")
+                        layer_one.append(single_layer)
+                        data=ET.tostring(layer_one,encoding="utf-8",xml_declaration=True)
                     out.writestr(name,data)
             one=candidate.getvalue()
             verified=validate_prusa_material_candidate(
                 one,printer_ini=printer_ini,colour=True,tower=tower,
-                independent_colour=tower is None)
+                independent_colour=tower is None,
+                painted_layers=layer_node is not None)
             if (verified["objects"]!=1 or len(verified["tools"])!=2 or
                     verified["tools"][0]!=1):
                 raise ValueError("Unsigned native Prusa painted tool assignment.")
             tool=verified["tools"][1]-1
+            layer_bands=[]
+            if layer_node is not None:
+                for band in layer_node:
+                    if (band.tag!="range" or len(band)!=1 or
+                            band[0].tag!="option" or
+                            band[0].get("opt_key")!="layer_height"):
+                        raise ValueError("Malformed native painted layer range.")
+                    layer_bands.append((
+                        float(band.get("min_z")),float(band.get("max_z")),
+                        float(band[0].text)))
             points=[tuple(float(v.get(k)) for k in ("x","y","z"))
                     for v in resources[index].findall("./"+NS+"mesh/"+NS+"vertices/"+NS+"vertex")]
             bounds=tuple((min(p[i] for p in points)-2,max(p[i] for p in points)+2)
@@ -114,9 +151,11 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                 except WorkerError:
                     from .prusa_curved_surface import inspect_prusa_curved_surface
                     surface=inspect_prusa_curved_surface(one,tool)
-                    receipt.append({"tool":tool,"curved":surface,"bounds":bounds})
+                    receipt.append({"tool":tool,"curved":surface,"bounds":bounds,
+                                    "layer_bands":layer_bands})
                 else:
-                    receipt.append({"tool":tool,"mask":mask,"bounds":bounds})
+                    receipt.append({"tool":tool,"mask":mask,"bounds":bounds,
+                                "layer_bands":layer_bands})
             else:
                 if any(not math.isfinite(n) for box in (front,back) for n in box):
                     raise ValueError("Invalid native Prusa painted wall footprint.")
@@ -137,7 +176,8 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
         raise WorkerError("Unqualified independent Prusa signed colour project.") from None
 
 
-def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower):
+def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
+                                   process_ini=None):
     """Verify positive-E on each source wall, no cross-tool or plain leakage."""
     sources=inspect_prusa_multi_colour(
         project,printer_ini=printer_ini,tower=tower)
@@ -156,6 +196,19 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower):
     counts=[{tool:{"painted":0,"plain":0} for tool in active_tools}
             for _ in sources]
     purge={tool:0 for tool in active_tools}
+    model_z=[set() for _ in sources]
+    if any(source["layer_bands"] for source in sources):
+        if process_ini is None or tower is not None:
+            raise WorkerError("Painted independent layer audit requires native process profile.")
+        settings=validate_flat_prusa_preset(process_ini,kind="print")
+        try:
+            base_layer=float(settings["layer_height"])
+        except (KeyError,ValueError,TypeError,OverflowError):
+            raise WorkerError("Invalid painted native base layer height.") from None
+        if not math.isfinite(base_layer) or not .05<=base_layer<=.5:
+            raise WorkerError("Invalid painted native base layer height.")
+    else:
+        base_layer=None
     x=y=z=None
     from .prusa_partial_surface import _inside_triangle
     from .prusa_curved_surface import _near_signed_faces
@@ -221,6 +274,12 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower):
                     area[0]<=x<=area[1] and area[2]<=y<=area[3] and
                     area[0]<=old_x<=area[1] and area[2]<=old_y<=area[3]):
                 purge[active]+=1
+            if moving and z is not None and old_z is not None and model_z and role!="wipe tower":
+                matched=[index for index,source in enumerate(sources)
+                         if all(source["bounds"][axis][0] <= (x+old_x)/2 <=
+                                source["bounds"][axis][1] for axis in range(2))]
+                if len(matched)==1:
+                    model_z[matched[0]].add(round(z,4))
             if not moving or role!="external perimeter":
                 continue
             for index,source in enumerate(sources):
@@ -295,6 +354,15 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower):
                 "Native Prusa multi-colour G-code changed independent wall material.")
     if tower is not None and any(purge[t]<10 for t in active_tools):
         raise WorkerError("Native Prusa multi-model colour omitted required wipe purging.")
+    if base_layer is not None:
+        for index,source in enumerate(sources):
+            zs=sorted(model_z[index])
+            for lo,hi,target in source["layer_bands"]:
+                steps=[b-a for a,b in zip(zs,zs[1:])
+                       if a>=lo+target and b<=hi-target]
+                matched=sum(abs(step-target)<=max(.018,target*.12) for step in steps)
+                if len(steps)<4 or matched<math.ceil(.65*len(steps)):
+                    raise WorkerError("Native Prusa painted object ignored variable layer ranges.")
     return {"per_model_wall_moves":counts,
             "tower_extrusion_moves":purge,
             "offline_only":True}

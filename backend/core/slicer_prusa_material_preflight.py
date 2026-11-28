@@ -602,8 +602,7 @@ def prepare_prusa_offline_multi_colour_candidate(
                 len({region["slot"] for region in regions})!=1 or
                 any(item.get(k) for k in (
                     "modifier_volumes","negative_volumes","support_paint",
-                    "seam_paint","fuzzy_skin_paint","variable_layer_profile",
-                    "material_slot"))):
+                    "seam_paint","fuzzy_skin_paint","material_slot"))):
             raise SlicerProfileError(
                 "Each independent native Prusa colour model needs one signed paint swatch.")
         source_slots.extend(region["slot"] for region in regions)
@@ -625,6 +624,9 @@ def prepare_prusa_offline_multi_colour_candidate(
         printer,[resolved_prusa_profile(profile)
                  for profile in filament_profiles])
     if changer:
+        if any((item.get("variable_layer_profile") or {}).get("bands")
+               for item,_ in rows):
+            raise SlicerProfileError("Prusa MMU cannot combine painted layer ranges.")
         if not isinstance(tower_xy,(tuple,list)) or len(tower_xy)!=2:
             raise SlicerProfileError("Native MMU painting requires a wipe tower.")
         native_process=compile_prusa_purge_matrix(printer,native_process,purge_matrix)
@@ -666,5 +668,5 @@ def slice_prusa_offline_multi_colour_candidate(job_id, **prepared):
                                     "tower":list(candidate["tower"]) if candidate["tower"] is not None else None})
     audit_prusa_multi_colour_gcode(
         output,candidate["model"],printer_ini=candidate["printer"],
-        tower=candidate["tower"])
+        tower=candidate["tower"],process_ini=candidate["process"])
     return output

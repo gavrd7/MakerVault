@@ -1273,6 +1273,28 @@ class PrusaIndependentColourModelProjectTests(TestCase):
         self.assertLess(bounds[0][1],bounds[1][0])
         self.assertEqual(len(config.findall("./object/volume")),2)
 
+    def test_multi_colour_preserves_independent_layer_ranges_on_xl(self):
+        from core.slicer_prusa_colour_project import build_prusa_multi_colour_candidate
+        from slicer_worker.prusa_multi_colour import inspect_prusa_multi_colour
+        rows=self.two_sources()
+        rows[0][0]["variable_layer_profile"]={
+            "version":1,"bands":[{"from_mm":4,"to_mm":16,"layer_mm":.12}]}
+        printer=ini("0.4,0.4,0.4,0.4,0.4","0")
+        project=build_prusa_multi_colour_candidate(
+            rows,printer_ini=printer,colour_tool_indices={1:1,2:2},
+            bed_width=250,bed_depth=210)
+        with zipfile.ZipFile(io.BytesIO(project)) as archive:
+            root=SafeET.fromstring(archive.read(
+                "Metadata/Prusa_Slicer_layer_config_ranges.xml"))
+        self.assertEqual([obj.get("id") for obj in root],["1"])
+        signed=inspect_prusa_multi_colour(project,printer_ini=printer,tower=None)
+        self.assertEqual(signed[0]["layer_bands"],[(4.,16.,.12)])
+        self.assertEqual(signed[1]["layer_bands"],[])
+        with self.assertRaises(SlicerProfileError):
+            build_prusa_multi_colour_candidate(
+                rows,printer_ini=ini("0.4,0.4,0.4,0.4,0.4","1"),
+                colour_tool_indices={1:1,2:2},bed_width=250,bed_depth=210)
+
     def test_multi_colour_preserves_independent_object_settings(self):
         from core.slicer_prusa_colour_project import build_prusa_multi_colour_candidate
         from slicer_worker.prusa_multi_colour import inspect_prusa_multi_colour

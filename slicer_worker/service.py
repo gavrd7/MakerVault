@@ -586,7 +586,8 @@ class Handler(BaseHTTPRequestHandler):
                         from .prusa_partial_surface import audit_prusa_partial_wall_gcode
                         audit_prusa_partial_wall_gcode(
                             data, files["model"], tool=details["tool"],
-                            tower=details["tower"])
+                            tower=details["tower"],
+                        process_ini=files["process_profile"])
                     elif details.get("partial_top"):
                         from .prusa_top_surface import audit_prusa_partial_top_gcode
                         audit_prusa_partial_top_gcode(

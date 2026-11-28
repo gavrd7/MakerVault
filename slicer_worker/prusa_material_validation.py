@@ -47,8 +47,10 @@ def _qualified_topology(printer_ini):
 
 def validate_prusa_material_candidate(data, *, printer_ini, tools=None, colour=False, tower=None,
                                       independent_colour=False, compound_colour=False,
-                                      fuzzy_colour=False):
+                                      fuzzy_colour=False, painted_layers=False):
     if (type(compound_colour) is not bool or type(fuzzy_colour) is not bool or
+            type(painted_layers) is not bool or
+            (painted_layers and (not colour or not independent_colour)) or
             ((compound_colour or fuzzy_colour) and not colour) or
             (compound_colour and fuzzy_colour) or
             (fuzzy_colour and (tower is None or independent_colour))):
@@ -213,7 +215,8 @@ def validate_prusa_material_candidate(data, *, printer_ini, tools=None, colour=F
         receipt=validate_prusa_native_3mf(out.getvalue())
         if colour and (receipt["objects"]!=1 or
                        receipt["regions"] not in ((2,) if compound_colour else (0,1)) or
-                       receipt["paint_channels"] or receipt["layer_ranges"]):
+                       receipt["paint_channels"] or
+                       (receipt["layer_ranges"]>0)!=painted_layers):
             _refuse()
         # Typed 3MF volumes and object layer ranges are native Prusa
         # constructs for MMU as well as independent toolheads. Keep the
