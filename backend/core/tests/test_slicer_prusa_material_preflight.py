@@ -88,6 +88,35 @@ class PrusaOfflineMmuPreflightTests(TestCase):
                     filament=b"filament",process=b"process",tool=2,
                     tower=[55,150,0,250,210])
 
+    def test_signed_colour_and_manual_support_use_native_owner_compiler(self):
+        from core.slicer_prusa_material_preflight import (
+            prepare_prusa_offline_colour_candidate)
+        from scripts.prusa_generate_support_overhang import cantilever, support_mask
+        from scripts.prusa_native_mmu_colour_support_research import paint_front
+        from slicer_worker.prusa_colour_support import qualified_prusa_colour_support
+        data,assets=self.parts()
+        model=cantilever()
+        row={**item(), "colour_paint":paint_front(model),
+             "support_paint":support_mask(model)}
+        data["rows"]=[(row,model)]
+        data["tools"]=[1]
+        data["colour_tool_indices"]={1:1}
+        with patch("core.slicer_prusa_material_preflight.resolved_prusa_profile",
+                   side_effect=assets):
+            prepared=prepare_prusa_offline_colour_candidate(**data)
+        self.assertTrue(prepared["colour_support"])
+        self.assertFalse(prepared["colour_fuzzy"])
+        self.assertIn(b"support_material = 1\n",prepared["process"])
+        self.assertIn(b"support_material_auto = 0\n",prepared["process"])
+        self.assertTrue(qualified_prusa_colour_support(prepared["model"]))
+        # The shared MakerVault support painter has a separate blocker mode;
+        # that mode is not an approved MMU support+colour combination.
+        row["support_paint"]=support_mask(model,slot=1)
+        with patch("core.slicer_prusa_material_preflight.resolved_prusa_profile",
+                   side_effect=assets), self.assertRaisesRegex(
+                       SlicerProfileError,"manual enforcer"):
+            prepare_prusa_offline_colour_candidate(**data)
+
     def test_fifteen_prusa_mmu_models_can_reuse_five_native_tools(self):
         from slicer_worker.prusa_material_validation import validate_prusa_material_candidate
         values, assets = self.parts()
