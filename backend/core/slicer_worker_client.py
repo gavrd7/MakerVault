@@ -384,7 +384,6 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                                 validation_category = topic
                             setting_keys = result.get("setting_keys") if reason == "native-project-settings-invalid" else None
                             if isinstance(setting_keys, list) and len(setting_keys) <= 8:
-                                import re
                                 safe_keys = [key for key in setting_keys
                                              if isinstance(key, str) and
                                              re.fullmatch(r"[a-z][a-z0-9_]{1,63}", key) and
