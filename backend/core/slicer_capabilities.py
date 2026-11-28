@@ -65,8 +65,11 @@ def native_capabilities(engine, version):
                        "One upright single-material model may combine a manual "
                        "support enforcer with selective fuzzy paint on entirely "
                        "different source faces: genuine native 2.9.7 G-code "
-                       "independently verified both effects. Combined multi-tool "
-                       "or arbitrary mixed-extension support remains unqualified."),
+                       "independently verified both effects. A single native "
+                       "MMU T1-painted complete wall can additionally combine "
+                       "one disjoint downward manual support enforcer with real "
+                       "T0/T1 purge and moving-support G-code audits. Other "
+                       "multi-tool support combinations remain unqualified."),
         }
         result["fuzzy_skin_paint"] = {
             "status": "verified",
