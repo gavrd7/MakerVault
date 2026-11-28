@@ -167,13 +167,23 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                             raise WorkerError("Native angled multi-model paint requires qualified XL5 T1.")
                         from .prusa_slanted_surface import (
                             inspect_prusa_slanted_surface,_surface_tree)
-                        slanted=inspect_prusa_slanted_surface(one,tool)
-                        receipt.append({"tool":tool,"slanted":slanted,
-                                        "slanted_index":_surface_tree(
-                                            slanted["painted"],slanted["unpainted"]),
-                                        "bounds":bounds,"layer_bands":layer_bands,
-                                        **({"volume_project":volume_project}
-                                           if volume_project is not None else {})})
+                        try:
+                            slanted=inspect_prusa_slanted_surface(one,tool)
+                        except WorkerError:
+                            # A rotated vertical split wall is not an axis-X/Y
+                            # rectangle or a Z-slanted plane. Reuse the signed
+                            # finite-triangle 3-D auditor, scoped to XL5 T1.
+                            surface=inspect_prusa_curved_surface(
+                                one,tool,allow_planar=True)
+                            receipt.append({"tool":tool,"planar_xy":surface,
+                                            "bounds":bounds,"layer_bands":layer_bands})
+                        else:
+                            receipt.append({"tool":tool,"slanted":slanted,
+                                            "slanted_index":_surface_tree(
+                                                slanted["painted"],slanted["unpainted"]),
+                                            "bounds":bounds,"layer_bands":layer_bands,
+                                            **({"volume_project":volume_project}
+                                               if volume_project is not None else {})})
                     else:
                         receipt.append({"tool":tool,"curved":surface,"bounds":bounds,
                                     "layer_bands":layer_bands,
@@ -376,7 +386,7 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                         label=next(iter(hits))
                         counts[index][active]["plain" if label=="unpainted" else "painted"]+=1
                     continue
-                if "curved" in source:
+                if "curved" in source or "planar_xy" in source:
                     if z is None or old_z is None:
                         continue
                     midpoint=((x+old_x)/2,(y+old_y)/2,(z+old_z)/2)
@@ -384,7 +394,8 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                                source["bounds"][axis][1] for axis in range(2)):
                         continue
                     plain,painted=_near_signed_faces(
-                        source["curved"]["spatial_index"],midpoint)
+                        (source["curved"] if "curved" in source else
+                         source["planar_xy"])["spatial_index"],midpoint)
                     if min(plain,painted)>.85 or abs(plain-painted)<.17:
                         continue
                     kind="painted" if painted<plain else "plain"
@@ -425,9 +436,11 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                         counts[i][other]["plain"]>2 for other in selected if other!=tool)):
                 raise WorkerError("Native Prusa multi-model slanted deposition mismatched signed planar facets.")
             continue
-        if "curved" in source:
+        if "curved" in source or "planar_xy" in source:
+            base_painted_limit=(counts[i][tool]["painted"] if "planar_xy" in source
+                                else counts[i][tool]["painted"]//6)
             if (counts[i][tool]["painted"]<20 or counts[i][0]["plain"]<35 or
-                    counts[i][0]["painted"]>max(10,counts[i][tool]["painted"]//6) or
+                    counts[i][0]["painted"]>max(10,base_painted_limit) or
                     counts[i][tool]["plain"]>max(3,counts[i][tool]["painted"]//20) or
                     any(counts[i][other]["painted"]>2 for other in selected if other!=tool) or
                     any(counts[i][other]["plain"]>2 for other in selected if other!=tool)):

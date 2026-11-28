@@ -497,6 +497,30 @@ def main(binary,vendor):
         print("PASS: MMU5 rotated partial vertical facet and native purging",
               proof,flush=True)
 
+    # A rotated partial face must retain its material ownership when placed
+    # beside a differently painted model on the shared XL5 plate.
+    xl_rotated_rows=[({**rows[0][0],"rotation_deg":30,
+        "colour_paint":split(rows[0][0]["colour_paint"])},rows[0][1]),rows[1]]
+    xl_rotated_plate=build_prusa_multi_colour_candidate(
+        xl_rotated_rows,printer_ini=xl_profile,
+        colour_tool_indices={1:1,2:2},bed_width=360,bed_depth=360)
+    rotated_parts=inspect_prusa_multi_colour(
+        xl_rotated_plate,printer_ini=xl_profile,tower=None)
+    assert "planar_xy" in rotated_parts[0] and "painted" in rotated_parts[1]
+    with TemporaryDirectory(prefix="prusa-xl-multi-rotated-surface-") as folder:
+        work=Path(folder)
+        for name,data in (("input.3mf",xl_rotated_plate),
+                          ("printer.ini",xl_profile),
+                          ("filament.ini",xl_filament),("process.ini",xl_process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-xl-colour.marker").write_text("v1")
+        run_prusa(Path(binary),work,timeout_seconds=300)
+        two_paint_proof=audit_prusa_multi_colour_gcode(
+            (work/"output.gcode").read_bytes(),xl_rotated_plate,
+            printer_ini=xl_profile,tower=None)
+        print("PASS: XL5 independent rotated split-surface colour with separate model",
+              two_paint_proof,flush=True)
+
     # The same XL5 signed 30-degree planar mask must retain its native
     # T1 material identity when sliced beside an independently painted cube.
     from slicer_worker.prusa_slanted_surface import inspect_prusa_slanted_surface
