@@ -1161,7 +1161,18 @@ def process_queued_job(job_id):
                     "heights. The generated G-code has not been approved or stored."
                 ) from exc
         stage = "validating and storing generated G-code"
-        asset = store_generated_gcode(job.pk, output)
+        mesh_pngs = None
+        try:
+            from .slicer_mesh_thumbnails import prepared_plate_thumbnails
+            from .slicer_gcode_thumbnails import THUMBNAIL
+            if plate and not THUMBNAIL.search(output):
+                mesh_pngs = prepared_plate_thumbnails(
+                    source_models, display_colours,
+                    material_result['tool_bindings'] if material_result is not None else None)
+        except (ValueError, OSError, OverflowError, MemoryError):
+            logger.warning('Solid thumbnail rendering unavailable for job %s', job.pk, exc_info=True)
+        asset = (store_generated_gcode(job.pk, output, mesh_pngs=mesh_pngs)
+                 if mesh_pngs else store_generated_gcode(job.pk, output))
         # Prepare GPU-friendly overviews outside the HTTP request and outside
         # the slicing transaction. The task is advisory: queue outages must
         # never turn a successfully stored slice into a failed job.
