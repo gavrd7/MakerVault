@@ -822,6 +822,8 @@ def import_project_3mf(request):
             # geometry-only path; never reinterpret foreign printer settings
             # or swallow malformed *MakerVault* projects as generic meshes.
             if "Metadata/makervault-project.json" not in archive.namelist():
+                if "3D/3dmodel.model" not in archive.namelist():
+                    raise ValueError("No supported 3MF printable model was found.")
                 return JsonResponse({
                     "error": "This 3MF is an external slicer project. Its geometry can be opened, but native project settings cannot be restored.",
                     "code": "external_3mf_project",
