@@ -295,3 +295,8 @@ test("Multi-model Prusa colour reuses the signed density modifier plus cavity pa
   assert.match(prepare,/object\.modifier_volumes\[0\]\?\.kind==="modifier"/);
   assert.match(prepare,/object\.modifier_volumes\[1\]\?\.kind==="negative"/);
 });
+
+test("Single painted XL or INDX model accepts signed native variable layer bands",()=>{
+  assert.match(prepare,/\["xl","indx"\]\.includes\(prusaNativeTools\?\.mode\)/);
+  assert.match(prepare,/prusaSinglePaint && object\.variable_layer_profile\?\.bands\?\.length &&/);
+});

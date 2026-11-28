@@ -326,7 +326,8 @@ def _decode_payload(payload):
                 "partial_wall":receipt["partial_wall"],
                 "partial_top":receipt["partial_top"],
                 "partial_slanted":receipt["partial_slanted"],
-                "partial_curved":receipt["partial_curved"]}
+                "partial_curved":receipt["partial_curved"],
+                "painted_layers":receipt["painted_layers"]}
     if "prusa_offline_colour" in payload:
         from .prusa_offline_contract import validate_prusa_offline_colour_inputs
         details=payload["prusa_offline_colour"]
@@ -663,6 +664,11 @@ class Handler(BaseHTTPRequestHandler):
                             tool=details["tool"])
                     from .prusa_colour_compound import audit_prusa_painted_volume_effects
                     audit_prusa_painted_volume_effects(data, files["model"])
+                    if details.get("painted_layers"):
+                        from .prusa_multi_colour import audit_prusa_multi_colour_gcode
+                        audit_prusa_multi_colour_gcode(
+                            data,files["model"],printer_ini=files["printer_profile"],
+                            tower=None,process_ini=files["process_profile"])
                 if files.get("prusa_offline_xl"):
                     from .prusa_material_gcode_audit import audit_prusa_material_model_gcode
                     audit_prusa_material_model_gcode(

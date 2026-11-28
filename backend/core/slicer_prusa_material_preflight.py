@@ -512,7 +512,8 @@ def prepare_prusa_offline_xl_colour_candidate(
             "partial_top":receipt["partial_top"],
             "partial_slanted":receipt["partial_slanted"],
             "partial_curved":receipt["partial_curved"],
-            "dual_partial":receipt["dual_partial"], **selection}
+            "dual_partial":receipt["dual_partial"],
+            "painted_layers":receipt["painted_layers"], **selection}
 
 
 def slice_prusa_offline_xl_colour_candidate(job_id, **prepared):
@@ -565,6 +566,11 @@ def slice_prusa_offline_xl_colour_candidate(job_id, **prepared):
             tool=candidate["tool"])
     from slicer_worker.prusa_colour_compound import audit_prusa_painted_volume_effects
     audit_prusa_painted_volume_effects(output, candidate["model"])
+    if candidate["painted_layers"]:
+        from slicer_worker.prusa_multi_colour import audit_prusa_multi_colour_gcode
+        audit_prusa_multi_colour_gcode(
+            output,candidate["model"],printer_ini=candidate["printer"],
+            tower=None,process_ini=candidate["process"])
     return output
 
 

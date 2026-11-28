@@ -1198,7 +1198,13 @@ export default function SlicerPrepareWorkspace({
       object.negative_volumes?.length ||
       (object.variable_layer_profile?.bands?.length &&
         prusaNativeTools?.mode==="mmu") ||
-      (prusaSinglePaint && object.variable_layer_profile?.bands?.length) ||
+      (prusaSinglePaint && object.variable_layer_profile?.bands?.length &&
+        !(["xl","indx"].includes(prusaNativeTools?.mode) &&
+          prusaPaintedSlots.length===1 &&
+          !object.modifier_volumes?.length &&
+          !object.support_paint?.regions?.length &&
+          !object.seam_paint?.regions?.length &&
+          !object.fuzzy_skin_paint?.regions?.length)) ||
       (prusaSinglePaint && object.modifier_volumes?.length &&
         !((object.modifier_volumes.length===1 &&
             object.modifier_volumes[0]?.shape==="box" &&

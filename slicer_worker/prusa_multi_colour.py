@@ -56,7 +56,7 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
         build=root.find(NS+"build")
         objects=cfg.findall("./object")
         ids=[str(i+1) for i in range(len(objects))]
-        if (resources is None or build is None or not 2<=len(objects)<=200 or
+        if (resources is None or build is None or not 1<=len(objects)<=200 or
                 len(resources)!=len(objects) or len(build)!=len(objects) or
                 [obj.get("id") for obj in resources]!=ids or
                 [node.get("id") for node in objects]!=ids or

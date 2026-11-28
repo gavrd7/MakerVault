@@ -442,6 +442,34 @@ def main(binary,vendor):
             gcode,mixed,printer_ini=printer,tower=(55,150,0,250,210))
         print("PASS: native multi-object curved and planar paint",proof,flush=True)
 
+    # The shared painter already exports native layer ranges for an Object.
+    # Qualify the single independent painted ModelPart against its genuine
+    # source footprint and deposited Z intervals, not only 3MF metadata.
+    from core.slicer_prusa_colour_project import build_prusa_colour_candidate
+    from slicer_worker.prusa_offline_contract import validate_prusa_offline_xl_colour_inputs
+    layered={**rows[0][0],"variable_layer_profile":{"version":1,
+             "bands":[{"from_mm":4,"to_mm":16,"layer_mm":.12}]}}
+    single_xl=build_prusa_colour_candidate(
+        layered,rows[0][1],printer_ini=xl_profile,
+        colour_tool_indices={1:4},bed_width=360,bed_depth=360)
+    signed_xl=validate_prusa_offline_xl_colour_inputs(
+        project=single_xl,printer=xl_profile,filament=xl_filament,
+        process=xl_process,tool=4)
+    assert signed_xl["painted_layers"],signed_xl
+    with TemporaryDirectory(prefix="prusa-xl-single-painted-variable-z-") as folder:
+        work=Path(folder)
+        for name,data in (("input.3mf",single_xl),("printer.ini",xl_profile),
+                          ("filament.ini",xl_filament),("process.ini",xl_process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-xl-colour.marker").write_text("v1")
+        run_prusa(Path(binary),work,timeout_seconds=300)
+        gcode=(work/"output.gcode").read_bytes()
+        proof=audit_prusa_multi_colour_gcode(
+            gcode,single_xl,printer_ini=xl_profile,tower=None,
+            process_ini=xl_process)
+        print("PASS: native single XL painted ModelPart variable-Z schedule",
+              proof,flush=True)
+
     # The same XL5 signed 30-degree planar mask must retain its native
     # T1 material identity when sliced beside an independently painted cube.
     from slicer_worker.prusa_slanted_surface import inspect_prusa_slanted_surface

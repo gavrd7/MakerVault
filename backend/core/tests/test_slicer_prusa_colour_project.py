@@ -1418,6 +1418,25 @@ class PrusaIndependentColourModelProjectTests(TestCase):
         self.assertIsNone(_deposition_model_index(
             ambiguous,145.,180.,150.,180.))
 
+    def test_single_painted_xl_reuses_independent_native_layer_ranges(self):
+        from core.slicer_prusa_colour_project import build_prusa_colour_candidate
+        from slicer_worker.prusa_multi_colour import inspect_prusa_multi_colour
+        rows=self.two_sources()
+        item,stl=rows[0]
+        item["variable_layer_profile"]={
+            "version":1,"bands":[{"from_mm":4,"to_mm":16,"layer_mm":.12}]}
+        printer=ini("0.4,0.4,0.4,0.4,0.4","0")
+        project=build_prusa_colour_candidate(
+            item,stl,printer_ini=printer,colour_tool_indices={1:1},
+            bed_width=250,bed_depth=210)
+        signed=inspect_prusa_multi_colour(
+            project,printer_ini=printer,tower=None)
+        self.assertEqual(len(signed),1)
+        self.assertEqual(signed[0]["layer_bands"],[(4.,16.,.12)])
+        with zipfile.ZipFile(io.BytesIO(project)) as archive:
+            self.assertIn("Metadata/Prusa_Slicer_layer_config_ranges.xml",
+                          archive.namelist())
+
     def test_multi_colour_preserves_independent_layer_ranges_on_xl(self):
         from core.slicer_prusa_colour_project import build_prusa_multi_colour_candidate
         from slicer_worker.prusa_multi_colour import inspect_prusa_multi_colour

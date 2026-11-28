@@ -226,8 +226,19 @@ def validate_prusa_offline_xl_colour_inputs(*, project, printer, filament, proce
         if len(values)!=count or any(not v.isascii() or not v.isdecimal()
                                      or not 0<=int(v)<=350 for v in values):
             raise WorkerError("Prusa XL filament temperature vector is invalid.")
+    from .prusa_3mf_validation import LAYER_RANGES
+    import io
+    import zipfile
+    try:
+        with zipfile.ZipFile(io.BytesIO(project)) as archive:
+            painted_layers=LAYER_RANGES in archive.namelist()
+    except (TypeError,ValueError,OSError,zipfile.BadZipFile):
+        raise WorkerError("Invalid native Prusa painted layer archive.") from None
+    if painted_layers and (len(selected)!=1 or tools is not None):
+        raise WorkerError("Object-local painted layer heights require one independent swatch.")
     receipt=validate_prusa_material_candidate(
-        project, printer_ini=printer, colour=True, independent_colour=True)
+        project, printer_ini=printer, colour=True, independent_colour=True,
+        painted_layers=painted_layers)
     expected=tuple(sorted((1, *(t+1 for t in selected))))
     if receipt["objects"]!=1 or receipt["tools"]!=expected or receipt["wipe_tower"]:
         raise WorkerError("Prusa XL painted model tool mapping changed: native="+repr(receipt["tools"])+" expected="+repr(expected))
@@ -268,6 +279,7 @@ def validate_prusa_offline_xl_colour_inputs(*, project, printer, filament, proce
             "partial_slanted": len(selected)==1 and mode=="split_slanted",
             "partial_curved": len(selected)==1 and mode=="split_curved",
             "dual_partial": dual_partial,
+            "painted_layers":painted_layers,
             "offline_only":True,"wipe_tower":False}
 
 
