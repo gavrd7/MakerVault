@@ -64,9 +64,9 @@ def _virtual_native_tools(job, settings, objects, kind, count, *, single_colour=
         raise SlicerProfileError("Prusa tool selections do not match active model identities.")
     tools = [mapping[str(row["instance_id"])] for row in objects]
     if multi_colour:
-        if expected!="mmu" or tools!=[1,1] or len(objects)!=2:
+        if expected!="mmu" or tools!=[1]*len(objects) or not 2<=len(objects)<=200:
             raise SlicerProfileError(
-                "Native two-model painted MMU requires T0 base on both objects.")
+                "Native independently painted MMU models require T0 bases.")
         colour_rows=config.get("colour_tools",[])
         slots=[]
         for item in objects:
@@ -76,13 +76,12 @@ def _virtual_native_tools(job, settings, objects, kind, count, *, single_colour=
                 raise SlicerProfileError(
                     "Prusa independently painted sources require one swatch per model.")
             slots.append(regions[0]["slot"])
-        if (len(set(slots))!=2 or len(colour_rows)!=2 or
+        if (len(colour_rows)!=len(set(slots)) or
                 {row["slot"] for row in colour_rows}!=set(slots) or
-                {row["tool"] for row in colour_rows}!={2,3} or
-                any(row["tool"]!=(2 if row["slot"]==slots[0] else 3)
-                    for row in colour_rows)):
+                len({row["tool"] for row in colour_rows})!=len(colour_rows) or
+                any(not 2<=row["tool"]<=count for row in colour_rows)):
             raise SlicerProfileError(
-                "Bind first and second painted ModelParts to native T1 and T2.")
+                "Bind each painted swatch to a distinct available native MMU tool.")
         colour_tool_indices={row["slot"]:row["tool"]-1
                              for row in colour_rows}
     elif single_colour:
@@ -167,12 +166,12 @@ def prepare_prusa_workbench_material(job, *, settings=None):
     single_colour=(isinstance(objects,list) and len(objects)==1 and
                    isinstance(objects[0],dict) and bool(
                        (objects[0].get("colour_paint") or {}).get("regions")))
-    multi_colour=(isinstance(objects,list) and len(objects)==2 and
+    multi_colour=(isinstance(objects,list) and 2<=len(objects)<=200 and
                   all(isinstance(row,dict) and isinstance(row.get("colour_paint"),dict)
                       and row["colour_paint"].get("regions") for row in objects))
     if multi_colour and kind!="single_nozzle_changer":
         raise SlicerProfileError(
-            "Two independently painted Prusa models currently require a native MMU.")
+            "Independently painted Prusa models currently require a native MMU.")
     if not isinstance(objects,list) or not (
             2<=len(objects)<=200 or single_colour):
         raise SlicerProfileError("Prusa native tools require two to 200 models, or one painted MMU model.")
@@ -210,7 +209,7 @@ def prepare_prusa_workbench_material(job, *, settings=None):
             raise SlicerProfileError("Prusa multi-material models cannot combine unqualified edits.")
         if row.get("colour_paint") and not (single_colour or multi_colour):
             raise SlicerProfileError(
-                "Prusa multi-object facet colour painting needs the signed two-ModelPart MMU route.")
+                "Prusa multi-object facet colour painting needs the signed multi-ModelPart MMU route.")
         if multi_colour and (row.get("modifier_volumes") or
                              row.get("process_overrides") or
                              row.get("variable_layer_profile")):

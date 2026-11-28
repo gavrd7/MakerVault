@@ -49,11 +49,12 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
         resources=root.find(NS+"resources")
         build=root.find(NS+"build")
         objects=cfg.findall("./object")
-        if (resources is None or build is None or len(resources)!=2 or
-                len(build)!=2 or len(objects)!=2 or
-                {obj.get("id") for obj in resources}!={"1","2"} or
-                [node.get("id") for node in objects]!=["1","2"] or
-                [part.get("objectid") for part in build]!=["1","2"]):
+        ids=[str(i+1) for i in range(len(objects))]
+        if (resources is None or build is None or not 2<=len(objects)<=200 or
+                len(resources)!=len(objects) or len(build)!=len(objects) or
+                [obj.get("id") for obj in resources]!=ids or
+                [node.get("id") for node in objects]!=ids or
+                [part.get("objectid") for part in build]!=ids):
             raise ValueError("Multiple native painted ModelParts are not isolated.")
         metadata=[node.get("name") for node in root.findall(NS+"metadata")]
         if metadata.count("slic3rpe:MmPaintingVersion")!=1 or any(
@@ -61,17 +62,19 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                 for name in metadata):
             raise ValueError("Unqualified multi-object paint metadata.")
         receipt=[]
-        for index in range(2):
+        for index in range(len(objects)):
             # Reconstruct a single signed candidate with no other printable
             # resources. The existing material validator checks every 3MF
             # facet, native volume, asset and palette extrusion binding.
-            single=copy.deepcopy(root)
-            single_resources=single.find(NS+"resources")
-            single_build=single.find(NS+"build")
-            for i in (1,0):
-                if i!=index:
-                    single_resources.remove(single_resources[i])
-                    single_build.remove(single_build[i])
+            single=copy.copy(root)
+            single_resources=ET.Element(resources.tag,resources.attrib)
+            single_build=ET.Element(build.tag,build.attrib)
+            single_resources.append(copy.deepcopy(resources[index]))
+            single_build.append(copy.deepcopy(build[index]))
+            single.remove(resources)
+            single.remove(build)
+            single.append(single_resources)
+            single.append(single_build)
             single_resources[0].set("id","1")
             single_build[0].set("objectid","1")
             settings=ET.Element("config")
@@ -104,12 +107,12 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
             receipt.append({"tool":tool,"painted":front,"unpainted":back})
         # Neither object may overlap any face region of the other, otherwise
         # extrusion toolpaths cannot be attributed to independent sources.
-        for a in (receipt[0]["painted"],receipt[0]["unpainted"]):
-            for b in (receipt[1]["painted"],receipt[1]["unpainted"]):
-                if min(a[1],b[1])>max(a[0],b[0]) and min(a[3],b[3])>max(a[2],b[2]):
-                    raise ValueError("Independent Prusa native paint regions overlap.")
-        if {r["tool"] for r in receipt}!={1,2}:
-            raise ValueError("Genuine multi-object MMU proof requires T1 and T2.")
+        for i,left in enumerate(receipt):
+            for right in receipt[i+1:]:
+                for a in (left["painted"],left["unpainted"]):
+                    for b in (right["painted"],right["unpainted"]):
+                        if min(a[1],b[1])>max(a[0],b[0]) and min(a[3],b[3])>max(a[2],b[2]):
+                            raise ValueError("Independent Prusa native paint regions overlap.")
         return tuple(receipt)
     except WorkerError:
         raise
@@ -130,9 +133,11 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower):
         raise WorkerError("Invalid Prusa independent painted wipe tower.")
     tx,ty=tower[:2]
     area=(tx-6,tx+65,ty-12,ty+45)
-    counts=[{tool:{"painted":0,"plain":0} for tool in (0,1,2)}
+    selected=sorted({source["tool"] for source in sources})
+    active_tools=[0,*selected]
+    counts=[{tool:{"painted":0,"plain":0} for tool in active_tools}
             for _ in sources]
-    purge={tool:0 for tool in (0,1,2)}
+    purge={tool:0 for tool in active_tools}
     x=y=None
     e=0.
     role=""
@@ -209,12 +214,12 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower):
                 # genuine MMU two-model output). It must never deposit a
                 # different *painted* tool in that independently signed wall.
                 any(counts[i][other]["painted"]>2
-                    for other in (1,2) if other!=tool) or
+                    for other in selected if other!=tool) or
                 any(counts[i][other]["plain"]>2
-                    for other in (1,2))):
+                    for other in selected)):
             raise WorkerError(
                 "Native Prusa multi-colour G-code changed independent wall material.")
-    if any(purge[t]<10 for t in (0,1,2)):
+    if any(purge[t]<10 for t in active_tools):
         raise WorkerError("Native Prusa multi-model colour omitted required wipe purging.")
     return {"per_model_wall_moves":counts,
             "tower_extrusion_moves":purge,

@@ -492,10 +492,13 @@ class PrusaVirtualToolDraftTests(TestCase):
                 b"audited-two-native-colour-models")
         self.assertEqual(worker.call_args.kwargs["colour_tool_indices"],{1:1,2:2})
         self.assertEqual(len(worker.call_args.kwargs["rows"]),2)
-        native["colour_tools"][1]["tool"]=2
+        native["colour_tools"]=[{"slot":1,"tool":3},{"slot":2,"tool":2}]
+        _,swapped=prepare_prusa_workbench_material(job)
+        self.assertEqual(swapped["colour_tool_indices"],{1:2,2:1})
+        native["colour_tools"][1]["tool"]=3
         with self.assertRaises(SlicerProfileError):
             prepare_prusa_workbench_material(job)
-        native["colour_tools"][1]["tool"]=3
+        native["colour_tools"]=[{"slot":1,"tool":2},{"slot":2,"tool":3}]
         objects[1]["support_paint"]={"regions":[{"slot":0}]}
         with self.assertRaises(SlicerProfileError):
             prepare_prusa_workbench_material(job)

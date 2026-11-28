@@ -273,10 +273,12 @@ def validate_prusa_offline_multi_colour_inputs(*, project, printer, filament,
     walls, exact native MMU profile/colour topology and all three directional
     material purges in actual G-code after the CLI completes.
     """
-    if tools != [1,2]:
-        raise WorkerError("Qualified two-object native MMU painting requires T1 and T2.")
     count,changer=_qualified_topology(printer)
-    if (not changer or not 3<=count<=5 or
+    if (not isinstance(tools,list) or not 1<=len(tools)<count or
+            any(type(t) is not int or not 1<=t<count for t in tools) or
+            tools!=sorted(set(tools))):
+        raise WorkerError("Invalid native MMU painted tool selection.")
+    if (not changer or not 2<=count<=5 or
             not isinstance(tower,list) or len(tower)!=5 or
             any(type(n) not in (int,float) or not math.isfinite(n)
                 for n in tower)):
@@ -311,6 +313,6 @@ def validate_prusa_offline_multi_colour_inputs(*, project, printer, filament,
     from .prusa_multi_colour import inspect_prusa_multi_colour
     signed=inspect_prusa_multi_colour(
         project,printer_ini=printer,tower=tower)
-    if len(signed)!=2 or tuple(row["tool"] for row in signed)!=(1,2):
+    if sorted({row["tool"] for row in signed})!=tools:
         raise WorkerError("Prusa independently painted source tool order changed.")
-    return {"tools":[1,2],"tower":tower,"offline_only":True}
+    return {"tools":tools,"tower":tower,"offline_only":True}

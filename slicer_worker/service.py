@@ -108,7 +108,10 @@ def _decode_payload(payload):
                 payload["engine_version"]!="2.9.7" or model_format!="3mf" or
                 not isinstance(details,dict) or
                 set(details)!={"tools","tower"} or
-                details.get("tools")!=[1,2] or
+                not isinstance(details.get("tools"),list) or
+                not 1<=len(details["tools"])<=4 or
+                any(type(t) is not int or not 1<=t<=4 for t in details["tools"]) or
+                details["tools"]!=sorted(set(details["tools"])) or
                 any(key in payload for key in (
                     "filament_profiles","creality_model_stls",
                     "creality_tool_ids","creality_native_project",

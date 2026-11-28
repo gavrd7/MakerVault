@@ -1130,19 +1130,17 @@ export default function SlicerPrepareWorkspace({
     new Set(prusaNativeTools.colour_tools.map(row=>row.tool)).size===
       prusaPaintedSlots.length;
   const prusaMultiPaint=activeEngine==="prusaslicer" &&
-    objects.length===2 && prusaNativeTools?.mode==="mmu" &&
+    objects.length>=2 && objects.length<=200 && prusaNativeTools?.mode==="mmu" &&
     objects.every(object=>object.colour_paint?.regions?.length===1) &&
-    prusaPaintedSlots.length===2 &&
-    prusaNativeTools?.model_tools?.length===2 &&
+    prusaPaintedSlots.length>=1 && prusaPaintedSlots.length<prusaNativeTools.tool_count &&
+    prusaNativeTools?.model_tools?.length===objects.length &&
     objects.every(object=>prusaNativeTools.model_tools.some(row=>
       row.instance_id===object.instance_id && row.tool===1)) &&
-    prusaNativeTools?.colour_tools?.length===2 &&
-    objects.every((object,index)=>{
-      const slot=object.colour_paint.regions[0].slot;
-      return Number.isInteger(slot) &&
-        prusaNativeTools.colour_tools.some(row=>row.slot===slot &&
-          row.tool===index+2);
-    });
+    prusaNativeTools?.colour_tools?.length===prusaPaintedSlots.length &&
+    new Set(prusaNativeTools.colour_tools.map(row=>row.tool)).size===prusaPaintedSlots.length &&
+    prusaPaintedSlots.every(slot=>Number.isInteger(slot) &&
+      prusaNativeTools.colour_tools.some(row=>row.slot===slot &&
+        Number.isInteger(row.tool) && row.tool>=2 && row.tool<=prusaNativeTools.tool_count));
   const prusaProfileMode = prusaProfileTopology?.kind==="single_nozzle_changer" ? "mmu"
     : prusaProfileTopology?.kind==="indx" ? "indx"
     : prusaProfileTopology?.kind==="independent_tools" ? "xl" : null;

@@ -84,13 +84,16 @@ export default function PrusaNativeToolEditor({
   };
   const obsoleteToolMappings=(value?.model_tools||[]).filter(row=>
     !models.some(model=>model.instance_id===row.instance_id));
+  const multiColour=value?.mode==="mmu" && models.length>=2 && models.length<=200 &&
+    models.every(model=>model.colour_paint?.regions?.length===1) &&
+    paintedSlots.length>=1 && paintedSlots.length<value.tool_count;
   const status=value?(
     profileMatches && value.filament_profile_ids.every(Boolean) &&
     ((models.length>=2 && models.length<=200) || singleColour) &&
     value.model_tools.length===models.length &&
     models.every(row=>value.model_tools.some(item=>item.instance_id===row.instance_id)) &&
-    (singleColour
-      ? value.model_tools[0]?.tool===1 &&
+    (singleColour || multiColour
+      ? value.model_tools.every(row=>row.tool===1) &&
         value.colour_tools?.length===paintedSlots.length &&
         paintedSlots.every(slot=>value.colour_tools.some(row=>
           row.slot===slot && row.tool>=2 && row.tool<=Math.min(value.tool_count,8))) &&
@@ -230,11 +233,10 @@ export default function PrusaNativeToolEditor({
           positive infill or a strictly empty cavity after native slicing.
           A complete MMU T1 front colour wall can alternatively
           combine with selective fuzzy skin on the opposite T0 wall, with
-          both deposited effects audited. MMU also accepts two distinct
-          painted models, both based on T0, with their complete exterior
-          colour walls independently bound to T1 and T2 and each tool's
-          native wipe-tower purge checked. More than two painted models,
-          curved surfaces with other MMU/INDX/XL tools, split multi-model
+          both deposited effects audited. MMU also accepts independent
+          painted models based on T0, with complete exterior colour walls
+          bound to the selected native palette and each tool's native
+          wipe-tower purge checked. Split multi-model masks, curved surfaces with other MMU/INDX/XL tools, split multi-model
           masks, alternate head combinations and overlapping mixed edits
           still require native toolpath qualification.</p>
         {paintedSlots.map(slot=><label key={slot} style={{display:"block",marginBottom:8}}>
