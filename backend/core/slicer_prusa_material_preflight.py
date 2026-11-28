@@ -451,11 +451,16 @@ def prepare_prusa_offline_xl_colour_candidate(
             topology["logical_tool_count"]!=5 or
             len(colour_tool_indices)!=1 or
             not qualified_prusa_painted_volume_stack(volumes) or
-            row.get("variable_layer_profile") or
             any((row.get(key) or {}).get("regions")
                 for key in ("support_paint","seam_paint","fuzzy_skin_paint"))):
         raise SlicerProfileError(
             "Native painted XL modifier/cavity pair requires one XL5 wall and disjoint box volumes.")
+    # Genuine XL5 native qualification covers no volumes with painted Z
+    # bands and the disjoint signed density+cavity pair. A lone volume with
+    # variable layers has no regional-effect proof and stays rejected.
+    if row.get("variable_layer_profile") and volumes and not paired:
+        raise SlicerProfileError(
+            "Prusa painted variable layers require no volumes or the signed XL5 density/cavity pair.")
     project=build_prusa_colour_candidate(
         row,raw,printer_ini=printer,colour_tool_indices=colour_tool_indices,
         bed_width=bed_width,bed_depth=bed_depth,research_compound=paired)

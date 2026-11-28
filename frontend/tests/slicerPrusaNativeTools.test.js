@@ -311,3 +311,8 @@ test("Native XL5 single painted ModelPart shares signed modifier/cavity pair",()
   assert.match(prepare,/prusaPaintedSlots\.length===1 &&\s+prusaNativeTools\?\.colour_tools\?\.\[0\]\?\.tool===2/);
   assert.match(prepare,/\(prusaNativeTools\?\.mode==="mmu" \|\|\s+\(prusaNativeTools\?\.mode==="xl"/);
 });
+
+test("Native XL5 painted cavity pair can share verified object variable layers",()=>{
+  assert.match(prepare,/object\.modifier_volumes\?\.length===2 &&/);
+  assert.match(prepare,/prusaNativeTools\?\.tool_count===5 &&\s+prusaNativeTools\?\.colour_tools\?\.\[0\]\?\.tool===2/);
+});

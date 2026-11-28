@@ -147,6 +147,18 @@ class PrusaOfflineMmuPreflightTests(TestCase):
         self.assertEqual(prepared["tool"],1)
         self.assertTrue(qualified_prusa_colour_compound(prepared["model"]))
         self.assertNotIn("tower",prepared)
+        # Pinned native XL5 also proved the same colour+pair with per-Object
+        # variable-Z bands; assert owner preflight retains both signed parts.
+        row["variable_layer_profile"]={"version":1,"bands":[
+            {"from_mm":4,"to_mm":16,"layer_mm":.12}]}
+        with patch("core.slicer_prusa_material_preflight.resolved_prusa_profile",
+                   side_effect=assets):
+            layered=prepare_prusa_offline_xl_colour_candidate(**args)
+        with zipfile.ZipFile(io.BytesIO(layered["model"])) as archive:
+            self.assertIn("Metadata/Prusa_Slicer_layer_config_ranges.xml",
+                          archive.namelist())
+        self.assertTrue(qualified_prusa_colour_compound(layered["model"]))
+        row.pop("variable_layer_profile")
         for rejected in (
             [cavity,first],
             [first,cavity,primitive("negative",-15)],
