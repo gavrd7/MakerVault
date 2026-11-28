@@ -68,12 +68,17 @@ def build_prusa_colour_candidate(item, source, *, printer_ini, colour_tool_indic
     paint = item.get("colour_paint")
     if not isinstance(paint,dict) or not paint.get("regions"):
         raise SlicerProfileError("Prusa native colour candidate requires facet regions.")
-    painted = native_combined_paint_triangles(
-        list(_triangles(source)),
-        support=item.get("support_paint"),
-        seam=item.get("seam_paint"),
-        fuzzy=item.get("fuzzy_skin_paint"),
-        colour=paint, colour_tool_indices=colour_tool_indices)
+    try:
+        painted = native_combined_paint_triangles(
+            list(_triangles(source)),
+            support=item.get("support_paint"),
+            seam=item.get("seam_paint"),
+            fuzzy=item.get("fuzzy_skin_paint"),
+            colour=paint, colour_tool_indices=colour_tool_indices)
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise SlicerProfileError(
+            "Invalid native Prusa painted regions or facet metadata."
+        ) from exc
     raw = bytearray(b"MakerVault Prusa native colour facets".ljust(80,b"\0"))
     raw.extend(struct.pack("<I",len(painted)))
     states = []
