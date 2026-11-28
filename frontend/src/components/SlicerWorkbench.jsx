@@ -1027,7 +1027,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         !((form.engine==="orcaslicer" && form.engine_version==="2.5.0") ||
           (form.engine==="crealityprint" && form.engine_version.startsWith("7.3.") &&
            crealityMaterialTest && plateObjects.length===1 &&
-           (plateObjects[0].colour_paint?.regions || []).length>0))) {
+           (plateObjects[0].colour_paint?.regions || []).length>0) ||
+          (form.engine==="prusaslicer" && prusaNativeOffline))) {
       setError("Native painted-support slicing requires OrcaSlicer 2.5.0 or the experimental single painted model Creality Print CFS route.");
       return;
     }
