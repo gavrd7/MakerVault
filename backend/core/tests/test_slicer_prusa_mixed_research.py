@@ -9,6 +9,7 @@ from unittest import TestCase
 from xml.etree import ElementTree as ET
 
 from core.slicer_prusa_3mf import build_prusa_native_3mf
+from core.slicer_prusa_wipe_tower import add_prusa_native_wipe_tower
 from core.slicer_prusa_colour_project import build_prusa_multi_colour_candidate
 from core.tests.test_slicer_prusa_machine_topology import ini
 from scripts.prusa_generate_mmu_paint import fixture
@@ -49,3 +50,13 @@ class PrusaMixedPlateResearchTests(TestCase):
             self.assertTrue(all(COLOUR_FACET not in face.attrib
                                 for face in plain_faces))
             self.assertEqual(len(plain_faces), 12)
+        # Inspect the genuine worker-source validator, not only the
+        # research 3MF parser. It must identify T0-only geometry explicitly.
+        from slicer_worker.prusa_multi_colour import inspect_prusa_multi_colour
+        project = add_prusa_native_wipe_tower(candidate, x_mm=55, y_mm=150,
+            rotation_deg=0, bed_width=250, bed_depth=210)
+        signed = inspect_prusa_multi_colour(
+            project, printer_ini=printer, tower=(55, 150, 0, 250, 210))
+        self.assertEqual([row["tool"] for row in signed], [1, 0])
+        self.assertFalse(signed[0].get("plain_model", False))
+        self.assertTrue(signed[1]["plain_model"])
