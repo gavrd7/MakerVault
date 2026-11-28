@@ -1497,10 +1497,14 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     }
   }
 
+  const officialRequestRef = useRef(0);
+
   async function loadOfficialVendors(version = officialProfileVersion, kind = importKind) {
+    const request = ++officialRequestRef.current;
     try {
       const params = new URLSearchParams({engine:form.engine,version,catalogues:"1"});
       const response = await apiFetch("/api/printing/slicer/official-profiles/?" + params.toString());
+      if (request !== officialRequestRef.current) return;
       const vendors = response.vendors || [];
       setOfficialSourceInfo(response);
       setOfficialVendors(vendors);
@@ -1509,20 +1513,42 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         vendors.some(row=>row.id==="OrcaFilamentLibrary")
         ? "OrcaFilamentLibrary" : suggestOfficialVendor(selectedPrinter,vendors));
     } catch (err) {
+      if (request !== officialRequestRef.current) return;
       setOfficialVendors([]);
       setOfficialSourceInfo(null);
       setOfficialError(err.message || "Could not load official catalogues. Manual import remains available.");
     }
   }
 
-  function openOfficialSearch(kind = materialHint ? "filament" : form.printer_id ? "printer" : "process") {
+  async function openOfficialSearch(kind = materialHint ? "filament" : form.printer_id ? "printer" : "process") {
     // All Prusa native printer, filament and process presets are discoverable.
     // Preserve the requested type instead of silently reopening printer search.
     setImportKind(kind);
     setOfficialVendor("");
     // The catalogue must always follow the exact selected slicer release.
     // Never replace an unsupported installed version with a nearby preset.
-    const targetVersion = form.engine_version;
+    let targetVersion;
+    try {
+      const inventory = await apiFetch("/api/printing/slicer/engines/operations/");
+      const active = inventory.installed_versions?.[form.engine]?.find(row => row.active === true);
+      if (!inventory.host_updater_connected || !active?.version) {
+        const catalogue = await apiFetch("/api/printing/slicer/engines/");
+        setEngines(catalogue.engines || []);
+        targetVersion = catalogue.engines?.find(row => row.key === form.engine && row.available)?.installed_version;
+      } else targetVersion = active.version;
+      if (!targetVersion) throw new Error("No active installed version. Install or switch this engine first.");
+    } catch (err) {
+      ++officialRequestRef.current;
+      setOfficialProfileVersion(""); setOfficialVendors([]); setOfficialSourceInfo(null);
+      setOfficialResults(null); setOfficialError(err.message || "Unable to determine the active engine release.");
+      setProfileModal("search"); return;
+    }
+    if (targetVersion !== form.engine_version) {
+      manuallyChosenProfiles.current.clear();
+      setFlushSettings(null); setSlotFilamentProfiles([]);
+      update("engine_version", targetVersion);
+      setNotice("Profiles now follow the active installed engine " + targetVersion + ". Saved drafts and profiles are unchanged.");
+    }
     setOfficialProfileVersion(targetVersion);
     setOfficialProfileVersions([]);setOfficialBrand("");setOfficialBrands([]);
     setOfficialModel("");
@@ -2121,7 +2147,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           </label>
           <label className="slicerOfficialSourceField">Matching official profile release
             <input aria-label="Official profile engine version"
-              value={form.engine_version || ""} readOnly />
+              value={officialProfileVersion || ""} readOnly />
           </label>
           <label>Profile type
             <select aria-label="Profile type" value={importKind} disabled={officialBusy} onChange={e => {
