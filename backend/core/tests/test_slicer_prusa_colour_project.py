@@ -1323,6 +1323,27 @@ class PrusaIndependentColourModelProjectTests(TestCase):
         self.assertLess(bounds[0][1],bounds[1][0])
         self.assertEqual(len(config.findall("./object/volume")),2)
 
+    def test_native_variable_layer_segment_attribution_uses_both_xy_axes(self):
+        from slicer_worker.prusa_multi_colour import _deposition_model_index
+        sources=(
+            {"bounds":((133.,157.),(168.,192.))},
+            {"bounds":((200.,220.),(100.,120.))},
+        )
+        # The previous check used midpoint X for both coordinates, silently
+        # losing every layer on off-diagonal models.
+        self.assertEqual(_deposition_model_index(
+            sources,140.,180.,150.,180.),0)
+        self.assertEqual(_deposition_model_index(
+            sources,205.,110.,210.,110.),1)
+        self.assertIsNone(_deposition_model_index(
+            sources,145.,110.,150.,110.))
+        self.assertIsNone(_deposition_model_index(
+            sources,205.,180.,210.,180.))
+        # Overlap must never silently assign a layer to an arbitrary model.
+        ambiguous=(sources[0],{"bounds":((140.,160.),(175.,195.))})
+        self.assertIsNone(_deposition_model_index(
+            ambiguous,145.,180.,150.,180.))
+
     def test_multi_colour_preserves_independent_layer_ranges_on_xl(self):
         from core.slicer_prusa_colour_project import build_prusa_multi_colour_candidate
         from slicer_worker.prusa_multi_colour import inspect_prusa_multi_colour

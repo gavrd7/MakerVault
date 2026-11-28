@@ -198,6 +198,20 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
         raise WorkerError("Unqualified independent Prusa signed colour project.") from None
 
 
+def _deposition_model_index(sources, x, y, old_x, old_y):
+    """Attribute a deposited segment to exactly one signed XY model footprint.
+
+    X and Y are independent axes; using X for both incorrectly drops every
+    off-diagonal object and defeats native variable-layer verification.
+    Ambiguous overlapping or out-of-bounds segments are never attributed.
+    """
+    midpoint=((x+old_x)/2,(y+old_y)/2)
+    matches=[index for index,source in enumerate(sources)
+             if all(low<=midpoint[axis]<=high
+                    for axis,(low,high) in enumerate(source["bounds"]))]
+    return matches[0] if len(matches)==1 else None
+
+
 def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                                    process_ini=None):
     """Verify positive-E on each source wall, no cross-tool or plain leakage."""
@@ -307,11 +321,9 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                     area[0]<=old_x<=area[1] and area[2]<=old_y<=area[3]):
                 purge[active]+=1
             if moving and z is not None and old_z is not None and model_z and role!="wipe tower":
-                matched=[index for index,source in enumerate(sources)
-                         if all(source["bounds"][axis][0] <= (x+old_x)/2 <=
-                                source["bounds"][axis][1] for axis in range(2))]
-                if len(matched)==1:
-                    model_z[matched[0]].add(round(z,4))
+                owner=_deposition_model_index(sources,x,y,old_x,old_y)
+                if owner is not None:
+                    model_z[owner].add(round(z,4))
             if not moving or role!="external perimeter":
                 continue
             for index,source in enumerate(sources):
