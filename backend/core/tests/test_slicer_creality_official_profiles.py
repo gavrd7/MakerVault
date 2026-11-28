@@ -80,3 +80,18 @@ class PinnedCrealityProfileTests(SimpleTestCase):
                 "printer", "Creality K1 0.4 nozzle", "machine/Creality K1 0.4 nozzle.json"
             )
 
+
+    @patch("core.slicer_creality_official_profiles._get_json")
+    @patch("core.slicer_creality_official_profiles._manifest")
+    def test_732_search_and_import_use_exact_same_release(self, manifest, get):
+        manifest.return_value = self.manifest
+        get.return_value = ({"type": "machine"}, b'{"type":"machine"}')
+        result = search_creality_profiles("K2", "printer", version="7.3.2")
+        self.assertEqual(result["engine_version"], "7.3.2")
+        self.assertEqual(result["total_matches"], 1)
+        self.assertEqual(manifest.call_args.args, ("Creality", "7.3.2"))
+        row = result["profiles"][0]
+        fetch_creality_profile("printer", row["name"], row["sub_path"], version="7.3.2")
+        self.assertIn("/6262848e302b8c0d593f2b341cd01310aa2f58a1/", get.call_args.args[0])
+        with self.assertRaises(OfficialProfileError):
+            search_creality_profiles("K2", "printer", version="7.3.3")
