@@ -42,7 +42,11 @@ def qualified_prusa_colour_support(project):
         present=any(SUPPORT in face.attrib for face in faces)
         if not version and not present:
             return False
-        if (headers.count(HEADER)!=1 or
+        support_headers=[node for node in root.findall(NS+"metadata")
+                         if node.get("name")==HEADER]
+        if (len(support_headers)!=1 or
+                support_headers[0].attrib!={"name":HEADER} or
+                support_headers[0].text!="2" or
                 set(headers)-{"slic3rpe:Version3mf",
                               "slic3rpe:MmPaintingVersion",HEADER} or
                 not present or len(faces)<4 or
