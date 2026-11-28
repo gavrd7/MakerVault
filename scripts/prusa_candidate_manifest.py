@@ -6,6 +6,7 @@ Only the opt-in Prusa candidate build calls this script.
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import stat
 
@@ -23,7 +24,10 @@ def digest(path):
     return value.hexdigest()
 
 
-def manifest(root):
+def manifest(root, *, version="2.9.7", source_commit=SOURCE_COMMIT):
+    if (not re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+", version)
+            or not re.fullmatch(r"[a-f0-9]{40}", source_commit)):
+        raise ValueError("Invalid upstream Prusa release identity")
     root = Path(root).resolve(strict=True)
     if not root.is_dir():
         raise ValueError("Prusa candidate is not a directory")
@@ -56,9 +60,9 @@ def manifest(root):
     with executable.open("rb") as binary:
         if binary.read(4) != b"\x7fELF":
             raise ValueError("Prusa candidate binary is not ELF")
-    return {"schema": 1, "engine": "prusaslicer", "version": "2.9.7",
-            "platform": "linux/amd64", "source_tag": SOURCE_TAG,
-            "source_commit": SOURCE_COMMIT, "file_count": len(files),
+    return {"schema": 1, "engine": "prusaslicer", "version": version,
+            "platform": "linux/amd64", "source_tag": "version_" + version,
+            "source_commit": source_commit, "file_count": len(files),
             "total_bytes": total, "files": files,
             "install_approved": False}
 
@@ -67,8 +71,10 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--version", default="2.9.7")
+    p.add_argument("--source-commit", default=SOURCE_COMMIT)
     args = p.parse_args()
-    result = manifest(args.root)
+    result = manifest(args.root, version=args.version, source_commit=args.source_commit)
     destination = args.output
     if destination.exists() or destination.is_symlink():
         raise ValueError("Manifest output must not already exist")
