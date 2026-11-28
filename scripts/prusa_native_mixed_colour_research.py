@@ -67,7 +67,22 @@ def mixed_plate(painted, plain):
     if any("mmu_segmentation" in key for face in
            replacement.findall(".//"+NS+"triangle") for key in face.attrib):
         raise ValueError("Plain object unexpectedly contains colour facets")
-    parts[MODEL]=ET.tostring(model,encoding="utf-8",xml_declaration=True)
+    # Prusa 2.9.7 recognises its original slic3rpe namespace prefix;
+    # ElementTree otherwise rewrites it and can silently discard paint.
+    import re
+    encoded=ET.tostring(model,encoding="utf-8",xml_declaration=True)
+    url=b"http://schemas.slic3r.org/3mf/2017/06"
+    matches=re.findall(rb'xmlns:(ns[0-9]+)="'+url+b'"',encoded)
+    if len(matches)!=1:
+        raise ValueError("Native painted namespace is not uniquely preserved")
+    prefix=matches[0]
+    encoded=encoded.replace(b'xmlns:'+prefix+b'="'+url+b'"',
+                            b'xmlns:slic3rpe="'+url+b'"')
+    encoded=encoded.replace(b' '+prefix+b':mmu_segmentation=',
+                            b' slic3rpe:mmu_segmentation=')
+    if encoded.count(b'slic3rpe:mmu_segmentation=')<1:
+        raise ValueError("Native paint facets lost in research merge")
+    parts[MODEL]=encoded
     parts[CONFIG]=ET.tostring(config,encoding="utf-8",xml_declaration=True)
     out=io.BytesIO()
     with zipfile.ZipFile(out,"w",compression=zipfile.ZIP_DEFLATED,allowZip64=False) as archive:
