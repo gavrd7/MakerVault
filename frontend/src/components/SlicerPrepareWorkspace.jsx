@@ -1174,7 +1174,7 @@ export default function SlicerPrepareWorkspace({
              "outer_wall_speed","inner_wall_speed",
              "sparse_infill_speed","top_surface_speed"].includes(key)))) ||
       (prusaMultiPaint && object.modifier_volumes?.length &&
-        !(object.modifier_volumes.length===1 &&
+        !((object.modifier_volumes.length===1 &&
           ["box","cone","cylinder","disc","sphere","torus"].includes(
             object.modifier_volumes[0]?.shape) &&
           ((object.modifier_volumes[0]?.kind==="modifier" &&
