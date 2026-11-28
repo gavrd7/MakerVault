@@ -111,6 +111,40 @@ class PrusaProjectDialectTests(TestCase):
                 {**left, "process_overrides": {"inner_wall_speed": True}},
                 right], {}, "2.9.7")
 
+    def test_existing_object_bridge_solid_and_gap_speeds_use_native_3mf_metadata(self):
+        left = item(x_mm=-35, process_overrides={
+            "internal_solid_infill_speed": 61,
+            "gap_infill_speed": 19, "bridge_speed": 29})
+        right = item(x_mm=35, process_overrides={"bridge_speed": 38})
+        rows = [(left,cube()),(right,cube())]
+        self.assertFalse(validate_prusa_project_admission(
+            [left,right],{},"2.9.7"))
+        archive=build_prusa_native_3mf(rows,bed_width=250,bed_depth=210)
+        self.assertEqual(validate_prusa_native_3mf(archive)["objects"],2)
+        with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
+            root=SafeET.fromstring(zipped.read(
+                "Metadata/Slic3r_PE_model.config"))
+        objects=root.findall("object")
+        first={node.get("key"):node.get("value")
+               for node in objects[0].findall("metadata")}
+        second={node.get("key"):node.get("value")
+                for node in objects[1].findall("metadata")}
+        self.assertEqual(first,{
+            "solid_infill_speed":"61","gap_fill_speed":"19",
+            "bridge_speed":"29"})
+        self.assertEqual(second,{"bridge_speed":"38"})
+        def forge(root):
+            node=next(n for n in root.find("object").findall("metadata")
+                      if n.get("key")=="bridge_speed")
+            node.set("value","M104 S999")
+        with self.assertRaises(WorkerError):
+            validate_prusa_native_3mf(rewrite(
+                archive,"Metadata/Slic3r_PE_model.config",forge))
+        with self.assertRaises(ValueError):
+            validate_prusa_project_admission([
+                {**left,"process_overrides":{"gap_infill_speed":False}},
+                right],{},"2.9.7")
+
     def test_mixed_native_modifier_and_object_setting_are_serialized_independently(self):
         # Export is capable of the mixed dialect. Slice admission stays a
         # separate native qualification gate until the pinned CLI deposition
