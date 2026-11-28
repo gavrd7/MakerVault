@@ -524,3 +524,29 @@ class OfficialProfileApiTests(TestCase):
             result = self.post({**self.payload, "url": "http://localhost/admin"})
         self.assertEqual(result.status_code, 400)
         external.assert_not_called()
+
+    def test_creality_732_catalogue_search_and_import_keep_exact_identity(self):
+        self.client.force_login(self.user)
+        args = {"engine": "crealityprint", "version": "7.3.2", "vendor": "Creality"}
+        catalogue = self.client.get(self.url, {**args, "catalogues": "1"})
+        self.assertEqual(catalogue.status_code, 200, catalogue.content)
+        self.assertEqual(catalogue.json()["selected_version"], "7.3.2")
+        with patch("core.slicer_api.creality_catalogue_models", return_value=["Creality K2"]) as models:
+            result = self.client.get(self.url, {**args, "models": "1"})
+            self.assertEqual(result.status_code, 200, result.content)
+            models.assert_called_once_with("Creality", "7.3.2")
+        with patch("core.slicer_api.search_creality_profiles", return_value={"profiles": []}) as search:
+            result = self.client.get(self.url, {**args, "q": "K2"})
+            self.assertEqual(result.status_code, 200, result.content)
+            search.assert_called_once_with("K2", "printer", "Creality", printer_model=None, version="7.3.2")
+        selection = {**self.payload, "engine": "crealityprint", "engine_version": "7.3.2"}
+        with patch("core.slicer_api.official_profile_chain", return_value=[
+            (selection["name"], selection["sub_path"], self.native)
+        ]) as chain:
+            result = self.post(selection)
+        self.assertEqual(result.status_code, 201, result.content)
+        self.assertEqual(chain.call_args.kwargs["version"], "7.3.2")
+        profile = SlicerProfile.objects.get(pk=result.json()["profile"]["id"])
+        self.assertEqual(profile.engine_version, "7.3.2")
+        self.assertIn("@6262848e302b8c0d593f2b341cd01310aa2f58a1/", profile.provenance)
+        self.addCleanup(lambda asset=profile.file_asset: asset.file.delete(save=False))
