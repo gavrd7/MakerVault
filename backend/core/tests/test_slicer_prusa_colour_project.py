@@ -1344,6 +1344,45 @@ class PrusaIndependentColourModelProjectTests(TestCase):
         self.assertLess(bounds[0][1],bounds[1][0])
         self.assertEqual(len(config.findall("./object/volume")),2)
 
+    def test_multi_object_export_keeps_distinct_native_semantic_paint_channels(self):
+        """Serialisation is independent of later native G-code qualification."""
+        from core.slicer_prusa_colour_project import build_prusa_multi_colour_candidate
+        rows=self.two_sources()
+        first,second=rows[0][0],rows[1][0]
+        first["fuzzy_skin_paint"]={
+            "version":2,"signature":first["colour_paint"]["signature"],
+            "regions":[{"slot":0,
+                        "patches":second["colour_paint"]["regions"][0]["patches"]}]}
+        second["seam_paint"]={
+            "version":2,"signature":second["colour_paint"]["signature"],
+            "regions":[{"slot":0,
+                        "patches":first["colour_paint"]["regions"][0]["patches"]}]}
+        project=build_prusa_multi_colour_candidate(
+            rows,printer_ini=ini("0.4,0.4,0.4,0.4,0.4","1"),
+            colour_tool_indices={1:1,2:2},bed_width=250,bed_depth=210)
+        with zipfile.ZipFile(io.BytesIO(project)) as archive:
+            xml=archive.read("3D/3dmodel.model")
+            model=SafeET.fromstring(xml)
+        self.assertIn(b'slic3rpe:mmu_segmentation=',xml)
+        self.assertIn(b'slic3rpe:fuzzy_skin=',xml)
+        self.assertIn(b'slic3rpe:custom_seam=',xml)
+        self.assertNotIn(b'ns1:fuzzy_skin=',xml)
+        self.assertNotIn(b'ns1:custom_seam=',xml)
+        metadata=[entry.get("name") for entry in model.findall(NS+"metadata")]
+        self.assertEqual(metadata.count("slic3rpe:MmPaintingVersion"),1)
+        self.assertEqual(metadata.count("slic3rpe:FuzzySkinPaintingVersion"),1)
+        self.assertEqual(metadata.count("slic3rpe:SeamPaintingVersion"),1)
+        objects=model.findall("./"+NS+"resources/"+NS+"object")
+        self.assertEqual(len(objects),2)
+        facets=[obj.findall("./"+NS+"mesh/"+NS+"triangles/"+NS+"triangle")
+                for obj in objects]
+        from slicer_worker.prusa_colour_fuzzy import FUZZ
+        from slicer_worker.prusa_colour_seam import SEAM
+        self.assertTrue(any(FUZZ in face.attrib for face in facets[0]))
+        self.assertFalse(any(SEAM in face.attrib for face in facets[0]))
+        self.assertTrue(any(SEAM in face.attrib for face in facets[1]))
+        self.assertFalse(any(FUZZ in face.attrib for face in facets[1]))
+
     def test_multi_painted_models_reuse_signed_modifier_cavity_contract(self):
         from core.slicer_prusa_colour_project import (
             build_prusa_multi_colour_candidate,qualified_prusa_painted_volume_stack)
