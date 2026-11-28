@@ -12,6 +12,7 @@ import json
 import os
 from urllib.parse import urlsplit
 import uuid
+import re
 
 import requests
 
@@ -116,7 +117,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
     supported.add("bambustudio")
     if (engine not in supported or not isinstance(version, str)
             or not version or len(version) > 80
-            or (engine == "bambustudio" and version != "02.09.01.70")):
+            or (engine == "bambustudio" and not re.fullmatch(r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}", version))):
         raise SlicerWorkerError("Unsupported slicing worker engine/version.")
     try:
         canonical_id = str(uuid.UUID(str(job_id)))
