@@ -696,12 +696,21 @@ class PrusaNativeColourProjectTests(TestCase):
             settings={"modifier_volumes":[volume("negative")]})
         self.assertEqual(validate_prusa_material_candidate(
             native_negative,printer_ini=printer,colour=True)["tools"],(1,2))
-        # Valid common MakerVault Object modifier controls are no longer
-        # rejected just because this particular key was not in a fixture.
+        # The shared exporter must retain valid MakerVault object-volume
+        # settings. Worker acceptance is separate: without a corresponding
+        # regional G-code proof it must not silently claim that wall_loops
+        # took effect on the printed part.
         native_wall_modifier=self.candidate(settings={"modifier_volumes":[
             volume("modifier",{"wall_loops":5})]})
-        self.assertEqual(validate_prusa_material_candidate(
-            native_wall_modifier,printer_ini=printer,colour=True)["tools"],(1,2))
+        with zipfile.ZipFile(io.BytesIO(native_wall_modifier)) as archive:
+            config=SafeET.fromstring(archive.read("Metadata/Slic3r_PE_model.config"))
+        self.assertEqual(
+            {node.get("key"): node.get("value")
+             for node in config.findall("./object/volume")[1].findall("metadata")},
+            {"volume_type":"ParameterModifier","perimeters":"5"})
+        with self.assertRaises(WorkerError):
+            validate_prusa_material_candidate(
+                native_wall_modifier,printer_ini=printer,colour=True)
 
     def test_every_proven_native_primitive_shape_retains_colour_and_signed_region(self):
         from core.tests.test_slicer_prusa_3mf import volume
