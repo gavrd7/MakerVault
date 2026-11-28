@@ -408,7 +408,11 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                     counts[i][0]["painted"]>max(2,counts[i][tool]["painted"]//8) or
                     any(counts[i][other]["plain"]>2 for other in selected) or
                     any(counts[i][other]["painted"]>2 for other in selected if other!=tool)):
-                raise WorkerError("Native Prusa multi-model split-wall deposition mismatched signed facets.")
+                raise WorkerError(
+                    "Native Prusa multi-model split-wall deposition mismatched signed facets: "+
+                    repr({"model":i+1,"tool":tool,"counts":counts[i],
+                          "painted_layers":len(layers[i][tool]["painted"]),
+                          "plain_layers":len(layers[i][0]["plain"])}))
             continue
         if (counts[i][tool]["painted"]<20 or
                 counts[i][0]["plain"]<20 or
