@@ -251,3 +251,32 @@ this checklist. No real-hardware sign-off is claimed by automation.
 Older PR #199 native experiments and their historical notes are kept in
 `docs/development/prusaslicer-engine.md`. The exact restored production
 branch remains untouched by this draft.
+
+## Engine parity versus shared MakerVault workflow qualification — 28 November 2026
+
+The Prusa engine is a native adapter to MakerVault's **existing** slicer
+workbench. Desktop/mobile presentation, project/Library persistence,
+G-code preview and printer submission are shared MakerVault components;
+PrusaSlicer must not reimplement or fork them. Existing MakerVault PrusaLink
+connections own the upload/start transport and acknowledgement behaviour.
+
+The **engine-specific parity gate** is limited to mapping already exposed
+MakerVault tools into appropriate native Prusa project/CLI operations and
+verifying requested output effects. Specifically, close the remaining
+native colour/support/seam/fuzzy/variable-layer composition combinations,
+including mixed painted/plain models, without silently ignoring input.
+Prusa 2.9.7 combinations that fail genuine native processing must be
+reported as such; do not reconstruct a slicer or claim fabricated parity.
+
+**Separate integration/regression checks** verify shared desktop/mobile
+controls, profile browsing, Library/preview and existing Prusa printer
+connection routing. These checks are not missing Prusa *engine features*.
+Actual physical start ACK cannot be claimed without hardware evidence,
+but lack of owner Prusa hardware does not justify blocking a verified
+offline slicing feature, nor does it require a new Prusa-specific printer
+transport implementation. Existing transport admission/security checks
+must remain intact unless independently verified.
+
+The final engine-parity decision must state separately: native mapping
+coverage, exact-head CI, shared workflow regressions and unverified
+physical printer behaviour. Do not repeatedly conflate those categories.
