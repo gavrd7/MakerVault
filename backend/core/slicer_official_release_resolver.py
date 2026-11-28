@@ -49,7 +49,7 @@ def approved_catalogue_versions(engine):
 def _discover_prusa_release(version):
     # Version-specific native Prusa INI files are pinned to an immutable
     # commit. An upstream release is not proof that a Linux binary is usable.
-    if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+", version) or len(version) > 30:
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or len(version) > 30:
         raise OfficialProfileError("Invalid Prusa release version.")
     repo = "prusa3d/PrusaSlicer"
     tag = "version_" + version
