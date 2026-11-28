@@ -21,6 +21,23 @@ FIELDS = {
     "sparse_infill_speed": ("infill_speed", 5, 350, False, ""),
     "travel_speed": ("travel_speed", 10, 500, False, ""),
     "top_surface_speed": ("top_solid_infill_speed", 5, 350, False, ""),
+    # Canonical MakerVault controls translated onto existing native Prusa
+    # process options. Only fields present as plain numeric values in the
+    # imported, resolved preset are exposed; percentages/expressions remain
+    # upstream-owned and never silently coerced.
+    "initial_layer_speed": ("first_layer_speed", 5, 300, False, ""),
+    "initial_layer_infill_speed": ("first_layer_infill_speed", 5, 300, False, ""),
+    "internal_solid_infill_speed": ("solid_infill_speed", 5, 350, False, ""),
+    "gap_infill_speed": ("gap_fill_speed", 5, 350, False, ""),
+    "bridge_speed": ("bridge_speed", 5, 350, False, ""),
+    "support_speed": ("support_material_speed", 5, 350, False, ""),
+    "support_interface_speed": ("support_material_interface_speed", 5, 350, False, ""),
+    "support_interface_top_layers": ("support_material_interface_layers", 0, 10, True, ""),
+    "support_threshold_angle": ("support_material_threshold", 0, 90, False, ""),
+    "skirt_distance": ("skirt_distance", 0, 50, False, ""),
+    "skirt_height": ("skirt_height", 1, 25, True, ""),
+    "resolution": ("resolution", .001, 1, False, ""),
+    "elefant_foot_compensation": ("elefant_foot_compensation", 0, 2, False, ""),
 }
 
 
