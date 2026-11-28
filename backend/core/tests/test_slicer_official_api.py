@@ -516,7 +516,11 @@ class OfficialProfileApiTests(TestCase):
                 response = self.client.get(self.url, {
                     "engine": engine, "version": bad, "catalogues": "1"})
                 self.assertEqual(response.status_code, 400, response.content)
-                self.assertIn("No approved official", str(response.content))
+                error=str(response.content)
+                if engine=="prusaslicer":
+                    self.assertIn("Invalid Prusa release version", error)
+                else:
+                    self.assertIn("No approved official", error)
                 with patch("core.slicer_api.official_profile_chain") as chain:
                     response = self.post({
                         "engine": engine, "engine_version": bad,
