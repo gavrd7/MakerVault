@@ -809,8 +809,8 @@ class PrusaNativeColourProjectTests(TestCase):
         direct=self.candidate(settings=mixed, source=stl)
         with zipfile.ZipFile(io.BytesIO(direct)) as exported:
             mixed_model = exported.read("3D/3dmodel.model")
-        for native_key in (b"slic3rpe:mmu_segmentation", b"slic3rpe:paint_supports",
-                           b"slic3rpe:paint_seam", b"slic3rpe:paint_fuzzy_skin"):
+        for native_key in (b"slic3rpe:mmu_segmentation", b"slic3rpe:custom_supports",
+                           b"slic3rpe:custom_seam", b"slic3rpe:fuzzy_skin"):
             self.assertIn(native_key, mixed_model)
         project = build_prusa_colour_candidate(
             {"asset_id": "compound-research", "x_mm": 0, "y_mm": 0,
