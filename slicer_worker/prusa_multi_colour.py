@@ -212,6 +212,29 @@ def _deposition_model_index(sources, x, y, old_x, old_y):
     return matches[0] if len(matches)==1 else None
 
 
+def _qualified_split_wall_counts(counts, levels, index, tool, selected):
+    """Require source-local colour on most layers while allowing T0 base paths.
+
+    Prusa 2.9.7 deposits genuine T0 foundation/corner perimeters on some
+    painted faces. The signed selected paint tool must dominate those base
+    paths, span most of the unpainted wall's layers, and never leak onto the
+    plain region. Any *other* selected swatch is forbidden on this model.
+    """
+    selected_paint=counts[index][tool]["painted"]
+    plain_base=counts[index][0]["plain"]
+    painted_layers=len(levels[index][tool]["painted"])
+    plain_layers=len(levels[index][0]["plain"])
+    return (
+        selected_paint>=8 and plain_base>=8 and
+        painted_layers>=max(3,math.ceil(.6*plain_layers)) and plain_layers>=3 and
+        counts[index][0]["painted"]<=max(2,math.floor(selected_paint*.7)) and
+        counts[index][tool]["plain"]<=2 and
+        all(counts[index][other]["painted"]<=2 and
+            counts[index][other]["plain"]<=2
+            for other in selected if other!=tool)
+    )
+
+
 def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                                    process_ini=None):
     """Verify positive-E on each source wall, no cross-tool or plain leakage."""
@@ -403,11 +426,7 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                 raise WorkerError("Native Prusa multi-model curved deposition mismatched signed 3D facets: "+repr({"model":i+1,"tool":tool,"counts":counts[i]}))
             continue
         if "mask" in source:
-            if (counts[i][tool]["painted"]<8 or counts[i][0]["plain"]<8 or
-                    len(layers[i][tool]["painted"])<3 or len(layers[i][0]["plain"])<3 or
-                    counts[i][0]["painted"]>max(2,counts[i][tool]["painted"]//8) or
-                    any(counts[i][other]["plain"]>2 for other in selected) or
-                    any(counts[i][other]["painted"]>2 for other in selected if other!=tool)):
+            if not _qualified_split_wall_counts(counts,layers,i,tool,selected):
                 raise WorkerError(
                     "Native Prusa multi-model split-wall deposition mismatched signed facets: "+
                     repr({"model":i+1,"tool":tool,"counts":counts[i],

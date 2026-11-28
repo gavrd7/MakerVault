@@ -1323,6 +1323,33 @@ class PrusaIndependentColourModelProjectTests(TestCase):
         self.assertLess(bounds[0][1],bounds[1][0])
         self.assertEqual(len(config.findall("./object/volume")),2)
 
+    def test_split_wall_allows_documented_t0_base_without_wrong_swatch_leak(self):
+        from slicer_worker.prusa_multi_colour import _qualified_split_wall_counts
+        counts=[{
+            0:{"painted":73,"plain":184},
+            1:{"painted":175,"plain":0},
+            2:{"painted":0,"plain":0},
+        }]
+        levels=[{
+            0:{"painted":{.2},"plain":set(range(120))},
+            1:{"painted":set(range(117)),"plain":set()},
+            2:{"painted":set(),"plain":set()},
+        }]
+        self.assertTrue(_qualified_split_wall_counts(counts,levels,0,1,[1,2]))
+        # The alternative painted material cannot leak into the first model.
+        counts[0][2]["painted"]=3
+        self.assertFalse(_qualified_split_wall_counts(counts,levels,0,1,[1,2]))
+        counts[0][2]["painted"]=0
+        # A native project which loses most T1 colour on the wall is refused.
+        counts[0][0]["painted"]=140
+        self.assertFalse(_qualified_split_wall_counts(counts,levels,0,1,[1,2]))
+        counts[0][0]["painted"]=73
+        levels[0][1]["painted"]=set(range(12))
+        self.assertFalse(_qualified_split_wall_counts(counts,levels,0,1,[1,2]))
+        levels[0][1]["painted"]=set(range(117))
+        counts[0][1]["plain"]=3
+        self.assertFalse(_qualified_split_wall_counts(counts,levels,0,1,[1,2]))
+
     def test_worker_native_multimodel_audit_receives_owned_process_profile(self):
         from unittest.mock import patch
         from slicer_worker.prusa_multi_colour import (
