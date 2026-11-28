@@ -17,6 +17,7 @@ class ExactOfficialCatalogueReleaseTests(SimpleTestCase):
             },
             "crealityprint": {
                 "7.3.1": ("CrealityOfficial/CrealityPrint", "v7.3.1"),
+                "7.3.2": ("CrealityOfficial/CrealityPrint", "6262848e302b8c0d593f2b341cd01310aa2f58a1"),
             },
             "bambustudio": {
                 "02.09.01.70": ("bambulab/BambuStudio", "v02.09.01.70"),
