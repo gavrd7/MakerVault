@@ -48,8 +48,11 @@ def _qualified_topology(printer_ini):
 def validate_prusa_material_candidate(data, *, printer_ini, tools=None, colour=False, tower=None,
                                       independent_colour=False, compound_colour=False,
                                       fuzzy_colour=False, painted_layers=False,
-                                      seam_colour=False):
+                                      seam_colour=False, support_colour=False):
     if (type(compound_colour) is not bool or type(fuzzy_colour) is not bool or
+            type(support_colour) is not bool or
+            (support_colour and (not colour or tower is None or independent_colour or
+                                 compound_colour or fuzzy_colour or seam_colour)) or
             type(painted_layers) is not bool or type(seam_colour) is not bool or
             (seam_colour and (not colour or compound_colour or fuzzy_colour or
                               independent_colour or tower is None)) or
@@ -136,6 +139,16 @@ def validate_prusa_material_candidate(data, *, printer_ini, tools=None, colour=F
                         or headers[0].text!="2"):
                     _refuse()
                 model.remove(headers[0])
+            if support_colour:
+                from .prusa_colour_support import (
+                    qualified_prusa_colour_support, SUPPORT, HEADER as SUPPORT_HEADER)
+                if not qualified_prusa_colour_support(data):
+                    _refuse()
+                headers=[node for node in model.findall(NS+"metadata")
+                         if node.get("name")==SUPPORT_HEADER]
+                if len(headers)!=1 or headers[0].attrib!={"name":SUPPORT_HEADER} or headers[0].text!="2":
+                    _refuse()
+                model.remove(headers[0])
             if seam_colour:
                 from .prusa_colour_seam import qualified_prusa_colour_seam,SEAM,HEADER
                 if not qualified_prusa_colour_seam(data):_refuse()
@@ -161,6 +174,8 @@ def validate_prusa_material_candidate(data, *, printer_ini, tools=None, colour=F
                     marked+=1
             if marked<1 or len(selected)<2:
                 _refuse()
+            if support_colour:
+                for face in facets:face.attrib.pop(SUPPORT,None)
             if seam_colour:
                 for face in facets:face.attrib.pop(SEAM,None)
             if fuzzy_colour:
