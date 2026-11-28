@@ -33,6 +33,36 @@ class PrusaFilamentPaletteTests(TestCase):
         )
         self.assertIn(b"temperature = 205,220,215,200,230\n", result)
 
+    def test_job_local_prusa_colour_vector_preserves_native_temperatures(self):
+        printer = ini("0.4,0.4,0.4,0.4,0.4", "1")
+        profiles = [filament(200 + i, 205 + i) for i in range(5)]
+        result = compile_prusa_filament_palette(
+            printer, profiles, display_colours=(
+                "#FADD4D", None, "#112233", "#445566", "#778899"))
+        self.assertIn(
+            b"filament_colour = #FADD4D,#FFFFFF,#112233,#445566,#778899\\n",
+            result)
+        self.assertIn(b"temperature = 200,201,202,203,204\\n", result)
+        self.assertTrue(all(b"filament_colour" not in p for p in profiles))
+
+    def test_native_display_palette_supports_eight_independent_heads(self):
+        printer = ini(",".join(["0.4"] * 8))
+        resolved = tuple("#%06X" % (0x100001 + i) for i in range(8))
+        result = compile_prusa_filament_palette(
+            printer, [filament(200 + i) for i in range(8)],
+            display_colours=resolved)
+        self.assertIn(("filament_colour = " + ",".join(resolved)).encode(), result)
+
+    def test_invalid_tool_colour_vector_does_not_modify_filament_profiles(self):
+        printer = ini("0.4,0.4", "1")
+        profiles = [filament(), filament(220)]
+        for colours in (("#GGGGGG", None), ("#FADD4D",),
+                        ("#FADD4D", "#112233", "#445566")):
+            with self.subTest(colours=colours), self.assertRaises(SlicerProfileError):
+                compile_prusa_filament_palette(
+                    printer, profiles, display_colours=colours)
+        self.assertEqual(profiles[0], filament())
+
     def test_reject_ambiguous_and_unsupported_settings(self):
         printer = ini("0.4,0.4", "1")
         for profiles in ([filament()], [filament(), filament(351)],
