@@ -291,7 +291,7 @@ def run_probe(*, engine, version, binary, printer, filament, process, timeout=12
             raise WorkerError("Experimental plate mode requires Orca 3MF input.")
         options = ({"experimental_all_plates": experimental_all_plates,
                     "experimental_no_arrange": experimental_no_arrange}
-                   if engine == "orcaslicer" else {})
+                   if engine == "orcaslicer" else {"version": version} if engine == "bambustudio" else {})
         receipt = ENGINES[engine](Path(binary), root, timeout_seconds=timeout, **options)
         if receipt.get("status") != "completed":
             raise WorkerError("The engine did not complete the slicing fixture.")
