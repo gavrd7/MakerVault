@@ -124,10 +124,10 @@ class BambuNativeProfileImportTests(SimpleTestCase):
         fetch.side_effect = self._mock_get
         with self.assertRaisesRegex(OfficialProfileError, "pinned vendor index"):
             fetch_bambu_native_chain("printer", "Attack", "machine/../../outside.json")
-        with self.assertRaisesRegex(OfficialProfileError, "reviewed exact"):
+        with self.assertRaisesRegex(OfficialProfileError, "No approved official"):
             fetch_bambu_native_chain(
                 "printer", "Bambu Lab X1 Carbon 0.4 nozzle",
-                "machine/Bambu Lab X1 Carbon 0.4 nozzle.json", version="02.10.00.00")
+                "machine/Bambu Lab X1 Carbon 0.4 nozzle.json", version="../02.10.00.00")
         with self.assertRaisesRegex(OfficialProfileError, "instantiable"):
             fetch_bambu_native_chain("printer", "fdm_base", "machine/fdm_base.json")
 

@@ -29,7 +29,7 @@ from .three_mf_validation import validate_worker_3mf, BAMBU_VARIANT_OPTIONS, COR
 logger = logging.getLogger(__name__)
 
 
-def _native_project_matches_palette(model: bytes, palette: list[Path]):
+def _native_project_matches_palette(model: bytes, palette: list[Path], version="02.09.01.70"):
     """Cross-check every embedded native Bambu material vector against the
     exact resolved owner-scoped preset staged for this job. No CLI override of
     second+ slots: pinned Bambu Studio 2.9.1 double-frees on that path.
@@ -41,7 +41,7 @@ def _native_project_matches_palette(model: bytes, palette: list[Path]):
         markers = [(n.get("name"), n.text) for n in root
                    if n.tag == "{" + CORE_NS + "}metadata"
                    and n.get("name") in ("Application", "BambuStudio:3mfVersion")]
-        if markers != [("Application", "BambuStudio-02.09.01.70"),
+        if markers != [("Application", "BambuStudio-" + version),
                        ("BambuStudio:3mfVersion", "1")]:
             raise ValueError("missing Bambu-native identity")
         documents = [json.loads(path.read_bytes()) for path in palette]
@@ -132,7 +132,7 @@ def _select_single_nozzle_cli_variant(printer: Path) -> bool:
     return True
 
 
-def bambu_command(binary: Path, workdir: Path) -> list[str]:
+def bambu_command(binary: Path, workdir: Path, *, version="02.09.01.70") -> list[str]:
     """Build fixed, documented Bambu CLI flags; no user-selected arguments."""
     binary = Path(binary)
     if not binary.is_file() or not os.access(binary, os.X_OK):
@@ -206,7 +206,7 @@ def bambu_command(binary: Path, workdir: Path) -> list[str]:
             allow_bambu_layer_ranges=bool(palette),
             allow_native_modifier_fixture=native_modifiers)
         if palette:
-            _native_project_matches_palette(model.read_bytes(), palette)
+            _native_project_matches_palette(model.read_bytes(), palette, version)
     _output_path(workdir)
     output = workdir / "bambu-sliced.3mf"
     if output.exists() or output.is_symlink():
@@ -412,7 +412,7 @@ def _filesystem_error_details(tail: bytes) -> tuple[str, str]:
     return reason, area
 
 
-def run_bambu(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS) -> dict:
+def run_bambu(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS, version="02.09.01.70") -> dict:
     """Execute exact approved Bambu Studio in the isolated worker.
 
     The worker container, not this helper, is responsible for filesystem,
@@ -424,7 +424,7 @@ def run_bambu(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIM
     workdir = Path(workdir).resolve(strict=True)
     if not workdir.is_dir():
         raise WorkerError("Worker scratch directory is invalid.")
-    command = bambu_command(binary, workdir)
+    command = bambu_command(binary, workdir, version=version)
     try:
         # Bounded, ephemeral diagnostics stay in an anonymous temporary file.
         # Never persist or relay native CLI output, file paths or profile data.

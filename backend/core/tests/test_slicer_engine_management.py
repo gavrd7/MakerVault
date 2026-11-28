@@ -211,3 +211,29 @@ class EngineManagementAPITests(TestCase):
         },)):
             with self.assertRaises(ValueError):
                 validated_releases()
+
+    @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
+    def test_download_requires_matching_catalogue_for_every_engine(self):
+        from core.slicer_official_release_resolver import approved_catalogue_versions
+        engines = ("orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca")
+        releases = [{"engine": engine, "version": version}
+                    for engine in engines
+                    for version in (*approved_catalogue_versions(engine), "99.99.99")]
+        self.client.force_login(self.admin)
+        def installer(method, path, payload=None):
+            if path == "/catalog":
+                return {"releases": releases}
+            if path == "/status":
+                return {"operations": []}
+            raise AssertionError("Unsupported download must not reach installer")
+        with patch("core.slicer_engine_management_api.installer_request", side_effect=installer), \
+                patch("core.slicer_official_release_resolver._get_json", side_effect=__import__("core.slicer_official_profiles", fromlist=["OfficialProfileError"]).OfficialProfileError("Unavailable")):
+            listing = self.client.get(self.endpoint).json()["approved_releases"]
+            self.assertEqual(listing, [row for row in releases if row["version"] != "99.99.99"])
+            for engine in engines:
+                for action in ("install", "update"):
+                    with self.subTest(engine=engine, action=action):
+                        response = self.client.post(self.endpoint, data={
+                            "engine": engine, "version": "99.99.99", "action": action,
+                            "release_sha256": "a" * 64}, content_type="application/json")
+                        self.assertEqual(response.status_code, 409)

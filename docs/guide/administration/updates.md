@@ -11,14 +11,9 @@ MakerVault updates use published GHCR images and the single repository `docker-c
 
 ## Recommended: update the pre-built GHCR image
 
-From your MakerVault checkout:
+From the directory containing your existing Compose configuration (no Git checkout required):
 
 ```bash
-git status --short
-git rev-parse HEAD
-git fetch --prune origin
-git switch main
-git pull --ff-only origin main
 sudo docker compose pull
 sudo docker compose up -d
 sudo docker compose ps
@@ -45,7 +40,7 @@ sudo docker compose up -d
 sudo docker compose ps
 ```
 
-Installed native slicer engines and their registry live in a separate persistent Docker volume. Updating the MakerVault and combined slicer images does not by itself authorise changing the versions of those native engines; use the application engine manager for explicit changes.
+Installed native slicer engines and their registry live in a persistent named volume or configured bind mount. The published slicer image prepares a standard root-owned store at startup using its dedicated installer group, without changing the existing Compose file or engine contents. An installer-owned store remains supported. If a filesystem rejects POSIX group or mode changes, check `sudo docker compose logs slicer-worker`; use a compatible filesystem or a named volume, preserving existing engine data. Never recursively relax permissions. Updating the MakerVault and combined slicer images does not by itself authorise changing the versions of those native engines; use the application engine manager for explicit changes.
 
 **Upgrading an older multi-file staging deployment:** first back up the complete installation, inspect existing custom files and private `.slicer-staging.env`, and preserve existing image identities and the named engine volume. Map relevant settings into the private `.env` before using the one-file configuration. Do **not** delete legacy containers or volumes until the new deployment has been checked and engine installations have been verified. Consult the dedicated [slicer guide](../3d-printing/slicer.md).
 

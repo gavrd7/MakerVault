@@ -44,15 +44,20 @@ def official_profile_chain(engine, kind, name, subpath, vendor="Creality", versi
     index = (
         (dict(orca_entries(vendor, kind)) if version == "2.4.2" else
          dict(orca_entries(vendor, kind, version))) if engine == "orcaslicer"
-        else dict(creality_entries(kind, vendor)) if engine == "crealityprint"
+        else (dict(creality_entries(kind, vendor)) if version == "7.3.1" else
+              dict(creality_entries(kind, vendor, version))) if engine == "crealityprint"
         else dict(snapmaker_entries(kind, vendor))
     )
     if engine == "orcaslicer":
         fetch = (fetch_official_profile if version == "2.4.2" else
                  lambda profile_kind, profile_name, path, source_vendor:
                  fetch_official_profile(profile_kind, profile_name, path, source_vendor, version))
+    elif engine == "crealityprint":
+        fetch = (fetch_creality_profile if version == "7.3.1" else
+                 lambda profile_kind, profile_name, path, source_vendor:
+                 fetch_creality_profile(profile_kind, profile_name, path, source_vendor, version))
     else:
-        fetch = fetch_creality_profile if engine == "crealityprint" else fetch_snapmaker_profile
+        fetch = fetch_snapmaker_profile
     if index.get(name) != subpath:
         raise OfficialProfileError("Requested native profile is not in the pinned catalogue.")
     visiting = set()

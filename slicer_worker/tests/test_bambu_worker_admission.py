@@ -61,3 +61,26 @@ class BambuWorkerAdmissionTests(TestCase):
                 entry["version"]="02.10.00.00"
                 os.environ["SLICER_ENGINES_JSON"]=json.dumps({"bambustudio":entry})
                 self.assertEqual(configured_engines(), {})
+
+
+    def test_dynamic_bambu_runtime_requires_verified_installer_owned_manifest(self):
+        from slicer_worker import engine_registry
+        with TemporaryDirectory() as tmp:
+            store=Path(tmp)
+            root=store/"versions"/"bambustudio"/"02.10.00.00"/"squashfs-root"
+            root.mkdir(parents=True)
+            binary=root/"AppRun"
+            binary.write_bytes(b"verified installed Bambu native executable")
+            binary.chmod(0o555)
+            digest=hashlib.sha256(binary.read_bytes()).hexdigest()
+            record={"binary":str(binary),"version":"02.10.00.00",
+                    "binary_sha256":digest}
+            manifest=store/"active.json"
+            manifest.write_text(json.dumps({"schema_version":1,"engines":{"bambustudio":record}}))
+            with patch.object(engine_registry,"ENGINE_STORE",store), \
+                 patch.object(engine_registry,"ACTIVE_MANIFEST",manifest), \
+                 patch.dict(os.environ,{"SLICER_WORKER_TOKEN":"x"*48},clear=True):
+                self.assertEqual(configured_engines()["bambustudio"]["version"],"02.10.00.00")
+                manifest.write_text(json.dumps({"schema_version":1,"engines":{
+                    "bambustudio":{**record,"binary_sha256":"0"*64}}}))
+                self.assertEqual(configured_engines(),{})

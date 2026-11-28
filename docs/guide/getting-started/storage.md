@@ -125,15 +125,7 @@ Do not run `sudo id` to find your normal user's IDs; it reports root's IDs. Make
 
 ### Slicer engine-store permissions (important for custom mounts)
 
-The combined slicer container contains a restricted engine **worker** (UID 10001) and **installer** (UID 10002). Only the installer may modify native slicer binaries. For a **new, empty Linux host folder**:
-
-```bash
-sudo mkdir -p /srv/makervault/slicer-engines
-sudo chown 10002:10002 /srv/makervault/slicer-engines
-sudo chmod 0755 /srv/makervault/slicer-engines
-```
-
-Keep the engine store **non-group/world-writable** and owned by UID 10002. A new Docker-managed named volume is initialised from the reviewed image automatically, but a user-selected host folder retains its host ownership. Do not reuse the MakerVault app PUID/PGID here.
+The combined slicer container contains a restricted engine **worker** (UID 10001) and **installer** (UID 10002). Only the installer may modify native slicer binaries. On a standard root-owned Linux bind mount, the published image automatically grants write access to the dedicated installer group (GID 10002) while denying the worker write access. Existing installer-owned stores remain supported. Docker-managed named volumes are also supported. Do not reuse the MakerVault app PUID/PGID here. Stores with unrelated ownership, unsafe write permissions, extended ACLs or filesystems that reject POSIX group changes require administrator review; check the slicer logs.
 
 If you **already installed** engines, changing `SLICER_ENGINE_STORAGE` to a new path does *not* move them. Back up the original engine store, copy its contents and metadata into the chosen location, verify the exact installed files, ownership and engine registry, then test engine availability before retiring the old storage. Never use `down -v` for migration. Network shares and remote filesystems must consistently support Linux ownership and Unix permissions.
 
