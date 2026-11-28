@@ -403,7 +403,7 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
             raise WorkerError(
                 "Native Prusa multi-colour G-code changed independent wall material.")
     if tower is not None and any(purge[t]<10 for t in active_tools):
-        raise WorkerError("Native Prusa multi-model colour omitted required wipe purging.")
+        raise WorkerError("Native Prusa multi-model colour omitted required moving wipe purging: "+repr({"selected":active_tools,"deposited":purge}))
     for source in sources:
         if "volume_project" in source:
             from .modifier_gcode_audit import audit_modifier_positive_e
