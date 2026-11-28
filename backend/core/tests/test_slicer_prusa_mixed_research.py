@@ -60,3 +60,16 @@ class PrusaMixedPlateResearchTests(TestCase):
         self.assertEqual([row["tool"] for row in signed], [1, 0])
         self.assertFalse(signed[0].get("plain_model", False))
         self.assertTrue(signed[1]["plain_model"])
+
+        # Placing the plain object first must not strip the global native
+        # painting-version header from the later coloured ModelPart.
+        swapped = build_prusa_multi_colour_candidate(
+            [(right, raw), (left, raw)], printer_ini=printer,
+            colour_tool_indices={1: 1}, bed_width=250, bed_depth=210)
+        swapped = add_prusa_native_wipe_tower(
+            swapped, x_mm=55, y_mm=150, rotation_deg=0,
+            bed_width=250, bed_depth=210)
+        reversed_sources = inspect_prusa_multi_colour(
+            swapped, printer_ini=printer, tower=(55, 150, 0, 250, 210))
+        self.assertEqual([row["tool"] for row in reversed_sources], [0, 1])
+        self.assertTrue(reversed_sources[0]["plain_model"])
