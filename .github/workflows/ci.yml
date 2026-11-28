@@ -101,6 +101,40 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+  slicer-store:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test ownership migration
+        run: sudo python3 -m unittest slicer_worker.test_store_init -v
+      - name: Exercise bind mount and named volume with restricted capabilities
+        run: |
+          set -eu
+          bind="$(mktemp -d)"
+          volume="mv-store-ci-${GITHUB_RUN_ID}"
+          docker volume create "$volume"
+          trap 'sudo rm -rf "$bind"; docker volume rm "$volume"' EXIT
+          sudo chown root:root "$bind"
+          sudo chmod 0777 "$bind"
+          for storage in "$bind" "$volume"; do
+            for attempt in 1 2; do
+              docker run --rm --network none --read-only --cap-drop ALL \
+                --cap-add CHOWN --cap-add FOWNER --cap-add DAC_OVERRIDE \
+                --security-opt no-new-privileges \
+                -v "$storage:/opt/engine-store" \
+                -v "$PWD/slicer_worker:/src/slicer_worker:ro" \
+                -e PYTHONPATH=/src -e PYTHONDONTWRITEBYTECODE=1 \
+                python:3.13-bookworm python -m slicer_worker.store_init
+            done
+            docker run --rm --network none --read-only --cap-drop ALL \
+              --user 10001:10001 -v "$storage:/opt/engine-store" \
+              python:3.13-bookworm python -c 'import os; p="/opt/engine-store"; assert os.stat(p).st_uid == 10002; assert os.access(p, os.R_OK | os.X_OK); assert not os.access(p, os.W_OK)'
+            docker run --rm --network none --read-only --cap-drop ALL \
+              --user 10002:10002 -v "$storage:/opt/engine-store" \
+              python:3.13-bookworm python -c 'import os; p="/opt/engine-store/.ci-write"; open(p,"w").close(); os.unlink(p)'
+          done
+
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 30
