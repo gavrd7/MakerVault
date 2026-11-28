@@ -330,7 +330,7 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                     counts[i][tool]["plain"]>max(3,counts[i][tool]["painted"]//20) or
                     any(counts[i][other]["painted"]>2 for other in selected if other!=tool) or
                     any(counts[i][other]["plain"]>2 for other in selected)):
-                raise WorkerError("Native Prusa multi-model curved deposition mismatched signed 3D facets.")
+                raise WorkerError("Native Prusa multi-model curved deposition mismatched signed 3D facets: "+repr({"model":i+1,"tool":tool,"counts":counts[i]}))
             continue
         if "mask" in source:
             if (counts[i][tool]["painted"]<8 or counts[i][0]["plain"]<8 or
