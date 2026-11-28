@@ -2,7 +2,7 @@
 
 The container PID 1 has only SETUID/SETGID capabilities to spawn separate
 unprivileged identities. The worker cannot modify the shared engine store:
-its UID differs from the store owner, and worker egress connect() is blocked
+its UID and groups have no store write access, and worker egress connect() is blocked
 by a permanent Linux seccomp filter inherited by slicer executables.
 """
 import ctypes
@@ -13,6 +13,8 @@ import signal
 import subprocess
 import sys
 import time
+
+from .store_init import initialise
 
 
 WORKER_UID = 10001
@@ -74,7 +76,7 @@ def run_installer():
 def _spawn(module, uid, env):
     return subprocess.Popen(
         [sys.executable, "-m", "slicer_worker.combined_service", module],
-        user=uid, group=uid, env=env, start_new_session=True,
+        user=uid, group=uid, extra_groups=[], env=env, start_new_session=True,
         stdin=subprocess.DEVNULL,
     )
 
@@ -82,11 +84,15 @@ def _spawn(module, uid, env):
 def supervise():
     if os.geteuid() != 0:
         raise SystemExit("Slicer supervisor requires limited root for UID separation.")
-    if not os.path.isdir(INSTALLER_STORE):
-        raise SystemExit("Persistent slicer engine store is missing.")
-    stat = os.stat(INSTALLER_STORE)
-    if stat.st_uid != INSTALLER_UID or stat.st_mode & 0o022:
-        raise SystemExit("Slicer store must be owned by installer UID 10002 and not group/world writable.")
+    try:
+        initialise(INSTALLER_STORE)
+    except OSError as exc:
+        raise SystemExit(
+            f"Engine store initialisation failed: {exc}. "
+            "Check SLICER_ENGINE_STORAGE on the Docker host; use a POSIX "
+            "filesystem supporting installer UID/GID 10002, or a named volume. "
+            "Do not delete the store or recursively relax permissions."
+        ) from exc
     worker_env = os.environ.copy()
     worker_env.pop("SLICER_INSTALLER_TOKEN", None)
     installer_env = os.environ.copy()
@@ -105,7 +111,7 @@ def supervise():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     try:
-        # The worker can read the shared store, but only installer UID can
+        # The worker can read the shared store, but only the installer identity can
         # write it. The installer cannot read the worker's authentication token.
         children.append(_spawn("worker", WORKER_UID, worker_env))
         children.append(_spawn("installer", INSTALLER_UID, installer_env))
