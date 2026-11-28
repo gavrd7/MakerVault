@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import PurePosixPath
 
 from .slicer_bambu_official_profiles import (
-    BASE, VENDORS, ENGINE, ENGINE_VERSION, SOURCE, REF,
+    BASE, VENDORS, ENGINE, ENGINE_VERSION, SOURCE, REF, _release, _base,
 )
 from .slicer_official_filter import fuzzy_name_match
 from .slicer_official_profiles import OfficialProfileError, _get_json
@@ -23,12 +23,12 @@ MAX_CHAIN = 48
 MAX_CHAIN_BYTES = 4 * 1024 * 1024
 
 
-@lru_cache(maxsize=4)
-def _entries(kind, vendor="BBL"):
+@lru_cache(maxsize=128)
+def _entries(kind, vendor="BBL", version=ENGINE_VERSION):
     if kind not in KINDS or vendor not in VENDORS:
         raise OfficialProfileError("Unknown Bambu native profile family or vendor.")
     directory, key = KINDS[kind]
-    index, _ = _get_json(f"{BASE}/{vendor}.json", MAX_INDEX)
+    index, _ = _get_json(f"{_base(version)}/{vendor}.json", MAX_INDEX)
     rows = index.get(key)
     if not isinstance(rows, list) or len(rows) > 5000:
         raise OfficialProfileError("Official Bambu native profile catalogue is unavailable.")
@@ -51,10 +51,11 @@ def _entries(kind, vendor="BBL"):
     return result
 
 
-def search_bambu_native_profiles(query, kind, vendor="BBL", printer_model=None, *, offset=0):
+def search_bambu_native_profiles(query, kind, vendor="BBL", printer_model=None, *, offset=0, version=ENGINE_VERSION):
+    release = _release(version)
     if not isinstance(query, str) or len(query.strip()) > 80:
         raise OfficialProfileError("Search terms must be 80 characters or fewer.")
-    entries = _entries(kind, vendor)
+    entries = _entries(kind, vendor) if version == ENGINE_VERSION else _entries(kind, vendor, version)
     needle = query.strip().casefold()
     matches = [(name, path) for name, path in entries.items()
                if (not needle or fuzzy_name_match(name, needle))
@@ -65,8 +66,8 @@ def search_bambu_native_profiles(query, kind, vendor="BBL", printer_model=None, 
                    if name.casefold().startswith(printer_model.casefold())]
     matches.sort(key=lambda item: item[0].casefold())
     return {
-        "engine": ENGINE, "engine_version": ENGINE_VERSION, "vendor": vendor,
-        "kind": kind, "source": SOURCE, "ref": REF,
+        "engine": ENGINE, "engine_version": version, "vendor": vendor,
+        "kind": kind, "source": release.source, "ref": release.ref,
         "profiles": [{"name": name, "sub_path": path} for name, path in matches[offset:offset + 40]],
         "total_matches": len(matches), "import_status": "candidate_only",
         "model_artwork_only": False,
@@ -75,9 +76,10 @@ def search_bambu_native_profiles(query, kind, vendor="BBL", printer_model=None, 
 
 def fetch_bambu_native_chain(kind, name, subpath, vendor="BBL", *, version=ENGINE_VERSION):
     """Return (name, pinned_index_path, raw_json) in base-first import order."""
-    if version != ENGINE_VERSION or kind not in KINDS:
+    if kind not in KINDS:
         raise OfficialProfileError("Bambu native presets require the reviewed exact engine release.")
-    index = _entries(kind, vendor)
+    _release(version)
+    index = _entries(kind, vendor) if version == ENGINE_VERSION else _entries(kind, vendor, version)
     if index.get(name) != subpath:
         raise OfficialProfileError("Requested Bambu native preset is not in the pinned vendor index.")
     requested_name = name
@@ -102,7 +104,7 @@ def fetch_bambu_native_chain(kind, name, subpath, vendor="BBL", *, version=ENGIN
             raise OfficialProfileError("Pinned Bambu native dependency is unavailable.")
         visiting.add(current)
         try:
-            document, raw = _get_json(f"{BASE}/{vendor}/{path}", MAX_PROFILE)
+            document, raw = _get_json(f"{_base(version)}/{vendor}/{path}", MAX_PROFILE)
             used += len(raw)
             if used > MAX_CHAIN_BYTES:
                 raise OfficialProfileError("Bambu native dependency bundle exceeds the size limit.")
