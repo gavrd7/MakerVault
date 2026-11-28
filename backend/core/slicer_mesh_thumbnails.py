@@ -105,8 +105,10 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *, 
     colours=[]
     total=0
     for index, (item, raw) in enumerate(source_models):
-        if (item.get("modifier_volumes") or
-                any((item.get("colour_paint") or {}).get(k) for k in ("regions","faces"))):
+        if (item.get("modifier_volumes") or item.get("negative_volumes") or
+                any((item.get(name) or {}).get(k)
+                    for name in ("colour_paint", "support_paint", "fuzzy_skin_paint")
+                    for k in ("regions", "faces"))):
             return {}
         info=inspect_stl(raw)
         total+=info["triangles"]
