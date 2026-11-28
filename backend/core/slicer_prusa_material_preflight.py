@@ -675,25 +675,33 @@ def prepare_prusa_offline_multi_colour_candidate(
         item,_mesh=pair
         paint=item.get("colour_paint") or {}
         regions=paint.get("regions") if isinstance(paint,dict) else None
-        if (not isinstance(regions,list) or not regions or
+        plain=not regions
+        if ((not plain and (not isinstance(regions,list) or
                 any(not isinstance(region,dict) or type(region.get("slot")) is not int
                     for region in regions) or
-                len({region["slot"] for region in regions})!=1 or
+                len({region["slot"] for region in regions})!=1)) or
+                (plain and paint) or
                 any(item.get(k) for k in (
                     "negative_volumes","support_paint",
                     "seam_paint","fuzzy_skin_paint","material_slot"))):
             raise SlicerProfileError(
-                "Each independent native Prusa colour model needs one signed paint swatch.")
+                "Each painted Prusa model needs one signed swatch; plain models must remain T0.")
         from .slicer_modifier_volumes import validate_modifier_volumes
         try:
             native_volumes=validate_modifier_volumes(item.get("modifier_volumes"))
         except (TypeError,ValueError) as exc:
             raise SlicerProfileError("Invalid native painted model modifier.") from exc
         from .slicer_prusa_colour_project import qualified_prusa_painted_volume_stack
-        if not qualified_prusa_painted_volume_stack(native_volumes):
+        if (plain and (native_volumes or item.get("variable_layer_profile"))):
+            # The initial mixed-material contract certifies only a plain
+            # ModelPart, not unconstrained modifiers or native layer bands.
+            raise SlicerProfileError(
+                "Mixed Prusa plain models cannot carry unqualified volumes or layer ranges.")
+        if not plain and not qualified_prusa_painted_volume_stack(native_volumes):
             raise SlicerProfileError(
                 "Prusa independently painted models require signed native density/cavity volumes.")
-        source_slots.extend(region["slot"] for region in regions)
+        if not plain:
+            source_slots.extend(region["slot"] for region in regions)
     if set(source_slots)!=set(colour_tool_indices):
         raise SlicerProfileError(
             "Every independently painted Prusa swatch needs a native tool binding.")
