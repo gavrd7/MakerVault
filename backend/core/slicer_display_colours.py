@@ -9,30 +9,68 @@ import re
 HEX = re.compile(r"#[0-9a-fA-F]{6}\Z")
 
 
-def resolve_job_colours(objects, bindings=None, count=1, slot_colours=None):
+def resolve_job_colours(objects, bindings=None, count=1, slot_colours=None,
+                        model_tools=None, paint_tools=None, spool_colour=None):
+    """Resolve *logical* T0..Tn colours, never derive tools from RGB or bays.
+
+    Per-tool precedence: explicit override, loaded printer filament, linked
+    spool, saved swatch. Equal-priority conflicts are left unresolved so the
+    native profile retains its default. No native profiles are mutated.
+    """
+    if type(count) is not int or not 1 <= count <= 200:
+        raise ValueError("Invalid logical native colour palette size.")
     slot_colours = slot_colours or {}
-    colours = [set() for _ in range(count)]
-    def add(tool, value):
-        if (type(tool) is int and 0 <= tool < count
-                and isinstance(value, str) and HEX.fullmatch(value)):
-            colours[tool].add(value.upper())
-    for item in objects or []:
+    candidates = [[set() for _ in range(4)] for _ in range(count)]
+
+    def add(tool, value, priority):
+        if (type(tool) is int and 0 <= tool < count and
+                isinstance(value, str) and HEX.fullmatch(value)):
+            candidates[tool][priority].add(value.upper())
+
+    for index, item in enumerate(objects or []):
         if not isinstance(item, dict):
             continue
-        if bindings is None:
-            if count == 1:
-                add(0, slot_colours.get((item.get("material_slot") or {}).get("slot_id")) or item.get("color"))
-            continue
-        slot = item.get("material_slot") or {}
-        add(bindings.get(slot.get("slot_id")), slot_colours.get(slot.get("slot_id")) or item.get("color"))
+        physical = item.get("material_slot") or {}
+        slot_id = physical.get("slot_id") if isinstance(physical, dict) else None
+        tool = (model_tools[index] if isinstance(model_tools, (tuple, list)) and
+                index < len(model_tools) else
+                bindings.get(slot_id) if isinstance(bindings, dict) else
+                0 if count == 1 else None)
+        add(tool, item.get("colour_override") or item.get("color_override"), 0)
+        add(tool, slot_colours.get(slot_id), 1)
+        if tool == 0:
+            add(0, spool_colour, 2)
+        add(tool, item.get("color"), 3)
         paint = item.get("colour_paint") or {}
+        if not isinstance(paint, dict):
+            continue
         palette = paint.get("palette") or []
+        if not isinstance(palette, list):
+            continue
         for region in paint.get("regions") or []:
-            index = region.get("slot")
-            if type(index) is int and 0 <= index < len(palette):
-                swatch = palette[index]
-                add(bindings.get(swatch.get("slot_id")), slot_colours.get(swatch.get("slot_id")) or swatch.get("color"))
-    return tuple(next(iter(values)) if len(values) == 1 else None for values in colours)
+            if not isinstance(region, dict):
+                continue
+            swatch_index = region.get("slot")
+            if type(swatch_index) is not int or not 0 <= swatch_index < len(palette):
+                continue
+            swatch = palette[swatch_index]
+            if not isinstance(swatch, dict):
+                continue
+            swatch_slot = swatch.get("slot_id")
+            painted_tool = (paint_tools.get(swatch_index)
+                            if isinstance(paint_tools, dict)
+                            else bindings.get(swatch_slot)
+                            if isinstance(bindings, dict) else None)
+            add(painted_tool, swatch.get("colour_override") or
+                swatch.get("color_override"), 0)
+            add(painted_tool, slot_colours.get(swatch_slot), 1)
+            add(painted_tool, swatch.get("color"), 3)
+
+    result = []
+    for priorities in candidates:
+        selected = next((values for values in priorities if values), None)
+        result.append(next(iter(selected)) if selected and len(selected) == 1 else None)
+    return tuple(result)
 
 
 def apply_native_display_colour(raw, colour):
@@ -90,5 +128,14 @@ def loaded_slot_colours(job):
     return result
 
 
-def resolve_loaded_job_colours(job, objects, bindings=None, count=1):
-    return resolve_job_colours(objects, bindings, count, loaded_slot_colours(job))
+def resolve_loaded_job_colours(job, objects, bindings=None, count=1,
+                               model_tools=None, paint_tools=None):
+    # The user's explicitly linked job spool may describe the base T0
+    # material. It must never be copied to independently mapped tools.
+    spool = getattr(job, "spool", None)
+    filament = getattr(spool, "filament", None) if spool else None
+    spool_colour = getattr(filament, "color_hex", None)
+    return resolve_job_colours(
+        objects, bindings, count, loaded_slot_colours(job),
+        model_tools=model_tools, paint_tools=paint_tools,
+        spool_colour=spool_colour)
