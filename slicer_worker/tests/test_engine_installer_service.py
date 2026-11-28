@@ -282,5 +282,41 @@ class InstallerTests(unittest.TestCase):
                     installer.OPERATIONS.clear()
 
 
+    def test_new_bambu_release_is_discovered_without_changing_legacy_digest(self):
+        from io import BytesIO
+        newest = "02.10.00.01"
+        def asset(version, digest, build):
+            name = f"BambuStudio_ubu24-v{version}-{build}.AppImage"
+            return {"name": name, "digest": "sha256:" + digest,
+                    "size": 280000000,
+                    "browser_download_url":
+                    f"https://github.com/bambulab/BambuStudio/releases/download/v{version}/{name}"}
+        releases = [
+            {"tag_name": "v" + installer.BAMBU_VERSION, "draft": False,
+             "prerelease": False, "assets": [asset(installer.BAMBU_VERSION,
+                installer.BAMBU_APPIMAGE_SHA256, "20261103183404")]},
+            {"tag_name": "v" + newest, "draft": False,
+             "prerelease": False, "assets": [asset(newest, "c" * 64, "20261128123456")]},
+            {"tag_name": "v02.10.00.02", "draft": True,
+             "prerelease": False, "assets": [asset("02.10.00.02", "d" * 64, "20261128123456")]},
+            {"tag_name": "v02.10.00.03", "draft": False,
+             "prerelease": False, "assets": [asset("02.10.00.03", "", "20261128123456")]},
+        ]
+        def request(url, **kwargs):
+            if "bambulab/BambuStudio" in url:
+                return BytesIO(json.dumps(releases).encode())
+            return BytesIO(b"[]")
+        with patch.object(installer.platform, "machine", return_value="x86_64"), \
+             patch.object(installer, "_request", side_effect=request):
+            actual = [r for r in installer.release_catalogue()
+                      if r["engine"] == "bambustudio"]
+        self.assertEqual({r["version"] for r in actual},
+                         {installer.BAMBU_VERSION, newest})
+        self.assertEqual(next(r for r in actual if r["version"] == newest)["bundle_sha256"], "c" * 64)
+        self.assertEqual(next(r for r in actual if r["version"] == installer.BAMBU_VERSION)["binary_sha256"],
+                         installer.BAMBU_RUNTIME_SHA256)
+
+
 if __name__ == "__main__":
     unittest.main()
+
