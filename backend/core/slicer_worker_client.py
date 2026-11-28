@@ -13,6 +13,7 @@ import math
 import os
 from urllib.parse import urlsplit
 import uuid
+import re
 import zlib
 
 import requests
@@ -25,6 +26,16 @@ MAX_GCODE = 64 * 1024 * 1024
 
 
 from .slicer_failure_messages import REASONS, explain_worker_failure
+
+
+def _native_modifier_version(engine, version):
+    """Match the isolated worker native-project schema gate."""
+    if not isinstance(version, str):
+        return False
+    return (engine == "orcaslicer" and version == "2.5.0" or
+            engine == "crealityprint" and bool(re.fullmatch(r"7\.3\.[1-9][0-9]*", version)) or
+            engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", version))
+            and tuple(map(int, version.split("."))) >= (2, 9, 1, 70))
 
 
 class SlicerWorkerError(ValueError):
@@ -121,7 +132,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
     supported.add("bambustudio")
     if (engine not in supported or not isinstance(version, str)
             or not version or len(version) > 80
-            or (engine == "bambustudio" and version != "02.09.01.70")):
+            or (engine == "bambustudio" and not re.fullmatch(r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}", version))):
         raise SlicerWorkerError("Unsupported slicing worker engine/version.")
     try:
         canonical_id = str(uuid.UUID(str(job_id)))
@@ -252,7 +263,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
             "tools":list(selected["tools"]),"tower":list(selected["tower"]) if selected["tower"] is not None else None}
     if creality_placed_stl:
         if (creality_placed_stl is not True or engine != "crealityprint"
-                or version != "7.3.1" or model_format != "stl"
+                or not re.fullmatch(r"7\.3\.[1-9][0-9]*", version) or model_format != "stl"
                 or any((filament_profiles is not None, creality_model_stls is not None,
                         creality_tool_ids is not None, creality_native_project,
                         native_modifier_project, prusa_placed_stl,
@@ -270,11 +281,9 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
             raise SlicerWorkerError("Unverified Prusa placed-STL execution contract.")
         payload["prusa_placed_stl"] = True
     if native_modifier_project:
-        approved = {"orcaslicer": "2.5.0",
-                    "bambustudio": "02.09.01.70",
-                    "crealityprint": "7.3.1"}
+        approved = _native_modifier_version(engine, version)
         if (native_modifier_project is not True or model_format != "3mf"
-                or approved.get(engine) != version
+                or not approved
                 or filament_profiles is not None
                 or creality_native_project or creality_model_stls is not None
                 or creality_tool_ids is not None):
