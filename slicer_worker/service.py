@@ -110,7 +110,8 @@ def _decode_payload(payload):
     if "creality_placed_stl" in payload:
         if (payload["creality_placed_stl"] is not True
                 or payload["engine"] != "crealityprint"
-                or payload["engine_version"] != "7.3.1"
+                or not isinstance(payload["engine_version"], str)
+                or not re.fullmatch(r"7\.3\.[1-9][0-9]*", payload["engine_version"])
                 or model_format != "stl"
                 or not isinstance(creality_digest, str) or len(creality_digest) != 64
                 or any(c not in "0123456789abcdef" for c in creality_digest)
