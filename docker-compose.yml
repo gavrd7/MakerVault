@@ -73,12 +73,30 @@ services:
       timeout: 5s
       retries: 10
 
+  slicer-store-init:
+    # One-shot migration; no network, tokens or access to application data.
+    image: ${MAKERVAULT_SLICER_WORKER_IMAGE:-ghcr.io/gavrd7/makervault-slicer:latest}
+    user: "0:0"
+    entrypoint: ["python3", "-m", "slicer_worker.store_init"]
+    command: []
+    restart: "no"
+    read_only: true
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ${SLICER_ENGINE_STORAGE:-makervault_slicer_engines}:/opt/engine-store:rw
+
   slicer-worker:
     # Release workflow publishes both application and slicer :latest tags as
     # an integrity-matched pair. Override both image refs for version pinning.
     container_name: makervault-slicer
     image: ${MAKERVAULT_SLICER_WORKER_IMAGE:-ghcr.io/gavrd7/makervault-slicer:latest}
     command: ["python3", "-m", "slicer_worker.combined_service"]
+    depends_on:
+      slicer-store-init:
+        condition: service_completed_successfully
     restart: unless-stopped
     user: "0:0"
     init: true
