@@ -27,7 +27,9 @@ class NativeModifierTransportTests(SimpleTestCase):
         session.return_value.post.return_value = response
         for engine, version in (("orcaslicer", "2.5.0"),
                                 ("crealityprint", "7.3.1"),
-                                ("bambustudio", "02.09.01.70")):
+                                ("crealityprint", "7.3.2"),
+                                ("bambustudio", "02.09.01.70"),
+                                ("bambustudio", "02.10.00.00")):
             with self.subTest(engine=engine):
                 actual = run_remote_job(
                     uuid.uuid4(), engine, version, b"bounded-native-3mf",
@@ -48,7 +50,7 @@ class NativeModifierTransportTests(SimpleTestCase):
         for engine, version, kwargs in (
             ("orcaslicer", "2.4.2", {"model_format": "3mf"}),
             ("crealityprint", "7.3.0", {"model_format": "3mf"}),
-            ("bambustudio", "02.09.01.71", {"model_format": "3mf"}),
+            ("bambustudio", "../02.09.01.71", {"model_format": "3mf"}),
             ("prusaslicer", "2.9.7", {"model_format": "3mf"}),
             ("orcaslicer", "2.5.0", {"model_format": "stl"}),
             ("orcaslicer", "2.5.0", {
