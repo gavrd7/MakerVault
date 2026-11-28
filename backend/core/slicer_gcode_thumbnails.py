@@ -8,19 +8,19 @@ from io import BytesIO
 import math
 import re
 
-from PIL import Image, ImageDraw
+from PIL import Image
 
 THUMBNAIL = re.compile(rb"(?im)^;\s*(?:thumbnail(?:_[A-Z]+)?|png|jpg)\s+begin\b")
 FILAMENT_COLOURS = re.compile(r"^;\s*filament_colou?r\s*[:=]\s*(.+)$", re.I)
 NUMBER = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)"
 AXIS = re.compile(r"([XYZE])\s*(" + NUMBER + r")", re.I)
-TOOL = re.compile(r"^T(\d{1,2})\s*(?:;.*)?$", re.I)
+TOOL = re.compile(r"^T(\d{1,3})\s*(?:;.*)?$", re.I)
 HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 FEATURE = re.compile(r"^;\s*TYPE:\s*(.+)$", re.I)
 NON_MODEL_FEATURES = frozenset({"custom", "skirt/brim", "wipe tower", "prime tower"})
 MAX_LINES = 1_000_000
 MAX_SEGMENTS = 180_000
-MAX_RENDER_SEGMENTS = 48_000
+MAX_RENDER_SEGMENTS = 180_000
 SIZES = (96, 300)
 
 
@@ -59,7 +59,7 @@ def _paths(gcode):
                 feature = feature_match.group(1).strip().lower()
             match = FILAMENT_COLOURS.match(line)
             if match and not colours:
-                colours = [value.strip().strip('"') for value in match.group(1).split(";")][:16]
+                colours = [value.strip().strip('"') for value in match.group(1).split(";")]
             continue
         command = line.split(";", 1)[0].strip()
         upper = command.upper()
@@ -145,32 +145,50 @@ def _render_png(segments, colours, size):
 
     supersample = 3 if size <= 96 else 2
     canvas_size = size * supersample
-    im = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(im)
-    # At 96px subpixel strokes disappear on printer displays. Give small
-    # thumbnails an opaque, legible silhouette without changing the 300px.
-    line_width = (max(2, round(1.65 * supersample)) if size <= 96
-                  else max(2, round(size / 130 * supersample)))
-    # A narrow dark keyline separates pale filament from a light printer UI.
-    edge_width = line_width + max(1, supersample // 2)
-    low_z = min(p[5] for p in projected)
-    high_z = max(p[5] for p in projected)
-    z_span = max(high_z - low_z, 0.01)
-    # Render bottom first, top last; preserve distinct native tool colours.
-    for x1, y1, x2, y2, tool, z in sorted(projected, key=lambda p: p[5]):
-        points = (
-            (size / 2 + (x1 - cx) * scale) * supersample,
-            (size / 2 + (y1 - cy) * scale) * supersample,
-            (size / 2 + (x2 - cx) * scale) * supersample,
-            (size / 2 + (y2 - cy) * scale) * supersample,
-        )
+    # Rasterise opaque rounded deposition capsules with per-pixel depth.
+    # Work is bounded by the sampled toolpath and fixed image dimensions.
+    from array import array
+    depth_buffer = array("f", [float("-inf")]) * (canvas_size * canvas_size)
+    pixels = bytearray(canvas_size * canvas_size * 4)
+    radius = max(0.9, 0.25 * scale * supersample)
+    radius = min(radius, 5.0)
+    factor = scale * supersample
+    for x1, y1, x2, y2, tool, z in projected:
+        ax = canvas_size / 2 + (x1 - cx) * factor
+        ay = canvas_size / 2 + (y1 - cy) * factor
+        bx = canvas_size / 2 + (x2 - cx) * factor
+        by = canvas_size / 2 + (y2 - cy) * factor
+        dx, dy = bx - ax, by - ay
+        length2 = dx * dx + dy * dy
+        # Depth is interpolated along the entire bead, not its midpoint.
+        # Camera above the bed sees the low X+Y side of the object.
+        da = (-((y1 + z * 1.4) / 0.44) + z * (0.88 / 1.4)) * factor
+        db = (-((y2 + z * 1.4) / 0.44) + z * (0.88 / 1.4)) * factor
         colour = _rgb(colours[tool]) if tool < len(colours) else _rgb("")
-        # Subtle height shading adds form without washing out the filament
-        # palette or changing the model's assigned tool colours.
-        light = 0.83 + 0.17 * ((z - low_z) / z_span)
-        colour = tuple(max(0, min(255, round(component * light))) for component in colour)
-        draw.line(points, fill=(39, 46, 53, 225), width=edge_width)
-        draw.line(points, fill=(*colour, 255), width=line_width)
+        steps = max(1, math.ceil(math.sqrt(length2) / max(radius, 1)))
+        for step in range(steps):
+            t0, t1 = step / steps, (step + 1) / steps
+            lx, ly = ax + dx * t0, ay + dy * t0
+            rx, ry = ax + dx * t1, ay + dy * t1
+            for py in range(max(0, int(min(ly, ry) - radius)),
+                            min(canvas_size, math.ceil(max(ly, ry) + radius) + 1)):
+                for px in range(max(0, int(min(lx, rx) - radius)),
+                                min(canvas_size, math.ceil(max(lx, rx) + radius) + 1)):
+                    t = min(1., max(0., ((px-ax)*dx + (py-ay)*dy) / length2)) if length2 else 0.
+                    ox, oy = px - ax - t*dx, py - ay - t*dy
+                    rr = (ox*ox + oy*oy) / (radius*radius)
+                    if rr > 1:
+                        continue
+                    front = math.sqrt(1-rr)
+                    value = da + (db-da)*t + radius*front
+                    index = py*canvas_size + px
+                    if value <= depth_buffer[index]:
+                        continue
+                    depth_buffer[index] = value
+                    light = max(0.45, min(1., 0.72 + 0.22*front - 0.13*oy/radius))
+                    pixels[index*4:index*4+4] = bytes((*(
+                        round(c*light) for c in colour), 255))
+    im = Image.frombytes("RGBA", (canvas_size, canvas_size), bytes(pixels))
     im = im.resize((size, size), Image.Resampling.LANCZOS)
     output = BytesIO()
     im.save(output, format="PNG", optimize=True)
