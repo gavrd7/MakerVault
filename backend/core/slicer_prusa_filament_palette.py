@@ -19,14 +19,25 @@ LIMITS = {
 NUMBER = re.compile(r"[0-9]{1,3}")
 
 
-def compile_prusa_filament_palette(printer_ini, filament_inis):
+def compile_prusa_filament_palette(printer_ini, filament_inis, *, display_colours=None):
     topology = prusa_machine_topology(printer_ini)
     count = topology["logical_tool_count"]
     if count < 2 or not isinstance(filament_inis, (list, tuple)) or len(filament_inis) != count:
         raise SlicerProfileError("Prusa palette requires one explicit preset per native tool.")
     presets = [parse_prusa_profile(raw, "filament") for raw in filament_inis]
-    keys = set(presets[0])
-    if not LIMITS.keys() <= keys or any(set(p) != keys for p in presets):
+    from .slicer_display_colours import HEX
+    if (display_colours is not None and
+            (not isinstance(display_colours, (list, tuple)) or
+             len(display_colours) != count or
+             any(value is not None and
+                 (not isinstance(value, str) or not HEX.fullmatch(value))
+                 for value in display_colours))):
+        raise SlicerProfileError("Invalid Prusa logical display colour vector.")
+    # Prusa's filament_colour is a native tool-indexed vector, not a scalar
+    # material physics key. Different job-local swatches must not trigger
+    # the ordinary all-preset-equal requirement.
+    keys = set(presets[0]) - {"filament_colour"}
+    if not LIMITS.keys() <= keys or any(set(p) - {"filament_colour"} != keys for p in presets):
         raise SlicerProfileError("Prusa filament palette settings are incomplete or inconsistent.")
     result = {}
     for key in sorted(keys):
@@ -40,6 +51,16 @@ def compile_prusa_filament_palette(printer_ini, filament_inis):
             if len(set(values)) != 1:
                 raise SlicerProfileError("Prusa filament palette has an unqualified differing setting.")
             result[key] = values[0]
+    original_colours = [p.get("filament_colour", "#FFFFFF") for p in presets]
+    if any(not HEX.fullmatch(value) for value in original_colours):
+        raise SlicerProfileError("Invalid native Prusa filament colour.")
+    if display_colours is not None:
+        original_colours = [colour or original for colour, original in
+                            zip(display_colours, original_colours)]
+    # Preserve the exact T0..Tn-1 logical palette. Do not derive physical
+    # feeder identities from swatches or reorder the selected native profiles.
+    if any("filament_colour" in p for p in presets) or display_colours is not None:
+        result["filament_colour"] = ",".join(original_colours)
     try:
         diameter = Decimal(result["filament_diameter"])
         if not diameter.is_finite() or not Decimal("1") <= diameter <= Decimal("3"):
