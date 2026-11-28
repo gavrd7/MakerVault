@@ -194,11 +194,11 @@ def main(binary,vendor):
     # independent-head Prusa XL5 with no MMU wipe/purge tower. This is
     # separate genuine binary evidence from the MMU route above.
     xl_printer=preset("printer","Original Prusa XL - 5T 0.4 nozzle")
-    xl_printer=b"\\n".join(
+    xl_printer=b"\n".join(
         b"binary_gcode = 0" if line.split(b"=",1)[0].strip()==b"binary_gcode"
-        else line for line in xl_printer.splitlines())+b"\\n"
+        else line for line in xl_printer.splitlines())+b"\n"
     xl_palette=compile_prusa_filament_palette(xl_printer,[
-        "".join(f"{k} = {v}\\n" for k,v in sorted({
+        "".join(f"{k} = {v}\n" for k,v in sorted({
             **original,"temperature":str(temp),
             "first_layer_temperature":str(temp)}.items())).encode()
         for temp in (205,210,215,220,225)])
@@ -207,7 +207,7 @@ def main(binary,vendor):
     for key in ("wipe_tower","wipe_into_infill","wipe_into_objects"):
         xl_settings[key]="0"
     xl_process=apply_prusa_process_overrides(
-        "".join(f"{k} = {v}\\n"
+        "".join(f"{k} = {v}\n"
                 for k,v in sorted(xl_settings.items())).encode(),
         {"layer_height":.16,"wall_loops":3})
     xl_plate=build_prusa_multi_colour_candidate(
