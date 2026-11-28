@@ -275,7 +275,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         }]);
         update("input_asset_id",assetId);
         manuallyColouredModels.current=new Set();
-        setProjectName(file.name.replace(/\\.3mf$/i,"")||"Imported project");
+        setProjectName(file.name.replace(/\.3mf$/i,"")||"Imported project");
         setEditorOpen(true);
         setNotice("Opened external 3MF as editable plate geometry ("+
           converted.meshes+" mesh"+(converted.meshes===1?"":"es")+"). "+
