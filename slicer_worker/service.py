@@ -569,7 +569,8 @@ class Handler(BaseHTTPRequestHandler):
                     receipt, data = run_prusa_mmu_with_numeric_recheck(
                         runner, current["binary"], workdir,
                         timeout_seconds=files["slice_timeout_seconds"],
-                        max_bytes=gcode_output_budget(),output_audit=output_audit)
+                        max_bytes=gcode_output_budget(),output_audit=output_audit,
+                        retry_native_failure=bool((files.get("prusa_offline_colour") or {}).get("partial_planar_xy")))
                 else:
                     receipt = runner(current["binary"], workdir,
                                      timeout_seconds=files["slice_timeout_seconds"],
