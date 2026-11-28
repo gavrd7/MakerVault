@@ -1,5 +1,6 @@
 """Official profile catalogues follow the exact selected native engine release."""
 from django.test import SimpleTestCase
+from unittest.mock import patch
 
 from core.slicer_official_profiles import OfficialProfileError
 from core.slicer_official_release_resolver import (
@@ -17,6 +18,7 @@ class ExactOfficialCatalogueReleaseTests(SimpleTestCase):
             },
             "crealityprint": {
                 "7.3.1": ("CrealityOfficial/CrealityPrint", "v7.3.1"),
+                "7.3.2": ("CrealityOfficial/CrealityPrint", "6262848e302b8c0d593f2b341cd01310aa2f58a1"),
             },
             "bambustudio": {
                 "02.09.01.70": ("bambulab/BambuStudio", "v02.09.01.70"),
@@ -37,7 +39,8 @@ class ExactOfficialCatalogueReleaseTests(SimpleTestCase):
                                       result.source, result.ref),
                                      (engine, version, source, ref))
 
-    def test_unknown_or_cross_engine_version_cannot_fall_back(self):
+    @patch('core.slicer_official_release_resolver._get_json', side_effect=OfficialProfileError('No approved official source'))
+    def test_unknown_or_cross_engine_version_cannot_fall_back(self, get):
         for engine, version in (
                 ("crealityprint", "7.3.0"),
                 ("crealityprint", "2.5.0"),
@@ -73,6 +76,37 @@ class ExactOfficialCatalogueReleaseTests(SimpleTestCase):
             with self.subTest(engine=p.ENGINE):
                 source = resolve_official_release(p.ENGINE, p.ENGINE_VERSION)
                 self.assertEqual((p.SOURCE, p.REF), (source.source, source.ref))
+
+    def test_dynamic_catalogue_is_pinned_and_cached(self):
+        from core.slicer_official_release_resolver import _discover_release
+        _discover_release.cache_clear()
+        self.addCleanup(_discover_release.cache_clear)
+        sha = "a" * 40
+        for engine, version in (("crealityprint", "7.4.1"), ("bambustudio", "02.10.00.01")):
+            with self.subTest(engine=engine):
+                with patch("core.slicer_official_release_resolver._get_json", side_effect=[
+                    ({"tag_name": "v" + version, "draft": False, "prerelease": False}, b""),
+                    ({"object": {"type": "commit", "sha": sha}}, b""),
+                    ({key: [{"name": "Example", "sub_path": "example.json"}]
+                      for key in ("machine_list", "process_list", "filament_list")}, b""),
+                ]) as get:
+                    release = resolve_official_release(engine, version)
+                    self.assertEqual(release.ref, sha)
+                    self.assertEqual(resolve_official_release(engine, version), release)
+                    self.assertEqual(get.call_count, 3)
+                    self.assertIn("/" + sha + "/resources/profiles/", get.call_args.args[0])
+
+    def test_incomplete_dynamic_catalogue_rejected(self):
+        from core.slicer_official_release_resolver import _discover_release
+        _discover_release.cache_clear()
+        self.addCleanup(_discover_release.cache_clear)
+        with patch("core.slicer_official_release_resolver._get_json", side_effect=[
+            ({"tag_name": "v7.4.1", "draft": False, "prerelease": False}, b""),
+            ({"object": {"type": "commit", "sha": "b" * 40}}, b""),
+            ({"machine_list": []}, b""),
+        ]):
+            with self.assertRaises(OfficialProfileError):
+                resolve_official_release("crealityprint", "7.4.1")
 
 
     def test_future_prusa_catalogue_source_uses_immutable_commit(self):
