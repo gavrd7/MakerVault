@@ -509,7 +509,7 @@ class OfficialProfileApiTests(TestCase):
                 self.assertIn(version, response.json()["versions"])
         for engine, bad in (
                 ("orcaslicer", "7.3.1"), ("crealityprint", "7.3.0"),
-                ("bambustudio", "2.9.6"), ("prusaslicer", "2.4.2"),
+                ("bambustudio", "2.9.6"), ("prusaslicer", "../2.4.2"),
                 ("snapmakerorca", "2.5.0"), ("crealityprint", "")):
             with self.subTest(engine=engine, bad=bad):
                 # Fail before catalogue/network lookup and before DB writes.
