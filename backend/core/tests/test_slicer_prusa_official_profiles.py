@@ -244,3 +244,26 @@ class PrusaOfficialModelDiscoveryTests(SimpleTestCase):
                            return_value=sections):
                     with self.assertRaises(OfficialProfileError):
                         fetch_prusa_profile(kind, name, "PrusaResearch.ini")
+
+
+    @patch("core.slicer_prusa_official_profiles.requests.get", return_value=_Response())
+    def test_future_prusa_search_and_parent_import_use_matching_release(self, get):
+        from core.slicer_official_release_resolver import CatalogueRelease
+        commit = "a" * 40
+        with patch("core.slicer_official_release_resolver.resolve_official_release",
+                   return_value=CatalogueRelease("prusaslicer", "2.9.8",
+                                                 "prusa3d/PrusaSlicer", commit)):
+            found = search_prusa_profiles("PLA", "filament", version="2.9.8")
+            self.assertEqual(found["engine_version"], "2.9.8")
+            self.assertEqual(found["ref"], commit)
+            self.assertEqual(found["profiles"][0]["sub_path"], "PrusaResearch.ini")
+            raw = fetch_prusa_profile("filament", "Generic PLA", "PrusaResearch.ini",
+                                      version="2.9.8")
+            self.assertIn(b"filament_diameter = 1.75", raw)
+            self.assertIn(commit + "/resources/profiles/PrusaResearch.ini", get.call_args.args[0])
+        # Never silently fall back to an older catalog when source resolution fails.
+        _native_sections.cache_clear()
+        with patch("core.slicer_official_release_resolver.resolve_official_release",
+                   side_effect=OfficialProfileError("Source unavailable")):
+            with self.assertRaises(OfficialProfileError):
+                search_prusa_profiles("PLA", "filament", version="2.9.9")
