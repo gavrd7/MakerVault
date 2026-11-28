@@ -153,7 +153,8 @@ def main(binary,vendor):
     palette=compile_prusa_filament_palette(printer,[
         "".join(f"{k} = {v}\n" for k,v in sorted({
             **original,"temperature":str(temp),"first_layer_temperature":str(temp)}.items())).encode()
-        for temp in (205,210,215,220,225)])
+        for temp in (205,210,215,220,225)],
+        display_colours=("#FADD4D","#7C7D7E",None,None,None))
     process=compile_prusa_purge_matrix(printer,apply_prusa_process_overrides(
         preset("print","0.20mm NORMAL"),{"layer_height":.16,"wall_loops":3}),
         [[0 if a==b else 80 for b in range(5)] for a in range(5)])
@@ -185,6 +186,8 @@ def main(binary,vendor):
             run_prusa,Path(binary),work,timeout_seconds=300,max_bytes=64*1024*1024,
             output_audit=verify_output)
         audit_prusa_positive_e(gcode)
+        if b"#FADD4D" not in gcode or b"#7C7D7E" not in gcode:
+            raise AssertionError("Native Prusa G-code dropped logical gold/grey filament_colour metadata.")
         print("RESEARCH PASS: signed painted/plain production auditor and "
               "true Prusa 2.9.7 G-code:",verify_output(gcode),
               hashlib.sha256(gcode).hexdigest(),flush=True)
