@@ -38,6 +38,17 @@ FIELDS = {
     "skirt_height": ("skirt_height", 1, 25, True, ""),
     "resolution": ("resolution", .001, 1, False, ""),
     "elefant_foot_compensation": ("elefant_foot_compensation", 0, 2, False, ""),
+    # Direct native extrusion-width options. A resolved preset reporting 0,
+    # percent-based or expression-based widths is retained unchanged; only
+    # explicitly numeric millimetre values become editable MakerVault fields.
+    "initial_layer_print_height": ("first_layer_height", .05, 1, False, ""),
+    "line_width": ("extrusion_width", .1, 2, False, ""),
+    "outer_wall_line_width": ("external_perimeter_extrusion_width", .1, 2, False, ""),
+    "inner_wall_line_width": ("perimeter_extrusion_width", .1, 2, False, ""),
+    "top_surface_line_width": ("top_infill_extrusion_width", .1, 2, False, ""),
+    "initial_layer_line_width": ("first_layer_extrusion_width", .1, 2, False, ""),
+    "sparse_infill_line_width": ("infill_extrusion_width", .1, 2, False, ""),
+    "support_line_width": ("support_material_extrusion_width", .1, 2, False, ""),
 }
 
 
