@@ -314,20 +314,20 @@ class OfficialProfileApiTests(TestCase):
         self.assertFalse(response.json()["execution_available"])
         self.addCleanup(lambda asset=profile.file_asset: asset.file.delete(save=False))
 
-    def test_creality_official_import_rejects_older_profile_version(self):
+    def test_creality_official_import_rejects_invalid_profile_version(self):
         self.client.force_login(self.user)
         selection = {
             "engine": "crealityprint", "kind": "printer", "vendor": "Creality",
             "name": "Creality K2 0.4 nozzle",
             "sub_path": "machine/Creality K2 0.4 nozzle.json",
-            "engine_version": "7.3.0",
+            "engine_version": "../7.3.0",
         }
         # Reject before network access, database mutations, or file imports.
         with patch("core.slicer_api.official_profile_chain") as chain:
             response = self.post(selection)
         self.assertEqual(response.status_code, 400, response.content)
         chain.assert_not_called()
-        self.assertIn("7.3.1", str(response.content))
+        self.assertIn("No approved official", str(response.content))
 
     def test_all_catalogues_require_exact_selected_engine_release(self):
         self.client.force_login(self.user)
@@ -347,7 +347,7 @@ class OfficialProfileApiTests(TestCase):
                 self.assertEqual(response.json()["ref"], ref)
                 self.assertIn(version, response.json()["versions"])
         for engine, bad in (
-                ("orcaslicer", "7.3.1"), ("crealityprint", "7.3.0"),
+                ("orcaslicer", "7.3.1"), ("crealityprint", "../7.3.0"),
                 ("bambustudio", "2.9.6"), ("prusaslicer", "2.4.2"),
                 ("snapmakerorca", "2.5.0"), ("crealityprint", "")):
             with self.subTest(engine=engine, bad=bad):
