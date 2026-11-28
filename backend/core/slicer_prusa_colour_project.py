@@ -272,7 +272,7 @@ def build_prusa_multi_colour_candidate(rows, *, printer_ini,
         # paint channel. Retain its version metadata once on the merged 3MF,
         # not just whichever channels happened to exist on the first model.
         from .slicer_prusa_paint import HEADERS
-        permitted_headers=set(HEADERS.values())
+        permitted_headers=set(HEADERS.values()) | {"slic3rpe:MmPaintingVersion"}
         known={entry.get("name"):entry.text
                for entry in model.findall(ns+"metadata")}
         for entry in other_model.findall(ns+"metadata"):
