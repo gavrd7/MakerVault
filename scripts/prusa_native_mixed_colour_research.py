@@ -162,19 +162,8 @@ def main(binary,vendor):
           "rotation_deg":0,"scale_percent":100,"colour_paint":paint}
     right={"asset_id":"plain","x_mm":35,"y_mm":0,"z_mm":0,
            "rotation_deg":0,"scale_percent":100}
-    two=build_prusa_multi_colour_candidate(
-        [(left,stl),({**left,"asset_id":"temporary","x_mm":35},stl)],
-        printer_ini=printer,colour_tool_indices={1:1},
-        bed_width=250,bed_depth=210)
-    plain=build_prusa_native_3mf([(right,stl)],bed_width=250,bed_depth=210)
-    # Keep the independent research merger as a structural control, but
-    # qualify the exact production builder's mixed-source output in the
-    # genuine native slicer. Never infer production acceptance from a
-    # different fixture assembler.
-    control=mixed_plate(two,plain)
-    from slicer_worker.prusa_3mf_validation import validate_prusa_native_3mf
-    if validate_prusa_native_3mf(control,research_colour=True)["objects"]!=2:
-        raise AssertionError("Independent mixed native fixture was malformed.")
+    # Use the production MakerVault ModelPart exporter, not an experimental
+    # 3MF replacement, for the real-binary qualification.
     candidate=build_prusa_multi_colour_candidate(
         [(left,stl),(right,stl)],printer_ini=printer,
         colour_tool_indices={1:1},bed_width=250,bed_depth=210)
