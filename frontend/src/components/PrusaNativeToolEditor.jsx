@@ -85,7 +85,8 @@ export default function PrusaNativeToolEditor({
   const obsoleteToolMappings=(value?.model_tools||[]).filter(row=>
     !models.some(model=>model.instance_id===row.instance_id));
   const multiColour=["mmu","xl","indx"].includes(value?.mode) && models.length>=2 && models.length<=200 &&
-    models.every(model=>model.colour_paint?.regions?.length &&
+    models.some(model=>model.colour_paint?.regions?.length) &&
+    models.every(model=>!model.colour_paint?.regions?.length ||
       new Set(model.colour_paint.regions.map(region=>region.slot)).size===1) &&
     paintedSlots.length>=1 && paintedSlots.length<value.tool_count;
   const status=value?(
