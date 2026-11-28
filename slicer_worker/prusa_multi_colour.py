@@ -25,8 +25,8 @@ PARTS=frozenset((MODEL,CONFIG,"[Content_Types].xml","_rels/.rels",TOWER))
 def inspect_prusa_multi_colour(project, *, printer_ini, tower):
     """Revalidate each distinct signed object as an isolated native candidate.
 
-    Each model must retain a nonintersecting complete vertical colour mask. Do not silently broaden this admission to multi-object
-    partial or overlapping masks based on a successful 3MF import.
+    Complete walls retain their existing audit. Split vertical masks use
+    the same source-plane polygon test as the single-model brush route.
     """
     if not isinstance(project,bytes) or not 0<len(project)<=32*1024*1024:
         raise WorkerError("Invalid independent Prusa painted archive.")
@@ -101,19 +101,28 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                     verified["tools"][0]!=1):
                 raise ValueError("Unsigned native Prusa painted tool assignment.")
             tool=verified["tools"][1]-1
-            front,back=_wall_regions(one,tool)
-            if any(not math.isfinite(n) for box in (front,back)
-                   for n in box):
-                raise ValueError("Invalid native Prusa painted wall footprint.")
-            receipt.append({"tool":tool,"painted":front,"unpainted":back})
+            points=[tuple(float(v.get(k)) for k in ("x","y","z"))
+                    for v in resources[index].findall("./"+NS+"mesh/"+NS+"vertices/"+NS+"vertex")]
+            bounds=tuple((min(p[i] for p in points)-2,max(p[i] for p in points)+2)
+                         for i in range(2))
+            try:
+                front,back=_wall_regions(one,tool)
+            except WorkerError:
+                from .prusa_partial_surface import inspect_prusa_partial_wall
+                mask=inspect_prusa_partial_wall(one,tool)
+                receipt.append({"tool":tool,"mask":mask,"bounds":bounds})
+            else:
+                if any(not math.isfinite(n) for box in (front,back) for n in box):
+                    raise ValueError("Invalid native Prusa painted wall footprint.")
+                receipt.append({"tool":tool,"painted":front,"unpainted":back,
+                                "bounds":bounds})
         # Neither object may overlap any face region of the other, otherwise
         # extrusion toolpaths cannot be attributed to independent sources.
         for i,left in enumerate(receipt):
             for right in receipt[i+1:]:
-                for a in (left["painted"],left["unpainted"]):
-                    for b in (right["painted"],right["unpainted"]):
-                        if min(a[1],b[1])>max(a[0],b[0]) and min(a[3],b[3])>max(a[2],b[2]):
-                            raise ValueError("Independent Prusa native paint regions overlap.")
+                if all(min(a[1],b[1])>max(a[0],b[0])
+                       for a,b in zip(left["bounds"],right["bounds"])):
+                    raise ValueError("Independent Prusa native model footprints overlap.")
         return tuple(receipt)
     except WorkerError:
         raise
@@ -141,7 +150,9 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower):
     counts=[{tool:{"painted":0,"plain":0} for tool in active_tools}
             for _ in sources]
     purge={tool:0 for tool in active_tools}
-    x=y=None
+    x=y=z=None
+    from .prusa_partial_surface import _inside_triangle
+    layers=[{t:{"painted":set(),"plain":set()} for t in active_tools} for _ in sources]
     e=0.
     role=""
     active=None
@@ -177,14 +188,17 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower):
             e=words.get("E",e)
             x=words.get("X",x)
             y=words.get("Y",y)
+            z=words.get("Z",z)
         else:
-            old_x,old_y=x,y
+            old_x,old_y,old_z=x,y,z
             if relative_xy:
                 x=x+words["X"] if x is not None and "X" in words else x
                 y=y+words["Y"] if y is not None and "Y" in words else y
+                z=z+words["Z"] if z is not None and "Z" in words else z
             else:
                 x=words.get("X",x)
                 y=words.get("Y",y)
+                z=words.get("Z",z)
             if "E" not in words:
                 continue
             delta=words["E"] if relative_e else words["E"]-e
@@ -203,6 +217,24 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower):
             if not moving or role!="external perimeter":
                 continue
             for index,source in enumerate(sources):
+                if "mask" in source:
+                    mask=source["mask"]
+                    if z is None or old_z is None or abs(z-old_z)>.001:
+                        continue
+                    before=(old_x,old_y);after=(x,y)
+                    axis=mask["axis"];tangent=1-axis
+                    if (abs(before[axis]-mask["plane"])>1.5 or
+                        abs(after[axis]-mask["plane"])>1.5 or
+                        abs(before[tangent]-after[tangent])<1e-5):
+                        continue
+                    point=((before[tangent]+after[tangent])/2,z)
+                    hits=[kind for kind in ("painted","unpainted") if any(
+                        _inside_triangle(point,tri) for tri in mask[kind])]
+                    if len(hits)==1:
+                        kind="plain" if hits[0]=="unpainted" else "painted"
+                        counts[index][active][kind]+=1
+                        layers[index][active][kind].add(round(z,3))
+                    continue
                 for kind,region in (("painted",source["painted"]),
                                     ("plain",source["unpainted"])):
                     if (region[0]<=x<=region[1] and
@@ -212,6 +244,14 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower):
                         counts[index][active][kind]+=1
     for i,source in enumerate(sources):
         tool=source["tool"]
+        if "mask" in source:
+            if (counts[i][tool]["painted"]<8 or counts[i][0]["plain"]<8 or
+                    len(layers[i][tool]["painted"])<3 or len(layers[i][0]["plain"])<3 or
+                    counts[i][0]["painted"]>max(2,counts[i][tool]["painted"]//8) or
+                    any(counts[i][other]["plain"]>2 for other in selected) or
+                    any(counts[i][other]["painted"]>2 for other in selected if other!=tool)):
+                raise WorkerError("Native Prusa multi-model split-wall deposition mismatched signed facets.")
+            continue
         if (counts[i][tool]["painted"]<20 or
                 counts[i][0]["plain"]<20 or
                 # Prusa 2.9.7 legitimately uses T0 for base/foundation

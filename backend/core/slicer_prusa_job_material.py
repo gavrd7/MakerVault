@@ -71,11 +71,12 @@ def _virtual_native_tools(job, settings, objects, kind, count, *, single_colour=
         slots=[]
         for item in objects:
             regions=(item.get("colour_paint") or {}).get("regions") or []
-            if (len(regions)!=1 or not isinstance(regions[0],dict) or
-                    type(regions[0].get("slot")) is not int):
+            if (not regions or any(not isinstance(region,dict) or
+                    type(region.get("slot")) is not int for region in regions) or
+                    len({region["slot"] for region in regions})!=1):
                 raise SlicerProfileError(
                     "Prusa independently painted sources require one swatch per model.")
-            slots.append(regions[0]["slot"])
+            slots.extend(region["slot"] for region in regions)
         if (len(colour_rows)!=len(set(slots)) or
                 {row["slot"] for row in colour_rows}!=set(slots) or
                 len({row["tool"] for row in colour_rows})!=len(colour_rows) or

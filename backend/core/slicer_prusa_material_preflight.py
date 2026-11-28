@@ -596,16 +596,17 @@ def prepare_prusa_offline_multi_colour_candidate(
         item,_mesh=pair
         paint=item.get("colour_paint") or {}
         regions=paint.get("regions") if isinstance(paint,dict) else None
-        if (not isinstance(regions,list) or len(regions)!=1 or
-                not isinstance(regions[0],dict) or
-                type(regions[0].get("slot")) is not int or
+        if (not isinstance(regions,list) or not regions or
+                any(not isinstance(region,dict) or type(region.get("slot")) is not int
+                    for region in regions) or
+                len({region["slot"] for region in regions})!=1 or
                 any(item.get(k) for k in (
                     "modifier_volumes","negative_volumes","support_paint",
                     "seam_paint","fuzzy_skin_paint","variable_layer_profile",
                     "material_slot","process_overrides"))):
             raise SlicerProfileError(
                 "Each independent native Prusa colour model needs one signed paint swatch.")
-        source_slots.append(regions[0]["slot"])
+        source_slots.extend(region["slot"] for region in regions)
     if set(source_slots)!=set(colour_tool_indices):
         raise SlicerProfileError(
             "Every independently painted Prusa swatch needs a native tool binding.")

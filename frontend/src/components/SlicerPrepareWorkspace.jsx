@@ -1131,7 +1131,8 @@ export default function SlicerPrepareWorkspace({
       prusaPaintedSlots.length;
   const prusaMultiPaint=activeEngine==="prusaslicer" &&
     objects.length>=2 && objects.length<=200 && ["mmu","xl","indx"].includes(prusaNativeTools?.mode) &&
-    objects.every(object=>object.colour_paint?.regions?.length===1) &&
+    objects.every(object=>object.colour_paint?.regions?.length &&
+      new Set(object.colour_paint.regions.map(region=>region.slot)).size===1) &&
     prusaPaintedSlots.length>=1 && prusaPaintedSlots.length<prusaNativeTools.tool_count &&
     prusaNativeTools?.model_tools?.length===objects.length &&
     objects.every(object=>prusaNativeTools.model_tools.some(row=>
