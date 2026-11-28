@@ -140,7 +140,8 @@ def inspect_prusa_curved_surface(project,tool,*,allow_planar=False):
         points=[tuple(float(v.get(key)) for key in ("x","y","z"))
                 for v in objects[0].findall(
                     "./"+NS+"mesh/"+NS+"vertices/"+NS+"vertex")]
-        if (not 20<=len(faces)<=300000 or not 10<=len(points)<=900000 or
+        if (not (10 if allow_planar else 20)<=len(faces)<=300000 or
+                not (8 if allow_planar else 10)<=len(points)<=900000 or
                 volumes[0].get("firstid")!="0" or
                 volumes[0].get("lastid")!=str(len(faces)-1) or
                 any(not all(math.isfinite(n) and abs(n)<2000 for n in pt)
@@ -173,7 +174,7 @@ def inspect_prusa_curved_surface(project,tool,*,allow_planar=False):
                 normals.append(tuple(value/norm for value in cross))
             else:
                 plain.append(tri)
-        if len(painted)<4 or len(plain)<4:
+        if len(painted)<(2 if allow_planar else 4) or len(plain)<4:
             raise ValueError("Missing independent curved paint and plain facets.")
         root_normal=normals[0]
         planar=all(abs(_dot(root_normal,n))>.999 for n in normals)
