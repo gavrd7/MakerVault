@@ -6,7 +6,7 @@ admission remains closed until positive-E attribution is qualified separately.
 import io
 import zipfile
 from unittest import TestCase
-from xml.etree import ElementTree as ET
+from defusedxml import ElementTree as SafeET
 
 from core.slicer_prusa_3mf import build_prusa_native_3mf
 from core.slicer_prusa_wipe_tower import add_prusa_native_wipe_tower
@@ -38,7 +38,7 @@ class PrusaMixedPlateResearchTests(TestCase):
         self.assertEqual(proof["objects"], 2)
         self.assertEqual(proof["paint_channels"], ["slic3rpe:MmPaintingVersion"])
         with zipfile.ZipFile(io.BytesIO(candidate)) as archive:
-            model = ET.fromstring(archive.read("3D/3dmodel.model"))
+            model = SafeET.fromstring(archive.read("3D/3dmodel.model"))
             resources = model.find(NS + "resources")
             self.assertEqual(len(resources), 2)
             painted_faces = resources[0].findall(
