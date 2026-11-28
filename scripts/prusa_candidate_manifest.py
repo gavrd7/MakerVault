@@ -25,7 +25,7 @@ def digest(path):
 
 
 def manifest(root, *, version="2.9.7", source_commit=SOURCE_COMMIT):
-    if (not re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+", version)
+    if (not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
             or not re.fullmatch(r"[a-f0-9]{40}", source_commit)):
         raise ValueError("Invalid upstream Prusa release identity")
     root = Path(root).resolve(strict=True)
