@@ -127,7 +127,8 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None):
                 enriched, candidate_sizes = add_gcode_thumbnails(raw, mesh_pngs=mesh_pngs) if mesh_pngs else add_gcode_thumbnails(raw)
                 if len(enriched) <= gcode_transport_budget():
                     raw, thumbnail_sizes = enriched, candidate_sizes
-            except (ValueError, OSError, OverflowError, MemoryError):
+            except Exception:
+                # Optional image errors can never invalidate authenticated G-code.
                 raw = original_raw
             ensure_storage_capacity(job.owner, len(raw))
             output_name = generated_slice_name(job)
