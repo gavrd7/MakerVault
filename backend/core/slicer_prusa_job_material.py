@@ -64,9 +64,9 @@ def _virtual_native_tools(job, settings, objects, kind, count, *, single_colour=
         raise SlicerProfileError("Prusa tool selections do not match active model identities.")
     tools = [mapping[str(row["instance_id"])] for row in objects]
     if multi_colour:
-        if expected!="mmu" or tools!=[1]*len(objects) or not 2<=len(objects)<=200:
+        if expected not in ("mmu","xl","indx") or tools!=[1]*len(objects) or not 2<=len(objects)<=200:
             raise SlicerProfileError(
-                "Native independently painted MMU models require T0 bases.")
+                "Native independently painted models require T0 bases.")
         colour_rows=config.get("colour_tools",[])
         slots=[]
         for item in objects:
@@ -81,7 +81,7 @@ def _virtual_native_tools(job, settings, objects, kind, count, *, single_colour=
                 len({row["tool"] for row in colour_rows})!=len(colour_rows) or
                 any(not 2<=row["tool"]<=count for row in colour_rows)):
             raise SlicerProfileError(
-                "Bind each painted swatch to a distinct available native MMU tool.")
+                "Bind each painted swatch to a distinct available native printer tool.")
         colour_tool_indices={row["slot"]:row["tool"]-1
                              for row in colour_rows}
     elif single_colour:
@@ -169,9 +169,9 @@ def prepare_prusa_workbench_material(job, *, settings=None):
     multi_colour=(isinstance(objects,list) and 2<=len(objects)<=200 and
                   all(isinstance(row,dict) and isinstance(row.get("colour_paint"),dict)
                       and row["colour_paint"].get("regions") for row in objects))
-    if multi_colour and kind!="single_nozzle_changer":
+    if multi_colour and kind not in ("single_nozzle_changer","independent_tools","indx"):
         raise SlicerProfileError(
-            "Independently painted Prusa models currently require a native MMU.")
+            "Independently painted Prusa models require native material tools.")
     if not isinstance(objects,list) or not (
             2<=len(objects)<=200 or single_colour):
         raise SlicerProfileError("Prusa native tools require two to 200 models, or one painted MMU model.")

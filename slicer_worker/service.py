@@ -109,8 +109,8 @@ def _decode_payload(payload):
                 not isinstance(details,dict) or
                 set(details)!={"tools","tower"} or
                 not isinstance(details.get("tools"),list) or
-                not 1<=len(details["tools"])<=4 or
-                any(type(t) is not int or not 1<=t<=4 for t in details["tools"]) or
+                not 1<=len(details["tools"])<=7 or
+                any(type(t) is not int or not 1<=t<=7 for t in details["tools"]) or
                 details["tools"]!=sorted(set(details["tools"])) or
                 any(key in payload for key in (
                     "filament_profiles","creality_model_stls",
@@ -521,8 +521,10 @@ class Handler(BaseHTTPRequestHandler):
                     (workdir / "prusa-offline-mmu.marker").write_text("v1")
                 if files.get("prusa_offline_xl"):
                     (workdir / "prusa-offline-xl.marker").write_text("v1")
-                if files.get("prusa_offline_colour") or files.get("prusa_offline_multi_colour"):
+                if files.get("prusa_offline_colour") or (files.get("prusa_offline_multi_colour") or {}).get("tower") is not None:
                     (workdir / "prusa-offline-colour.marker").write_text("v1")
+                if files.get("prusa_offline_multi_colour") and files["prusa_offline_multi_colour"]["tower"] is None:
+                    (workdir / "prusa-offline-xl-colour.marker").write_text("v1")
                 if files.get("prusa_offline_xl_colour"):
                     (workdir / "prusa-offline-xl-colour.marker").write_text("v1")
 
@@ -541,7 +543,7 @@ class Handler(BaseHTTPRequestHandler):
                 if (current["engine"] == "prusaslicer" and
                         (files.get("prusa_offline_mmu") or
                          files.get("prusa_offline_colour") or
-                         files.get("prusa_offline_multi_colour"))):
+                         (files.get("prusa_offline_multi_colour") or {}).get("tower") is not None)):
                     from .prusa_gcode_audit import run_prusa_mmu_with_numeric_recheck
                     receipt, data = run_prusa_mmu_with_numeric_recheck(
                         runner, current["binary"], workdir,

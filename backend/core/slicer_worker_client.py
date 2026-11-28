@@ -233,13 +233,14 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                 model_format!="3mf" or not isinstance(selected,dict) or
                 set(selected)!={"tools","tower"} or
                 not isinstance(selected["tools"],(tuple,list)) or
-                not 1<=len(selected["tools"])<=4 or
+                not 1<=len(selected["tools"])<=7 or
                 any(type(t) is not int or not 1<=t<=4 for t in selected["tools"]) or
                 list(selected["tools"])!=sorted(set(selected["tools"])) or
-                not isinstance(selected["tower"],(tuple,list)) or
-                len(selected["tower"])!=5 or
-                any(type(v) not in (int,float) or not math.isfinite(v)
-                    for v in selected["tower"]) or
+                (selected["tower"] is not None and (
+                 not isinstance(selected["tower"],(tuple,list)) or
+                 len(selected["tower"])!=5 or
+                 any(type(v) not in (int,float) or not math.isfinite(v)
+                     for v in selected["tower"]))) or
                 any((filament_profiles is not None,
                      creality_model_stls is not None,
                      creality_tool_ids is not None,
@@ -248,7 +249,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
             raise SlicerWorkerError(
                 "Invalid signed independent Prusa MMU colour model selection.")
         payload["prusa_offline_multi_colour"]={
-            "tools":list(selected["tools"]),"tower":list(selected["tower"])}
+            "tools":list(selected["tools"]),"tower":list(selected["tower"]) if selected["tower"] is not None else None}
     if creality_placed_stl:
         if (creality_placed_stl is not True or engine != "crealityprint"
                 or version != "7.3.1" or model_format != "stl"

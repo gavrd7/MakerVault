@@ -557,8 +557,8 @@ def slice_prusa_offline_xl_colour_candidate(job_id, **prepared):
 
 def prepare_prusa_offline_multi_colour_candidate(
     *, owner_id,printer_profile,process_profile,filament_profiles,
-    rows,tools,purge_matrix,tower_xy,bed_width,bed_depth,
-    colour_tool_indices,process_overrides=None
+    rows,tools,bed_width,bed_depth,
+    colour_tool_indices,process_overrides=None,purge_matrix=None,tower_xy=None
 ):
     """Compile independently painted private ModelParts on a native MMU.
 
@@ -570,11 +570,10 @@ def prepare_prusa_offline_multi_colour_candidate(
     if (type(owner_id) is not int or owner_id<1 or
             not isinstance(rows,(tuple,list)) or not 2<=len(rows)<=200 or
             not isinstance(tools,(tuple,list)) or list(tools)!=[1]*len(rows) or
-            not isinstance(tower_xy,(tuple,list)) or len(tower_xy)!=2 or
             not isinstance(colour_tool_indices,dict) or
-            not 1<=len(colour_tool_indices)<=4 or
+            not 1<=len(colour_tool_indices)<=7 or
             len(set(colour_tool_indices.values()))!=len(colour_tool_indices) or
-            any(type(k) is not int or not 0<=k<16 or type(v) is not int or not 1<=v<=4
+            any(type(k) is not int or not 0<=k<16 or type(v) is not int or not 1<=v<=7
                 for k,v in colour_tool_indices.items())):
         raise SlicerProfileError(
             "Prusa separate MMU colour models require T0 bases and valid native swatches.")
@@ -612,8 +611,9 @@ def prepare_prusa_offline_multi_colour_candidate(
             "Every independently painted Prusa swatch needs a native tool binding.")
     printer=resolved_prusa_profile(printer_profile)
     topology=prusa_machine_topology(printer)
-    if (topology["kind"]!="single_nozzle_changer" or
-            not 2<=topology["logical_tool_count"]<=5 or
+    changer=topology["kind"]=="single_nozzle_changer"
+    if (topology["kind"] not in ("single_nozzle_changer","independent_tools","indx") or
+            not 2<=topology["logical_tool_count"]<=(5 if changer else 8) or
             len(filament_profiles)!=topology["logical_tool_count"] or
             any(v>=topology["logical_tool_count"] for v in colour_tool_indices.values())):
         raise SlicerProfileError("Native Prusa independently painted models need a qualified MMU.")
@@ -623,22 +623,28 @@ def prepare_prusa_offline_multi_colour_candidate(
     filament=compile_prusa_filament_palette(
         printer,[resolved_prusa_profile(profile)
                  for profile in filament_profiles])
-    native_process=compile_prusa_purge_matrix(
-        printer,native_process,purge_matrix)
+    if changer:
+        if not isinstance(tower_xy,(tuple,list)) or len(tower_xy)!=2:
+            raise SlicerProfileError("Native MMU painting requires a wipe tower.")
+        native_process=compile_prusa_purge_matrix(printer,native_process,purge_matrix)
+    elif tower_xy is not None or purge_matrix is not None:
+        raise SlicerProfileError("Independent heads cannot use MMU purging.")
     from .slicer_prusa_colour_project import build_prusa_multi_colour_candidate
     project=build_prusa_multi_colour_candidate(
         rows,printer_ini=printer,colour_tool_indices=colour_tool_indices,
         bed_width=bed_width,bed_depth=bed_depth)
-    project=add_prusa_native_wipe_tower(
-        project,x_mm=tower_xy[0],y_mm=tower_xy[1],rotation_deg=0,
-        bed_width=bed_width,bed_depth=bed_depth)
-    tower=(tower_xy[0],tower_xy[1],0,bed_width,bed_depth)
+    tower=None
+    if changer:
+        project=add_prusa_native_wipe_tower(
+            project,x_mm=tower_xy[0],y_mm=tower_xy[1],rotation_deg=0,
+            bed_width=bed_width,bed_depth=bed_depth)
+        tower=(tower_xy[0],tower_xy[1],0,bed_width,bed_depth)
     from slicer_worker.prusa_offline_contract import (
         validate_prusa_offline_multi_colour_inputs)
     selected=sorted(set(colour_tool_indices.values()))
     receipt=validate_prusa_offline_multi_colour_inputs(
         project=project,printer=printer,filament=filament,
-        process=native_process,tools=selected,tower=list(tower))
+        process=native_process,tools=selected,tower=list(tower) if tower is not None else None)
     if receipt["tools"]!=selected:
         raise SlicerProfileError("Prusa independent native swatches changed after export.")
     return {"model":project,"printer":printer,"filament":filament,
@@ -656,7 +662,7 @@ def slice_prusa_offline_multi_colour_candidate(job_id, **prepared):
         candidate["model"],candidate["printer"],candidate["filament"],
         candidate["process"],model_format="3mf",
         prusa_offline_multi_colour={"tools":candidate["colour_tools"],
-                                    "tower":list(candidate["tower"])})
+                                    "tower":list(candidate["tower"]) if candidate["tower"] is not None else None})
     audit_prusa_multi_colour_gcode(
         output,candidate["model"],printer_ini=candidate["printer"],
         tower=candidate["tower"])

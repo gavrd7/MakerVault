@@ -33,13 +33,14 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
     try:
         with zipfile.ZipFile(io.BytesIO(project)) as archive:
             infos=archive.infolist()
-            if (len(infos)!=len(PARTS) or
-                    {part.filename for part in infos}!=PARTS or
+            expected_parts=PARTS if tower is not None else PARTS-{TOWER}
+            if (len(infos)!=len(expected_parts) or
+                    {part.filename for part in infos}!=expected_parts or
                     any(part.is_dir() or part.file_size<=0 or
                         part.file_size>(80*1024*1024 if part.filename==MODEL else 65536)
                         for part in infos)):
                 raise ValueError("Unexpected or oversized Prusa multi-colour archive parts.")
-            parts={name:archive.read(name) for name in PARTS}
+            parts={name:archive.read(name) for name in expected_parts}
         for name in (MODEL,CONFIG):
             if b"<!" in parts[name] or b"\0" in parts[name]:
                 raise ValueError("Unsafe native Prusa multi-colour XML.")
@@ -94,7 +95,8 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                     out.writestr(name,data)
             one=candidate.getvalue()
             verified=validate_prusa_material_candidate(
-                one,printer_ini=printer_ini,colour=True,tower=tower)
+                one,printer_ini=printer_ini,colour=True,tower=tower,
+                independent_colour=tower is None)
             if (verified["objects"]!=1 or len(verified["tools"])!=2 or
                     verified["tools"][0]!=1):
                 raise ValueError("Unsigned native Prusa painted tool assignment.")
@@ -126,12 +128,14 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower):
         project,printer_ini=printer_ini,tower=tower)
     if not isinstance(data,bytes) or not 0<len(data)<=90*1024*1024:
         raise WorkerError("Invalid Prusa independent painted G-code.")
-    if (not isinstance(tower,(list,tuple)) or len(tower)!=5 or
+    if tower is not None and (not isinstance(tower,(list,tuple)) or len(tower)!=5 or
             any(type(v) not in (int,float) or not math.isfinite(v)
                 for v in tower)):
         raise WorkerError("Invalid Prusa independent painted wipe tower.")
-    tx,ty=tower[:2]
-    area=(tx-6,tx+65,ty-12,ty+45)
+    area=None
+    if tower is not None:
+        tx,ty=tower[:2]
+        area=(tx-6,tx+65,ty-12,ty+45)
     selected=sorted({source["tool"] for source in sources})
     active_tools=[0,*selected]
     counts=[{tool:{"painted":0,"plain":0} for tool in active_tools}
@@ -190,7 +194,9 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower):
             if None in (x,y,old_x,old_y):
                 continue
             moving=abs(x-old_x)+abs(y-old_y)>1e-7
-            if (moving and role=="wipe tower" and
+            if moving and role=="wipe tower" and area is None:
+                raise WorkerError("Independent Prusa heads emitted unexpected wipe tower deposition.")
+            if (area is not None and moving and role=="wipe tower" and
                     area[0]<=x<=area[1] and area[2]<=y<=area[3] and
                     area[0]<=old_x<=area[1] and area[2]<=old_y<=area[3]):
                 purge[active]+=1
@@ -218,7 +224,7 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower):
                     for other in selected)):
             raise WorkerError(
                 "Native Prusa multi-colour G-code changed independent wall material.")
-    if any(purge[t]<10 for t in active_tools):
+    if tower is not None and any(purge[t]<10 for t in active_tools):
         raise WorkerError("Native Prusa multi-model colour omitted required wipe purging.")
     return {"per_model_wall_moves":counts,
             "tower_extrusion_moves":purge,

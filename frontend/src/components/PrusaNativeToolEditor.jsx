@@ -84,7 +84,7 @@ export default function PrusaNativeToolEditor({
   };
   const obsoleteToolMappings=(value?.model_tools||[]).filter(row=>
     !models.some(model=>model.instance_id===row.instance_id));
-  const multiColour=value?.mode==="mmu" && models.length>=2 && models.length<=200 &&
+  const multiColour=["mmu","xl","indx"].includes(value?.mode) && models.length>=2 && models.length<=200 &&
     models.every(model=>model.colour_paint?.regions?.length===1) &&
     paintedSlots.length>=1 && paintedSlots.length<value.tool_count;
   const status=value?(
@@ -233,10 +233,10 @@ export default function PrusaNativeToolEditor({
           positive infill or a strictly empty cavity after native slicing.
           A complete MMU T1 front colour wall can alternatively
           combine with selective fuzzy skin on the opposite T0 wall, with
-          both deposited effects audited. MMU also accepts independent
+          both deposited effects audited. Native MMU, XL and INDX also accept independent
           painted models based on T0, with complete exterior colour walls
-          bound to the selected native palette and each tool's native
-          wipe-tower purge checked. Split multi-model masks, curved surfaces with other MMU/INDX/XL tools,
+          bound to the selected native palette and MMU tools' native
+          wipe-tower purge checked where applicable. Split multi-model masks, curved surfaces with other MMU/INDX/XL tools,
           alternate head combinations and overlapping mixed edits
           still require native toolpath qualification.</p>
         {paintedSlots.map(slot=><label key={slot} style={{display:"block",marginBottom:8}}>
