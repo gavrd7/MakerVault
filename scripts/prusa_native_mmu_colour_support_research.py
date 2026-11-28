@@ -129,6 +129,24 @@ def main(binary,vendor):
                 run_prusa,Path(binary),directory,timeout_seconds=300,
                 max_bytes=64*1024*1024)
             audit_prusa_positive_e(gcode)
+            if label=="colour-support":
+                from slicer_worker.prusa_offline_contract import (
+                    validate_prusa_offline_colour_inputs)
+                from slicer_worker.prusa_colour_gcode_audit import (
+                    audit_prusa_offline_colour_gcode)
+                from slicer_worker.prusa_colour_support import (
+                    audit_prusa_colour_support_gcode)
+                signed=validate_prusa_offline_colour_inputs(
+                    project=project,printer=printer,filament=palette,
+                    process=process,tool=1,tower=[55,150,0,250,210])
+                assert signed["colour_support"],signed
+                colour_proof=audit_prusa_offline_colour_gcode(
+                    gcode,project,printer_ini=printer,tool=1,
+                    tower=(55,150,0,250,210))
+                support_proof=audit_prusa_colour_support_gcode(gcode,project)
+                print("PASS: signed worker colour+support material and "
+                      "moving support deposition",colour_proof,support_proof,
+                      flush=True)
             supports,short_fuzzy=measure(gcode)
             tools=native_tool_deposition(gcode)
             results[label]={"support_paths":supports,"t1_paths":tools.get(1,0),
