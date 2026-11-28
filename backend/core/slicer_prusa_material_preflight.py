@@ -260,6 +260,15 @@ def prepare_prusa_offline_colour_candidate(
     if row.get("fuzzy_skin_paint") and not fuzzy:
         raise SlicerProfileError("Prusa selective fuzzy requires native painted facets.")
     seam=bool((row.get("seam_paint") or {}).get("regions"))
+    support=bool((row.get("support_paint") or {}).get("regions"))
+    if support:
+        if (volumes or fuzzy or seam or row.get("variable_layer_profile") or
+                len(colour_tool_indices)!=1 or
+                next(iter(colour_tool_indices.values()))!=1):
+            raise SlicerProfileError(
+                "Prusa combined colour/support requires one T1 wall and no other mixed edits.")
+        from .slicer_prusa_process_settings import enable_prusa_painted_support
+        native_process=enable_prusa_painted_support(native_process,enforcers_only=True)
     if seam:
         if (volumes or fuzzy or row.get("support_paint") or
                 row.get("variable_layer_profile") or len(colour_tool_indices)!=1 or
@@ -293,7 +302,7 @@ def prepare_prusa_offline_colour_candidate(
         row,model,printer_ini=printer,
         colour_tool_indices=colour_tool_indices,
         bed_width=bed_width,bed_depth=bed_depth,
-        research_compound=compound or fuzzy or seam)
+        research_compound=compound or fuzzy or seam or support)
     project=add_prusa_native_wipe_tower(
         project,x_mm=tower_xy[0],y_mm=tower_xy[1],rotation_deg=0,
         bed_width=bed_width,bed_depth=bed_depth)
@@ -326,7 +335,8 @@ def prepare_prusa_offline_colour_candidate(
             tool=selected[0],tower=list(tower))
     if (receipt["compound_volume"] != compound or
             receipt["colour_fuzzy"] != fuzzy or
-            receipt["colour_seam"] != seam):
+            receipt["colour_seam"] != seam or
+            receipt["colour_support"] != support):
         raise SlicerProfileError(
             "Prusa native project lost a requested modifier or fuzzy-painted facet.")
     return {"model":project,"printer":printer,"filament":palette,
@@ -334,6 +344,7 @@ def prepare_prusa_offline_colour_candidate(
             "compound_volume":compound,
             "colour_fuzzy":fuzzy,
             "colour_seam":seam,
+            "colour_support":support,
             "dual_partial":receipt["dual_partial"],
             "partial_wall":receipt.get("partial_wall", False),
             "partial_top":receipt["partial_top"],
@@ -398,6 +409,9 @@ def slice_prusa_offline_colour_candidate(job_id, **prepared):
     if candidate["colour_seam"]:
         from slicer_worker.prusa_colour_seam import audit_prusa_colour_seam_gcode
         audit_prusa_colour_seam_gcode(output,candidate["model"])
+    if candidate["colour_support"]:
+        from slicer_worker.prusa_colour_support import audit_prusa_colour_support_gcode
+        audit_prusa_colour_support_gcode(output,candidate["model"])
     return output
 
 
