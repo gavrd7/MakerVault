@@ -324,6 +324,9 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
     active_tools=[0,*selected]
     counts=[{tool:{"painted":0,"plain":0} for tool in active_tools}
             for _ in sources]
+    # Plain T0 neighbours must remain plain for every deposited print role,
+    # not just external perimeters (infill and supports count too).
+    plain_deposition=[{tool:0 for tool in active_tools} for _ in sources]
     purge={tool:0 for tool in active_tools}
     model_z=[set() for _ in sources]
     observed_xy={tool:[math.inf,-math.inf,math.inf,-math.inf,0] for tool in active_tools}
@@ -413,10 +416,13 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                     area[0]<=x<=area[1] and area[2]<=y<=area[3] and
                     area[0]<=old_x<=area[1] and area[2]<=old_y<=area[3]):
                 purge[active]+=1
-            if moving and z is not None and old_z is not None and model_z and role!="wipe tower":
+            if moving and role!="wipe tower":
                 owner=_deposition_model_index(sources,x,y,old_x,old_y)
                 if owner is not None:
-                    model_z[owner].add(round(z,4))
+                    if sources[owner].get("plain_model"):
+                        plain_deposition[owner][active]+=1
+                    if z is not None and old_z is not None:
+                        model_z[owner].add(round(z,4))
             if not moving or role!="external perimeter":
                 continue
             for index,source in enumerate(sources):
@@ -490,8 +496,8 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
         tool=source["tool"]
         if source.get("plain_model"):
             if (counts[i][0]["plain"]<20 or
-                    any(counts[i][other]["plain"]>2
-                        for other in selected)):
+                    plain_deposition[i][0]<20 or
+                    any(plain_deposition[i][other]>2 for other in selected)):
                 raise WorkerError(
                     "Native Prusa painted tool leaked into an unpainted neighbouring model.")
             continue
