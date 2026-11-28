@@ -134,7 +134,7 @@ def _render_png(segments, colours, size):
     for x1, y1, x2, y2, z, tool in segments:
         projected.append(((x1 - y1) * 0.866, (x1 + y1) * 0.44 - z * 1.4,
                           (x2 - y2) * 0.866, (x2 + y2) * 0.44 - z * 1.4,
-                          tool, z, (x1 + y1 + x2 + y2) * 0.5 + z * (0.88 / 1.4)))
+                          tool, z))
     minx = min(min(p[0], p[2]) for p in projected)
     maxx = max(max(p[0], p[2]) for p in projected)
     miny = min(min(p[1], p[3]) for p in projected)
@@ -151,9 +151,9 @@ def _render_png(segments, colours, size):
     depth_buffer = array("f", [float("-inf")]) * (canvas_size * canvas_size)
     pixels = bytearray(canvas_size * canvas_size * 4)
     radius = max(0.9, 0.25 * scale * supersample)
-    radius = min(radius, canvas_size * 0.04)
+    radius = min(radius, 5.0)
     factor = scale * supersample
-    for x1, y1, x2, y2, tool, z, depth in projected:
+    for x1, y1, x2, y2, tool, z in projected:
         ax = canvas_size / 2 + (x1 - cx) * factor
         ay = canvas_size / 2 + (y1 - cy) * factor
         bx = canvas_size / 2 + (x2 - cx) * factor
