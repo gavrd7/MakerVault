@@ -497,6 +497,9 @@ def main(binary,vendor):
         (work/"prusa-offline-xl-colour.marker").write_text("v1")
         run_prusa(Path(binary),work,timeout_seconds=300)
         gcode=(work/"output.gcode").read_bytes()
+        from slicer_worker.prusa_colour_gcode_audit import audit_prusa_xl_colour_gcode
+        audit_prusa_xl_colour_gcode(
+            gcode,single_xl,printer_ini=xl_profile,tool=4)
         proof=audit_prusa_multi_colour_gcode(
             gcode,single_xl,printer_ini=xl_profile,tower=None,
             process_ini=xl_process)

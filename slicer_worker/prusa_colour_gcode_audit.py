@@ -445,12 +445,18 @@ def audit_prusa_xl_colour_gcode(data, project, *, printer_ini, tool):
     geometry are checked before interpreting any emitted G-code movements.
     """
     from .prusa_colour_compound import qualified_prusa_colour_compound
+    from .prusa_3mf_validation import LAYER_RANGES
     compound=qualified_prusa_colour_compound(project)
     if compound and tool!=1:
         raise WorkerError("Prusa signed XL modifier/cavity only qualifies with T1 paint.")
+    try:
+        with zipfile.ZipFile(io.BytesIO(project)) as archive:
+            painted_layers=LAYER_RANGES in archive.namelist()
+    except (ValueError,TypeError,OSError,zipfile.BadZipFile):
+        raise WorkerError("Invalid signed XL painted layer archive.") from None
     receipt=validate_prusa_material_candidate(
         project,printer_ini=printer_ini,colour=True,independent_colour=True,
-        compound_colour=compound)
+        compound_colour=compound,painted_layers=painted_layers)
     if receipt["tools"]!=(1,tool+1) or receipt["wipe_tower"]:
         raise WorkerError("Native XL painted tool identity changed.")
     front, back = _wall_regions(project, tool)
