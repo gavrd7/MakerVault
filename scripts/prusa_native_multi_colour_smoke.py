@@ -468,6 +468,35 @@ def main(binary,vendor):
         print("PASS: XL5 rotated vertical full-wall 3-D facet colour",
               surface_proof,flush=True)
 
+    # The same native signed arbitrary vertical brush should be exercised
+    # against a shared-nozzle MMU with real wipe-tower purging. Keep MMU
+    # admission blocked until this independent binary proof qualifies.
+    rotated_mmu=build_prusa_colour_candidate(
+        {**rows[0][0],"rotation_deg":30,
+         "colour_paint":split(rows[0][0]["colour_paint"])},
+        rows[0][1],printer_ini=printer,colour_tool_indices={1:1},
+        bed_width=250,bed_depth=210)
+    rotated_mmu=add_prusa_native_wipe_tower(
+        rotated_mmu,x_mm=55,y_mm=150,rotation_deg=0,
+        bed_width=250,bed_depth=210)
+    with TemporaryDirectory(prefix="prusa-mmu-rotated-vertical-colour-") as folder:
+        work=Path(folder)
+        for name,data in (("input.3mf",rotated_mmu),("printer.ini",printer),
+                          ("filament.ini",palette),("process.ini",process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-colour.marker").write_text("v1")
+        _,gcode=run_prusa_mmu_with_numeric_recheck(
+            run_prusa,Path(binary),work,timeout_seconds=300,
+            max_bytes=64*1024*1024,
+            output_audit=lambda candidate:audit_prusa_curved_surface_gcode(
+                candidate,rotated_mmu,tool=1,tower=(55,150,0,250,210),
+                allow_planar=True))
+        proof=audit_prusa_curved_surface_gcode(
+            gcode,rotated_mmu,tool=1,tower=(55,150,0,250,210),
+            allow_planar=True)
+        print("PASS: MMU5 rotated partial vertical facet and native purging",
+              proof,flush=True)
+
     # The same XL5 signed 30-degree planar mask must retain its native
     # T1 material identity when sliced beside an independently painted cube.
     from slicer_worker.prusa_slanted_surface import inspect_prusa_slanted_surface
