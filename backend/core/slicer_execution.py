@@ -992,6 +992,21 @@ def process_queued_job(job_id):
             profiles[1] = apply_creality_plate(
                 profiles[2], material_result["filament_profiles"][0],
                 job.plate, job.printer_profile)[1]
+        # Resolve display colours after all native physics/bed overrides.
+        # Bind only to the already validated logical palette, never bay IDs.
+        from .slicer_display_colours import resolve_job_colours, apply_job_palette
+        if material_result is None:
+            display_colours = resolve_job_colours(plate)
+            profiles[1], _ = apply_job_palette(profiles[1], None, display_colours)
+        else:
+            display_colours = resolve_job_colours(
+                plate, material_result["tool_bindings"],
+                len(material_result["filament_profiles"]))
+            # Preserve the established Creality/Bambu project palette.
+            if material_result.get("tool_colours"):
+                display_colours = material_result["tool_colours"]
+            profiles[1], material_result["filament_profiles"] = apply_job_palette(
+                profiles[1], material_result["filament_profiles"], display_colours)
         if has_native_modifiers and job.engine == "crealityprint":
             # Preserve the proven native 7.3.1 external-component project
             # structure without ever treating modifier meshes as printables.
