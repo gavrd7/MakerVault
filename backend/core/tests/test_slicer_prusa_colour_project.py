@@ -1459,6 +1459,31 @@ class PrusaIndependentColourModelProjectTests(TestCase):
             validate_prusa_material_candidate(
                 project,printer_ini=printer,colour=True,independent_colour=True)
 
+    def test_rotated_split_wall_uses_signed_3d_facets_not_axis_bounds(self):
+        from core.slicer_prusa_colour_project import build_prusa_colour_candidate
+        from slicer_worker.prusa_curved_surface import inspect_prusa_curved_surface
+        from slicer_worker.prusa_partial_surface import qualified_prusa_single_colour_mode
+        row,raw=self.two_sources()[0]
+        paint=row["colour_paint"]
+        partial=[]
+        for patch in paint["regions"][0]["patches"]:
+            a,b,c=patch["polygon"]
+            partial.append({"face":patch["face"],"polygon":[
+                a,b,[(a[k]+c[k])/2 for k in range(3)]]})
+        row["colour_paint"]={**paint,"regions":[{"slot":1,"patches":partial}]}
+        row["rotation_deg"]=30
+        project=build_prusa_colour_candidate(
+            row,raw,printer_ini=ini("0.4,0.4,0.4,0.4,0.4","0"),
+            colour_tool_indices={1:1},bed_width=250,bed_depth=210)
+        with self.assertRaises(WorkerError):
+            inspect_prusa_curved_surface(project,1)
+        geometry=inspect_prusa_curved_surface(
+            project,1,allow_planar=True)
+        self.assertGreaterEqual(geometry["painted_facets"],2)
+        self.assertGreaterEqual(geometry["unpainted_facets"],4)
+        self.assertEqual(qualified_prusa_single_colour_mode(project,1),
+                         "split_planar_xy")
+
     def test_multi_colour_preserves_independent_layer_ranges_on_xl(self):
         from core.slicer_prusa_colour_project import build_prusa_multi_colour_candidate
         from slicer_worker.prusa_multi_colour import inspect_prusa_multi_colour

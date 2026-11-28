@@ -446,7 +446,8 @@ def main(binary,vendor):
     # The original XY-axis heuristic cannot classify its 30-degree face;
     # use the trusted triangle BVH and require real source-local T1 extrusion.
     rotated=build_prusa_colour_candidate(
-        {**rows[0][0],"rotation_deg":30},
+        {**rows[0][0],"rotation_deg":30,
+         "colour_paint":split(rows[0][0]["colour_paint"])},
         rows[0][1],printer_ini=xl_profile,colour_tool_indices={1:1},
         bed_width=360,bed_depth=360)
     from slicer_worker.prusa_offline_contract import validate_prusa_offline_xl_colour_inputs
