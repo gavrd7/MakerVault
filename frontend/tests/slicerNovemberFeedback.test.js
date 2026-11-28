@@ -51,7 +51,10 @@ test("Creality v7.3.0 legacy imports are explicitly flagged, never silently rela
 });
 
 test("official catalogue version always follows selected slicer engine", () => {
-  assert.match(setup, /const targetVersion = form\.engine_version;/);
+  assert.match(setup, /inventory\.installed_versions\?\.\[form\.engine\]\?\.find\(row => row\.active === true\)/);
+  assert.match(setup, /targetVersion = active\.version/);
+  assert.match(setup, /update\("engine_version", targetVersion\)/);
+  assert.match(setup, /loadOfficialVendors\(targetVersion, kind\)/);
   assert.match(setup, /engine_version: form\.engine_version,/);
   assert.match(setup, /Matching official profile release/);
   assert.doesNotMatch(setup, /Follows the selected slicing engine/);
