@@ -60,7 +60,9 @@ class PrusaBundleTests(unittest.TestCase):
              patch.object(prusa, "ARCHIVE_SHA256", prusa.sha256(archive)), \
              patch.object(prusa, "BINARY_SHA256", hashlib.sha256(payload["bin/prusa-slicer"]).hexdigest()), \
              patch.object(prusa, "VENDOR_SHA256", hashlib.sha256(payload["resources/profiles/PrusaResearch.ini"]).hexdigest()):
-            return prusa.unpack_reviewed_prusa(archive, destination)
+            return prusa.unpack_reviewed_prusa(
+                archive, destination, archive_digest=prusa.ARCHIVE_SHA256,
+                archive_size=prusa.ASSET_SIZE)
 
     def test_real_archive_shape_and_exact_identity(self):
         with TemporaryDirectory() as tmp:
@@ -119,7 +121,9 @@ class PrusaBundleTests(unittest.TestCase):
             with patch.object(prusa, "ASSET_SIZE", archive.stat().st_size), \
                  patch.object(prusa, "ARCHIVE_SHA256", "0" * 64):
                 with self.assertRaisesRegex(ValueError, "exact release"):
-                    prusa.unpack_reviewed_prusa(archive, root / "stage")
+                    prusa.unpack_reviewed_prusa(
+                        archive, root / "stage", archive_digest=prusa.ARCHIVE_SHA256,
+                        archive_size=prusa.ASSET_SIZE)
             self.assertEqual(list((root / "stage").iterdir()), [])
 
 
