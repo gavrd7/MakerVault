@@ -442,33 +442,6 @@ def main(binary,vendor):
             gcode,mixed,printer_ini=printer,tower=(55,150,0,250,210))
         print("PASS: native multi-object curved and planar paint",proof,flush=True)
 
-    # Independent heads should reuse the same qualified source-bound native
-    # modifier/cavity ModelPart mapping as MMU, without inventing tower purges.
-    # The real pinned XL5 CLI and regional G-code audit determine eligibility.
-    xl_compound_rows=[({**rows[0][0],
-        "modifier_volumes":[primitive("modifier",-41),
-                             primitive("negative",-29)]},rows[0][1]),rows[1]]
-    xl_compound=build_prusa_multi_colour_candidate(
-        xl_compound_rows,printer_ini=xl_profile,
-        colour_tool_indices={1:4,2:2},bed_width=360,bed_depth=360)
-    xl_signed=validate_prusa_offline_multi_colour_inputs(
-        project=xl_compound,printer=xl_profile,filament=xl_filament,
-        process=xl_process,tools=[2,4],tower=None)
-    assert xl_signed["offline_only"],xl_signed
-    with TemporaryDirectory(prefix="prusa-xl-independent-colour-compound-") as folder:
-        work=Path(folder)
-        for name,data in (("input.3mf",xl_compound),("printer.ini",xl_profile),
-                          ("filament.ini",xl_filament),("process.ini",xl_process)):
-            (work/name).write_bytes(data)
-        (work/"prusa-offline-xl-colour.marker").write_text("v1")
-        run_prusa(Path(binary),work,timeout_seconds=300)
-        gcode=(work/"output.gcode").read_bytes()
-        proof=audit_prusa_multi_colour_gcode(
-            gcode,xl_compound,printer_ini=xl_profile,tower=None,
-            process_ini=xl_process)
-        print("PASS: native XL5 independent painted modifier and cavity",
-              proof,flush=True)
-
     # The same XL5 signed 30-degree planar mask must retain its native
     # T1 material identity when sliced beside an independently painted cube.
     from slicer_worker.prusa_slanted_surface import inspect_prusa_slanted_surface
@@ -528,6 +501,33 @@ def main(binary,vendor):
             gcode,single_xl,printer_ini=xl_profile,tower=None,
             process_ini=xl_process)
         print("PASS: native single XL painted ModelPart variable-Z schedule",
+              proof,flush=True)
+
+    # Independent heads should reuse the same qualified source-bound native
+    # modifier/cavity ModelPart mapping as MMU, without inventing tower purges.
+    # The real pinned XL5 CLI and regional G-code audit determine eligibility.
+    xl_compound_rows=[({**rows[0][0],
+        "modifier_volumes":[primitive("modifier",-41),
+                             primitive("negative",-29)]},rows[0][1]),rows[1]]
+    xl_compound=build_prusa_multi_colour_candidate(
+        xl_compound_rows,printer_ini=xl_profile,
+        colour_tool_indices={1:4,2:2},bed_width=360,bed_depth=360)
+    xl_signed=validate_prusa_offline_multi_colour_inputs(
+        project=xl_compound,printer=xl_profile,filament=xl_filament,
+        process=xl_process,tools=[2,4],tower=None)
+    assert xl_signed["offline_only"],xl_signed
+    with TemporaryDirectory(prefix="prusa-xl-independent-colour-compound-") as folder:
+        work=Path(folder)
+        for name,data in (("input.3mf",xl_compound),("printer.ini",xl_profile),
+                          ("filament.ini",xl_filament),("process.ini",xl_process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-xl-colour.marker").write_text("v1")
+        run_prusa(Path(binary),work,timeout_seconds=300)
+        gcode=(work/"output.gcode").read_bytes()
+        proof=audit_prusa_multi_colour_gcode(
+            gcode,xl_compound,printer_ini=xl_profile,tower=None,
+            process_ini=xl_process)
+        print("PASS: native XL5 independent painted modifier and cavity",
               proof,flush=True)
 
     with TemporaryDirectory(prefix="prusa-xl-multi-angled-") as folder:
