@@ -25,6 +25,7 @@ _RELEASES = {
     },
     "crealityprint": {
         "7.3.1": ("CrealityOfficial/CrealityPrint", "v7.3.1"),
+        "7.3.2": ("CrealityOfficial/CrealityPrint", "6262848e302b8c0d593f2b341cd01310aa2f58a1"),
     },
     "bambustudio": {
         "02.09.01.70": ("bambulab/BambuStudio", "v02.09.01.70"),
@@ -63,6 +64,8 @@ def default_catalogue_version(engine):
     values = approved_catalogue_versions(engine)
     if len(values) == 1:
         return values[0]
+    if engine == "crealityprint":
+        return "7.3.1"  # Preserve legacy callers; UI sends installed version.
     if engine == "orcaslicer":
         # Preserve old Orca endpoint default; UI always sends a chosen version.
         return "2.4.2"
