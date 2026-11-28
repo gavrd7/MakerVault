@@ -1126,9 +1126,7 @@ jobs:
             /opt/engine-store/versions/prusaslicer/2.9.7/resources/profiles/PrusaResearch.ini \
             /tmp/support-fuzzy
 
-      - name: Research genuine MMU colour with independent manual support paint
-        id: prusa_mmu_colour_support_research
-        continue-on-error: true
+      - name: Require genuine signed MMU colour and manual support extrusion
         run: |
           set -euo pipefail
           docker run --rm --network none --user 10001:10001 \
@@ -1140,11 +1138,6 @@ jobs:
             /tmp/scripts/prusa_native_mmu_colour_support_research.py \
             /opt/engine-store/versions/prusaslicer/2.9.7/bin/prusa-slicer \
             /opt/engine-store/versions/prusaslicer/2.9.7/resources/profiles/PrusaResearch.ini
-
-      - name: Report unqualified painted MMU support combined effects
-        if: ${{ steps.prusa_mmu_colour_support_research.outcome == 'failure' }}
-        run: |
-          echo '::warning title=Prusa colour + support research::Real native MMU material and support deposition is not yet demonstrated. Keep production combined support/colour blocked.'
 
       - name: Prepare independent Prusa painted-support two-model fixtures
         run: |
