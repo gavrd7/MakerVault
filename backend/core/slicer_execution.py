@@ -1426,7 +1426,8 @@ def process_queued_job(job_id):
         try:
             from .slicer_mesh_thumbnails import prepared_plate_thumbnails
             from .slicer_gcode_thumbnails import THUMBNAIL
-            if plate and not THUMBNAIL.search(output):
+            if (plate and not THUMBNAIL.search(output) and
+                    not (job.settings or {}).get("plate_volumes")):
                 # Render actual placed mesh surfaces only when the shared
                 # renderer can represent them. Painted/negative-volume jobs
                 # use native imagery or G-code-derived geometry instead.
