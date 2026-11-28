@@ -30,3 +30,18 @@ class SolidThumbnailTests(TestCase):
         self.assertEqual(sizes,(96,300))
         self.assertTrue(enriched.endswith(raw))
         self.assertEqual(add_gcode_thumbnails(enriched,mesh_pngs=images),(enriched,()))
+
+    def test_geometry_changing_edits_never_use_unevaluated_stl_thumbnail(self):
+        from core.slicer_mesh_thumbnails import prepared_plate_thumbnails
+        cases = (
+            {"negative_volumes":[{"kind":"negative"}]},
+            {"modifier_volumes":[{"kind":"negative"}]},
+            {"colour_paint":{"regions":[{"slot":1}]}},
+            {"support_paint":{"regions":[{"slot":0}]}},
+            {"fuzzy_skin_paint":{"regions":[{"slot":0}]}},
+        )
+        for edit in cases:
+            with self.subTest(edit=edit):
+                self.assertEqual(prepared_plate_thumbnails(
+                    [({"asset_id":"model",**edit},b"uninspected-private-STL")],
+                    ("#FADD4D",)), {})
