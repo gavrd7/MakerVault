@@ -51,16 +51,24 @@ def compile_prusa_filament_palette(printer_ini, filament_inis, *, display_colour
             if len(set(values)) != 1:
                 raise SlicerProfileError("Prusa filament palette has an unqualified differing setting.")
             result[key] = values[0]
-    original_colours = [p.get("filament_colour", "#FFFFFF") for p in presets]
-    if any(not HEX.fullmatch(value) for value in original_colours):
-        raise SlicerProfileError("Invalid native Prusa filament colour.")
-    if display_colours is not None:
-        original_colours = [colour or original for colour, original in
-                            zip(display_colours, original_colours)]
-    # Preserve the exact T0..Tn-1 logical palette. Do not derive physical
-    # feeder identities from swatches or reorder the selected native profiles.
-    if any("filament_colour" in p for p in presets) or display_colours is not None:
-        result["filament_colour"] = ",".join(original_colours)
+    native_colours = [p.get("filament_colour") for p in presets]
+    if display_colours is None:
+        # Preserve upstream native scalar semantics and blank default values
+        # on jobs without a resolved physical/swatch override.
+        if len(set(native_colours)) > 1:
+            raise SlicerProfileError("Unqualified native Prusa filament colour defaults.")
+        if native_colours[0] is not None:
+            result["filament_colour"] = native_colours[0]
+    else:
+        # Only display values are replaced. Tools without an explicit or
+        # physical mapping retain their preset colour where valid; blank
+        # vendor defaults use a neutral presentation fallback.
+        selected = []
+        for native, colour, preset in zip(native_colours, display_colours, presets):
+            fallback = native or preset.get("default_filament_colour", "")
+            selected.append(colour or (fallback if HEX.fullmatch(fallback)
+                                       else "#FFFFFF"))
+        result["filament_colour"] = ",".join(selected)
     try:
         diameter = Decimal(result["filament_diameter"])
         if not diameter.is_finite() or not Decimal("1") <= diameter <= Decimal("3"):
