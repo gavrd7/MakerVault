@@ -327,7 +327,7 @@ def _decode_payload(payload):
                 "partial_top":receipt["partial_top"],
                 "partial_slanted":receipt["partial_slanted"],
                 "partial_curved":receipt["partial_curved"],
-                "painted_layers":receipt["painted_layers"]}
+                **({"painted_layers":True} if receipt["painted_layers"] else {})}
     if "prusa_offline_colour" in payload:
         from .prusa_offline_contract import validate_prusa_offline_colour_inputs
         details=payload["prusa_offline_colour"]
