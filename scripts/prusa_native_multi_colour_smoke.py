@@ -180,7 +180,10 @@ def main(binary,vendor):
     # Verify independent MakerVault Object controls survive the same painted
     # 3MF route, rather than silently reverting to global print settings.
     altered=[({**item,"process_overrides":{"wall_loops":3+i*2,
-              "sparse_infill_density":25+i*20}},raw)
+              "sparse_infill_density":25+i*20,
+              "internal_solid_infill_speed":55+i*10,
+              "gap_infill_speed":18+i*3,
+              "bridge_speed":29+i*4}},raw)
              for i,(item,raw) in enumerate(rows)]
     adjusted=build_prusa_multi_colour_candidate(
         altered,printer_ini=printer,colour_tool_indices={1:1,2:2},
