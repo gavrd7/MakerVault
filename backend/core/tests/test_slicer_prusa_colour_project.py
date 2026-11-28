@@ -68,14 +68,15 @@ class PrusaNativeColourProjectTests(TestCase):
         seam={"version":2,"signature":_fingerprint(local),
               "regions":[{"slot":0,"patches":back}]}
         item={"colour_paint":paint,"seam_paint":seam}
-        with self.assertRaises(SlicerProfileError):
-            self.candidate(settings=item)
+        # Mixed native facets must serialize without a research-mode flag.
+        direct=self.candidate(settings=item)
         project=build_prusa_colour_candidate(
             {"asset_id":"native-colour-seam","x_mm":0,"y_mm":0,
              "z_mm":0,"rotation_deg":0,"scale_percent":100,
              **item},stl,printer_ini=ini("0.4,0.4,0.4,0.4,0.4","1"),
             colour_tool_indices={1:1},bed_width=250,bed_depth=210,
             research_compound=True)
+        self.assertEqual(direct, project)
         with self.assertRaises(WorkerError):
             validate_prusa_material_candidate(
                 project,printer_ini=ini("0.4,0.4,0.4,0.4,0.4","1"),
@@ -621,11 +622,11 @@ class PrusaNativeColourProjectTests(TestCase):
              "rotation_deg":0,"scale_percent":100,
              "colour_paint":paint,"fuzzy_skin_paint":fuzzy}
         printer=ini("0.4,0.4,0.4,0.4,0.4","1")
-        with self.assertRaises(SlicerProfileError):
-            self.candidate(settings={"fuzzy_skin_paint":fuzzy})
+        direct=self.candidate(settings={"fuzzy_skin_paint":fuzzy})
         project=build_prusa_colour_candidate(
             row,stl,printer_ini=printer,colour_tool_indices={1:1},
             bed_width=250,bed_depth=210,research_compound=True)
+        self.assertEqual(direct,project)
         self.assertTrue(qualified_prusa_colour_fuzzy(project))
         with self.assertRaises(WorkerError):
             validate_prusa_material_candidate(
@@ -693,9 +694,12 @@ class PrusaNativeColourProjectTests(TestCase):
             settings={"modifier_volumes":[volume("negative")]})
         self.assertEqual(validate_prusa_material_candidate(
             native_negative,printer_ini=printer,colour=True)["tools"],(1,2))
-        with self.assertRaises(SlicerProfileError):
-            self.candidate(settings={"modifier_volumes":[
-                volume("modifier",{"wall_loops":5})]})
+        # Valid common MakerVault Object modifier controls are no longer
+        # rejected just because this particular key was not in a fixture.
+        native_wall_modifier=self.candidate(settings={"modifier_volumes":[
+            volume("modifier",{"wall_loops":5})]})
+        self.assertEqual(validate_prusa_material_candidate(
+            native_wall_modifier,printer_ini=printer,colour=True)["tools"],(1,2))
 
     def test_every_proven_native_primitive_shape_retains_colour_and_signed_region(self):
         from core.tests.test_slicer_prusa_3mf import volume
@@ -800,8 +804,7 @@ class PrusaNativeColourProjectTests(TestCase):
                 volume("negative"),
             ],
         }
-        with self.assertRaises(SlicerProfileError):
-            self.candidate(settings=mixed, source=stl)
+        direct=self.candidate(settings=mixed, source=stl)
         project = build_prusa_colour_candidate(
             {"asset_id": "compound-research", "x_mm": 0, "y_mm": 0,
              "z_mm": 0, "rotation_deg": 0, "scale_percent": 100,
@@ -947,8 +950,7 @@ class PrusaNativeColourProjectTests(TestCase):
         cavity = {**volume("negative"), "width_mm": 6, "x_mm": 6}
         row = {"modifier_volumes": [modifier, cavity],
                "process_overrides": {"wall_loops": 4}}
-        with self.assertRaises(SlicerProfileError):
-            self.candidate(settings=row)
+        direct=self.candidate(settings=row)
         stl, _, _, paint = fixture(include_paint=True)
         project = build_prusa_colour_candidate(
             {"asset_id": "signed-composition", "x_mm": 0, "y_mm": 0,
