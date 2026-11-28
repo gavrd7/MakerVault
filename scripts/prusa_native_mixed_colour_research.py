@@ -167,7 +167,17 @@ def main(binary,vendor):
         printer_ini=printer,colour_tool_indices={1:1},
         bed_width=250,bed_depth=210)
     plain=build_prusa_native_3mf([(right,stl)],bed_width=250,bed_depth=210)
-    candidate=mixed_plate(two,plain)
+    # Keep the independent research merger as a structural control, but
+    # qualify the exact production builder's mixed-source output in the
+    # genuine native slicer. Never infer production acceptance from a
+    # different fixture assembler.
+    control=mixed_plate(two,plain)
+    from slicer_worker.prusa_3mf_validation import validate_prusa_native_3mf
+    if validate_prusa_native_3mf(control,research_colour=True)["objects"]!=2:
+        raise AssertionError("Independent mixed native fixture was malformed.")
+    candidate=build_prusa_multi_colour_candidate(
+        [(left,stl),(right,stl)],printer_ini=printer,
+        colour_tool_indices={1:1},bed_width=250,bed_depth=210)
     candidate=add_prusa_native_wipe_tower(candidate,x_mm=55,y_mm=150,
         rotation_deg=0,bed_width=250,bed_depth=210)
     with TemporaryDirectory(prefix="prusa-mixed-plain-research-") as tmp:
