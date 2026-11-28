@@ -19,10 +19,19 @@ def qualified_prusa_colour_support(project):
     """Return one independently sourced downward support footprint, or False."""
     if not isinstance(project, bytes) or not 0 < len(project) <= 32*1024*1024:
         raise WorkerError("Invalid Prusa colour/support source.")
+    # A non-support contract is not a support candidate. Its original
+    # material validator remains responsible for rejecting malformed source.
+    # This also preserves the existing test-only independent colour auditor
+    # contracts that pass opaque fixture bytes to mocked material admission.
     try:
         with zipfile.ZipFile(io.BytesIO(project)) as z:
-            root=SafeET.fromstring(z.read(MODEL))
-            config=SafeET.fromstring(z.read(CONFIG))
+            model_bytes=z.read(MODEL)
+            config_bytes=z.read(CONFIG)
+    except (OSError,ValueError,TypeError,KeyError,zipfile.BadZipFile):
+        return False
+    try:
+        root=SafeET.fromstring(model_bytes)
+        config=SafeET.fromstring(config_bytes)
         headers=[node.get("name") for node in root.findall(NS+"metadata")]
         objs=root.findall("./"+NS+"resources/"+NS+"object")
         records=config.findall("./object")
