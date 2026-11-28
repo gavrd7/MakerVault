@@ -374,7 +374,7 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                        if a>=lo+target and b<=hi-target]
                 matched=sum(abs(step-target)<=max(.018,target*.12) for step in steps)
                 if len(steps)<4 or matched<math.ceil(.65*len(steps)):
-                    raise WorkerError("Native Prusa painted object ignored variable layer ranges.")
+                    raise WorkerError("Native Prusa painted object ignored variable layer ranges: "+repr({"model":index+1,"expected":target,"sampled":len(steps),"matched":matched,"delta_sample":steps[:12]}))
     return {"per_model_wall_moves":counts,
             "tower_extrusion_moves":purge,
             "offline_only":True}
