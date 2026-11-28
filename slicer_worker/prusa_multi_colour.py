@@ -418,7 +418,7 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                     area[0]<=x<=area[1] and area[2]<=y<=area[3] and
                     area[0]<=old_x<=area[1] and area[2]<=old_y<=area[3]):
                 purge[active]+=1
-            if moving and role not in ("wipe tower","skirt","brim"):
+            if moving and role not in ("wipe tower","skirt","brim","skirt/brim"):
                 owner=_deposition_model_index(sources,x,y,old_x,old_y)
                 if owner is not None:
                     if sources[owner].get("plain_model"):
