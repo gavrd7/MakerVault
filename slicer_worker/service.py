@@ -12,6 +12,7 @@ from threading import BoundedSemaphore, Thread
 import json
 import logging
 import os
+import re
 from pathlib import Path
 from functools import lru_cache
 import tempfile
@@ -27,6 +28,16 @@ from .engine_registry import configured_engines
 from .three_mf_validation import validate_worker_3mf
 from .resource_budget import model_input_budget, gcode_output_budget
 from .material_gcode_audit import expected_native_tools, verify_multi_material_output
+
+
+def _native_modifier_version(engine, version):
+    """Allow native project contracts for supported installed schema families."""
+    if not isinstance(version, str):
+        return False
+    return (engine == "orcaslicer" and version == "2.5.0" or
+            engine == "crealityprint" and bool(re.fullmatch(r"7\.3\.[1-9][0-9]*", version)) or
+            engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", version))
+            and tuple(map(int, version.split("."))) >= (2, 9, 1, 70))
 
 
 logger = logging.getLogger(__name__)
@@ -193,7 +204,8 @@ def _decode_payload(payload):
     if "creality_placed_stl" in payload:
         if (payload["creality_placed_stl"] is not True
                 or payload["engine"] != "crealityprint"
-                or payload["engine_version"] != "7.3.1"
+                or not isinstance(payload["engine_version"], str)
+                or not re.fullmatch(r"7\.3\.[1-9][0-9]*", payload["engine_version"])
                 or model_format != "stl"
                 or not isinstance(creality_digest, str) or len(creality_digest) != 64
                 or any(c not in "0123456789abcdef" for c in creality_digest)
@@ -390,10 +402,9 @@ def _decode_payload(payload):
     if "native_modifier_project" in payload:
         # This is a distinct single-material contract. Neither a 2+ tool
         # palette nor an arbitrary uploaded native project can request it.
-        approved = {"orcaslicer": "2.5.0", "bambustudio": "02.09.01.70",
-                    "crealityprint": "7.3.1"}
+        approved = _native_modifier_version(payload["engine"], payload["engine_version"])
         if (payload["native_modifier_project"] is not True
-                or approved.get(payload["engine"]) != payload["engine_version"]
+                or not approved
                 or model_format != "3mf"
                 or any(key in payload for key in (
                     "filament_profiles", "creality_native_project",
@@ -560,7 +571,8 @@ class Handler(BaseHTTPRequestHandler):
                         max_bytes=gcode_output_budget(),output_audit=output_audit)
                 else:
                     receipt = runner(current["binary"], workdir,
-                                     timeout_seconds=files["slice_timeout_seconds"])
+                                     timeout_seconds=files["slice_timeout_seconds"],
+                                     **({"version": current["version"]} if current["engine"] == "bambustudio" else {}))
                     data = (workdir / "output.gcode").read_bytes()
                     if not data or len(data) > gcode_output_budget():
                         raise WorkerError("Generated G-code exceeded the output size limit.")
