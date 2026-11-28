@@ -6,6 +6,10 @@ profile imports never silently use a nearby release or rewrite old assets.
 This is source identity, not execution approval.
 """
 from dataclasses import dataclass
+from functools import lru_cache
+import re
+
+from .slicer_official_profiles import _get_json
 
 from .slicer_official_profiles import OfficialProfileError
 
@@ -17,7 +21,7 @@ class CatalogueRelease:
     ref: str
 
 # The providers themselves own the upstream layout and index parsers.
-# Every new slicer engine release needs its own reviewed source mapping.
+# Legacy mappings preserve previously imported source identities.
 _RELEASES = {
     "orcaslicer": {
         "2.4.2": ("OrcaSlicer/OrcaSlicer", "v2.4.2"),
@@ -43,11 +47,57 @@ def approved_catalogue_versions(engine):
     return tuple(_RELEASES.get(engine, ()))
 
 
+# Providers with version-aware native preset parsers can resolve new releases.
+# Binary admission remains separate; a profile source is not executable approval.
+_DYNAMIC = {
+    "crealityprint": ("CrealityOfficial/CrealityPrint", "Creality", r"[0-9]+\.[0-9]+\.[0-9]+"),
+    "bambustudio": ("bambulab/BambuStudio", "BBL", r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"),
+}
+
+
+@lru_cache(maxsize=128)
+def _discover_release(engine, version):
+    source, vendor, pattern = _DYNAMIC[engine]
+    if not re.fullmatch(pattern, version) or len(version) > 32:
+        raise OfficialProfileError("No approved official profile catalogue matches this version.")
+    # Resolve only an exact stable release in the fixed official repository.
+    release, _ = _get_json(
+        f"https://api.github.com/repos/{source}/releases/tags/v{version}", 2 * 1024 * 1024)
+    if (release.get("tag_name") != "v" + version or release.get("draft") is not False
+            or release.get("prerelease") is not False):
+        raise OfficialProfileError("No matching stable official release.")
+    tag, _ = _get_json(
+        f"https://api.github.com/repos/{source}/git/ref/tags/v{version}", 128 * 1024)
+    obj = tag.get("object", {})
+    for _ in range(4):
+        sha = obj.get("sha", "")
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise OfficialProfileError("Invalid upstream release identity.")
+        if obj.get("type") == "commit":
+            break
+        if obj.get("type") != "tag":
+            raise OfficialProfileError("Invalid upstream release reference.")
+        annotated, _ = _get_json(
+            f"https://api.github.com/repos/{source}/git/tags/{sha}", 128 * 1024)
+        obj = annotated.get("object", {})
+    else:
+        raise OfficialProfileError("Upstream tag chain exceeds its limit.")
+    index, _ = _get_json(
+        f"https://raw.githubusercontent.com/{source}/{sha}/resources/profiles/{vendor}.json",
+        512 * 1024)
+    if any(not isinstance(index.get(key), list) or not index[key] or len(index[key]) > 5000
+           for key in ("machine_list", "process_list", "filament_list")):
+        raise OfficialProfileError("Matching upstream native profile catalogue is incomplete.")
+    return source, sha
+
+
 def resolve_official_release(engine, version):
     """Resolve only an exact approved engine/version pair, never a fallback."""
     if not isinstance(engine, str) or not isinstance(version, str):
         raise OfficialProfileError("Select an exact slicer engine and release.")
     source_ref = _RELEASES.get(engine, {}).get(version)
+    if source_ref is None and engine in _DYNAMIC:
+        source_ref = _discover_release(engine, version)
     if source_ref is None:
         supported = ", ".join(approved_catalogue_versions(engine)) or "none"
         raise OfficialProfileError(
