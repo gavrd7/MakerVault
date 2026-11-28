@@ -1138,7 +1138,8 @@ export default function SlicerPrepareWorkspace({
       prusaPaintedSlots.length;
   const prusaMultiPaint=activeEngine==="prusaslicer" &&
     objects.length>=2 && objects.length<=200 && ["mmu","xl","indx"].includes(prusaNativeTools?.mode) &&
-    objects.every(object=>object.colour_paint?.regions?.length &&
+    objects.some(object=>object.colour_paint?.regions?.length) &&
+    objects.every(object=>!object.colour_paint?.regions?.length ||
       new Set(object.colour_paint.regions.map(region=>region.slot)).size===1) &&
     prusaPaintedSlots.length>=1 && prusaPaintedSlots.length<prusaNativeTools.tool_count &&
     prusaNativeTools?.model_tools?.length===objects.length &&
@@ -1177,6 +1178,8 @@ export default function SlicerPrepareWorkspace({
              "outer_wall_speed","inner_wall_speed",
              "sparse_infill_speed","top_surface_speed",
              "internal_solid_infill_speed","gap_infill_speed","bridge_speed"].includes(key)))) ||
+      (prusaMultiPaint && !object.colour_paint?.regions?.length &&
+        (object.modifier_volumes?.length || object.variable_layer_profile?.bands?.length)) ||
       (prusaMultiPaint && object.modifier_volumes?.length &&
         !((object.modifier_volumes.length===1 &&
           ["box","cone","cylinder","disc","sphere","torus"].includes(
