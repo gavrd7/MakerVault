@@ -52,6 +52,35 @@ class PrusaOfflineMmuPreflightTests(TestCase):
         }
         return data,[raw_printer,raw_process,*raw_filaments]
 
+    def test_rotated_mmu_paint_fails_closed_before_native_worker_execution(self):
+        """Prusa 2.9.7 must prove genuine rotated MMU extrusion before admission."""
+        from slicer_worker.prusa_offline_contract import validate_prusa_offline_colour_inputs
+        matrix=",".join("0" if i==j else "80"
+                        for i in range(5) for j in range(5))
+        material={"temperature":"205,210,215,220,225",
+                  "first_layer_temperature":"205,210,215,220,225"}
+        process={"wipe_tower":"1","wipe_into_infill":"0",
+                 "wipe_into_objects":"0","wiping_volumes_matrix":matrix}
+        with (patch("slicer_worker.prusa_offline_contract._qualified_topology",
+                    return_value=(5, True)),
+              patch("slicer_worker.prusa_offline_contract.validate_flat_prusa_preset",
+                    side_effect=[material, process]),
+              patch("slicer_worker.prusa_offline_contract.validate_prusa_material_candidate",
+                    return_value={"objects":1,"tools":(1,2)}),
+              patch("slicer_worker.prusa_colour_compound.qualified_prusa_colour_compound",
+                    return_value=False),
+              patch("slicer_worker.prusa_colour_fuzzy.qualified_prusa_colour_fuzzy",
+                    return_value=False),
+              patch("slicer_worker.prusa_colour_seam.qualified_prusa_colour_seam",
+                    return_value=False),
+              patch("slicer_worker.prusa_partial_surface.qualified_prusa_single_colour_mode",
+                    return_value="split_planar_xy")):
+            with self.assertRaisesRegex(WorkerError, "not qualified by the native slicer"):
+                validate_prusa_offline_colour_inputs(
+                    project=b"signed-3mf-fixture", printer=b"printer",
+                    filament=b"filament", process=b"process", tool=1,
+                    tower=[55,150,0,250,210])
+
     def test_fifteen_prusa_mmu_models_can_reuse_five_native_tools(self):
         from slicer_worker.prusa_material_validation import validate_prusa_material_candidate
         values, assets = self.parts()
