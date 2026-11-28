@@ -183,8 +183,7 @@ def build_prusa_multi_colour_candidate(rows, *, printer_ini,
                 not (item.get("colour_paint") or {}).get("regions") or
                 any(item.get(key) for key in (
                     "modifier_volumes","negative_volumes","support_paint",
-                    "seam_paint","fuzzy_skin_paint","variable_layer_profile",
-                    "material_slot"))):
+                    "seam_paint","fuzzy_skin_paint","material_slot"))):
             raise SlicerProfileError(
                 "Prusa independent colour models require native colour-only source facets.")
     from .slicer_prusa_layer_ranges import prusa_layer_config_ranges, PATH as LAYER_PATH

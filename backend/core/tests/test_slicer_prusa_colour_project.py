@@ -1289,6 +1289,7 @@ class PrusaIndependentColourModelProjectTests(TestCase):
         self.assertEqual([obj.get("id") for obj in root],["1"])
         signed=inspect_prusa_multi_colour(project,printer_ini=printer,tower=None)
         self.assertEqual(signed[0]["layer_bands"],[(4.,16.,.12)])
+        self.assertEqual(len(signed),2)
         self.assertEqual(signed[1]["layer_bands"],[])
         with self.assertRaises(SlicerProfileError):
             build_prusa_multi_colour_candidate(
