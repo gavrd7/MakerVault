@@ -1270,11 +1270,10 @@ jobs:
             support-enforced=/tmp/support/enforced.3mf \
             support-blocked=/tmp/support/blocked.3mf
 
-      - name: Research native mixed painted and unpainted MMU plate
-        # New geometry/toolpath research is deliberately not a production
-        # admission gate until signed-source and worker post-slice validation
-        # are implemented for the plain neighbour.
-        continue-on-error: true
+      - name: Require native mixed painted and unpainted MMU plate
+        # Production exporter + independently signed source and positive-E
+        # worker/owner audits must all pass against real PrusaSlicer 2.9.7.
+        # This check must fail the PR if the native engine drops either model.
         run: |
           set -euo pipefail
           docker run --rm --network none --user 10001:10001 \
