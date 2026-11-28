@@ -137,6 +137,51 @@ class PrusaSingleMaterialAdmissionTests(TestCase):
             with self.subTest(unsafe=unsafe), self.assertRaises(ValueError):
                 apply_prusa_process_overrides(raw, unsafe)
 
+    def test_existing_makervault_quality_support_and_adhesion_controls_map_to_prusa(self):
+        from core.slicer_prusa_process_settings import (
+            apply_prusa_process_overrides, prusa_process_schema, FIELDS)
+        from core.slicer_prusa_native_resolution import parse_prusa_profile
+        edits = {
+            "initial_layer_speed": 25,
+            "initial_layer_infill_speed": 30,
+            "internal_solid_infill_speed": 65,
+            "gap_infill_speed": 18,
+            "bridge_speed": 35,
+            "support_speed": 45,
+            "support_interface_speed": 28,
+            "support_interface_top_layers": 3,
+            "support_threshold_angle": 50,
+            "skirt_distance": 8,
+            "skirt_height": 4,
+            "resolution": .04,
+            "elefant_foot_compensation": .18,
+        }
+        source = "".join(
+            f"{FIELDS[key][0]} = {('0' if key in ('support_interface_top_layers', 'support_threshold_angle') else '1')}\n"
+            for key in edits
+        ).encode()
+        fields = prusa_process_schema(source)
+        self.assertEqual(set(fields), set(edits))
+        mapped = parse_prusa_profile(
+            apply_prusa_process_overrides(source, edits), "process")
+        for key,value in edits.items():
+            self.assertAlmostEqual(float(mapped[FIELDS[key][0]]), value)
+        self.assertNotIn("support_material",mapped)
+        for invalid in (
+                {"support_interface_top_layers": 1.5},
+                {"support_threshold_angle": 91},
+                {"bridge_speed": "M104"},
+                {"resolution": float("nan")}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                apply_prusa_process_overrides(source, invalid)
+        with self.assertRaisesRegex(ValueError,"unavailable"):
+            apply_prusa_process_overrides(
+                b"layer_height = 0.2\n",{"support_speed":40})
+        # Upstream percentage/expression values do not become editable numeric
+        # overrides, even where Prusa's resolved profile contains the key.
+        self.assertNotIn("initial_layer_speed",prusa_process_schema(
+            b"first_layer_speed = 75%\n"))
+
     def test_unverified_native_multimaterial_fails_before_worker_dispatch(self):
         from core.slicer_execution import _validate_plate_execution, SlicerExecutionError
         job = SimpleNamespace(engine="prusaslicer", engine_version="2.9.7",
