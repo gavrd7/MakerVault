@@ -45,6 +45,8 @@ class SlicerWorkerProtocolTests(TestCase):
         decoded = _decode_payload(payload)
         self.assertEqual(decoded["model"], raw)
         self.assertTrue(decoded["creality_placed_stl"])
+        new_release = dict(item, engine_version="7.3.2")
+        self.assertTrue(_decode_payload(new_release)["creality_placed_stl"])
         for mutation in (
             {"creality_model_raw_sha256": "0" * 64},
             {"model": base64.b64encode(zlib.compress(raw) + b"extra").decode()},
