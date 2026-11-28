@@ -8,7 +8,7 @@ from io import BytesIO
 import math
 import re
 
-from PIL import Image, ImageDraw
+from PIL import Image
 
 THUMBNAIL = re.compile(rb"(?im)^;\s*(?:thumbnail(?:_[A-Z]+)?|png|jpg)\s+begin\b")
 FILAMENT_COLOURS = re.compile(r"^;\s*filament_colou?r\s*[:=]\s*(.+)$", re.I)
@@ -145,29 +145,50 @@ def _render_png(segments, colours, size):
 
     supersample = 3 if size <= 96 else 2
     canvas_size = size * supersample
-    im = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(im)
-    # Render opaque deposited beads without outlining every extrusion.
-    # Painter order follows camera depth (not layer height alone).
-    # This is a bounded toolpath approximation, not a mesh renderer.
-    line_width = max(2, round(max(1.25, 0.45 * scale) * supersample))
-    for x1, y1, x2, y2, tool, z, depth in sorted(projected, key=lambda p: p[6]):
-        points = (
-            (size / 2 + (x1 - cx) * scale) * supersample,
-            (size / 2 + (y1 - cy) * scale) * supersample,
-            (size / 2 + (x2 - cx) * scale) * supersample,
-            (size / 2 + (y2 - cy) * scale) * supersample,
-        )
+    # Rasterise opaque rounded deposition capsules with per-pixel depth.
+    # Work is bounded by the sampled toolpath and fixed image dimensions.
+    from array import array
+    depth_buffer = array("f", [float("-inf")]) * (canvas_size * canvas_size)
+    pixels = bytearray(canvas_size * canvas_size * 4)
+    radius = max(0.9, 0.25 * scale * supersample)
+    radius = min(radius, canvas_size * 0.04)
+    factor = scale * supersample
+    for x1, y1, x2, y2, tool, z, depth in projected:
+        ax = canvas_size / 2 + (x1 - cx) * factor
+        ay = canvas_size / 2 + (y1 - cy) * factor
+        bx = canvas_size / 2 + (x2 - cx) * factor
+        by = canvas_size / 2 + (y2 - cy) * factor
+        dx, dy = bx - ax, by - ay
+        length2 = dx * dx + dy * dy
+        # Depth is interpolated along the entire bead, not its midpoint.
+        # Camera above the bed sees the low X+Y side of the object.
+        da = (-((y1 + z * 1.4) / 0.44) + z * (0.88 / 1.4)) * factor
+        db = (-((y2 + z * 1.4) / 0.44) + z * (0.88 / 1.4)) * factor
         colour = _rgb(colours[tool]) if tool < len(colours) else _rgb("")
-        # Light the bead by projected orientation rather than applying a
-        # dark keyline that dominates small, densely tessellated details.
-        dx, dy = x2 - x1, y2 - y1
-        light = 0.82 + 0.18 * abs(dx) / max(math.hypot(dx, dy), 1e-9)
-        colour = tuple(round(component * light) for component in colour)
-        draw.line(points, fill=(*colour, 255), width=line_width)
-        radius = line_width / 2
-        for x, y in ((points[0], points[1]), (points[2], points[3])):
-            draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill=(*colour, 255))
+        steps = max(1, math.ceil(math.sqrt(length2) / max(radius, 1)))
+        for step in range(steps):
+            t0, t1 = step / steps, (step + 1) / steps
+            lx, ly = ax + dx * t0, ay + dy * t0
+            rx, ry = ax + dx * t1, ay + dy * t1
+            for py in range(max(0, int(min(ly, ry) - radius)),
+                            min(canvas_size, math.ceil(max(ly, ry) + radius) + 1)):
+                for px in range(max(0, int(min(lx, rx) - radius)),
+                                min(canvas_size, math.ceil(max(lx, rx) + radius) + 1)):
+                    t = min(1., max(0., ((px-ax)*dx + (py-ay)*dy) / length2)) if length2 else 0.
+                    ox, oy = px - ax - t*dx, py - ay - t*dy
+                    rr = (ox*ox + oy*oy) / (radius*radius)
+                    if rr > 1:
+                        continue
+                    front = math.sqrt(1-rr)
+                    value = da + (db-da)*t + radius*front
+                    index = py*canvas_size + px
+                    if value <= depth_buffer[index]:
+                        continue
+                    depth_buffer[index] = value
+                    light = max(0.45, min(1., 0.72 + 0.22*front - 0.13*oy/radius))
+                    pixels[index*4:index*4+4] = bytes((*(
+                        round(c*light) for c in colour), 255))
+    im = Image.frombytes("RGBA", (canvas_size, canvas_size), bytes(pixels))
     im = im.resize((size, size), Image.Resampling.LANCZOS)
     output = BytesIO()
     im.save(output, format="PNG", optimize=True)
