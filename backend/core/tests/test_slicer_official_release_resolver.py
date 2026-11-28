@@ -73,3 +73,23 @@ class ExactOfficialCatalogueReleaseTests(SimpleTestCase):
             with self.subTest(engine=p.ENGINE):
                 source = resolve_official_release(p.ENGINE, p.ENGINE_VERSION)
                 self.assertEqual((p.SOURCE, p.REF), (source.source, source.ref))
+
+
+    def test_future_prusa_catalogue_source_uses_immutable_commit(self):
+        from unittest.mock import patch
+        from core.slicer_official_release_resolver import _discover_prusa_release
+        _discover_prusa_release.cache_clear()
+        self.addCleanup(_discover_prusa_release.cache_clear)
+        commit = "a" * 40
+        with patch("core.slicer_official_release_resolver._get_json", side_effect=[
+            ({"tag_name": "version_2.9.8", "draft": False, "prerelease": False}, b""),
+            ({"object": {"type": "tag", "sha": "b" * 40}}, b""),
+            ({"object": {"type": "commit", "sha": commit}}, b""),
+        ]) as get:
+            identity = resolve_official_release("prusaslicer", "2.9.8")
+            self.assertEqual((identity.source, identity.ref),
+                             ("prusa3d/PrusaSlicer", commit))
+            self.assertEqual(resolve_official_release("prusaslicer", "2.9.8"), identity)
+            self.assertEqual(get.call_count, 3)
+        with self.assertRaises(OfficialProfileError):
+            resolve_official_release("prusaslicer", "../2.9.8")
