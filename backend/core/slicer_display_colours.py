@@ -9,7 +9,8 @@ import re
 HEX = re.compile(r"#[0-9a-fA-F]{6}\Z")
 
 
-def resolve_job_colours(objects, bindings=None, count=1):
+def resolve_job_colours(objects, bindings=None, count=1, slot_colours=None):
+    slot_colours = slot_colours or {}
     colours = [set() for _ in range(count)]
     def add(tool, value):
         if (type(tool) is int and 0 <= tool < count
@@ -20,17 +21,17 @@ def resolve_job_colours(objects, bindings=None, count=1):
             continue
         if bindings is None:
             if count == 1:
-                add(0, item.get("color"))
+                add(0, slot_colours.get((item.get("material_slot") or {}).get("slot_id")) or item.get("color"))
             continue
         slot = item.get("material_slot") or {}
-        add(bindings.get(slot.get("slot_id")), item.get("color"))
+        add(bindings.get(slot.get("slot_id")), slot_colours.get(slot.get("slot_id")) or item.get("color"))
         paint = item.get("colour_paint") or {}
         palette = paint.get("palette") or []
         for region in paint.get("regions") or []:
             index = region.get("slot")
             if type(index) is int and 0 <= index < len(palette):
                 swatch = palette[index]
-                add(bindings.get(swatch.get("slot_id")), swatch.get("color"))
+                add(bindings.get(swatch.get("slot_id")), slot_colours.get(swatch.get("slot_id")) or swatch.get("color"))
     return tuple(next(iter(values)) if len(values) == 1 else None for values in colours)
 
 
@@ -70,3 +71,24 @@ def apply_job_palette(first, palette, colours):
     # First preset may contain separate job-local plate overrides.
     first = apply_native_display_colour(first, colours[0])
     return first, (first,) + updated[1:]
+
+
+def loaded_slot_colours(job):
+    """Use only loaded slots on the job's owner-scoped printer."""
+    from .models import PrinterFilamentSlot
+    if not job.printer_id:
+        return {}
+    result = {}
+    for slot in PrinterFilamentSlot.objects.filter(
+            printer_id=job.printer_id, printer__owner_id=job.owner_id,
+            is_loaded=True).select_related("spool__filament"):
+        linked = slot.spool.filament if slot.spool_id else None
+        for value in (slot.color_hex, getattr(linked, "color_hex", None)):
+            if isinstance(value, str) and HEX.fullmatch(value):
+                result[str(slot.pk)] = value.upper()
+                break
+    return result
+
+
+def resolve_loaded_job_colours(job, objects, bindings=None, count=1):
+    return resolve_job_colours(objects, bindings, count, loaded_slot_colours(job))
