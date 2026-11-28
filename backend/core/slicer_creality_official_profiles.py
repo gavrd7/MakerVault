@@ -103,7 +103,7 @@ def search_creality_profiles(query, kind, vendor="Creality", printer_model=None,
 def fetch_creality_profile(kind, name, subpath, vendor="Creality", version=ENGINE_VERSION):
     if vendor not in VENDORS or (name, subpath) not in _entries(kind, vendor, version):
         raise OfficialProfileError("Native preset is not in the pinned engine catalogue.")
-    obj, raw = _get_json(BASE + "/" + vendor + "/" + subpath, MAX_PRESET)
+    obj, raw = _get_json(_base(version) + "/" + vendor + "/" + subpath, MAX_PRESET)
     expected = "machine" if kind == "printer" else kind
     if obj.get("type") != expected:
         raise OfficialProfileError("Creality preset type does not match.")
