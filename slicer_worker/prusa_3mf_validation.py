@@ -59,7 +59,8 @@ def _settings(nodes, kind, allowed):
             _require(re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,4})?%", val) is not None
                      and 0 <= float(val[:-1]) <= 100)
         elif key in {"external_perimeter_speed", "perimeter_speed",
-                     "infill_speed", "top_solid_infill_speed"}:
+                     "infill_speed", "top_solid_infill_speed",
+                     "solid_infill_speed", "gap_fill_speed", "bridge_speed"}:
             _require(isinstance(val, str) and
                      re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,4})?", val) is not None and
                      5 <= float(val) <= 350)
@@ -189,6 +190,7 @@ def validate_prusa_native_3mf(data, *, research_colour=False):
                 "perimeters", "fill_density", "top_solid_layers",
                 "bottom_solid_layers", "external_perimeter_speed",
                 "perimeter_speed", "infill_speed", "top_solid_infill_speed",
+                "solid_infill_speed", "gap_fill_speed", "bridge_speed",
             })
             regions += len(volumes) - 1
             _require(regions <= 48)
