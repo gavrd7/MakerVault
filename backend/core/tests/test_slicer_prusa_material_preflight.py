@@ -52,8 +52,8 @@ class PrusaOfflineMmuPreflightTests(TestCase):
         }
         return data,[raw_printer,raw_process,*raw_filaments]
 
-    def test_rotated_mmu_paint_fails_closed_before_native_worker_execution(self):
-        """Prusa 2.9.7 must prove genuine rotated MMU extrusion before admission."""
+    def test_rotated_mmu_colour_requires_native_qualified_mmu5_t1(self):
+        """Allow genuine-audited MMU5 T1 facets, never other unproved heads."""
         from slicer_worker.prusa_offline_contract import validate_prusa_offline_colour_inputs
         matrix=",".join("0" if i==j else "80"
                         for i in range(5) for j in range(5))
@@ -64,9 +64,9 @@ class PrusaOfflineMmuPreflightTests(TestCase):
         with (patch("slicer_worker.prusa_offline_contract._qualified_topology",
                     return_value=(5, True)),
               patch("slicer_worker.prusa_offline_contract.validate_flat_prusa_preset",
-                    side_effect=[material, process]),
+                    side_effect=[material,process,material,process]),
               patch("slicer_worker.prusa_offline_contract.validate_prusa_material_candidate",
-                    return_value={"objects":1,"tools":(1,2)}),
+                    return_value={"objects":1,"tools":(1,2)}) as checked,
               patch("slicer_worker.prusa_colour_compound.qualified_prusa_colour_compound",
                     return_value=False),
               patch("slicer_worker.prusa_colour_fuzzy.qualified_prusa_colour_fuzzy",
@@ -75,10 +75,17 @@ class PrusaOfflineMmuPreflightTests(TestCase):
                     return_value=False),
               patch("slicer_worker.prusa_partial_surface.qualified_prusa_single_colour_mode",
                     return_value="split_planar_xy")):
-            with self.assertRaisesRegex(WorkerError, "not qualified by the native slicer"):
+            receipt=validate_prusa_offline_colour_inputs(
+                project=b"signed-3mf-fixture",printer=b"printer",
+                filament=b"filament",process=b"process",tool=1,
+                tower=[55,150,0,250,210])
+            self.assertTrue(receipt["partial_planar_xy"])
+            self.assertTrue(receipt["offline_only"])
+            checked.return_value={"objects":1,"tools":(1,3)}
+            with self.assertRaisesRegex(WorkerError,"requires qualified MMU5 T1"):
                 validate_prusa_offline_colour_inputs(
-                    project=b"signed-3mf-fixture", printer=b"printer",
-                    filament=b"filament", process=b"process", tool=1,
+                    project=b"signed-3mf-fixture",printer=b"printer",
+                    filament=b"filament",process=b"process",tool=2,
                     tower=[55,150,0,250,210])
 
     def test_fifteen_prusa_mmu_models_can_reuse_five_native_tools(self):
