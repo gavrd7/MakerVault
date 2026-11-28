@@ -950,7 +950,26 @@ def process_queued_job(job_id):
             from .slicer_prusa_job_material import slice_prusa_workbench_material
             output = slice_prusa_workbench_material(job, source_models)
             stage = "validating and storing Prusa offline G-code"
-            asset = store_generated_gcode(job.pk, output)
+            mesh_pngs = None
+            try:
+                from .slicer_mesh_thumbnails import prepared_plate_thumbnails
+                from .slicer_gcode_thumbnails import THUMBNAIL
+                if not THUMBNAIL.search(output):
+                    from .slicer_prusa_job_material import (
+                        prepare_prusa_workbench_material,
+                        resolve_prusa_workbench_display_colours,
+                    )
+                    _kind, plan = prepare_prusa_workbench_material(job)
+                    colours = resolve_prusa_workbench_display_colours(
+                        job, plan, source_models)
+                    mesh_pngs = prepared_plate_thumbnails(
+                        source_models, colours,
+                        model_tools=[tool - 1 for tool in plan["tools"]])
+            except (ValueError, OSError, OverflowError, MemoryError):
+                logger.warning("Prusa solid thumbnail unavailable for %s",
+                               job.pk, exc_info=True)
+            asset = (store_generated_gcode(job.pk, output, mesh_pngs=mesh_pngs)
+                     if mesh_pngs else store_generated_gcode(job.pk, output))
             try:
                 from .tasks import warm_gcode_preview_task
                 warm_gcode_preview_task.delay(str(asset.pk))
