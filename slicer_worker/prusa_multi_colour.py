@@ -219,6 +219,7 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
             for _ in sources]
     purge={tool:0 for tool in active_tools}
     model_z=[set() for _ in sources]
+    observed_xy={tool:[math.inf,-math.inf,math.inf,-math.inf,0] for tool in active_tools}
     if any(source["layer_bands"] for source in sources):
         if process_ini is None or tower is not None:
             raise WorkerError("Painted independent layer audit requires native process profile.")
@@ -292,6 +293,13 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
             if None in (x,y,old_x,old_y):
                 continue
             moving=abs(x-old_x)+abs(y-old_y)>1e-7
+            if moving and role!="wipe tower":
+                observation=observed_xy[active]
+                observation[0]=min(observation[0],(x+old_x)/2)
+                observation[1]=max(observation[1],(x+old_x)/2)
+                observation[2]=min(observation[2],(y+old_y)/2)
+                observation[3]=max(observation[3],(y+old_y)/2)
+                observation[4]+=1
             if moving and role=="wipe tower" and area is None:
                 raise WorkerError("Independent Prusa heads emitted unexpected wipe tower deposition.")
             if (area is not None and moving and role=="wipe tower" and
@@ -416,7 +424,7 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                        if a>=lo+target and b<=hi-target]
                 matched=sum(abs(step-target)<=max(.018,target*.12) for step in steps)
                 if len(steps)<4 or matched<math.ceil(.65*len(steps)):
-                    raise WorkerError("Native Prusa painted object ignored variable layer ranges: "+repr({"model":index+1,"expected":target,"sampled":len(steps),"matched":matched,"delta_sample":steps[:12],"z_count":len(zs),"z_first":zs[:5],"z_last":zs[-5:],"source_bounds":source["bounds"]}))
+                    raise WorkerError("Native Prusa painted object ignored variable layer ranges: "+repr({"model":index+1,"expected":target,"sampled":len(steps),"matched":matched,"delta_sample":steps[:12],"z_count":len(zs),"z_first":zs[:5],"z_last":zs[-5:],"source_bounds":source["bounds"],"observed_xy_by_tool":observed_xy,"model_colour_counts":counts[index]}))
     return {"per_model_wall_moves":counts,
             "tower_extrusion_moves":purge,
             "offline_only":True}

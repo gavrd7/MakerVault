@@ -20,6 +20,9 @@ def qualified_prusa_colour_seam(project):
         raise WorkerError("Invalid native Prusa painted seam archive.")
     try:
         with zipfile.ZipFile(io.BytesIO(project)) as z:
+            if (z.getinfo(MODEL).file_size>80*1024*1024 or
+                    z.getinfo(CONFIG).file_size>65536):
+                raise ValueError("Oversized native Prusa painted seam XML.")
             root=SafeET.fromstring(z.read(MODEL))
             cfg=SafeET.fromstring(z.read(CONFIG))
         headers=[n.get("name") for n in root.findall(NS+"metadata")]
@@ -69,7 +72,7 @@ def qualified_prusa_colour_seam(project):
                 min(zs)+.5,max(zs)-.5)
     except WorkerError:raise
     except (ValueError,TypeError,KeyError,IndexError,AttributeError,
-            OverflowError,OSError,zipfile.BadZipFile):
+            OverflowError,OSError,zipfile.BadZipFile,SafeET.ParseError):
         raise WorkerError("Unqualified signed native Prusa colour/seam source.") from None
 
 def audit_prusa_colour_seam_gcode(data,project):
