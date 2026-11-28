@@ -374,6 +374,6 @@ def validate_prusa_offline_multi_colour_inputs(*, project, printer, filament,
     # still enforce two or more independently owned source ModelParts.
     if not 2<=len(signed)<=200:
         raise WorkerError("Prusa independent painted multi-model requires two or more sources.")
-    if sorted({row["tool"] for row in signed})!=tools:
+    if sorted({row["tool"] for row in signed if row["tool"]!=0})!=tools:
         raise WorkerError("Prusa independently painted source tool order changed.")
     return {"tools":tools,"tower":tower,"offline_only":True}
