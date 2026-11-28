@@ -1184,7 +1184,9 @@ export default function SlicerPrepareWorkspace({
            (object.modifier_volumes[0]?.kind==="negative" &&
             Object.keys(object.modifier_volumes[0]?.settings||{}).length===0))) ||
          (object.modifier_volumes.length===2 &&
-           prusaNativeTools?.mode==="mmu" &&
+           (prusaNativeTools?.mode==="mmu" ||
+             (prusaNativeTools?.mode==="xl" &&
+              prusaNativeTools?.tool_count===5)) &&
            object.modifier_volumes[0]?.kind==="modifier" &&
            object.modifier_volumes[0]?.shape==="box" &&
            object.modifier_volumes[0]?.coordinate_space==="world" &&
