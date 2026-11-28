@@ -68,20 +68,26 @@ def audit_prusa_positive_e(data: bytes) -> dict[str, int]:
 
 
 def run_prusa_mmu_with_numeric_recheck(
-        runner, binary, workdir, *, timeout_seconds, max_bytes):
+        runner, binary, workdir, *, timeout_seconds, max_bytes, output_audit=None):
     """Bounded offline-only recovery from intermittent native coordinate overflow.
 
     The pinned Prusa 2.9.7 MMU multi-tool and painted-facet routes have emitted
     Y coordinates around 1e13. Never repair or sanitize those bytes. Discard
     the entire file, invoke a new isolated native CLI process at most twice,
     and require the original strict numeric audit on every candidate.
-    Downstream spatial/tool/purge audits remain independently mandatory.
-    No independent-head or non-Prusa engine or hardware submission uses this helper.
+    For explicitly signed multi-model MMU painting, a worker-owned output
+    callback may also reject an intermittent *missing moving wipe purge*.
+    A new native subprocess must then regenerate the complete G-code within
+    the same three-attempt, single-deadline envelope. No unsafe output is
+    modified, accepted or sent to a printer; all other audit failures fail
+    immediately. Independent-head and other engines do not use recovery.
     """
     if not isinstance(max_bytes, int) or max_bytes < 2000:
         raise WorkerError("Invalid Prusa G-code output budget.")
     if type(timeout_seconds) is not int or timeout_seconds < 1:
         raise WorkerError("Invalid Prusa numeric recovery timeout.")
+    if output_audit is not None and not callable(output_audit):
+        raise WorkerError("Invalid Prusa output qualification callback.")
     deadline = time.monotonic() + timeout_seconds
     output = workdir / "output.gcode"
     for attempt in range(3):
@@ -107,9 +113,13 @@ def run_prusa_mmu_with_numeric_recheck(
             raise WorkerError("Generated G-code exceeded the output size limit.")
         try:
             audit_prusa_positive_e(data)
+            if output_audit is not None:
+                output_audit(data)
         except WorkerError as exc:
-            if (str(exc) == "Prusa native G-code contains invalid coordinates."
-                    and attempt < 2):
+            numeric=str(exc)=="Prusa native G-code contains invalid coordinates."
+            purge=(output_audit is not None and str(exc).startswith(
+                "Native Prusa multi-model colour omitted required moving wipe purging:"))
+            if (numeric or purge) and attempt < 2:
                 continue
             raise
         return receipt, data

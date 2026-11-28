@@ -546,10 +546,15 @@ class Handler(BaseHTTPRequestHandler):
                          files.get("prusa_offline_colour") or
                          (files.get("prusa_offline_multi_colour") or {}).get("tower") is not None)):
                     from .prusa_gcode_audit import run_prusa_mmu_with_numeric_recheck
+                    output_audit=None
+                    if (files.get("prusa_offline_multi_colour") or {}).get("tower") is not None:
+                        from .prusa_multi_colour import audit_prusa_multi_colour_worker_output
+                        output_audit=lambda candidate: audit_prusa_multi_colour_worker_output(
+                            candidate,files)
                     receipt, data = run_prusa_mmu_with_numeric_recheck(
                         runner, current["binary"], workdir,
                         timeout_seconds=files["slice_timeout_seconds"],
-                        max_bytes=gcode_output_budget())
+                        max_bytes=gcode_output_budget(),output_audit=output_audit)
                 else:
                     receipt = runner(current["binary"], workdir,
                                      timeout_seconds=files["slice_timeout_seconds"])

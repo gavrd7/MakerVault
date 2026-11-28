@@ -118,6 +118,66 @@ class PrusaGcodeAuditTests(TestCase):
                             timeout_seconds=20, max_bytes=1024*1024)
                     self.assertEqual(len(attempts),1)
 
+    def test_missing_real_mmu_wipe_output_regenerates_inside_same_deadline(self):
+        valid=self.gcode()
+        with TemporaryDirectory() as temporary:
+            folder=Path(temporary)
+            attempted=[]
+            checked=[]
+            def runner(_binary, workdir, *, timeout_seconds):
+                self.assertFalse((folder/"output.gcode").exists())
+                self.assertGreaterEqual(timeout_seconds,1)
+                attempted.append(True)
+                (folder/"output.gcode").write_bytes(valid)
+                return {"bytes":len(valid)}
+            def verify(data):
+                self.assertEqual(data,valid)
+                checked.append(True)
+                if len(checked)<3:
+                    raise WorkerError(
+                        "Native Prusa multi-model colour omitted required moving wipe purging: "
+                        "{'selected': [0,1,2], 'deposited': {0:12,1:12,2:0}}")
+            receipt,result=run_prusa_mmu_with_numeric_recheck(
+                runner,Path("native"),folder,timeout_seconds=20,
+                max_bytes=1024*1024,output_audit=verify)
+            self.assertEqual(len(attempted),3)
+            self.assertEqual(len(checked),3)
+            self.assertEqual(receipt["bytes"],len(result))
+
+    def test_persistent_missing_wipe_never_returns_gcode(self):
+        with TemporaryDirectory() as temporary:
+            folder=Path(temporary)
+            attempts=[]
+            def runner(_binary, workdir, *, timeout_seconds):
+                self.assertFalse((folder/"output.gcode").exists())
+                attempts.append(True)
+                (folder/"output.gcode").write_bytes(self.gcode())
+                return {}
+            def reject(_data):
+                raise WorkerError(
+                    "Native Prusa multi-model colour omitted required moving wipe purging: {}")
+            with self.assertRaisesRegex(WorkerError,"omitted required moving wipe"):
+                run_prusa_mmu_with_numeric_recheck(
+                    runner,Path("native"),folder,timeout_seconds=20,
+                    max_bytes=1024*1024,output_audit=reject)
+            self.assertEqual(len(attempts),3)
+
+    def test_other_spatial_or_facet_failures_are_not_retried(self):
+        with TemporaryDirectory() as temporary:
+            folder=Path(temporary)
+            attempts=[]
+            def runner(_binary, workdir, *, timeout_seconds):
+                attempts.append(True)
+                (folder/"output.gcode").write_bytes(self.gcode())
+                return {}
+            def reject(_data):
+                raise WorkerError("Native Prusa multi-model colour changed independent wall material.")
+            with self.assertRaisesRegex(WorkerError,"changed independent wall"):
+                run_prusa_mmu_with_numeric_recheck(
+                    runner,Path("native"),folder,timeout_seconds=20,
+                    max_bytes=1024*1024,output_audit=reject)
+            self.assertEqual(len(attempts),1)
+
     def test_painted_mmu_never_retries_oversized_native_output(self):
         with TemporaryDirectory() as temporary:
             folder=Path(temporary)

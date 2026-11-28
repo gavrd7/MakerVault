@@ -160,7 +160,10 @@ def main(binary,vendor):
         (work/"prusa-offline-colour.marker").write_text("v1")
         _,gcode=run_prusa_mmu_with_numeric_recheck(
             run_prusa,Path(binary),work,timeout_seconds=300,
-            max_bytes=64*1024*1024)
+            max_bytes=64*1024*1024,
+            output_audit=lambda candidate:audit_prusa_multi_colour_gcode(
+                candidate,project,printer_ini=printer,
+                tower=(55,150,0,250,210)))
         audit_prusa_positive_e(gcode)
         # The fixed public synthetic plate may log its expected regions.
         # Qualify the true native tool separation before any softer
@@ -193,7 +196,10 @@ def main(binary,vendor):
         (work/"prusa-offline-colour.marker").write_text("v1")
         _,gcode=run_prusa_mmu_with_numeric_recheck(
             run_prusa,Path(binary),work,timeout_seconds=300,
-            max_bytes=64*1024*1024)
+            max_bytes=64*1024*1024,
+            output_audit=lambda candidate:audit_prusa_multi_colour_gcode(
+                candidate,adjusted,printer_ini=printer,
+                tower=(55,150,0,250,210)))
         proof=audit_prusa_multi_colour_gcode(
             gcode,adjusted,printer_ini=printer,tower=(55,150,0,250,210))
         print("PASS: native independent painted Object process overrides",proof,flush=True)
@@ -222,7 +228,10 @@ def main(binary,vendor):
         (work/"prusa-offline-colour.marker").write_text("v1")
         _,gcode=run_prusa_mmu_with_numeric_recheck(
             run_prusa,Path(binary),work,timeout_seconds=300,
-            max_bytes=64*1024*1024)
+            max_bytes=64*1024*1024,
+            output_audit=lambda candidate:audit_prusa_multi_colour_gcode(
+                candidate,expanded,printer_ini=printer,
+                tower=(55,150,0,250,210)))
         audit_prusa_positive_e(gcode)
         # Capture exact moving, explicitly typed tower deposition for every
         # selected tool. Never suppress the strict production audit failure.
@@ -265,7 +274,10 @@ def main(binary,vendor):
             (work/name).write_bytes(data)
         (work/"prusa-offline-colour.marker").write_text("v1")
         _,gcode=run_prusa_mmu_with_numeric_recheck(
-            run_prusa,Path(binary),work,timeout_seconds=300,max_bytes=64*1024*1024)
+            run_prusa,Path(binary),work,timeout_seconds=300,max_bytes=64*1024*1024,
+            output_audit=lambda candidate:audit_prusa_multi_colour_gcode(
+                candidate,modified,printer_ini=printer,
+                tower=(55,150,0,250,210)))
         proof=audit_prusa_multi_colour_gcode(
             gcode,modified,printer_ini=printer,tower=(55,150,0,250,210))
         print("PASS: separate native painted ModelPart with typed modifier",
@@ -364,7 +376,10 @@ def main(binary,vendor):
             (work/name).write_bytes(data)
         (work/"prusa-offline-colour.marker").write_text("v1")
         _,gcode=run_prusa_mmu_with_numeric_recheck(
-            run_prusa,Path(binary),work,timeout_seconds=300,max_bytes=64*1024*1024)
+            run_prusa,Path(binary),work,timeout_seconds=300,max_bytes=64*1024*1024,
+            output_audit=lambda candidate:audit_prusa_multi_colour_gcode(
+                candidate,split_project,printer_ini=printer,
+                tower=(55,150,0,250,210)))
         proof=audit_prusa_multi_colour_gcode(
             gcode,split_project,printer_ini=printer,tower=tower)
         print("PASS: native independently split painted walls",proof,flush=True)
@@ -391,7 +406,10 @@ def main(binary,vendor):
             (work/name).write_bytes(data)
         (work/"prusa-offline-colour.marker").write_text("v1")
         _,gcode=run_prusa_mmu_with_numeric_recheck(
-            run_prusa,Path(binary),work,timeout_seconds=300,max_bytes=64*1024*1024)
+            run_prusa,Path(binary),work,timeout_seconds=300,max_bytes=64*1024*1024,
+            output_audit=lambda candidate:audit_prusa_multi_colour_gcode(
+                candidate,mixed,printer_ini=printer,
+                tower=(55,150,0,250,210)))
         proof=audit_prusa_multi_colour_gcode(
             gcode,mixed,printer_ini=printer,tower=(55,150,0,250,210))
         print("PASS: native multi-object curved and planar paint",proof,flush=True)
