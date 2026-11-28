@@ -65,7 +65,7 @@ class DisplayColourTests(TestCase):
                 "palette": [{"color": "#111111"}] +
                     [{"color": "#%06X" % (0x101010 + i)} for i in range(7)],
                 "regions": [{"slot": i} for i in range(1, 8)]}},
-            {"color": "#FADD4D"}
+            {"color": "#111111"}
         ]
         self.assertEqual(resolve_job_colours(
             objects, count=8, model_tools=[0, 0],
