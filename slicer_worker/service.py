@@ -364,7 +364,8 @@ class Handler(BaseHTTPRequestHandler):
                           "prusaslicer": run_prusa,
                           "bambustudio": run_bambu}[current["engine"]]
                 receipt = runner(current["binary"], workdir,
-                                 timeout_seconds=files["slice_timeout_seconds"])
+                                 timeout_seconds=files["slice_timeout_seconds"],
+                                 **({"version": current["version"]} if current["engine"] == "bambustudio" else {}))
                 stage = "validating generated G-code"
                 data = (workdir / "output.gcode").read_bytes()
                 if not data or len(data) > gcode_output_budget():
