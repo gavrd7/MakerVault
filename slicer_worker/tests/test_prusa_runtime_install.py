@@ -145,8 +145,8 @@ class ReviewedReleaseCatalogueTests(unittest.TestCase):
                     "draft": False, "prerelease": False,
                     "assets": [item]}
         def request(query, **kwargs):
-            if "/gavrd7/MakerVault/releases/tags/" in query:
-                return io.BytesIO(json.dumps(response).encode())
+            if "/gavrd7/MakerVault/releases?per_page=" in query:
+                return io.BytesIO(json.dumps([response]).encode())
             if "/CrealityOfficial/" in query:
                 return io.BytesIO(b"[]")
             return io.BytesIO(b'{"draft":false,"prerelease":false,"assets":[]}')
