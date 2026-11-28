@@ -23,7 +23,7 @@ The combined slicer container has two isolated processes with different credenti
 - The **worker** runs verified slicer binaries and cannot write to the engine store or make outbound connections.
 - The **installer** installs or switches an individual approved engine version into persistent storage when explicitly requested by an administrator.
 
-The published image prepares the persistent engine-store volume on a new installation. Older volumes require an explicit ownership check before upgrading. The application does not require a Docker socket, and Redis, PostgreSQL and the slicer publish no host ports. All services share the one `makervault` Docker network.
+The published image prepares standard root-owned bind mounts and named volumes at startup and retains compliant installer-owned stores. The application does not require a Docker socket, and Redis, PostgreSQL and the slicer publish no host ports. All services share the one `makervault` Docker network.
 
 Before enabling the slicer container:
 
@@ -44,7 +44,7 @@ sudo docker compose ps
 
 The single `docker-compose.yml` uses the `SLICER_ENGINE_STORAGE` variable. The default is the persistent Docker volume `makervault_slicer_engines`; an absolute host path such as `/srv/makervault/slicer-engines` is also supported. The slicer container always sees this storage at `/opt/engine-store`.
 
-A custom host folder must be owned by installer UID/GID `10002:10002` and cannot be group/world-writable. A fresh named volume inherits the correct ownership from the slicer image. **Changing the setting does not migrate an existing engine installation.** Back up and copy installed engine data before switching storage, then verify the engine registry and permissions. See [the storage guide](../getting-started/storage.md#slicer-engine-store-permissions-important-for-custom-mounts).
+The published image supports installer-owned stores with no group/world write access, and root-owned stores with write access restricted to installer GID `10002`. A standard root-owned host folder is prepared automatically. Unsafe or incompatible filesystems fail closed with a diagnostic. **Changing the setting does not migrate an existing engine installation.** Back up and copy installed engine data before switching storage, then verify the engine registry and permissions. See [the storage guide](../getting-started/storage.md#slicer-engine-store-permissions-important-for-custom-mounts).
 
 ## 2. Install an engine
 
