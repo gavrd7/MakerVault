@@ -1041,7 +1041,7 @@ def process_queued_job(job_id):
                 model = add_bambu_project_settings(
                     model, printer=profiles[0], process=profiles[2],
                     filaments=material_result["filament_profiles"],
-                    tool_colours=colours)
+                    tool_colours=colours, version=job.engine_version)
             except (SlicerProfileError, ValueError, TypeError) as exc:
                 raise SlicerExecutionError(
                     "Bambu multi-material project settings could not be validated: "
