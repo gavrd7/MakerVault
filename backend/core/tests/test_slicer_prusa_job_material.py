@@ -87,6 +87,22 @@ class PrusaWorkbenchMaterialTests(TestCase):
         self.assertEqual(plan["filament_profiles"],filaments)
         self.assertEqual(lookup.call_args.kwargs["owner_id"],42)
 
+    def test_physical_slot_gold_remains_in_prusa_native_job_palette(self):
+        job,filaments,raw=fixture("mmu")
+        self.resolve(job,filaments,raw)
+        job.settings["plate_objects"][0]["color"]="#F2754E"
+        with (patch("core.slicer_display_colours.loaded_slot_colours",
+                    return_value={"explicit-slot-0":"#FADD4D",
+                                  "explicit-slot-1":"#7C7D7E"}),
+              patch("core.slicer_prusa_job_material.slice_prusa_offline_mmu_candidate",
+                    return_value=b"audited-gcode") as worker):
+            output=slice_prusa_workbench_material(
+                job,[(dict(row),b"STL") for row in job.settings["plate_objects"]])
+        self.assertEqual(output,b"audited-gcode")
+        self.assertEqual(worker.call_args.kwargs["display_colours"],
+                         ("#FADD4D","#7C7D7E"))
+        self.assertEqual(worker.call_args.kwargs["tools"],[1,2])
+
     def test_xl_multi_head_path_has_no_mmu_purge(self):
         job,filaments,raw=fixture("xl")
         self.resolve(job,filaments,raw)
