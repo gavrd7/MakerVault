@@ -117,9 +117,14 @@ def configured_engines():
             continue
         if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
             continue
-        if key == "bambustudio" and (version != BAMBU_VERSION
-                or digest != BAMBU_RUNTIME_SHA256):
-            continue
+        if key == "bambustudio":
+            if version == BAMBU_VERSION:
+                if digest != BAMBU_RUNTIME_SHA256:
+                    continue
+            elif (stored is None or not re.fullmatch(r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}", version)):
+                # New versions must originate from the installer-owned store,
+                # never from unreviewed static environment configuration.
+                continue
         path = Path(binary)
         try:
             if (not path.is_absolute() or not path.is_file()
