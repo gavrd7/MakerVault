@@ -123,6 +123,45 @@ class PrusaOfflineMmuPreflightTests(TestCase):
                     with self.assertRaises(ValueError):
                         prepare_prusa_offline_mmu_candidate(**values)
 
+    def test_xl5_single_painted_compound_preserves_owner_and_worker_volume_proof(self):
+        from core.slicer_prusa_material_preflight import (
+            prepare_prusa_offline_xl_colour_candidate)
+        from scripts.prusa_generate_mmu_paint import fixture
+        from scripts.prusa_native_colour_composition_smoke import primitive
+        from slicer_worker.prusa_colour_compound import qualified_prusa_colour_compound
+        source,_,_,paint=fixture(include_paint=True)
+        values,assets=self.parts()
+        assets[0]=ini("0.4,0.4,0.4,0.4,0.4","0")
+        first=primitive("modifier",-41)
+        cavity=primitive("negative",-29)
+        row={"asset_id":"signed-xl5-pair","x_mm":-35,"y_mm":0,"z_mm":0,
+             "rotation_deg":0,"scale_percent":100,"colour_paint":paint,
+             "modifier_volumes":[first,cavity]}
+        args={key:values[key] for key in (
+            "owner_id","printer_profile","process_profile",
+            "filament_profiles","bed_width","bed_depth")}
+        args.update(rows=[(row,source)],tools=[1],colour_tool_indices={1:1})
+        with patch("core.slicer_prusa_material_preflight.resolved_prusa_profile",
+                   side_effect=assets):
+            prepared=prepare_prusa_offline_xl_colour_candidate(**args)
+        self.assertEqual(prepared["tool"],1)
+        self.assertTrue(qualified_prusa_colour_compound(prepared["model"]))
+        self.assertNotIn("tower",prepared)
+        for rejected in (
+            [cavity,first],
+            [first,cavity,primitive("negative",-15)],
+        ):
+            row["modifier_volumes"]=rejected
+            with self.subTest(regions=len(rejected)),self.assertRaises(SlicerProfileError):
+                with patch("core.slicer_prusa_material_preflight.resolved_prusa_profile",
+                           side_effect=assets):
+                    prepare_prusa_offline_xl_colour_candidate(**args)
+        row["modifier_volumes"]=[first,cavity]
+        with patch("core.slicer_prusa_material_preflight.resolved_prusa_profile",
+                   side_effect=assets),self.assertRaises(WorkerError):
+            prepare_prusa_offline_xl_colour_candidate(
+                **{**args,"colour_tool_indices":{1:2}})
+
     def test_front_painted_xl_owner_profiles_and_worker_contract(self):
         from core.slicer_prusa_material_preflight import (
             prepare_prusa_offline_xl_colour_candidate)
