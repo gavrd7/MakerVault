@@ -469,6 +469,21 @@ class SliceJobApiTests(TestCase):
         self.assertEqual(FileAsset.objects.filter(
             owner=self.owner, metadata__uploaded_from="slicer-project").count(), 0)
 
+    def test_missing_3mf_model_is_not_offered_as_external_geometry(self):
+        import io
+        import zipfile
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        self.client.force_login(self.owner)
+        archive_bytes = io.BytesIO()
+        with zipfile.ZipFile(archive_bytes, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("Metadata/project_settings.config", '{"invalid": true}')
+        result = self.client.post("/api/printing/slicer/projects/import/", {
+            "file": SimpleUploadedFile("no-model.3mf", archive_bytes.getvalue()),
+        })
+        self.assertEqual(result.status_code, 422, result.content)
+        self.assertNotIn("code", result.json())
+        self.assertIn("No supported 3MF printable model", result.json()["error"])
+
     def test_import_project_restores_independent_volumes_not_as_stl_parts(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
         from core.slicer_plate_3mf import build_makervault_project_3mf
