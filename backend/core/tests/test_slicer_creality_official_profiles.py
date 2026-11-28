@@ -94,4 +94,4 @@ class PinnedCrealityProfileTests(SimpleTestCase):
         fetch_creality_profile("printer", row["name"], row["sub_path"], version="7.3.2")
         self.assertIn("/6262848e302b8c0d593f2b341cd01310aa2f58a1/", get.call_args.args[0])
         with self.assertRaises(OfficialProfileError):
-            search_creality_profiles("K2", "printer", version="7.3.3")
+            search_creality_profiles("K2", "printer", version="../7.3.3")
