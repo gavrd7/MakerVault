@@ -1,0 +1,94 @@
+name: Bambu Studio newly released native-runtime regression
+
+# Fixed publicly released 02.09.02.62 evidence fixture verifies that the
+# dynamic installer doesn't merely accept a new AppImage based on --help.
+# No printer credentials, registry mutation or production release.
+on:
+  pull_request:
+    paths:
+      - 'slicer_worker/engine_installer_service.py'
+      - 'slicer_worker/engine_registry.py'
+      - 'slicer_worker/bambu_runner.py'
+      - 'slicer_worker/probe.py'
+      - 'slicer_worker/service.py'
+      - 'backend/core/slicer_bambu_project.py'
+      - '.github/workflows/bambu-dynamic-release-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dynamic-bambu-real-slice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify upstream release and publisher asset SHA-256
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v02.09.02.62
+          asset=BambuStudio_ubu24-v02.09.02.62-20261124164959.AppImage
+          sha=01a9d25179df6495ecb3d402628232b31a10cff1f8991f052988383adf680eea
+          gh api "repos/bambulab/BambuStudio/releases/tags/$tag" \
+            --jq '.assets[] | select(.name == "BambuStudio_ubu24-v02.09.02.62-20261124164959.AppImage") | .digest' \
+            | grep -Fx "sha256:$sha"
+          curl --fail --location --silent --show-error --retry 3 --max-time 300 \
+            "https://github.com/bambulab/BambuStudio/releases/download/$tag/$asset" \
+            -o /tmp/bambu-new.AppImage
+          echo "$sha  /tmp/bambu-new.AppImage" | sha256sum --check --status
+          chmod 0555 /tmp/bambu-new.AppImage
+
+      - name: Extract authentic runtime without host installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/bambu-new
+          cd /tmp/bambu-new
+          timeout 90s /tmp/bambu-new.AppImage --appimage-extract >/dev/null
+          test -e squashfs-root/AppRun
+
+      - name: Install native CLI dependencies and verify headless startup
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            libgstreamer-plugins-base1.0-0 libwebkit2gtk-4.1-0
+          mkdir -p /tmp/bambu-new-home
+          timeout 45s env -u DISPLAY -u WAYLAND_DISPLAY \
+            HOME=/tmp/bambu-new-home QT_QPA_PLATFORM=offscreen \
+            SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
+            /tmp/bambu-new/squashfs-root/AppRun --help > /tmp/bambu-new-help.log 2>&1
+          grep -Eiq -- '--(slice|load-settings|load-filaments|export-3mf)' /tmp/bambu-new-help.log
+
+      - name: Resolve matching official native machine/process/filament ancestry
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/prepare_bambu_native_fixtures.py \
+            --appdir /tmp/bambu-new/squashfs-root \
+            --output /tmp/bambu-new-profiles
+
+      - name: Require actual positive-extrusion STL and native 3MF slices
+        shell: bash
+        run: |
+          set -euo pipefail
+          for source in stl 3mf; do
+            args=()
+            if [ "$source" = 3mf ]; then args+=(--bambu-core-3mf); fi
+            timeout 240s python3 -m slicer_worker.probe \
+              --engine bambustudio --version 02.09.02.62 \
+              --binary /tmp/bambu-new/squashfs-root/AppRun \
+              --printer /tmp/bambu-new-profiles/printer.json \
+              --process /tmp/bambu-new-profiles/process.json \
+              --filament /tmp/bambu-new-profiles/filament.json \
+              --timeout 180 "${args[@]}"
+          done
+          echo 'New Bambu 02.09.02.62 real CLI slices produced validated positive-E G-code; no printer dispatch.' >> "$GITHUB_STEP_SUMMARY"

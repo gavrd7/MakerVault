@@ -76,11 +76,11 @@ class BambuStagingTests(TestCase):
         common = dict(engine="bambustudio", version=staging.VERSION,
                       binary="/nonexistent", printer="/nonexistent",
                       filament="/nonexistent", process="/nonexistent")
-        with self.assertRaisesRegex(WorkerError, "pinned"):
-            run_probe(**{**common, "version": "02.08.01.55"})
-        with self.assertRaisesRegex(WorkerError, "single STL or fixed 3MF"):
+        with self.assertRaisesRegex(WorkerError, "four-component"):
+            run_probe(**{**common, "version": "../02.08.01.55"})
+        with self.assertRaisesRegex(WorkerError, "one STL or fixed 3MF"):
             run_probe(**{**common, "second_filament": "/nonexistent"})
-        with self.assertRaisesRegex(WorkerError, "single STL"):
+        with self.assertRaisesRegex(WorkerError, "one STL"):
             run_probe(**{**common, "model": "/nonexistent.3mf"})
 
     def test_fixed_core_3mf_is_one_object_and_not_an_arbitrary_vendor_project(self):

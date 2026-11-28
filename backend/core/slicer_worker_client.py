@@ -12,6 +12,7 @@ import json
 import os
 from urllib.parse import urlsplit
 import uuid
+import re
 
 import requests
 
@@ -23,6 +24,16 @@ MAX_GCODE = 64 * 1024 * 1024
 
 
 from .slicer_failure_messages import REASONS, explain_worker_failure
+
+
+def _native_modifier_version(engine, version):
+    """Schema-valid native project export; worker still audits output."""
+    if not isinstance(version, str):
+        return False
+    return (engine == "orcaslicer" and version == "2.5.0" or
+            engine == "crealityprint" and bool(re.fullmatch(r"7\.3\.[1-9][0-9]*", version)) or
+            engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", version))
+            and tuple(map(int, version.split("."))) >= (2, 9, 1, 70))
 
 
 class SlicerWorkerError(ValueError):
@@ -116,7 +127,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
     supported.add("bambustudio")
     if (engine not in supported or not isinstance(version, str)
             or not version or len(version) > 80
-            or (engine == "bambustudio" and version != "02.09.01.70")):
+            or (engine == "bambustudio" and not re.fullmatch(r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}", version))):
         raise SlicerWorkerError("Unsupported slicing worker engine/version.")
     try:
         canonical_id = str(uuid.UUID(str(job_id)))
@@ -148,7 +159,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         payload["orca_streamed_sha256"] = hashlib.sha256(model).hexdigest()
     if creality_placed_stl:
         if (creality_placed_stl is not True or engine != "crealityprint"
-                or version != "7.3.1" or model_format != "stl"
+                or not re.fullmatch(r"7\.3\.[1-9][0-9]*", version) or model_format != "stl"
                 or any((filament_profiles is not None, creality_model_stls is not None,
                         creality_tool_ids is not None, creality_native_project,
                         native_modifier_project, orca_streamed_plate))):
@@ -156,11 +167,9 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         payload["creality_placed_stl"] = True
         payload["creality_model_raw_sha256"] = hashlib.sha256(model).hexdigest()
     if native_modifier_project:
-        approved = {"orcaslicer": "2.5.0",
-                    "bambustudio": "02.09.01.70",
-                    "crealityprint": "7.3.1"}
+        approved = _native_modifier_version(engine, version)
         if (native_modifier_project is not True or model_format != "3mf"
-                or approved.get(engine) != version
+                or not approved
                 or filament_profiles is not None
                 or creality_native_project or creality_model_stls is not None
                 or creality_tool_ids is not None):
@@ -261,7 +270,6 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                                 validation_category = topic
                             setting_keys = result.get("setting_keys") if reason == "native-project-settings-invalid" else None
                             if isinstance(setting_keys, list) and len(setting_keys) <= 8:
-                                import re
                                 safe_keys = [key for key in setting_keys
                                              if isinstance(key, str) and
                                              re.fullmatch(r"[a-z][a-z0-9_]{1,63}", key) and

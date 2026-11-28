@@ -314,20 +314,20 @@ class OfficialProfileApiTests(TestCase):
         self.assertFalse(response.json()["execution_available"])
         self.addCleanup(lambda asset=profile.file_asset: asset.file.delete(save=False))
 
-    def test_creality_official_import_rejects_older_profile_version(self):
+    def test_creality_official_import_rejects_invalid_profile_version(self):
         self.client.force_login(self.user)
         selection = {
             "engine": "crealityprint", "kind": "printer", "vendor": "Creality",
             "name": "Creality K2 0.4 nozzle",
             "sub_path": "machine/Creality K2 0.4 nozzle.json",
-            "engine_version": "7.3.0",
+            "engine_version": "../7.3.0",
         }
         # Reject before network access, database mutations, or file imports.
         with patch("core.slicer_api.official_profile_chain") as chain:
             response = self.post(selection)
         self.assertEqual(response.status_code, 400, response.content)
         chain.assert_not_called()
-        self.assertIn("7.3.1", str(response.content))
+        self.assertIn("No approved official", str(response.content))
 
     def test_all_catalogues_require_exact_selected_engine_release(self):
         self.client.force_login(self.user)
@@ -347,7 +347,7 @@ class OfficialProfileApiTests(TestCase):
                 self.assertEqual(response.json()["ref"], ref)
                 self.assertIn(version, response.json()["versions"])
         for engine, bad in (
-                ("orcaslicer", "7.3.1"), ("crealityprint", "7.3.0"),
+                ("orcaslicer", "7.3.1"), ("crealityprint", "../7.3.0"),
                 ("bambustudio", "2.9.6"), ("prusaslicer", "2.4.2"),
                 ("snapmakerorca", "2.5.0"), ("crealityprint", "")):
             with self.subTest(engine=engine, bad=bad):
@@ -524,3 +524,29 @@ class OfficialProfileApiTests(TestCase):
             result = self.post({**self.payload, "url": "http://localhost/admin"})
         self.assertEqual(result.status_code, 400)
         external.assert_not_called()
+
+    def test_creality_732_catalogue_search_and_import_keep_exact_identity(self):
+        self.client.force_login(self.user)
+        args = {"engine": "crealityprint", "version": "7.3.2", "vendor": "Creality"}
+        catalogue = self.client.get(self.url, {**args, "catalogues": "1"})
+        self.assertEqual(catalogue.status_code, 200, catalogue.content)
+        self.assertEqual(catalogue.json()["selected_version"], "7.3.2")
+        with patch("core.slicer_api.creality_catalogue_models", return_value=["Creality K2"]) as models:
+            result = self.client.get(self.url, {**args, "models": "1"})
+            self.assertEqual(result.status_code, 200, result.content)
+            models.assert_called_once_with("Creality", "7.3.2")
+        with patch("core.slicer_api.search_creality_profiles", return_value={"profiles": []}) as search:
+            result = self.client.get(self.url, {**args, "q": "K2"})
+            self.assertEqual(result.status_code, 200, result.content)
+            search.assert_called_once_with("K2", "printer", "Creality", printer_model=None, version="7.3.2")
+        selection = {**self.payload, "engine": "crealityprint", "engine_version": "7.3.2"}
+        with patch("core.slicer_api.official_profile_chain", return_value=[
+            (selection["name"], selection["sub_path"], self.native)
+        ]) as chain:
+            result = self.post(selection)
+        self.assertEqual(result.status_code, 201, result.content)
+        self.assertEqual(chain.call_args.kwargs["version"], "7.3.2")
+        profile = SlicerProfile.objects.get(pk=result.json()["profile"]["id"])
+        self.assertEqual(profile.engine_version, "7.3.2")
+        self.assertIn("@6262848e302b8c0d593f2b341cd01310aa2f58a1/", profile.provenance)
+        self.addCleanup(lambda asset=profile.file_asset: asset.file.delete(save=False))

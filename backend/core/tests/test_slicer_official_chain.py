@@ -32,7 +32,7 @@ class OfficialNativeProfileChainTests(SimpleTestCase):
         with self.assertRaisesRegex(OfficialProfileError, "approved official"):
             official_profile_chain(
                 "crealityprint", "printer", "K1 0.4 nozzle",
-                "machine/k1.json", version="7.3.0")
+                "machine/k1.json", version="../7.3.0")
         fetch.assert_not_called()
         index.assert_not_called()
 
@@ -99,3 +99,14 @@ class OfficialNativeProfileChainTests(SimpleTestCase):
         index.return_value = self.entries
         with self.assertRaisesRegex(OfficialProfileError, "pinned"):
             official_profile_chain("orcaslicer", "printer", "K1 0.4 nozzle", "https://attacker.invalid/payload.json")
+
+    @patch("core.slicer_official_chain.fetch_creality_profile")
+    @patch("core.slicer_official_chain.creality_entries")
+    def test_creality_732_parent_chain_never_uses_731(self, index, fetch):
+        index.return_value = self.entries
+        fetch.side_effect = lambda kind, name, subpath, vendor, version: self.fetch(kind, name, subpath, vendor)
+        chain = official_profile_chain("crealityprint", "printer", "K1 0.4 nozzle",
+                                       "machine/k1.json", version="7.3.2")
+        self.assertEqual(len(chain), 3)
+        index.assert_called_once_with("printer", "Creality", "7.3.2")
+        self.assertTrue(all(call.args[4] == "7.3.2" for call in fetch.call_args_list))

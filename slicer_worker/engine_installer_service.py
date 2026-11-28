@@ -83,6 +83,7 @@ def _reviewed_orca_release():
 
 MAX_BYTES = 650 * 1024 * 1024
 VERSION = re.compile(r"^v?(\d+\.\d+\.\d+)$")
+BAMBU_RELEASE_VERSION = re.compile(r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}")
 HEX = re.compile(r"^[a-f0-9]{64}$")
 OPERATIONS = {}
 LOCK = Lock()
@@ -155,39 +156,58 @@ def release_catalogue():
     releases = []
     for engine, repo in SUPPORTED.items():
         if engine == "bambustudio":
-            tag = "v" + BAMBU_VERSION
-            url = f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
+            # Retain the reviewed release and discover newer official AMD64
+            # Ubuntu 24 AppImages. No arbitrary hosts, filenames or digests.
+            url = f"https://api.github.com/repos/{repo}/releases?per_page=30"
             try:
                 with _request(url) as response:
-                    raw = response.read(2 * 1024 * 1024 + 1)
-                if len(raw) > 2 * 1024 * 1024:
+                    raw = response.read(8 * 1024 * 1024 + 1)
+                if len(raw) > 8 * 1024 * 1024:
                     continue
-                release = json.loads(raw)
+                documents = json.loads(raw)
             except (OSError, ValueError, urllib.error.URLError):
                 continue
-            if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+            if isinstance(documents, dict):
+                documents = [documents]
+            if not isinstance(documents, list):
                 continue
-            expected_url = (
-                f"https://github.com/{repo}/releases/download/{tag}/{BAMBU_ASSET}")
-            matches = [item for item in release.get("assets", [])
-                       if isinstance(item, dict) and item.get("name") == BAMBU_ASSET]
-            if len(matches) != 1:
-                continue
-            item = matches[0]
-            if (item.get("digest") != "sha256:" + BAMBU_APPIMAGE_SHA256
-                    or item.get("browser_download_url") != expected_url
-                    or type(item.get("size")) is not int
-                    or not 10_000_000 <= item["size"] <= MAX_BYTES):
-                continue
-            releases.append({
-                "engine": engine, "version": BAMBU_VERSION,
-                "bundle_sha256": BAMBU_APPIMAGE_SHA256,
-                "bundle_url": expected_url,
-                "binary_sha256": BAMBU_RUNTIME_SHA256,
-                "architecture": "linux/amd64",
-                "notes": "Bambu Studio 2.9.1",
-                "asset_size": item["size"],
-            })
+            for release in documents[:30]:
+                if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+                    continue
+                tag = release.get("tag_name", "")
+                if not isinstance(tag, str) or not tag.startswith("v") or not BAMBU_RELEASE_VERSION.fullmatch(tag[1:]):
+                    continue
+                version = tag[1:]
+                matches = []
+                for item in release.get("assets", []):
+                    if not isinstance(item, dict):
+                        continue
+                    name = item.get("name", "")
+                    if not isinstance(name, str) or not re.fullmatch(
+                            r"BambuStudio_ubu24-v" + re.escape(version) + r"-[0-9]{8,14}\.AppImage", name):
+                        continue
+                    digest = item.get("digest")
+                    expected_url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+                    if (not isinstance(digest, str) or not digest.startswith("sha256:")
+                            or not HEX.fullmatch(digest[7:])
+                            or item.get("browser_download_url") != expected_url
+                            or type(item.get("size")) is not int
+                            or not 10_000_000 <= item["size"] <= MAX_BYTES):
+                        continue
+                    if version == BAMBU_VERSION and (name != BAMBU_ASSET or digest[7:] != BAMBU_APPIMAGE_SHA256):
+                        continue
+                    matches.append((item, expected_url, digest[7:]))
+                if len(matches) != 1:
+                    continue
+                item, expected_url, digest = matches[0]
+                releases.append({
+                    "engine": engine, "version": version,
+                    "bundle_sha256": digest, "bundle_url": expected_url,
+                    "binary_sha256": BAMBU_RUNTIME_SHA256 if version == BAMBU_VERSION else None,
+                    "architecture": "linux/amd64",
+                    "notes": "Bambu Studio " + version,
+                    "asset_size": item["size"],
+                })
             continue
         if engine == "orcaslicer":
             reviewed = _reviewed_orca_release()
@@ -398,7 +418,7 @@ def _install(op_id, release):
         # Stage a complete version before publishing it; preserve all older
         # engines and use a single atomic manifest rename for activation.
         binary_hash = _sha256(runtime)
-        if engine == "bambustudio" and binary_hash != BAMBU_RUNTIME_SHA256:
+        if engine == "bambustudio" and version == BAMBU_VERSION and binary_hash != BAMBU_RUNTIME_SHA256:
             raise ValueError("Bambu native runtime differs from the reviewed exact release.")
         if not HEX.fullmatch(binary_hash):
             raise ValueError("Engine runtime digest unavailable.")
@@ -452,7 +472,7 @@ def _install(op_id, release):
 
 
 def start_install(engine, version, digest):
-    version_ok = (version == BAMBU_VERSION if engine == "bambustudio"
+    version_ok = (isinstance(version, str) and bool(BAMBU_RELEASE_VERSION.fullmatch(version)) if engine == "bambustudio"
                   else isinstance(version, str) and bool(VERSION.fullmatch(version)))
     if engine not in SUPPORTED or not version_ok or not isinstance(digest, str) or not HEX.fullmatch(digest):
         raise ValueError("Unknown engine release.")
@@ -532,7 +552,7 @@ def _lifecycle_operation(op_id, engine, version, action):
 def start_lifecycle(engine, version, action):
     if action not in {"activate", "uninstall"} or engine not in INSTALLED_ENGINE_TYPES:
         raise ValueError("Unsupported engine operation.")
-    if not isinstance(version, str) or (action == "activate" and not VERSION.fullmatch(version)):
+    if not isinstance(version, str) or (action == "activate" and not (VERSION.fullmatch(version) or (engine == "bambustudio" and BAMBU_RELEASE_VERSION.fullmatch(version)))):
         raise ValueError("Invalid installed engine version.")
     if action == "uninstall" and version != "all":
         raise ValueError("Uninstall requires an explicit all-versions selection.")

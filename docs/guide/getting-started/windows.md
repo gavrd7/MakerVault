@@ -18,7 +18,6 @@ You need:
 
 - a supported Windows version with hardware virtualisation enabled;
 - WSL2 for the normal Docker Desktop backend;
-- Git;
 - enough disk space for MakerVault, PostgreSQL, uploaded models/files, container images and backups.
 
 Microsoft's current WSL installation command, from an Administrator PowerShell or Windows Terminal, is:
@@ -57,15 +56,16 @@ docker run --rm hello-world
 
 All three commands should succeed.
 
-### 2. Clone MakerVault
+### 2. Download the deployment files
 
 Choose a normal local folder. For example:
 
 ```powershell
 mkdir C:\MakerVault
 cd C:\
-git clone https://github.com/gavrd7/MakerVault.git MakerVault
 cd C:\MakerVault
+Invoke-WebRequest https://raw.githubusercontent.com/gavrd7/MakerVault/main/docker-compose.yml -OutFile docker-compose.yml
+Invoke-WebRequest https://raw.githubusercontent.com/gavrd7/MakerVault/main/.env.example -OutFile .env.example
 ```
 
 You can use another location under your user profile if you prefer.
@@ -84,7 +84,7 @@ Generate a Django secret:
 python -c "import secrets; print(secrets.token_urlsafe(64))"
 ```
 
-Run the command a second time for a separate PostgreSQL password.
+Run the command three more times for separate PostgreSQL, worker and installer secrets. Configure `MAKERVAULT_SLICER_WORKER_TOKEN` and `MAKERVAULT_SLICER_INSTALLER_TOKEN` in `.env`.
 
 If Python is not installed on Windows, PowerShell can generate strong random values instead:
 
@@ -183,8 +183,10 @@ For better Linux filesystem behaviour, keep the repository under the WSL distrib
 ```bash
 mkdir -p ~/apps
 cd ~/apps
-git clone https://github.com/gavrd7/MakerVault.git
+mkdir -p MakerVault
 cd MakerVault
+curl -fLO https://raw.githubusercontent.com/gavrd7/MakerVault/main/docker-compose.yml
+curl -fLO https://raw.githubusercontent.com/gavrd7/MakerVault/main/.env.example
 ```
 
 Prefer this over placing the active checkout under `/mnt/c/...` when using the WSL workflow.
@@ -282,7 +284,6 @@ Always protect the database, media and matching encryption key as one recovery s
 From the same PowerShell, Windows Terminal or WSL shell in which you normally manage the installation:
 
 ```text
-git pull --ff-only
 docker compose pull
 docker compose up -d
 docker compose ps

@@ -11,6 +11,7 @@ import math
 import time
 import uuid
 import os
+import re
 from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
@@ -342,7 +343,7 @@ def _validate_plate_execution(job):
         # Native geometry splitting and paint_supports attributes are
         # experimental until compared with real Orca-generated toolpaths.
         if not ((job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
-                (job.engine == "bambustudio" and job.engine_version == "02.09.01.70") or
+                (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
                 (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
                  settings.get("multi_material_test") is True)):
             raise SlicerExecutionError(
@@ -367,7 +368,7 @@ def _validate_plate_execution(job):
     if any(isinstance(item, dict) and isinstance(item.get("seam_paint"), dict)
            and item["seam_paint"].get("regions") for item in objects):
         if not ((job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
-                (job.engine == "bambustudio" and job.engine_version == "02.09.01.70") or
+                (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
                 (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
                  settings.get("multi_material_test") is True)):
             raise SlicerExecutionError("Native seam painting test requires OrcaSlicer 2.5.0 or Creality Print 7.3.x CFS test mode.")
@@ -390,7 +391,7 @@ def _validate_plate_execution(job):
         # fuzzy_skin=none ("Painted only") to activate them. The distinct
         # disabled_fuzzy value turns the effect off entirely.
         if not ((job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
-                (job.engine == "bambustudio" and job.engine_version == "02.09.01.70") or
+                (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
                 (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
                  settings.get("multi_material_test") is True)):
             raise SlicerExecutionError(
@@ -418,7 +419,7 @@ def _validate_plate_execution(job):
         # explicitly offline, single upright model experiment only. Real
         # G-code and firmware checks are still needed for print approval.
         if not ((job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
-                (job.engine == "bambustudio" and job.engine_version == "02.09.01.70") or
+                (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
                 (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
                  settings.get("multi_material_test") is True)):
             raise SlicerExecutionError(
@@ -1041,7 +1042,7 @@ def process_queued_job(job_id):
                 model = add_bambu_project_settings(
                     model, printer=profiles[0], process=profiles[2],
                     filaments=material_result["filament_profiles"],
-                    tool_colours=colours)
+                    tool_colours=colours, version=job.engine_version)
             except (SlicerProfileError, ValueError, TypeError) as exc:
                 raise SlicerExecutionError(
                     "Bambu multi-material project settings could not be validated: "

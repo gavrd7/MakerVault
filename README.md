@@ -37,17 +37,12 @@ Maker projects rarely live in one place. Components end up in boxes and spreadsh
 
 MakerVault runs on your own computer or server using Docker. The standard installation includes MakerVault Slicer in its own container, alongside the application, PostgreSQL and Redis.
 
-**Quick start on Linux** (requires Docker Compose, Git and Python 3):
+**Quick start on Linux** (Docker Compose; no Git checkout or local build):
+
+Download [docker-compose.yml](https://raw.githubusercontent.com/gavrd7/MakerVault/main/docker-compose.yml) and [.env.example](https://raw.githubusercontent.com/gavrd7/MakerVault/main/.env.example) into a deployment directory. Save the latter as `.env`, configure the required secrets and server address using the [installation guide](docs/guide/getting-started/install.md), then start the four-container stack:
 
 ```bash
-git clone https://github.com/gavrd7/MakerVault.git
-cd MakerVault
-python3 scripts/generate_env_secrets.py
-```
-
-Edit the generated `.env` with your server address, then start the four-container stack:
-
-```bash
+sudo docker compose pull
 sudo docker compose up -d
 ```
 

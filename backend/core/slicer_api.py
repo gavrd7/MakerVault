@@ -1403,7 +1403,7 @@ def official_profiles(request):
             provider = sources.get(selected)
             return JsonResponse({
                 "engine": selected,
-                "vendors": (available_official_vendors(version) if selected == "orcaslicer" else provider[0]()) if provider else [],
+                "vendors": (provider[0](version) if selected in {"orcaslicer", "crealityprint", "bambustudio"} else provider[0]()) if provider else [],
                 "versions": approved_catalogue_versions(selected),
                 "selected_version": version,
                 "source_engine_version": selected_release.version,
@@ -1426,7 +1426,9 @@ def official_profiles(request):
                 models = (orca_catalogue_models(request.GET.get("vendor", "Creality"))
                           if selected == "orcaslicer" and version == OFFICIAL_ORCA_VERSION else
                           orca_catalogue_models(request.GET.get("vendor", "Creality"), version)
-                          if selected == "orcaslicer" else provider(request.GET.get("vendor", "Creality")))
+                          if selected == "orcaslicer" else
+                          provider(request.GET.get("vendor", "Creality"), version)
+                          if (selected == "crealityprint" and version != OFFICIAL_CRE_VERSION) or (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) else provider(request.GET.get("vendor", "Creality")))
             except OfficialProfileError as exc:
                 return _error(str(exc), 400)
             return JsonResponse({"engine": selected, "models": models})
@@ -1468,6 +1470,8 @@ def official_profiles(request):
                                     if selected == "orcaslicer" and version == OFFICIAL_ORCA_VERSION else
                                     orca_catalogue_models(request.GET.get("vendor", "Creality"), version)
                                     if selected == "orcaslicer" else
+                                    model_catalogues[selected](request.GET.get("vendor", "Creality"), version)
+                                    if (selected == "crealityprint" and version != OFFICIAL_CRE_VERSION) or (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) else
                                     model_catalogues[selected](request.GET.get("vendor", "Creality")))
                 if chosen_model not in catalogue_models:
                     return _error("Choose a printer model listed in the official catalogue.")
@@ -1488,6 +1492,8 @@ def official_profiles(request):
                            manufacturer=manufacturer_query)
                        if selected == "orcaslicer" and
                           (slot_discovery or version != OFFICIAL_ORCA_VERSION or request.GET.get("brand")) else
+                       searcher(*args, printer_model=printer_model, version=version)
+                       if (selected == "crealityprint" and version != OFFICIAL_CRE_VERSION) or (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) else
                        searcher(*args, printer_model=printer_model) if printer_model else searcher(*args))
             results["printer_model_filter"] = printer_model
         except OfficialProfileError as exc:
@@ -1516,7 +1522,7 @@ def official_profiles(request):
                             else default_catalogue_version(engine))
         release = resolve_official_release(engine, selected_version)
         if (source != release.source
-                or (ref != release.ref and engine != "orcaslicer")):
+                or (ref != release.ref and engine not in {"orcaslicer", "crealityprint", "bambustudio"})):
             raise ValueError("Official provider configuration differs from the reviewed release.")
         version, source, ref = release.version, release.source, release.ref
         kind = selection.get("kind")
