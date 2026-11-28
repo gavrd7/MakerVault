@@ -222,9 +222,10 @@ def prepare_prusa_workbench_material(job, *, settings=None):
                 regions=validate_modifier_volumes(row["modifier_volumes"])
             except (ValueError,TypeError) as exc:
                 raise SlicerProfileError("Invalid independently painted native volume.") from exc
-            if len(regions)!=1:
+            from .slicer_prusa_colour_project import qualified_prusa_painted_volume_stack
+            if not qualified_prusa_painted_volume_stack(regions):
                 raise SlicerProfileError(
-                    "Independently painted ModelParts require one audited native primitive per model.")
+                    "Independently painted ModelParts require signed native density/cavity volumes.")
         if row.get("z_mm", 0) != 0 or row.get("text_model"):
             raise SlicerProfileError("Prusa offline materials require non-elevated STL models.")
         # Genuine pinned Prusa 2.9.7 MMU5 and independent XL5 G-code

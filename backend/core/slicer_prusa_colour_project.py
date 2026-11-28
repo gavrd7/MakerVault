@@ -162,6 +162,24 @@ def build_prusa_colour_candidate(item, source, *, printer_ini, colour_tool_indic
     return output
 
 
+def qualified_prusa_painted_volume_stack(volumes):
+    """Reuse the signed one- and two-region Prusa painted native contracts.
+
+    Only the already qualified disjoint pair (box infill modifier followed by
+    box cavity) extends the one-region palette. The isolated worker must
+    independently check geometry and positive-E/subtracted deposition.
+    """
+    if len(volumes)<=1:
+        return True
+    return (len(volumes)==2 and
+            [entry["kind"] for entry in volumes]==["modifier","negative"] and
+            all(entry["shape"]=="box" and
+                entry.get("coordinate_space")=="world"
+                for entry in volumes) and
+            set(volumes[0]["settings"])=={"sparse_infill_density"} and
+            not volumes[1]["settings"])
+
+
 def build_prusa_multi_colour_candidate(rows, *, printer_ini,
                                        colour_tool_indices,
                                        bed_width, bed_depth):
@@ -190,10 +208,18 @@ def build_prusa_multi_colour_candidate(rows, *, printer_ini,
     if (prusa_machine_topology(printer_ini)["kind"]=="single_nozzle_changer" and
             any((item.get("variable_layer_profile") or {}).get("bands") for item,_ in rows)):
         raise SlicerProfileError("Prusa MMU cannot combine painted model layer ranges.")
-    projects=[build_prusa_colour_candidate(
-        item,raw,printer_ini=printer_ini,
-        colour_tool_indices=colour_tool_indices,
-        bed_width=bed_width,bed_depth=bed_depth) for item,raw in rows]
+    from .slicer_modifier_volumes import validate_modifier_volumes
+    projects=[]
+    for item,raw in rows:
+        volumes=validate_modifier_volumes(item.get("modifier_volumes"))
+        if not qualified_prusa_painted_volume_stack(volumes):
+            raise SlicerProfileError(
+                "Prusa independently painted models require signed native density/cavity volumes.")
+        projects.append(build_prusa_colour_candidate(
+            item,raw,printer_ini=printer_ini,
+            colour_tool_indices=colour_tool_indices,
+            bed_width=bed_width,bed_depth=bed_depth,
+            research_compound=len(volumes)==2))
     with zipfile.ZipFile(io.BytesIO(projects[0])) as source:
         parts={name:source.read(name) for name in source.namelist()}
     model=SafeET.fromstring(parts["3D/3dmodel.model"])

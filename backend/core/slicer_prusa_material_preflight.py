@@ -623,9 +623,10 @@ def prepare_prusa_offline_multi_colour_candidate(
             native_volumes=validate_modifier_volumes(item.get("modifier_volumes"))
         except (TypeError,ValueError) as exc:
             raise SlicerProfileError("Invalid native painted model modifier.") from exc
-        if len(native_volumes)>1:
+        from .slicer_prusa_colour_project import qualified_prusa_painted_volume_stack
+        if not qualified_prusa_painted_volume_stack(native_volumes):
             raise SlicerProfileError(
-                "Prusa independently painted models require bounded native primitive auditing.")
+                "Prusa independently painted models require signed native density/cavity volumes.")
         source_slots.extend(region["slot"] for region in regions)
     if set(source_slots)!=set(colour_tool_indices):
         raise SlicerProfileError(

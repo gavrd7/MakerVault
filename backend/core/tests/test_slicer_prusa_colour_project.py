@@ -1323,6 +1323,38 @@ class PrusaIndependentColourModelProjectTests(TestCase):
         self.assertLess(bounds[0][1],bounds[1][0])
         self.assertEqual(len(config.findall("./object/volume")),2)
 
+    def test_multi_painted_models_reuse_signed_modifier_cavity_contract(self):
+        from core.slicer_prusa_colour_project import (
+            build_prusa_multi_colour_candidate,qualified_prusa_painted_volume_stack)
+        from scripts.prusa_native_colour_composition_smoke import primitive
+        from slicer_worker.prusa_multi_colour import inspect_prusa_multi_colour
+        first,second=self.two_sources()
+        combo=[primitive("modifier",-41),primitive("negative",-29)]
+        self.assertTrue(qualified_prusa_painted_volume_stack(combo))
+        first[0]["modifier_volumes"]=combo
+        printer=ini("0.4,0.4,0.4,0.4,0.4","1")
+        plate=build_prusa_multi_colour_candidate(
+            [first,second],printer_ini=printer,
+            colour_tool_indices={1:1,2:2},bed_width=250,bed_depth=210)
+        # The worker independently validates each child as a single source,
+        # including the same signed full-wall geometry and typed native pair.
+        from core.slicer_prusa_wipe_tower import add_prusa_native_wipe_tower
+        plate=add_prusa_native_wipe_tower(
+            plate,x_mm=55,y_mm=150,rotation_deg=0,bed_width=250,bed_depth=210)
+        signed=inspect_prusa_multi_colour(
+            plate,printer_ini=printer,tower=(55,150,0,250,210))
+        self.assertIn("volume_project",signed[0])
+        self.assertNotIn("volume_project",signed[1])
+        self.assertEqual(tuple(row["tool"] for row in signed),(1,2))
+        rejected=list(reversed(combo))
+        self.assertFalse(qualified_prusa_painted_volume_stack(rejected))
+        for bad in (rejected,[*combo,primitive("modifier",-10)]):
+            first[0]["modifier_volumes"]=bad
+            with self.assertRaises(SlicerProfileError):
+                build_prusa_multi_colour_candidate(
+                    [first,second],printer_ini=printer,
+                    colour_tool_indices={1:1,2:2},bed_width=250,bed_depth=210)
+
     def test_split_wall_allows_documented_t0_base_without_wrong_swatch_leak(self):
         from slicer_worker.prusa_multi_colour import _qualified_split_wall_counts
         counts=[{

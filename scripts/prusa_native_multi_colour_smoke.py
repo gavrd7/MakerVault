@@ -283,6 +283,34 @@ def main(binary,vendor):
         print("PASS: separate native painted ModelPart with typed modifier",
               proof,flush=True)
 
+    # Reuse the existing signed per-ModelPart two-volume modifier/cavity
+    # contract with independent ModelPart/T1 material ownership. The worker
+    # must audit both positive-E density deposition and strictly empty cavity.
+    compound_rows=[({**rows[0][0],
+        "modifier_volumes":[primitive("modifier",-41),
+                             primitive("negative",-29)]},rows[0][1]),rows[1]]
+    compound_plate=build_prusa_multi_colour_candidate(
+        compound_rows,printer_ini=printer,colour_tool_indices={1:1,2:2},
+        bed_width=250,bed_depth=210)
+    compound_plate=add_prusa_native_wipe_tower(
+        compound_plate,x_mm=55,y_mm=150,rotation_deg=0,
+        bed_width=250,bed_depth=210)
+    with TemporaryDirectory(prefix="prusa-independent-painted-compound-") as folder:
+        work=Path(folder)
+        for name,data in (("input.3mf",compound_plate),("printer.ini",printer),
+                          ("filament.ini",palette),("process.ini",process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-colour.marker").write_text("v1")
+        _,gcode=run_prusa_mmu_with_numeric_recheck(
+            run_prusa,Path(binary),work,timeout_seconds=300,max_bytes=64*1024*1024,
+            output_audit=lambda candidate:audit_prusa_multi_colour_gcode(
+                candidate,compound_plate,printer_ini=printer,
+                tower=(55,150,0,250,210)))
+        proof=audit_prusa_multi_colour_gcode(
+            gcode,compound_plate,printer_ini=printer,tower=(55,150,0,250,210))
+        print("PASS: independent painted model plus signed modifier/cavity pair",
+              proof,flush=True)
+
     # Independent heads use the identical model/tool mapping with no tower.
     # XL5 uses its reviewed vendor preset; INDX8 uses the existing synthetic
     # eight-head fixture, not a claim of physical INDX pickup validation.

@@ -288,3 +288,10 @@ test("Prusa Object settings selector matches all native 3MF Object mappings",()=
   for(const key of keys) assert.match(prepare,new RegExp('"'+key+'"'));
   assert.doesNotMatch(prepare,/precisely these two\s+per-object options/);
 });
+
+test("Multi-model Prusa colour reuses the signed density modifier plus cavity pair",()=>{
+  assert.match(prepare,/prusaMultiPaint && object\.modifier_volumes\?\.length/);
+  assert.match(prepare,/object\.modifier_volumes\.length===2/);
+  assert.match(prepare,/object\.modifier_volumes\[0\]\?\.kind==="modifier"/);
+  assert.match(prepare,/object\.modifier_volumes\[1\]\?\.kind==="negative"/);
+});

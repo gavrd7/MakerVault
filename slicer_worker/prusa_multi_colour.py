@@ -120,15 +120,21 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                         data=ET.tostring(layer_one,encoding="utf-8",xml_declaration=True)
                     out.writestr(name,data)
             one=candidate.getvalue()
+            child_volumes=objects[index].findall("./volume")
+            compound=len(child_volumes)==3
+            if compound:
+                from .prusa_colour_compound import qualified_prusa_colour_compound
+                if not qualified_prusa_colour_compound(one):
+                    raise ValueError("Unqualified painted density/cavity volume pair.")
             verified=validate_prusa_material_candidate(
                 one,printer_ini=printer_ini,colour=True,tower=tower,
                 independent_colour=tower is None,
+                compound_colour=compound,
                 painted_layers=layer_node is not None)
             if (verified["objects"]!=1 or len(verified["tools"])!=2 or
                     verified["tools"][0]!=1):
                 raise ValueError("Unsigned native Prusa painted tool assignment.")
             tool=verified["tools"][1]-1
-            child_volumes=objects[index].findall("./volume")
             volume_project=one if len(child_volumes)>1 else None
             layer_bands=[]
             if layer_node is not None:
@@ -165,7 +171,9 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                         receipt.append({"tool":tool,"slanted":slanted,
                                         "slanted_index":_surface_tree(
                                             slanted["painted"],slanted["unpainted"]),
-                                        "bounds":bounds,"layer_bands":layer_bands})
+                                        "bounds":bounds,"layer_bands":layer_bands,
+                                        **({"volume_project":volume_project}
+                                           if volume_project is not None else {})})
                     else:
                         receipt.append({"tool":tool,"curved":surface,"bounds":bounds,
                                     "layer_bands":layer_bands,
@@ -449,8 +457,8 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
         raise WorkerError("Native Prusa multi-model colour omitted required moving wipe purging: "+repr({"selected":active_tools,"deposited":purge}))
     for source in sources:
         if "volume_project" in source:
-            from .modifier_gcode_audit import audit_modifier_positive_e
-            audit_modifier_positive_e(data,source["volume_project"],"prusaslicer")
+            from .prusa_colour_compound import audit_prusa_painted_volume_effects
+            audit_prusa_painted_volume_effects(data,source["volume_project"])
     if base_layer is not None:
         for index,source in enumerate(sources):
             zs=sorted(model_z[index])
