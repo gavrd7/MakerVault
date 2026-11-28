@@ -182,7 +182,7 @@ def build_prusa_multi_colour_candidate(rows, *, printer_ini,
         if (not isinstance(item,dict) or not isinstance(raw,bytes) or
                 not (item.get("colour_paint") or {}).get("regions") or
                 any(item.get(key) for key in (
-                    "modifier_volumes","negative_volumes","support_paint",
+                    "negative_volumes","support_paint",
                     "seam_paint","fuzzy_skin_paint","material_slot"))):
             raise SlicerProfileError(
                 "Prusa independent colour models require native colour-only source facets.")

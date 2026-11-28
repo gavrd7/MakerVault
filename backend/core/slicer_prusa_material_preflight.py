@@ -614,10 +614,18 @@ def prepare_prusa_offline_multi_colour_candidate(
                     for region in regions) or
                 len({region["slot"] for region in regions})!=1 or
                 any(item.get(k) for k in (
-                    "modifier_volumes","negative_volumes","support_paint",
+                    "negative_volumes","support_paint",
                     "seam_paint","fuzzy_skin_paint","material_slot"))):
             raise SlicerProfileError(
                 "Each independent native Prusa colour model needs one signed paint swatch.")
+        from .slicer_modifier_volumes import validate_modifier_volumes
+        try:
+            native_volumes=validate_modifier_volumes(item.get("modifier_volumes"))
+        except (TypeError,ValueError) as exc:
+            raise SlicerProfileError("Invalid native painted model modifier.") from exc
+        if len(native_volumes)>1:
+            raise SlicerProfileError(
+                "Prusa independently painted models require bounded native primitive auditing.")
         source_slots.extend(region["slot"] for region in regions)
     if set(source_slots)!=set(colour_tool_indices):
         raise SlicerProfileError(

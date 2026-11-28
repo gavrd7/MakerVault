@@ -1173,7 +1173,16 @@ export default function SlicerPrepareWorkspace({
              "top_shell_layers","bottom_shell_layers",
              "outer_wall_speed","inner_wall_speed",
              "sparse_infill_speed","top_surface_speed"].includes(key)))) ||
-      (prusaMultiPaint && object.modifier_volumes?.length) ||
+      (prusaMultiPaint && object.modifier_volumes?.length &&
+        !(object.modifier_volumes.length===1 &&
+          ["box","cone","cylinder","disc","sphere","torus"].includes(
+            object.modifier_volumes[0]?.shape) &&
+          ((object.modifier_volumes[0]?.kind==="modifier" &&
+            Object.keys(object.modifier_volumes[0]?.settings||{}).length===1 &&
+            Object.hasOwn(object.modifier_volumes[0]?.settings||{},
+                          "sparse_infill_density")) ||
+           (object.modifier_volumes[0]?.kind==="negative" &&
+            Object.keys(object.modifier_volumes[0]?.settings||{}).length===0)))) ||
       object.negative_volumes?.length ||
       (object.variable_layer_profile?.bands?.length &&
         prusaNativeTools?.mode==="mmu") ||

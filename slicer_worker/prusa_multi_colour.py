@@ -128,6 +128,8 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                     verified["tools"][0]!=1):
                 raise ValueError("Unsigned native Prusa painted tool assignment.")
             tool=verified["tools"][1]-1
+            child_volumes=objects[index].findall("./volume")
+            volume_project=one if len(child_volumes)>1 else None
             layer_bands=[]
             if layer_node is not None:
                 for band in layer_node:
@@ -152,15 +154,21 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                     from .prusa_curved_surface import inspect_prusa_curved_surface
                     surface=inspect_prusa_curved_surface(one,tool)
                     receipt.append({"tool":tool,"curved":surface,"bounds":bounds,
-                                    "layer_bands":layer_bands})
+                                    "layer_bands":layer_bands,
+                                    **({"volume_project":volume_project}
+                                       if volume_project is not None else {})})
                 else:
                     receipt.append({"tool":tool,"mask":mask,"bounds":bounds,
-                                "layer_bands":layer_bands})
+                                "layer_bands":layer_bands,
+                                    **({"volume_project":volume_project}
+                                       if volume_project is not None else {})})
             else:
                 if any(not math.isfinite(n) for box in (front,back) for n in box):
                     raise ValueError("Invalid native Prusa painted wall footprint.")
                 receipt.append({"tool":tool,"painted":front,"unpainted":back,
-                                "bounds":bounds,"layer_bands":layer_bands})
+                                "bounds":bounds,"layer_bands":layer_bands,
+                                    **({"volume_project":volume_project}
+                                       if volume_project is not None else {})})
         # Neither object may overlap any face region of the other, otherwise
         # extrusion toolpaths cannot be attributed to independent sources.
         for i,left in enumerate(receipt):
@@ -354,6 +362,10 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                 "Native Prusa multi-colour G-code changed independent wall material.")
     if tower is not None and any(purge[t]<10 for t in active_tools):
         raise WorkerError("Native Prusa multi-model colour omitted required wipe purging.")
+    for source in sources:
+        if "volume_project" in source:
+            from .modifier_gcode_audit import audit_modifier_positive_e
+            audit_modifier_positive_e(data,source["volume_project"],"prusaslicer")
     if base_layer is not None:
         for index,source in enumerate(sources):
             zs=sorted(model_z[index])

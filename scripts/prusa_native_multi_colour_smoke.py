@@ -247,6 +247,30 @@ def main(binary,vendor):
         print("PASS: expanded native T4/T2/T4 painted ModelParts",
               proof,hashlib.sha256(gcode).hexdigest(),flush=True)
 
+    # Independently selected and bound native density modifier on first
+    # painted model; the second retains its own unmodified material.
+    from scripts.prusa_native_colour_composition_smoke import primitive
+    modified_rows=[({**rows[0][0],
+        "modifier_volumes":[primitive("modifier",-41)]},rows[0][1]),rows[1]]
+    modified=build_prusa_multi_colour_candidate(
+        modified_rows,printer_ini=printer,colour_tool_indices={1:1,2:2},
+        bed_width=250,bed_depth=210)
+    modified=add_prusa_native_wipe_tower(
+        modified,x_mm=55,y_mm=150,rotation_deg=0,
+        bed_width=250,bed_depth=210)
+    with TemporaryDirectory(prefix="prusa-independent-painted-modifier-") as folder:
+        work=Path(folder)
+        for name,data in (("input.3mf",modified),("printer.ini",printer),
+                          ("filament.ini",palette),("process.ini",process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-colour.marker").write_text("v1")
+        _,gcode=run_prusa_mmu_with_numeric_recheck(
+            run_prusa,Path(binary),work,timeout_seconds=300,max_bytes=64*1024*1024)
+        proof=audit_prusa_multi_colour_gcode(
+            gcode,modified,printer_ini=printer,tower=(55,150,0,250,210))
+        print("PASS: separate native painted ModelPart with typed modifier",
+              proof,flush=True)
+
     # Two different source-signed split masks on separate models.
     def split(paint):
         patch=paint["regions"][0]["patches"][0]
