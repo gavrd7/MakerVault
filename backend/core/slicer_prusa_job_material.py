@@ -203,6 +203,14 @@ def prepare_prusa_workbench_material(job, *, settings=None):
                 isinstance(row.get("seam_paint"),dict) and
                 row["seam_paint"].get("regions")):
             rejected.remove("seam_paint")
+        if ("support_paint" in rejected and single_colour and
+                kind=="single_nozzle_changer" and
+                isinstance(row.get("support_paint"),dict) and
+                row["support_paint"].get("regions")):
+            # Owner preflight and worker independently verify the signed
+            # T1 colour wall, separate downward enforcer triangles, native
+            # manual-only support and real moving-E support deposition.
+            rejected.remove("support_paint")
         if ("fuzzy_skin_paint" in rejected and single_colour and
                 kind=="single_nozzle_changer" and
                 isinstance(row.get("fuzzy_skin_paint"),dict) and
