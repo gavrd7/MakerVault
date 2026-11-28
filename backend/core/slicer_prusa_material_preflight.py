@@ -18,7 +18,7 @@ from slicer_worker.prusa_material_validation import validate_prusa_material_cand
 def prepare_prusa_offline_mmu_candidate(
     *, owner_id, printer_profile, process_profile, filament_profiles,
     rows, tools, purge_matrix, tower_xy, bed_width, bed_depth,
-    process_overrides=None
+    process_overrides=None, display_colours=None
 ):
     """Return a validated candidate, not a user-uploadable/dispatchable job.
 
@@ -54,7 +54,7 @@ def prepare_prusa_offline_mmu_candidate(
         raise SlicerProfileError("This research route is for an MMU changer, not XL independent tools.")
     if len(filaments) != topology["logical_tool_count"]:
         raise SlicerProfileError("Each native MMU tool requires its own owned filament preset.")
-    palette = compile_prusa_filament_palette(printer, filaments)
+    palette = compile_prusa_filament_palette(printer, filaments, display_colours=display_colours)
     print_settings = compile_prusa_purge_matrix(printer, process, purge_matrix)
     project, assigned = build_prusa_multitool_candidate(
         rows, printer_ini=printer, tools=tools,
@@ -78,7 +78,7 @@ def prepare_prusa_offline_mmu_candidate(
 
 def prepare_prusa_offline_xl_candidate(
     *, owner_id, printer_profile, process_profile, filament_profiles,
-    rows, tools, bed_width, bed_depth, process_overrides=None
+    rows, tools, bed_width, bed_depth, process_overrides=None, display_colours=None
 ):
     """Research-only independent-toolhead model assignment, no MMU purge.
 
@@ -109,7 +109,7 @@ def prepare_prusa_offline_xl_candidate(
     if (topology["kind"] not in ("independent_tools", "indx") or
             len(filaments) != topology["logical_tool_count"]):
         raise SlicerProfileError("Prusa XL candidate needs one preset per independent toolhead.")
-    palette = compile_prusa_filament_palette(printer, filaments)
+    palette = compile_prusa_filament_palette(printer, filaments, display_colours=display_colours)
     project, assignment = build_prusa_multitool_candidate(
         rows, printer_ini=printer, tools=tools,
         bed_width=bed_width, bed_depth=bed_depth)
@@ -200,7 +200,7 @@ def prepare_prusa_offline_colour_candidate(
     *, owner_id, printer_profile, process_profile, filament_profiles,
     rows, tools, purge_matrix, tower_xy, bed_width, bed_depth,
     colour_slot=None, colour_tool=None, colour_tool_indices=None,
-    process_overrides=None
+    process_overrides=None, display_colours=None
 ):
     """Compile exactly one fingerprinted MMU front-painted STL with private profiles."""
     if (type(owner_id) is not int or owner_id<1 or
@@ -247,7 +247,7 @@ def prepare_prusa_offline_colour_candidate(
         resolved_prusa_profile(process_profile),
         {} if process_overrides is None else process_overrides)
     filaments=[resolved_prusa_profile(profile) for profile in filament_profiles]
-    palette=compile_prusa_filament_palette(printer,filaments)
+    palette=compile_prusa_filament_palette(printer,filaments,display_colours=display_colours)
     native_process=compile_prusa_purge_matrix(printer,process,purge_matrix)
     from .slicer_prusa_colour_project import build_prusa_colour_candidate
     from .slicer_modifier_volumes import validate_modifier_volumes
@@ -430,7 +430,7 @@ def slice_prusa_offline_colour_candidate(job_id, **prepared):
 def prepare_prusa_offline_xl_colour_candidate(
     *, owner_id, printer_profile, process_profile, filament_profiles,
     rows, tools, bed_width, bed_depth, colour_tool_indices,
-    process_overrides=None,
+    process_overrides=None, display_colours=None,
 ):
     """Owner-scoped native XL one- or two-wall paint, no MMU purge or dispatch."""
     from .slicer_prusa_colour_project import build_prusa_colour_candidate
@@ -470,7 +470,7 @@ def prepare_prusa_offline_xl_colour_candidate(
         resolved_prusa_profile(process_profile),
         {} if process_overrides is None else process_overrides)
     filaments=[resolved_prusa_profile(profile) for profile in filament_profiles]
-    palette=compile_prusa_filament_palette(printer,filaments)
+    palette=compile_prusa_filament_palette(printer,filaments,display_colours=display_colours)
     from .slicer_modifier_volumes import validate_modifier_volumes
     from .slicer_prusa_colour_project import qualified_prusa_painted_volume_stack
     try:
@@ -637,7 +637,8 @@ def slice_prusa_offline_xl_colour_candidate(job_id, **prepared):
 def prepare_prusa_offline_multi_colour_candidate(
     *, owner_id,printer_profile,process_profile,filament_profiles,
     rows,tools,bed_width,bed_depth,
-    colour_tool_indices,process_overrides=None,purge_matrix=None,tower_xy=None
+    colour_tool_indices,process_overrides=None,purge_matrix=None,tower_xy=None,
+    display_colours=None
 ):
     """Compile independently painted private ModelParts on native material tools.
 
@@ -718,7 +719,7 @@ def prepare_prusa_offline_multi_colour_candidate(
         {} if process_overrides is None else process_overrides)
     filament=compile_prusa_filament_palette(
         printer,[resolved_prusa_profile(profile)
-                 for profile in filament_profiles])
+                 for profile in filament_profiles],display_colours=display_colours)
     if changer:
         if any((item.get("variable_layer_profile") or {}).get("bands")
                for item,_ in rows):
