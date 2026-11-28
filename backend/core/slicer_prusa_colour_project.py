@@ -197,11 +197,12 @@ def build_prusa_multi_colour_candidate(rows, *, printer_ini,
         raise SlicerProfileError("Prusa multiple painted models need two to 200 signed sources.")
     for item, raw in rows:
         if (not isinstance(item,dict) or not isinstance(raw,bytes) or
-                not (item.get("colour_paint") or {}).get("regions") or
                 any(item.get(key) for key in (
                     "negative_volumes","material_slot"))):
             raise SlicerProfileError(
-                "Prusa independent colour models require native colour-only source facets.")
+                "Prusa mixed ModelParts need valid private source geometry.")
+    if not any((item.get("colour_paint") or {}).get("regions") for item,_ in rows):
+        raise SlicerProfileError("Native mixed ModelParts require a signed painted source.")
     from .slicer_prusa_layer_ranges import prusa_layer_config_ranges, PATH as LAYER_PATH
     if (prusa_machine_topology(printer_ini)["kind"]=="single_nozzle_changer" and
             any((item.get("variable_layer_profile") or {}).get("bands") for item,_ in rows)):
@@ -210,6 +211,36 @@ def build_prusa_multi_colour_candidate(rows, *, printer_ini,
     projects=[]
     for item,raw in rows:
         volumes=validate_modifier_volumes(item.get("modifier_volumes"))
+        painted=bool((item.get("colour_paint") or {}).get("regions"))
+        if not painted:
+            if (volumes or item.get("variable_layer_profile") or
+                    any(item.get(channel) for channel in
+                        ("support_paint","seam_paint","fuzzy_skin_paint"))):
+                raise SlicerProfileError(
+                    "Plain native ModelParts cannot contain unqualified mixed edits.")
+            if item.get("colour_paint"):
+                raise SlicerProfileError("Plain native ModelPart has unbound paint.")
+            plain=build_prusa_native_3mf(
+                [(item,raw)],bed_width=bed_width,bed_depth=bed_depth)
+            # A plain T0 volume still needs an explicit Prusa native
+            # extruder binding inside a multi-tool project.
+            plain_parts={}
+            with zipfile.ZipFile(io.BytesIO(plain)) as source_archive:
+                plain_parts={name:source_archive.read(name)
+                             for name in source_archive.namelist()}
+            cfg=SafeET.fromstring(plain_parts["Metadata/Slic3r_PE_model.config"])
+            volume=cfg.find("./object/volume")
+            ET.SubElement(volume,"metadata",{
+                "type":"volume","key":"extruder","value":"1"})
+            plain_parts["Metadata/Slic3r_PE_model.config"]=ET.tostring(
+                cfg,encoding="utf-8",xml_declaration=True)
+            output=io.BytesIO()
+            with zipfile.ZipFile(output,"w",compression=zipfile.ZIP_DEFLATED,
+                                 allowZip64=False) as dst:
+                for name,payload in plain_parts.items():
+                    dst.writestr(name,payload)
+            projects.append(output.getvalue())
+            continue
         if not qualified_prusa_painted_volume_stack(volumes):
             raise SlicerProfileError(
                 "Prusa independently painted models require signed native density/cavity volumes.")
@@ -297,7 +328,9 @@ def build_prusa_multi_colour_candidate(rows, *, printer_ini,
         native_xml=native_xml.replace(
             b' '+namespace+b':'+local_name.encode()+b'=',
             b' slic3rpe:'+local_name.encode()+b'=')
-    if native_xml.count(b'slic3rpe:mmu_segmentation=')<len(rows):
+    if native_xml.count(b'slic3rpe:mmu_segmentation=')<sum(
+            bool((item.get("colour_paint") or {}).get("regions"))
+            for item,_ in rows):
         raise SlicerProfileError("Prusa source paint metadata lost during merge.")
     parts["3D/3dmodel.model"]=native_xml
     layer_ranges=prusa_layer_config_ranges(rows)
