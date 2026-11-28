@@ -40,9 +40,9 @@ class PrusaFilamentPaletteTests(TestCase):
             printer, profiles, display_colours=(
                 "#FADD4D", None, "#112233", "#445566", "#778899"))
         self.assertIn(
-            b"filament_colour = #FADD4D,#FFFFFF,#112233,#445566,#778899\\n",
+            b"filament_colour = #FADD4D,#FFFFFF,#112233,#445566,#778899\n",
             result)
-        self.assertIn(b"temperature = 200,201,202,203,204\\n", result)
+        self.assertIn(b"temperature = 200,201,202,203,204\n", result)
         self.assertTrue(all(b"filament_colour" not in p for p in profiles))
 
     def test_native_display_palette_supports_eight_independent_heads(self):
