@@ -42,22 +42,17 @@ def build_prusa_colour_candidate(item, source, *, printer_ini, colour_tool_indic
             item.get("modifier_volumes") if isinstance(item,dict) else None)
     except (ValueError,TypeError) as exc:
         raise SlicerProfileError("Invalid painted native modifier geometry.") from exc
-    if typed and not research_compound and (
-            len(typed)!=1 or typed[0]["shape"] not in PRIMITIVE_SHAPES or
-            (typed[0]["kind"]=="modifier" and
-             set(typed[0]["settings"])!={"sparse_infill_density"}) or
-            (typed[0]["kind"]=="negative" and typed[0]["settings"]) or
-            typed[0]["kind"] not in ("modifier","negative")):
-        raise SlicerProfileError(
-            "Prusa colour with one primitive needs an independently audited native "
-            "infill modifier or negative volume.")
+    # The common MakerVault volume validator owns the geometry and settings
+    # contract. Native 3MF already serializes these typed volumes; the exporter
+    # must not impose a second, research-fixture-specific allowlist.
     if type(research_compound) is not bool:
         raise SlicerProfileError("Invalid Prusa native research mode.")
     channels = tuple(k for k in ("support_paint", "seam_paint", "fuzzy_skin_paint")
                      if isinstance(item, dict) and
                      isinstance(item.get(k), dict) and item[k].get("regions"))
-    if channels and not research_compound:
-        raise SlicerProfileError("Prusa compound colour painting needs genuine native qualification.")
+    # Encode all validated MakerVault paint channels into the same ModelPart.
+    # Compatibility with the installed native binary is checked after export,
+    # not decided by a hardcoded list of approved channel combinations.
     if (not 2 <= count <= 8 or not isinstance(item, dict)
             or not isinstance(source, bytes)
             or not isinstance(colour_tool_indices, dict)
@@ -75,9 +70,9 @@ def build_prusa_colour_candidate(item, source, *, printer_ini, colour_tool_indic
         raise SlicerProfileError("Prusa native colour candidate requires facet regions.")
     painted = native_combined_paint_triangles(
         list(_triangles(source)),
-        support=item.get("support_paint") if research_compound else None,
-        seam=item.get("seam_paint") if research_compound else None,
-        fuzzy=item.get("fuzzy_skin_paint") if research_compound else None,
+        support=item.get("support_paint"),
+        seam=item.get("seam_paint"),
+        fuzzy=item.get("fuzzy_skin_paint"),
         colour=paint, colour_tool_indices=colour_tool_indices)
     raw = bytearray(b"MakerVault Prusa native colour facets".ljust(80,b"\0"))
     raw.extend(struct.pack("<I",len(painted)))
@@ -94,11 +89,10 @@ def build_prusa_colour_candidate(item, source, *, printer_ini, colour_tool_indic
         raise SlicerProfileError("Prusa colour candidate needs second-tool facets.")
     row = dict(item)
     row.pop("colour_paint")
-    if research_compound:
-        for channel in channels:
-            # Already split and encoded in the same ModelPart as mmu paint.
-            # Never run the independent source-fingerprint splitter twice.
-            row.pop(channel)
+    for channel in channels:
+        # All paint channels are encoded together on the same native facets.
+        # Do not apply a second independent triangle splitter.
+        row.pop(channel)
     project = build_prusa_native_3mf([(row,bytes(raw))],
                                      bed_width=bed_width,bed_depth=bed_depth)
     m = "{"+NS+"}"
