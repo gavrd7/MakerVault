@@ -442,85 +442,6 @@ def main(binary,vendor):
             gcode,mixed,printer_ini=printer,tower=(55,150,0,250,210))
         print("PASS: native multi-object curved and planar paint",proof,flush=True)
 
-    # A rotated vertical wall is still a native Prusa painted ModelPart.
-    # The original XY-axis heuristic cannot classify its 30-degree face;
-    # use the trusted triangle BVH and require real source-local T1 extrusion.
-    rotated=build_prusa_colour_candidate(
-        {**rows[0][0],"rotation_deg":30,
-         "colour_paint":split(rows[0][0]["colour_paint"])},
-        rows[0][1],printer_ini=xl_profile,colour_tool_indices={1:1},
-        bed_width=360,bed_depth=360)
-    from slicer_worker.prusa_offline_contract import validate_prusa_offline_xl_colour_inputs
-    rotated_receipt=validate_prusa_offline_xl_colour_inputs(
-        project=rotated,printer=xl_profile,filament=xl_filament,
-        process=xl_process,tool=1)
-    assert rotated_receipt["partial_planar_xy"],rotated_receipt
-    with TemporaryDirectory(prefix="prusa-xl-rotated-vertical-colour-") as folder:
-        work=Path(folder)
-        for name,data in (("input.3mf",rotated),("printer.ini",xl_profile),
-                          ("filament.ini",xl_filament),("process.ini",xl_process)):
-            (work/name).write_bytes(data)
-        (work/"prusa-offline-xl-colour.marker").write_text("v1")
-        run_prusa(Path(binary),work,timeout_seconds=300)
-        from slicer_worker.prusa_curved_surface import audit_prusa_curved_surface_gcode
-        surface_proof=audit_prusa_curved_surface_gcode(
-            (work/"output.gcode").read_bytes(),rotated,tool=1,allow_planar=True)
-        print("PASS: XL5 rotated vertical full-wall 3-D facet colour",
-              surface_proof,flush=True)
-
-    # The same native signed arbitrary vertical brush should be exercised
-    # against a shared-nozzle MMU with real wipe-tower purging. Keep MMU
-    # admission blocked until this independent binary proof qualifies.
-    rotated_mmu=build_prusa_colour_candidate(
-        {**rows[0][0],"rotation_deg":30,
-         "colour_paint":split(rows[0][0]["colour_paint"])},
-        rows[0][1],printer_ini=printer,colour_tool_indices={1:1},
-        bed_width=250,bed_depth=210)
-    rotated_mmu=add_prusa_native_wipe_tower(
-        rotated_mmu,x_mm=55,y_mm=150,rotation_deg=0,
-        bed_width=250,bed_depth=210)
-    with TemporaryDirectory(prefix="prusa-mmu-rotated-vertical-colour-") as folder:
-        work=Path(folder)
-        for name,data in (("input.3mf",rotated_mmu),("printer.ini",printer),
-                          ("filament.ini",palette),("process.ini",process)):
-            (work/name).write_bytes(data)
-        (work/"prusa-offline-colour.marker").write_text("v1")
-        _,gcode=run_prusa_mmu_with_numeric_recheck(
-            run_prusa,Path(binary),work,timeout_seconds=300,
-            max_bytes=64*1024*1024,
-            output_audit=lambda candidate:audit_prusa_curved_surface_gcode(
-                candidate,rotated_mmu,tool=1,tower=(55,150,0,250,210),
-                allow_planar=True))
-        proof=audit_prusa_curved_surface_gcode(
-            gcode,rotated_mmu,tool=1,tower=(55,150,0,250,210),
-            allow_planar=True)
-        print("PASS: MMU5 rotated partial vertical facet and native purging",
-              proof,flush=True)
-
-    # A rotated partial face must retain its material ownership when placed
-    # beside a differently painted model on the shared XL5 plate.
-    xl_rotated_rows=[({**rows[0][0],"rotation_deg":30,
-        "colour_paint":split(rows[0][0]["colour_paint"])},rows[0][1]),rows[1]]
-    xl_rotated_plate=build_prusa_multi_colour_candidate(
-        xl_rotated_rows,printer_ini=xl_profile,
-        colour_tool_indices={1:1,2:2},bed_width=360,bed_depth=360)
-    rotated_parts=inspect_prusa_multi_colour(
-        xl_rotated_plate,printer_ini=xl_profile,tower=None)
-    assert "planar_xy" in rotated_parts[0] and "painted" in rotated_parts[1]
-    with TemporaryDirectory(prefix="prusa-xl-multi-rotated-surface-") as folder:
-        work=Path(folder)
-        for name,data in (("input.3mf",xl_rotated_plate),
-                          ("printer.ini",xl_profile),
-                          ("filament.ini",xl_filament),("process.ini",xl_process)):
-            (work/name).write_bytes(data)
-        (work/"prusa-offline-xl-colour.marker").write_text("v1")
-        run_prusa(Path(binary),work,timeout_seconds=300)
-        two_paint_proof=audit_prusa_multi_colour_gcode(
-            (work/"output.gcode").read_bytes(),xl_rotated_plate,
-            printer_ini=xl_profile,tower=None)
-        print("PASS: XL5 independent rotated split-surface colour with separate model",
-              two_paint_proof,flush=True)
-
     # The same XL5 signed 30-degree planar mask must retain its native
     # T1 material identity when sliced beside an independently painted cube.
     from slicer_worker.prusa_slanted_surface import inspect_prusa_slanted_surface
@@ -668,6 +589,85 @@ def main(binary,vendor):
             process_ini=xl_process)
         print("PASS: native XL5 combined paint, modifier/cavity and layer schedule",
               compound_proof,layer_proof,flush=True)
+
+    # A rotated vertical wall is still a native Prusa painted ModelPart.
+    # The original XY-axis heuristic cannot classify its 30-degree face;
+    # use the trusted triangle BVH and require real source-local T1 extrusion.
+    rotated=build_prusa_colour_candidate(
+        {**rows[0][0],"rotation_deg":30,
+         "colour_paint":split(rows[0][0]["colour_paint"])},
+        rows[0][1],printer_ini=xl_profile,colour_tool_indices={1:1},
+        bed_width=360,bed_depth=360)
+    from slicer_worker.prusa_offline_contract import validate_prusa_offline_xl_colour_inputs
+    rotated_receipt=validate_prusa_offline_xl_colour_inputs(
+        project=rotated,printer=xl_profile,filament=xl_filament,
+        process=xl_process,tool=1)
+    assert rotated_receipt["partial_planar_xy"],rotated_receipt
+    with TemporaryDirectory(prefix="prusa-xl-rotated-vertical-colour-") as folder:
+        work=Path(folder)
+        for name,data in (("input.3mf",rotated),("printer.ini",xl_profile),
+                          ("filament.ini",xl_filament),("process.ini",xl_process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-xl-colour.marker").write_text("v1")
+        run_prusa(Path(binary),work,timeout_seconds=300)
+        from slicer_worker.prusa_curved_surface import audit_prusa_curved_surface_gcode
+        surface_proof=audit_prusa_curved_surface_gcode(
+            (work/"output.gcode").read_bytes(),rotated,tool=1,allow_planar=True)
+        print("PASS: XL5 rotated vertical full-wall 3-D facet colour",
+              surface_proof,flush=True)
+
+    # The same native signed arbitrary vertical brush should be exercised
+    # against a shared-nozzle MMU with real wipe-tower purging. Keep MMU
+    # admission blocked until this independent binary proof qualifies.
+    rotated_mmu=build_prusa_colour_candidate(
+        {**rows[0][0],"rotation_deg":30,
+         "colour_paint":split(rows[0][0]["colour_paint"])},
+        rows[0][1],printer_ini=printer,colour_tool_indices={1:1},
+        bed_width=250,bed_depth=210)
+    rotated_mmu=add_prusa_native_wipe_tower(
+        rotated_mmu,x_mm=55,y_mm=150,rotation_deg=0,
+        bed_width=250,bed_depth=210)
+    with TemporaryDirectory(prefix="prusa-mmu-rotated-vertical-colour-") as folder:
+        work=Path(folder)
+        for name,data in (("input.3mf",rotated_mmu),("printer.ini",printer),
+                          ("filament.ini",palette),("process.ini",process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-colour.marker").write_text("v1")
+        _,gcode=run_prusa_mmu_with_numeric_recheck(
+            run_prusa,Path(binary),work,timeout_seconds=300,
+            max_bytes=64*1024*1024,
+            output_audit=lambda candidate:audit_prusa_curved_surface_gcode(
+                candidate,rotated_mmu,tool=1,tower=(55,150,0,250,210),
+                allow_planar=True))
+        proof=audit_prusa_curved_surface_gcode(
+            gcode,rotated_mmu,tool=1,tower=(55,150,0,250,210),
+            allow_planar=True)
+        print("PASS: MMU5 rotated partial vertical facet and native purging",
+              proof,flush=True)
+
+    # A rotated partial face must retain its material ownership when placed
+    # beside a differently painted model on the shared XL5 plate.
+    xl_rotated_rows=[({**rows[0][0],"rotation_deg":30,
+        "colour_paint":split(rows[0][0]["colour_paint"])},rows[0][1]),rows[1]]
+    xl_rotated_plate=build_prusa_multi_colour_candidate(
+        xl_rotated_rows,printer_ini=xl_profile,
+        colour_tool_indices={1:1,2:2},bed_width=360,bed_depth=360)
+    rotated_parts=inspect_prusa_multi_colour(
+        xl_rotated_plate,printer_ini=xl_profile,tower=None)
+    assert "planar_xy" in rotated_parts[0] and "painted" in rotated_parts[1]
+    with TemporaryDirectory(prefix="prusa-xl-multi-rotated-surface-") as folder:
+        work=Path(folder)
+        for name,data in (("input.3mf",xl_rotated_plate),
+                          ("printer.ini",xl_profile),
+                          ("filament.ini",xl_filament),("process.ini",xl_process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-xl-colour.marker").write_text("v1")
+        run_prusa(Path(binary),work,timeout_seconds=300)
+        two_paint_proof=audit_prusa_multi_colour_gcode(
+            (work/"output.gcode").read_bytes(),xl_rotated_plate,
+            printer_ini=xl_profile,tower=None)
+        print("PASS: XL5 independent rotated split-surface colour with separate model",
+              two_paint_proof,flush=True)
 
     with TemporaryDirectory(prefix="prusa-xl-multi-angled-") as folder:
         work=Path(folder)
