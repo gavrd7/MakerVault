@@ -348,3 +348,15 @@ test("Existing MakerVault support painter reaches only signed Prusa MMU T1 colou
                        "variable_layer_profile"])
     assert.match(support,new RegExp(other));
 });
+
+
+test("Prusa native mixed painted/plain plates use the existing material tool UI",()=>{
+  assert.match(editor,/models\.some\(model=>model\.colour_paint\?\.regions\?\.length\)/);
+  assert.match(editor,/models\.every\(model=>!model\.colour_paint\?\.regions\?\.length \|\|/);
+  assert.match(prepare,/objects\.some\(object=>object\.colour_paint\?\.regions\?\.length\)/);
+  assert.match(prepare,/objects\.every\(object=>!object\.colour_paint\?\.regions\?\.length \|\|/);
+  assert.match(prepare,/prusaMultiPaint && !object\.colour_paint\?\.regions\?\.length/);
+  assert.match(prepare,/object\.modifier_volumes\?\.length \|\| object\.variable_layer_profile\?\.bands\?\.length/);
+  assert.match(workbench,/form\.engine==="prusaslicer" && prusaNativeOffline/);
+  assert.match(editor,/value\.model_tools\.every\(row=>row\.tool===1\)/);
+});
