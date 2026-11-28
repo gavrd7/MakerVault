@@ -68,7 +68,8 @@ def audit_prusa_positive_e(data: bytes) -> dict[str, int]:
 
 
 def run_prusa_mmu_with_numeric_recheck(
-        runner, binary, workdir, *, timeout_seconds, max_bytes, output_audit=None):
+        runner, binary, workdir, *, timeout_seconds, max_bytes, output_audit=None,
+        retry_native_failure=False):
     """Bounded offline-only recovery from intermittent native coordinate overflow.
 
     The pinned Prusa 2.9.7 MMU multi-tool and painted-facet routes have emitted
@@ -77,7 +78,8 @@ def run_prusa_mmu_with_numeric_recheck(
     and require the original strict numeric audit on every candidate.
     For explicitly signed multi-model MMU painting, a worker-owned output
     callback may also reject an intermittent *missing moving wipe purge*.
-    A new native subprocess must then regenerate the complete G-code within
+    Explicitly qualified callers may also retry an intermittent CLI failure;
+    every new native process must regenerate complete G-code within
     the same three-attempt, single-deadline envelope. No unsafe output is
     modified, accepted or sent to a printer; all other audit failures fail
     immediately. Independent-head and other engines do not use recovery.
@@ -88,6 +90,8 @@ def run_prusa_mmu_with_numeric_recheck(
         raise WorkerError("Invalid Prusa numeric recovery timeout.")
     if output_audit is not None and not callable(output_audit):
         raise WorkerError("Invalid Prusa output qualification callback.")
+    if type(retry_native_failure) is not bool:
+        raise WorkerError("Invalid Prusa native retry policy.")
     deadline = time.monotonic() + timeout_seconds
     output = workdir / "output.gcode"
     for attempt in range(3):
@@ -104,7 +108,15 @@ def run_prusa_mmu_with_numeric_recheck(
         remaining = deadline - time.monotonic()
         if remaining < 1:
             raise WorkerError("Prusa native numeric recovery time budget exhausted.")
-        receipt = runner(binary, workdir, timeout_seconds=max(1, int(remaining)))
+        try:
+            receipt = runner(binary, workdir, timeout_seconds=max(1, int(remaining)))
+        except WorkerError as exc:
+            # Only an explicitly qualified caller may retry a transient CLI
+            # failure. Never accept a partial output or skip post-slice audits.
+            if (retry_native_failure and attempt < 2 and
+                    str(exc) == "Slicing engine failed. Check the selected native presets."):
+                continue
+            raise
         try:
             data = output.read_bytes()
         except OSError as exc:
