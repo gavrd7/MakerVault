@@ -188,18 +188,19 @@ def validate_prusa_material_candidate(data, *, printer_ini, tools=None, colour=F
                 meta={node.get("key"):node.get("value") for node in entries}
                 if len(entries)!=len(meta):
                     _refuse()
+                # Validate the same bounded native Volume settings accepted
+                # by the shared Prusa 3MF project validator. The isolated
+                # native slicer owns process semantics; do not reintroduce a
+                # fixture-specific fill-density-only restriction here.
+                native_volume_keys={"fill_density","perimeters",
+                                    "top_solid_layers","bottom_solid_layers"}
+                volume_settings=set(meta)-{"volume_type"}
                 modifier=(meta.get("volume_type")=="ParameterModifier" and
-                          set(meta)=={"volume_type","fill_density"})
+                          bool(volume_settings) and
+                          volume_settings<=native_volume_keys)
                 negative=meta=={"volume_type":"NegativeVolume"}
                 if not (modifier or negative):
                     _refuse()
-                if modifier:
-                    try:
-                        density=float(meta["fill_density"].removesuffix("%"))
-                    except (ValueError,TypeError):
-                        _refuse()
-                    if not math.isfinite(density) or not 0<=density<=100:
-                        _refuse()
             model_part_end=int(volumes[0].get("lastid","-1"))
             if (not 0<=model_part_end<len(facets) or
                     any(PAINT in face.attrib
