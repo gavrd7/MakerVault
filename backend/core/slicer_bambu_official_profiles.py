@@ -19,15 +19,25 @@ BASE = f"https://raw.githubusercontent.com/{SOURCE}/{REF}/resources/profiles"
 # Exclude blacklist.json: it is not a profile catalogue.
 VENDORS = ("BBL", "Anker", "Anycubic", "Creality", "Elegoo", "Geeetech",
            "Prusa", "Qidi", "Tronxy", "Vivedino", "Voron", "Voxelab")
+def _release(version):
+    from .slicer_official_release_resolver import resolve_official_release
+    return resolve_official_release(ENGINE, version)
+
+
+def _base(version):
+    release = _release(version)
+    return f"https://raw.githubusercontent.com/{release.source}/{release.ref}/resources/profiles"
+
+
 MAX_INDEX = 512 * 1024
 MAX_MODEL = 256 * 1024
 
 
-@lru_cache(maxsize=4)
-def _entries(vendor="BBL"):
+@lru_cache(maxsize=128)
+def _entries(vendor="BBL", version=ENGINE_VERSION):
     if vendor not in VENDORS:
         raise OfficialProfileError("Unknown Bambu official profile vendor.")
-    index, _ = _get_json(f"{BASE}/{vendor}.json", MAX_INDEX)
+    index, _ = _get_json(f"{_base(version)}/{vendor}.json", MAX_INDEX)
     models = index.get("machine_model_list")
     if not isinstance(models, list) or len(models) > 1000:
         raise OfficialProfileError("Bambu vendor model catalogue is unavailable.")
@@ -50,13 +60,14 @@ def _entries(vendor="BBL"):
     return result
 
 
-def available_bambu_vendors():
+def available_bambu_vendors(version=ENGINE_VERSION):
+    _release(version)
     return [{"id": vendor, "label": "Bambu Lab" if vendor == "BBL" else vendor}
             for vendor in VENDORS]
 
 
-def official_catalogue_models(vendor="BBL"):
-    return sorted(_entries(vendor), key=str.casefold)
+def official_catalogue_models(vendor="BBL", version=ENGINE_VERSION):
+    return sorted(_entries(vendor) if version == ENGINE_VERSION else _entries(vendor, version), key=str.casefold)
 
 
 def search_bambu_profiles(query, kind, vendor="BBL", printer_model=None):
