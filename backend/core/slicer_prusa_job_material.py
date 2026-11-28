@@ -207,6 +207,21 @@ def prepare_prusa_workbench_material(job, *, settings=None):
                 kind=="single_nozzle_changer" and
                 isinstance(row.get("support_paint"),dict) and
                 row["support_paint"].get("regions")):
+            # Check the existing MakerVault semantic-paint contract before
+            # owner/source resolution. Never treat an unversioned placeholder
+            # or empty paint region as permission to enter the MMU route.
+            from .slicer_support_painting import validate_support_paint
+            try:
+                native_support=validate_support_paint(row["support_paint"])
+            except (ValueError,TypeError,KeyError) as exc:
+                raise SlicerProfileError(
+                    "Prusa MMU colour/support requires signed support paint patches."
+                ) from exc
+            if (len(native_support["regions"])!=1 or
+                    native_support["regions"][0]["slot"]!=0):
+                raise SlicerProfileError(
+                    "Prusa combined colour/support needs one manual enforcer."
+                )
             # Owner preflight and worker independently verify the signed
             # T1 colour wall, separate downward enforcer triangles, native
             # manual-only support and real moving-E support deposition.
