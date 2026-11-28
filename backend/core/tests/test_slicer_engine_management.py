@@ -65,7 +65,7 @@ class EngineManagementAPITests(TestCase):
             with self.subTest(data=data):
                 response = self.client.post(self.endpoint, data=data,
                                             content_type="application/json")
-                expected = 503 if data.get("engine") == "crealityprint" and set(data) == {
+                expected = 409 if data.get("engine") == "crealityprint" and set(data) == {
                     "engine", "version", "action", "release_sha256"} else 400
                 self.assertEqual(response.status_code, expected)
         self.assertFalse(SlicerEngineOperation.objects.exists())
@@ -226,7 +226,8 @@ class EngineManagementAPITests(TestCase):
             if path == "/status":
                 return {"operations": []}
             raise AssertionError("Unsupported download must not reach installer")
-        with patch("core.slicer_engine_management_api.installer_request", side_effect=installer):
+        with patch("core.slicer_engine_management_api.installer_request", side_effect=installer), \
+                patch("core.slicer_official_release_resolver._get_json", side_effect=__import__("core.slicer_official_profiles", fromlist=["OfficialProfileError"]).OfficialProfileError("Unavailable")):
             listing = self.client.get(self.endpoint).json()["approved_releases"]
             self.assertEqual(listing, [row for row in releases if row["version"] != "99.99.99"])
             for engine in engines:
