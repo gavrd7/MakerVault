@@ -25,7 +25,9 @@ def payload(engine="orcaslicer", version="2.5.0"):
 class ProductionModifierProtocolTests(unittest.TestCase):
     def test_orca_and_bambu_only_approved_versions_admit_exact_fixture(self):
         for engine, version in (("orcaslicer", "2.5.0"),
-                                ("bambustudio", "02.09.01.70")):
+                                ("bambustudio", "02.09.01.70"),
+                                ("bambustudio", "02.10.00.00"),
+                                ("crealityprint", "7.3.2")):
             with self.subTest(engine=engine):
                 decoded = _decode_payload(payload(engine, version))
                 self.assertTrue(decoded["native_modifier_project"])
