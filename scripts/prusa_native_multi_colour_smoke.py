@@ -442,63 +442,6 @@ def main(binary,vendor):
             gcode,mixed,printer_ini=printer,tower=(55,150,0,250,210))
         print("PASS: native multi-object curved and planar paint",proof,flush=True)
 
-    # One independently painted XL5 ModelPart must retain the same native
-    # signed modifier + negative body effect used by multi-object XL5.
-    xl_solo=build_prusa_colour_candidate(
-        {**rows[0][0],"modifier_volumes":[
-            primitive("modifier",-41),primitive("negative",-29)]},
-        rows[0][1],printer_ini=xl_profile,colour_tool_indices={1:1},
-        bed_width=360,bed_depth=360,research_compound=True)
-    solo_receipt=validate_prusa_offline_xl_colour_inputs(
-        project=xl_solo,printer=xl_profile,filament=xl_filament,
-        process=xl_process,tool=1)
-    assert solo_receipt["offline_only"],solo_receipt
-    with TemporaryDirectory(prefix="prusa-xl-single-painted-volume-pair-") as folder:
-        work=Path(folder)
-        for name,data in (("input.3mf",xl_solo),("printer.ini",xl_profile),
-                          ("filament.ini",xl_filament),("process.ini",xl_process)):
-            (work/name).write_bytes(data)
-        (work/"prusa-offline-xl-colour.marker").write_text("v1")
-        run_prusa(Path(binary),work,timeout_seconds=300)
-        gcode=(work/"output.gcode").read_bytes()
-        from slicer_worker.prusa_colour_compound import audit_prusa_painted_volume_effects
-        volume_proof=audit_prusa_painted_volume_effects(gcode,xl_solo)
-        from slicer_worker.prusa_colour_gcode_audit import audit_prusa_xl_colour_gcode
-        paint_proof=audit_prusa_xl_colour_gcode(
-            gcode,xl_solo,printer_ini=xl_profile,tool=1)
-        print("PASS: single native XL5 painted modifier plus cavity",
-              volume_proof,paint_proof,flush=True)
-
-    # Test whether XL5 can compose a painted wall, native modifier/cavity
-    # volumes AND a native per-Object variable-Z band in one project. This
-    # is an exact-pinned native qualification, not merely an XML import.
-    layered_pair=build_prusa_colour_candidate(
-        {**rows[0][0],"variable_layer_profile":{"version":1,
-             "bands":[{"from_mm":4,"to_mm":16,"layer_mm":.12}]},
-         "modifier_volumes":[primitive("modifier",-41),
-                             primitive("negative",-29)]},
-        rows[0][1],printer_ini=xl_profile,colour_tool_indices={1:1},
-        bed_width=360,bed_depth=360,research_compound=True)
-    from slicer_worker.prusa_material_validation import validate_prusa_material_candidate
-    validate_prusa_material_candidate(
-        layered_pair,printer_ini=xl_profile,colour=True,
-        independent_colour=True,compound_colour=True,painted_layers=True)
-    with TemporaryDirectory(prefix="prusa-xl-painted-layer-and-volume-") as folder:
-        work=Path(folder)
-        for name,data in (("input.3mf",layered_pair),("printer.ini",xl_profile),
-                          ("filament.ini",xl_filament),("process.ini",xl_process)):
-            (work/name).write_bytes(data)
-        (work/"prusa-offline-xl-colour.marker").write_text("v1")
-        run_prusa(Path(binary),work,timeout_seconds=300)
-        gcode=(work/"output.gcode").read_bytes()
-        from slicer_worker.prusa_colour_compound import audit_prusa_painted_volume_effects
-        compound_proof=audit_prusa_painted_volume_effects(gcode,layered_pair)
-        layer_proof=audit_prusa_multi_colour_gcode(
-            gcode,layered_pair,printer_ini=xl_profile,tower=None,
-            process_ini=xl_process)
-        print("PASS: native XL5 combined paint, modifier/cavity and layer schedule",
-              compound_proof,layer_proof,flush=True)
-
     # The same XL5 signed 30-degree planar mask must retain its native
     # T1 material identity when sliced beside an independently painted cube.
     from slicer_worker.prusa_slanted_surface import inspect_prusa_slanted_surface
@@ -586,6 +529,63 @@ def main(binary,vendor):
             process_ini=xl_process)
         print("PASS: native XL5 independent painted modifier and cavity",
               proof,flush=True)
+
+    # One independently painted XL5 ModelPart must retain the same native
+    # signed modifier + negative body effect used by multi-object XL5.
+    xl_solo=build_prusa_colour_candidate(
+        {**rows[0][0],"modifier_volumes":[
+            primitive("modifier",-41),primitive("negative",-29)]},
+        rows[0][1],printer_ini=xl_profile,colour_tool_indices={1:1},
+        bed_width=360,bed_depth=360,research_compound=True)
+    solo_receipt=validate_prusa_offline_xl_colour_inputs(
+        project=xl_solo,printer=xl_profile,filament=xl_filament,
+        process=xl_process,tool=1)
+    assert solo_receipt["offline_only"],solo_receipt
+    with TemporaryDirectory(prefix="prusa-xl-single-painted-volume-pair-") as folder:
+        work=Path(folder)
+        for name,data in (("input.3mf",xl_solo),("printer.ini",xl_profile),
+                          ("filament.ini",xl_filament),("process.ini",xl_process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-xl-colour.marker").write_text("v1")
+        run_prusa(Path(binary),work,timeout_seconds=300)
+        gcode=(work/"output.gcode").read_bytes()
+        from slicer_worker.prusa_colour_compound import audit_prusa_painted_volume_effects
+        volume_proof=audit_prusa_painted_volume_effects(gcode,xl_solo)
+        from slicer_worker.prusa_colour_gcode_audit import audit_prusa_xl_colour_gcode
+        paint_proof=audit_prusa_xl_colour_gcode(
+            gcode,xl_solo,printer_ini=xl_profile,tool=1)
+        print("PASS: single native XL5 painted modifier plus cavity",
+              volume_proof,paint_proof,flush=True)
+
+    # Test whether XL5 can compose a painted wall, native modifier/cavity
+    # volumes AND a native per-Object variable-Z band in one project. This
+    # is an exact-pinned native qualification, not merely an XML import.
+    layered_pair=build_prusa_colour_candidate(
+        {**rows[0][0],"variable_layer_profile":{"version":1,
+             "bands":[{"from_mm":4,"to_mm":16,"layer_mm":.12}]},
+         "modifier_volumes":[primitive("modifier",-41),
+                             primitive("negative",-29)]},
+        rows[0][1],printer_ini=xl_profile,colour_tool_indices={1:1},
+        bed_width=360,bed_depth=360,research_compound=True)
+    from slicer_worker.prusa_material_validation import validate_prusa_material_candidate
+    validate_prusa_material_candidate(
+        layered_pair,printer_ini=xl_profile,colour=True,
+        independent_colour=True,compound_colour=True,painted_layers=True)
+    with TemporaryDirectory(prefix="prusa-xl-painted-layer-and-volume-") as folder:
+        work=Path(folder)
+        for name,data in (("input.3mf",layered_pair),("printer.ini",xl_profile),
+                          ("filament.ini",xl_filament),("process.ini",xl_process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-xl-colour.marker").write_text("v1")
+        run_prusa(Path(binary),work,timeout_seconds=300)
+        gcode=(work/"output.gcode").read_bytes()
+        from slicer_worker.prusa_colour_compound import audit_prusa_painted_volume_effects
+        compound_proof=audit_prusa_painted_volume_effects(gcode,layered_pair)
+        layer_proof=audit_prusa_multi_colour_gcode(
+            gcode,layered_pair,printer_ini=xl_profile,tower=None,
+            process_ini=xl_process)
+        print("PASS: native XL5 combined paint, modifier/cavity and layer schedule",
+              compound_proof,layer_proof,flush=True)
 
     with TemporaryDirectory(prefix="prusa-xl-multi-angled-") as folder:
         work=Path(folder)
