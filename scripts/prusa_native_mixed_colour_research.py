@@ -1,0 +1,172 @@
+"""Genuine Prusa 2.9.7 research: painted and unpainted ModelParts on one plate.
+
+This is intentionally NOT an admission route. The production mixed-object
+worker must acquire independent signed-source and G-code attribution proofs
+before the shared MakerVault slicer accepts this combination.
+"""
+import io
+import math
+import hashlib
+import zipfile
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from xml.etree import ElementTree as ET
+
+from defusedxml import ElementTree as SafeET
+from core.slicer_prusa_3mf import build_prusa_native_3mf
+from core.slicer_prusa_colour_project import build_prusa_multi_colour_candidate
+from core.slicer_prusa_wipe_tower import add_prusa_native_wipe_tower
+from core.slicer_prusa_filament_palette import compile_prusa_filament_palette
+from core.slicer_prusa_process_settings import apply_prusa_process_overrides
+from core.slicer_prusa_purge import compile_prusa_purge_matrix
+from scripts.prusa_generate_mmu_paint import fixture
+from slicer_worker.prusa_vendor_profiles import flatten_prusa_vendor_preset, validate_flat_prusa_preset
+from slicer_worker.prusa_gcode_audit import run_prusa_mmu_with_numeric_recheck, WORD, audit_prusa_positive_e
+from slicer_worker.runner import run_prusa
+
+MODEL="3D/3dmodel.model"
+CONFIG="Metadata/Slic3r_PE_model.config"
+NS="{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
+
+def mixed_plate(painted, plain):
+    """Retain painted object 1 and replace object 2 by a true plain T0 ModelPart."""
+    def read(data):
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            return {name:archive.read(name) for name in archive.namelist()}
+    parts=read(painted)
+    other=read(plain)
+    model=SafeET.fromstring(parts[MODEL])
+    config=SafeET.fromstring(parts[CONFIG])
+    native=SafeET.fromstring(other[MODEL])
+    native_config=SafeET.fromstring(other[CONFIG])
+    resources=model.find(NS+"resources")
+    build=model.find(NS+"build")
+    other_resources=native.find(NS+"resources")
+    other_build=native.find(NS+"build")
+    if (len(resources)!=2 or len(build)!=2 or
+            len(config.findall("object"))!=2 or
+            len(other_resources)!=1 or len(other_build)!=1 or
+            len(native_config.findall("object"))!=1):
+        raise ValueError("Mixed native ModelPart input structure changed")
+    replacement=other_resources[0]
+    replacement.set("id","2")
+    resources.remove(resources[1])
+    resources.append(replacement)
+    original=other_build[0]
+    original.set("objectid","2")
+    build.remove(build[1])
+    build.append(original)
+    original_cfg=native_config.find("object")
+    original_cfg.set("id","2")
+    config.remove(config.findall("object")[1])
+    # Explicit base-extruder selection; no colour facet exists in this object.
+    volume=original_cfg.find("volume")
+    ET.SubElement(volume,"metadata",{"type":"volume","key":"extruder","value":"1"})
+    config.append(original_cfg)
+    if any("mmu_segmentation" in key for face in
+           replacement.findall(".//"+NS+"triangle") for key in face.attrib):
+        raise ValueError("Plain object unexpectedly contains colour facets")
+    parts[MODEL]=ET.tostring(model,encoding="utf-8",xml_declaration=True)
+    parts[CONFIG]=ET.tostring(config,encoding="utf-8",xml_declaration=True)
+    out=io.BytesIO()
+    with zipfile.ZipFile(out,"w",compression=zipfile.ZIP_DEFLATED,allowZip64=False) as archive:
+        for name,data in parts.items():
+            archive.writestr(name,data)
+    return out.getvalue()
+
+def inspect_deposition(data):
+    """Independently count moving external-wall positive E, T1 isolation and purge."""
+    counts={0:{"left":0,"right":0,"tower":0},
+            1:{"left":0,"right":0,"tower":0}}
+    x=y=None
+    e=0.
+    absolute_e=True
+    absolute_xy=True
+    tool=None
+    role=""
+    for raw in data.decode("utf-8").splitlines():
+        if raw.startswith(";TYPE:"):
+            role=raw.partition(":")[2].strip().lower()
+        cmd=raw.split(";",1)[0].strip()
+        if not cmd: continue
+        op=cmd.split(None,1)[0].upper()
+        if op in ("T0","T1"):
+            tool=int(op[1:]);continue
+        if op.startswith("T") and op[1:].isdigit():
+            raise AssertionError("Unexpected material tool: "+op)
+        if op=="M82": absolute_e=True;continue
+        if op=="M83": absolute_e=False;continue
+        if op=="G90": absolute_xy=True;continue
+        if op=="G91": absolute_xy=False;continue
+        if op not in ("G0","G1","G00","G01","G92"):continue
+        args={k.upper():float(v) for k,v in WORD.findall(cmd)}
+        if not all(math.isfinite(v) for v in args.values()):
+            raise AssertionError("Nonfinite native G-code")
+        if op=="G92":
+            x=args.get("X",x);y=args.get("Y",y);e=args.get("E",e)
+            continue
+        old_x,old_y=x,y
+        x=(x+args["X"] if not absolute_xy and x is not None else args["X"]) if "X" in args else x
+        y=(y+args["Y"] if not absolute_xy and y is not None else args["Y"]) if "Y" in args else y
+        if "E" not in args:continue
+        delta=args["E"]-e if absolute_e else args["E"]
+        e=args["E"] if absolute_e else e+args["E"]
+        if delta<=1e-6 or tool is None or None in (old_x,old_y,x,y) or (abs(x-old_x)+abs(y-old_y))<=1e-6:
+            continue
+        mx,my=(x+old_x)/2,(y+old_y)/2
+        if role=="wipe tower":
+            counts[tool]["tower"]+=1
+        elif role=="external perimeter":
+            if 76<=mx<=104 and 83<=my<=117:
+                counts[tool]["left"]+=1
+            elif 146<=mx<=174 and 83<=my<=117:
+                counts[tool]["right"]+=1
+    if (counts[1]["left"]<20 or counts[0]["right"]<20 or
+            counts[1]["right"]>2 or counts[0]["tower"]<10 or
+            counts[1]["tower"]<10):
+        raise AssertionError("Mixed painted/plain native deposition violated tool isolation: "+repr(counts))
+    return counts
+
+def main(binary,vendor):
+    upstream=Path(vendor).read_bytes()
+    digest=hashlib.sha256(upstream).hexdigest()
+    def preset(kind,name):
+        return flatten_prusa_vendor_preset(upstream,kind=kind,name=name,expected_sha256=digest)
+    printer=preset("printer","Original Prusa i3 MK3S & MK3S+ MMU3")
+    original=validate_flat_prusa_preset(preset("filament","Generic PLA"),kind="filament")
+    palette=compile_prusa_filament_palette(printer,[
+        "".join(f"{k} = {v}\\n" for k,v in sorted({
+            **original,"temperature":str(temp),"first_layer_temperature":str(temp)}.items())).encode()
+        for temp in (205,210,215,220,225)])
+    process=compile_prusa_purge_matrix(printer,apply_prusa_process_overrides(
+        preset("print","0.20mm NORMAL"),{"layer_height":.16,"wall_loops":3}),
+        [[0 if a==b else 80 for b in range(5)] for a in range(5)])
+    stl,_,_,paint=fixture(include_paint=True)
+    left={"asset_id":"painted","x_mm":-35,"y_mm":0,"z_mm":0,
+          "rotation_deg":0,"scale_percent":100,"colour_paint":paint}
+    right={"asset_id":"plain","x_mm":35,"y_mm":0,"z_mm":0,
+           "rotation_deg":0,"scale_percent":100}
+    two=build_prusa_multi_colour_candidate(
+        [(left,stl),({**left,"asset_id":"temporary","x_mm":35},stl)],
+        printer_ini=printer,colour_tool_indices={1:1},
+        bed_width=250,bed_depth=210)
+    plain=build_prusa_native_3mf([(right,stl)],bed_width=250,bed_depth=210)
+    candidate=mixed_plate(two,plain)
+    candidate=add_prusa_native_wipe_tower(candidate,x_mm=55,y_mm=150,
+        rotation_deg=0,bed_width=250,bed_depth=210)
+    with TemporaryDirectory(prefix="prusa-mixed-plain-research-") as tmp:
+        work=Path(tmp)
+        for name,data in (("input.3mf",candidate),("printer.ini",printer),
+                          ("filament.ini",palette),("process.ini",process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-colour.marker").write_text("v1")
+        _,gcode=run_prusa_mmu_with_numeric_recheck(
+            run_prusa,Path(binary),work,timeout_seconds=300,max_bytes=64*1024*1024,
+            output_audit=inspect_deposition)
+        audit_prusa_positive_e(gcode)
+        print("RESEARCH PASS: one T1-painted and one plain T0 native ModelPart:",
+              inspect_deposition(gcode),hashlib.sha256(gcode).hexdigest(),flush=True)
+
+if __name__=="__main__":
+    main(*sys.argv[1:])
