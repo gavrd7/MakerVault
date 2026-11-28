@@ -85,8 +85,7 @@ export default function PrusaNativeToolEditor({
   const obsoleteToolMappings=(value?.model_tools||[]).filter(row=>
     !models.some(model=>model.instance_id===row.instance_id));
   const multiColour=["mmu","xl","indx"].includes(value?.mode) && models.length>=2 && models.length<=200 &&
-    models.every(model=>model.colour_paint?.regions?.length &&
-      new Set(model.colour_paint.regions.map(region=>region.slot)).size===1) &&
+    models.every(model=>model.colour_paint?.regions?.length===1) &&
     paintedSlots.length>=1 && paintedSlots.length<value.tool_count;
   const status=value?(
     profileMatches && value.filament_profile_ids.every(Boolean) &&
@@ -237,7 +236,7 @@ export default function PrusaNativeToolEditor({
           both deposited effects audited. Native MMU, XL and INDX also accept independent
           painted models based on T0, with complete exterior colour walls
           bound to the selected native palette and MMU tools' native
-          wipe-tower purge checked where applicable. Split multi-model masks on vertical walls use the same source-plane audit; curved surfaces with other MMU/INDX/XL tools,
+          wipe-tower purge checked where applicable. Split multi-model masks, curved surfaces with other MMU/INDX/XL tools,
           alternate head combinations and overlapping mixed edits
           still require native toolpath qualification.</p>
         {paintedSlots.map(slot=><label key={slot} style={{display:"block",marginBottom:8}}>

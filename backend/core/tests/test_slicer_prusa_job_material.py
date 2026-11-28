@@ -499,6 +499,18 @@ class PrusaVirtualToolDraftTests(TestCase):
         with self.assertRaises(SlicerProfileError):
             prepare_prusa_workbench_material(job)
         native["colour_tools"]=[{"slot":1,"tool":2},{"slot":2,"tool":3}]
+        objects[0]["process_overrides"]={"wall_loops":3,"sparse_infill_density":35}
+        objects[1]["process_overrides"]={"wall_loops":5}
+        kind,with_objects=prepare_prusa_workbench_material(job)
+        self.assertEqual(kind,"multi_colour")
+        self.assertEqual(with_objects["colour_tool_indices"],{1:1,2:2})
+        with patch("core.slicer_prusa_job_material.slice_prusa_offline_multi_colour_candidate",
+                   return_value=b"audited-objects") as worker:
+            self.assertEqual(slice_prusa_workbench_material(
+                job,[(dict(item),source) for item in objects]),b"audited-objects")
+        self.assertEqual(
+            [row["process_overrides"] for row,_ in worker.call_args.kwargs["rows"]],
+            [{"wall_loops":3,"sparse_infill_density":35},{"wall_loops":5}])
         objects[1]["support_paint"]={"regions":[{"slot":0}]}
         with self.assertRaises(SlicerProfileError):
             prepare_prusa_workbench_material(job)

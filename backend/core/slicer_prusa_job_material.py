@@ -212,7 +212,6 @@ def prepare_prusa_workbench_material(job, *, settings=None):
             raise SlicerProfileError(
                 "Prusa multi-object facet colour painting needs the signed multi-ModelPart MMU route.")
         if multi_colour and (row.get("modifier_volumes") or
-                             row.get("process_overrides") or
                              row.get("variable_layer_profile")):
             raise SlicerProfileError(
                 "Prusa independently coloured ModelParts cannot silently combine regional edits.")

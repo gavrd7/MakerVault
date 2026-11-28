@@ -174,6 +174,30 @@ def main(binary,vendor):
               direct,proof,
               hashlib.sha256(gcode).hexdigest(),flush=True)
 
+    # Verify independent MakerVault Object controls survive the same painted
+    # 3MF route, rather than silently reverting to global print settings.
+    altered=[({**item,"process_overrides":{"wall_loops":3+i*2,
+              "sparse_infill_density":25+i*20}},raw)
+             for i,(item,raw) in enumerate(rows)]
+    adjusted=build_prusa_multi_colour_candidate(
+        altered,printer_ini=printer,colour_tool_indices={1:1,2:2},
+        bed_width=250,bed_depth=210)
+    adjusted=add_prusa_native_wipe_tower(
+        adjusted,x_mm=55,y_mm=150,rotation_deg=0,bed_width=250,bed_depth=210)
+    with TemporaryDirectory(prefix="prusa-painted-object-settings-") as folder:
+        work=Path(folder)
+        for filename,data in (
+                ("input.3mf",adjusted),("printer.ini",printer),
+                ("filament.ini",palette),("process.ini",process)):
+            (work/filename).write_bytes(data)
+        (work/"prusa-offline-colour.marker").write_text("v1")
+        _,gcode=run_prusa_mmu_with_numeric_recheck(
+            run_prusa,Path(binary),work,timeout_seconds=300,
+            max_bytes=64*1024*1024)
+        proof=audit_prusa_multi_colour_gcode(
+            gcode,adjusted,printer_ini=printer,tower=(55,150,0,250,210))
+        print("PASS: native independent painted Object process overrides",proof,flush=True)
+
     # Reuse exactly the same native project and auditor with three separated
     # models, reordered nonconsecutive tools, and a repeated painted swatch.
     # This is an additional genuine binary gate, not a mocked acceptance.

@@ -603,7 +603,7 @@ def prepare_prusa_offline_multi_colour_candidate(
                 any(item.get(k) for k in (
                     "modifier_volumes","negative_volumes","support_paint",
                     "seam_paint","fuzzy_skin_paint","variable_layer_profile",
-                    "material_slot","process_overrides"))):
+                    "material_slot"))):
             raise SlicerProfileError(
                 "Each independent native Prusa colour model needs one signed paint swatch.")
         source_slots.extend(region["slot"] for region in regions)

@@ -1169,8 +1169,7 @@ export default function SlicerPrepareWorkspace({
              "top_shell_layers","bottom_shell_layers",
              "outer_wall_speed","inner_wall_speed",
              "sparse_infill_speed","top_surface_speed"].includes(key)))) ||
-      (prusaMultiPaint && (object.modifier_volumes?.length ||
-                            Object.keys(object.process_overrides||{}).length)) ||
+      (prusaMultiPaint && object.modifier_volumes?.length) ||
       object.negative_volumes?.length ||
       (object.variable_layer_profile?.bands?.length &&
         prusaNativeTools?.mode==="mmu") ||

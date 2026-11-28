@@ -226,7 +226,7 @@ test("Independent MMU painted objects bind native T0 bases to profile-derived sw
   assert.match(prepare,/row\.instance_id===object\.instance_id && row\.tool===1/);
   assert.match(prepare,/row\.tool>=2 && row\.tool<=prusaNativeTools\.tool_count/);
   assert.match(prepare,/prusaSinglePaint \|\| prusaMultiPaint/);
-  assert.match(prepare,/Object\.keys\(object\.process_overrides\|\|\{\}\)\.length/);
+  assert.doesNotMatch(prepare,/prusaMultiPaint && \(object\.modifier_volumes\?\.length \|\|/);
   assert.match(editor,/MMU, XL and INDX also accept independent/);
   assert.match(editor,/wipe-tower purge checked where applicable/);
 });

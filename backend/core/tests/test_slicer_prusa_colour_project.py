@@ -1273,6 +1273,27 @@ class PrusaIndependentColourModelProjectTests(TestCase):
         self.assertLess(bounds[0][1],bounds[1][0])
         self.assertEqual(len(config.findall("./object/volume")),2)
 
+    def test_multi_colour_preserves_independent_object_settings(self):
+        from core.slicer_prusa_colour_project import build_prusa_multi_colour_candidate
+        from slicer_worker.prusa_multi_colour import inspect_prusa_multi_colour
+        rows=self.two_sources()
+        rows[0][0]["process_overrides"]={"wall_loops":3,"sparse_infill_density":35}
+        rows[1][0]["process_overrides"]={"wall_loops":5,"top_shell_layers":4}
+        printer=ini("0.4,0.4,0.4,0.4,0.4","0")
+        project=build_prusa_multi_colour_candidate(
+            rows,printer_ini=printer,colour_tool_indices={1:1,2:2},
+            bed_width=250,bed_depth=210)
+        signed=inspect_prusa_multi_colour(project,printer_ini=printer,tower=None)
+        self.assertEqual(tuple(row["tool"] for row in signed),(1,2))
+        with zipfile.ZipFile(io.BytesIO(project)) as archive:
+            settings=SafeET.fromstring(archive.read("Metadata/Slic3r_PE_model.config"))
+        objects=settings.findall("./object")
+        self.assertEqual(
+            [{metadata.get("key"):metadata.get("value")
+              for metadata in obj.findall("metadata")} for obj in objects],
+            [{"perimeters":"3","fill_density":"35%"}, 
+             {"perimeters":"5","top_solid_layers":"4"}])
+
     def test_native_multi_colour_worker_rejects_wrong_tool_and_missing_purge(self):
         from core.slicer_prusa_colour_project import (
             build_prusa_multi_colour_candidate)
