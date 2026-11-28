@@ -327,6 +327,7 @@ def _decode_payload(payload):
                 "partial_top":receipt["partial_top"],
                 "partial_slanted":receipt["partial_slanted"],
                 "partial_curved":receipt["partial_curved"],
+                **({"partial_planar_xy":True} if receipt["partial_planar_xy"] else {}),
                 **({"painted_layers":True} if receipt["painted_layers"] else {})}
     if "prusa_offline_colour" in payload:
         from .prusa_offline_contract import validate_prusa_offline_colour_inputs
@@ -657,6 +658,11 @@ class Handler(BaseHTTPRequestHandler):
                         from .prusa_curved_surface import audit_prusa_curved_surface_gcode
                         audit_prusa_curved_surface_gcode(
                             data, files["model"], tool=details["tool"])
+                    elif details.get("partial_planar_xy"):
+                        from .prusa_curved_surface import audit_prusa_curved_surface_gcode
+                        audit_prusa_curved_surface_gcode(
+                            data, files["model"], tool=details["tool"],
+                            allow_planar=True)
                     else:
                         from .prusa_colour_gcode_audit import audit_prusa_xl_colour_gcode
                         audit_prusa_xl_colour_gcode(

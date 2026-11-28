@@ -307,5 +307,12 @@ def qualified_prusa_single_colour_mode(project, tool):
     # independent positive-E classification; a planar bounding rectangle
     # would silently approve wrong-tool deposition on the other facets.
     from .prusa_curved_surface import inspect_prusa_curved_surface
-    inspect_prusa_curved_surface(project, tool)
-    return "split_curved"
+    try:
+        inspect_prusa_curved_surface(project, tool)
+        return "split_curved"
+    except WorkerError:
+        # A rotated but genuinely vertical planar face is still a valid
+        # native signed 3-D mask. Only XL5/T1 can admit this fallback;
+        # the isolated contract verifies that machine identity separately.
+        inspect_prusa_curved_surface(project, tool, allow_planar=True)
+        return "split_planar_xy"

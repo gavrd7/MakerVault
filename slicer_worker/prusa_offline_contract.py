@@ -168,6 +168,8 @@ def validate_prusa_offline_colour_inputs(*, project, printer, filament, process,
     else:
         from .prusa_partial_surface import qualified_prusa_single_colour_mode
         mode = qualified_prusa_single_colour_mode(project, tool)
+        if mode=="split_planar_xy":
+            raise WorkerError("Prusa MMU rotated vertical colour lacks independent native proof.")
         if mode=="split_slanted":
             raise WorkerError(
                 "Prusa MMU angled painted faces still lack independent native "
@@ -281,13 +283,13 @@ def validate_prusa_offline_xl_colour_inputs(*, project, printer, filament, proce
     else:
         from .prusa_partial_surface import qualified_prusa_single_colour_mode
         mode = qualified_prusa_single_colour_mode(project, selected[0])
-        if mode in ("split_wall","split_top","split_slanted") and count!=5:
+        if mode in ("split_wall","split_top","split_slanted","split_planar_xy") and count!=5:
             raise WorkerError(
                 "Prusa planar partial-surface paint is qualified on XL5 only.")
         if mode=="split_curved" and count not in (5,8):
             raise WorkerError(
                 "Prusa curved partial-surface paint requires native five- or eight-head topology.")
-        if mode in ("split_slanted","split_curved") and selected[0]!=1:
+        if mode in ("split_slanted","split_curved","split_planar_xy") and selected[0]!=1:
             raise WorkerError(
                 "Prusa native angled/curved painted facets require a qualified T1 head.")
     return {**({"tools":list(selected)} if len(selected)>1
@@ -296,6 +298,7 @@ def validate_prusa_offline_xl_colour_inputs(*, project, printer, filament, proce
             "partial_top": len(selected)==1 and mode=="split_top",
             "partial_slanted": len(selected)==1 and mode=="split_slanted",
             "partial_curved": len(selected)==1 and mode=="split_curved",
+            "partial_planar_xy": len(selected)==1 and mode=="split_planar_xy",
             "dual_partial": dual_partial,
             "painted_layers":painted_layers,
             "offline_only":True,"wipe_tower":False}

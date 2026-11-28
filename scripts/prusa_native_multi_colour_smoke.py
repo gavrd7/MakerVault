@@ -442,6 +442,31 @@ def main(binary,vendor):
             gcode,mixed,printer_ini=printer,tower=(55,150,0,250,210))
         print("PASS: native multi-object curved and planar paint",proof,flush=True)
 
+    # A rotated vertical wall is still a native Prusa painted ModelPart.
+    # The original XY-axis heuristic cannot classify its 30-degree face;
+    # use the trusted triangle BVH and require real source-local T1 extrusion.
+    rotated=build_prusa_colour_candidate(
+        {**rows[0][0],"rotation_deg":30},
+        rows[0][1],printer_ini=xl_profile,colour_tool_indices={1:1},
+        bed_width=360,bed_depth=360)
+    from slicer_worker.prusa_offline_contract import validate_prusa_offline_xl_colour_inputs
+    rotated_receipt=validate_prusa_offline_xl_colour_inputs(
+        project=rotated,printer=xl_profile,filament=xl_filament,
+        process=xl_process,tool=1)
+    assert rotated_receipt["partial_planar_xy"],rotated_receipt
+    with TemporaryDirectory(prefix="prusa-xl-rotated-vertical-colour-") as folder:
+        work=Path(folder)
+        for name,data in (("input.3mf",rotated),("printer.ini",xl_profile),
+                          ("filament.ini",xl_filament),("process.ini",xl_process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-xl-colour.marker").write_text("v1")
+        run_prusa(Path(binary),work,timeout_seconds=300)
+        from slicer_worker.prusa_curved_surface import audit_prusa_curved_surface_gcode
+        surface_proof=audit_prusa_curved_surface_gcode(
+            (work/"output.gcode").read_bytes(),rotated,tool=1,allow_planar=True)
+        print("PASS: XL5 rotated vertical full-wall 3-D facet colour",
+              surface_proof,flush=True)
+
     # The same XL5 signed 30-degree planar mask must retain its native
     # T1 material identity when sliced beside an independently painted cube.
     from slicer_worker.prusa_slanted_surface import inspect_prusa_slanted_surface

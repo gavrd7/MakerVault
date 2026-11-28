@@ -117,7 +117,7 @@ def _near_signed_faces(root,point,*,limit=1.25):
     return tuple(math.sqrt(value) for value in best)
 
 
-def inspect_prusa_curved_surface(project,tool):
+def inspect_prusa_curved_surface(project,tool,*,allow_planar=False):
     """Require exactly one native ModelPart with genuine noncoplanar paint."""
     if (not isinstance(project,bytes) or not 0<len(project)<=32*1024*1024
             or type(tool) is not int or not 1<=tool<=7):
@@ -176,8 +176,16 @@ def inspect_prusa_curved_surface(project,tool):
         if len(painted)<4 or len(plain)<4:
             raise ValueError("Missing independent curved paint and plain facets.")
         root_normal=normals[0]
-        if all(abs(_dot(root_normal,n))>.999 for n in normals):
-            raise ValueError("Planar mask is not independently qualified curved paint.")
+        planar=all(abs(_dot(root_normal,n))>.999 for n in normals)
+        if planar:
+            # The shared 3-D BVH can also classify rotated vertical face
+            # masks without pretending they are axis-aligned XY rectangles.
+            # Keep horizontal/angled top faces on their proven auditors.
+            origin=painted[0][0]
+            if (not allow_planar or abs(root_normal[2])>.05 or
+                    any(abs(_dot(_sub(point,origin),root_normal))>.001
+                        for tri in painted for point in tri)):
+                raise ValueError("Planar surface lacks qualified vertical 3-D geometry.")
         return {"painted_facets":len(painted),
                 "unpainted_facets":len(plain),
                 "spatial_index":_surface_tree(painted,plain),
@@ -190,9 +198,11 @@ def inspect_prusa_curved_surface(project,tool):
             "Native Prusa curved painting has an unqualified signed 3-D source.") from None
 
 
-def audit_prusa_curved_surface_gcode(data,project,*,tool,tower=None):
+def audit_prusa_curved_surface_gcode(data,project,*,tool,tower=None,
+                                     allow_planar=False):
     """Reject colour leakage using true finite 3D source facets and G1 extrusion."""
-    source=inspect_prusa_curved_surface(project,tool)
+    source=inspect_prusa_curved_surface(
+        project,tool,allow_planar=allow_planar)
     if not isinstance(data,bytes) or not 0<len(data)<=90*1024*1024:
         raise WorkerError("Invalid Prusa curved colour G-code.")
     allowed=(0,tool)
@@ -279,7 +289,9 @@ def audit_prusa_curved_surface_gcode(data,project,*,tool,tower=None):
             counts[tool_active]["painted" if painted<plain else "unpainted"]+=1
     if (counts[tool]["painted"]<20 or counts[0]["unpainted"]<35 or
             counts[tool]["unpainted"]>max(3,counts[tool]["painted"]//20) or
-            counts[0]["painted"]>max(10,counts[tool]["painted"]//6)):
+            counts[0]["painted"]>max(
+                10,counts[tool]["painted"] if allow_planar
+                else counts[tool]["painted"]//6)):
         raise WorkerError(
             "Native Prusa curved positive-E toolpaths contradict the "
             "source-derived painted/unpainted 3D surface.")

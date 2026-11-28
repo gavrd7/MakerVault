@@ -534,6 +534,7 @@ def prepare_prusa_offline_xl_colour_candidate(
             "partial_top":receipt["partial_top"],
             "partial_slanted":receipt["partial_slanted"],
             "partial_curved":receipt["partial_curved"],
+            "partial_planar_xy":receipt["partial_planar_xy"],
             "dual_partial":receipt["dual_partial"],
             "painted_layers":receipt["painted_layers"], **selection}
 
@@ -581,6 +582,11 @@ def slice_prusa_offline_xl_colour_candidate(job_id, **prepared):
         from slicer_worker.prusa_curved_surface import audit_prusa_curved_surface_gcode
         audit_prusa_curved_surface_gcode(
             output, candidate["model"], tool=candidate["tool"])
+    elif candidate["partial_planar_xy"]:
+        from slicer_worker.prusa_curved_surface import audit_prusa_curved_surface_gcode
+        audit_prusa_curved_surface_gcode(
+            output, candidate["model"], tool=candidate["tool"],
+            allow_planar=True)
     else:
         from slicer_worker.prusa_colour_gcode_audit import audit_prusa_xl_colour_gcode
         audit_prusa_xl_colour_gcode(
