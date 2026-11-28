@@ -1172,7 +1172,8 @@ export default function SlicerPrepareWorkspace({
            !["wall_loops","sparse_infill_density",
              "top_shell_layers","bottom_shell_layers",
              "outer_wall_speed","inner_wall_speed",
-             "sparse_infill_speed","top_surface_speed"].includes(key)))) ||
+             "sparse_infill_speed","top_surface_speed",
+             "internal_solid_infill_speed","gap_infill_speed","bridge_speed"].includes(key)))) ||
       (prusaMultiPaint && object.modifier_volumes?.length &&
         !((object.modifier_volumes.length===1 &&
           ["box","cone","cylinder","disc","sphere","torus"].includes(
@@ -1336,7 +1337,8 @@ export default function SlicerPrepareWorkspace({
         !["wall_loops","sparse_infill_density",
           "top_shell_layers","bottom_shell_layers",
              "outer_wall_speed","inner_wall_speed",
-             "sparse_infill_speed","top_surface_speed"].includes(key))) : [];
+             "sparse_infill_speed","top_surface_speed",
+             "internal_solid_infill_speed","gap_infill_speed","bridge_speed"].includes(key))) : [];
   const prusaUnsupportedGlobalKeys = activeEngine==="prusaslicer" &&
     prusaNativeTools ? Object.keys(processOverrides||{}).filter(key=>![
       "layer_height","wall_loops","top_shell_layers",
