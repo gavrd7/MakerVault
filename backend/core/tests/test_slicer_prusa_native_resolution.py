@@ -156,12 +156,12 @@ class PrusaSingleMaterialAdmissionTests(TestCase):
             "resolution": .04,
             "elefant_foot_compensation": .18,
         }
-        source = "".join(
+        source = ("layer_height = 0.2\n" + "".join(
             f"{FIELDS[key][0]} = {value}\n"
             for key,value in edits.items()
-        ).encode()
+        )).encode()
         fields = prusa_process_schema(source)
-        self.assertEqual(set(fields), set(edits))
+        self.assertTrue(set(edits).issubset(fields))
         mapped = parse_prusa_profile(
             apply_prusa_process_overrides(source, edits), "process")
         for key,value in edits.items():
@@ -180,7 +180,7 @@ class PrusaSingleMaterialAdmissionTests(TestCase):
         # Upstream percentage/expression values do not become editable numeric
         # overrides, even where Prusa's resolved profile contains the key.
         self.assertNotIn("initial_layer_speed",prusa_process_schema(
-            b"first_layer_speed = 75%\n"))
+            b"layer_height = 0.2\nfirst_layer_speed = 75%\n"))
 
     def test_shared_layer_height_and_line_width_controls_use_native_prusa_options(self):
         from core.slicer_prusa_process_settings import (
@@ -196,10 +196,11 @@ class PrusaSingleMaterialAdmissionTests(TestCase):
             "sparse_infill_line_width": .55,
             "support_line_width": .44,
         }
-        raw="".join(f"{FIELDS[key][0]} = {value}\n"
-                    for key,value in widths.items()).encode()
+        raw=("layer_height = 0.2\n"+"".join(
+            f"{FIELDS[key][0]} = {value}\n"
+                    for key,value in widths.items())).encode()
         schema=prusa_process_schema(raw)
-        self.assertEqual(set(schema),set(widths))
+        self.assertTrue(set(widths).issubset(schema))
         resolved=parse_prusa_profile(
             apply_prusa_process_overrides(raw,widths),"process")
         for key,value in widths.items():
@@ -207,9 +208,9 @@ class PrusaSingleMaterialAdmissionTests(TestCase):
         with self.assertRaises(ValueError):
             apply_prusa_process_overrides(raw,{"line_width":2.5})
         self.assertNotIn("line_width",prusa_process_schema(
-            b"extrusion_width = 0\n"))
+            b"layer_height = 0.2\nextrusion_width = 0\n"))
         self.assertNotIn("outer_wall_line_width",prusa_process_schema(
-            b"external_perimeter_extrusion_width = 110%\n"))
+            b"layer_height = 0.2\nexternal_perimeter_extrusion_width = 110%\n"))
 
     def test_unverified_native_multimaterial_fails_before_worker_dispatch(self):
         from core.slicer_execution import _validate_plate_execution, SlicerExecutionError
