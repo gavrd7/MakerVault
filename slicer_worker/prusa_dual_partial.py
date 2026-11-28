@@ -195,7 +195,13 @@ def audit_prusa_dual_partial_gcode(data, project, *, printer_ini, tools, tower):
                 counts[0][(i,"painted")]>
                 max(2,counts[assigned][(i,"painted")]//8)):
             raise WorkerError(
-                "Prusa dual partial faces failed isolated deposited-tool audit.")
+                "Prusa dual partial faces failed isolated deposited-tool audit: "+
+                repr({"wall":i,"selected":assigned,
+                      "painted":counts[assigned][(i,"painted")],
+                      "plain":counts[0][(i,"unpainted")],
+                      "other":counts[other][(i,"painted")],
+                      "leak":counts[assigned][(i,"unpainted")],
+                      "base_paint":counts[0][(i,"painted")]}))
     if box is not None and any(n<10 for n in purges.values()):
         raise WorkerError("Prusa dual partial MMU output lacks tool-specific purge.")
     return {"tool_moves":counts,"tower_extrusion_moves":purges,
