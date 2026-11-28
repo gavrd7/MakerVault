@@ -1005,7 +1005,10 @@ export default function SlicerPrepareWorkspace({
   const verifiedObjectSettings = new Set(
     String(engine || "").split(" ")[0] === "prusaslicer"
       ? ["wall_loops", "sparse_infill_density",
-         "top_shell_layers", "bottom_shell_layers"]
+         "top_shell_layers", "bottom_shell_layers",
+         "outer_wall_speed", "inner_wall_speed",
+         "sparse_infill_speed", "top_surface_speed",
+         "internal_solid_infill_speed", "gap_infill_speed", "bridge_speed"]
       : ["wall_loops", "sparse_infill_density"]);
   const objectSettingsPending = objects.some(item =>
     Object.keys(item.process_overrides || {}).some(key => !verifiedObjectSettings.has(key))
