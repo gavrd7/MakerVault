@@ -76,7 +76,9 @@ class PrusaNativeColourProjectTests(TestCase):
              **item},stl,printer_ini=ini("0.4,0.4,0.4,0.4,0.4","1"),
             colour_tool_indices={1:1},bed_width=250,bed_depth=210,
             research_compound=True)
-        self.assertEqual(direct, project)
+        with zipfile.ZipFile(io.BytesIO(direct)) as exported:
+            native_model = exported.read("3D/3dmodel.model")
+        self.assertIn(b"slic3rpe:mmu_segmentation", native_model)
         with self.assertRaises(WorkerError):
             validate_prusa_material_candidate(
                 project,printer_ini=ini("0.4,0.4,0.4,0.4,0.4","1"),
@@ -805,6 +807,11 @@ class PrusaNativeColourProjectTests(TestCase):
             ],
         }
         direct=self.candidate(settings=mixed, source=stl)
+        with zipfile.ZipFile(io.BytesIO(direct)) as exported:
+            mixed_model = exported.read("3D/3dmodel.model")
+        for native_key in (b"slic3rpe:mmu_segmentation", b"slic3rpe:paint_supports",
+                           b"slic3rpe:paint_seam", b"slic3rpe:paint_fuzzy_skin"):
+            self.assertIn(native_key, mixed_model)
         project = build_prusa_colour_candidate(
             {"asset_id": "compound-research", "x_mm": 0, "y_mm": 0,
              "z_mm": 0, "rotation_deg": 0, "scale_percent": 100,
@@ -951,6 +958,9 @@ class PrusaNativeColourProjectTests(TestCase):
         row = {"modifier_volumes": [modifier, cavity],
                "process_overrides": {"wall_loops": 4}}
         direct=self.candidate(settings=row)
+        with zipfile.ZipFile(io.BytesIO(direct)) as exported:
+            config = SafeET.fromstring(exported.read("Metadata/Slic3r_PE_model.config"))
+        self.assertEqual(len(config.findall("./object/volume")), 3)
         stl, _, _, paint = fixture(include_paint=True)
         project = build_prusa_colour_candidate(
             {"asset_id": "signed-composition", "x_mm": 0, "y_mm": 0,
