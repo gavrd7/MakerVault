@@ -92,7 +92,7 @@ def render_mesh_thumbnails(rows, colours, *, sizes=(96, 300)):
     return result
 
 
-def prepared_plate_thumbnails(source_models, display_colours, bindings=None):
+def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *, model_tools=None):
     """Use the same validated STL placement adapter as native preparation.
 
     Unsupported geometry-changing features return no image; a caller must
@@ -104,7 +104,7 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None):
     rows=[]
     colours=[]
     total=0
-    for item, raw in source_models:
+    for index, (item, raw) in enumerate(source_models):
         if (item.get("modifier_volumes") or
                 any((item.get("colour_paint") or {}).get(k) for k in ("regions","faces"))):
             return {}
@@ -125,7 +125,10 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None):
         placed=[tuple(mapped(p) for p in tri) for tri in triangles]
         dz=float(item.get("z_mm",0))-min(p[2] for tri in placed for p in tri)
         rows.append([tuple((x,y,z+dz) for x,y,z in tri) for tri in placed])
-        tool=0 if bindings is None else bindings.get((item.get("material_slot") or {}).get("slot_id"))
+        tool=(model_tools[index] if isinstance(model_tools,(tuple,list)) and
+              index<len(model_tools) else
+              0 if bindings is None else
+              bindings.get((item.get("material_slot") or {}).get("slot_id")))
         colour=display_colours[tool] if type(tool) is int and 0<=tool<len(display_colours) else None
         colours.append(_rgb(colour or item.get("color") or ""))
     return render_mesh_thumbnails(rows,colours)
