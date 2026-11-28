@@ -32,7 +32,7 @@ class OfficialNativeProfileChainTests(SimpleTestCase):
         with self.assertRaisesRegex(OfficialProfileError, "approved official"):
             official_profile_chain(
                 "crealityprint", "printer", "K1 0.4 nozzle",
-                "machine/k1.json", version="7.3.0")
+                "machine/k1.json", version="../7.3.0")
         fetch.assert_not_called()
         index.assert_not_called()
 
