@@ -267,6 +267,18 @@ def prepare_prusa_offline_colour_candidate(
                 next(iter(colour_tool_indices.values()))!=1):
             raise SlicerProfileError(
                 "Prusa combined colour/support requires one T1 wall and no other mixed edits.")
+        from .slicer_support_painting import validate_support_paint
+        try:
+            native_enforcer=validate_support_paint(row["support_paint"])
+        except (ValueError,TypeError,KeyError) as exc:
+            raise SlicerProfileError(
+                "Prusa colour/support needs fingerprinted native support patches."
+            ) from exc
+        if (len(native_enforcer["regions"])!=1 or
+                native_enforcer["regions"][0]["slot"]!=0):
+            raise SlicerProfileError(
+                "Prusa colour/support permits exactly one manual enforcer, not a blocker."
+            )
         from .slicer_prusa_process_settings import enable_prusa_painted_support
         native_process=enable_prusa_painted_support(native_process,enforcers_only=True)
     if seam:
