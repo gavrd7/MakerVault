@@ -26,8 +26,7 @@ class ProductionModifierProtocolTests(unittest.TestCase):
     def test_orca_and_bambu_only_approved_versions_admit_exact_fixture(self):
         for engine, version in (("orcaslicer", "2.5.0"),
                                 ("bambustudio", "02.09.01.70"),
-                                ("bambustudio", "02.10.00.00"),
-                                ("crealityprint", "7.3.2")):
+                                ("bambustudio", "02.10.00.00")):
             with self.subTest(engine=engine):
                 decoded = _decode_payload(payload(engine, version))
                 self.assertTrue(decoded["native_modifier_project"])
@@ -47,6 +46,13 @@ class ProductionModifierProtocolTests(unittest.TestCase):
             validator.assert_called_once_with(decoded["model"])
         with self.assertRaises(WorkerError):
             _decode_payload(item)
+        with patch.object(creality_modifier_validation, "validate_creality_modifier_project",
+                          return_value=True) as validator:
+            newer = _decode_payload(payload("crealityprint", "7.3.2"))
+            self.assertTrue(newer["native_modifier_project"])
+            validator.assert_called_once()
+        with self.assertRaises(WorkerError):
+            _decode_payload(payload("crealityprint", "7.3.0"))
 
     def test_alternate_modes_cannot_mix_with_modifier_contract(self):
         original = payload()
