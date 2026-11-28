@@ -6,6 +6,7 @@ untrusted paths, runtime shells, or caller-supplied version/URL/identity.
 import hashlib
 import json
 import os
+import re
 from pathlib import Path, PurePosixPath
 import stat
 import tarfile
@@ -60,16 +61,24 @@ def _checked_members(archive):
     return members
 
 
-def unpack_reviewed_prusa(archive_path, destination):
+def unpack_reviewed_prusa(archive_path, destination, *, version=VERSION, source_commit=SOURCE_COMMIT,
+                          archive_digest=ARCHIVE_SHA256, archive_size=ASSET_SIZE):
     """Verify pinned tar digest and manifest before returning a trusted binary.
 
     destination is the installer's fresh private staging directory.
     No version is activated here; caller commits the stage atomically.
     """
+    if (not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version)
+            or not re.fullmatch(r'[0-9a-f]{40}', source_commit)
+            or not re.fullmatch(r'[0-9a-f]{64}', archive_digest)
+            or type(archive_size) is not int or not 0 < archive_size <= MAX_TOTAL):
+        raise ValueError('Invalid Prusa release identity.')
+    if version == VERSION and (source_commit, archive_digest, archive_size) != (SOURCE_COMMIT, ARCHIVE_SHA256, ASSET_SIZE):
+        raise ValueError('Legacy reviewed Prusa identity cannot be replaced.')
     archive_path, destination = Path(archive_path), Path(destination)
     if (archive_path.is_symlink() or not archive_path.is_file()
-            or archive_path.stat().st_size != ASSET_SIZE
-            or sha256(archive_path) != ARCHIVE_SHA256):
+            or archive_path.stat().st_size != archive_size
+            or sha256(archive_path) != archive_digest):
         raise ValueError("Prusa archive does not match the reviewed exact release.")
     if destination.is_symlink() or not destination.is_dir() or any(destination.iterdir()):
         raise ValueError("Prusa staging directory must be fresh and private.")
@@ -102,10 +111,10 @@ def unpack_reviewed_prusa(archive_path, destination):
         raise ValueError("Prusa review manifest missing or oversized.")
     doc = json.loads(manifest_file.read_text(encoding="utf-8"))
     if (not isinstance(doc, dict) or doc.get("schema") != 1
-            or doc.get("engine") != "prusaslicer" or doc.get("version") != VERSION
+            or doc.get("engine") != "prusaslicer" or doc.get("version") != version
             or doc.get("platform") != "linux/amd64"
-            or doc.get("source_tag") != SOURCE_TAG
-            or doc.get("source_commit") != SOURCE_COMMIT
+            or doc.get("source_tag") != "version_" + version
+            or doc.get("source_commit") != source_commit
             or doc.get("install_approved") is not False
             or type(doc.get("file_count")) is not int
             or type(doc.get("total_bytes")) is not int
@@ -125,8 +134,10 @@ def unpack_reviewed_prusa(archive_path, destination):
         expected[rel] = (row["size"], row["sha256"])
     if (len(expected) != doc["file_count"]
             or sum(size for size, _ in expected.values()) != doc["total_bytes"]
-            or expected.get("bin/prusa-slicer", (None, None))[1] != BINARY_SHA256
-            or expected.get("resources/profiles/PrusaResearch.ini", (None, None))[1] != VENDOR_SHA256
+            or "bin/prusa-slicer" not in expected
+            or "resources/profiles/PrusaResearch.ini" not in expected
+            or (version == VERSION and (expected["bin/prusa-slicer"][1] != BINARY_SHA256
+                or expected["resources/profiles/PrusaResearch.ini"][1] != VENDOR_SHA256))
             or "LICENSE" not in expected):
         raise ValueError("Prusa manifest does not match the verified release.")
     actual = {}
