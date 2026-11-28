@@ -1422,7 +1422,8 @@ def official_profiles(request):
             provider = sources.get(selected)
             return JsonResponse({
                 "engine": selected,
-                "vendors": (available_official_vendors(version) if selected == "orcaslicer" else provider[0]()) if provider else [],
+                "vendors": (available_official_vendors(version) if selected == "orcaslicer" else
+                            available_prusa_vendors(version) if selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION else provider[0]()) if provider else [],
                 "versions": approved_catalogue_versions(selected),
                 "selected_version": version,
                 "source_engine_version": selected_release.version,
@@ -1445,7 +1446,9 @@ def official_profiles(request):
                 models = (orca_catalogue_models(request.GET.get("vendor", "Creality"))
                           if selected == "orcaslicer" and version == OFFICIAL_ORCA_VERSION else
                           orca_catalogue_models(request.GET.get("vendor", "Creality"), version)
-                          if selected == "orcaslicer" else provider(request.GET.get(
+                          if selected == "orcaslicer" else
+                          prusa_catalogue_models(request.GET.get("vendor", "PrusaResearch"), version)
+                          if selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION else provider(request.GET.get(
                                "vendor", "PrusaResearch" if selected == "prusaslicer" else "Creality")))
             except OfficialProfileError as exc:
                 return _error(str(exc), 400)
@@ -1499,6 +1502,8 @@ def official_profiles(request):
                                     if selected == "orcaslicer" and version == OFFICIAL_ORCA_VERSION else
                                     orca_catalogue_models(request.GET.get("vendor", "Creality"), version)
                                     if selected == "orcaslicer" else
+                                    prusa_catalogue_models(request.GET.get("vendor", "PrusaResearch"), version)
+                                    if selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION else
                                     model_catalogues[selected](request.GET.get(
                                          "vendor", "PrusaResearch" if selected == "prusaslicer" else "Creality")))
                 if chosen_model not in catalogue_models:
@@ -1526,6 +1531,9 @@ def official_profiles(request):
                            manufacturer=manufacturer_query, **page_kwargs)
                        if selected == "orcaslicer" and
                           (slot_discovery or version != OFFICIAL_ORCA_VERSION or request.GET.get("brand")) else
+                       search_prusa_profiles(*args, printer_model=printer_model, version=version,
+                                             **page_kwargs)
+                       if selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION else
                        searcher(*args, printer_model=printer_model, **page_kwargs) if printer_model else
                        searcher(*args, **page_kwargs))
             results["printer_model_filter"] = printer_model
@@ -1558,7 +1566,7 @@ def official_profiles(request):
                             else default_catalogue_version(engine))
         release = resolve_official_release(engine, selected_version)
         if (source != release.source
-                or (ref != release.ref and engine != "orcaslicer")):
+                or (ref != release.ref and engine not in {"orcaslicer", "prusaslicer"})):
             raise ValueError("Official provider configuration differs from the reviewed release.")
         version, source, ref = release.version, release.source, release.ref
         kind = selection.get("kind")
@@ -1574,7 +1582,8 @@ def official_profiles(request):
         # mutating the database. Never install a partial official preset.
         chain = (fetch_bambu_native_chain(kind, name, subpath, vendor, version=version)
                  if engine == "bambustudio" else
-                 [(name, subpath, fetch_prusa_profile(kind, name, subpath, vendor))]
+                 [(name, subpath, fetch_prusa_profile(kind, name, subpath, vendor,
+                                                    **({"version": version} if version != OFFICIAL_PRUSA_VERSION else {})))]
                  if engine == "prusaslicer" else
                  official_profile_chain(engine, kind, name, subpath, vendor, version=version))
         # Official source identity is pinned to an engine repository/tag and
