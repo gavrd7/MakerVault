@@ -284,8 +284,11 @@ test("MMU retains native modifier volumes while known upstream variable-layer fa
 test("Prusa Object settings selector matches all native 3MF Object mappings",()=>{
   const keys=["wall_loops","sparse_infill_density","top_shell_layers",
     "bottom_shell_layers","outer_wall_speed","inner_wall_speed",
-    "sparse_infill_speed","top_surface_speed"];
-  for(const key of keys) assert.match(prepare,new RegExp('"'+key+'"'));
+    "sparse_infill_speed","top_surface_speed",
+    "internal_solid_infill_speed","gap_infill_speed","bridge_speed"];
+  const gate=prepare.slice(prepare.indexOf("const verifiedObjectSettings"),
+                           prepare.indexOf("const objectSettingsPending"));
+  for(const key of keys) assert.match(gate,new RegExp('"'+key+'"'));
   assert.doesNotMatch(prepare,/precisely these two\s+per-object options/);
 });
 
@@ -315,4 +318,19 @@ test("Native XL5 single painted ModelPart shares signed modifier/cavity pair",()
 test("Native XL5 painted cavity pair can share verified object variable layers",()=>{
   assert.match(prepare,/object\.modifier_volumes\?\.length===2 &&/);
   assert.match(prepare,/prusaNativeTools\?\.tool_count===5 &&\s+prusaNativeTools\?\.colour_tools\?\.\[0\]\?\.tool===2/);
+});
+
+test("Prusa global MakerVault settings use one shared form with native INI mappings",()=>{
+  const gate=prepare.slice(prepare.indexOf("Object.keys(processOverrides||{}).every"),
+                           prepare.indexOf("const prusaMaterialRoutingPending"));
+  for(const key of ["initial_layer_print_height","line_width",
+    "outer_wall_line_width","inner_wall_line_width","top_surface_line_width",
+    "initial_layer_line_width","sparse_infill_line_width","support_line_width",
+    "initial_layer_speed","initial_layer_infill_speed",
+    "internal_solid_infill_speed","gap_infill_speed","bridge_speed",
+    "support_speed","support_interface_speed","support_interface_top_layers",
+    "support_threshold_angle","skirt_distance","skirt_height",
+    "resolution","elefant_foot_compensation"])
+    assert.match(gate,new RegExp('"'+key+'"'));
+  assert.match(prepare,/const prusaUnsupportedGlobalKeys/);
 });
