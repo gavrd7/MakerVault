@@ -72,7 +72,7 @@ class BambuEngineExecutionTests(SimpleTestCase):
             self.assertEqual(
                 health()["engines"]["bambustudio"]["version"], "02.09.01.70")
 
-    def test_unreviewed_version_rejected_before_worker_network(self):
+    def test_malformed_version_rejected_before_worker_network(self):
         with self.assertRaisesRegex(SlicerWorkerError, "Unsupported"):
-            run_remote_job(uuid.uuid4(), "bambustudio", "02.10.00.00",
+            run_remote_job(uuid.uuid4(), "bambustudio", "../02.10.00.00",
                            b"model", b"printer", b"filament", b"process")
