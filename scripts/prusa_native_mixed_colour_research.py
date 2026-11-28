@@ -189,5 +189,51 @@ def main(binary,vendor):
               "true Prusa 2.9.7 G-code:",verify_output(gcode),
               hashlib.sha256(gcode).hexdigest(),flush=True)
 
+
+    # Verify the *same production mixed ModelPart contract* on an
+    # independent-head Prusa XL5 with no MMU wipe/purge tower. This is
+    # separate genuine binary evidence from the MMU route above.
+    xl_printer=preset("printer","Original Prusa XL - 5T 0.4 nozzle")
+    xl_printer=b"\\n".join(
+        b"binary_gcode = 0" if line.split(b"=",1)[0].strip()==b"binary_gcode"
+        else line for line in xl_printer.splitlines())+b"\\n"
+    xl_palette=compile_prusa_filament_palette(xl_printer,[
+        "".join(f"{k} = {v}\\n" for k,v in sorted({
+            **original,"temperature":str(temp),
+            "first_layer_temperature":str(temp)}.items())).encode()
+        for temp in (205,210,215,220,225)])
+    xl_settings=validate_flat_prusa_preset(
+        preset("print","0.20mm NORMAL"),kind="print")
+    for key in ("wipe_tower","wipe_into_infill","wipe_into_objects"):
+        xl_settings[key]="0"
+    xl_process=apply_prusa_process_overrides(
+        "".join(f"{k} = {v}\\n"
+                for k,v in sorted(xl_settings.items())).encode(),
+        {"layer_height":.16,"wall_loops":3})
+    xl_plate=build_prusa_multi_colour_candidate(
+        [(left,stl),(right,stl)],printer_ini=xl_printer,
+        colour_tool_indices={1:1},bed_width=360,bed_depth=360)
+    from slicer_worker.prusa_multi_colour import audit_prusa_multi_colour_gcode
+    from slicer_worker.prusa_offline_contract import validate_prusa_offline_multi_colour_inputs
+    validate_prusa_offline_multi_colour_inputs(
+        project=xl_plate,printer=xl_printer,filament=xl_palette,
+        process=xl_process,tools=[1],tower=None)
+    with TemporaryDirectory(prefix="prusa-xl-mixed-plain-") as tmp:
+        work=Path(tmp)
+        for name,data in (("input.3mf",xl_plate),("printer.ini",xl_printer),
+                          ("filament.ini",xl_palette),("process.ini",xl_process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-xl-colour.marker").write_text("v1")
+        run_prusa(Path(binary),work,timeout_seconds=300)
+        gcode=(work/"output.gcode").read_bytes()
+        audit_prusa_positive_e(gcode)
+        checked=audit_prusa_multi_colour_gcode(
+            gcode,xl_plate,printer_ini=xl_printer,tower=None,
+            process_ini=xl_process)
+        if any(checked["tower_extrusion_moves"].values()):
+            raise AssertionError("XL independent heads unexpectedly used MMU purge.")
+        print("PASS: genuine independent XL5 mixed T1-painted/T0-plain native plate",
+              checked,hashlib.sha256(gcode).hexdigest(),flush=True)
+
 if __name__=="__main__":
     main(*sys.argv[1:])
