@@ -26,17 +26,27 @@ INDX_BUNDLE_VERSION = "2.5.16"
 INDX_BUNDLE_URL = (f"https://raw.githubusercontent.com/{INDX_SOURCE}/"
                    f"{INDX_COMMIT}/PrusaResearch/{INDX_BUNDLE_VERSION}.ini")
 VENDORS = ("PrusaResearch", "PrusaResearchINDX")
+def _prusa_base(version):
+    if version == ENGINE_VERSION:
+        return BASE
+    from .slicer_official_release_resolver import resolve_official_release
+    release = resolve_official_release(ENGINE, version)
+    if release.source != SOURCE:
+        raise OfficialProfileError("Unsupported native Prusa profile origin.")
+    return f"https://raw.githubusercontent.com/{release.source}/{release.ref}/resources/profiles"
+
+
 MAX_INI = 3 * 1024 * 1024
 
 
-@lru_cache(maxsize=4)
-def _native_sections(vendor="PrusaResearch"):
+@lru_cache(maxsize=64)
+def _native_sections(vendor="PrusaResearch", version=ENGINE_VERSION):
     """Read exactly one pinned upstream vendor INI into bounded literal sections."""
     if vendor not in VENDORS:
         raise OfficialProfileError("Prusa vendor is not in the approved catalogue.")
     try:
         source_url = (INDX_BUNDLE_URL if vendor == "PrusaResearchINDX"
-                      else f"{BASE}/{vendor}.ini")
+                      else f"{_prusa_base(version)}/{vendor}.ini")
         result = requests.get(source_url, timeout=(3, 15),
                               stream=True, allow_redirects=False,
                               headers={"User-Agent": "MakerVault-PrusaModelBrowser/1"})
@@ -80,11 +90,11 @@ def _native_sections(vendor="PrusaResearch"):
         raise OfficialProfileError("Could not inspect the official Prusa vendor bundle.") from exc
 
 
-@lru_cache(maxsize=4)
-def _sections(vendor="PrusaResearch"):
+@lru_cache(maxsize=64)
+def _sections(vendor="PrusaResearch", version=ENGINE_VERSION):
     """Printer artwork metadata, separate from executable printer profiles."""
     found = {}
-    for section, values in _native_sections(vendor).items():
+    for section, values in (_native_sections(vendor) if version == ENGINE_VERSION else _native_sections(vendor, version)).items():
         if not section.startswith("printer_model:"):
             continue
         name = values.get("name") or section.partition(":")[2]
@@ -106,12 +116,12 @@ _NATIVE_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 _MAX_NATIVE_SETTINGS = 400
 
 
-def _flatten_native_profile(kind, name, vendor):
+def _flatten_native_profile(kind, name, vendor, version=ENGINE_VERSION):
     """Flatten same-vendor/same-kind inheritance; never load external paths."""
     prefix = _PRUSA_KINDS.get(kind)
     if not prefix or not isinstance(name, str) or not 1 <= len(name) <= 200:
         raise OfficialProfileError("Unsupported Prusa native preset selection.")
-    sections = _native_sections(vendor)
+    sections = _native_sections(vendor) if version == ENGINE_VERSION else _native_sections(vendor, version)
     resolved = {}
 
     def resolve(selected, depth=0, active=frozenset()):
@@ -187,23 +197,24 @@ def _flatten_native_profile(kind, name, vendor):
     return raw
 
 
-def fetch_prusa_profile(kind, name, subpath, vendor="PrusaResearch"):
+def fetch_prusa_profile(kind, name, subpath, vendor="PrusaResearch", *, version=ENGINE_VERSION):
     """Import one verified-source, fully flattened *candidate* CLI preset."""
     if vendor not in VENDORS or subpath != vendor + ".ini":
         raise OfficialProfileError("Prusa source selection does not match the approved vendor.")
-    return _flatten_native_profile(kind, name, vendor)
+    return _flatten_native_profile(kind, name, vendor, version)
 
 
-def available_prusa_vendors():
+def available_prusa_vendors(version=ENGINE_VERSION):
+    _prusa_base(version)
     return [{"id": "PrusaResearch", "label": "Prusa Research — 2.9.7"},
             {"id": "PrusaResearchINDX", "label": "Prusa Research — INDX and updated profiles"}]
 
 
-def official_catalogue_models(vendor="PrusaResearch"):
-    return sorted(_sections(vendor), key=str.casefold)
+def official_catalogue_models(vendor="PrusaResearch", version=ENGINE_VERSION):
+    return sorted(_sections(vendor) if version == ENGINE_VERSION else _sections(vendor, version), key=str.casefold)
 
 
-def search_prusa_profiles(query, kind, vendor="PrusaResearch", printer_model=None, *, offset=0):
+def search_prusa_profiles(query, kind, vendor="PrusaResearch", printer_model=None, *, offset=0, version=ENGINE_VERSION):
     """Discover *native* Prusa printer, filament and process candidates."""
     prefix = _PRUSA_KINDS.get(kind)
     if not prefix:
@@ -214,7 +225,7 @@ def search_prusa_profiles(query, kind, vendor="PrusaResearch", printer_model=Non
             not isinstance(printer_model, str) or len(printer_model) > 200):
         raise OfficialProfileError("Invalid Prusa native printer-model filter.")
     needle = query.strip().casefold()
-    sections = _native_sections(vendor)
+    sections = _native_sections(vendor) if version == ENGINE_VERSION else _native_sections(vendor, version)
     matches = []
     for section in sections:
         if not section.startswith(prefix + ":"):
@@ -230,11 +241,13 @@ def search_prusa_profiles(query, kind, vendor="PrusaResearch", printer_model=Non
             continue
         matches.append(name)
     matches.sort(key=str.casefold)
+    from .slicer_official_release_resolver import resolve_official_release
+    release = resolve_official_release(ENGINE, version)
     return {
-        "engine": ENGINE, "engine_version": ENGINE_VERSION,
+        "engine": ENGINE, "engine_version": version,
         "vendor": vendor, "kind": kind,
         "source": INDX_SOURCE if vendor == "PrusaResearchINDX" else SOURCE,
-        "ref": INDX_COMMIT if vendor == "PrusaResearchINDX" else REF,
+        "ref": INDX_COMMIT if vendor == "PrusaResearchINDX" else release.ref,
         "profiles": [{"name": name, "sub_path": vendor + ".ini"} for name in matches[offset:offset + 40]],
         "total_matches": len(matches), "import_status": "candidate_only",
         "model_artwork_only": False,
