@@ -168,8 +168,12 @@ def validate_prusa_offline_colour_inputs(*, project, printer, filament, process,
     else:
         from .prusa_partial_surface import qualified_prusa_single_colour_mode
         mode = qualified_prusa_single_colour_mode(project, tool)
-        if mode=="split_planar_xy" and (count!=5 or tool!=1):
-            raise WorkerError("Rotated vertical MMU paint requires qualified MMU5 T1.")
+        if mode=="split_planar_xy":
+            # A signed model is insufficient: pinned 2.9.7 native MMU CLI
+            # currently rejects this combination before it emits G-code.
+            # Keep offline admission closed until a genuine moving-E + wipe
+            # tower run passes the mandatory native qualification.
+            raise WorkerError("Rotated vertical MMU painting is not qualified by the native slicer.")
         if mode=="split_slanted":
             raise WorkerError(
                 "Prusa MMU angled painted faces still lack independent native "
