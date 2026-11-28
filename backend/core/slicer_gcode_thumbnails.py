@@ -194,7 +194,7 @@ def _render_png(segments, colours, size):
     im.save(output, format="PNG", optimize=True)
     return output.getvalue()
 
-def add_gcode_thumbnails(raw):
+def add_gcode_thumbnails(raw, *, mesh_pngs=None):
     """Return (updated_bytes, sizes), preserving all printer commands exactly.
 
     Refuse binary/invalid text, unsupported G-code, already-thumbnailed files,
@@ -206,12 +206,13 @@ def add_gcode_thumbnails(raw):
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         return raw, ()
-    segments, colours = _paths(text)
-    if not segments:
-        return raw, ()
+    if not mesh_pngs:
+        segments, colours = _paths(text)
+        if not segments:
+            return raw, ()
     blocks = []
     for size in SIZES:
-        data = base64.b64encode(_render_png(segments, colours, size)).decode("ascii")
+        data = base64.b64encode(mesh_pngs[size] if mesh_pngs else _render_png(segments, colours, size)).decode("ascii")
         lines = [data[index:index + 76] for index in range(0, len(data), 76)]
         blocks.append(("; thumbnail begin %dx%d %d\n" % (size, size, len(data))
                        + "".join("; " + line + "\n" for line in lines)
