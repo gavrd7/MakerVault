@@ -447,6 +447,33 @@ class PrusaVirtualToolDraftTests(TestCase):
         self.assertEqual(result,b"audited-disjoint-brushes")
         self.assertEqual(worker.call_args.kwargs["colour_tool_indices"],{1:1})
 
+    def test_one_painted_and_one_plain_model_share_native_prusa_workbench(self):
+        from scripts.prusa_generate_mmu_paint import fixture as painted_fixture
+        job,filaments,raw=self.config()
+        source,_,_,paint=painted_fixture(include_paint=True)
+        objects=job.settings["plate_objects"]
+        objects[0]["colour_paint"]=paint
+        native=job.settings["prusa_native_tools"]
+        for binding in native["model_tools"]:
+            binding["tool"]=1
+        native["colour_tools"]=[{"slot":1,"tool":2}]
+        PrusaWorkbenchMaterialTests.resolve(self,job,filaments,raw)
+        kind,plan=prepare_prusa_workbench_material(job)
+        self.assertEqual(kind,"multi_colour")
+        self.assertEqual(plan["tools"],[1,1])
+        self.assertEqual(plan["colour_tool_indices"],{1:1})
+        with patch("core.slicer_prusa_job_material.slice_prusa_offline_multi_colour_candidate",
+                   return_value=b"audited-mixed-plate") as worker:
+            result=slice_prusa_workbench_material(
+                job,[(dict(row),source) for row in objects])
+        self.assertEqual(result,b"audited-mixed-plate")
+        self.assertEqual(len(worker.call_args.kwargs["rows"]),2)
+        self.assertFalse(worker.call_args.kwargs["rows"][1][0].get("colour_paint"))
+        # Invalid plain-object semantic edits cannot silently disappear.
+        objects[1]["support_paint"]={"regions":[{"slot":0}]}
+        with self.assertRaises(SlicerProfileError):
+            prepare_prusa_workbench_material(job)
+
     def test_two_separately_painted_mmu_models_use_shared_native_workbench(self):
         from uuid import UUID
         from scripts.prusa_generate_mmu_paint import fixture as painted_fixture
