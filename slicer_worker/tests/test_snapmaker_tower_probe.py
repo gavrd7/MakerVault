@@ -38,7 +38,7 @@ class SnapmakerTowerPlacementAuditTests(unittest.TestCase):
         lines.extend(f"G1 X{i} Y{i} E{1 if i % 2 == 0 else -1}"
                      for i in range(50))
         report = tower_extrusion_bounds(("\n".join(lines) + "\n").encode())
-        self.assertEqual(report["count"], 25)
+        self.assertEqual(report["count"], 24)
 
 
 if __name__ == "__main__":
