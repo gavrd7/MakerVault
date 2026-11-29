@@ -374,6 +374,9 @@ test("Plain XL and INDX models retain native density modifiers and cavities besi
   assert.match(gate,/object\.modifier_volumes\.length===1/);
   assert.match(gate,/object\.modifier_volumes\.length===2/);
   assert.match(gate,/\["xl","indx"\]\.includes\(prusaNativeTools\?\.mode\)/);
+  assert.match(gate,/object\.modifier_volumes\[1\]\?\.kind==="negative"/);
+  assert.match(gate,/object\.modifier_volumes\[0\]\?\.coordinate_space==="world"/);
+  assert.match(prepare,/object\.variable_layer_profile\?\.bands\?\.length &&\s*prusaNativeTools\?\.mode==="mmu"/);
   assert.match(gate,/object\.modifier_volumes\[0\]\?\.kind==="negative"/);
   assert.match(gate,/Object\.hasOwn\(object\.modifier_volumes\[0\]\?\.settings\|\|\{\},/);
   assert.match(gate,/sparse_infill_density/);
