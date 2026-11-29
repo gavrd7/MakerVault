@@ -1,6 +1,6 @@
 # MakerVault Slicer
 
-MakerVault Slicer provides a browser-based preparation, slicing and G-code review workspace in your self-hosted MakerVault installation. **OrcaSlicer, Creality Print and Bambu Studio** are integrated as independently installed native engines. You can choose an engine without changing the printer's manufacturer: a Creality printer, for example, can use a compatible native profile in more than one engine.
+MakerVault Slicer provides a browser-based preparation, slicing and G-code review workspace in your self-hosted MakerVault installation. **OrcaSlicer, Creality Print and Bambu Studio** are the engines in the published v1.7.0 release. **PrusaSlicer** is added by [PR #213](https://github.com/gavrd7/MakerVault/pull/213), using the same independently managed native-engine framework; it is available after that integration is merged and released. You can choose an engine without changing the printer's manufacturer: a Creality printer, for example, can use a compatible native profile in more than one engine.
 
 The slicer is **optional to deploy**, but it is part of MakerVault's v1.7.0 feature set. Printer inventory, filament and spools, live monitoring, saved G-code and print submission remain available even when the worker is not installed.
 
@@ -13,6 +13,8 @@ For the basic host installation see [Install MakerVault](../getting-started/inst
 **ARM64 is not a supported native slicer architecture for v1.7.0**, including ARM64 Linux servers, Raspberry Pi and Apple Silicon. Docker emulation is not a tested or supported workaround. The **main MakerVault application image** is published for both AMD64 and ARM64, but an ARM64 host cannot run the complete default four-container stack natively while the slicer remains AMD64-only. For ARM64 deployments, the slicer must be excluded or run on a separate compatible AMD64 machine; this release does not provide a tested, supported ARM64-only Compose procedure. Other MakerVault features do not depend on successful slicer startup.
 
 Native ARM64 slicer support may be added in a later release only after verified engine binaries and integration tests are available.
+
+**Prusa-specific qualification:** The integrated native adapter maps the standard MakerVault model, filament, painting, modifiers and G-code controls into Prusa's native 3MF/INI and CLI flows. MMU (single-nozzle material changer) needs native logical tool selection and a verified wipe/prime tower; XL and INDX (independent heads) use their actual profile-derived head counts without an MMU wipe tower. Material colours in thumbnails are display metadata, not a substitute for the actual native tool assignment. The real 2.9.7 binary was exercised on independent painted models, multi-swatch patterns, painted density modifiers and simultaneous colour/support/seam/fuzzy effects. MMU object-specific variable-layer-height plus multiple materials remains blocked because the pinned native binary does not produce valid output for that combination. Actual physical PrusaLink upload/start and tool-pickup behaviour require separate device/firmware verification.
 
 ## 1. Enable the slicer service
 
@@ -55,6 +57,7 @@ Open **MakerVault Slicer** and select **View engine installations** (or its equi
 | **OrcaSlicer** | Integrated native slicing, profile import/search, materials and supported painting functions |
 | **Creality Print** | Integrated native slicing, Creality profiles and supported multi-material/painting functions |
 | **Bambu Studio** | Integrated native slicing, native profile catalogues, multi-colour assignments and validated painting functions |
+| **PrusaSlicer (PR #213; forthcoming release)** | Pinned native Linux 2.9.7 runtime, official Prusa/MMU/XL/INDX-compatible profiles, independent tool/filament mapping, signed colour and semantic painting, modifiers and audited G-code; not part of v1.7.0 |
 
 Availability depends on the exact approved engine binary and version being installed and verified on your host. For example, the Bambu Studio integration has native-binary regression coverage for version **02.09.01.70**. Do not treat future versions or every manufacturer preset as automatically compatible.
 
@@ -66,7 +69,7 @@ If the interface says the slicer service is unavailable, first check that the co
 
 Choose the slicing engine, then choose a printer and its matching **native printer, process and filament profiles**. Use **Change printer/profile** to search or import official profiles; the profile search and build-plate selection are available within the common slicer workflow.
 
-- Pick profiles for the **same engine/version**, preserving native inheritance and material requirements. Presets are not interchangeable between Orca, Creality and Bambu simply because they share a printer model name.
+- Pick profiles for the **same engine/version**, preserving native inheritance and material requirements. Presets are not interchangeable between Orca, Creality, Bambu and Prusa simply because they share a printer model name.
 - Choose a compatible build plate, nozzle size and printer volume. Bed dimensions or catalogue availability do not prove firmware-level print compatibility.
 - Select the filament profiles for every material you intend to use. The associated MakerVault spool can suggest a material and display colour, but selecting a spool does not physically load it or automatically consume its stock.
 - Use saved or custom process settings where supported; inspect the resulting G-code when moving between printer or firmware profiles.
