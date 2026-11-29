@@ -365,3 +365,14 @@ test("Prusa native mixed painted/plain plates use the existing material tool UI"
   assert.match(editor,/model\.colour_paint\?\.regions\?\.length \|\| value\.mode==="mmu"/);
   assert.match(editor,/row\.tool<=value\.tool_count/);
 });
+
+test("Plain XL and INDX models retain one native density modifier or cavity beside painted neighbours",()=>{
+  const gate=prepare.slice(prepare.indexOf("const prusaMultiPaint="),
+                           prepare.indexOf("const prusaMaterialRoutingPending"));
+  assert.match(gate,/prusaMultiPaint && !object\.colour_paint\?\.regions\?\.length/);
+  assert.match(gate,/prusaNativeTools\?\.mode!=="mmu"/);
+  assert.match(gate,/object\.modifier_volumes\.length===1/);
+  assert.match(gate,/object\.modifier_volumes\[0\]\?\.kind==="negative"/);
+  assert.match(gate,/Object\.hasOwn\(object\.modifier_volumes\[0\]\?\.settings\|\|\{\},/);
+  assert.match(gate,/sparse_infill_density/);
+});
