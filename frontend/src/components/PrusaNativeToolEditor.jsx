@@ -233,9 +233,12 @@ export default function PrusaNativeToolEditor({
           box, cone, cylinder, disc, sphere or torus as a density modifier
           or negative volume: the shared volumetric G-code auditor verifies
           positive infill or a strictly empty cavity after native slicing.
-          A complete MMU T1 front colour wall can alternatively
-          combine with selective fuzzy skin on the opposite T0 wall, with
-          both deposited effects audited. Native MMU, XL and INDX also accept independent
+          A complete MMU T1 front colour wall can also
+          combine with selective fuzzy skin on the opposite T0 wall,
+          manual support painting and selected seam placement. Each native
+          semantic operation is independently audited against positive-E
+          G-code, including when a painted MMU plate has other models.
+          Native MMU, XL and INDX also accept independent
           painted models based on T0, with complete exterior colour walls
           bound to the selected native palette and MMU tools' native
           wipe-tower purge checked where applicable. On XL and INDX, an
