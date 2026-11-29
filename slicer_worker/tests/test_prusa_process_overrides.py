@@ -45,6 +45,47 @@ class OverrideTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 apply_prusa_process_overrides(raw, invalid)
 
+    def test_extended_shared_workbench_controls(self):
+        # The worker must accept the same native numeric options as the
+        # owner-side adapter, including the extended quality controls.
+        cases = {
+            "initial_layer_speed": ("first_layer_speed", 20),
+            "initial_layer_infill_speed": ("first_layer_infill_speed", 25),
+            "internal_solid_infill_speed": ("solid_infill_speed", 45),
+            "gap_infill_speed": ("gap_fill_speed", 30),
+            "bridge_speed": ("bridge_speed", 35),
+            "support_speed": ("support_material_speed", 40),
+            "support_interface_speed": ("support_material_interface_speed", 25),
+            "support_interface_top_layers": ("support_material_interface_layers", 3),
+            "support_threshold_angle": ("support_material_threshold", 45),
+            "skirt_distance": ("skirt_distance", 5),
+            "skirt_height": ("skirt_height", 2),
+            "resolution": ("resolution", .02),
+            "elefant_foot_compensation": ("elefant_foot_compensation", .15),
+            "initial_layer_print_height": ("first_layer_height", .25),
+            "line_width": ("extrusion_width", .45),
+            "outer_wall_line_width": ("external_perimeter_extrusion_width", .42),
+            "inner_wall_line_width": ("perimeter_extrusion_width", .45),
+            "top_surface_line_width": ("top_infill_extrusion_width", .42),
+            "initial_layer_line_width": ("first_layer_extrusion_width", .48),
+            "sparse_infill_line_width": ("infill_extrusion_width", .48),
+            "support_line_width": ("support_material_extrusion_width", .44),
+        }
+        raw = BASE + "".join(
+            f"{native} = {value}\n" for native, value in cases.values()
+        ).encode()
+        values = {key: value for key, (_, value) in cases.items()}
+        parsed = validate_flat_prusa_preset(
+            apply_prusa_process_overrides(raw, values), kind="print")
+        for native, value in cases.values():
+            self.assertEqual(float(parsed[native]), value)
+        for invalid in ({"line_width": 0}, {"skirt_height": 1.5},
+                        {"support_speed": True}, {"resolution": float("inf")}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                apply_prusa_process_overrides(raw, invalid)
+        with self.assertRaises(ValueError):
+            apply_prusa_process_overrides(BASE, {"line_width": .45})
+
     def test_invalid(self):
         for override in ({"post_process": "evil"}, {"wall_loops": 2.5},
                          {"layer_height": float("nan")}, {"brim_width": True},
