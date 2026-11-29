@@ -92,7 +92,8 @@ def audit_multi_surface_counts(counts,tools):
         correct=counts[tool][tool]
         if correct<8 or any(n>max(2,correct//20)
                            for label,n in counts[tool].items() if label!=tool):
-            raise WorkerError("Native multi-swatch positive-E deposition differs from signed facets.")
+            raise WorkerError("Native multi-swatch positive-E deposition differs from signed facets: "+
+                              repr({"tool":tool,"correct":correct,"regions":counts}))
     for other,regions in counts.items():
         if other not in (0,*tools) and any(n>2 for n in regions.values()):
             raise WorkerError("Unselected tool deposited on signed multi-swatch source.")
