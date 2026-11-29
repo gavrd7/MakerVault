@@ -217,13 +217,16 @@ def prepare_prusa_workbench_material(job, *, settings=None):
                 "PrusaSlicer 2.9.7 cannot generate usable MMU multi-material "
                 "G-code with object-local variable layer heights. Use an "
                 "independent XL/INDX profile or another slicer engine.")
-        if ("seam_paint" in rejected and single_colour and
-                kind=="single_nozzle_changer" and
+        signed_semantic_mmu=(kind=="single_nozzle_changer" and
+            (single_colour or multi_colour) and
+            bool((row.get("colour_paint") or {}).get("regions")) and
+            not row.get("modifier_volumes") and
+            not row.get("variable_layer_profile"))
+        if ("seam_paint" in rejected and signed_semantic_mmu and
                 isinstance(row.get("seam_paint"),dict) and
                 row["seam_paint"].get("regions")):
             rejected.remove("seam_paint")
-        if ("support_paint" in rejected and single_colour and
-                kind=="single_nozzle_changer" and
+        if ("support_paint" in rejected and signed_semantic_mmu and
                 isinstance(row.get("support_paint"),dict) and
                 row["support_paint"].get("regions")):
             # Check the existing MakerVault semantic-paint contract before
@@ -245,8 +248,7 @@ def prepare_prusa_workbench_material(job, *, settings=None):
             # T1 colour wall, separate downward enforcer triangles, native
             # manual-only support and real moving-E support deposition.
             rejected.remove("support_paint")
-        if ("fuzzy_skin_paint" in rejected and single_colour and
-                kind=="single_nozzle_changer" and
+        if ("fuzzy_skin_paint" in rejected and signed_semantic_mmu and
                 isinstance(row.get("fuzzy_skin_paint"),dict) and
                 row["fuzzy_skin_paint"].get("regions")):
             # Only this narrow signed full-T1/opposite-T0 paint pairing
