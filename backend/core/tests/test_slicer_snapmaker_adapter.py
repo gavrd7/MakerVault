@@ -132,3 +132,27 @@ class SnapmakerMappingTests(SimpleTestCase):
             with self.subTest(nozzles=nozzles):
                 with self.assertRaises(SnapmakerMappingError):
                     native_tool_topology(json.dumps({"nozzle_diameter": nozzles}))
+
+    def test_official_u1_compatibility_is_exact_not_brand_based(self):
+        machine = b'{"name":"Snapmaker U1 (0.4 nozzle)"}'
+        process = b'{"compatible_printers":["Snapmaker U1 (0.4 nozzle)"]}'
+        for filament, compatible in (
+            (b'{"compatible_printers":["Snapmaker U1 (0.4 nozzle)"]}', True),
+            (b'{"compatible_printers":["Snapmaker A350 (0.4 nozzle)"]}', False),
+        ):
+            with self.subTest(compatible=compatible):
+                with patch("core.slicer_snapmaker_adapter.apply_orca_job_overrides",
+                           return_value=(b"{}", b"{}")), patch(
+                           "core.slicer_snapmaker_adapter.apply_process_overrides",
+                           return_value=b"{}"):
+                    kwargs = {
+                        "engine": "snapmakerorca", "version": "2.4.1",
+                        "printer": machine, "process": process,
+                        "filament": filament, "plate": "default",
+                        "plate_objects": [], "process_overrides": {},
+                    }
+                    if compatible:
+                        self.assertEqual(prepare_job_profiles(**kwargs), (b"{}", b"{}"))
+                    else:
+                        with self.assertRaisesRegex(SnapmakerMappingError, "not compatible"):
+                            prepare_job_profiles(**kwargs)
