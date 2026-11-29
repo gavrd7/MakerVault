@@ -1,0 +1,88 @@
+"""Build actual MakerVault split-surface 2/4-colour U1 native 3MF fixtures.
+
+The source is a single authentic closed cube from MakerVault's fixture
+generator. Three separate face pairs may carry distinct native paint tools.
+No screenshot, simulated G-code, physical printer or duplicate slicer.
+"""
+import argparse
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(ROOT))
+
+from core.slicer_plate_3mf import _triangles, build_plate_3mf
+from core.slicer_native_material_palette import native_colour_tool_maps
+from core.slicer_native_support_paint import _fingerprint
+from scripts.build_slicer_multimodel_fixture import cube_fixture_stl
+from slicer_worker.three_mf_validation import validate_worker_3mf
+
+PRINTER_ID = "11111111-1111-4111-8111-111111111111"
+
+
+def build(colours):
+    if colours not in (2, 4):
+        raise ValueError("Only exact two/four native U1 face fixture variants exist.")
+    raw = cube_fixture_stl()
+    triangles = list(_triangles(raw))
+    bounds_low = [min(v[i] for triangle in triangles for v in triangle) for i in range(3)]
+    bounds_high = [max(v[i] for triangle in triangles for v in triangle) for i in range(3)]
+    origin = ((bounds_low[0] + bounds_high[0]) / 2,
+              (bounds_low[1] + bounds_high[1]) / 2, bounds_low[2])
+    local = [[tuple(v[i] - origin[i] for i in range(3))
+              for v in triangle] for triangle in triangles]
+    # Different source wall faces genuinely need independent native tool
+    # deposition; interior prime-tower purges cannot satisfy the G-code audit.
+    sides = ((4, 5), (6, 7), (8, 9))
+    regions = []
+    for slot, pair in enumerate(sides[:colours - 1], 1):
+        patches = []
+        for face_id in pair:
+            vertices = local[face_id]
+            center = tuple(sum(v[axis] for v in vertices) / 3
+                           for axis in range(3))
+            # A nearly complete triangle is deliberately nonzero-area and
+            # sits strictly inside the face to avoid edge ambiguity.
+            polygon = [[center[axis] + .94 * (vertex[axis] - center[axis])
+                        for axis in range(3)] for vertex in vertices]
+            patches.append({"face": face_id, "polygon": polygon})
+        regions.append({"slot": slot, "patches": patches})
+    palette = [{
+        "label": f"U1 tool {i}", "color": ("#666666", "#FFCC00", "#00AACC", "#EE44AA")[i],
+        "printer_id": PRINTER_ID, "slot_id": f"head-{i}", "slot_index": i,
+    } for i in range(colours)]
+    item = {
+        "instance_id": "one-painted-cube", "x_mm": -35, "y_mm": 0,
+        "z_mm": 0, "rotation_deg": 0, "rotation_xyz_deg": [0, 0],
+        "scale_percent": 100, "scale_xyz_percent": [100, 100, 100],
+        "material_slot": {"printer_id": PRINTER_ID, "slot_id": "head-0", "slot_index": 0},
+        "colour_paint": {
+            "version": 2, "signature": _fingerprint(local),
+            "palette": palette, "regions": regions,
+        },
+    }
+    mapping = native_colour_tool_maps(
+        [item], printer_id=PRINTER_ID,
+        tool_bindings={f"head-{i}": i for i in range(colours)})
+    project = build_plate_3mf(
+        [(item, raw)], bed_width=220, bed_depth=220,
+        native_tool_indices=[0], native_colour_tools=mapping)
+    validate_worker_3mf(project, native_tool_count=colours)
+    return project
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--colours", type=int, choices=(2, 4), required=True)
+    args = parser.parse_args()
+    if args.output.exists() or args.output.is_symlink():
+        parser.error("Output fixture already exists.")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_bytes(build(args.colours))
+    print(f"MakerVault one-model {args.colours}-tool native colour facet fixture: {args.output}")
+
+
+if __name__ == "__main__":
+    main()
