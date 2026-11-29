@@ -178,6 +178,45 @@ Positive G-code results are evidence for the exact pinned binary and fixture.
 They do not permit hardware print submission, and the unqualified feature
 admission restrictions remain in place.
 
+### Current remaining parity investigations
+
+The official 2.4.1 binary is **not** rebuilt, patched or replaced to
+implement any of these. Everything below remains unapproved for production
+feature admission until the relevant positive-E or spatial output proves the
+requested effect, not merely that a 3MF was accepted.
+
+- **Colour painting:** generic one-model 2/4-colour 3MF files include real
+  `paint_color` native facet strings but the fork generated T0-only output.
+  The official `Snapmaker_Orca-2.4.1` generator marker switches to a native
+  project import path which exits 232, even when paired with a bounded
+  `Metadata/project_settings.config` filament vector. New controlled tests
+  try the same palette sidecar **without** the generator marker, separating
+  project-file recognition from native material allocation.
+- **Support/seam/fuzzy:** `scripts/build_snapmaker_semantic_fixture.py`
+  creates strictly fingerprinted source polygons using the existing
+  `build_plate_3mf` export. The isolated worker tests original official
+  U1 import for each channel. A second A/B comparison removes **only**
+  `paint_supports`, `paint_seam` or `paint_fuzzy_skin` attributes from the
+  same split geometry and checks native G-code **motion**, not file size
+  or comments. Motion changes alone do not yet prove correct localized
+  supports, seam placement or fuzzy texture. All three remain gated.
+- **User-positioned prime tower:** the standard native U1 process already
+  produces genuine two-tool tower deposition. The additional
+  `snapmaker_tower_probe` uses the existing runner, identical two-tool plate
+  and two ephemerally modified `wipe_tower_x/y` vectors, checking that the
+  **tower-positive-E centroid** moves in the requested direction. This
+  feature stays unavailable until its pinned-binary acceptance is
+  successful and normal per-job bounds/audit are connected.
+- **Custom flushing:** U1 has independently reported nozzle/toolheads,
+  while Orca's current MakerVault directional `flush_volumes_matrix`
+  adapter is for a **single-nozzle** CFS/AMS changer. Do not apply that
+  matrix to U1 just to light up a control: map source-native independent
+  head changeover/wiping only once its semantics and resulting deposition
+  are verified.
+- **Physical submission:** remains explicitly forbidden for experimental
+  Snapmaker G-code until official printer communication and genuine U1
+  hardware toolchange workflows are separately qualified.
+
 ### Next parity implementation
 
 First resolve **source-native project/filament vectors for painted facets**
