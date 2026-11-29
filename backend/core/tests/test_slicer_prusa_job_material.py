@@ -204,7 +204,9 @@ class PrusaWorkbenchMaterialTests(TestCase):
         mmu.settings["plate_objects"][1]["variable_layer_profile"] = {
             "version": 1, "bands": [
                 {"from_mm": 2, "to_mm": 6, "layer_mm": .12}]}
-        with self.assertRaisesRegex(SlicerProfileError, "unqualified edits"):
+        with self.assertRaisesRegex(
+                SlicerProfileError,
+                "PrusaSlicer 2.9.7 cannot generate usable MMU multi-material"):
             prepare_prusa_workbench_material(mmu)
 
     def test_multi_tool_global_overrides_refuse_unqualified_controls(self):
