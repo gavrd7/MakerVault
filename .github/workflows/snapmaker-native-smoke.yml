@@ -375,6 +375,13 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --native-project-paint-tools 2 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-vectors-paint-2.3mf
+      - name: Diagnose exact official U1 native 3MF marker exit 232 in GDB
+        id: native_paint_gdb
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 150s python3 scripts/probe_snapmaker_native.py --gdb --native-project-paint-tools 2 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-vectors-paint-2.3mf
       - name: Probe native U1 project vectors with all four painted tools
         id: painted_vectors_four
         continue-on-error: true
