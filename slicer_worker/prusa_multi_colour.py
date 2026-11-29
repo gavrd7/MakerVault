@@ -260,13 +260,18 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
             bounds=tuple((min(p[i] for p in points)-2,max(p[i] for p in points)+2)
                          for i in range(2))
             if len(model_tools)>1:
-                if len(child_volumes)!=1:
-                    raise ValueError("Multi-swatch painted volumes need separate validation.")
+                # Native validation already authenticates a standalone typed
+                # modifier/cavity on this parent. Keep the exact same
+                # regional positive-E audit used by one-swatch ModelParts.
+                if len(child_volumes)>2:
+                    raise ValueError("Multi-swatch compound volumes lack native proof.")
                 from .prusa_multi_surface import inspect_multi_surface
                 receipt.append({"tool":tool,"tools":model_tools,
                                 "multi_surface":inspect_multi_surface(
                                     signed_faces,points,model_tools),
-                                "bounds":bounds,"layer_bands":layer_bands})
+                                "bounds":bounds,"layer_bands":layer_bands,
+                                **({"volume_project":volume_project}
+                                   if volume_project is not None else {})})
                 continue
             try:
                 front,back=_wall_regions(one,tool)
