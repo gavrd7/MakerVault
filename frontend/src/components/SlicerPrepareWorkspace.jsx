@@ -1163,6 +1163,18 @@ export default function SlicerPrepareWorkspace({
     prusaPaintedSlots.every(slot=>Number.isInteger(slot) &&
       prusaNativeTools.colour_tools.some(row=>row.slot===slot &&
         Number.isInteger(row.tool) && row.tool>=2 && row.tool<=prusaNativeTools.tool_count));
+  // Semantic paint is model-local. Each mixed MMU source must preserve a
+  // complete T1 colour wall and own its independently signed support/seam/
+  // fuzzy patches; the native worker verifies the actual deposited G-code.
+  const prusaNativeSemanticReady=object=>
+    (prusaSinglePaint || prusaMultiPaint) &&
+    prusaNativeTools?.mode==="mmu" &&
+    !!object.colour_paint?.regions?.length &&
+    new Set(object.colour_paint.regions.map(region=>region.slot)).size===1 &&
+    prusaNativeTools?.colour_tools?.some(row=>
+      row.slot===object.colour_paint.regions[0].slot && row.tool===2) &&
+    !object.modifier_volumes?.length &&
+    !object.variable_layer_profile?.bands?.length;
   const prusaProfileMode = prusaProfileTopology?.kind==="single_nozzle_changer" ? "mmu"
     : prusaProfileTopology?.kind==="indx" ? "indx"
     : prusaProfileTopology?.kind==="independent_tools" ? "xl" : null;
@@ -1294,25 +1306,13 @@ export default function SlicerPrepareWorkspace({
             object.modifier_volumes[1]?.coordinate_space==="world" &&
             Object.keys(object.modifier_volumes[1]?.settings||{}).length===0))) ||
       (object.support_paint?.regions?.length &&
-        !(prusaSinglePaint && prusaNativeTools?.mode==="mmu" &&
-          prusaPaintedSlots.length===1 &&
-          prusaNativeTools?.colour_tools?.[0]?.tool===2 &&
+        !(prusaNativeSemanticReady(object) &&
           object.support_paint.regions.length===1 &&
-          object.support_paint.regions[0]?.slot===0 &&
-          !object.modifier_volumes?.length &&
-          !object.variable_layer_profile?.bands?.length)) ||
+          object.support_paint.regions[0]?.slot===0)) ||
       (object.seam_paint?.regions?.length &&
-        !(prusaSinglePaint && prusaNativeTools?.mode==="mmu" &&
-          prusaPaintedSlots.length===1 &&
-          prusaNativeTools?.colour_tools?.[0]?.tool===2 &&
-          !object.modifier_volumes?.length &&
-          !object.variable_layer_profile?.bands?.length)) ||
+        !prusaNativeSemanticReady(object)) ||
       (object.fuzzy_skin_paint?.regions?.length &&
-        !(prusaSinglePaint && prusaNativeTools?.mode==="mmu" &&
-          prusaPaintedSlots.length===1 &&
-          prusaNativeTools?.colour_tools?.[0]?.tool===2 &&
-          !object.modifier_volumes?.length &&
-          !object.variable_layer_profile?.bands?.length)) ||
+        !prusaNativeSemanticReady(object)) ||
       (object.colour_paint?.regions?.length &&
         !(prusaSinglePaint || prusaMultiPaint))) &&
     Object.keys(processOverrides||{}).every(key=>[
