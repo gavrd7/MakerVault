@@ -144,8 +144,7 @@ def _negative_primitive_faces(volume, transform, *, parent_dz=0.0):
     return [tuple(result[v] for v in face) for face in faces]
 
 
-def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *,
-                              plate_volumes=None, model_tools=None, paint_tools=None):
+def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *, plate_volumes=None):
     """Use the same validated STL placement adapter as native preparation.
 
     Unsupported geometry-changing features return no image; a caller must
@@ -162,7 +161,7 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *,
     cutters = []
     world_ids = set()
     total = 0
-    for model_index, (item, raw) in enumerate(source_models):
+    for item, raw in source_models:
         info=inspect_stl(raw)
         total+=info["triangles"]
         if total>MAX_FACES:
@@ -194,13 +193,7 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *,
             else:
                 scope = model_index
             cutters.append((_negative_primitive_faces(volume, matrix, parent_dz=dz), scope))
-        tool=(model_tools[model_index] if isinstance(model_tools,(tuple,list))
-              and model_index<len(model_tools) else
-              0 if bindings is None else
-              bindings.get((item.get("material_slot") or {}).get("slot_id")))
-        if model_tools is not None and (type(tool) is not int or
-                not 0<=tool<len(display_colours)):
-            return {}
+        tool=0 if bindings is None else bindings.get((item.get("material_slot") or {}).get("slot_id"))
         colour=display_colours[tool] if type(tool) is int and 0<=tool<len(display_colours) else None
         colours.append(_rgb(colour or item.get("color") or ""))
         model_colours.append(colours[-1])
@@ -214,16 +207,11 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *,
                 return {}
             for region in paint["regions"]:
                 swatch = paint["palette"][region["slot"]]
-                painted_tool = (paint_tools.get(region["slot"]) if
-                                isinstance(paint_tools,dict) else
-                                bindings.get(swatch.get("slot_id"))
+                painted_tool = (bindings.get(swatch.get("slot_id"))
                                 if bindings is not None else None)
-                if paint_tools is not None and (type(painted_tool) is not int
-                        or not 0<=painted_tool<len(display_colours)):
-                    return {}
                 painted_colour = (display_colours[painted_tool]
                                   if type(painted_tool) is int
-                                  and 0<=painted_tool<len(display_colours) else None)
+                                  and painted_tool < len(display_colours) else None)
                 painted_colour = _rgb(painted_colour or swatch["color"])
                 overlays = []
                 for patch in region["patches"]:
