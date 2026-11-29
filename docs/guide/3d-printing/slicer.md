@@ -18,7 +18,7 @@ Native ARM64 slicer support may be added in a later release only after verified 
 
 ## Improvements included in v1.7.3
 
-MakerVault **v1.7.3** includes merged [PRs #201, #202, #205, #206, #208, #214, #215 and #216](https://github.com/gavrd7/MakerVault/blob/feature/prusa-makervault-parity/docs/POST_V1_7_2_SLICER_CHANGES.md) plus the completed [PrusaSlicer integration PR #213](https://github.com/gavrd7/MakerVault/pull/213).
+MakerVault **v1.7.3** includes merged [PRs #201, #202, #205, #206, #208, #214, #215 and #216](https://github.com/gavrd7/MakerVault/blob/feature/prusa-makervault-parity/docs/V1_7_3_RELEASE_GUIDE.md) plus the completed [PrusaSlicer integration PR #213](https://github.com/gavrd7/MakerVault/pull/213).
 
 - **Fuller plates:** up to 200 instances are admitted under source-mesh, plate, memory and worker limits; varied models, independently positioned repeated sources and rotated-model clearance have improved. This is not unlimited bed capacity.
 - **Creality single filament:** multi-model standard jobs use a validated, placed STL path without changing CFS/paint/modifier handling.
@@ -27,7 +27,7 @@ MakerVault **v1.7.3** includes merged [PRs #201, #202, #205, #206, #208, #214, #
 - **Correct thumbnails and material display:** geometry-based isometric previews depict genuine cavities and cuts and signed surface paint, defaulting to actual assigned physical slot colour, then linked spool, then saved/native swatches. An explicit colour override changes **only** preview metadata, never the selected nozzle/material tool.
 - **Native engine management:** installer uses reviewed runtime identity and active installed version to resolve matching official profiles. Preserved engine storage and the four-container deployment are unchanged.
 
-For practical upgrade and troubleshooting steps, read the [v1.7.3 release notes](https://github.com/gavrd7/MakerVault/blob/main/docs/POST_V1_7_2_SLICER_CHANGES.md).
+For practical upgrade and troubleshooting steps, read the [v1.7.3 release notes](https://github.com/gavrd7/MakerVault/blob/main/docs/V1_7_3_RELEASE_GUIDE.md).
 
 ## 1. Enable the slicer service
 
