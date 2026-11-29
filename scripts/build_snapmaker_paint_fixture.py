@@ -86,7 +86,57 @@ def add_native_project_palette(data, colours):
     return result.getvalue()
 
 
-def build(colours, *, native_marker=False, project_palette=False, full_face=False):
+def wrap_native_components(data):
+    """Test a standards-compliant native component 3MF importer path.
+
+    The official Snapmaker 2.4.1 bbs_3mf.cpp reconstructs split-surface
+    facet annotations in its component-volume path and calls
+    mmu_segmentation_facets.touch(). The direct mesh path does not call
+    touch(). This experiment changes ONLY the 3MF object relationship,
+    not the source mesh, paint masks, native CLI or generated G-code.
+    """
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        entries = [(name, archive.read(name)) for name in archive.namelist()]
+    original = dict(entries)
+    root = ET.fromstring(original["3D/3dmodel.model"])
+    resources = root.find("{" + NS + "}resources")
+    build = root.find("{" + NS + "}build")
+    if resources is None or build is None:
+        raise ValueError("Missing native 3MF resources/build.")
+    objects = resources.findall("{" + NS + "}object")
+    items = build.findall("{" + NS + "}item")
+    if (len(objects) != 1 or len(items) != 1 or
+            objects[0].get("id") != "1" or items[0].get("objectid") != "1" or
+            objects[0].find("{" + NS + "}mesh") is None):
+        raise ValueError("Source 3MF cannot be wrapped without geometry changes.")
+    outer = ET.SubElement(resources, "{" + NS + "}object",
+                          {"id": "2", "type": "model"})
+    components = ET.SubElement(outer, "{" + NS + "}components")
+    ET.SubElement(components, "{" + NS + "}component",
+                  {"objectid": "1", "transform": "1 0 0 0 1 0 0 0 1 0 0 0"})
+    items[0].set("objectid", "2")
+    original["3D/3dmodel.model"] = ET.tostring(
+        root, encoding="utf-8", xml_declaration=True)
+    config = ET.fromstring(original["Metadata/model_settings.config"])
+    for element in config.findall("object"):
+        if element.get("id") != "1":
+            raise ValueError("Unexpected source native settings object.")
+        element.set("id", "2")
+    for metadata in config.iter("metadata"):
+        if metadata.get("key") == "object_id" and metadata.get("value") == "1":
+            metadata.set("value", "2")
+    original["Metadata/model_settings.config"] = ET.tostring(
+        config, encoding="utf-8", xml_declaration=True)
+    output = io.BytesIO()
+    ET.register_namespace("", NS)
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, _raw in entries:
+            archive.writestr(name, original[name])
+    return output.getvalue()
+
+
+def build(colours, *, native_marker=False, project_palette=False, full_face=False,
+          component_wrapper=False):
     if colours not in (2, 4):
         raise ValueError("Only exact two/four native U1 face fixture variants exist.")
     raw = cube_fixture_stl()
@@ -142,6 +192,8 @@ def build(colours, *, native_marker=False, project_palette=False, full_face=Fals
     # native mechanisms. The generic importer previously sliced geometry
     # successfully but ignored painted T1..T3. Probe the palette with and
     # without a fork application marker to distinguish those failure modes.
+    if component_wrapper:
+        project = wrap_native_components(project)
     if native_marker:
         project = mark_official_snapmaker_project(project)
     if project_palette:
@@ -155,6 +207,8 @@ def main():
     parser.add_argument("--colours", type=int, choices=(2, 4), required=True)
     parser.add_argument("--native-marker", action="store_true",
                         help="Add official source-recognized Snapmaker 3MF version marker")
+    parser.add_argument("--component-wrapper", action="store_true",
+                        help="Research direct vs component object native facet import (no worker admission)")
     parser.add_argument("--full-face", action="store_true",
                         help="Native capability isolation: exact full face rather than partial inset polygon")
     parser.add_argument("--project-palette", action="store_true",
@@ -165,7 +219,8 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(build(args.colours, native_marker=args.native_marker,
                                      project_palette=args.project_palette,
-                                     full_face=args.full_face))
+                                     full_face=args.full_face,
+                                     component_wrapper=args.component_wrapper))
     print(f"MakerVault one-model {args.colours}-tool native colour facet fixture: {args.output}")
 
 
