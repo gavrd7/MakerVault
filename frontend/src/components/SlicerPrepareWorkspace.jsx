@@ -1144,7 +1144,11 @@ export default function SlicerPrepareWorkspace({
     prusaPaintedSlots.length>=1 && prusaPaintedSlots.length<prusaNativeTools.tool_count &&
     prusaNativeTools?.model_tools?.length===objects.length &&
     objects.every(object=>prusaNativeTools.model_tools.some(row=>
-      row.instance_id===object.instance_id && row.tool===1)) &&
+      row.instance_id===object.instance_id &&
+      (object.colour_paint?.regions?.length || prusaNativeTools.mode==="mmu"
+        ? row.tool===1
+        : Number.isInteger(row.tool) && row.tool>=1 &&
+          row.tool<=prusaNativeTools.tool_count))) &&
     prusaNativeTools?.colour_tools?.length===prusaPaintedSlots.length &&
     new Set(prusaNativeTools.colour_tools.map(row=>row.tool)).size===prusaPaintedSlots.length &&
     prusaPaintedSlots.every(slot=>Number.isInteger(slot) &&
