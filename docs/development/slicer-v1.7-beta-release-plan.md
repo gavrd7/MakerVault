@@ -1,6 +1,8 @@
-# MakerVault v1.7.0 — Slicer Beta release scope and integration checklist
+# Historical v1.7.0 Slicer Beta plan and acceptance notes
 
-Status: proposed release plan, **not a release approval**. Owner-selected sequence:
+**Historical design record (21 November 2026):** This describes the original v1.7.0 Beta planning, **not the current release status**. MakerVault **v1.7.3** includes four native slicing engines with PrusaSlicer 2.9.7, documented in the [v1.7.3 release guide](../V1_7_3_RELEASE_GUIDE.md) and [current slicer guide](../guide/3d-printing/slicer.md). Earlier unimplemented items and draft gates below are historical rather than present-day restrictions.
+
+Original proposed sequence:
 **v1.7.0** ships a working Bambu Studio alongside OrcaSlicer and Creality
 Print, with the slicer explicitly labelled **Beta**. Further engines can be
 introduced incrementally in **v1.7.1, v1.7.2, ...** as the owner prefers,
