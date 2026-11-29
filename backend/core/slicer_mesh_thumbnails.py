@@ -151,8 +151,10 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *,
         grouped = {}
         for tri, tags in placed:
             state = tags.get("paint_color")
-            if state is None or state == "4":
+            if state is None:
                 tool = base_tool
+            elif state == "4":
+                tool = 0
             elif state == "8":
                 tool = 1
             elif isinstance(state, str) and state.endswith("C"):
