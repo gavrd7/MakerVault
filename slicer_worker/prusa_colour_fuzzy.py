@@ -112,7 +112,7 @@ def qualified_prusa_colour_fuzzy(project):
         raise WorkerError("Unqualified signed Prusa colour/fuzzy composition.") from None
 
 
-def audit_prusa_colour_fuzzy_gcode(data,project):
+def audit_prusa_colour_fuzzy_gcode(data,project,*,model_local=False):
     from .prusa_semantic_view import semantic_view
     project=semantic_view(project,"fuzzy")
     """Verify the independently painted T0 back-face texture on actual G-code."""
@@ -142,7 +142,7 @@ def audit_prusa_colour_fuzzy_gcode(data,project):
         op=cmd.split(None,1)[0].upper()
         if op.startswith("T") and op[1:].isdigit():
             tool=int(op[1:])
-            if tool not in (0,1):
+            if tool not in (0,1) and not model_local:
                 raise WorkerError("Unselected native fuzzy/colour tool.")
             continue
         if op not in ("M82","M83","G90","G91","G92",
@@ -185,6 +185,8 @@ def audit_prusa_colour_fuzzy_gcode(data,project):
                     raise WorkerError("Prusa alternate colour deposited on fuzzy back face.")
                 back_hits+=1
             elif front[0]<=mx<=front[1] and front[2]<=my<=front[3]:
+                if tool not in (0,1):
+                    raise WorkerError("Prusa neighbour tool deposited on fuzzy model front face.")
                 front_hits+=1
     # The same genuine 2.9.7 control had back=0, front=376. The
     # simultaneous colour+fuzzy fixture gave back=3091, front=376.
