@@ -1,6 +1,6 @@
 # Snapmaker Orca engine integration — development gate
 
-Status: **foundation / draft PR; not yet executable or merge-ready**.
+Status: **native single-model CLI + existing-worker qualification passed; draft PR remains incomplete**.
 
 ## Direction
 
@@ -13,9 +13,9 @@ Snapmaker slicing engine. Do not change working OrcaSlicer, Creality Print,
 Bambu Studio or PrusaSlicer behaviour to make the fork fit.
 
 The initial pinned upstream catalogue is
-`Snapmaker/OrcaSlicer` release `v2.4.1`. The upstream release has a
-Linux x86_64 AppImage, but its existence is **not** evidence of functioning
-headless output, verified U1 toolchanges or safe printer submission.
+`Snapmaker/OrcaSlicer` release `v2.4.1`. The upstream release has a Linux x86_64 AppImage. A real U1 native
+single-model headless slice and existing Orca worker route now pass; this
+is **not** evidence of verified U1 multi-tool changes or printer submission.
 The native official profile search/import already exists in MakerVault;
 this PR connects its imported Snapmaker profiles to the shared secure
 parent-chain resolver and starts connecting standard MakerVault controls.
@@ -71,52 +71,57 @@ parent-chain resolver and starts connecting standard MakerVault controls.
 
 Snapmaker's profile catalogue is candidate-only. MakerVault's isolated
 worker registry and installer do **not** currently offer a validated
-`snapmakerorca` runtime. The new mapping code must not be described as
-working slicing, U1 compatibility, physical print support or feature
-parity until those gates pass.
+`snapmakerorca` runtime. The standard single-model native CLI and worker paths have passing
+evidence; physical U1 printing, multi-toolhead changeovers, and full
+MakerVault feature parity remain separately unverified.
 
 The integration must inherit existing MakerVault features and
 capability-driven controls, not fabricate a second slicer UI or rebuild
 Snapmaker Orca source.
 
-## Source-backed qualification findings (29 November 2026)
+## Source-backed qualification and resolved blocker (29 November 2026)
 
-- Pin: the official `v2.4.1` Ubuntu 24.04 AppImage is
-  `Snapmaker_Orca_Linux_AppImage_Ubuntu2404_V2.4.1.AppImage`
-  (SHA-256 `2b5117e22d04a3a27bcdfc5a873c55d28ff3b7ce9721946de1f134fa97d2cc06`).
-  The GitHub Actions probe downloaded and independently checked this digest.
-- Source: `src/Snapmaker_Orca.cpp` implements the existing Orca CLI
-  `load_settings`, `load_filaments`, `load_defaultfila`, `slice`,
-  `mtcpp`, `mstpp` and `outputdir` options. Reuse the existing
-  MakerVault Orca worker; do not rebuild the C++ slicer.
-- Dependency differences: official Snapmaker AppRun requires OpenGL and
-  WebKitGTK 4.1 host libraries on the acceptance runner. Both are explicitly
-  installed by the test workflow and provided by the combined worker Dockerfile.
-- Genuine native acceptance is **NOT PASSING**: with the dependencies
-  installed, the pinned official AppRun accepts `--help`, but the U1
-  single-STL fixture crashed (SIGSEGV, subprocess return `-11`)
-  around `Initializing StaticPrintConfigs`. This is not G-code proof;
-  the main installer deliberately does not offer Snapmaker activation.
-  The failure cannot be fixed by inventing different output or assuming
-  the main Orca 2.5.0 executable is an interchangeable Snapmaker engine.
-- The official U1 0.4-nozzle child preset declares four nozzle diameters,
-  overriding its `fdm_U1` parent's five defaults. MakerVault now derives
-  tool counts from the **resolved selected native child**, so future
-  profiles may have different tool counts.
-- The Snapmaker source guidance identifies incompatible regular PETG versus
-  `@U1` material presets. The mapping adapter checks the native
-  `compatible_printers` list against the selected native machine name.
-- Saved Snapmaker G-code, if produced during future offline qualification,
-  is marked offline-only and rejected for **both upload and print**, without
-  a supervised-print bypass.
+- Pinned official Ubuntu 24.04 v2.4.1 AppImage:
+  `Snapmaker_Orca_Linux_AppImage_Ubuntu2404_V2.4.1.AppImage`,
+  SHA-256 `2b5117e22d04a3a27bcdfc5a873c55d28ff3b7ce9721946de1f134fa97d2cc06`.
+- Extracted AppRun initially exited with SIGSEGV (-11) using the **unmodified official** Snapmaker U1 (0.4 nozzle) machine, 0.20 mm Standard process, Snapmaker PLA Basic filament and tetrahedron STL.
+- GDB backtrace located the SIGSEGV in
+  `Slic3r::DynamicPrintConfig::normalize_fdm(int)`, called from
+  `Slic3r::CLI::run`'s per-preset load lambda.
+  Upstream `src/libslic3r/PrintConfig.cpp` (v2.4.1, lines 7892–7897)
+  dereferences `nozzle_diameter` whenever `wipe_tower_filament` exists,
+  without testing for a missing nozzle field. The official U1 *process*
+  preset contains the wipe-tower key; the nozzle vector is held in its
+  selected *printer* preset. Loading and normalizing the process independently
+  before merging machine settings triggers the null dereference.
+- **Resolved without rebuilding upstream:** A Snapmaker-only adapter uses
+  the exact resolved printer nozzle vector to enrich an **ephemeral CLI process
+  copy** only when the wipe-tower key requires it. Imported and stored native
+  profiles remain untouched; the real U1 four-head configuration is preserved.
+  The adapter rejects missing/invalid nozzle topology rather than guessing.
+- **True official native slice passed:** GitHub Actions downloaded and
+  SHA-256 verified the official binary and generated 103,099-byte real
+  extrusion G-code from the U1 STL and official U1 profiles.
+- **Actual MakerVault worker route passed:** The same pinned official fork
+  produced 101,977-byte extrusion G-code using the existing
+  `slicer_worker.orca_runner.run_orca` implementation, without a second
+  slicing engine or rebuilding the C++ code.
+- Installer catalogue now admits exactly the pinned v2.4.1 release.
+  This is *runtime installation approval*, not approval for physical
+  upload or print. Experimental native fork output remains offline-only,
+  enforced independently in printer submission.
+- Source guidance documents that generic Snapmaker PETG is not necessarily
+  compatible with U1 `@U1` filament profiles; the adapter validates
+  exact native `compatible_printers` for imported filaments and processes.
+- Snapmaker U1 0.4-mm child machine profile provides four nozzle diameters
+  (parent defaults may have five). Tool counts are read dynamically from
+  the selected resolved child rather than hard-coded.
 
-### Investigation focus
+### Remaining work
 
-Diagnose the *unmodified official* Snapmaker AppImage's SIGSEGV in the
-isolated CLI environment before enabling the exact release. Compare an
-AppRun invocation with AppImage extraction-and-run, runtime resource paths,
-and official preset inheritance. Preserve all upstream files and machine
-firmware behaviour. Once a genuine exact-version U1 single-model G-code
-test succeeds, add separate real binary tests for multi-object and four
-native tools, then enable the installer. Do not lower the gate to a
-successful `--help` or non-G-code CLI operation.
+Real 3MF, multi-object U1 plates, independent toolhead mapping, native paint,
+support/seam/fuzzy painting, variable layer heights, modifiers, prime tower,
+cross-engine and full desktop/mobile acceptance are **not** qualified by a
+single-model slice. Keep physical printer submission blocked until verified
+U1 firmware/toolchange semantics and relevant existing MakerVault adapter
+integration have passed tests.
