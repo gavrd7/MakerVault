@@ -165,11 +165,17 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                         elif name==CONFIG:
                             payload=ET.tostring(bare_config,encoding="utf-8",xml_declaration=True)
                         elif name==LAYER_RANGES:
-                            # The isolated plain model has no layer schedule;
-                            # independently painted XL neighbours may have one.
-                            if layer_node is not None:
-                                raise ValueError("Plain mixed model cannot carry layer ranges.")
-                            continue
+                            if layer_node is None:
+                                continue
+                            # Reduce the same signed owner/ID-specific native
+                            # interval to the isolated plain model; the strict
+                            # validator authenticates the actual range data.
+                            layer_one=ET.Element("objects")
+                            single_layer=copy.deepcopy(layer_node)
+                            single_layer.set("id","1")
+                            layer_one.append(single_layer)
+                            payload=ET.tostring(layer_one,encoding="utf-8",
+                                                xml_declaration=True)
                         isolated.writestr(name,payload)
                 proof=validate_prusa_native_3mf(standalone.getvalue())
                 if proof["objects"]!=1 or proof["paint_channels"]:
@@ -181,8 +187,22 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                 bounds=tuple((min(p[axis] for p in points)-2,
                               max(p[axis] for p in points)+2)
                              for axis in range(2))
+                layer_bands=[]
+                if layer_node is not None:
+                    for band in layer_node:
+                        if (band.tag!="range" or len(band)!=1 or
+                                band[0].tag!="option" or
+                                band[0].get("opt_key")!="layer_height"):
+                            raise ValueError("Invalid independently selected plain layer band.")
+                        lo,hi,target=(float(band.get("min_z")),
+                                      float(band.get("max_z")),
+                                      float(band[0].text))
+                        if (not all(math.isfinite(x) for x in (lo,hi,target)) or
+                                not 0<=lo<hi<=1000 or not .05<=target<=.5):
+                            raise ValueError("Invalid plain native layer range.")
+                        layer_bands.append((lo,hi,target))
                 receipt.append({"tool":native_tool-1,"plain_model":True,
-                                "bounds":bounds,"layer_bands":[]})
+                                "bounds":bounds,"layer_bands":layer_bands})
                 continue
             child_volumes=objects[index].findall("./volume")
             compound=len(child_volumes)==3
