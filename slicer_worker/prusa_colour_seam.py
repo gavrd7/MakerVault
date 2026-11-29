@@ -121,7 +121,8 @@ def audit_prusa_colour_seam_gcode(data,project,*,model_local=False):
         op=cmd.split(None,1)[0].upper()
         if op.startswith("T") and op[1:].isdigit():
             active=int(op[1:])
-            if active not in (0,1):raise WorkerError("Unexpected native seam tool.")
+            if active not in (0,1) and not model_local:
+                raise WorkerError("Unexpected native seam tool.")
             continue
         if op not in ("M82","M83","G90","G91","G92","G0","G00","G1","G01"):continue
         values={k.upper():float(value) for k,value in WORD.findall(cmd)}
@@ -144,6 +145,15 @@ def audit_prusa_colour_seam_gcode(data,project,*,model_local=False):
             if "E" not in values:continue
             delta=values["E"] if rel_e else values["E"]-e
             e=e+values["E"] if rel_e else values["E"]
+            if (model_local and active not in (0,1) and
+                    op in ("G1","G01") and delta>1e-6 and
+                    role=="external perimeter" and
+                    all(n is not None for n in (*old.values(),*pos.values())) and
+                    footprint[0]<=old["X"]<=footprint[1] and
+                    footprint[2]<=old["Y"]<=footprint[3] and
+                    footprint[0]<=pos["X"]<=footprint[1] and
+                    footprint[2]<=pos["Y"]<=footprint[3]):
+                raise WorkerError("Other native tool deposited inside signed seam ModelPart.")
             if (not captured and active==0 and op in ("G1","G01") and
                     delta>1e-6 and role=="external perimeter" and
                     all(n is not None for n in (*old.values(),*pos.values())) and
