@@ -6,6 +6,7 @@ No screenshot, simulated G-code, physical printer or duplicate slicer.
 """
 import argparse
 import io
+import json
 import zipfile
 from xml.etree import ElementTree as ET
 from pathlib import Path
@@ -51,7 +52,41 @@ def mark_official_snapmaker_project(data):
     return result.getvalue()
 
 
-def build(colours, *, native_marker=False):
+
+def add_native_project_palette(data, colours):
+    """Test-only official-fork project vector hypothesis, NOT worker admission.
+
+    The pinned Snapmaker 3MF importer consumes this same project-settings
+    member as other BBS-family slicers. Keep a minimal, constant, fixture-only
+    palette to isolate the missing T1..T3 painted G-code problem. The real
+    worker must continue rejecting unqualified arbitrary project sidecars.
+    """
+    if colours not in (2, 4):
+        raise ValueError("Unexpected native painted fixture palette.")
+    palette = ("#666666", "#FFCC00", "#00AACC", "#EE44AA")[:colours]
+    vectors = {
+        "printer_settings_id": "Snapmaker U1 (0.4 nozzle)",
+        "print_settings_id": "0.20mm Standard @Snapmaker U1 (0.4 nozzle)",
+        "filament_settings_id": ["Snapmaker PLA Basic @U1"] * colours,
+        "filament_colour": list(palette),
+        "filament_type": ["PLA"] * colours,
+        "filament_diameter": ["1.75"] * colours,
+    }
+    result = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as source:
+        members = [(name, source.read(name)) for name in source.namelist()]
+    if len(members) != 4 or any(name == "Metadata/project_settings.config"
+                                 for name, _raw in members):
+        raise ValueError("Unexpected source-native paint project members.")
+    with zipfile.ZipFile(result, "w", compression=zipfile.ZIP_DEFLATED) as target:
+        for name, raw in members:
+            target.writestr(name, raw)
+        target.writestr("Metadata/project_settings.config",
+                        json.dumps(vectors, ensure_ascii=False, separators=(",", ":")))
+    return result.getvalue()
+
+
+def build(colours, *, native_marker=False, project_palette=False):
     if colours not in (2, 4):
         raise ValueError("Only exact two/four native U1 face fixture variants exist.")
     raw = cube_fixture_stl()
@@ -100,9 +135,15 @@ def build(colours, *, native_marker=False):
     project = build_plate_3mf(
         [(item, raw)], bed_width=220, bed_depth=220,
         native_tool_indices=[0], native_colour_tools=mapping)
+    # Validate the ordinary shared MakerVault 3MF before adding any research
+    # metadata. Only the official direct CLI diagnostic receives sidecars.
+    validate_worker_3mf(project, native_tool_count=colours)
+    if project_palette and not native_marker:
+        raise ValueError("Native project palette test requires official fork markers.")
     if native_marker:
         project = mark_official_snapmaker_project(project)
-    validate_worker_3mf(project, native_tool_count=colours)
+    if project_palette:
+        project = add_native_project_palette(project, colours)
     return project
 
 
@@ -112,11 +153,14 @@ def main():
     parser.add_argument("--colours", type=int, choices=(2, 4), required=True)
     parser.add_argument("--native-marker", action="store_true",
                         help="Add official source-recognized Snapmaker 3MF version marker")
+    parser.add_argument("--project-palette", action="store_true",
+                        help="Research official Snapmaker 3MF project filament vectors (direct CLI only)")
     args = parser.parse_args()
     if args.output.exists() or args.output.is_symlink():
         parser.error("Output fixture already exists.")
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_bytes(build(args.colours, native_marker=args.native_marker))
+    args.output.write_bytes(build(args.colours, native_marker=args.native_marker,
+                                     project_palette=args.project_palette))
     print(f"MakerVault one-model {args.colours}-tool native colour facet fixture: {args.output}")
 
 
