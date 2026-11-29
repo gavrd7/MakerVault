@@ -522,6 +522,15 @@ class PrusaVirtualToolDraftTests(TestCase):
                 job,[(dict(item),src) for item in job.settings["plate_objects"]])
         self.assertEqual(output,b"audited-xl-other-head")
         self.assertEqual(worker.call_args.kwargs["tools"],[1,3])
+        # A native XL/INDX plain neighbour may retain one signed typed
+        # regional volume without losing its independently selected head.
+        from scripts.prusa_native_colour_composition_smoke import primitive
+        for role in ("modifier","negative"):
+            job.settings["plate_objects"][1]["modifier_volumes"]=[
+                primitive(role,35)]
+            mode,regional=prepare_prusa_workbench_material(job)
+            self.assertEqual(mode,"multi_colour")
+            self.assertEqual(regional["tools"],[1,3])
         # MMU3 shares one nozzle; this specific independent-head path
         # must not silently be backported to it without purge evidence.
         tools["mode"]="mmu"
