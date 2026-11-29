@@ -100,6 +100,8 @@ def main():
                         help="Exercise exact worker-native modifier marker and G-code audit")
     parser.add_argument("--modifier-fixtures", action="store_true",
                         help="Offline native modifier A/B G-code regression, no printer")
+    parser.add_argument("--worker-snapmaker-semantic", choices=("support", "fuzzy"),
+                        help="Require real U1 model-local native semantic G-code via existing worker")
     parser.add_argument("--worker-snapmaker-painted", type=int, choices=(2,4),
                         help="Run pinned native component 3MF through strict MakerVault worker and spatial paint audit")
     parser.add_argument("--worker-contract", action="store_true",
@@ -125,6 +127,8 @@ def main():
     args = parser.parse_args()
     if args.official_project_version_compat and not args.native_project_paint_tools:
         parser.error("Official project-version research only accepts fixed local paint fixtures.")
+    if args.worker_snapmaker_semantic and not args.worker_contract:
+        parser.error("Semantic output qualification requires isolated native worker.")
     if args.worker_snapmaker_painted and not args.worker_contract:
         parser.error("Painted worker qualification requires the isolated worker route.")
     if args.native_project_paint_tools and args.worker_contract:
@@ -169,6 +173,16 @@ def main():
                 native = (workdir / "filament.json").read_bytes()
                 for index in range(args.worker_snapmaker_painted or args.verify_painted_tools or (4 if args.verify_four_tools else 2)):
                     (workdir / ("filament-" + str(index) + ".json")).write_bytes(native)
+            if args.worker_snapmaker_semantic:
+                prepared = json.loads((workdir / "process.json").read_bytes())
+                if args.worker_snapmaker_semantic == "support":
+                    prepared.update({"enable_support":"1", "support_type":"normal(manual)"})
+                else:
+                    prepared.update({"fuzzy_skin":"none",
+                                     "fuzzy_skin_point_distance":"0.5",
+                                     "fuzzy_skin_thickness":"0.25"})
+                (workdir / "process.json").write_text(
+                    json.dumps(prepared,separators=(",",":")),encoding="utf-8")
             if args.worker_snapmaker_painted:
                 # This is not an arbitrary bypass: orca_runner independently
                 # validates original source mesh, fixed component geometry,
@@ -223,6 +237,25 @@ def main():
                 }, sort_keys=True), flush=True)
                 verify_multi_material_output(raw, expected)
                 proof.update(verify_native_painted_cube(raw, args.verify_painted_tools))
+            if args.worker_snapmaker_semantic:
+                import sys
+                backend = Path(__file__).resolve().parents[1] / "backend"
+                if str(backend) not in sys.path:
+                    sys.path.insert(0,str(backend))
+                from core.slicer_snapmaker_semantic_audit import audit_snapmaker_semantic_output
+                from scripts.build_snapmaker_semantic_fixture import overhang_fixture_stl, cube_fixture_stl
+                raw_model = (overhang_fixture_stl()[0] if args.worker_snapmaker_semantic=="support"
+                             else cube_fixture_stl())
+                source = ({"x_mm":0,"y_mm":0,"z_mm":0,
+                           "rotation_deg":0,"rotation_xyz_deg":[0,0],
+                           "scale_percent":100,
+                           "scale_xyz_percent":[100,100,100]},raw_model)
+                proof.update(audit_snapmaker_semantic_output(
+                    Path(result["gcode_path"]).read_bytes(),source,
+                    bed_width=220,bed_depth=220,
+                    kind={"support":"support_paint","fuzzy":"fuzzy_skin_paint"}[
+                        args.worker_snapmaker_semantic]))
+                proof["native_semantic_worker_validated"] = True
             if args.verify_prime_tower:
                 if model_path.suffix.lower() != ".3mf":
                     parser.error("Native U1 prime tower audit requires the exact two-object fixture.")
