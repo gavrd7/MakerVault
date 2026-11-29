@@ -82,7 +82,7 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
         raise SnapmakerMappingError("Invalid Snapmaker plate object.")
     if native_semantic not in (None, "support_paint", "seam_paint", "fuzzy_skin_paint", "support_fuzzy"):
         raise SnapmakerMappingError("Unsupported native Snapmaker semantic mapping.")
-    if native_semantic and (native_painted or len(plate_objects) != 1 or
+    if native_semantic and ((native_painted and native_semantic != "fuzzy_skin_paint") or len(plate_objects) != 1 or
                             not (all((plate_objects[0].get(key) or {}).get("regions")
                                      for key in ("support_paint", "fuzzy_skin_paint"))
                                  if native_semantic == "support_fuzzy" else

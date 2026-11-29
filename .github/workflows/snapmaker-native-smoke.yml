@@ -506,6 +506,10 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-painted 4 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-component-paint-4.3mf
+      - name: Require simultaneous U1 colour and fuzzy wall deposition
+        run: |
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --fuzzy --component-wrapper --project-palette --output /tmp/u1-colour-fuzzy.3mf
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-painted 2 --worker-snapmaker-semantic fuzzy --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/u1-colour-fuzzy.3mf
       - name: Probe native U1 project vectors with two painted tools
         id: painted_vectors_two
         continue-on-error: true

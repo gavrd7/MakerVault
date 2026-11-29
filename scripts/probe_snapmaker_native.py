@@ -272,7 +272,7 @@ def main():
                 from scripts.build_snapmaker_semantic_fixture import overhang_fixture_stl, cube_fixture_stl
                 raw_model = (overhang_fixture_stl()[0] if args.worker_snapmaker_semantic=="support"
                              else cube_fixture_stl())
-                source = ({"x_mm":0,"y_mm":0,"z_mm":0,
+                source = ({"x_mm": -35 if args.worker_snapmaker_painted else 0,"y_mm":0,"z_mm":0,
                            "rotation_deg":0,"rotation_xyz_deg":[0,0],
                            "scale_percent":100,
                            "scale_xyz_percent":[100,100,100]},raw_model)

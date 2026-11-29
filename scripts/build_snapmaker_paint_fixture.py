@@ -136,7 +136,7 @@ def wrap_native_components(data):
 
 
 def build(colours, *, native_marker=False, project_palette=False, full_face=False,
-          component_wrapper=False):
+          component_wrapper=False, fuzzy=False):
     if colours not in (2, 4):
         raise ValueError("Only exact two/four native U1 face fixture variants exist.")
     raw = cube_fixture_stl()
@@ -181,13 +181,17 @@ def build(colours, *, native_marker=False, project_palette=False, full_face=Fals
     # palette/tool bindings. The production material router is tested by the
     # backend suite but imports Django; native-binary smoke runners deliberately
     # do not install the backend stack.
+    if fuzzy:
+        from scripts.build_snapmaker_semantic_fixture import make
+        _, (semantic_item, _) = make("fuzzy", return_source=True, full_facet=True)
+        item["fuzzy_skin_paint"] = semantic_item["fuzzy_skin_paint"]
     mapping = ({i: i for i in range(1, colours)},)
     project = build_plate_3mf(
         [(item, raw)], bed_width=220, bed_depth=220,
         native_tool_indices=[0], native_colour_tools=mapping)
     # Validate the ordinary shared MakerVault 3MF before adding any research
     # metadata. Only the official direct CLI diagnostic receives sidecars.
-    validate_worker_3mf(project, native_tool_count=colours)
+    validate_worker_3mf(project, native_tool_count=colours, allow_snapmaker_fuzzy=fuzzy)
     # Project filament vectors and 3MF generator identity are independent
     # native mechanisms. The generic importer previously sliced geometry
     # successfully but ignored painted T1..T3. Probe the palette with and
@@ -205,6 +209,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--colours", type=int, choices=(2, 4), required=True)
+    parser.add_argument("--fuzzy", action="store_true")
     parser.add_argument("--native-marker", action="store_true",
                         help="Add official source-recognized Snapmaker 3MF version marker")
     parser.add_argument("--component-wrapper", action="store_true",
@@ -220,7 +225,7 @@ def main():
     args.output.write_bytes(build(args.colours, native_marker=args.native_marker,
                                      project_palette=args.project_palette,
                                      full_face=args.full_face,
-                                     component_wrapper=args.component_wrapper))
+                                     component_wrapper=args.component_wrapper, fuzzy=args.fuzzy))
     print(f"MakerVault one-model {args.colours}-tool native colour facet fixture: {args.output}")
 
 

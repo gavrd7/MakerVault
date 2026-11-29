@@ -49,7 +49,9 @@ BAMBU_VARIANT_OPTIONS = {
 def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined_paint=False,
                         allow_creality_layer_ranges=False, allow_bambu_project=False,
                         allow_bambu_combined_paint=False, allow_bambu_layer_ranges=False,
-                        allow_native_modifier_fixture=False):
+                        allow_native_modifier_fixture=False, allow_snapmaker_fuzzy=False):
+    if allow_snapmaker_fuzzy and (native_tool_count not in (2, 3, 4) or allow_native_modifier_fixture):
+        raise WorkerError("Snapmaker colour and fuzzy paint requires a native U1 palette.")
     if allow_native_modifier_fixture:
         if (native_tool_count is not None or allow_creality_combined_paint
                 or allow_creality_layer_ranges or allow_bambu_project
@@ -256,10 +258,12 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                     attributes - {"v1", "v2", "v3", "paint_supports", "paint_seam",
                                   "paint_fuzzy_skin", "paint_color"}):
                 raise WorkerError("Unsupported native 3MF triangle attributes.")
+            combined = (allow_creality_combined_paint or allow_bambu_combined_paint or
+                        (allow_snapmaker_fuzzy and paint_attrs == {"paint_fuzzy_skin"}))
             if paint_attrs:
                 # Semantic paint remains independently constrained to a
                 # single filament until joint material/tool verification.
-                if len(objects) != 1 or (native_tool_count is not None and not (allow_creality_combined_paint or allow_bambu_combined_paint)):
+                if len(objects) != 1 or (native_tool_count is not None and not combined):
                     raise WorkerError("Unsupported native painted facet annotation.")
                 for channel in paint_attrs:
                     used_native_paint_channels.add(channel)
@@ -270,7 +274,7 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                 # One unsplit TriangleSelector leaf per generated triangle.
                 # No arbitrary nibble streams or unverified colour→tool
                 # remapping are permitted. The server clips exact polygons.
-                if native_tool_count is None or (paint_attrs and not (allow_creality_combined_paint or allow_bambu_combined_paint)):
+                if native_tool_count is None or (paint_attrs and not combined):
                     raise WorkerError("Colour painting requires verified native multi-tool slicing.")
                 native_states = ("4", "8") + tuple(
                     format(tool - 2, "X") + "C" for tool in range(2, native_tool_count))

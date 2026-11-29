@@ -1133,7 +1133,7 @@ export default function SlicerPrepareWorkspace({
     !Object.keys(objects[0].colour_paint?.faces||{}).length &&
     !Object.keys(objects[0].process_overrides||{}).length &&
     !(objects[0].modifier_volumes||[]).length &&
-    !["support_paint","seam_paint","fuzzy_skin_paint"].some(key=>
+    !["support_paint","seam_paint"].some(key=>
       (objects[0][key]?.regions||[]).length) &&
     !(objects[0].variable_layer_profile?.bands||[]).length &&
     objects[0].colour_paint.regions.every(region=>{

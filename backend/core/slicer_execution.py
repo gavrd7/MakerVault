@@ -532,7 +532,7 @@ def _validate_plate_execution(job):
                             job.engine_version == "2.9.7" and 2 <= len(objects) <= 200)
         if ((len(objects) != 1 and not prusa_multi_fuzzy) or
                 (settings.get("multi_material_test") and
-                 job.engine not in {"crealityprint", "bambustudio"})):
+                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"})):
             raise SlicerExecutionError(
                 "Selective fuzzy skin requires one model (Prusa 2.9.7 allows up to 200 independently audited models).")
         if prusa_multi_fuzzy and not any((row.get("fuzzy_skin_paint") or {}).get("regions")
@@ -600,15 +600,18 @@ def _validate_plate_execution(job):
                              for row in objects if isinstance(row, dict)))
         if kinds:
             combined_support_fuzzy = kinds == ("support_paint", "fuzzy_skin_paint")
+            colour_fuzzy = (kinds == ("fuzzy_skin_paint",) and len(objects) == 1 and
+                            settings.get("multi_material_test") is True and
+                            bool((objects[0].get("colour_paint") or {}).get("regions")))
             if (job.engine_version != "2.4.1" or len(objects) != 1 or
                     (len(kinds) != 1 and not combined_support_fuzzy) or
                     (combined_support_fuzzy and
                      abs(float(objects[0].get("rotation_deg",0))) > .000001) or
-                    settings.get("multi_material_test") or
+                    (settings.get("multi_material_test") and not colour_fuzzy) or
                     settings.get("flush_settings") is not None or
                     settings.get("prime_tower") is not None or
                     objects[0].get("modifier_volumes") or
-                    (objects[0].get("colour_paint") or {}).get("regions") or
+                    ((objects[0].get("colour_paint") or {}).get("regions") and not colour_fuzzy) or
                     (objects[0].get("variable_layer_profile") or {}).get("bands")):
                 raise SlicerExecutionError(
                     "Native Snapmaker semantic painting currently requires "
@@ -657,7 +660,7 @@ def _validate_plate_execution(job):
             (painted_single and row.get("process_overrides")) or
             (row.get("support_paint") or {}).get("regions") or
             (row.get("seam_paint") or {}).get("regions") or
-            (row.get("fuzzy_skin_paint") or {}).get("regions") or
+            ((row.get("fuzzy_skin_paint") or {}).get("regions") and not painted_single) or
             (row.get("variable_layer_profile") or {}).get("bands")
             for row in objects
         ):
@@ -971,7 +974,7 @@ def process_queued_job(job_id):
         plate = (job.settings or {}).get("plate_objects")
         snapmaker_semantic = (
             next((kind for kind in ("support_paint", "seam_paint", "fuzzy_skin_paint")
-                  if job.engine=="snapmakerorca" and not is_multi_test and
+                  if job.engine=="snapmakerorca" and
                   isinstance(plate,list) and len(plate)==1 and
                   isinstance(plate[0],dict) and
                   bool((plate[0].get(kind) or {}).get("regions"))),None))
