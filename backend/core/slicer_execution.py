@@ -1168,7 +1168,7 @@ def process_queued_job(job_id):
             if plate and not THUMBNAIL.search(output):
                 mesh_pngs = prepared_plate_thumbnails(
                     source_models, display_colours,
-                    material_result['tool_bindings'] if material_result is not None else None)
+                    material_result['tool_bindings'] if material_result is not None else None,\n                    plate_volumes=(job.settings or {}).get('plate_volumes'))
         except (ValueError, OSError, OverflowError, MemoryError):
             logger.warning('Solid thumbnail rendering unavailable for job %s', job.pk, exc_info=True)
         # For jobs with source geometry, never replace a missing/unsupported
