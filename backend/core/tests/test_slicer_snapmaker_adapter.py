@@ -20,6 +20,9 @@ class SnapmakerMappingTests(SimpleTestCase):
         self.assertTrue(contract["native_execution_verified"])
         self.assertFalse(contract["printer_submission_verified"])
         self.assertIn("four_tool_deposition", contract["verified_offline_fixtures"])
+        self.assertIn("single_model_variable_layers", contract["verified_offline_fixtures"])
+        self.assertIn("single_model_axis_aligned_negative_box", contract["verified_offline_fixtures"])
+        self.assertNotIn("negative_volumes", contract["pending_binary_fixtures"])
         self.assertIn("physical_tool_change", contract["pending_binary_fixtures"])
         self.assertIn("process_controls", contract["shared_routes"])
 
