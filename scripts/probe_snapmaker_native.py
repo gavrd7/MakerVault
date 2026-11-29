@@ -40,10 +40,13 @@ def fetch_json(relative, limit=1024 * 1024):
     return result
 
 
-def native_profiles():
+def native_profiles(*, colour_mixing=False):
     manifest = fetch_json("Snapmaker.json", 512 * 1024)
     result = {}
-    for kind, name in CHOICES.items():
+    selected = dict(CHOICES)
+    if colour_mixing:
+        selected["process"] = "0.10mm Color Mixing @Snapmaker U1 (0.4 nozzle)"
+    for kind, name in selected.items():
         entries = manifest[INDEX_KEYS[kind]]
         index = {row["name"]: row["sub_path"] for row in entries}
         def resolve(selected, visited=()):
@@ -93,6 +96,8 @@ def main():
                         help="Offline native modifier A/B G-code regression, no printer")
     parser.add_argument("--worker-contract", action="store_true",
                         help="Run the actual MakerVault isolated Orca runner offline")
+    parser.add_argument("--native-colour-mixing-process", action="store_true",
+                        help="Use exact official U1 Color Mixing profile in native painting research")
     parser.add_argument("--verify-painted-tools", type=int, choices=(2, 4),
                         help="Prove native two/four-tool extrusion inside ONE painted MakerVault cube")
     parser.add_argument("--verify-prime-tower", action="store_true",
@@ -112,7 +117,7 @@ def main():
     # checked-in source model to an absolute path before launching it.
     model_path = args.model.resolve(strict=True)
     runtime_path = args.apprun.resolve(strict=True)
-    profiles = native_profiles()
+    profiles = native_profiles(colour_mixing=args.native_colour_mixing_process)
     if profiles["printer"].get("printer_model") != "Snapmaker U1":
         raise ValueError("Official Snapmaker U1 machine identity changed.")
     # Snapmaker 2.4.1's CLI load_config_file() normalizes each JSON
