@@ -70,7 +70,7 @@ def _execution_printer_profile(printer_profile, resolved_printer, resolved_proce
     No stored profiles, process compatibility lists, or printer hardware
     are modified. Unknown or changed machine geometry fails closed.
     """
-    if printer_profile.engine != "orcaslicer":
+    if printer_profile.engine not in {"orcaslicer", "snapmakerorca"}:
         return resolved_printer
     try:
         current = json.loads(resolved_printer)
@@ -1015,6 +1015,28 @@ def process_queued_job(job_id):
                     for row in plate if (row.get("seam_paint") or {}).get("regions")]
                 if len(plate)>1 or any(direction!="front" for direction in directions):
                     profiles[2] = qualify_prusa_seam_process(profiles[2], "random")
+        if job.engine == "snapmakerorca":
+            # Reuse the MakerVault Orca-family editor-to-native adapters.
+            # The isolated worker must still independently approve a pinned
+            # Snapmaker binary and its exact CLI/3MF/toolchange fixtures.
+            from .slicer_snapmaker_adapter import (
+                prepare_job_profiles, SnapmakerMappingError,
+            )
+            stage = "mapping Snapmaker native settings"
+            try:
+                profiles[0] = _execution_printer_profile(
+                    job.printer_profile, profiles[0], profiles[2]
+                )
+                profiles[2], profiles[1] = prepare_job_profiles(
+                    engine=job.engine, version=job.engine_version,
+                    process=profiles[2], filament=profiles[1],
+                    plate=job.plate,
+                    plate_objects=(job.settings or {}).get("plate_objects") or [],
+                    process_overrides=(job.settings or {}).get("process_overrides") or {},
+                    printer_profile=job.printer_profile,
+                )
+            except (ValueError, SnapmakerMappingError) as exc:
+                raise SlicerExecutionError(str(exc)) from exc
         if job.engine == "orcaslicer":
             stage = "checking native printer/process compatibility"
             profiles[0] = _execution_printer_profile(
