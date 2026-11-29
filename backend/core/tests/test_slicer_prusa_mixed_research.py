@@ -96,6 +96,17 @@ class PrusaMixedPlateResearchTests(TestCase):
                 "Metadata/Slic3r_PE_model.config"))
         binding=config.findall("./object")[1].find("./volume/metadata[@key='extruder']")
         self.assertEqual(binding.get("value"),"3")
+        layered={**right,"variable_layer_profile":{
+            "version":1,"bands":[{"from_mm":4,"to_mm":16,"layer_mm":.12}]}}
+        with_layers=build_prusa_multi_colour_candidate(
+            [(left,raw),(layered,raw)],printer_ini=printer,
+            colour_tool_indices={1:1},bed_width=360,bed_depth=360,
+            model_tools=[1,3])
+        signed_layers=inspect_prusa_multi_colour(
+            with_layers,printer_ini=printer,tower=None)
+        self.assertEqual(signed_layers[1]["tool"],2)
+        self.assertEqual(signed_layers[1]["layer_bands"],[(4.,16.,.12)])
+        self.assertEqual(signed_layers[0]["layer_bands"],[])
         # The worker never infers a painted swatch from the plain T2.
         self.assertFalse(signed[1].get("painted"))
         mmu=ini("0.4,0.4,0.4,0.4,0.4","1")
