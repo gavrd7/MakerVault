@@ -92,6 +92,8 @@ def main():
                         help="Compare official U1 painted seam candidates with random seam preference")
     parser.add_argument("--verify-seam-front", action="store_true",
                         help="Require native first outer-wall seam starts on the painted front face")
+    parser.add_argument("--combined-support-fuzzy", action="store_true",
+                        help="Research isolated source U1 manual support and selective fuzzy in one 3MF")
     parser.add_argument("--semantic-motion-fixture", choices=("support", "seam", "fuzzy"),
                         help="Compare pinned native G-code motion on identical 3MF mesh, with/without paint tags")
     parser.add_argument("--tower-volume-fixture", action="store_true",
@@ -313,6 +315,16 @@ def main():
                 "via": "MakerVault existing Orca worker",
                 **proof,
             }, sort_keys=True))
+            return
+        if args.combined_support_fuzzy:
+            if args.gdb or args.appimage_extract_and_run or args.worker_contract:
+                parser.error("Combined native semantic proof needs extracted official runtime.")
+            from slicer_worker.snapmaker_semantic_probe import probe_combined_support_fuzzy
+            proof=probe_combined_support_fuzzy(
+                runtime_path,(workdir/"printer.json").read_bytes(),
+                (workdir/"filament.json").read_bytes(),
+                (workdir/"process.json").read_bytes())
+            print(json.dumps(proof,sort_keys=True))
             return
         if args.semantic_motion_fixture:
             if (args.gdb or args.appimage_extract_and_run or
