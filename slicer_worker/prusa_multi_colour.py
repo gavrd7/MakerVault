@@ -559,9 +559,11 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                 from .prusa_multi_surface import classify_multi_surface
                 midpoint=((x+old_x)/2,(y+old_y)/2,(z+old_z)/2)
                 for index,source in enumerate(sources):
-                    if "multi_surface" not in source or not all(
-                            lo<=midpoint[axis]<=hi for axis,(lo,hi)
-                            in enumerate(source["bounds"])):
+                    if ("multi_surface" not in source or
+                            (role=="top solid infill" and
+                             not source["multi_surface"]["top_tools"]) or
+                            not all(lo<=midpoint[axis]<=hi for axis,(lo,hi)
+                                    in enumerate(source["bounds"]))):
                         continue
                     label=classify_multi_surface(source["multi_surface"],midpoint)
                     if label is not None:
