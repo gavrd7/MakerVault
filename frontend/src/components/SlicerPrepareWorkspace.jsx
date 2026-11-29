@@ -2804,10 +2804,9 @@ export default function SlicerPrepareWorkspace({
         {objects.some(item => (item.seam_paint?.regions || []).length > 0) &&
           engineCapabilities.seam_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
-            Seam painting is an experimental offline native test. For Creality 7.3.x
-            use one upright, unscaled colour-painted CFS model with two assigned
-            filaments. Verify extrusion start/end positions follow the painted
-            enforcer/blocker regions. The generated G-code is not print-approved.
+            {activeEngine==="snapmakerorca"
+              ? "Snapmaker Orca 2.4.1 verifies one fully painted front vertical seam enforcer on an upright, unscaled single-material model. The original native U1 binary moves first outer-wall extrusion starts to the front with a temporary random seam preference; each offline slice must pass a spatial audit. Back/left/right masks, combined edits and physical printer submission remain unqualified."
+              : "Seam painting is an experimental offline native test. For Creality 7.3.x use one upright, unscaled colour-painted CFS model with two assigned filaments. Verify extrusion starts follow painted enforcer/blocker regions; generated G-code is not print-approved."}
           </p>}
         {objects.some(item => (item.support_paint?.regions || []).length > 0) &&
           engineCapabilities.support_paint?.status === "test_only" &&
