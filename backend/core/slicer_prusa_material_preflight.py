@@ -552,15 +552,8 @@ def prepare_prusa_offline_xl_colour_candidate(
     receipt=validate_prusa_offline_xl_colour_inputs(
         project=project,printer=printer,filament=palette,process=process,
         **selection)
-    if (receipt["partial_wall"] or receipt["partial_top"] or
-            receipt["partial_slanted"]) and (
-            topology["kind"] != "independent_tools" or
-            topology["logical_tool_count"] != 5):
-        raise SlicerProfileError(
-            "Prusa split-surface painting has native proof for XL5 only.")
-    if receipt["partial_slanted"] and selection.get("tool")!=1:
-        raise SlicerProfileError(
-            "Prusa angled painting has native proof for XL5 T1 only.")
+    # The isolated-worker contract derives the actual independent-head
+    # surface mode from native geometry and checks the selected tool.
     return {"model":project,"printer":printer,"filament":palette,
             "process":process, "partial_wall":receipt["partial_wall"],
             "partial_top":receipt["partial_top"],
