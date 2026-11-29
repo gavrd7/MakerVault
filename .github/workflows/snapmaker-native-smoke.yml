@@ -234,6 +234,26 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-painted-tools 4 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-native-paint-4.3mf
+      - name: Build exact Snapmaker source-native 3MF project filament vectors
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --native-marker --project-palette --output /tmp/snapmaker-u1-vectors-paint-2.3mf
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 4 --native-marker --project-palette --output /tmp/snapmaker-u1-vectors-paint-4.3mf
+      - name: Probe native U1 project vectors with two painted tools
+        id: painted_vectors_two
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --native-project-paint-tools 2 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-vectors-paint-2.3mf
+      - name: Probe native U1 project vectors with all four painted tools
+        id: painted_vectors_four
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --native-project-paint-tools 4 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-vectors-paint-4.3mf
       - name: Report native split-surface colour evidence separately
         if: always()
         run: |
@@ -241,6 +261,8 @@ jobs:
           echo "- Exact native U1 four-colour painted model-region extrusion: ${{ steps.painted_four.outcome }} (offline research only)" >> "$GITHUB_STEP_SUMMARY"
           echo "- Source-labelled Snapmaker 3MF two-colour import: ${{ steps.painted_native_two.outcome }} (diagnostic)" >> "$GITHUB_STEP_SUMMARY"
           echo "- Source-labelled Snapmaker 3MF four-colour import: ${{ steps.painted_native_four.outcome }} (diagnostic)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Official Snapmaker 3MF with bounded two-tool project vectors: ${{ steps.painted_vectors_two.outcome }} (direct native CLI research)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Official Snapmaker 3MF with bounded four-tool project vectors: ${{ steps.painted_vectors_four.outcome }} (direct native CLI research)" >> "$GITHUB_STEP_SUMMARY"
       - name: Report what the fixture proves
         if: always()
         run: |
