@@ -113,3 +113,20 @@ Snapmaker preset fields and 3MF/G-code conventions. Prefer an exact real
 fixture for each feature; do not recreate Snapmaker Orca, hard-code a
 particular printer as a global UI limit, or alter working engine behaviour.
 Keep this PR in draft until feature parity is demonstrated.
+
+### Positive modifier A/B diagnostic (not production approval)
+
+The official unchanged Snapmaker Orca 2.4.1 executable also passed the existing
+`slicer_worker.modifier_acceptance_probe` using a MakerVault-generated cube,
+native single-material U1 profiles and four different bounded 3MF files.
+Measured central-region positive-E deposition increased by a factor of **2.717**
+for a 50%-density modifier, while the unaffected control region remained at
+**1.000×**. Moving the modifier to the lower region reversed the affected
+region; placing both modifiers changed both independent regions. This was
+genuine G-code evidence from GitHub Actions, not an assertion about XML alone.
+
+The **production modifier and negative-volume gates remain closed** until the
+real native path is proven through the production structural marker and
+`audit_modifier_positive_e`, including independent/subtracted volumes and
+composite/model interactions. Do not enable modifier execution merely from
+this research probe.
