@@ -197,10 +197,10 @@ def _render_png(segments, colours, size):
 # Match only complete, bounded comment blocks. Do not strip unknown vendor
 # formats or incomplete blocks because that could affect printer-side parsing.
 NATIVE_BLOCK = re.compile(
-    rb"(?im)^;\\s*(thumbnail(?:_(?:PNG|JPG|QOI))?|png|jpg)\\s+begin\\s+"
-    rb"(\\d{1,4})x(\\d{1,4})\\s+(\\d{1,9})\\s*\\r?\\n"
-    rb"((?:;[^\\r\\n]*\\r?\\n){1,70000})"
-    rb"^;\\s*\\1\\s+end[^\\r\\n]*\\r?\\n")
+    rb"(?im)^;\s*(thumbnail(?:_(?:PNG|JPG|QOI))?|png|jpg)\s+begin\s+"
+    rb"(\d{1,4})x(\d{1,4})\s+(\d{1,9})\s*\r?\n"
+    rb"((?:;[^\r\n]*\r?\n){1,70000})"
+    rb"^;\s*\1\s+end[^\r\n]*\r?\n")
 
 
 def _native_thumbnail_replacement(raw):
