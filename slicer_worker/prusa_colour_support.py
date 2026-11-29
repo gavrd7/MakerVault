@@ -19,6 +19,8 @@ def qualified_prusa_colour_support(project):
     """Return one independently sourced downward support footprint, or False."""
     if not isinstance(project, bytes) or not 0 < len(project) <= 32*1024*1024:
         raise WorkerError("Invalid Prusa colour/support source.")
+    from .prusa_semantic_view import semantic_view
+    project=semantic_view(project,"support")
     # A non-support contract is not a support candidate. Its original
     # material validator remains responsible for rejecting malformed source.
     # This also preserves the existing test-only independent colour auditor
@@ -101,6 +103,8 @@ def qualified_prusa_colour_support(project):
 
 
 def audit_prusa_colour_support_gcode(data,project):
+    from .prusa_semantic_view import semantic_view
+    project=semantic_view(project,"support")
     """Require actual moving support E in the signed downward 3MF footprint."""
     box=qualified_prusa_colour_support(project)
     if not box or not isinstance(data,bytes) or not 0<len(data)<=90*1024*1024:
