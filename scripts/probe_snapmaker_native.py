@@ -107,7 +107,8 @@ def main():
                         help="Prove native U1 prime-tower X/Y relocation with actual positive-E paths")
     parser.add_argument("--negative-fixtures", action="store_true",
                         help="Offline actual native negative-volume CSG subtraction G-code test")
-    parser.add_argument("--modifier-shape", choices=("box", "cylinder"), default="box")
+    parser.add_argument("--composite-fixtures", action="store_true")
+    parser.add_argument("--modifier-shape", choices=("box", "cylinder", "sphere", "disc", "cone", "torus"), default="box")
     parser.add_argument("--modifier-production-validator", action="store_true",
                         help="Exercise exact worker-native modifier marker and G-code audit")
     parser.add_argument("--modifier-fixtures", action="store_true",
@@ -440,6 +441,14 @@ def main():
                 (workdir / "process.json").read_bytes(),
             )
             print(json.dumps(proof, sort_keys=True))
+            return
+        if args.composite_fixtures:
+            from scripts.build_native_composite_fixture import build
+            from slicer_worker.composite_acceptance_probe import probe
+            fixtures = build(workdir / "composite")
+            for kind in ("printer", "filament", "process"):
+                shutil.copyfile(workdir / (kind + ".json"), fixtures / (kind + ".json"))
+            print(json.dumps(probe(fixtures, runtime_path, "snapmakerorca"), sort_keys=True))
             return
         if args.modifier_fixtures:
             if args.gdb or args.appimage_extract_and_run or model_path.suffix.lower() != ".stl":

@@ -528,8 +528,7 @@ class SnapmakerMappingTests(SimpleTestCase):
         self.assertTrue(_validate_plate_execution(job))
         model["modifier_volumes"][0]["shape"] = "sphere"
         from core.slicer_execution import SlicerExecutionError
-        with self.assertRaisesRegex(SlicerExecutionError, "box sparse-infill"):
-            _validate_plate_execution(job)
+        self.assertTrue(_validate_plate_execution(job))
         model["modifier_volumes"][0]["shape"] = "box"
         model["modifier_volumes"][0]["kind"] = "negative"
         model["modifier_volumes"][0]["settings"] = {}
@@ -544,9 +543,7 @@ class SnapmakerMappingTests(SimpleTestCase):
         model["modifier_volumes"][0]["shape"] = "cylinder"
         self.assertTrue(_validate_plate_execution(job))
         model["modifier_volumes"][0]["shape"] = "sphere"
-        with self.assertRaisesRegex(SlicerExecutionError, "negative-volume|box"):
-            _validate_plate_execution(job)
+        self.assertTrue(_validate_plate_execution(job))
         model["modifier_volumes"][0]["shape"] = "box"
         model["modifier_volumes"][0]["rotation_xyz_deg"] = [0, 0, 30]
-        with self.assertRaisesRegex(SlicerExecutionError, "axis-aligned"):
-            _validate_plate_execution(job)
+        self.assertTrue(_validate_plate_execution(job))

@@ -16,7 +16,7 @@ permissions:
 jobs:
   official-snapmaker-native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Fetch official SHA-256-pinned native Snapmaker executable
@@ -210,13 +210,16 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --negative-fixtures --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model slicer_worker/fixtures/tetrahedron.stl
-      - name: Verify cylindrical density modifiers and cylindrical subtraction
+      - name: Verify density and subtraction for the remaining MakerVault primitive shapes
         shell: bash
         run: |
           set -euo pipefail
-          probe=(python3 scripts/probe_snapmaker_native.py --modifier-shape cylinder --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model slicer_worker/fixtures/tetrahedron.stl)
-          PYTHONPATH=. timeout 300s "${probe[@]}" --modifier-fixtures --modifier-production-validator
-          PYTHONPATH=. timeout 300s "${probe[@]}" --negative-fixtures
+          probe=(python3 scripts/probe_snapmaker_native.py --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model slicer_worker/fixtures/tetrahedron.stl)
+          for shape in cylinder sphere disc cone torus; do
+            PYTHONPATH=. timeout 300s "${probe[@]}" --modifier-shape "$shape" --modifier-fixtures --modifier-production-validator
+            PYTHONPATH=. timeout 300s "${probe[@]}" --modifier-shape "$shape" --negative-fixtures
+          done
+          PYTHONPATH=. timeout 300s "${probe[@]}" --composite-fixtures
       - name: Report actual native negative volume independently
         if: always() && steps.negative.outcome != 'skipped'
         run: |

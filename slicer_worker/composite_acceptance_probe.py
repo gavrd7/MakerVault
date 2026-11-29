@@ -111,7 +111,7 @@ def bambu_output_placement_shift(sliced_project):
 
 
 def probe(fixtures,binary,engine,creality_native=False):
-    runners={"orcaslicer":run_orca,"bambustudio":run_bambu,"crealityprint":run_creality}
+    runners={"orcaslicer":run_orca,"snapmakerorca":run_orca,"bambustudio":run_bambu,"crealityprint":run_creality}
     if engine not in runners:
         raise WorkerError("Unknown native region engine.")
     if (engine=="crealityprint")!=creality_native:
@@ -156,6 +156,9 @@ def probe(fixtures,binary,engine,creality_native=False):
                 audit_modifier_positive_e(
                     gcode_path.read_bytes(), project, engine,
                     translation_xy=verified_shift)
+            if engine == "snapmakerorca":
+                from .modifier_gcode_audit import audit_modifier_positive_e
+                audit_modifier_positive_e(gcode_path.read_bytes(), project, engine)
             results[name]=two_model_region_extrusion(
                 gcode_path.read_bytes(), shift_x=shift[0], shift_y=shift[1])
             if engine == "bambustudio":

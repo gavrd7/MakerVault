@@ -17,27 +17,28 @@ from .runner import WorkerError
 
 
 
-def _crosses_core(x, y, nx, ny):
+def _crosses_core(x, y, nx, ny, *, centre=(110, 110), radius=5):
     """Clip a planar segment against the open cutter core.
 
     Long infill lines may cross the cavity even if both endpoints and the
     midpoint are outside it. Tangencies alone do not deposit inside it.
     """
     lo, hi = 0.0, 1.0
-    for start, end in ((x, nx), (y, ny)):
+    for start, end, axis_centre in ((x, nx, centre[0]), (y, ny, centre[1])):
+        lower, upper = axis_centre - radius, axis_centre + radius
         delta = end - start
         if abs(delta) < 1e-12:
-            if not 105 < start < 115:
+            if not lower < start < upper:
                 return False
             continue
-        a, b = sorted(((105 - start) / delta, (115 - start) / delta))
+        a, b = sorted(((lower - start) / delta, (upper - start) / delta))
         lo, hi = max(lo, a), min(hi, b)
         if hi - lo <= 1e-9:
             return False
     return hi - lo > 1e-9
 
 
-def fixture_core_positive_e_paths(gcode, diagnostics=None):
+def fixture_core_positive_e_paths(gcode, diagnostics=None, *, shape="box", offset_x=0, core_radius=None):
     """Count actual native extrusion deep within the fixed cutter interior.
 
     This independent acceptance check does not reuse the 3MF section mesh,
@@ -45,6 +46,12 @@ def fixture_core_positive_e_paths(gcode, diagnostics=None):
     Test fixture cube is centred at (110, 110); the 16 mm cutter occupies
     XY (102..118), Z (9..21), with a 3 mm interior safety inset.
     """
+    # Sample strictly inside the solid portion of the actual cutter. A
+    # torus has a hole on its axis, and a cone narrows toward its top.
+    centre = (110 + offset_x + (4.8 if shape == "torus" else 0), 110)
+    radius = 1 if shape in {"torus", "cone"} else 3 if shape == "sphere" else 5
+    if core_radius is not None:
+        radius = core_radius
     from .modifier_acceptance_probe import _COMMAND, _WORDS
     x = y = z = e = 0.0
     relative_xyz = relative_e = False
@@ -85,7 +92,7 @@ def fixture_core_positive_e_paths(gcode, diagnostics=None):
             bounds[3] = max(bounds[3], y, ny)
             if 12 < nz < 18:
                 band += 1
-                if _crosses_core(x, y, nx, ny):
+                if _crosses_core(x, y, nx, ny, centre=centre, radius=radius):
                     matches += 1
         x, y, z = nx, ny, nz
     if diagnostics is not None:
@@ -135,8 +142,13 @@ def probe_negative_volume(binary, printer, filament, process, *, shape="box"):
               "z_mm": 15, "settings": {}, "coordinate_space": "world",
               "rotation_xyz_deg": [0, 0, 0], "scale_xyz_percent": [100, 100, 100]}
     baseline = build_plate_3mf([(parent, source)], bed_width=220, bed_depth=220)
+    cutters = [cutter]
+    if shape == "cylinder":
+        # Two non-overlapping cavities with independent identities and occupied controls.
+        cutters = [{**cutter, "id": str(uuid.uuid5(uuid.NAMESPACE_DNS, f"u1-cut-{x}")),
+                    "width_mm": 9, "depth_mm": 10, "x_mm": x} for x in (-7, 7)]
     negative = export_modifier_3mf_fixture([
-        ({**parent, "modifier_volumes": [cutter]}, source)
+        ({**parent, "modifier_volumes": cutters}, source)
     ], bed_width=220, bed_depth=220)
     validate_worker_3mf(baseline)
     validate_worker_3mf(negative, allow_native_modifier_fixture=True)
@@ -165,14 +177,18 @@ def probe_negative_volume(binary, printer, filament, process, *, shape="box"):
     # a cavity adds legitimate walls and may increase its enclosing Z band's
     # overall filament use. Native 3MF metadata alone cannot satisfy this.
     baseline_diagnostics, negative_diagnostics = {}, {}
-    baseline_core = fixture_core_positive_e_paths(baseline_gcode, baseline_diagnostics)
-    negative_core = fixture_core_positive_e_paths(negative_gcode, negative_diagnostics)
-    print(json.dumps({"u1_negative_baseline": baseline_diagnostics,
-                      "u1_negative_cut": negative_diagnostics}),
-          flush=True)
-    if baseline_core < 20 or negative_core > 0:
-        raise WorkerError(
-            "Snapmaker native cutter did not remove extrusion from an independently occupied baseline core.")
+    baseline_core = negative_core = 0
+    for volume in cutters:
+        options = {"shape": shape, "offset_x": volume["x_mm"],
+                   "core_radius": 2 if len(cutters) > 1 else None}
+        before = fixture_core_positive_e_paths(baseline_gcode, baseline_diagnostics, **options)
+        after_cut = fixture_core_positive_e_paths(negative_gcode, negative_diagnostics, **options)
+        if before < 20 or after_cut:
+            raise WorkerError("Native U1 cutter failed its independent occupied-core comparison.")
+        baseline_core += before
+        negative_core += after_cut
+    if results["subtraction_audit"]["negative_volume_count"] != len(cutters):
+        raise WorkerError("U1 subtraction audit omitted a cutter.")
     initial = results["baseline"]["totals"]["changed"]
     after = results["negative"]["totals"]["changed"]
     return {"status": "passed", "engine": "snapmakerorca",
