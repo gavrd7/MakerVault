@@ -114,7 +114,16 @@ def main():
         if result.returncode != 0:
             # Do not print native preset contents or commands. Only a bounded
             # exit code is reported to prevent accidentally logging scripts.
-            raise RuntimeError(f"Snapmaker official native CLI failed: exit={result.returncode}")
+            import re
+            # CI uses only public, unmodified manufacturer presets. Keep a
+            # bounded, scrubbed diagnostic to distinguish firmware/profile
+            # parsing from machine-independent runtime failure.
+            tail = (result.stderr + b"\n" + result.stdout)[-2400:].decode(
+                "utf-8", errors="replace")
+            tail = re.sub(r"/(?:[^\\s]+/)*[^\\s]+", "<path>", tail)
+            raise RuntimeError(
+                f"Snapmaker official native CLI failed: exit={result.returncode}; "
+                + tail[-1200:])
         print(json.dumps({"engine": "snapmakerorca", "version": VERSION,
                           "printer": CHOICES["printer"], "native_tools": len(nozzles),
                           **verify_gcode(destination)}, sort_keys=True))
