@@ -145,6 +145,31 @@ jobs:
         if: always() && steps.negative.outcome != 'skipped'
         run: |
           echo "- Native single-model negative-volume real G-code audit: ${{ steps.negative.outcome }} (offline research only; production gate unchanged)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Generate genuine one-model native U1 two/four-colour painted 3MF projects
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --output /tmp/snapmaker-u1-paint-2.3mf
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 4 --output /tmp/snapmaker-u1-paint-4.3mf
+      - name: Verify two native U1 tools deposit in the painted model
+        id: painted_two
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-painted-tools 2 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-paint-2.3mf
+      - name: Verify all four native U1 tools deposit in the painted model
+        id: painted_four
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-painted-tools 4 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-paint-4.3mf
+      - name: Report native split-surface colour evidence separately
+        if: always()
+        run: |
+          echo "- Exact native U1 two-colour painted model-region extrusion: ${{ steps.painted_two.outcome }} (offline research only)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Exact native U1 four-colour painted model-region extrusion: ${{ steps.painted_four.outcome }} (offline research only)" >> "$GITHUB_STEP_SUMMARY"
       - name: Report what the fixture proves
         if: always()
         run: |
