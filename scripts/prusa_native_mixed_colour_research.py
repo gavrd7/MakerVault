@@ -272,6 +272,44 @@ def main(binary,vendor):
             raise AssertionError("XL plain neighbour did not retain isolated T2 native deposition.")
         print("PASS: real XL5 signed painted T1 + independently selected "
               "plain T2 model:",checked,hashlib.sha256(gcode).hexdigest(),flush=True)
+    # Preserve existing MakerVault typed native volumes on a *plain* T2
+    # ModelPart beside T1 painted geometry. The same worker audits the
+    # exact regional positive-E effect/negative cavity after real slicing.
+    from scripts.prusa_native_colour_composition_smoke import primitive
+    for role in ("modifier","negative"):
+        region=primitive(role,35)
+        plain_with_volume={**right,"modifier_volumes":[region]}
+        with_volume=build_prusa_multi_colour_candidate(
+            [(left,stl),(plain_with_volume,stl)],printer_ini=xl_printer,
+            colour_tool_indices={1:1},bed_width=360,bed_depth=360,
+            model_tools=[1,3])
+        signed_volume=inspect_prusa_multi_colour(
+            with_volume,printer_ini=xl_printer,tower=None)
+        if (signed_volume[1]["tool"]!=2 or
+                "volume_project" not in signed_volume[1]):
+            raise AssertionError("XL plain model lost signed native typed volume.")
+        validate_prusa_offline_multi_colour_inputs(
+            project=with_volume,printer=xl_printer,filament=xl_palette,
+            process=xl_process,tools=[1],tower=None)
+        with TemporaryDirectory(prefix="prusa-xl-plain-"+role+"-") as tmp:
+            work=Path(tmp)
+            for name,data in (("input.3mf",with_volume),
+                              ("printer.ini",xl_printer),
+                              ("filament.ini",xl_palette),
+                              ("process.ini",xl_process)):
+                (work/name).write_bytes(data)
+            (work/"prusa-offline-xl-colour.marker").write_text("v1")
+            run_prusa(Path(binary),work,timeout_seconds=300)
+            gcode=(work/"output.gcode").read_bytes()
+            audit_prusa_positive_e(gcode)
+            result=audit_prusa_multi_colour_gcode(
+                gcode,with_volume,printer_ini=xl_printer,tower=None,
+                process_ini=xl_process)
+            if result["per_model_wall_moves"][1][2]["plain"]<20:
+                raise AssertionError("XL plain typed volume lost actual T2 extrusion.")
+            print("PASS: genuine XL5 painted T1 / plain T2 native",role,
+                  "and isolated regional extrusion",result,
+                  hashlib.sha256(gcode).hexdigest(),flush=True)
     # Independent XL toolheads also support object-local Prusa layer
     # ranges, unlike the pinned MMU wipe-tower path. Prove the same
     # painted T1 and plain T2 job preserves the plain neighbour's
