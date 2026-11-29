@@ -193,3 +193,50 @@ class SnapmakerMappingTests(SimpleTestCase):
                 with self.assertRaises(SnapmakerMappingError):
                     prepare_native_cli_compatibility(
                         machine, process, b'{"type":"filament"}')
+
+    @patch("core.slicer_execution.trusted_plate_dimensions", return_value=(220, 220))
+    def test_workbench_admits_ordinary_single_filament_plate_edits(self, _dimensions):
+        from core.slicer_execution import _validate_plate_execution
+        plate = [
+            {"instance_id": "a", "asset_id": "source-a", "x_mm": -35,
+             "y_mm": 0, "z_mm": 0, "rotation_deg": 0,
+             "scale_percent": 100, "scale_xyz_percent": [100, 100, 100],
+             "rotation_xyz_deg": [0, 0]},
+            {"instance_id": "b", "asset_id": "source-b", "x_mm": 35,
+             "y_mm": 0, "z_mm": 0, "rotation_deg": 90,
+             "scale_percent": 100, "scale_xyz_percent": [100, 100, 100],
+             "rotation_xyz_deg": [0, 0]},
+        ]
+        job = SimpleNamespace(
+            engine="snapmakerorca", engine_version="2.4.1",
+            printer_profile_id="native-u1", printer_id="printer-u1",
+            filament_profile_id="native-pla",
+            settings={"plate_objects": plate},
+        )
+        self.assertTrue(_validate_plate_execution(job))
+        job.settings["plate_objects"][1]["process_overrides"] = {
+            "wall_loops": 5, "sparse_infill_density": 37}
+        self.assertTrue(_validate_plate_execution(job))
+
+    @patch("core.slicer_execution.trusted_plate_dimensions", return_value=(220, 220))
+    def test_workbench_rejects_unqualified_u1_multitool_and_tower_controls(self, _dimensions):
+        from core.slicer_execution import (
+            _validate_plate_execution, SlicerExecutionError,
+        )
+        job = SimpleNamespace(
+            engine="snapmakerorca", engine_version="2.4.1",
+            printer_profile_id="native-u1", printer_id="printer-u1",
+            filament_profile_id="native-pla",
+            settings={"plate_objects": [{"instance_id": "a", "asset_id": "source-a",
+                      "x_mm": 0, "y_mm": 0, "z_mm": 0,
+                      "rotation_deg": 0, "scale_percent": 100,
+                      "scale_xyz_percent": [100, 100, 100],
+                      "rotation_xyz_deg": [0, 0]}]},
+        )
+        job.settings["multi_material_test"] = True
+        with self.assertRaisesRegex(SlicerExecutionError, "genuine U1 multi-tool"):
+            _validate_plate_execution(job)
+        job.settings.pop("multi_material_test")
+        job.settings["prime_tower"] = {"x": 60, "y": 60}
+        with self.assertRaisesRegex(SlicerExecutionError, "tower and flushing"):
+            _validate_plate_execution(job)
