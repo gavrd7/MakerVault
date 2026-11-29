@@ -362,6 +362,15 @@ def validate_prusa_offline_multi_colour_inputs(*, project, printer, filament,
     # still enforce two or more independently owned source ModelParts.
     if not 2<=len(signed)<=200:
         raise WorkerError("Prusa independent painted multi-model requires two or more sources.")
+    native_channels={name for row in signed
+                     for name in row.get("semantic_channels",())}
+    if native_channels and (
+            not changer or
+            ("support" in native_channels and
+             (settings.get("support_material")!="1" or
+              settings.get("support_material_auto")!="0")) or
+            ("seam" in native_channels and settings.get("seam_position")!="random")):
+        raise WorkerError("Native Prusa painted neighbour lost its required manual support or seam controls.")
     if sorted({tool for row in signed if not row.get("plain_model")
                for tool in row.get("tools",(row["tool"],))})!=tools:
         # A plain XL/INDX neighbour may use another authenticated native
