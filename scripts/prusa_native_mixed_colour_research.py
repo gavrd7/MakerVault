@@ -344,6 +344,42 @@ def main(binary,vendor):
             raise AssertionError("XL typed modifier/cavity lost plain T2 deposition.")
         print("PASS: genuine XL5 painted T1 plus plain T2 density/cavity pair",
               receipt,hashlib.sha256(gcode).hexdigest(),flush=True)
+    # Compose the *same* authenticated density/cavity stack with native
+    # object-local variable-Z on that plain head. Existing signed regional
+    # and Z audits must both succeed without losing T1 colour attribution.
+    composite_layers={**compound_plain,"variable_layer_profile":{
+        "version":1,"bands":[{"from_mm":4,"to_mm":16,"layer_mm":.12}]}}
+    triple_plate=build_prusa_multi_colour_candidate(
+        [(left,stl),(composite_layers,stl)],printer_ini=xl_printer,
+        colour_tool_indices={1:1},bed_width=360,bed_depth=360,
+        model_tools=[1,3])
+    signed_triple=inspect_prusa_multi_colour(
+        triple_plate,printer_ini=xl_printer,tower=None)
+    if (signed_triple[1]["layer_bands"]!=[(4.,16.,.12)] or
+            "volume_project" not in signed_triple[1]):
+        raise AssertionError("XL native source discarded a requested compound operation.")
+    validate_prusa_offline_multi_colour_inputs(
+        project=triple_plate,printer=xl_printer,filament=xl_palette,
+        process=xl_process,tools=[1],tower=None)
+    with TemporaryDirectory(prefix="prusa-xl-plain-triple-native-") as tmp:
+        work=Path(tmp)
+        for name,data in (("input.3mf",triple_plate),
+                          ("printer.ini",xl_printer),
+                          ("filament.ini",xl_palette),
+                          ("process.ini",xl_process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-xl-colour.marker").write_text("v1")
+        run_prusa(Path(binary),work,timeout_seconds=300)
+        gcode=(work/"output.gcode").read_bytes()
+        audit_prusa_positive_e(gcode)
+        checked=audit_prusa_multi_colour_gcode(
+            gcode,triple_plate,printer_ini=xl_printer,tower=None,
+            process_ini=xl_process)
+        if checked["per_model_wall_moves"][1][2]["plain"]<20:
+            raise AssertionError("XL three-operation plain model lost T2 output.")
+        print("PASS: genuine XL5 painted T1 plus plain T2 density/cavity "
+              "and variable-Z composition",checked,
+              hashlib.sha256(gcode).hexdigest(),flush=True)
     # Independent XL toolheads also support object-local Prusa layer
     # ranges, unlike the pinned MMU wipe-tower path. Prove the same
     # painted T1 and plain T2 job preserves the plain neighbour's
