@@ -130,6 +130,18 @@ jobs:
         if: always() && steps.mixed_tool_object.outcome != 'skipped'
         run: |
           echo "- Combined native two-tool material routing and per-object wall/infill controls: ${{ steps.mixed_tool_object.outcome }} (offline only; production gate unchanged until verified)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Build and qualify exact native U1 variable layer heights
+        id: native_variable_layers
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_u1_fixture.py --variable-layers --output /tmp/snapmaker-u1-variable.3mf
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-variable-layers --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-variable.3mf
+      - name: Report Snapmaker native variable-height evidence
+        if: always() && steps.native_variable_layers.outcome != 'skipped'
+        run: |
+          echo "- MakerVault two-band U1 native variable layer height G-code: ${{ steps.native_variable_layers.outcome }} (offline only, production gate unchanged)" >> "$GITHUB_STEP_SUMMARY"
       - name: Probe Snapmaker native positive modifier A/B G-code impact
         id: modifiers
         continue-on-error: true
