@@ -15,9 +15,7 @@ from core.slicer_plate_3mf import build_plate_3mf
 from scripts.build_slicer_multimodel_fixture import cube_fixture_stl
 from slicer_worker.probe import fixture_stl
 from slicer_worker.three_mf_validation import validate_worker_3mf
-
-# Physical bed-space centres; unique 10/14/20 mm meshes, independently placed.
-POSITIONS=((-60,-30),(0,-30),(60,-30),(-60,40),(0,40),(60,40))
+from slicer_worker.snapmaker_mixed_bed_probe import POSITIONS
 
 
 def build_fixture():
