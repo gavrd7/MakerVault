@@ -599,8 +599,11 @@ def _validate_plate_execution(job):
                       if any((row.get(key) or {}).get("regions")
                              for row in objects if isinstance(row, dict)))
         if kinds:
+            combined_support_fuzzy = kinds == ("support_paint", "fuzzy_skin_paint")
             if (job.engine_version != "2.4.1" or len(objects) != 1 or
-                    len(kinds) != 1 or
+                    (len(kinds) != 1 and not combined_support_fuzzy) or
+                    (combined_support_fuzzy and
+                     abs(float(objects[0].get("rotation_deg",0))) > .000001) or
                     settings.get("multi_material_test") or
                     settings.get("flush_settings") is not None or
                     settings.get("prime_tower") is not None or
@@ -613,20 +616,21 @@ def _validate_plate_execution(job):
             from .slicer_support_painting import validate_support_paint
             from .slicer_semantic_painting import validate_semantic_paint
             try:
-                payload = objects[0][kinds[0]]
-                validated = (validate_support_paint(payload) if kinds[0] == "support_paint"
-                             else validate_semantic_paint(
-                                 payload, "seam" if kinds[0] == "seam_paint" else "fuzzy"))
-                if kinds[0] == "seam_paint":
-                    from .slicer_prusa_seam_audit import prusa_qualified_seam_direction
-                    seam_paint, direction = prusa_qualified_seam_direction(objects[0])
-                    if direction != "front" or seam_paint != validated:
-                        raise ValueError("Only the front native U1 seam enforcer is qualified.")
-                if (validated.get("version") != 2 or
-                        not validated.get("regions") or
-                        any(row["slot"] != 0 for row in validated["regions"])):
-                    raise ValueError("Only native painted enforcers are qualified.")
-            except (ValueError, TypeError, KeyError) as exc:
+                for kind in kinds:
+                    payload = objects[0][kind]
+                    validated = (validate_support_paint(payload) if kind == "support_paint"
+                                 else validate_semantic_paint(
+                                     payload, "seam" if kind == "seam_paint" else "fuzzy"))
+                    if kind == "seam_paint":
+                        from .slicer_prusa_seam_audit import prusa_qualified_seam_direction
+                        seam_paint, direction = prusa_qualified_seam_direction(objects[0])
+                        if direction != "front" or seam_paint != validated:
+                            raise ValueError("Only the front native U1 seam enforcer is qualified.")
+                    if (validated.get("version") != 2 or
+                            not validated.get("regions") or
+                            any(row["slot"] != 0 for row in validated["regions"])):
+                        raise ValueError("Only native painted enforcers are qualified.")
+            except (ValueError, TypeError, KeyError, OverflowError) as exc:
                 raise SlicerExecutionError(
                     "Snapmaker semantic native paint requires validated V2 enforcer patches.") from exc
     if job.engine == "snapmakerorca" and settings.get("multi_material_test") is True:
@@ -969,6 +973,10 @@ def process_queued_job(job_id):
                   isinstance(plate,list) and len(plate)==1 and
                   isinstance(plate[0],dict) and
                   bool((plate[0].get(kind) or {}).get("regions"))),None))
+        if (snapmaker_semantic == "support_paint" and
+                isinstance(plate,list) and len(plate)==1 and
+                (plate[0].get("fuzzy_skin_paint") or {}).get("regions")):
+            snapmaker_semantic = "support_fuzzy"
         snapmaker_painted = (job.engine=="snapmakerorca" and is_multi_test
                              and isinstance(plate,list) and len(plate)==1
                              and isinstance(plate[0],dict) and
@@ -1506,7 +1514,11 @@ def process_queued_job(job_id):
             stage = "auditing native U1 localized support, seam or fuzzy deposition"
             width, depth = trusted_plate_dimensions(job.printer_profile)
             try:
-                if snapmaker_semantic == "seam_paint":
+                if snapmaker_semantic == "support_fuzzy":
+                    from .slicer_snapmaker_combined_audit import audit_snapmaker_support_fuzzy
+                    audit_snapmaker_support_fuzzy(
+                        output, source_models[0], bed_width=width, bed_depth=depth)
+                elif snapmaker_semantic == "seam_paint":
                     from .slicer_snapmaker_seam_audit import audit_snapmaker_front_seam
                     audit_snapmaker_front_seam(
                         output, source_models[0], bed_width=width, bed_depth=depth)
