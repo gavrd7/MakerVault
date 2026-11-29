@@ -2034,19 +2034,23 @@ export default function SlicerPrepareWorkspace({
           aria-label="Redo"><SlicerUiIcon name="redo" /><span className="slicerToolButtonLabel">Redo</span></button>
       </span>
       {TOOLS.map((tool,index) => <div className={"slicerToolTooltip" + (index>0&&TOOLS[index-1].group!==tool.group?" slicerToolGroupStart":"") + (((tool.target === "auto_orient" && autoOrientMenuOpen) || (tool.target === "import" && addModelMenuOpen)) ? " slicerToolOptionsOpen" : "")} key={tool.name}
-        onMouseEnter={() => setToolDescriptor(NATIVE_TOOL_FEATURES[tool.target] ?
-          tool.name + " · " + (engineCapabilities[NATIVE_TOOL_FEATURES[tool.target]]?.reason || "Native export has not been verified.") :
-          tool.target === "variable_layers" && prusaMmuVariableLayersUnsupported ?
+        onMouseEnter={() => setToolDescriptor(
+          tool.target==="variable_layers" && prusaMmuVariableLayersUnsupported ?
           prusaMmuVariableLayersReason :
+          NATIVE_TOOL_FEATURES[tool.target] ?
+          tool.name + " · " + (engineCapabilities[NATIVE_TOOL_FEATURES[tool.target]]?.reason || "Native export has not been verified.") :
           tool.pending ? tool.name + " · Not yet available: " + tool.pending : tool.name)}
         onMouseLeave={() => setToolDescriptor("")}
-        onFocus={() => setToolDescriptor(tool.pending ? tool.name + " · Not yet available: " + tool.pending : tool.name)}
+        onFocus={() => setToolDescriptor(
+          tool.target==="variable_layers" && prusaMmuVariableLayersUnsupported ?
+            prusaMmuVariableLayersReason :
+          tool.pending ? tool.name + " · Not yet available: " + tool.pending : tool.name)}
         onBlur={() => setToolDescriptor("")}
-        data-tooltip={NATIVE_TOOL_FEATURES[tool.target] ?
+        data-tooltip={tool.target==="variable_layers" && prusaMmuVariableLayersUnsupported ?
+            prusaMmuVariableLayersReason :
+          NATIVE_TOOL_FEATURES[tool.target] ?
           tool.name + " · " + (engineCapabilities[NATIVE_TOOL_FEATURES[tool.target]]?.reason || "Not verified for this engine/version. Try OrcaSlicer for draft editing.") :
           tool.pending ? tool.name + " · Not yet available: " + tool.pending
-          : tool.target==="variable_layers" && prusaMmuVariableLayersUnsupported ?
-            prusaMmuVariableLayersReason
           : tool.expandable ? tool.name + " · Options in the Measure panel" : tool.name}>
         <button type="button"
           className={((tool.target === "x_mm" && toolMode === "move") ||
