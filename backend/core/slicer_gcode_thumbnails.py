@@ -250,8 +250,17 @@ def add_gcode_thumbnails(raw, *, mesh_pngs=None, allow_path_fallback=True):
     Refuse binary/invalid text, unsupported G-code, already-thumbnailed files,
     and inputs for which no deposition could be visualised.
     """
-    if not isinstance(raw, bytes) or not raw or b"\x00" in raw or THUMBNAIL.search(raw):
+    if not isinstance(raw, bytes) or not raw or b"\x00" in raw:
         return raw, ()
+    if THUMBNAIL.search(raw):
+        # Preserve good or unrecognised native formats. Only repair clearly
+        # identified corrupt blocks when prepared source geometry is present.
+        if not mesh_pngs:
+            return raw, ()
+        repaired = _native_thumbnail_replacement(raw)
+        if repaired == raw:
+            return raw, ()
+        raw = repaired
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
