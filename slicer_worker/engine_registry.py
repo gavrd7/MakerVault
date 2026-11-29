@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from functools import lru_cache
 
-SUPPORTED = frozenset({"orcaslicer", "crealityprint", "prusaslicer", "bambustudio"})
+SUPPORTED = frozenset({"orcaslicer", "crealityprint", "prusaslicer", "bambustudio", "snapmakerorca"})
 # Reviewed, exact native AppRun hash of the pinned official 02.09.01.70 build.
 # This is distinct from the upstream AppImage SHA-256.
 BAMBU_VERSION = "02.09.01.70"
