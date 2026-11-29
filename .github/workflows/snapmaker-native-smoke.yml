@@ -1,0 +1,55 @@
+name: Snapmaker Orca official U1 native CLI acceptance
+
+on:
+  pull_request:
+    paths:
+      - "backend/core/slicer_snapmaker_adapter.py"
+      - "backend/core/slicer_snapmaker_official_profiles.py"
+      - "slicer_worker/**"
+      - "scripts/probe_snapmaker_native.py"
+      - ".github/workflows/snapmaker-native-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  official-snapmaker-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch official SHA-256-pinned native Snapmaker executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL="https://github.com/Snapmaker/OrcaSlicer/releases/download/v2.4.1/Snapmaker_Orca_Linux_AppImage_Ubuntu2404_V2.4.1.AppImage"
+          curl --fail --location --retry 3 --max-time 240 -o /tmp/snapmakerorca.AppImage "$URL"
+          echo "2b5117e22d04a3a27bcdfc5a873c55d28ff3b7ce9721946de1f134fa97d2cc06  /tmp/snapmakerorca.AppImage" | sha256sum --check
+          chmod 0500 /tmp/snapmakerorca.AppImage
+          mkdir /tmp/snapmaker-extract
+          cd /tmp/snapmaker-extract
+          timeout 120s /tmp/snapmakerorca.AppImage --appimage-extract >/dev/null
+          test -x squashfs-root/AppRun
+      - name: Verify native fork's headless CLI argument compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 45s env QT_QPA_PLATFORM=offscreen LIBGL_ALWAYS_SOFTWARE=1             /tmp/snapmaker-extract/squashfs-root/AppRun --help >/tmp/snapmaker-help.txt 2>&1
+          test -s /tmp/snapmaker-help.txt
+      - name: Verify genuine U1 four-tool machine profile slices an STL offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m compileall -q scripts/probe_snapmaker_native.py
+          timeout 300s python3 scripts/probe_snapmaker_native.py             --apprun /tmp/snapmaker-extract/squashfs-root/AppRun             --model slicer_worker/fixtures/tetrahedron.stl
+      - name: Report what the fixture proves
+        if: always()
+        run: |
+          {
+            echo "### Snapmaker Orca v2.4.1 real native CLI"
+            echo "- Official exact Linux x86_64 AppImage hash pinned to release v2.4.1"
+            echo "- U1 native 0.4-nozzle machine/filament/process presets fetched from the fork"
+            echo "- Real headless single-model G-code extrusion acceptance: ${{ job.status }}"
+            echo "- No U1 hardware contacted; multi-tool changeovers, painting and physical submission remain separately gated"
+          } >> "$GITHUB_STEP_SUMMARY"
