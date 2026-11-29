@@ -118,6 +118,17 @@ jobs:
         if: always() && steps.native_tower_position.outcome != 'skipped'
         run: |
           echo "- Official Snapmaker U1 changed tower X/Y positive-E deposition: ${{ steps.native_tower_position.outcome }} (offline test only, custom UI still gated)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Probe source-native U1 prime volume against moving tower extrusion
+        id: u1_tower_purge_volume
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --tower-volume-fixture --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-two-tools.3mf
+      - name: Record native U1 configurable tower purge-volume proof
+        if: always() && steps.u1_tower_purge_volume.outcome != 'skipped'
+        run: |
+          echo "- Official U1 prime_volume native positive-E A/B: ${{ steps.u1_tower_purge_volume.outcome }} (research; no physical toolhead validation)" >> "$GITHUB_STEP_SUMMARY"
       - name: Build exact U1 four-independent-head MakerVault 3MF
         shell: bash
         run: |
