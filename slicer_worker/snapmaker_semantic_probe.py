@@ -40,7 +40,7 @@ def remove_semantic_attribute(project, kind):
                 # Re-serialising the entire model changes namespace prefixes
                 # and can select a different, failing fork import route.
                 attribute = ATTRIBUTES[kind].encode("ascii")
-                pattern = re.compile(rb'(?<=\\s)' + attribute + rb'="[^"]*"')
+                pattern = re.compile(rb'(?<=\s)' + attribute + rb'="[^"]*"')
                 raw, removed = pattern.subn(b"", raw)
                 if removed < 2:
                     raise WorkerError("Painted control lacked sufficient native triangles.")
