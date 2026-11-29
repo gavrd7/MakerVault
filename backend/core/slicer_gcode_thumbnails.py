@@ -194,6 +194,56 @@ def _render_png(segments, colours, size):
     im.save(output, format="PNG", optimize=True)
     return output.getvalue()
 
+# Match only complete, bounded comment blocks. Do not strip unknown vendor
+# formats or incomplete blocks because that could affect printer-side parsing.
+NATIVE_BLOCK = re.compile(
+    rb"(?im)^;\\s*(thumbnail(?:_(?:PNG|JPG|QOI))?|png|jpg)\\s+begin\\s+"
+    rb"(\\d{1,4})x(\\d{1,4})\\s+(\\d{1,9})\\s*\\r?\\n"
+    rb"((?:;[^\\r\\n]*\\r?\\n){1,70000})"
+    rb"^;\\s*\\1\\s+end[^\\r\\n]*\\r?\\n")
+
+
+def _native_thumbnail_replacement(raw):
+    """Return stripped bytes only if *all* recognized thumbnails are corrupt.
+
+    Existing good native output takes priority over generated geometry. QOI
+    thumbnails are deliberately opaque because Pillow doesn't decode QOI.
+    """
+    if not THUMBNAIL.search(raw):
+        return raw
+    blocks = list(NATIVE_BLOCK.finditer(raw))
+    if not blocks:
+        return raw
+    import base64 as _base64
+    for block in blocks:
+        kind, width, height, declared, body = block.groups()
+        if b"QOI" in kind.upper():
+            return raw
+        width, height, declared = int(width), int(height), int(declared)
+        if not (1 <= width <= 4096 and 1 <= height <= 4096
+                and 10 <= declared <= 3_000_000):
+            continue
+        data = b"".join(line.lstrip(b"; ").strip()
+                        for line in body.splitlines())
+        if len(data) != declared:
+            continue
+        try:
+            payload = _base64.b64decode(data, validate=True)
+            if len(payload) > 2_250_000:
+                continue
+            with Image.open(BytesIO(payload)) as image:
+                if image.size == (width, height) and image.format in ("PNG", "JPEG"):
+                    image.verify()
+                    return raw
+        except (ValueError, OSError, Image.DecompressionBombError):
+            pass
+    # A recognized but corrupt native image must not block a correct mesh
+    # thumbnail. Remove comments only, preserving all printer commands.
+    for block in reversed(blocks):
+        raw = raw[:block.start()] + raw[block.end():]
+    return raw
+
+
 def add_gcode_thumbnails(raw, *, mesh_pngs=None, allow_path_fallback=True):
     """Return (updated_bytes, sizes), preserving all printer commands exactly.
 
