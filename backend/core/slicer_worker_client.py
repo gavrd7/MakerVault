@@ -110,6 +110,7 @@ def _encode(raw, limit):
 def run_remote_job(job_id, engine, version, model, printer_profile, filament_profile, process_profile, *, timeout_seconds=900, native_timeout_seconds=300, orca_streamed_plate=False, creality_placed_stl=False, model_format="stl", filament_profiles=None,
                    creality_model_stls=None, creality_tool_ids=None,
                    creality_native_project=False, native_modifier_project=False, prusa_placed_stl=False,
+                   snapmaker_painted_project=False,
                    prusa_offline_mmu=None, prusa_offline_xl=None,
                    prusa_offline_colour=None, prusa_offline_xl_colour=None,
                    prusa_offline_multi_colour=None):
@@ -129,7 +130,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                 creality_native_project, native_modifier_project))):
         raise SlicerWorkerError("Invalid streamed Orca plate transport contract.")
     supported = {"orcaslicer", "crealityprint", "prusaslicer"}
-    supported.add("bambustudio")
+    supported.update({"bambustudio", "snapmakerorca"})
     if (engine not in supported or not isinstance(version, str)
             or not version or len(version) > 80
             or (engine == "bambustudio" and not re.fullmatch(r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}", version))):
@@ -290,7 +291,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
             raise SlicerWorkerError("Unverified native modifier execution contract.")
         payload["native_modifier_project"] = True
     if filament_profiles is not None:
-        if (not ((engine in {"orcaslicer", "bambustudio"} and model_format == "3mf") or
+        if (not ((engine in {"orcaslicer", "bambustudio", "snapmakerorca"} and model_format == "3mf") or
                  (engine == "crealityprint" and
                   ((model_format == "stl" and creality_model_stls is not None) or
                    (model_format == "3mf" and creality_native_project is True))))
@@ -304,6 +305,15 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         payload["filament_profiles"] = [
             _encode(profile, MAX_REQUEST_PROFILE) for profile in filament_profiles
         ]
+    if snapmaker_painted_project:
+        if (snapmaker_painted_project is not True or engine != "snapmakerorca"
+                or version != "2.4.1" or model_format != "3mf"
+                or not isinstance(filament_profiles,(list,tuple))
+                or not 2 <= len(filament_profiles) <= 4
+                or creality_native_project or native_modifier_project
+                or orca_streamed_plate or creality_model_stls is not None):
+            raise SlicerWorkerError("Unverified Snapmaker native painted project transport.")
+        payload["snapmaker_painted_project"] = True
     if creality_native_project:
         if (creality_native_project is not True or engine != "crealityprint"
                 or model_format != "3mf" or creality_model_stls is not None
