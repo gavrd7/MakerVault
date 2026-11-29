@@ -551,7 +551,7 @@ def verify_four_u1_object_tool_regions(raw_gcode):
     absolute_xyz = True
     absolute_e = True
     prior_e = {}
-    coord = re.compile(r"(?:^|\\s)([XY])([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))(?=\\s|$)")
+    coord = re.compile(r"(?:^|\s)([XY])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=\s|$)")
     for raw in lines:
         code = raw.split(";", 1)[0].strip().upper()
         selected = TOOL.fullmatch(code)
