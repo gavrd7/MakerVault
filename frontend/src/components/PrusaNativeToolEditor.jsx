@@ -95,7 +95,12 @@ export default function PrusaNativeToolEditor({
     value.model_tools.length===models.length &&
     models.every(row=>value.model_tools.some(item=>item.instance_id===row.instance_id)) &&
     (singleColour || multiColour
-      ? value.model_tools.every(row=>row.tool===1) &&
+      ? value.model_tools.every(row=>{
+          const model=models.find(model=>model.instance_id===row.instance_id);
+          return model && (model.colour_paint?.regions?.length || value.mode==="mmu"
+            ? row.tool===1 : Number.isInteger(row.tool) && row.tool>=1 &&
+              row.tool<=value.tool_count);
+        }) &&
         value.colour_tools?.length===paintedSlots.length &&
         paintedSlots.every(slot=>value.colour_tools.some(row=>
           row.slot===slot && row.tool>=2 && row.tool<=Math.min(value.tool_count,8))) &&
