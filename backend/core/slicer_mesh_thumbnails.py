@@ -35,10 +35,9 @@ def render_mesh_thumbnails(rows, colours, *, sizes=(96, 300)):
             colour = bytes((*[round(x*light) for x in rgb], 255))
             points = []
             for x,y,z in tri:
+                # Orthographic camera from negative X/Y and positive Z.
                 p = ((x-y)*.70710678, (x+y)*.40824829-z*.81649658,
-                     -(x+y)*.57735027-z*.57735027)
-                # Camera looks from negative X/Y and positive Z.
-                p = (p[0], p[1], -(x+y)*.57735027+z*.57735027)
+                     -(x+y)*.57735027+z*.57735027)
                 if not all(math.isfinite(k) for k in p):
                     raise ValueError("Non-finite thumbnail geometry")
                 for i in range(2):
@@ -105,8 +104,10 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None):
     colours=[]
     total=0
     for item, raw in source_models:
-        if (item.get("modifier_volumes") or
-                any((item.get("colour_paint") or {}).get(k) for k in ("regions","faces"))):
+        # Negative volumes must be rendered from an evaluated mesh, not an
+        # uncut STL. Ordinary parameter modifiers do not change geometry.
+        if any(v.get("kind") == "negative"
+               for v in item.get("modifier_volumes") or []):
             return {}
         info=inspect_stl(raw)
         total+=info["triangles"]
@@ -128,4 +129,41 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None):
         tool=0 if bindings is None else bindings.get((item.get("material_slot") or {}).get("slot_id"))
         colour=display_colours[tool] if type(tool) is int and 0<=tool<len(display_colours) else None
         colours.append(_rgb(colour or item.get("color") or ""))
+        # Painted patch polygons are authored in the source mesh coordinate
+        # frame. Render exact painted triangles, not whole source faces.
+        paint = item.get("colour_paint") or {}
+        if paint.get("regions"):
+            from .slicer_colour_painting import validate_colour_paint
+            paint = validate_colour_paint(paint)
+            if paint["version"] != 2 or int(paint["signature"].split(":")[0]) != len(triangles):
+                return {}
+            for region in paint["regions"]:
+                swatch = paint["palette"][region["slot"]]
+                painted_tool = (bindings.get(swatch.get("slot_id"))
+                                if bindings is not None else None)
+                painted_colour = (display_colours[painted_tool]
+                                  if type(painted_tool) is int
+                                  and painted_tool < len(display_colours) else None)
+                painted_colour = _rgb(painted_colour or swatch["color"])
+                overlays = []
+                for patch in region["patches"]:
+                    face_id = patch["face"]
+                    if face_id >= len(triangles):
+                        return {}
+                    polygon = patch["polygon"]
+                    # A small camera-facing offset avoids z-fighting with the
+                    # underlying surface without filling empty geometry.
+                    origin = polygon[0]
+                    for i in range(1, len(polygon)-1):
+                        piece = (origin, polygon[i], polygon[i+1])
+                        overlays.append(tuple((x,y,z+dz+0.0005)
+                                              for x,y,z in (mapped(p) for p in piece)))
+                if len(overlays) + sum(len(row) for row in rows) > MAX_FACES:
+                    return {}
+                rows.append(overlays)
+                colours.append(painted_colour)
+        elif paint.get("faces"):
+            # Legacy whole-face painted data cannot describe split patches.
+            # Do not silently drop its paint assignments.
+            return {}
     return render_mesh_thumbnails(rows,colours)
