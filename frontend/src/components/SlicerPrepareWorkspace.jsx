@@ -207,7 +207,7 @@ export default function SlicerPrepareWorkspace({
   };
   useEffect(() => {
     const id = selectedProfiles?.process_id;
-    if (!id || !["orcaslicer", "crealityprint", "prusaslicer"].includes(String(engine || "").split(" ")[0])) {
+    if (!id || !["orcaslicer", "crealityprint", "prusaslicer", "snapmakerorca"].includes(String(engine || "").split(" ")[0])) {
       setNativeProcessFields({});
       setNativeProcessError("");
       return undefined;
