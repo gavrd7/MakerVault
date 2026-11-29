@@ -1,4 +1,4 @@
-"""Guard six heterogeneous U1 source footprints against missing deposition."""
+"""Guard 24 heterogeneous U1 source footprints against missing deposition."""
 import unittest
 
 from slicer_worker.runner import WorkerError
@@ -7,7 +7,7 @@ from slicer_worker.snapmaker_mixed_bed_probe import verify_native_mixed_bed, POS
 
 class SnapmakerMixedBedTests(unittest.TestCase):
     def test_builder_preserves_independent_mixed_source_geometry(self):
-        self.assertEqual(len(POSITIONS),6)
+        self.assertEqual(len(POSITIONS),24)
         try:
             import defusedxml  # noqa: F401 - required by the backend 3MF builder
         except ImportError:
@@ -29,9 +29,9 @@ class SnapmakerMixedBedTests(unittest.TestCase):
                 lines.append(f"G1 X{x+n*.1:.3f} Y{y:.3f} E{e:.3f}")
         return ("\n".join(lines)+"\n").encode()
 
-    def test_all_six_models_need_real_moving_extrusion(self):
+    def test_all_placed_models_need_real_moving_extrusion(self):
         evidence=verify_native_mixed_bed(self._gcode())
-        self.assertEqual(evidence["source_objects"],6)
+        self.assertEqual(evidence["source_objects"],24)
         self.assertTrue(all(c>=20 for c in evidence["positive_e_moves_per_source"]))
         with self.assertRaisesRegex(WorkerError,"omitted"):
             verify_native_mixed_bed(self._gcode(missing=3))

@@ -1,4 +1,4 @@
-"""Six heterogeneous native U1 plate objects through MakerVault's 3MF builder.
+"""Twenty-four heterogeneous native U1 plate objects through MakerVault's 3MF builder.
 
 This tests real multi-object geometry, distinct source meshes and preserved
 per-object coordinates without adding a separate Snapmaker slicer.
@@ -19,10 +19,10 @@ from slicer_worker.snapmaker_mixed_bed_probe import POSITIONS
 
 
 def build_fixture():
-    source=(cube_fixture_stl(20),cube_fixture_stl(14),fixture_stl(),
-            cube_fixture_stl(14),fixture_stl(),cube_fixture_stl(20))
+    meshes = (cube_fixture_stl(20), cube_fixture_stl(14), fixture_stl())
     rows=[]
-    for i,((x,y),mesh) in enumerate(zip(POSITIONS,source)):
+    for i, (x, y) in enumerate(POSITIONS):
+        mesh = meshes[i % len(meshes)]
         rows.append(({
             "instance_id":f"snapmaker-mixed-bed-{i}",
             "x_mm":x,"y_mm":y,"z_mm":0,

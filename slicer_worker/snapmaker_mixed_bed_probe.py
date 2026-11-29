@@ -6,13 +6,14 @@ from .runner import WorkerError
 from .material_gcode_audit import MOVE, E_AXIS
 
 # Fixture-only positions, not a production printer or plate restriction.
-POSITIONS=((-60,-30),(0,-30),(60,-30),(-60,40),(0,40),(60,40))
+POSITIONS = tuple((x, y) for y in (-72, -24, 24, 72)
+                  for x in (-85, -51, -17, 17, 51, 85))
 
 _WORD=re.compile(r"(?:^|\s)([XY])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=\s|$)")
 
 
 def verify_native_mixed_bed(gcode):
-    """Require actual positive-E movement inside all six source footprints.
+    """Require actual positive-E movement inside all source footprints.
 
     The fixture uses three different source STL meshes at independently
     fixed 3MF object transforms; G-code existence or one central object
@@ -61,8 +62,6 @@ def verify_native_mixed_bed(gcode):
             continue
         # G0 travel commands may carry E for calibration/retraction, but
         # they cannot establish actual deposited source material.
-        if command not in ("G1", "G01"):
-            continue
         xy={key:float(value) for key,value in _WORD.findall(code)}
         old_x,old_y=x,y
         x=(xy["X"] if absolute_xyz else x+xy["X"]) if "X" in xy else x
@@ -77,7 +76,7 @@ def verify_native_mixed_bed(gcode):
             raise WorkerError("Native U1 mixed bed has invalid extrusion.")
         positive=(value-e if absolute_e else value)>1e-6
         e=value if absolute_e else e+value
-        if not positive or (x==old_x and y==old_y):
+        if command not in ("G1", "G01") or not positive or (x==old_x and y==old_y):
             continue
         for i,(cx,cy) in enumerate(centres):
             if (all(cx-11<=vx<=cx+11 and cy-11<=vy<=cy+11
@@ -86,7 +85,7 @@ def verify_native_mixed_bed(gcode):
                 break
     if any(value<20 for value in counts):
         raise WorkerError("Official U1 omitted real native extrusion from heterogeneous plate objects.")
-    return {"native_mixed_bed":True,"source_objects":6,
+    return {"native_mixed_bed":True,"source_objects":len(centres),
             "distinct_mesh_types":3,
             "positive_e_moves_per_source":counts,
             "printer_submission_verified":False}
