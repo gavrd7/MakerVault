@@ -1,47 +1,90 @@
-"""Model-local multi-tool finite-facet classification for Prusa native paint."""
+"""Source-authenticated, model-local multi-material surface deposition auditor.
+
+Use one indexed triangle tree per printable ModelPart, not a full copy of
+the source mesh for each swatch. Every deposited segment is attributed to
+exactly one unambiguous signed finite triangle and its native tool number.
+"""
 import math
-from .prusa_curved_surface import _surface_tree, _near_signed_faces
+
 from .prusa_colour_gcode_audit import PAINTED_STATES
+from .prusa_curved_surface import _point_triangle_dist2, _distance_bbox2
 from .prusa_material_validation import PAINT
 from .runner import WorkerError
 
 
 def inspect_multi_surface(faces, points, tools):
-    """Build signed one-versus-rest spatial indexes for every assigned tool."""
-    groups={t:[] for t in (0,*tools)}
-    if not 1<=len(faces)<=300000:
-        raise WorkerError("Native multi-swatch surface exceeds audit budget.")
+    if (not isinstance(tools, (tuple,list)) or len(tools)<2 or
+            len(set(tools))!=len(tools) or
+            any(type(t) is not int or t not in PAINTED_STATES.values()
+                for t in tools) or not 1<=len(faces)<=300000):
+        raise WorkerError("Invalid native multi-swatch surface tool set.")
+    labels={0,*tools}
+    found={t:0 for t in tools}
+    entries=[]
     for face in faces:
         state=face.get(PAINT)
-        label=0 if state is None or state=="4" else PAINTED_STATES.get(state)
-        if label not in groups:
-            raise WorkerError("Unexpected signed native surface tool.")
-        tri=tuple(points[int(face.get(k))] for k in ("v1","v2","v3"))
-        if any(not math.isfinite(n) for p in tri for n in p):
-            raise WorkerError("Nonfinite native multi-swatch triangle.")
-        groups[label].append(tri)
-    if any(not groups[t] for t in tools):
-        raise WorkerError("Native multi-swatch source omitted requested facets.")
-    return {t:_surface_tree(groups[t],[
-        face for other, group in groups.items() if other!=t for face in group])
-        for t in groups if groups[t]}
+        # Native state 4 is an explicitly selected base tool (T0), not T1.
+        label=0 if state in (None,"4") else PAINTED_STATES.get(state)
+        if label not in labels:
+            raise WorkerError("Unsigned tool on native multi-swatch source.")
+        try:
+            tri=tuple(points[int(face.get(k))] for k in ("v1","v2","v3"))
+        except (ValueError, TypeError, IndexError, KeyError):
+            raise WorkerError("Invalid signed multi-swatch triangle indices.") from None
+        if (len(set(tri))!=3 or
+                any(not math.isfinite(n) or abs(n)>2000 for p in tri for n in p)):
+            raise WorkerError("Invalid signed native multi-swatch triangle.")
+        bounds=tuple((min(p[axis] for p in tri), max(p[axis] for p in tri))
+                     for axis in range(3))
+        entries.append((label,tri,bounds))
+        if label in found:
+            found[label]+=1
+    if any(not n for n in found.values()):
+        raise WorkerError("Native multi-swatch project omitted selected facets.")
+
+    def build(rows):
+        bounds=tuple((min(e[2][a][0] for e in rows),
+                      max(e[2][a][1] for e in rows)) for a in range(3))
+        if len(rows)<=16:
+            return bounds,None,None,tuple(rows)
+        axis=max(range(3), key=lambda a:bounds[a][1]-bounds[a][0])
+        rows.sort(key=lambda e:e[2][axis][0]+e[2][axis][1])
+        cut=len(rows)//2
+        return bounds,build(rows[:cut]),build(rows[cut:]),None
+    return {"tree":build(entries),"tools":tuple(tools),"labels":labels}
 
 
-def classify_multi_surface(indexes, midpoint):
-    candidates=[]
-    for label, tree in indexes.items():
-        other, own=_near_signed_faces(tree,midpoint)
-        if own<=.85 and other-own>=.17:
-            candidates.append(label)
-    return candidates[0] if len(candidates)==1 else None
+def classify_multi_surface(source,point,*,limit=.85,margin=.17):
+    """Nearest signed 3D triangle must uniquely own the material region."""
+    nearest={label:limit*limit for label in source["labels"]}
+    stack=[source["tree"]]
+    while stack:
+        bounds,left,right,rows=stack.pop()
+        if _distance_bbox2(point,bounds)>max(nearest.values()):
+            continue
+        if rows is None:
+            stack.extend((left,right))
+            continue
+        for label,triangle,box in rows:
+            if _distance_bbox2(point,box)>=nearest[label]:
+                continue
+            distance=_point_triangle_dist2(point,triangle)
+            if distance<nearest[label]:
+                nearest[label]=distance
+    distances=sorted((math.sqrt(d),label) for label,d in nearest.items())
+    if (len(distances)>1 and distances[0][0]<limit and
+            distances[1][0]-distances[0][0]>=margin):
+        return distances[0][1]
+    return None
 
 
-def audit_multi_surface_counts(counts, tools):
+def audit_multi_surface_counts(counts,tools):
+    """Reject missing selected extrusion and colour leakage on other facets."""
     for tool in tools:
         correct=counts[tool][tool]
         if correct<8 or any(n>max(2,correct//20)
                            for label,n in counts[tool].items() if label!=tool):
-            raise WorkerError("Native multi-swatch deposition differs from signed facets.")
-    for other, regions in counts.items():
+            raise WorkerError("Native multi-swatch positive-E deposition differs from signed facets.")
+    for other,regions in counts.items():
         if other not in (0,*tools) and any(n>2 for n in regions.values()):
-            raise WorkerError("Unassigned tool deposited on multi-swatch model.")
+            raise WorkerError("Unselected tool deposited on signed multi-swatch source.")
