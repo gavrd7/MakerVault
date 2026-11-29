@@ -30,8 +30,8 @@ class SnapmakerMappingTests(SimpleTestCase):
     def test_editor_reports_only_actually_qualified_native_surface_features(self):
         caps = native_capabilities("snapmakerorca", "2.4.1")
         self.assertEqual(caps["variable_layer_profile"]["status"], "verified")
-        for key in ("colour_paint", "support_paint",
-                    "seam_paint", "fuzzy_skin_paint"):
+        self.assertEqual(caps["colour_paint"]["status"], "test_only")
+        for key in ("support_paint", "seam_paint", "fuzzy_skin_paint"):
             self.assertNotIn(caps[key]["status"], {"verified", "test_only"})
         # The same state contract feeds desktop and mobile via the Slicer API.
 
