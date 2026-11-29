@@ -295,6 +295,110 @@ def probe_combined_support_fuzzy(binary, printer, filament, process):
             "printer_submission_verified":False}
 
 
+def _native_cube_seam_starts(gcode):
+    """Count the *first moving positive-E external wall* in each cube layer.
+
+    The trusted fixture's source cube occupies X/Y=100..120, Z=0..20.
+    The nearest bounding face is determined from the actual G-code segment,
+    not from annotations, tool changes or comments alone.
+    """
+    words = re.compile(rb"(?:^|\\s)([XYZE])([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))(?=\\s|$)")
+    xyz = {"X":None,"Y":None,"Z":None}
+    e = 0.
+    abs_xyz = abs_e = True
+    feature = ""
+    layers = {}
+    for line in gcode.splitlines():
+        code,_,note = line.partition(b";")
+        note = note.strip().lower()
+        if note.startswith((b"feature:",b"type:")):
+            feature = note.partition(b":")[2].decode("ascii","replace").strip()
+        code = code.strip().upper()
+        if not code:
+            continue
+        op = code.split(None,1)[0]
+        if op in (b"G90",b"G91"):
+            abs_xyz = op == b"G90"
+            continue
+        if op in (b"M82",b"M83"):
+            abs_e = op == b"M82"
+            continue
+        if op not in (b"G0",b"G00",b"G1",b"G01",b"G92"):
+            continue
+        values = {k.decode("ascii"):float(v) for k,v in words.findall(code)}
+        if op == b"G92":
+            xyz.update({k:v for k,v in values.items() if k in xyz})
+            e = values.get("E",e)
+            continue
+        prev = xyz.copy()
+        for axis in xyz:
+            if axis in values:
+                xyz[axis] = values[axis] if abs_xyz or prev[axis] is None else prev[axis]+values[axis]
+        if "E" not in values:
+            continue
+        delta = values["E"] - e if abs_e else values["E"]
+        e = values["E"] if abs_e else e+values["E"]
+        if (op not in (b"G1",b"G01") or delta<=1e-6 or
+                feature not in ("outer wall","external perimeter") or
+                any(prev[k] is None or xyz[k] is None for k in xyz)):
+            continue
+        if not (1 < xyz["Z"] < 19 and
+                99 <= xyz["X"] <= 121 and 99 <= xyz["Y"] <= 121):
+            continue
+        distance=math.hypot(xyz["X"]-prev["X"],xyz["Y"]-prev["Y"])
+        if distance<.001:
+            continue
+        layer=round(xyz["Z"],3)
+        if layer in layers:
+            continue
+        px=(prev["X"]+xyz["X"])/2
+        py=(prev["Y"]+xyz["Y"])/2
+        nearest=min((("front",abs(py-100)),("back",abs(py-120)),
+                     ("left",abs(px-100)),("right",abs(px-120))),
+                    key=lambda pair:pair[1])
+        layers[layer]=nearest[0]
+    return {direction:sum(v==direction for v in layers.values())
+            for direction in ("front","back","left","right")} | {"layers":len(layers)}
+
+
+def probe_native_seam_faces(binary, printer, filament, process, *, directions=("back","left","right")):
+    """Official 2.4.1 source-identical painted vs control seam-direction tests."""
+    import math
+    from scripts.build_snapmaker_semantic_fixture import make
+    if any(face not in ("front","back","left","right") for face in directions):
+        raise WorkerError("Invalid native U1 seam face selection.")
+    native=json.loads(process)
+    native["seam_position"]="random"
+    outcome={}
+    for face in directions:
+        painted=make("seam",preserve_native_placement=True,
+                     full_facet=True,seam_face=face)
+        control,_=remove_semantic_attribute(painted,"seam")
+        sides=[]
+        for blob in (control,painted):
+            with tempfile.TemporaryDirectory(prefix="snapmaker-u1-seam-face-") as tmp:
+                directory=Path(tmp)
+                (directory/"input.3mf").write_bytes(blob)
+                (directory/"printer.json").write_bytes(printer)
+                (directory/"filament.json").write_bytes(filament)
+                (directory/"process.json").write_text(
+                    json.dumps(native,separators=(",",":")),encoding="utf-8")
+                result=run_orca(Path(binary),directory,timeout_seconds=180)
+                gcode=Path(result["gcode_path"]).read_bytes()
+                sides.append(_native_cube_seam_starts(gcode))
+        initial,final=sides
+        outcome[face]={"reference":initial,"painted":final,
+                       "localization_candidate":(
+                           final["layers"]>=35 and
+                           final[face]>=math.ceil(final["layers"]*.80) and
+                           final[face]>=initial[face]+math.ceil(final["layers"]*.15))}
+    if not all(item["localization_candidate"] for item in outcome.values()):
+        raise WorkerError("One or more native U1 seam directions did not pass spatial deposition research.")
+    return {"engine":"snapmakerorca","version":"2.4.1",
+            "native_seam_face_research":outcome,
+            "printer_submission_hardware_verified":False}
+
+
 def probe_semantic_effect(binary, model, printer, filament, process, kind,
                           *, seam_random=False):
     reference, annotated = remove_semantic_attribute(model, kind)
