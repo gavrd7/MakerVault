@@ -550,6 +550,17 @@ def _validate_plate_execution(job):
         if any(item.get("process_overrides") for item in objects):
             raise SlicerExecutionError(
                 "Combine variable layer height with Object settings after the native test fixture.")
+    if job.engine == "snapmakerorca" and settings.get("multi_material_test") is True:
+        raise SlicerExecutionError(
+            "Snapmaker native four-head material, painted regions and toolchanges "
+            "still require a genuine U1 multi-tool 3MF/G-code acceptance test. "
+            "Use an unpainted single-filament plate or save the draft.")
+    if job.engine == "snapmakerorca" and (
+            settings.get("flush_settings") is not None or
+            settings.get("prime_tower") is not None):
+        raise SlicerExecutionError(
+            "Snapmaker U1 native tower and flushing controls require real "
+            "multi-tool G-code qualification; save the draft until verified.")
     if settings.get("multi_material_test") is True:
         if job.engine == "crealityprint":
             single_painted = (len(objects) == 1 and isinstance(objects[0], dict)
@@ -611,7 +622,7 @@ def _validate_plate_execution(job):
         if objects and not 1 <= len(objects) <= 200:
             raise SlicerExecutionError("Prusa plate model count is invalid.")
         return True
-    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio"}:
+    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"}:
         raise SlicerExecutionError("This engine does not yet support native build-plate slicing.")
     # Bambu and Orca both import 3MF per-object extruder settings and native
     # paint_color facets. Other object-specific channels follow the same
@@ -994,7 +1005,7 @@ def process_queued_job(job_id):
             if hashlib.sha256(data).hexdigest() != profile.content_sha256:
                 raise SlicerExecutionError("Native profile contents changed since verification.")
             profiles.append(resolved_native_profile(profile)
-                            if job.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer"} else data)
+                            if job.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"} else data)
         if job.engine == "prusaslicer":
             from .slicer_prusa_process_settings import apply_prusa_process_overrides
             stage = "applying verified native Prusa process settings"
