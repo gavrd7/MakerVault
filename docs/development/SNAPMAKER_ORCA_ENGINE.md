@@ -150,13 +150,13 @@ These experiments are CI diagnostics, **not approved MakerVault operations**.
   that the CLI applied multi-colour segmentation. An actual fork-native
   project settings/filament payload with independent positive-E tool
   deposition is needed before enabling colour painting.
-- **Native negative-volume subtraction:** The same production worker
-  structural marker and existing zero-interior-deposition audit accepted
-  the generated negative-volume 3MF. However, a controlled uncut reference
-  produced **zero baseline extrusion inside the test cutter core**, even
-  with high nominal infill. A cut with zero interior extrusion is not proof
-  when the baseline also has zero. The fixture deliberately fails without
-  affirmative subtractive evidence, and negative volumes remain gated.
+- **Native negative-volume subtraction (superseded initial result):** the first
+  uncut control contained zero interior extrusion and was correctly rejected.
+  The strengthened control now produces **1,140** interior positive-E crossings
+  versus **zero** for an independent axis-aligned negative box; the exact
+  official 2.4.1 CLI and worker structural/subtraction audit passed. The
+  single-box offline mapping is now enabled, while unverified complex and
+  composite cutters remain blocked.
 - The source-generated test projects and real-native probes live in
   `scripts/build_snapmaker_paint_fixture.py`,
   `slicer_worker/snapmaker_paint_probe.py` and
@@ -182,8 +182,7 @@ admission restrictions remain in place.
 
 First resolve **source-native project/filament vectors for painted facets**
 and prove T0+T1 / T0+T1+T2+T3 deposition on **one** model with real
-`snapmakerorca` G-code. Independently revise the negative-volume benchmark
-to prove the baseline actually intersects deposited geometry before
-authorising subtraction. Continue native support/seam/fuzzy painting,
+`snapmakerorca` G-code. The independent negative-box route now has affirmative native evidence;
+expand other cutter geometries only after further fixture comparisons. Continue native support/seam/fuzzy painting,
 variable layers and prime-tower/flush controls using the same exact-fixture
 approach, while retaining physical U1 printer submission protection.
