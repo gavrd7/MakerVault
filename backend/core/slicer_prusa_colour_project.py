@@ -181,7 +181,7 @@ def qualified_prusa_painted_volume_stack(volumes):
 
 def build_prusa_multi_colour_candidate(rows, *, printer_ini,
                                        colour_tool_indices,
-                                       bed_width, bed_depth):
+                                       bed_width, bed_depth, model_tools=None):
     """Build independently painted native Prusa ModelParts on one shared bed.
 
     Every object's paint is first encoded by the existing single-object
@@ -203,13 +203,26 @@ def build_prusa_multi_colour_candidate(rows, *, printer_ini,
                 "Prusa mixed ModelParts need valid private source geometry.")
     if not any((item.get("colour_paint") or {}).get("regions") for item,_ in rows):
         raise SlicerProfileError("Native mixed ModelParts require a signed painted source.")
+    topology=prusa_machine_topology(printer_ini)
+    count=topology["logical_tool_count"]
+    if model_tools is None:
+        model_tools=[1]*len(rows)
+    if (not isinstance(model_tools,(list,tuple)) or len(model_tools)!=len(rows)
+            or any(type(tool) is not int or not 1<=tool<=count
+                   for tool in model_tools)
+            or any((bool((item.get("colour_paint") or {}).get("regions"))
+                     or topology["kind"]=="single_nozzle_changer") and tool!=1
+                   for (item,_),tool in zip(rows,model_tools))):
+        raise SlicerProfileError(
+            "Only independent-head plain models can use non-T0 tools "
+            "alongside signed painted ModelParts.")
     from .slicer_prusa_layer_ranges import prusa_layer_config_ranges, PATH as LAYER_PATH
     if (prusa_machine_topology(printer_ini)["kind"]=="single_nozzle_changer" and
             any((item.get("variable_layer_profile") or {}).get("bands") for item,_ in rows)):
         raise SlicerProfileError("Prusa MMU cannot combine painted model layer ranges.")
     from .slicer_modifier_volumes import validate_modifier_volumes
     projects=[]
-    for item,raw in rows:
+    for (item,raw),model_tool in zip(rows,model_tools):
         volumes=validate_modifier_volumes(item.get("modifier_volumes"))
         painted=bool((item.get("colour_paint") or {}).get("regions"))
         if not painted:
@@ -222,8 +235,8 @@ def build_prusa_multi_colour_candidate(rows, *, printer_ini,
                 raise SlicerProfileError("Plain native ModelPart has unbound paint.")
             plain=build_prusa_native_3mf(
                 [(item,raw)],bed_width=bed_width,bed_depth=bed_depth)
-            # A plain T0 volume still needs an explicit Prusa native
-            # extruder binding inside a multi-tool project.
+            # The independently selected native tool lives on the plain
+            # ModelPart. Painted ModelParts retain their verified T0 base.
             plain_parts={}
             with zipfile.ZipFile(io.BytesIO(plain)) as source_archive:
                 plain_parts={name:source_archive.read(name)
@@ -231,7 +244,7 @@ def build_prusa_multi_colour_candidate(rows, *, printer_ini,
             cfg=SafeET.fromstring(plain_parts["Metadata/Slic3r_PE_model.config"])
             volume=cfg.find("./object/volume")
             ET.SubElement(volume,"metadata",{
-                "type":"volume","key":"extruder","value":"1"})
+                "type":"volume","key":"extruder","value":str(model_tool)})
             plain_parts["Metadata/Slic3r_PE_model.config"]=ET.tostring(
                 cfg,encoding="utf-8",xml_declaration=True)
             output=io.BytesIO()
