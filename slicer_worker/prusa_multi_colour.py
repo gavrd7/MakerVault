@@ -305,9 +305,17 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                 if len(child_volumes)>2:
                     raise ValueError("Multi-swatch compound volumes lack native proof.")
                 from .prusa_multi_surface import inspect_multi_surface
+                # A native typed modifier adds triangles to the same 3MF
+                # resource, but those faces are not printable parent colour
+                # geometry. Only index the independently authenticated
+                # ModelPart's own firstid/lastid face interval.
+                model_end=int(child_volumes[0].get("lastid","-1"))
+                if (child_volumes[0].get("firstid")!="0" or
+                        not 0<=model_end<len(signed_faces)):
+                    raise ValueError("Unqualified painted ModelPart face range.")
                 receipt.append({"tool":tool,"tools":model_tools,
                                 "multi_surface":inspect_multi_surface(
-                                    signed_faces,points,model_tools),
+                                    signed_faces[:model_end+1],points,model_tools),
                                 "bounds":bounds,"layer_bands":layer_bands,
                                 **({"volume_project":volume_project}
                                    if volume_project is not None else {})})
