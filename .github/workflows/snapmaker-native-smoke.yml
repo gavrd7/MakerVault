@@ -134,6 +134,17 @@ jobs:
         if: always() && steps.modifier_production.outcome != 'skipped'
         run: |
           echo "- Native modifier production worker structural + G-code audit: ${{ steps.modifier_production.outcome }} (offline only; negative and mixed regions unqualified)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Probe official U1 negative-volume real CSG subtraction (offline)
+        id: negative
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --negative-fixtures --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model slicer_worker/fixtures/tetrahedron.stl
+      - name: Report actual native negative volume independently
+        if: always() && steps.negative.outcome != 'skipped'
+        run: |
+          echo "- Native single-model negative-volume real G-code audit: ${{ steps.negative.outcome }} (offline research only; production gate unchanged)" >> "$GITHUB_STEP_SUMMARY"
       - name: Report what the fixture proves
         if: always()
         run: |
