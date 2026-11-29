@@ -1120,7 +1120,28 @@ export default function SlicerPrepareWorkspace({
       !(item.seam_paint?.regions || []).length &&
       !(item.fuzzy_skin_paint?.regions || []).length &&
       !(item.variable_layer_profile?.bands || []).length);
-  const multiMaterialReadyForExport = snapmakerMultiReady ||
+  // Source-verified official 2.4.1 component-volume importer deposits
+  // T0..T3 on one polygon-painted model, not merely in its prime tower.
+  // Never infer physical head IDs from bay indices or colour swatches.
+  const snapmakerPaintReady = activeEngine==="snapmakerorca" &&
+    activeEngineVersion==="2.4.1" &&
+    nativeToolTopology?.topology==="independent_toolheads" &&
+    Number.isInteger(nativeToolTopology?.native_tool_count) &&
+    objects.length===1 && nativeMultiMaterialBaseReady &&
+    requiredMultiSlots.length<=Math.min(nativeToolTopology.native_tool_count,4) &&
+    !flushSettings && !!objects[0].colour_paint?.regions?.length &&
+    !Object.keys(objects[0].colour_paint?.faces||{}).length &&
+    !Object.keys(objects[0].process_overrides||{}).length &&
+    !(objects[0].modifier_volumes||[]).length &&
+    !["support_paint","seam_paint","fuzzy_skin_paint"].some(key=>
+      (objects[0][key]?.regions||[]).length) &&
+    !(objects[0].variable_layer_profile?.bands||[]).length &&
+    objects[0].colour_paint.regions.every(region=>{
+      const swatch=objects[0].colour_paint?.palette?.[region.slot];
+      return swatch && String(swatch.printer_id)===String(printerId) &&
+        requiredMultiSlots.includes(String(swatch.slot_id));
+    });
+  const multiMaterialReadyForExport = snapmakerMultiReady || snapmakerPaintReady ||
     activeEngine === "orcaslicer"
     && activeEngineVersion === "2.5.0"
     && assignedSlots.length === objects.length
@@ -1378,7 +1399,7 @@ export default function SlicerPrepareWorkspace({
   const crealityExperimentalPaintReason = crealityExperimentalPaint && !crealityPaintReady
     ? "Creality experimental painting currently requires one colour-painted model with two assigned native CFS filament profiles; single-colour and two-model projects can save these edits but cannot slice them yet."
     : "";
-  const paintedNativeReady = (multiMaterialReadyForExport && activeEngine !== "snapmakerorca") || crealityPaintReady ||
+  const paintedNativeReady = snapmakerPaintReady || (multiMaterialReadyForExport && activeEngine !== "snapmakerorca") || crealityPaintReady ||
     (activeEngine==="prusaslicer" &&
       (prusaSinglePaint || prusaMultiPaint) && prusaNativeReady);
   const hasPaintedColours = usedNativeFeatures([{objects}]).includes("colour_paint");
