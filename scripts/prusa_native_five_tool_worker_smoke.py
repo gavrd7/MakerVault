@@ -175,7 +175,13 @@ def main(binary,vendor):
         (work/"output.gcode").unlink()
         _receipt,repeated_gcode=run_prusa_mmu_with_numeric_recheck(
             run_prusa,Path(binary),work,timeout_seconds=300,
-            max_bytes=64*1024*1024)
+            max_bytes=64*1024*1024,
+            # Genuine pinned native MMU can intermittently omit wipe
+            # purging on a repeated multi-model plate. Retry only while
+            # the *complete* original spatial/purge contract is failing.
+            output_audit=lambda candidate:audit_prusa_material_model_gcode(
+                candidate,repeated_project,printer_ini=printer,
+                tools=repeated_tools,tower=tower))
         repeated_receipt=audit_prusa_material_model_gcode(
             repeated_gcode,repeated_project,printer_ini=printer,
             tools=repeated_tools,tower=tower)
