@@ -383,7 +383,8 @@ export default function SlicerPrepareWorkspace({
       slot_index: Number(slot.slot_index ?? 0),
     };
     updatePlate(latest.current.map(item => item.instance_id === instanceId
-      ? { ...item, ...(hex ? {color:hex} : {}), material_slot:materialSlot } : item));
+      ? { ...item, ...(hex ? {color:hex} : {}), material_slot:materialSlot,
+          display_color_override: undefined } : item));
     if (hex) onManualColorChange?.(instanceId);
     setFilamentPickerId("");
     setFilamentNotice("Assigned " + slotName(slot) +
@@ -1973,6 +1974,25 @@ export default function SlicerPrepareWorkspace({
               setSolidRequest({kind:"text",editTargetId:object.instance_id,
                 id:Date.now()+Math.random()});
             }}>Edit text</button>}
+          <label className="slicerModelDisplayColour">
+            Thumbnail colour
+            <input type="color" disabled={!canEdit || busy}
+              aria-label={"Manual thumbnail colour for " + itemName(object)}
+              value={object.display_color_override || object.color}
+              onChange={event => {
+                const hex = event.target.value.toUpperCase();
+                updatePlate(latest.current.map(row => row.instance_id === object.instance_id
+                  ? {...row, display_color_override: hex} : row));
+                onManualColorChange?.(object.instance_id);
+              }}/>
+          </label>
+          {object.display_color_override && <button type="button"
+            disabled={!canEdit || busy}
+            onClick={() => updatePlate(latest.current.map(row =>
+              row.instance_id === object.instance_id
+                ? {...row, display_color_override: undefined} : row))}>
+            Use loaded filament colour
+          </button>}
           <button type="button" className="slicerModelChangeFilament"
             disabled={!canEdit || busy || (!liveMaterials.length && !object.material_slot)}
             aria-expanded={filamentPickerId === object.instance_id}
