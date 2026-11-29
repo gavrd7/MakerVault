@@ -1467,7 +1467,7 @@ def official_profiles(request):
                           provider(request.GET.get("vendor", "Creality"), version)
                           if (selected == "crealityprint" and version != OFFICIAL_CRE_VERSION) or
                              (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) else
-                          provider(request.GET.get("vendor", "PrusaResearch" if selected == "prusaslicer" else "Creality")))
+                          provider(request.GET.get("vendor", "PrusaResearch" if selected == "prusaslicer" else "Snapmaker" if selected == "snapmakerorca" else "Creality")))
             except OfficialProfileError as exc:
                 return _error(str(exc), 400)
             return JsonResponse({"engine": selected, "models": models})
