@@ -1963,7 +1963,13 @@ export default function SlicerPrepareWorkspace({
             setPaintError("");
           }}>Remove</button>
       </div>)}
-      <small>Draft only · Native layer-profile export pending</small>
+      <small>{activeEngine==="prusaslicer"
+        ? prusaMmuVariableLayersUnsupported
+          ? "Native Prusa MMU variable layers are unsupported in 2.9.7."
+          : "Prusa XL/INDX native layer-height bands are exported and verified against deposited G-code."
+        : engineCapabilities.variable_layer_profile?.status==="verified"
+          ? "Native layer-height export is available for the selected engine."
+          : "Native layer-profile export depends on engine capability."}</small>
       {paintError&&<small role="alert" style={{color:"#fca5a5"}}>{paintError}</small>}
     </section>
   );
