@@ -410,6 +410,7 @@ def _validate_plate_execution(job):
         # experimental until compared with real Orca-generated toolpaths.
         if not ((job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
                 (job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
+                (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
                 (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
                 (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
                  settings.get("multi_material_test") is True)):
@@ -526,7 +527,7 @@ def _validate_plate_execution(job):
                 (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
                  settings.get("multi_material_test") is True)):
             raise SlicerExecutionError(
-                "Variable layer slicing requires OrcaSlicer 2.5.0, PrusaSlicer 2.9.7, or another verified native engine and profile.")
+                "Variable layer slicing requires an exact verified native engine and profile.")
         prusa_native = job.engine == "prusaslicer" and job.engine_version == "2.9.7"
         if (len(objects) != 1 and (not prusa_native or len(objects) > 200)) or (
                 settings.get("multi_material_test") and
