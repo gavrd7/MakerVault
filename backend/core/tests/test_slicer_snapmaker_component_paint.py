@@ -1,0 +1,91 @@
+"""Snapmaker Orca native painted component integration regressions.
+
+The official unmodified U1 binary acceptance is mandatory in its own workflow.
+These structural and spatial tests verify this project never weakens the
+shared validator or mistakes prime tower E for source model colour deposition.
+"""
+import io
+import json
+import unittest
+import zipfile
+
+from core.slicer_snapmaker_painted_project import add_snapmaker_painted_components
+from core.slicer_snapmaker_paint_audit import audit_snapmaker_painted_model
+from core.slicer_material_gcode_audit import MaterialGcodeAuditError
+from slicer_worker.snapmaker_component_validation import validate_snapmaker_painted_components
+from slicer_worker.runner import WorkerError
+from scripts.build_snapmaker_paint_fixture import build as native_paint_fixture
+from scripts.build_slicer_multimodel_fixture import cube_fixture_stl
+
+
+class SnapmakerNativeComponentPaintTests(unittest.TestCase):
+    def setUp(self):
+        self.machine = json.dumps({
+            "name": "Snapmaker U1 (0.4 nozzle)",
+            "nozzle_diameter": ["0.4"] * 4,
+            "single_extruder_multi_material": "0",
+        }).encode()
+        self.process = b'{"name":"0.20mm Standard @Snapmaker U1 (0.4 nozzle)"}'
+        self.material = json.dumps({
+            "name": "Snapmaker PLA Basic @U1",
+            "filament_type": ["PLA"],
+            "filament_diameter": ["1.75"],
+        }).encode()
+        self.palette = (self.material,) * 4
+        self.colours = ("#666666", "#FFCC00", "#00AACC", "#EE44AA")
+
+    def project(self, count=2):
+        source = native_paint_fixture(count)
+        return add_snapmaker_painted_components(
+            source, printer=self.machine, process=self.process,
+            filaments=self.palette[:count], colours=self.colours[:count])
+
+    def test_two_and_four_model_regions_survive_strict_worker_reconstruction(self):
+        for count in (2, 4):
+            with self.subTest(count=count):
+                result = self.project(count)
+                self.assertTrue(validate_snapmaker_painted_components(
+                    result,printer=self.machine,process=self.process,
+                    filaments=self.palette[:count]))
+                with zipfile.ZipFile(io.BytesIO(result)) as archive:
+                    self.assertIn("Metadata/project_settings.config", archive.namelist())
+                    self.assertIn(b"components", archive.read("3D/3dmodel.model"))
+                    self.assertIn(b"paint_color", archive.read("3D/3dmodel.model"))
+                    self.assertNotIn(b"Snapmaker_Orca-2.4.1",
+                                     archive.read("3D/3dmodel.model"))
+
+    def test_original_preset_mismatch_fails_closed(self):
+        result = self.project(2)
+        with self.assertRaisesRegex(WorkerError, "identity"):
+            validate_snapmaker_painted_components(
+                result,printer=self.machine,
+                process=b'{"name":"Unselected process"}',
+                filaments=self.palette[:2])
+        with self.assertRaisesRegex(WorkerError, "filament vectors"):
+            validate_snapmaker_painted_components(
+                result,printer=self.machine,process=self.process,
+                filaments=(self.material,json.dumps({
+                    "name":"Other filament", "filament_type":["PLA"],
+                    "filament_diameter":["1.75"]}).encode()))
+
+    def test_native_paint_must_extrude_inside_source_not_only_prime_tower(self):
+        model = ({
+            "x_mm":0,"y_mm":0,"z_mm":0,"rotation_deg":0,
+            "rotation_xyz_deg":[0,0],"scale_percent":100,
+            "scale_xyz_percent":[100,100,100]},cube_fixture_stl())
+        code = ["G90","M82","T0","G92 E0","G0 X110 Y110 Z2"]
+        code += [f"G1 X{110+n*.1:.2f} Y110 E{n*.15:.3f}" for n in range(1,31)]
+        code += ["T1","G92 E0","G0 X111 Y111 Z2"]
+        code += [f"G1 X{111+n*.1:.2f} Y111 E{n*.15:.3f}" for n in range(1,31)]
+        result=audit_snapmaker_painted_model(
+            ("\n".join(code)+"\n").encode(),model,
+            bed_width=220,bed_depth=220,expected_tools={0,1})
+        self.assertGreater(result["model_positive_e_moves_by_tool"][1],20)
+        tower=["G90","M82","T0","G92 E0","G0 X110 Y110 Z2"]
+        tower += [f"G1 X{110+n*.1:.2f} Y110 E{n*.15:.3f}" for n in range(1,31)]
+        tower += ["T1","G92 E0","G0 X40 Y40 Z2"]
+        tower += [f"G1 X{40+n*.1:.2f} Y40 E{n*.15:.3f}" for n in range(1,31)]
+        with self.assertRaisesRegex(MaterialGcodeAuditError,"model-region"):
+            audit_snapmaker_painted_model(
+                ("\n".join(tower)+"\n").encode(),model,
+                bed_width=220,bed_depth=220,expected_tools={0,1})
