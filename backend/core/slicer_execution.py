@@ -964,7 +964,7 @@ def process_queued_job(job_id):
         is_multi_test = (job.settings or {}).get("multi_material_test") is True
         plate = (job.settings or {}).get("plate_objects")
         snapmaker_semantic = (
-            next((kind for kind in ("support_paint", "fuzzy_skin_paint")
+            next((kind for kind in ("support_paint", "seam_paint", "fuzzy_skin_paint")
                   if job.engine=="snapmakerorca" and not is_multi_test and
                   isinstance(plate,list) and len(plate)==1 and
                   isinstance(plate[0],dict) and
@@ -1503,17 +1503,22 @@ def process_queued_job(job_id):
                     "Multi-colour test G-code did not pass the native tool/extrusion audit."
                 ) from exc
         if snapmaker_semantic:
-            stage = "auditing exact native U1 support/fuzzy deposition on the model"
-            from .slicer_snapmaker_semantic_audit import audit_snapmaker_semantic_output
+            stage = "auditing native U1 localized support, seam or fuzzy deposition"
             width, depth = trusted_plate_dimensions(job.printer_profile)
             try:
-                audit_snapmaker_semantic_output(
-                    output, source_models[0], bed_width=width, bed_depth=depth,
-                    kind=snapmaker_semantic)
+                if snapmaker_semantic == "seam_paint":
+                    from .slicer_snapmaker_seam_audit import audit_snapmaker_front_seam
+                    audit_snapmaker_front_seam(
+                        output, source_models[0], bed_width=width, bed_depth=depth)
+                else:
+                    from .slicer_snapmaker_semantic_audit import audit_snapmaker_semantic_output
+                    audit_snapmaker_semantic_output(
+                        output, source_models[0], bed_width=width, bed_depth=depth,
+                        kind=snapmaker_semantic)
             except (ValueError, MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError(
-                    "Snapmaker 2.4.1 did not produce qualified native "
-                    "support/fuzzy model-region toolpaths.") from exc
+                    "Snapmaker 2.4.1 failed the native localized semantic "
+                    "model-region deposition audit.") from exc
         if snapmaker_painted:
             stage = "auditing native U1 painted model-region material deposition"
             from .slicer_snapmaker_paint_audit import audit_snapmaker_painted_model
