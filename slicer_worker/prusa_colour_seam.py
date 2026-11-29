@@ -77,12 +77,30 @@ def qualified_prusa_colour_seam(project):
             OverflowError,OSError,zipfile.BadZipFile,SafeET.ParseError):
         raise WorkerError("Unqualified signed native Prusa colour/seam source.") from None
 
-def audit_prusa_colour_seam_gcode(data,project):
+def audit_prusa_colour_seam_gcode(data,project,*,model_local=False):
     from .prusa_semantic_view import semantic_view
     project=semantic_view(project,"seam")
     box=qualified_prusa_colour_seam(project)
     if not box or not isinstance(data,bytes) or not 0<len(data)<=90*1024*1024:
         raise WorkerError("Invalid native Prusa colour/seam G-code.")
+    footprint=None
+    if model_local:
+        try:
+            with zipfile.ZipFile(io.BytesIO(project)) as archive:
+                model=SafeET.fromstring(archive.read(MODEL))
+            points=[(float(vertex.get("x")),float(vertex.get("y")))
+                    for vertex in model.findall(
+                        "./"+NS+"resources/"+NS+"object/"+NS+"mesh/"+
+                        NS+"vertices/"+NS+"vertex")]
+            if not points:
+                raise ValueError("No model-local seam vertices.")
+            footprint=(min(p[0] for p in points)-2,
+                       max(p[0] for p in points)+2,
+                       min(p[1] for p in points)-2,
+                       max(p[1] for p in points)+2)
+        except (OSError,ValueError,IndexError,TypeError,KeyError,
+                zipfile.BadZipFile,SafeET.ParseError):
+            raise WorkerError("Cannot isolate native model-local painted seam.") from None
     pos={"X":None,"Y":None,"Z":None}
     e=0.
     rel_e=rel_xyz=False
@@ -130,6 +148,12 @@ def audit_prusa_colour_seam_gcode(data,project):
                     delta>1e-6 and role=="external perimeter" and
                     all(n is not None for n in (*old.values(),*pos.values())) and
                     abs(old["X"]-pos["X"])+abs(old["Y"]-pos["Y"])>1e-7):
+                if (footprint is not None and
+                        not (footprint[0]<=old["X"]<=footprint[1] and
+                             footprint[2]<=old["Y"]<=footprint[3] and
+                             footprint[0]<=pos["X"]<=footprint[1] and
+                             footprint[2]<=pos["Y"]<=footprint[3])):
+                    continue
                 captured=True
                 if box[4]<=pos["Z"]<=box[5]:
                     sampled+=1
