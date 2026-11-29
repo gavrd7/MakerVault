@@ -1100,7 +1100,8 @@ export default function SlicerPrepareWorkspace({
   // Four actual U1 native tool regions passed genuine Snapmaker Orca 2.4.1
   // offline G-code deposition audits. The selected printer profile supplies
   // its real head topology; this is not a global four-filament UI ceiling.
-  // Colour masks and mixed native edits need separate source-fork fixtures.
+  // Independent native per-model wall/infill controls passed combined T0/T1
+  // spatial deposition and reverse-setting audits. Other mixed edits remain gated.
   const snapmakerMultiReady = activeEngine === "snapmakerorca" &&
     activeEngineVersion === "2.4.1" &&
     nativeToolTopology?.topology === "independent_toolheads" &&
@@ -1110,7 +1111,8 @@ export default function SlicerPrepareWorkspace({
     requiredMultiSlots.length <= Math.min(nativeToolTopology.native_tool_count, 4) &&
     !primeTower && !flushSettings &&
     objects.every(item =>
-      !Object.keys(item.process_overrides || {}).length &&
+      Object.keys(item.process_overrides || {}).every(key =>
+        ["wall_loops", "sparse_infill_density"].includes(key)) &&
       !(item.modifier_volumes || []).length &&
       !(item.colour_paint?.regions || []).length &&
       !Object.keys(item.colour_paint?.faces || {}).length &&
