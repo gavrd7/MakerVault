@@ -109,7 +109,7 @@ jobs:
           echo "- U1 official process prime tower deposition (not physical changeover verification): ${{ steps.u1_prime_tower.outcome }}" >> "$GITHUB_STEP_SUMMARY"
       - name: Qualify U1 native tower X/Y relocation using moving positive-E toolpaths
         id: native_tower_position
-        continue-on-error: true
+
         shell: bash
         run: |
           set -euo pipefail
