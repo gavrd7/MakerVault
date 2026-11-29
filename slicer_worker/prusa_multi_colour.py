@@ -124,10 +124,10 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                 "./"+NS+"mesh/"+NS+"triangles/"+NS+"triangle")
             is_plain=not any(PAINT in face.attrib for face in signed_faces)
             if is_plain:
-                # Never infer a painted tool for a plain neighbour. Rebuild
-                # its isolated source as a conventional native T0 project,
-                # strip only multi-tool paint metadata and the explicit T0
-                # volume binding, then validate its full geometry/config.
+                # Never infer the material of a plain neighbour from paint
+                # or RGB. Read and verify its explicit native extruder index,
+                # then strip the selection before independently validating
+                # its original unpainted mesh and native config.
                 from .prusa_3mf_validation import validate_prusa_native_3mf
                 bare=SafeET.fromstring(ET.tostring(single))
                 for metadata in list(bare.findall(NS+"metadata")):
@@ -139,8 +139,20 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                     raise ValueError("Plain mixed Prusa source contains unqualified volumes.")
                 extruders=[entry for entry in printable.findall("metadata")
                            if entry.get("key")=="extruder"]
-                if len(extruders)!=1 or extruders[0].get("value")!="1":
-                    raise ValueError("Plain mixed Prusa source has no explicit T0 binding.")
+                from .prusa_material_validation import _qualified_topology
+                count,changer=_qualified_topology(printer_ini)
+                if (len(extruders)!=1 or
+                        any(meta.attrib!={"type":"volume","key":"extruder",
+                                          "value":meta.get("value")}
+                            for meta in extruders)):
+                    raise ValueError("Plain mixed Prusa source has no exact native tool binding.")
+                selected_text=extruders[0].get("value")
+                if (not selected_text or not selected_text.isascii() or
+                        not selected_text.isdecimal()):
+                    raise ValueError("Plain mixed Prusa tool index is malformed.")
+                native_tool=int(selected_text)
+                if not 1<=native_tool<=count or (changer and native_tool!=1):
+                    raise ValueError("Only XL/INDX plain neighbours may use non-T0 native tools.")
                 printable.remove(extruders[0])
                 standalone=io.BytesIO()
                 with zipfile.ZipFile(standalone,"w",
@@ -169,7 +181,7 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                 bounds=tuple((min(p[axis] for p in points)-2,
                               max(p[axis] for p in points)+2)
                              for axis in range(2))
-                receipt.append({"tool":0,"plain_model":True,
+                receipt.append({"tool":native_tool-1,"plain_model":True,
                                 "bounds":bounds,"layer_bands":[]})
                 continue
             child_volumes=objects[index].findall("./volume")
@@ -499,12 +511,13 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
     for i,source in enumerate(sources):
         tool=source["tool"]
         if source.get("plain_model"):
-            if (counts[i][0]["plain"]<20 or
-                    plain_deposition[i][0]<20 or
-                    any(plain_deposition[i][other]>2 for other in selected)):
+            if (counts[i][tool]["plain"]<20 or
+                    plain_deposition[i][tool]<20 or
+                    any(plain_deposition[i][other]>2
+                        for other in active_tools if other!=tool)):
                 raise WorkerError(
-                    "Native Prusa mixed plain object lost T0 extrusion or received "
-                    "unqualified alternate-tool deposition: " +
+                    "Native Prusa mixed plain object lost its assigned extrusion "
+                    "or received deposition from an unselected tool: " +
                     repr({"model":i+1,"all_roles":plain_roles[i],
                           "model_moves":plain_deposition[i],
                           "exterior_moves":counts[i]}))
