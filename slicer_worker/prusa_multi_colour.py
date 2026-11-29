@@ -713,7 +713,7 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                     audit_prusa_colour_support_gcode(data,signed)
                 elif channel=="fuzzy":
                     from .prusa_colour_fuzzy import audit_prusa_colour_fuzzy_gcode
-                    audit_prusa_colour_fuzzy_gcode(data,signed)
+                    audit_prusa_colour_fuzzy_gcode(data,signed,model_local=True)
                 elif channel=="seam":
                     from .prusa_colour_seam import audit_prusa_colour_seam_gcode
                     audit_prusa_colour_seam_gcode(data,signed,model_local=True)
