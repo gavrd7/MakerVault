@@ -399,6 +399,13 @@ class SnapmakerMappingTests(SimpleTestCase):
         with self.assertRaisesRegex(SlicerExecutionError, "wall and infill"):
             _validate_plate_execution(job)
         objects[1]["process_overrides"].pop("top_shell_layers")
+        job.settings["prime_tower"] = {"x": 45, "y": 25}
+        self.assertTrue(_validate_plate_execution(job))
+        job.settings["flush_settings"] = {}
+        with self.assertRaisesRegex(SlicerExecutionError, "custom flushing"):
+            _validate_plate_execution(job)
+        del job.settings["flush_settings"]
+        del job.settings["prime_tower"]
         # Never map four logical heads by comparing source slot_index to 0..3.
         self.assertGreaterEqual(routing.call_count, 4)
         routing.return_value = ("independent_toolheads",
