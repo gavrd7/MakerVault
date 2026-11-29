@@ -202,3 +202,44 @@ def prepare_native_cli_compatibility(printer, process, filament):
         else:
             fixed.append(raw)
     return tuple(fixed)
+
+
+def prepare_native_multitool_palette(printer, process, filament_profiles):
+    """Validate an owned ordered U1 palette against the exact native machine.
+
+    The existing MakerVault material router supplies ordered profile bytes,
+    tool identities and 3MF geometry; this adapter only checks fork-specific
+    native compatibility and applies the proven transient CLI repair. It
+    never infers physical head identity from the spool bay or swatch RGB.
+    """
+    import json
+    if (not isinstance(filament_profiles, (list, tuple))
+            or not 2 <= len(filament_profiles) <= 4):
+        raise SnapmakerMappingError("Snapmaker native palette requires two to four tools.")
+    native = native_tool_topology(printer)
+    if native["topology"] != "independent_toolheads" or len(filament_profiles) > native["native_tool_count"]:
+        raise SnapmakerMappingError("Native material palette exceeds the machine's independent nozzle topology.")
+    try:
+        machine = json.loads(printer)
+    except (ValueError, TypeError, UnicodeDecodeError) as exc:
+        raise SnapmakerMappingError("Invalid native Snapmaker printer preset.") from exc
+    machine_name = machine.get("name")
+    if not isinstance(machine_name, str) or not machine_name:
+        raise SnapmakerMappingError("Native Snapmaker printer identity is missing.")
+    resolved = []
+    for raw in filament_profiles:
+        try:
+            material = json.loads(raw)
+        except (ValueError, TypeError, UnicodeDecodeError) as exc:
+            raise SnapmakerMappingError("Invalid native Snapmaker filament preset.") from exc
+        if not isinstance(material, dict):
+            raise SnapmakerMappingError("Invalid native Snapmaker filament preset.")
+        allowed = material.get("compatible_printers") or []
+        if (not isinstance(allowed, list) or any(not isinstance(v, str) for v in allowed)
+                or (allowed and machine_name not in allowed)):
+            raise SnapmakerMappingError(
+                "A Snapmaker native tool filament is not compatible with the selected printer."
+            )
+        _process, updated = prepare_native_cli_compatibility(printer, process, raw)
+        resolved.append(updated)
+    return tuple(resolved)
