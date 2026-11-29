@@ -212,6 +212,12 @@ def prepare_prusa_workbench_material(job, *, settings=None):
         if not isinstance(row, dict):
             raise SlicerProfileError("Prusa native material model is invalid.")
         rejected = [key for key in forbidden if row.get(key)]
+        if ("variable_layer_profile" in rejected and
+                kind=="single_nozzle_changer"):
+            raise SlicerProfileError(
+                "PrusaSlicer 2.9.7 cannot generate usable MMU multi-material "
+                "G-code with object-local variable layer heights. Use an "
+                "independent XL/INDX profile or another slicer engine.")
         if ("seam_paint" in rejected and single_colour and
                 kind=="single_nozzle_changer" and
                 isinstance(row.get("seam_paint"),dict) and
