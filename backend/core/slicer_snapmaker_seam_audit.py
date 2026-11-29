@@ -1,0 +1,104 @@
+"""Native Snapmaker Orca 2.4.1 front seam spatial G-code qualification.
+
+The unchanged official U1 binary moved first external-wall extrusion
+starts to the annotated front facet in 79 of 80 physical layers when using
+its original random seam process mode. This checks each produced job instead
+of treating a valid 3MF annotation as proof of seam placement.
+"""
+import io
+import math
+import re
+
+from .slicer_material_gcode_audit import MaterialGcodeAuditError
+from .slicer_prusa_seam_audit import prusa_qualified_seam_direction
+from .slicer_prusa_spatial_layers import _bounds
+
+_WORD = re.compile(r"(?:^|\s)([XYZE])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?)", re.I)
+
+
+def audit_snapmaker_front_seam(gcode, source, *, bed_width, bed_depth):
+    """Require genuine first positive-E outer-wall moves on front source Y."""
+    if not isinstance(source, tuple) or len(source) != 2:
+        raise MaterialGcodeAuditError("Invalid Snapmaker seam source model.")
+    item, _mesh = source
+    try:
+        paint, direction = prusa_qualified_seam_direction(item)
+        if direction != "front" or len(paint["regions"]) != 1 or (
+                paint["regions"][0]["slot"] != 0):
+            raise ValueError("Only one fingerprinted front native seam enforcer is qualified.")
+        xmin, xmax, ymin, ymax, zmin, zmax = _bounds(
+            source, bed_width, bed_depth)
+    except (ValueError, TypeError, KeyError, OverflowError) as exc:
+        raise MaterialGcodeAuditError(
+            "Snapmaker native seam needs an upright, fingerprinted front wall."
+        ) from exc
+    if (not isinstance(gcode, bytes) or not 0 < len(gcode) <= 90*1024*1024
+            or not all(math.isfinite(v) for v in
+                       (xmin,xmax,ymin,ymax,zmin,zmax))
+            or ymax-ymin < 4 or zmax-zmin < 8):
+        raise MaterialGcodeAuditError("Invalid native U1 seam source bounds.")
+    xyz = {"X":None, "Y":None, "Z":None}
+    prev_e = 0.
+    abs_e, abs_xyz = True, True
+    role = ""
+    first_by_layer = {}
+    try:
+        for idx, raw in enumerate(io.BytesIO(gcode)):
+            if idx >= 2_000_000 or len(raw) > 16384:
+                raise MaterialGcodeAuditError("Native seam G-code audit exceeds bounds.")
+            instruction, _, annotation = raw.decode("utf-8").partition(";")
+            note = annotation.strip().lower()
+            if note.startswith(("feature:", "type:")):
+                role = note.partition(":")[2].strip()
+            instruction = instruction.strip().upper()
+            if not instruction:
+                continue
+            op = instruction.split(None,1)[0]
+            if op in ("G90","G91"):
+                abs_xyz = op=="G90"
+                continue
+            if op in ("M82","M83"):
+                abs_e = op=="M82"
+                continue
+            if op not in ("G0","G00","G1","G01","G92"):
+                continue
+            values = {k.upper():float(v) for k,v in _WORD.findall(instruction)}
+            if any(not math.isfinite(v) for v in values.values()):
+                raise MaterialGcodeAuditError("Nonfinite native U1 seam motion.")
+            if op=="G92":
+                xyz.update({k:v for k,v in values.items() if k in xyz})
+                prev_e = values.get("E",prev_e)
+                continue
+            previous = xyz.copy()
+            for axis in xyz:
+                if axis in values:
+                    xyz[axis] = (values[axis] if abs_xyz or previous[axis] is None
+                                 else previous[axis]+values[axis])
+            if "E" not in values:
+                continue
+            deposited = values["E"]-prev_e if abs_e else values["E"]
+            prev_e = values["E"] if abs_e else prev_e+values["E"]
+            if (op not in ("G1","G01") or deposited <= 1e-6 or
+                    role not in ("outer wall","external perimeter") or
+                    any(xyz[k] is None or previous[k] is None for k in xyz)):
+                continue
+            if (not zmin+1 < xyz["Z"] < zmax-1 or
+                    not xmin-.5 <= xyz["X"] <= xmax+.5 or
+                    not ymin-.5 <= xyz["Y"] <= ymax+.5 or
+                    math.hypot(xyz["X"]-previous["X"],
+                               xyz["Y"]-previous["Y"]) < .001):
+                continue
+            layer = round(xyz["Z"], 3)
+            if layer not in first_by_layer:
+                first_by_layer[layer] = (previous["Y"]+xyz["Y"])/2
+    except UnicodeDecodeError:
+        raise MaterialGcodeAuditError("Invalid native U1 seam G-code text.") from None
+    sampled = len(first_by_layer)
+    front = sum(ymin-.5 <= y <= ymin+1.5 for y in first_by_layer.values())
+    if sampled < 35 or front < math.ceil(sampled*.80):
+        raise MaterialGcodeAuditError(
+            "Native U1 front seam enforcer did not move external-wall starts "
+            "onto the painted model face.")
+    return {"native_seam":"front", "sampled_layers":sampled,
+            "front_external_wall_starts":front,
+            "printer_submission_verified":False}
