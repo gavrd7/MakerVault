@@ -18,6 +18,13 @@ from .runner import WorkerError
 
 
 def probe_negative_volume(binary, printer, filament, process):
+    # This is a CI-only fixture module: backend is an application package,
+    # not part of the isolated worker's import roots. Mirror the existing
+    # scripts/build_native_modifier_fixture.py test bootstrap.
+    import sys
+    backend_root = Path(__file__).resolve().parents[1] / "backend"
+    if str(backend_root) not in sys.path:
+        sys.path.insert(0, str(backend_root))
     from core.slicer_modifier_3mf import export_modifier_3mf_fixture
     from core.slicer_plate_3mf import build_plate_3mf
     from scripts.build_slicer_multimodel_fixture import cube_fixture_stl
