@@ -31,48 +31,52 @@ class SolidThumbnailTests(TestCase):
         self.assertTrue(enriched.endswith(raw))
         self.assertEqual(add_gcode_thumbnails(enriched,mesh_pngs=images),(enriched,()))
 
-    def test_geometry_changing_edits_never_use_unevaluated_stl_thumbnail(self):
+    def test_prusa_negative_geometry_uses_shared_boolean_renderer(self):
+        from unittest.mock import patch
+        from scripts.prusa_real_binary_smoke import cube_stl
+        from scripts.prusa_native_colour_composition_smoke import primitive
         from core.slicer_mesh_thumbnails import prepared_plate_thumbnails
-        cases = (
-            {"negative_volumes":[{"kind":"negative"}]},
-            {"modifier_volumes":[{"kind":"negative"}]},
-            {"colour_paint":{"regions":[{"slot":1}]}},
-            {"support_paint":{"regions":[{"slot":0}]}},
-            {"fuzzy_skin_paint":{"regions":[{"slot":0}]}},
-        )
-        for edit in cases:
-            with self.subTest(edit=edit):
-                self.assertEqual(prepared_plate_thumbnails(
-                    [({"asset_id":"model",**edit},b"uninspected-private-STL")],
-                    ("#FADD4D",)), {})
+        item={"asset_id":"model","x_mm":0,"y_mm":0,"z_mm":0,
+              "rotation_deg":0,"scale_percent":100,
+              "modifier_volumes":[primitive("negative",0)]}
+        with patch("core.slicer_mesh_boolean_thumbnails.render_boolean_mesh_thumbnails",
+                   return_value={96:b"small",300:b"large"}) as boolean:
+            result=prepared_plate_thumbnails(
+                [(item,cube_stl())],("#FADD4D",),model_tools=[0])
+        self.assertEqual(result,{96:b"small",300:b"large"})
+        self.assertEqual(len(boolean.call_args.args[0]),1)
+        self.assertEqual(len(boolean.call_args.args[2]),1)
 
-    def test_signed_paint_facets_use_verified_native_tools_and_shared_mesh(self):
+    def test_prusa_painted_v2_facets_use_shared_logical_tool_palette(self):
         from unittest.mock import patch
         from core.slicer_mesh_thumbnails import prepared_plate_thumbnails
         left=((0.,0.,0.),(1.,0.,0.),(0.,1.,0.))
         right=((3.,0.,0.),(4.,0.,0.),(3.,1.,0.))
-        # Native facet splitter owns clipping/paint validation. Thumbnail
-        # code must not guess from RGB, and must retain every split surface.
+        palette=[{"color":"#F2754E"} for _ in range(4)]
+        valid_paint={"version":2,"signature":"2:verified",
+                     "palette":palette,
+                     "regions":[{"slot":3,"patches":[
+                         {"face":1,"polygon":[list(p) for p in right]}]}]}
         with (patch("core.slicer_mesh.inspect_stl",
                     return_value={"triangles":2,"format":"binary"}),
               patch("core.slicer_plate_3mf._triangles",
                     return_value=iter([left,right])),
               patch("core.slicer_plate_3mf._transform",
                     return_value="1 0 0 0 1 0 0 0 1 0 0 0"),
-              patch("core.slicer_native_support_paint.native_combined_paint_triangles",
-                    return_value=[(left,{}),(right,{"paint_color":"8"})]) as splitter,
+              patch("core.slicer_colour_painting.validate_colour_paint",
+                    return_value=valid_paint),
               patch("core.slicer_mesh_thumbnails.render_mesh_thumbnails",
                     return_value={96:b"small",300:b"large"}) as render):
             result=prepared_plate_thumbnails(
-                [({"color":"#F2754E",
-                   "colour_paint":{"regions":[{"slot":3}]}},b"private-stl")],
+                [({"color":"#F2754E","z_mm":0,"colour_paint":valid_paint},
+                  b"private-stl")],
                 ("#FADD4D","#7C7D7E"), model_tools=[0],
                 paint_tools={3:1})
         self.assertEqual(result,{96:b"small",300:b"large"})
         self.assertEqual(render.call_args.args[1],
                          [(250,221,77),(124,125,126)])
-        self.assertEqual([len(group) for group in render.call_args.args[0]], [1,1])
-        self.assertEqual(splitter.call_args.kwargs["colour_tool_indices"], {3:1})
+        self.assertEqual([len(group) for group in render.call_args.args[0]],
+                         [2,1])
 
     def test_painted_surface_without_verified_tools_does_not_fake_colour(self):
         from core.slicer_mesh_thumbnails import prepared_plate_thumbnails
