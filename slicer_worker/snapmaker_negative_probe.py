@@ -17,6 +17,53 @@ from .three_mf_validation import validate_worker_3mf
 from .runner import WorkerError
 
 
+
+def fixture_core_positive_e_paths(gcode):
+    """Count actual native extrusion deep within the fixed cutter interior.
+
+    This independent acceptance check does not reuse the 3MF section mesh,
+    so incorrect, empty or mirrored cutter metadata cannot prove subtraction.
+    Test fixture cube is centred at (110, 110); the 16 mm cutter occupies
+    XY (102..118), Z (9..21), with a 3 mm interior safety inset.
+    """
+    from .modifier_acceptance_probe import _COMMAND, _WORDS
+    x = y = z = e = 0.0
+    relative_xyz = relative_e = False
+    matches = 0
+    for raw in gcode.decode("utf-8").splitlines():
+        code = raw.partition(";", 1)[0].strip().upper()
+        cmd = _COMMAND.match(code)
+        if cmd is None:
+            continue
+        op = cmd.group(1)
+        if op in ("M82", "M83"):
+            relative_e = op == "M83"
+            continue
+        if op in ("G90", "G91"):
+            relative_xyz = op == "G91"
+            continue
+        words = {key: float(value) for key, value in _WORDS.findall(code)}
+        if op == "G92":
+            x, y, z, e = (words.get("X", x), words.get("Y", y),
+                           words.get("Z", z), words.get("E", e))
+            continue
+        nx = x + words["X"] if relative_xyz and "X" in words else words.get("X", x)
+        ny = y + words["Y"] if relative_xyz and "Y" in words else words.get("Y", y)
+        nz = z + words["Z"] if relative_xyz and "Z" in words else words.get("Z", z)
+        extruded = 0.0
+        if "E" in words:
+            extruded = words["E"] if relative_e else words["E"] - e
+            if not relative_e:
+                e = words["E"]
+        if (op in ("G1", "G01") and extruded > 0 and
+                (nx != x or ny != y) and
+                105 < (x + nx) / 2 < 115 and
+                105 < (y + ny) / 2 < 115 and 12 < nz < 18):
+            matches += 1
+        x, y, z = nx, ny, nz
+    return matches
+
+
 def probe_negative_volume(binary, printer, filament, process):
     # This is a CI-only fixture module: backend is an application package,
     # not part of the isolated worker's import roots. Mirror the existing
@@ -58,7 +105,7 @@ def probe_negative_volume(binary, printer, filament, process):
     validate_worker_3mf(baseline)
     validate_worker_3mf(negative, allow_native_modifier_fixture=True)
     results = {}
-    baseline_gcode = None
+    baseline_gcode = negative_gcode = None
     for name, project in (("baseline", baseline), ("negative", negative)):
         with tempfile.TemporaryDirectory(prefix="snapmaker-negative-native-") as tmp:
             root = Path(tmp)
@@ -72,30 +119,29 @@ def probe_negative_volume(binary, printer, filament, process):
                 raise WorkerError("Snapmaker native negative fixture did not slice.")
             raw = (root / "output.gcode").read_bytes()
             if name == "negative":
+                negative_gcode = raw
                 results["subtraction_audit"] = audit_modifier_positive_e(
                     raw, project, "snapmakerorca")
             else:
                 baseline_gcode = raw
             results[name] = regional_extrusion(raw)
-    # A removed volume creates perimeter walls along its new cavity edges,
-    # so *total* deposition in a broad Z band can INCREASE. Comparing total
-    # extrusion is not an appropriate proof of real subtraction.
-    # Instead, the exact same strict interior audit must reject the original
-    # uncut model, while accepting the modified output above. This proves
-    # the absent interior is the result of the requested cutter and not an
-    # empty/no-infill baseline or a metadata-only 3MF change.
-    try:
-        audit_modifier_positive_e(baseline_gcode, negative, "snapmakerorca")
-    except WorkerError as exc:
-        if str(exc) != "Generated G-code deposits material inside a requested negative volume.":
-            raise
-    else:
+    # Compare known fixed-core actual extrusion, not total regional infill:
+    # a cavity adds legitimate walls and may increase its enclosing Z band's
+    # overall filament use. Native 3MF metadata alone cannot satisfy this.
+    baseline_core = fixture_core_positive_e_paths(baseline_gcode)
+    negative_core = fixture_core_positive_e_paths(negative_gcode)
+    print(json.dumps({"u1_negative_baseline_core_positive_e_moves": baseline_core,
+                      "u1_negative_cut_core_positive_e_moves": negative_core}),
+          flush=True)
+    if baseline_core < 20 or negative_core > 0:
         raise WorkerError(
-            "Unmodified baseline had no positive-E deposition in the negative-volume interior.")
+            "Snapmaker native cutter did not remove extrusion from an independently occupied baseline core.")
     initial = results["baseline"]["totals"]["changed"]
     after = results["negative"]["totals"]["changed"]
     return {"status": "passed", "engine": "snapmakerorca",
             "affected_band_extrusion_ratio": round(after / initial, 3) if initial else None,
             "baseline_interior_deposition_proven": True,
+            "baseline_core_moves": baseline_core,
+            "negative_core_moves": negative_core,
             "negative_volume_count": results["subtraction_audit"]["negative_volume_count"],
             "note": "Unmodified official native binary offline G-code only; printer and feature gates unchanged."}
