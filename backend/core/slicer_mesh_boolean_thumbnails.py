@@ -20,7 +20,7 @@ MAX_HITS = 3_000_000
 def _point(x, y, z):
     return ((x-y)*.7071067811865476,
             (x+y)*.4082482904638631-z*.8164965809277261,
-            -(x+y)*.5773502691896258+z*.5773502691896258)
+            (x+y+z)*.5773502691896258)
 
 
 def render_boolean_mesh_thumbnails(models, colours, cutters, paint_layers=(),
