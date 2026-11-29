@@ -1164,8 +1164,12 @@ def process_queued_job(job_id):
         mesh_pngs = None
         try:
             from .slicer_mesh_thumbnails import prepared_plate_thumbnails
-            from .slicer_gcode_thumbnails import THUMBNAIL
-            if plate and not THUMBNAIL.search(output):
+            from .slicer_gcode_thumbnails import THUMBNAIL, _native_thumbnail_replacement
+            native_invalid = (THUMBNAIL.search(output)
+                              and _native_thumbnail_replacement(output) != output)
+            if plate and (not THUMBNAIL.search(output) or native_invalid) and not (
+                    job.engine == "crealityprint" and
+                    (job.settings or {}).get("creality_auto_arrange_offline") is True):
                 mesh_pngs = prepared_plate_thumbnails(
                     source_models, display_colours,
                     material_result['tool_bindings'] if material_result is not None else None,
