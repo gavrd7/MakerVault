@@ -326,3 +326,52 @@ class SnapmakerMappingTests(SimpleTestCase):
         routing.return_value = ("single_nozzle_changer", {"a": 0, "b": 1}, ())
         with self.assertRaisesRegex(SlicerExecutionError, "independent toolheads"):
             _validate_plate_execution(job)
+
+    @patch("core.slicer_execution.trusted_plate_dimensions", return_value=(220, 220))
+    def test_snapmaker_verified_single_model_native_infill_modifier_is_admitted(self, _dimensions):
+        from core.slicer_execution import _validate_plate_execution
+        volume = {
+            "id": "a816b5b8-8f50-4e49-8440-fc66374cb4d5",
+            "shape": "box", "width_mm": 24, "depth_mm": 24,
+            "height_mm": 12, "x_mm": 0, "y_mm": 0, "z_mm": 10,
+            "settings": {"sparse_infill_density": 50},
+        }
+        model = {
+            "instance_id": "a", "asset_id": "source-a",
+            "x_mm": 0, "y_mm": 0, "z_mm": 0,
+            "rotation_deg": 0, "scale_percent": 100,
+            "rotation_xyz_deg": [0, 0],
+            "scale_xyz_percent": [100, 100, 100],
+            "modifier_volumes": [volume],
+        }
+        job = SimpleNamespace(
+            engine="snapmakerorca", engine_version="2.4.1",
+            printer_id="u1", printer_profile_id="machine",
+            printer_profile=SimpleNamespace(),
+            filament_profile_id="pla",
+            settings={"plate_objects": [model]},
+        )
+        self.assertTrue(_validate_plate_execution(job))
+        from core.slicer_snapmaker_adapter import prepare_job_profiles
+        with patch("core.slicer_snapmaker_adapter.apply_orca_job_overrides",
+                   side_effect=lambda process, filament, *args, **kwargs: (process, filament)), patch(
+                   "core.slicer_snapmaker_adapter.apply_process_overrides",
+                   side_effect=lambda process, values: process):
+            self.assertEqual(
+                prepare_job_profiles(
+                    engine="snapmakerorca", version="2.4.1",
+                    process=b'{"name":"process"}',
+                    filament=b'{"name":"PLA"}', plate="default",
+                    plate_objects=[model], process_overrides={}),
+                (b'{"name":"process"}', b'{"name":"PLA"}'),
+            )
+
+        model["modifier_volumes"][0]["shape"] = "sphere"
+        from core.slicer_execution import SlicerExecutionError
+        with self.assertRaisesRegex(SlicerExecutionError, "box sparse-infill"):
+            _validate_plate_execution(job)
+        model["modifier_volumes"][0]["shape"] = "box"
+        model["modifier_volumes"][0]["kind"] = "negative"
+        model["modifier_volumes"][0]["settings"] = {}
+        with self.assertRaisesRegex(SlicerExecutionError, "model-local|negative-volume"):
+            _validate_plate_execution(job)
