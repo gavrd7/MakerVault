@@ -1,3 +1,7 @@
+# Self-hosted MakerVault Slicer — historical staging and design record
+
+**Release status (v1.7.3):** MakerVault includes the reviewed four-container slicer service and independently installed OrcaSlicer, Creality Print, Bambu Studio and PrusaSlicer. The early experimental staging scripts and draft installation instructions below are historical, **not** the production installation procedure. Use the [current slicer guide](../guide/3d-printing/slicer.md) and [v1.7.3 release notes](../V1_7_3_RELEASE_GUIDE.md).
+
 ## Enable OrcaSlicer on a dedicated staging installation (experimental)
 
 This is the **first installable staging engine**, not a supported production release or the planned in-app engine installer. It obtains the exact OrcaSlicer **v2.4.2 Ubuntu 24.04 x86_64 AppImage** from the official GitHub release, requires a matching `sha256:` digest in GitHub's release metadata, builds a local worker container, and produces a private file containing an immutable image ID, binary hash and strong worker token.
