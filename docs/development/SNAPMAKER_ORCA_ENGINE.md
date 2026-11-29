@@ -90,7 +90,7 @@ not silently disappear during slicing**. Real exact-v2.4.1 Snapmaker 3MF and
 G-code evidence is still required before enabling each native route:
 
 - Multi-model/mixed-edit colour combinations beyond the one qualified 2/4-tool source-painted model. The existing colour editor maps through the verified native component 3MF route; no mask is dropped.
-- Seam painting, support blockers and mixed support/fuzzy/colour combinations. Single-model native **support enforcers and selective fuzzy skin** have now passed genuine local positive-E controls and the isolated worker. Variable Z layers are independently qualified on one upright single-material model.
+- Seam directions other than a single verified upright front-face enforcer, support blockers and mixed support/fuzzy/colour combinations. Single-model native **front seam enforcer, support enforcer and selective fuzzy skin** now have genuine native spatial evidence. Variable Z layers remain independently qualified on one upright single-material model.
 - Negative volumes other than the verified single axis-aligned independent world-space box, non-box positive modifiers, composite volumes and mixed modifier operations. The narrowly verified one-model positive local box sparse-density modifier and single-model independent negative box are enabled for offline slicing
 - Custom wipe/flush transition matrices and physical U1 changeover behaviour (native tower X/Y and process prime_volume are independently verified offline)
 - More than four tools (only when a selected future machine and genuine
@@ -242,11 +242,18 @@ requested effect, not merely that a 3MF was accepted.
   native outer-wall E moves**. MakerVault uses Orca's native
   `fuzzy_skin=none` painted-only mode plus the same validated polygon
   export. Other mixed edits remain separately gated.
-- **Seam painting still needs localized proof.** Its native `paint_seam`
-  importer changes G-code under a source-identical A/B test, but the
-  initial seam-start audit remained at the unpainted rear face. Full-facet
-  and alternate native random-preference fixtures are in CI; an arbitrary
-  G-code difference is *not* accepted as seam parity.
+- **One full front-face seam enforcer is now mapped offline:** original U1
+  2.4.1 with exact source-identical 3MF and an ephemeral native
+  `seam_position=random` process located **79/80 physical layer starts
+  on the annotated front face**, versus **35/80** on the equivalent
+  unpainted control. The shared Prusa/MakerVault fingerprinted vertical
+  surface validator constrains admitted masks to one front region, one
+  upright unscaled single-material source model. A new Snapmaker-specific
+  per-layer positive-E outer-wall auditor rejects wrong-face G-code.
+  Original aligned seam preference did **not** qualify and is never
+  substituted. The full-facet native A/B and worker G-code tests are now
+  mandatory, with final branch CI still required. Back/left/right,
+  blockers, mixed masks and physical printer submission remain blocked.
 - **User-positioned prime tower now mapped for offline U1 2.4.1 multi-tool jobs:**
   the unchanged binary's exact two-run positive-E centroid comparison
   showed **+30.0 mm X / +10.0 mm Y** displacement for those native
@@ -281,10 +288,10 @@ requested effect, not merely that a 3MF was accepted.
 
 ### Next parity implementation
 
-Finalize the mandatory native support/fuzzy production regression checks
-and isolated backend tests, then use the native full-facet seam A/B research
-to determine whether painted front-face seam selection is actually enforced
-before enabling the final semantic paint mode. Retain the exact binary and
-owner-native profile requirements, validate any further modifier combinations
-with real positive-E regions, and qualify physical U1 toolchanges/submission
-separately before claiming a print-ready release.
+Require the final exact U1 full-front seam 3MF and per-job native seam
+audit regression to pass in GitHub CI, then verify desktop/mobile editor
+slicing and the entire owner-native profile flow. Probe combined
+support/fuzzy/colour edits and further modifier combinations with real
+positive-E regional controls before lifting those constraints. Keep the
+original binary, physical U1 printer-submission protection and independent
+toolhead semantics unchanged.
