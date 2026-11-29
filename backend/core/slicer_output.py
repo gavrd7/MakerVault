@@ -102,33 +102,18 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                 raise SlicerOutputError("Slice job ownership changed.")
             # The validated engine output remains authoritative. Thumbnail
             # fallback changes comment-only metadata, never toolpath commands.
-            prusa_offline = (job.engine == "prusaslicer" and (
-                (job.settings or {}).get("multi_material_test") is True or
-                any(settings_use_paint_field(job.owner, job.settings or {}, field)
-                    for field in ("colour_paint", "support_paint", "seam_paint",
-                                  "fuzzy_skin_paint", "variable_layer_profile"))
-            ))
-            # An offline Prusa native-printer research slice is not a claim
-            # that the user's registered physical device can run that G-code.
-            # Still validate text, motion, size and forbidden firmware control.
-            report = inspect_generated_gcode(
-                raw, None if prusa_offline else job.printer)
-            if prusa_offline:
-                report["target_review"] = {
-                    "status": "offline_native_only",
-                    "reason": "No physical Prusa printer/firmware compatibility approval.",
-                }
+            report = inspect_generated_gcode(raw, job.printer)
             # Thumbnail generation is best-effort presentation metadata:
             # renderer failures or oversized PNG blocks must never invalidate a
             # previously validated, working printer toolpath.
             original_raw = raw
             thumbnail_sizes = ()
             try:
-                enriched, candidate_sizes = add_gcode_thumbnails(raw, mesh_pngs=mesh_pngs, allow_path_fallback=allow_path_fallback)
+                enriched, candidate_sizes = add_gcode_thumbnails(raw, mesh_pngs=mesh_pngs,
+                                                         allow_path_fallback=allow_path_fallback)
                 if len(enriched) <= gcode_transport_budget():
                     raw, thumbnail_sizes = enriched, candidate_sizes
-            except Exception:
-                # Optional image errors can never invalidate authenticated G-code.
+            except (ValueError, OSError, OverflowError, MemoryError):
                 raw = original_raw
             ensure_storage_capacity(job.owner, len(raw))
             output_name = generated_slice_name(job)
@@ -161,8 +146,6 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                     "input_asset_id": str(job.input_asset_id),
                     "printer_id": str(job.printer_id),
                     "source_review": report.get("target_review", {}),
-                    **({"prusa_offline_native": True, "printer_submission_verified": False}
-                       if prusa_offline else {}),
                     "embedded_thumbnail_sizes": [
                         f"{size}x{size}" for size in thumbnail_sizes
                     ],
