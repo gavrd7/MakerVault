@@ -1,8 +1,8 @@
 # MakerVault roadmap
 
-_Last reconciled: 5 November 2026_
+_Last reconciled for v1.7.3: 29 November 2026_
 
-**Current milestone: v1.6.0 — G-code Library and explicit printer submission (#155).** The v1.0 acceptance gates remain complete. This roadmap describes features in the coordinated upcoming application and guide release; it does not imply every adapter is hardware-verified.
+**Current release: v1.7.3 — four self-hosted native slicing engines.** The v1.6.0 G-code Library, v1.7.0 three-engine Slicer and v1.7.3 PrusaSlicer integration are delivered. Physical printer compatibility and actual print-start verification remain separate from native slicer G-code qualification.
 
 This roadmap separates delivered functionality, outstanding validation and future implementation. The [README](../README.md) describes the current application; [CHANGELOG.md](../CHANGELOG.md) records changes.
 
@@ -25,6 +25,9 @@ This roadmap separates delivered functionality, outstanding validation and futur
 | v0.7.3–v0.7.3.2 | Local printer adapters, multi-tool monitoring, opt-in controls, live summaries and sourced filament estimates |
 | v0.8.0 | Explicit retained printed-part batches, projects/locations/states, replacements and Maker Tags |
 | v0.9.0–v0.9.0.2 | Camera discovery/setup, HTTP images, Creality WebRTC, automatic compact dashboard/printer feeds and fullscreen |
+| v1.6.0 | Owner-scoped G-code Library, review and explicitly authorised printer submission |
+| v1.7.0–v1.7.2 | Self-hosted slicer foundation and OrcaSlicer, Creality Print and Bambu Studio engines, native profiles and modifier support |
+| **v1.7.3** | **Native PrusaSlicer 2.9.7** (MMU/XL/INDX tool mapping and signed editing), adaptive full-plate preparation, complete large G-code preview, external 3MF geometry import, accurate geometry thumbnails and dynamic engine profiles |
 
 ### Live printer monitoring
 
@@ -109,41 +112,19 @@ These are not delivered capabilities or mandatory additions to the v1.0 scope:
 
 Printer maintenance logs, schedules and reminders were removed from the planned milestone at the owner's request. Camera development replaced that scope; maintenance is not silently reintroduced here.
 
-## v1.7.0 — MakerVault Slicer Beta (planned)
+## v1.7.x — MakerVault Slicer (delivered)
 
-The owner-approved release order is to finish the existing **OrcaSlicer +
-Creality Print** integration, then introduce a **working Bambu Studio**
-engine in **v1.7.0**. The slicer UI and all unverified native capabilities
-must be clearly marked **Beta**, with explicit per-engine and per-feature
-limitations. Existing printer/G-code workflows must remain operable without
-the optional slicer worker. Bambu Studio's current catalogue-only support
-does **not** meet the working-engine acceptance condition: a pinned,
-isolated native runner, verified full profiles and real G-code output
-are still required.
+**v1.7.0–v1.7.2** established the self-hosted, four-container slicer service, independently managed OrcaSlicer, Creality Print and Bambu Studio native engines, native printer/process/filament profiles, MakerVault's responsive workbench and native modifier/painting tools.
 
-**Follow-on plan:** release the next reviewed engine in **v1.7.1**,
-then subsequent engines incrementally in **v1.7.2, ...**, rather than
-blocking v1.7.0 for every upstream slicer. The current PrusaSlicer
-worker prototype is a sensible first follow-on candidate but requires
-its own exact-binary acceptance before the engine is advertised.
-Printer communication remains a separate adapter from offline slicing.
+**v1.7.3** completes the fourth engine, **PrusaSlicer 2.9.7**, within the existing editor and engine store. Verified features include profile-driven MMU/XL/INDX tools, signed multi-swatch and multi-model painting, native modifiers/negative volumes, supported support/seam/fuzzy painting, G-code validation, large/varied plates, complete large G-code previews, external 3MF geometry imports and source-accurate thumbnails. The Prusa MMU multicolour object-specific variable-layer-height limitation is retained because the native pinned binary does not produce safe output; physical tool pickup and printer-start confirmation are independent hardware checks.
 
-PR #171 is a long-lived draft foundation branch including unrelated
-non-slicer changes. Reconcile its main-branch divergence and isolate
-release scope before merging. Preserve working multi-colour printing
-and manufacturer scripts; retire obsolete diagnostic restrictions only
-when their corresponding production path is confirmed. Release guidance
-and acceptance criteria: [v1.7.0 Slicer Beta release plan](development/slicer-v1.7-beta-release-plan.md).
+All four native engines run on the self-hoster's own resources. The responsive workbench, Library and printer monitoring remain available independently of cloud services. The Slicer container is still **Linux AMD64 only**; do not interpret application ARM64 support as native slicer engine compatibility.
 
-## Future FDM workflow — G-code and local slicing (background)
+See the [v1.7.3 release guide](V1_7_3_RELEASE_GUIDE.md), [current slicer guide](guide/3d-printing/slicer.md) and [Prusa native acceptance](development/prusa-makervault-parity.md). The original [v1.7.0 beta plan](development/slicer-v1.7-beta-release-plan.md) is historical.
 
+## Future FDM workflow additions
 
-The v1.6.0 G-code milestone is delivered. **Current next priority: #156, the self-hosted multi-engine MakerVault Slicer**, followed by the connected **MakerVault Weigh Station**. Other planned QoL enhancements rank lower unless reliability/security requires them. The slicer is a separate major milestone and remains incomplete until an end-to-end isolated worker is validated:
-
-1. **[G-code Library and explicit Print Submission (#155)](https://github.com/gavrd7/MakerVault/issues/155):** **Delivered in v1.6.0.** Shared private G-code assets, project/model-revision links, bounded source/XY inspection, immutable edited versions, compatible printer file browsing and upload-only or explicitly confirmed print-start. The release includes printer identity/metadata preflight, readiness checks, a durable command journal and uncertain-outcome handling. Stock K1 native print-start completed a hardware print on clean firmware; K2 mapped-CFS native start and several experimental manufacturers still need hardware validation. No automatic spool-stock deduction or slicing engine. See [implementation and compatibility boundaries](development/gcode-library-and-print-submission.md).
-2. **[Self-Hosted Multi-Engine FDM Slicer (#156)](https://github.com/gavrd7/MakerVault/issues/156):** One responsive MakerVault Slicer UI and one optional local slicing service with individually installable, pinned and isolated engine versions. Prioritise an independently verified OrcaSlicer worker (the default), followed by Creality Print, Bambu Studio, PrusaSlicer, Snapmaker Orca, and then CuraEngine, ElegooSlicer, Anycubic Slicer Next and other useful engines, subject to validated headless CLI operation, licensing and profile support. Support printer/plate/nozzle, engine-specific filament/process profiles linked to physical MakerVault inventory, and searchable Basic/Simple/Advanced settings; model manipulation and multimaterial incrementally.
-
-**Design principles:** Slicing computation runs only on the self-hoster's own infrastructure, not MakerVault-hosted cloud infrastructure; the main application remains operable without the optional restricted worker. Reuse existing file, model, filament and printer infrastructure. The SimplyPrint mobile multi-engine UX is a functional reference, not a request to reproduce its UI. G-code work is complete in v1.6.0; slicer development starts in the isolated [foundation branch](https://github.com/gavrd7/MakerVault/tree/feature/self-hosted-slicer-foundation), with the worker and UI enabled only after acceptance gates. See [slicer architecture and acceptance plan](development/self-hosted-slicer.md).
+Slicing itself is delivered. Future candidates such as Snapmaker Orca, CuraEngine and other native engines require independent CLI/profile/version acceptance; integrations are not automatically enabled just because an upstream binary exists. Hardware-specific printer start, extra manufacturer-specific toolchanger commands and full physical interoperability remain separately validated.
 
 ## Post-v1 exploration — optional hardware tag reader
 
