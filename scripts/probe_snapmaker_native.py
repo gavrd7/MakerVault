@@ -85,6 +85,8 @@ def main():
     parser.add_argument("--appimage-extract-and-run", action="store_true")
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--gdb", action="store_true", help="CI-only crash backtrace")
+    parser.add_argument("--negative-fixtures", action="store_true",
+                        help="Offline actual native negative-volume CSG subtraction G-code test")
     parser.add_argument("--modifier-production-validator", action="store_true",
                         help="Exercise exact worker-native modifier marker and G-code audit")
     parser.add_argument("--modifier-fixtures", action="store_true",
@@ -180,6 +182,16 @@ def main():
             print(json.dumps({"engine": "snapmakerorca",
                 "version": VERSION, "native_tools": len(nozzles),
                 "modifier_audit": result}, sort_keys=True))
+            return
+        if args.negative_fixtures:
+            if args.gdb or args.appimage_extract_and_run or model_path.suffix.lower() != ".stl":
+                parser.error("Native negative-volume fixture requires official extracted AppRun.")
+            from slicer_worker.snapmaker_negative_probe import probe_negative_volume
+            evidence = probe_negative_volume(
+                runtime_path, (workdir / "printer.json").read_bytes(),
+                (workdir / "filament.json").read_bytes(),
+                (workdir / "process.json").read_bytes())
+            print(json.dumps(evidence, sort_keys=True))
             return
         destination = workdir / "output"
         destination.mkdir()
