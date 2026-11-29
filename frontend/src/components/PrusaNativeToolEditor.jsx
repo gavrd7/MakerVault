@@ -243,7 +243,11 @@ export default function PrusaNativeToolEditor({
           both deposited effects audited. Native MMU, XL and INDX also accept independent
           painted models based on T0, with complete exterior colour walls
           bound to the selected native palette and MMU tools' native
-          wipe-tower purge checked where applicable. Split multi-model masks on vertical walls use the same source-plane audit; curved surfaces with other MMU/INDX/XL tools,
+          wipe-tower purge checked where applicable. On XL and INDX, an
+          unpainted neighbour can instead retain its independently selected
+          native tool; the worker audits its actual deposited material. On
+          MMU, mixed-plate plain neighbours remain T0 until separately
+          qualified. Split multi-model masks on vertical walls use the same source-plane audit; curved surfaces with other MMU/INDX/XL tools,
           alternate head combinations and overlapping mixed edits
           still require native toolpath qualification.</p>
         {paintedSlots.map(slot=><label key={slot} style={{display:"block",marginBottom:8}}>
