@@ -12,7 +12,6 @@ import re
 import tempfile
 import zipfile
 from pathlib import Path
-from xml.etree import ElementTree as ET
 
 from .orca_runner import run_orca
 from .runner import WorkerError
@@ -36,12 +35,15 @@ def remove_semantic_attribute(project, kind):
                          allowZip64=False) as archive:
         for name, raw in files:
             if name == "3D/3dmodel.model":
-                root = ET.fromstring(raw)
-                for node in root.iter():
-                    if node.tag.endswith("}triangle") and ATTRIBUTES[kind] in node.attrib:
-                        del node.attrib[ATTRIBUTES[kind]]
-                        removed += 1
-                raw = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+                # Preserve the upstream-compatible 3MF XML byte-for-byte,
+                # apart from removing the one native triangle attribute.
+                # Re-serialising the entire model changes namespace prefixes
+                # and can select a different, failing fork import route.
+                attribute = ATTRIBUTES[kind].encode("ascii")
+                pattern = re.compile(rb'(?<=\\s)' + attribute + rb'="[^"]*"')
+                raw, removed = pattern.subn(b"", raw)
+                if removed < 2:
+                    raise WorkerError("Painted control lacked sufficient native triangles.")
             archive.writestr(name, raw)
     if removed < 2:
         raise WorkerError("Native painted 3MF has no substantial annotated faces.")
