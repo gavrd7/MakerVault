@@ -2,16 +2,18 @@
 import unittest
 
 from slicer_worker.runner import WorkerError
-from slicer_worker.snapmaker_mixed_bed_probe import verify_native_mixed_bed
-from scripts.build_snapmaker_mixed_plate_fixture import (
-    build_fixture, POSITIONS,
-)
-from slicer_worker.three_mf_validation import validate_worker_3mf
+from slicer_worker.snapmaker_mixed_bed_probe import verify_native_mixed_bed, POSITIONS
 
 
 class SnapmakerMixedBedTests(unittest.TestCase):
     def test_builder_preserves_independent_mixed_source_geometry(self):
         self.assertEqual(len(POSITIONS),6)
+        try:
+            import defusedxml  # noqa: F401 - required by the backend 3MF builder
+        except ImportError:
+            self.skipTest("Backend-only 3MF dependencies are not installed in isolated worker units.")
+        from scripts.build_snapmaker_mixed_plate_fixture import build_fixture
+        from slicer_worker.three_mf_validation import validate_worker_3mf
         self.assertTrue(validate_worker_3mf(build_fixture()))
 
     def _gcode(self, *, missing=None):
