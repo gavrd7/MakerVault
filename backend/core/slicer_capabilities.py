@@ -121,7 +121,7 @@ def native_capabilities(engine, version):
                        "One upright, unscaled single-material model and one "
                        "front vertical source patch only; all saved output "
                        "must pass a per-layer spatial G-code audit. Other "
-                       "seam faces and physical submission remain unqualified."),
+                       "other seam faces remain unqualified; printer submission requires an explicit hardware-unverified acknowledgement."),
         }
         result["support_paint"] = {
             "status": "test_only",
@@ -129,14 +129,14 @@ def native_capabilities(engine, version):
                        "1,079 source-region support-E paths below the painted "
                        "overhang and zero on the identical plain control. "
                        "One upright single-filament enforcer-painted model "
-                       "offline, using native manual support settings only."),
+                       "using native manual support settings; U1 printer submission is explicitly acknowledged and unverified."),
         }
         result["fuzzy_skin_paint"] = {
             "status": "test_only",
             "reason": ("Official U1 produced 3,283 short native outer-wall "
                        "paths on the painted face and zero on its opposite face. "
                        "One upright unscaled single-filament model, "
-                       "native painted-only fuzzy mode, offline only."),
+                       "native painted-only fuzzy mode; owner-acknowledged U1 printer submission is optional and not hardware-validated."),
         }
         result["colour_paint"] = {
             "status": "test_only",
@@ -145,7 +145,7 @@ def native_capabilities(engine, version):
                        "model-region deposition. Only fingerprinted V2 polygon "
                        "masks, one base model, two to four independently selected "
                        "native head profiles and offline output are qualified. "
-                       "Other edits and physical printer submission remain blocked."),
+                       "Other edit combinations remain gated; the selected U1 may receive output only after explicit acknowledgement of missing hardware validation."),
         }
         result["variable_layer_profile"] = {
             "status": "verified",
@@ -154,7 +154,7 @@ def native_capabilities(engine, version):
                        "MakerVault's shared 3MF layer ranges. One upright "
                        "unscaled single-material model only, with required "
                        "post-slice layer-height audit; physical printer "
-                       "submission remains unverified."),
+                       "submission is available with explicit owner acknowledgement, but physical behaviour remains unverified."),
         }
     if engine == "orcaslicer" and version == "2.5.0":
         result["fuzzy_skin_paint"] = {
