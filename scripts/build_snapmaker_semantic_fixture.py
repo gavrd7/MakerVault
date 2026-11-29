@@ -22,7 +22,8 @@ from scripts.build_slicer_multimodel_fixture import cube_fixture_stl
 from slicer_worker.three_mf_validation import validate_worker_3mf
 
 KINDS = {"baseline": None, "support": "support_paint",
-         "seam": "seam_paint", "fuzzy": "fuzzy_skin_paint"}
+         "seam": "seam_paint", "fuzzy": "fuzzy_skin_paint",
+         "support-fuzzy": "combined"}
 ATTRIBUTES = {"support": "paint_supports", "seam": "paint_seam",
               "fuzzy": "paint_fuzzy_skin"}
 
@@ -66,7 +67,7 @@ def overhang_fixture_stl():
 def make(kind, *, preserve_native_placement=False, full_facet=False, return_source=False):
     if kind not in KINDS:
         raise ValueError("Unknown native semantic paint fixture.")
-    source, support_face_ids = overhang_fixture_stl() if kind == "support" else (cube_fixture_stl(), (4, 5))
+    source, support_face_ids = overhang_fixture_stl() if kind in ("support", "support-fuzzy") else (cube_fixture_stl(), (4, 5))
     triangles = list(_triangles(source))
     lower = [min(v[a] for tri in triangles for v in tri) for a in range(3)]
     upper = [max(v[a] for tri in triangles for v in tri) for a in range(3)]
@@ -90,26 +91,39 @@ def make(kind, *, preserve_native_placement=False, full_facet=False, return_sour
         # object identity manifest, preserving real world-space placement.
         item.pop("process_overrides")
     if KINDS[kind] is not None:
-        patches = []
-        for index in support_face_ids:
-            vertices = local[index]
-            center = [sum(p[a] for p in vertices) / 3 for a in range(3)]
-            polygon = [
-                [center[a] + (1.0 if full_facet else 0.94) * (point[a] - center[a]) for a in range(3)]
-                for point in vertices]
-            patches.append({"face": index, "polygon": polygon})
-        item[KINDS[kind]] = {
-            "version": 2, "signature": _fingerprint(local),
-            "regions": [{"slot": 0, "patches": patches}],
-        }
+        # An experimental combination uses two non-overlapping facet groups:
+        # the right-hand overhang underside and the upper-cap front wall.
+        cases = (
+            (("support_paint", support_face_ids),
+             ("fuzzy_skin_paint", (16, 17)))
+            if kind == "support-fuzzy" else
+            ((KINDS[kind], support_face_ids),)
+        )
+        for semantic_key, face_ids in cases:
+            patches = []
+            for index in face_ids:
+                vertices = local[index]
+                center = [sum(p[a] for p in vertices) / 3 for a in range(3)]
+                polygon = [
+                    [center[a] + (1.0 if full_facet else 0.94) *
+                     (point[a] - center[a]) for a in range(3)]
+                    for point in vertices]
+                patches.append({"face": index, "polygon": polygon})
+            item[semantic_key] = {
+                "version": 2, "signature": _fingerprint(local),
+                "regions": [{"slot": 0, "patches": patches}],
+            }
     archive = build_plate_3mf([(item, source)], bed_width=220, bed_depth=220,
                                preserve_native_object_placement=preserve_native_placement)
     validate_worker_3mf(archive)
     with zipfile.ZipFile(io.BytesIO(archive)) as package:
         root = ET.fromstring(package.read("3D/3dmodel.model"))
     facets = root.findall(".//{" + NS + "}triangle")
-    if kind != "baseline" and not any(
-            ATTRIBUTES[kind] in facet.attrib for facet in facets):
+    required = (("paint_supports", "paint_fuzzy_skin") if
+                kind == "support-fuzzy" else
+                (ATTRIBUTES[kind],) if kind != "baseline" else ())
+    if any(not any(attribute in facet.attrib for facet in facets)
+           for attribute in required):
         raise ValueError("MakerVault dropped a semantic paint attribute.")
     return (archive, (item, source)) if return_source else archive
 
