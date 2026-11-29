@@ -67,7 +67,7 @@ export default function SlicerPrepareWorkspace({
   onPlateLabelChange, onPrimaryChange, onFilesUploaded,
   defaultColor, onManualColorChange, canEdit, busy, error, notice,
   onChangeProfiles, onOpenDevice, onSaveDraft, onSaveProject, onExportProject, onImportProject, onSlice, onSliceAll, engine, printer,
-  selectedProfiles, workerConfigured, engineCapabilities = {}, printerId,
+  selectedProfiles, workerConfigured, engineCapabilities = {}, printerId, nativeToolTopology = null,
   processOverrides = {}, onProcessOverridesChange, onSaveCustomProcessProfile,
   flushSettings = null, onFlushSettingsChange,
   prusaNativeTools = null, onPrusaNativeToolsChange, onUsePrusaSingleMaterial, prusaProfileTopology = null,
@@ -1097,7 +1097,29 @@ export default function SlicerPrepareWorkspace({
       return swatch && String(swatch.printer_id) === String(printerId)
         && requiredMultiSlots.includes(String(swatch.slot_id));
     });
-  const multiMaterialReadyForExport = activeEngine === "orcaslicer"
+  // Four actual U1 native tool regions passed genuine Snapmaker Orca 2.4.1
+  // offline G-code deposition audits. The selected printer profile supplies
+  // its real head topology; this is not a global four-filament UI ceiling.
+  // Colour masks and mixed native edits need separate source-fork fixtures.
+  const snapmakerMultiReady = activeEngine === "snapmakerorca" &&
+    activeEngineVersion === "2.4.1" &&
+    nativeToolTopology?.topology === "independent_toolheads" &&
+    Number.isInteger(nativeToolTopology?.native_tool_count) &&
+    objects.length >= 2 && objects.length <= 12 &&
+    nativeMultiMaterialBaseReady &&
+    requiredMultiSlots.length <= Math.min(nativeToolTopology.native_tool_count, 4) &&
+    !primeTower && !flushSettings &&
+    objects.every(item =>
+      !Object.keys(item.process_overrides || {}).length &&
+      !(item.modifier_volumes || []).length &&
+      !(item.colour_paint?.regions || []).length &&
+      !Object.keys(item.colour_paint?.faces || {}).length &&
+      !(item.support_paint?.regions || []).length &&
+      !(item.seam_paint?.regions || []).length &&
+      !(item.fuzzy_skin_paint?.regions || []).length &&
+      !(item.variable_layer_profile?.bands || []).length);
+  const multiMaterialReadyForExport = snapmakerMultiReady ||
+    activeEngine === "orcaslicer"
     && activeEngineVersion === "2.5.0"
     && assignedSlots.length === objects.length
     && assignedSlots.every(slot => String(slot.printer_id) === String(printerId))
@@ -1354,7 +1376,7 @@ export default function SlicerPrepareWorkspace({
   const crealityExperimentalPaintReason = crealityExperimentalPaint && !crealityPaintReady
     ? "Creality experimental painting currently requires one colour-painted model with two assigned native CFS filament profiles; single-colour and two-model projects can save these edits but cannot slice them yet."
     : "";
-  const paintedNativeReady = multiMaterialReadyForExport || crealityPaintReady ||
+  const paintedNativeReady = (multiMaterialReadyForExport && activeEngine !== "snapmakerorca") || crealityPaintReady ||
     (activeEngine==="prusaslicer" &&
       (prusaSinglePaint || prusaMultiPaint) && prusaNativeReady);
   const hasPaintedColours = usedNativeFeatures([{objects}]).includes("colour_paint");
