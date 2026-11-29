@@ -1408,6 +1408,10 @@ export default function SlicerPrepareWorkspace({
         ? "Prusa MMU/XL/INDX native slicing cannot apply these global settings yet: " +
           prusaUnsupportedGlobalKeys.join(", ") +
           ". Restore them to the imported native process defaults or save this draft."
+        : prusaMmuVariableLayersUnsupported &&
+          objects.some(row=>row.variable_layer_profile?.bands?.length)
+        ? prusaMmuVariableLayersReason +
+          " Remove the existing layer bands from this draft before slicing."
         : objects.some(row=>row.material_slot)
         ? "Prusa virtual tools use native extruder assignments from the selected printer profile, not physical filament bays. Clear the models' physical slot assignments."
         : (objects.length<2 || objects.length>200) && !prusaSinglePaint
