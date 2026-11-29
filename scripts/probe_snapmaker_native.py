@@ -85,6 +85,8 @@ def main():
     parser.add_argument("--appimage-extract-and-run", action="store_true")
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--gdb", action="store_true", help="CI-only crash backtrace")
+    parser.add_argument("--modifier-production-validator", action="store_true",
+                        help="Exercise exact worker-native modifier marker and G-code audit")
     parser.add_argument("--modifier-fixtures", action="store_true",
                         help="Offline native modifier A/B G-code regression, no printer")
     parser.add_argument("--worker-contract", action="store_true",
@@ -173,7 +175,8 @@ def main():
             for kind in ("printer", "filament", "process"):
                 shutil.copyfile(workdir / (kind + ".json"),
                                 fixture_dir / (kind + ".json"))
-            result = probe(fixture_dir, runtime_path, engine="snapmakerorca")
+            result = probe(fixture_dir, runtime_path, engine="snapmakerorca",
+                           production_validator=args.modifier_production_validator)
             print(json.dumps({"engine": "snapmakerorca",
                 "version": VERSION, "native_tools": len(nozzles),
                 "modifier_audit": result}, sort_keys=True))
