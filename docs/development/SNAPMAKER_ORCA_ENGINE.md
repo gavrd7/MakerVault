@@ -92,7 +92,7 @@ G-code evidence is still required before enabling each native route:
 - Split-surface colour painting, native paint swatches and four-tool
   combinations, including correct material-specific deposition
 - Native support, seam and fuzzy skin painting, variable Z layers
-- Positive parameter modifier/negative volumes and mixed modifier operations
+- Negative volumes, non-box positive modifiers, world-space/composite volumes and mixed modifier operations. The narrowly verified one-model positive local box sparse-density modifier is already enabled for offline slicing
 - Prime tower positioning, wipe/flush matrices and U1 changeover behaviour
 - More than four tools (only when a selected future machine and genuine
   matching native fixture provide support)
@@ -114,19 +114,59 @@ fixture for each feature; do not recreate Snapmaker Orca, hard-code a
 particular printer as a global UI limit, or alter working engine behaviour.
 Keep this PR in draft until feature parity is demonstrated.
 
-### Positive modifier A/B diagnostic (not production approval)
+### Single-model positive modifier qualification (offline production path)
 
-The official unchanged Snapmaker Orca 2.4.1 executable also passed the existing
-`slicer_worker.modifier_acceptance_probe` using a MakerVault-generated cube,
-native single-material U1 profiles and four different bounded 3MF files.
-Measured central-region positive-E deposition increased by a factor of **2.717**
-for a 50%-density modifier, while the unaffected control region remained at
-**1.000×**. Moving the modifier to the lower region reversed the affected
-region; placing both modifiers changed both independent regions. This was
-genuine G-code evidence from GitHub Actions, not an assertion about XML alone.
+The unchanged Snapmaker Orca 2.4.1 AppImage passed the **production**
+modifier worker structural marker and `audit_modifier_positive_e`, in addition
+to the real native baseline / upper / lower / paired A/B effect comparison.
+The modified Z region deposited **2.717×** baseline positive extrusion,
+while the unaffected control region remained at **1.000×**. Reversing the
+modifier Z position reversed the affected region and two independent box
+modifiers affected both intended regions.
 
-The **production modifier and negative-volume gates remain closed** until the
-real native path is proven through the production structural marker and
-`audit_modifier_positive_e`, including independent/subtracted volumes and
-composite/model interactions. Do not enable modifier execution merely from
-this research probe.
+Only **one printable model**, **model-local positive box** modifiers whose
+sole process setting is `sparse_infill_density` may use this exact native
+offline route. Admission is enforced by
+`slicer_modifier_volumes.validate_native_modifier_execution`, not a
+frontend-only flag. Production worker structural, geometry and G-code
+audits remain in place. Other shapes, negative, world-space and composite
+volumes, colour/painting combinations and printer dispatch remain gated.
+
+### Current genuine-native research: paint and negative volumes (29 November 2026)
+
+These experiments are CI diagnostics, **not approved MakerVault operations**.
+
+- **Native split-surface colour:** MakerVault's real polygon-based
+  `build_plate_3mf` emitted one painted 20-mm cube with two and four native
+  logical tools, and the official v2.4.1 worker did generate G-code. **Both
+  requested palettes emitted only T0**, even when the 3MF contained an
+  upstream-source-recognized `Snapmaker_Orca:3mfVersion` metadata marker.
+  The pinned official fork source `src/libslic3r/Format/bbs_3mf.cpp`
+  recognizes `paint_color` and `mmu_segmentation_facets`, but recognizing
+  3MF facet metadata does *not* prove the CLI has applied a multi-colour
+  segmentation. A fork-specific project/palette conversion is still needed
+  and must pass actual coloured-region toolpath deposition tests before
+  enabling colour painting.
+- **Native negative-volume subtraction:** The same production worker
+  structural marker and existing zero-interior-deposition audit accepted
+  the generated negative-volume 3MF. However, a controlled uncut reference
+  produced **zero baseline extrusion inside the test cutter core**, even
+  with high nominal infill. A cut with zero interior extrusion is not proof
+  when the baseline also has zero. The fixture deliberately fails without
+  affirmative subtractive evidence, and negative volumes remain gated.
+- The source-generated test projects and real-native probes live in
+  `scripts/build_snapmaker_paint_fixture.py`,
+  `slicer_worker/snapmaker_paint_probe.py` and
+  `slicer_worker/snapmaker_negative_probe.py`. They reuse MakerVault's
+  ordinary 3MF encoder and isolated Orca-family runner. No upstream
+  executable was patched or forked.
+
+### Next parity implementation
+
+First resolve **source-native project/filament vectors for painted facets**
+and prove T0+T1 / T0+T1+T2+T3 deposition on **one** model with real
+`snapmakerorca` G-code. Independently revise the negative-volume benchmark
+to prove the baseline actually intersects deposited geometry before
+authorising subtraction. Continue native support/seam/fuzzy painting,
+variable layers and prime-tower/flush controls using the same exact-fixture
+approach, while retaining physical U1 printer submission protection.
