@@ -120,7 +120,7 @@ jobs:
           echo "- Official Snapmaker U1 changed tower X/Y positive-E deposition: ${{ steps.native_tower_position.outcome }} (offline test only, custom UI still gated)" >> "$GITHUB_STEP_SUMMARY"
       - name: Probe source-native U1 prime volume against moving tower extrusion
         id: u1_tower_purge_volume
-        continue-on-error: true
+
         shell: bash
         run: |
           set -euo pipefail
