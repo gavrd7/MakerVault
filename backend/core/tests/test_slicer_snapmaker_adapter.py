@@ -33,7 +33,7 @@ class SnapmakerMappingTests(SimpleTestCase):
         self.assertEqual(caps["colour_paint"]["status"], "test_only")
         for key in ("support_paint", "fuzzy_skin_paint"):
             self.assertEqual(caps[key]["status"], "test_only")
-        self.assertNotIn(caps["seam_paint"]["status"], {"verified", "test_only"})
+        self.assertEqual(caps["seam_paint"]["status"], "test_only")
         # The same state contract feeds desktop and mobile via the Slicer API.
 
     def test_no_fallback_to_stock_orca_version(self):
