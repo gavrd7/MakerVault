@@ -194,7 +194,7 @@ def _render_png(segments, colours, size):
     im.save(output, format="PNG", optimize=True)
     return output.getvalue()
 
-def add_gcode_thumbnails(raw, *, mesh_pngs=None):
+def add_gcode_thumbnails(raw, *, mesh_pngs=None, allow_path_fallback=True):
     """Return (updated_bytes, sizes), preserving all printer commands exactly.
 
     Refuse binary/invalid text, unsupported G-code, already-thumbnailed files,
@@ -207,6 +207,8 @@ def add_gcode_thumbnails(raw, *, mesh_pngs=None):
     except UnicodeDecodeError:
         return raw, ()
     if not mesh_pngs:
+        if not allow_path_fallback:
+            return raw, ()
         segments, colours = _paths(text)
         if not segments:
             return raw, ()
