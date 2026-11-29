@@ -85,6 +85,10 @@ def main():
     args = parser.parse_args()
     if not args.apprun.is_file() or not args.model.is_file():
         parser.error("Native runtime or model is missing.")
+    # Native CLI runs in an isolated temporary workdir, so resolve the
+    # checked-in source model to an absolute path before launching it.
+    model_path = args.model.resolve(strict=True)
+    runtime_path = args.apprun.resolve(strict=True)
     profiles = native_profiles()
     if profiles["printer"].get("printer_model") != "Snapmaker U1":
         raise ValueError("Official Snapmaker U1 machine identity changed.")
@@ -99,7 +103,7 @@ def main():
         destination = workdir / "output"
         destination.mkdir()
         cmd = [
-            str(args.apprun), str(args.model), "--load-settings",
+            str(runtime_path), str(model_path), "--load-settings",
             str(workdir / "process.json") + ";" + str(workdir / "printer.json"),
             "--load-filaments", str(workdir / "filament.json"),
             "--load-defaultfila", "--arrange", "1", "--slice", "1",
