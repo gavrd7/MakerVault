@@ -34,7 +34,8 @@ def _native_modifier_version(engine, version):
     """Allow native project contracts for supported installed schema families."""
     if not isinstance(version, str):
         return False
-    return (engine == "orcaslicer" and version == "2.5.0" or
+    return (engine == "snapmakerorca" and version == "2.4.1" or
+            engine == "orcaslicer" and version == "2.5.0" or
             engine == "crealityprint" and bool(re.fullmatch(r"7\.3\.[1-9][0-9]*", version)) or
             engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", version))
             and tuple(map(int, version.split("."))) >= (2, 9, 1, 70))
