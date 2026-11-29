@@ -92,7 +92,8 @@ def render_mesh_thumbnails(rows, colours, *, sizes=(96, 300)):
     return result
 
 
-def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *, model_tools=None):
+def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *,
+                              model_tools=None, paint_tools=None):
     """Use the same validated STL placement adapter as native preparation.
 
     Unsupported geometry-changing features return no image; a caller must
@@ -104,11 +105,19 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *, 
     rows=[]
     colours=[]
     total=0
+    from .slicer_native_support_paint import native_combined_paint_triangles
     for index, (item, raw) in enumerate(source_models):
         if (item.get("modifier_volumes") or item.get("negative_volumes") or
                 any((item.get(name) or {}).get(k)
-                    for name in ("colour_paint", "support_paint", "fuzzy_skin_paint")
+                    for name in ("support_paint", "fuzzy_skin_paint")
                     for k in ("regions", "faces"))):
+            # Native support structures, fuzzy topology, modifiers and CSG
+            # cannot be fabricated from the original source triangles.
+            return {}
+        paint = item.get("colour_paint") or {}
+        painted = any(paint.get(k) for k in ("regions", "faces"))
+        if painted and (not isinstance(paint_tools, dict) or
+                        not paint.get("regions")):
             return {}
         info=inspect_stl(raw)
         total+=info["triangles"]
@@ -124,13 +133,41 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *, 
         def mapped(p):
             x,y,z=(p[i]-pivot[i] for i in range(3))
             return tuple(matrix[i]*x+matrix[i+3]*y+matrix[i+6]*z+matrix[i+9] for i in range(3))
-        placed=[tuple(mapped(p) for p in tri) for tri in triangles]
-        dz=float(item.get("z_mm",0))-min(p[2] for tri in placed for p in tri)
-        rows.append([tuple((x,y,z+dz) for x,y,z in tri) for tri in placed])
-        tool=(model_tools[index] if isinstance(model_tools,(tuple,list)) and
-              index<len(model_tools) else
-              0 if bindings is None else
-              bindings.get((item.get("material_slot") or {}).get("slot_id")))
-        colour=display_colours[tool] if type(tool) is int and 0<=tool<len(display_colours) else None
-        colours.append(_rgb(colour or item.get("color") or ""))
+        # The same audited facet splitter used to build native Prusa colour
+        # projects supplies the true surface tessellation. This never
+        # approximates an entire original face as one painted colour.
+        if painted:
+            signed = native_combined_paint_triangles(
+                triangles, colour=paint, colour_tool_indices=paint_tools)
+        else:
+            signed = [(tri, {}) for tri in triangles]
+        placed = [(tuple(mapped(p) for p in tri), tags) for tri, tags in signed]
+        dz = float(item.get("z_mm", 0)) - min(
+            p[2] for tri, _ in placed for p in tri)
+        base_tool=(model_tools[index] if isinstance(model_tools,(tuple,list)) and
+                   index<len(model_tools) else
+                   0 if bindings is None else
+                   bindings.get((item.get("material_slot") or {}).get("slot_id")))
+        grouped = {}
+        for tri, tags in placed:
+            state = tags.get("paint_color")
+            if state is None or state == "4":
+                tool = base_tool
+            elif state == "8":
+                tool = 1
+            elif isinstance(state, str) and state.endswith("C"):
+                try:
+                    tool = int(state[:-1], 16) + 2
+                except ValueError:
+                    return {}
+            else:
+                return {}
+            if type(tool) is not int or not 0 <= tool < len(display_colours):
+                return {}
+            grouped.setdefault(tool, []).append(
+                tuple((x, y, z + dz) for x, y, z in tri))
+        for tool, faces in grouped.items():
+            rows.append(faces)
+            colour = display_colours[tool]
+            colours.append(_rgb(colour or item.get("color") or ""))
     return render_mesh_thumbnails(rows,colours)
