@@ -668,6 +668,9 @@ def prepare_prusa_offline_multi_colour_candidate(
                 profile.engine!="prusaslicer" or
                 profile.engine_version!="2.9.7" for profile in filament_profiles)):
         raise SlicerProfileError("Prusa independent colour filament profile is unowned.")
+    printer=resolved_prusa_profile(printer_profile)
+    topology=prusa_machine_topology(printer)
+    changer=topology["kind"]=="single_nozzle_changer"
     source_slots=[]
     for pair in rows:
         if (not isinstance(pair,(tuple,list)) or len(pair)!=2 or
@@ -695,10 +698,7 @@ def prepare_prusa_offline_multi_colour_candidate(
             raise SlicerProfileError("Invalid native painted model modifier.") from exc
         from .slicer_prusa_colour_project import qualified_prusa_painted_volume_stack
         if (plain and (native_volumes or
-                       (item.get("variable_layer_profile") and
-                        (topology:=prusa_machine_topology(
-                            resolved_prusa_profile(printer_profile)))["kind"]
-                        =="single_nozzle_changer"))):
+                       (item.get("variable_layer_profile") and changer))):
             # MMU 2.9.7 failed genuine native layer-range G-code generation.
             # Independent heads retain layer bands, checked per model by
             # the isolated worker's measured positive-E Z schedule.
@@ -712,9 +712,6 @@ def prepare_prusa_offline_multi_colour_candidate(
     if set(source_slots)!=set(colour_tool_indices):
         raise SlicerProfileError(
             "Every independently painted Prusa swatch needs a native tool binding.")
-    printer=resolved_prusa_profile(printer_profile)
-    topology=prusa_machine_topology(printer)
-    changer=topology["kind"]=="single_nozzle_changer"
     if (any(tool>topology["logical_tool_count"] or
             ((item.get("colour_paint") or {}).get("regions") or changer)
             and tool!=1
