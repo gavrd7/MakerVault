@@ -11,8 +11,8 @@ services:
       # The user's .env provides application settings; only the internal
       # slicer endpoints and container-local backup path are fixed here.
       MAKERVAULT_BACKUP_ROOT: /app/backups
-      MAKERVAULT_SLICER_WORKER_URL: http://slicer-worker:8088
-      MAKERVAULT_SLICER_INSTALLER_URL: http://slicer-worker:8091
+      MAKERVAULT_SLICER_WORKER_URL: http://makervault-slicer:8088
+      MAKERVAULT_SLICER_INSTALLER_URL: http://makervault-slicer:8091
       # The published MakerVault application image already carries the
       # verified slicer digest. No user-supplied integrity variables needed.
     ports:
@@ -73,7 +73,7 @@ services:
       timeout: 5s
       retries: 10
 
-  slicer-worker:
+  makervault-slicer:
     # Release workflow publishes both application and slicer :latest tags as
     # an integrity-matched pair. Override both image refs for version pinning.
     container_name: makervault-slicer
@@ -95,7 +95,11 @@ services:
       SLICER_INSTALLER_TOKEN: ${MAKERVAULT_SLICER_INSTALLER_TOKEN:?Set a different installer token in .env}
       SLICER_ENGINES_JSON: '${SLICER_ENGINES_JSON:-{}}'
     networks:
-      - makervault
+      makervault:
+        aliases:
+          # Compatibility with existing worker/installer endpoints and
+          # scripts that still use the legacy DNS name.
+          - slicer-worker
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request,socket,json,sys; d=json.load(urllib.request.urlopen('http://127.0.0.1:8088/health',timeout=2)); s=socket.create_connection(('127.0.0.1',8091),timeout=2); s.close(); sys.exit(0 if isinstance(d.get('ready'),bool) else 1)"]
       interval: 30s
