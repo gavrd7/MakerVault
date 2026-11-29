@@ -153,7 +153,7 @@ def probe_semantic_effect(binary, model, printer, filament, process, kind):
                          "fuzzy_skin_thickness": "0.25"})
     elif kind == "support":
         original.update({"enable_support": "1",
-                         "support_type": "normal(auto)"})
+                         "support_type": "normal(manual)"})
     summaries = []
     spatial = []
     for blob in (reference, model):
