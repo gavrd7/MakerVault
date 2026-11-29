@@ -593,8 +593,9 @@ def _validate_plate_execution(job):
         # Reuse the original MakerVault native facet exporter. U1 source-native
         # A/B fixtures show 1,079 support-E paths only beneath a painted
         # overhang and 3,283 fuzzy short outer-wall paths on the painted face.
-        # Seam paint altered motion but has no verified localized seam result.
-        kinds = tuple(key for key in ("support_paint", "fuzzy_skin_paint")
+        # The exact full-front-face U1 test with random seam preference
+        # relocated 79/80 first outer walls onto the annotated face.
+        kinds = tuple(key for key in ("support_paint", "seam_paint", "fuzzy_skin_paint")
                       if any((row.get(key) or {}).get("regions")
                              for row in objects if isinstance(row, dict)))
         if kinds:
@@ -604,18 +605,23 @@ def _validate_plate_execution(job):
                     settings.get("flush_settings") is not None or
                     settings.get("prime_tower") is not None or
                     objects[0].get("modifier_volumes") or
-                    (objects[0].get("seam_paint") or {}).get("regions") or
                     (objects[0].get("colour_paint") or {}).get("regions") or
                     (objects[0].get("variable_layer_profile") or {}).get("bands")):
                 raise SlicerExecutionError(
-                    "Native Snapmaker support and fuzzy painting currently require "
+                    "Native Snapmaker semantic painting currently requires "
                     "one single-material model and one independently verified mode.")
             from .slicer_support_painting import validate_support_paint
             from .slicer_semantic_painting import validate_semantic_paint
             try:
                 payload = objects[0][kinds[0]]
                 validated = (validate_support_paint(payload) if kinds[0] == "support_paint"
-                             else validate_semantic_paint(payload, "fuzzy"))
+                             else validate_semantic_paint(
+                                 payload, "seam" if kinds[0] == "seam_paint" else "fuzzy"))
+                if kinds[0] == "seam_paint":
+                    from .slicer_prusa_seam_audit import prusa_qualified_seam_direction
+                    seam_paint, direction = prusa_qualified_seam_direction(objects[0])
+                    if direction != "front" or seam_paint != validated:
+                        raise ValueError("Only the front native U1 seam enforcer is qualified.")
                 if (validated.get("version") != 2 or
                         not validated.get("regions") or
                         any(row["slot"] != 0 for row in validated["regions"])):
