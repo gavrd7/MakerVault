@@ -1,10 +1,20 @@
 # MakerVault PrusaSlicer feature-parity acceptance matrix
 
-**Status:** development only; draft PR #213. This is the completion
-contract for Prusa integration. It is **not** a requirement to implement
-all upstream PrusaSlicer capabilities. Every row describes an existing
-MakerVault workflow that must work through the same desktop/mobile UI as
-the three established engines.
+**Status (29 November 2026):** PR #213 has passed all seven exact-head CI / native-slicing workflows and is ready for review. The historical checklist below records earlier development criteria and findings, some of which have since been superseded; consult the acceptance summary immediately below and [PR #213](https://github.com/gavrd7/MakerVault/pull/213) for the final tested state. This integration maps MakerVault's existing tools into native PrusaSlicer rather than rebuilding the slicer or implementing every upstream feature.
+
+## Final native acceptance — 29 November 2026
+
+**Validated SHA:** `e3500ebbaa38fa4c109071b5ae40c1fec307f9e6` (before this documentation-only commit). All seven PR workflow suites passed on that code revision, including backend/frontend/installer/container tests and a real pinned PrusaSlicer 2.9.7 binary. The source branch was reconciled with `main` (zero commits behind) and the pull request transitioned out of draft. Documentation-only revisions require subsequent checks before merge.
+
+- **Shared UI:** No Prusa-only rebuild or duplicate workbench. The same desktop/mobile editor, native profile browser, Model Library, G-code preview and guarded printer submission are used.
+- **Verified material tools:** MMU, independent XL and INDX-compatible layouts; printer-profile-derived logical tool counts; real native paint and selected-tool G-code attribution. Multi-model plates and multi-swatch ModelParts have independent source/geometry audits, including the painted-model native modifier case.
+- **Combined editing:** Signed native colour painting, support enforcers, seam painting and selective fuzzy skin were tested in genuine output on single and mixed MMU jobs. G-code auditors check actual extrusion rather than merely trusting a rendered swatch or 3MF metadata. Native modifiers, negative volumes and per-object numeric settings are reused where the pinned binary honours them.
+- **Supported restrictions:** MMU object-local variable layer heights on multi-material projects are a demonstrated Prusa 2.9.7 native incompatibility, not an arbitrary MakerVault lock. Unsafe/unverified combinations are refused rather than silently discarding an edit. Upgrading Prusa or switching nozzle/tool topologies requires requalification.
+- **Physical validation:** Offline native acceptance is **not** a real printer print or PrusaLink start acknowledgement. Hardware-specific tool pickup, firmware behaviour and print acknowledgement remain separately qualified.
+
+### Historical development matrix and evidence
+
+The following matrix and chronological notes are preserved as test history, **not** the latest release feature matrix. References to draft status, open items and staging sign-off are retained for historical context and must not override the acceptance summary above.
 
 ## Completion policy
 
