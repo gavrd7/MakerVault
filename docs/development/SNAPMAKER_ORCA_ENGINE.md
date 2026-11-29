@@ -200,13 +200,19 @@ requested effect, not merely that a 3MF was accepted.
   same split geometry and checks native G-code **motion**, not file size
   or comments. Motion changes alone do not yet prove correct localized
   supports, seam placement or fuzzy texture. All three remain gated.
-- **User-positioned prime tower:** the standard native U1 process already
-  produces genuine two-tool tower deposition. The additional
-  `snapmaker_tower_probe` uses the existing runner, identical two-tool plate
-  and two ephemerally modified `wipe_tower_x/y` vectors, checking that the
-  **tower-positive-E centroid** moves in the requested direction. This
-  feature stays unavailable until its pinned-binary acceptance is
-  successful and normal per-job bounds/audit are connected.
+- **User-positioned prime tower now mapped for offline U1 2.4.1 multi-tool jobs:**
+  the unchanged binary's exact two-run positive-E centroid comparison
+  showed **+30.0 mm X / +10.0 mm Y** displacement for those native
+  `wipe_tower_x/y` deltas. MakerVault's original Orca plate-position
+  control now uses its existing validated native-process-only helper for
+  Snapmaker U1 too. The helper rejects nonfinite/out-of-bed positions;
+  the original user-owned native process is never overwritten. The real
+  native acceptance is mandatory, and physical toolchange/print approval
+  remains blocked.
+- **Colour-surface diagnostic:** additionally compare whole-face paint facets
+  against the arbitrary split-surface patches on exact unchanged geometry;
+  this isolates unsupported native facet mappings from small-area clipping
+  without silently treating metadata as T1–T3 deposition evidence.
 - **Custom flushing:** U1 has independently reported nozzle/toolheads,
   while Orca's current MakerVault directional `flush_volumes_matrix`
   adapter is for a **single-nozzle** CFS/AMS changer. Do not apply that
