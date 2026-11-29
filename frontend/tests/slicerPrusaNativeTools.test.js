@@ -208,15 +208,15 @@ test("Shared Prusa tool selector explains independently audited native MMU compo
   assert.match(editor,/native\s+extrusion and cavity subtraction are checked/);
 });
 
-test("Prusa MMU admits only qualified T1 colour with disjoint fuzzy skin",()=>{
+test("Prusa MMU composes signed T1 semantic brushes without dropping the other channels",()=>{
   assert.match(prepare,/object\.fuzzy_skin_paint\?\.regions\?\.length &&/);
   assert.match(prepare,/prusaNativeTools\?\.mode==="mmu"/);
-  assert.match(prepare,/prusaPaintedSlots\.length===1/);
-  assert.match(prepare,/prusaNativeTools\?\.colour_tools\?\.\[0\]\?\.tool===2/);
+  assert.match(prepare,/const prusaNativeSemanticReady=object=>/);
+  assert.match(prepare,/prusaNativeSemanticReady\(object\)/);
+  assert.match(prepare,/row\.slot===object\.colour_paint\.regions\[0\]\.slot && row\.tool===2/);
   assert.match(prepare,/!object\.modifier_volumes\?\.length/);
-  assert.match(prepare,/!object\.support_paint\?\.regions\?\.length/);
-  assert.match(prepare,/!object\.seam_paint\?\.regions\?\.length/);
-  assert.match(editor,/complete MMU T1 front colour wall can alternatively/);
+  assert.doesNotMatch(prepare,/!object\.support_paint\?\.regions\?\.length &&\s*!object\.seam_paint\?\.regions\?\.length/);
+  assert.match(editor,/complete MMU T1 front colour wall can also/);
   assert.match(editor,/selective fuzzy skin on the opposite T0 wall/);
 });
 
@@ -343,9 +343,9 @@ test("Existing MakerVault support painter reaches only signed Prusa MMU T1 colou
   const support=prepare.slice(
     prepare.indexOf("(object.support_paint?.regions?.length &&"),
     prepare.indexOf("(object.seam_paint?.regions?.length &&"));
-  assert.match(support,/prusaSinglePaint/);
-  assert.match(support,/prusaNativeTools\?\.mode==="mmu"/);
-  assert.match(support,/prusaNativeTools\?\.colour_tools\?\.\[0\]\?\.tool===2/);
+  assert.match(support,/prusaNativeSemanticReady\(object\)/);
+  assert.match(prepare,/\(prusaSinglePaint \|\| prusaMultiPaint\) &&/);
+  assert.match(prepare,/prusaNativeTools\?\.mode==="mmu"/);
   assert.match(support,/object\.support_paint\.regions\.length===1/);
   assert.match(support,/object\.support_paint\.regions\[0\]\?\.slot===0/);
   for(const required of ["modifier_volumes","variable_layer_profile"])
