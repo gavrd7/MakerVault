@@ -175,7 +175,7 @@ def main():
                 selected = sorted({
                     int(match.group(1))
                     for line in raw.decode("utf-8").splitlines()
-                    if (match := TOOL.fullmatch(line.partition(";", 1)[0].strip().upper()))
+                    if (match := TOOL.fullmatch(line.partition(";")[0].strip().upper()))
                 })
                 print(json.dumps({
                     "snapmaker_painted_fixture_requested_tools": sorted(expected),
