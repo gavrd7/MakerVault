@@ -116,12 +116,22 @@ def main():
         env = {**os.environ, "HOME": str(workdir), "TMPDIR": str(workdir),
                "QT_QPA_PLATFORM": "offscreen", "LIBGL_ALWAYS_SOFTWARE": "1"}
         if args.gdb:
+            # AppRun is a shell wrapper: gdb on the script follows bash,
+            # not the fork's crashing native executable. Debug the real ELF
+            # with the same bundled library search path as AppRun.
+            native = runtime_path.parent / "bin" / "snapmaker-orca"
+            if not native.is_file():
+                raise RuntimeError("Official Snapmaker native executable not present in AppDir.")
+            cmd[0] = str(native)
+            env["LD_LIBRARY_PATH"] = (
+                str(native.parent) + ":" + env.get("LD_LIBRARY_PATH", ""))
+            env["LC_ALL"] = "C"
             cmd = ["gdb", "--batch", "-q", "-ex", "set pagination off",
-                   "-ex", "run", "-ex", "thread apply all bt 10", "--args", *cmd]
+                   "-ex", "run", "-ex", "thread apply all bt 16", "--args", *cmd]
         result = subprocess.run(cmd, cwd=workdir, env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 timeout=240, check=False)
-        if result.returncode != 0 or (args.gdb and b"Program received signal" in result.stdout):
+        if args.gdb or result.returncode != 0:
             # Do not print native preset contents or commands. Only a bounded
             # exit code is reported to prevent accidentally logging scripts.
             import re
@@ -134,6 +144,8 @@ def main():
             raise RuntimeError(
                 f"Snapmaker official native CLI failed: exit={result.returncode}; "
                 + tail[-12500 if args.gdb else -1200:])
+        if args.gdb:
+            raise RuntimeError("Debugger probe is diagnostic only; cannot qualify native G-code.")
         print(json.dumps({"engine": "snapmakerorca", "version": VERSION,
                           "printer": CHOICES["printer"], "native_tools": len(nozzles),
                           **verify_gcode(destination)}, sort_keys=True))
