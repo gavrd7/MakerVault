@@ -969,8 +969,12 @@ def process_queued_job(job_id):
             except Exception:
                 logger.warning("Prusa solid thumbnail unavailable for %s",
                                job.pk, exc_info=True)
-            asset = (store_generated_gcode(job.pk, output, mesh_pngs=mesh_pngs)
-                     if mesh_pngs else store_generated_gcode(job.pk, output))
+            # The Prusa path must never substitute extrusion strokes for
+            # a solid model. Native images are preserved; unrepresentable
+            # modifier/CSG cases remain unthumbnailed until an evaluated
+            # surface provider is available.
+            asset = store_generated_gcode(
+                job.pk, output, mesh_pngs=mesh_pngs, allow_path_fallback=False)
             try:
                 from .tasks import warm_gcode_preview_task
                 warm_gcode_preview_task.delay(str(asset.pk))
@@ -1437,8 +1441,9 @@ def process_queued_job(job_id):
                     material_result["tool_bindings"] if material_result is not None else None)
         except Exception:
             logger.warning("Solid thumbnail rendering unavailable for job %s", job.pk, exc_info=True)
-        asset = (store_generated_gcode(job.pk, output, mesh_pngs=mesh_pngs)
-                 if mesh_pngs else store_generated_gcode(job.pk, output))
+        asset = store_generated_gcode(
+            job.pk, output, mesh_pngs=mesh_pngs,
+            allow_path_fallback=job.engine != "prusaslicer")
         # Prepare GPU-friendly overviews outside the HTTP request and outside
         # the slicing transaction. The task is advisory: queue outages must
         # never turn a successfully stored slice into a failed job.
