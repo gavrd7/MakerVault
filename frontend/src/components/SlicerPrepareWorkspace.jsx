@@ -1897,6 +1897,9 @@ export default function SlicerPrepareWorkspace({
       </div>
       {prusaMmuVariableLayersUnsupported && <small role="alert">
         {prusaMmuVariableLayersReason}
+        {variableLayerBands.length
+          ? " Existing bands can be removed here; new bands cannot be added."
+          : ""}
       </small>}
       <label className="slicerVariableLayerRange">
         <span>Band thickness <strong>{(Math.max(.5,Number(variableBandDraft.to_mm)-Number(variableBandDraft.from_mm))).toFixed(1)} mm</strong></span>
@@ -2085,7 +2088,8 @@ export default function SlicerPrepareWorkspace({
           aria-expanded={tool.target === "import" ? addModelMenuOpen : tool.target === "auto_orient" ? autoOrientMenuOpen : undefined}
           aria-controls={tool.target === "import" ? "slicer-add-model-toolbar-options" : tool.target === "auto_orient" ? "slicer-auto-orient-toolbar-options" : undefined}
           disabled={!!tool.pending || !canEdit || busy ||
-            (tool.target==="variable_layers" && prusaMmuVariableLayersUnsupported) ||
+            (tool.target==="variable_layers" && prusaMmuVariableLayersUnsupported &&
+              !objects.some(row=>row.variable_layer_profile?.bands?.length)) ||
             (activeModifier && !["import","add_plate","duplicate","remove","center","focus","x_mm","rotation_deg","scale_percent"].includes(tool.target)) ||
             (NATIVE_TOOL_FEATURES[tool.target] && !["draft_only","test_only","verified"].includes(
               engineCapabilities[NATIVE_TOOL_FEATURES[tool.target]]?.status)) ||
