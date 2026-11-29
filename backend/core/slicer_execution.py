@@ -1080,6 +1080,31 @@ def process_queued_job(job_id):
                 )
             except (ValueError, SnapmakerMappingError) as exc:
                 raise SlicerExecutionError(str(exc)) from exc
+        if job.engine == "snapmakerorca" and material_result is not None:
+            # Reuse the existing ordered MakerVault Orca multi-tool palette.
+            # The official U1 fork passed 2- and 4-head *offline* spatial
+            # deposition tests. Each user-owned filament still needs an exact
+            # native machine compatibility and selected-plate temperature
+            # check; T0 must agree with the legacy first-preset payload.
+            from .slicer_snapmaker_adapter import prepare_native_multitool_palette
+            stage = "mapping verified Snapmaker native tool palette"
+            try:
+                palette = prepare_native_multitool_palette(
+                    profiles[0], profiles[2], material_result["filament_profiles"])
+                derived = [
+                    apply_orca_job_overrides(
+                        profiles[2], item, job.plate,
+                        (job.settings or {}).get("plate_objects") or [],
+                        printer_profile=job.printer_profile,
+                    )[1]
+                    for item in palette
+                ]
+                derived[0] = profiles[1]
+                material_result["filament_profiles"] = tuple(derived)
+            except (ValueError, TypeError, UnicodeDecodeError, SnapmakerMappingError) as exc:
+                raise SlicerExecutionError(
+                    "The selected Snapmaker U1 native tool presets or plate temperatures are incompatible: "
+                    + str(exc)) from exc
         if job.engine == "orcaslicer":
             stage = "checking native printer/process compatibility"
             profiles[0] = _execution_printer_profile(
