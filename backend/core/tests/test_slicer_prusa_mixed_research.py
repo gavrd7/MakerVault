@@ -76,8 +76,6 @@ class PrusaMixedPlateResearchTests(TestCase):
 
     def test_independent_xl_plain_neighbour_keeps_explicit_t2_not_t0(self):
         from slicer_worker.prusa_multi_colour import inspect_prusa_multi_colour
-        from slicer_worker.prusa_offline_contract import (
-            validate_prusa_offline_multi_colour_inputs)
         from core.slicer_profiles import SlicerProfileError
         raw, _, _, paint = fixture(include_paint=True)
         printer = ini("0.4,0.4,0.4,0.4,0.4", "0")
@@ -99,13 +97,7 @@ class PrusaMixedPlateResearchTests(TestCase):
         binding=config.findall("./object")[1].find("./volume/metadata[@key='extruder']")
         self.assertEqual(binding.get("value"),"3")
         # The worker never infers a painted swatch from the plain T2.
-        from unittest.mock import patch
-        with patch("slicer_worker.prusa_offline_contract.inspect_prusa_multi_colour",
-                   return_value=signed) as inspected:
-            # Independently verified source receipt is interpreted by the
-            # native contract, not by swatch count or physical slot numbers.
-            self.assertFalse(signed[1].get("painted"))
-            inspected.assert_not_called()
+        self.assertFalse(signed[1].get("painted"))
         mmu=ini("0.4,0.4,0.4,0.4,0.4","1")
         with self.assertRaises(SlicerProfileError):
             build_prusa_multi_colour_candidate(
