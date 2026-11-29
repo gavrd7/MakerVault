@@ -1,6 +1,6 @@
 # Snapmaker Orca — native MakerVault engine integration
 
-Status: **draft PR #218 — real U1 native STL, 3MF, independent process settings and two/four logical tools pass offline G-code tests. Feature parity and physical printer submission are not complete.**
+Status: **draft PR #218 — native STL, 3MF, four U1 tools, mixed object/material settings, single-model variable layers and independent box subtraction pass official 2.4.1 offline G-code tests. Colour painting and physical printer submission are not complete.**
 
 ## Integration architecture
 
@@ -91,8 +91,8 @@ G-code evidence is still required before enabling each native route:
 
 - Split-surface colour painting, native paint swatches and four-tool
   combinations, including correct material-specific deposition
-- Native support, seam and fuzzy skin painting, variable Z layers
-- Negative volumes, non-box positive modifiers, world-space/composite volumes and mixed modifier operations. The narrowly verified one-model positive local box sparse-density modifier is already enabled for offline slicing
+- Native support, seam and fuzzy skin painting; variable Z layers are qualified for one upright, unscaled single-material model with actual native Z increments audited.
+- Negative volumes other than the verified single axis-aligned independent world-space box, non-box positive modifiers, composite volumes and mixed modifier operations. The narrowly verified one-model positive local box sparse-density modifier and single-model independent negative box are enabled for offline slicing
 - Prime tower positioning, wipe/flush matrices and U1 changeover behaviour
 - More than four tools (only when a selected future machine and genuine
   matching native fixture provide support)
@@ -163,6 +163,20 @@ These experiments are CI diagnostics, **not approved MakerVault operations**.
   `slicer_worker/snapmaker_negative_probe.py`. They reuse MakerVault's
   ordinary 3MF encoder and isolated Orca-family runner. No upstream
   executable was patched or forked.
+
+### Additional real-native acceptance and offline gates (29 November 2026)
+
+The exact official U1 2.4.1 AppRun has since passed additional tests:
+
+- **Combined two-tool and per-object process effects:** T0 and T1 deposit within their own physical model XY regions while 2-wall/15% and 5-wall/37% native per-object settings give extrusion ratios of **1.726** and **0.579** when swapped. The corresponding mixed offline MakerVault admission is enabled; all other mixed editing channels remain gated.
+- **Variable layers:** the shared MakerVault `layer_config_ranges.xml` builder produced 0.12-mm increments over Z=2–8 mm and 0.24-mm increments over Z=11–17 mm. The existing post-slice actual-G-code audit remains required. One upright/unscaled, single-material model only; supports/process combinations still preflight as usual.
+- **Subtractive negative box:** after strengthening the control, the unchanged official U1 process emitted **1,140** extrusion paths through the uncut test interior and **zero** with the independent axis-aligned negative box. The structural and post-slice negative-G-code audits passed. The release gate enables this one-box single-model native route offline, not mixed/world rotated or arbitrary cutter shapes.
+- **Native U1 prime tower:** a default native two-head 3MF generated **40,018** prime-tower deposition moves with **100** tool switches, separate from model deposition. This validates the selected official process's existing native tower output, **not** user-adjusted tower position, custom flushing matrix, or a real U1 toolhead handshake.
+- **Painted facets:** the official U1 Color Mixing process still emitted only T0 for the two-colour painted project; this does **not** qualify colour surface mapping.
+
+Positive G-code results are evidence for the exact pinned binary and fixture.
+They do not permit hardware print submission, and the unqualified feature
+admission restrictions remain in place.
 
 ### Next parity implementation
 
