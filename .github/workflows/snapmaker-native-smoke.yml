@@ -32,7 +32,7 @@ jobs:
           timeout 120s /tmp/snapmakerorca.AppImage --appimage-extract >/dev/null
           test -x squashfs-root/AppRun
       - name: Install official runtime host OpenGL dependencies
-        run: sudo apt-get update && sudo apt-get install -y libopengl0 libglu1-mesa libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 libgstreamer-plugins-base1.0-0 gdb
+        run: sudo apt-get update && sudo apt-get install -y libopengl0 libglu1-mesa libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 libgstreamer-plugins-base1.0-0 python3-defusedxml gdb
       - name: Verify native fork's headless CLI argument compatibility
         shell: bash
         run: |
@@ -63,6 +63,12 @@ jobs:
         run: |
           set -euo pipefail
           timeout 300s python3 scripts/probe_snapmaker_native.py --apprun /tmp/snapmakerorca.AppImage --appimage-extract-and-run --model slicer_worker/fixtures/tetrahedron.stl
+      - name: Require real U1 G-code through existing MakerVault isolated Orca runner
+        if: steps.extracted.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model slicer_worker/fixtures/tetrahedron.stl
       - name: Report what the fixture proves
         if: always()
         run: |
