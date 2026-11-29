@@ -173,7 +173,8 @@ def audit_prusa_dual_partial_gcode(data, project, *, printer_ini, tools, tower):
                     box[2]<=old[1]<=box[3] and
                     box[0]<=x<=box[1] and box[2]<=y<=box[3]):
                 purges[tool]+=1
-            if role!="external perimeter":
+            if (role!="external perimeter" or
+                    math.hypot(x-old[0],y-old[1])<=1e-7):
                 continue
             for index_wall,wall in enumerate(signed["walls"]):
                 if (abs(old[axis]-wall["plane"])>1.5 or
@@ -191,6 +192,7 @@ def audit_prusa_dual_partial_gcode(data, project, *, printer_ini, tools, tower):
         if (counts[assigned][(i,"painted")]<8 or
                 counts[0][(i,"unpainted")]<8 or
                 counts[other][(i,"painted")]>2 or
+                counts[other][(i,"unpainted")]>2 or
                 counts[assigned][(i,"unpainted")]>2 or
                 counts[0][(i,"painted")]>
                 max(2,counts[assigned][(i,"painted")]//8)):
