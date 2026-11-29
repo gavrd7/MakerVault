@@ -953,8 +953,10 @@ def process_queued_job(job_id):
             mesh_pngs = None
             try:
                 from .slicer_mesh_thumbnails import prepared_plate_thumbnails
-                from .slicer_gcode_thumbnails import THUMBNAIL
-                if not THUMBNAIL.search(output):
+                from .slicer_gcode_thumbnails import THUMBNAIL, _native_thumbnail_replacement
+                native_invalid = (THUMBNAIL.search(output)
+                                  and _native_thumbnail_replacement(output) != output)
+                if not THUMBNAIL.search(output) or native_invalid:
                     from .slicer_prusa_job_material import (
                         prepare_prusa_workbench_material,
                         resolve_prusa_workbench_display_colours,
@@ -965,7 +967,8 @@ def process_queued_job(job_id):
                     mesh_pngs = prepared_plate_thumbnails(
                         source_models, colours,
                         model_tools=[tool - 1 for tool in plan["tools"]],
-                        paint_tools=plan.get("colour_tool_indices"))
+                        paint_tools=plan.get("colour_tool_indices"),
+                        plate_volumes=(job.settings or {}).get("plate_volumes"))
             except Exception:
                 logger.warning("Prusa solid thumbnail unavailable for %s",
                                job.pk, exc_info=True)
@@ -1430,20 +1433,23 @@ def process_queued_job(job_id):
         mesh_pngs = None
         try:
             from .slicer_mesh_thumbnails import prepared_plate_thumbnails
-            from .slicer_gcode_thumbnails import THUMBNAIL
-            if (plate and not THUMBNAIL.search(output) and
-                    not (job.settings or {}).get("plate_volumes")):
-                # Render actual placed mesh surfaces only when the shared
-                # renderer can represent them. Painted/negative-volume jobs
-                # use native imagery or G-code-derived geometry instead.
+            from .slicer_gcode_thumbnails import THUMBNAIL, _native_thumbnail_replacement
+            native_invalid = (THUMBNAIL.search(output)
+                              and _native_thumbnail_replacement(output) != output)
+            if plate and (not THUMBNAIL.search(output) or native_invalid) and not (
+                    job.engine == "crealityprint" and
+                    (job.settings or {}).get("creality_auto_arrange_offline") is True):
+                # Shared source-geometry renderer handles native negative
+                # primitives, exact V2 surface patches and the whole plate.
                 mesh_pngs = prepared_plate_thumbnails(
                     source_models, display_colours,
-                    material_result["tool_bindings"] if material_result is not None else None)
+                    material_result["tool_bindings"] if material_result is not None else None,
+                    plate_volumes=(job.settings or {}).get("plate_volumes"))
         except Exception:
             logger.warning("Solid thumbnail rendering unavailable for job %s", job.pk, exc_info=True)
         asset = store_generated_gcode(
             job.pk, output, mesh_pngs=mesh_pngs,
-            allow_path_fallback=job.engine != "prusaslicer")
+            allow_path_fallback=not bool(plate))
         # Prepare GPU-friendly overviews outside the HTTP request and outside
         # the slicing transaction. The task is advisory: queue outages must
         # never turn a successfully stored slice into a failed job.
