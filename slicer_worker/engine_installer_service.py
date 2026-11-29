@@ -55,11 +55,12 @@ SNAPMAKER_VERSION = "2.4.1"
 SNAPMAKER_ASSET = "Snapmaker_Orca_Linux_AppImage_Ubuntu2404_V2.4.1.AppImage"
 SNAPMAKER_SHA256 = "2b5117e22d04a3a27bcdfc5a873c55d28ff3b7ce9721946de1f134fa97d2cc06"
 SNAPMAKER_SIZE = 137423352
-# Real official v2.4.1 U1 native CLI acceptance currently SIGSEGVs
-# (exit -11) during StaticPrintConfigs on the pinned Ubuntu 24.04 runner.
-# Keep the verified asset identity, but DO NOT offer installer activation
-# until a genuine native G-code fixture passes; --help alone is insufficient.
-SNAPMAKER_NATIVE_VERIFIED = False
+# The official v2.4.1 U1 native STL fixture now passes through the
+# extracted AppRun AND MakerVault's existing Orca worker (real extrusion G-code).
+# The process preset receives the printer's exact nozzle vector transiently;
+# production startup must use the same Snapmaker-only adapter. This approves
+# runtime installation, NOT multi-tool firmware submission or feature parity.
+SNAPMAKER_NATIVE_VERIFIED = True
 BAMBU_APPIMAGE_SHA256 = "668dabb1be53c758189ed6bc89935285dea5e0af46216546b1bafd6882e9aff0"
 BAMBU_ASSET = "BambuStudio_ubu24-v02.09.01.70-20261103183404.AppImage"
 
@@ -316,7 +317,7 @@ def release_catalogue():
             continue
         if engine == "snapmakerorca":
             if not SNAPMAKER_NATIVE_VERIFIED:
-                continue  # No unverified fork executable exposed to users.
+                continue  # Never offer a release without native fixture approval.
             # One exact reviewed release identity. Fork versions cannot be
             # substituted for upstream OrcaSlicer or accepted on filename only.
             tag = "v" + SNAPMAKER_VERSION
