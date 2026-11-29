@@ -179,8 +179,8 @@ class SlicerGcodeThumbnailTests(SimpleTestCase):
         from core.slicer_mesh_thumbnails import render_mesh_thumbnails
         face = [((0, 0, 0), (10, 0, 0), (0, 10, 0))]
         images = render_mesh_thumbnails([face], [(250, 221, 77)])
-        broken = (SAMPLE + b"; thumbnail begin 96x96 4\\n"
-                  b"; dGVz\\n; thumbnail end\\n")
+        broken = (SAMPLE + b"; thumbnail begin 96x96 4\n"
+                  b"; dGVz\n; thumbnail end\n")
         self.assertEqual(add_gcode_thumbnails(broken), (broken, ()))
         repaired, sizes = add_gcode_thumbnails(broken, mesh_pngs=images,
                                                allow_path_fallback=False)
@@ -197,7 +197,7 @@ class SlicerGcodeThumbnailTests(SimpleTestCase):
             [[((0, 0, 0), (10, 0, 0), (0, 10, 0))]], [(250, 221, 77)])
         encoded = base64.b64encode(images[96])
         native = (SAMPLE + b"; thumbnail begin 96x96 " +
-                  str(len(encoded)).encode("ascii") + b"\\n" +
-                  b"; " + encoded + b"\\n; thumbnail end\\n")
+                  str(len(encoded)).encode("ascii") + b"\n" +
+                  b"; " + encoded + b"\n; thumbnail end\n")
         self.assertEqual(add_gcode_thumbnails(native, mesh_pngs=images),
                          (native, ()))
