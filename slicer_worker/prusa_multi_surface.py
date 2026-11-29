@@ -34,6 +34,14 @@ def inspect_multi_surface(faces, points, tools):
         if (len(set(tri))!=3 or
                 any(not math.isfinite(n) or abs(n)>2000 for p in tri for n in p)):
             raise WorkerError("Invalid signed native multi-swatch triangle.")
+        a,b,c=tri
+        e1=tuple(b[i]-a[i] for i in range(3))
+        e2=tuple(c[i]-a[i] for i in range(3))
+        normal=(e1[1]*e2[2]-e1[2]*e2[1],
+                e1[2]*e2[0]-e1[0]*e2[2],
+                e1[0]*e2[1]-e1[1]*e2[0])
+        if sum(v*v for v in normal)<1e-16:
+            raise WorkerError("Degenerate native multi-swatch triangle area.")
         bounds=tuple((min(p[axis] for p in tri), max(p[axis] for p in tri))
                      for axis in range(3))
         entries.append((label,tri,bounds))
