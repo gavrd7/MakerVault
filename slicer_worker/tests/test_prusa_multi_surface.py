@@ -2,10 +2,16 @@
 import unittest
 from xml.etree import ElementTree as ET
 
-from slicer_worker.prusa_material_validation import PAINT
-from slicer_worker.prusa_multi_surface import (
-    inspect_multi_surface, classify_multi_surface, audit_multi_surface_counts)
-from slicer_worker.runner import WorkerError
+try:
+    from slicer_worker.prusa_material_validation import PAINT
+    from slicer_worker.prusa_multi_surface import (
+        inspect_multi_surface, classify_multi_surface, audit_multi_surface_counts)
+    from slicer_worker.runner import WorkerError
+    NATIVE_PRUSA_AVAILABLE=True
+except ModuleNotFoundError as exc:
+    if exc.name!="defusedxml":
+        raise
+    NATIVE_PRUSA_AVAILABLE=False
 
 
 def _source():
@@ -23,6 +29,7 @@ def _source():
     return faces,points
 
 
+@unittest.skipUnless(NATIVE_PRUSA_AVAILABLE, "Prusa native XML dependency is not installed")
 class NativeMultiSurfaceTests(unittest.TestCase):
     def test_disjoint_native_swatches_keep_distinct_tools(self):
         project=inspect_multi_surface(*_source(),(1,2))
