@@ -1183,7 +1183,7 @@ export default function SlicerPrepareWorkspace({
              "sparse_infill_speed","top_surface_speed",
              "internal_solid_infill_speed","gap_infill_speed","bridge_speed"].includes(key)))) ||
       (prusaMultiPaint && !object.colour_paint?.regions?.length &&
-        (object.modifier_volumes?.length || object.variable_layer_profile?.bands?.length)) ||
+        object.modifier_volumes?.length) ||
       (prusaMultiPaint && object.modifier_volumes?.length &&
         !((object.modifier_volumes.length===1 &&
           ["box","cone","cylinder","disc","sphere","torus"].includes(
