@@ -31,6 +31,92 @@ class SolidThumbnailTests(TestCase):
         self.assertTrue(enriched.endswith(raw))
         self.assertEqual(add_gcode_thumbnails(enriched,mesh_pngs=images),(enriched,()))
 
+    def test_prusa_negative_geometry_uses_shared_boolean_renderer(self):
+        from unittest.mock import patch
+        from scripts.prusa_real_binary_smoke import cube_stl
+        from scripts.prusa_native_colour_composition_smoke import primitive
+        from core.slicer_mesh_thumbnails import prepared_plate_thumbnails
+        item={"asset_id":"model","x_mm":0,"y_mm":0,"z_mm":0,
+              "rotation_deg":0,"scale_percent":100,
+              "modifier_volumes":[primitive("negative",0)]}
+        with patch("core.slicer_mesh_boolean_thumbnails.render_boolean_mesh_thumbnails",
+                   return_value={96:b"small",300:b"large"}) as boolean:
+            result=prepared_plate_thumbnails(
+                [(item,cube_stl())],("#FADD4D",),model_tools=[0])
+        self.assertEqual(result,{96:b"small",300:b"large"})
+        self.assertEqual(len(boolean.call_args.args[0]),1)
+        self.assertEqual(len(boolean.call_args.args[2]),1)
+
+    def test_prusa_painted_v2_facets_use_shared_logical_tool_palette(self):
+        from unittest.mock import patch
+        from core.slicer_mesh_thumbnails import prepared_plate_thumbnails
+        left=((0.,0.,0.),(1.,0.,0.),(0.,1.,0.))
+        right=((3.,0.,0.),(4.,0.,0.),(3.,1.,0.))
+        palette=[{"color":"#F2754E"} for _ in range(4)]
+        valid_paint={"version":2,"signature":"2:verified",
+                     "palette":palette,
+                     "regions":[{"slot":3,"patches":[
+                         {"face":1,"polygon":[list(p) for p in right]}]}]}
+        with (patch("core.slicer_mesh.inspect_stl",
+                    return_value={"triangles":2,"format":"binary"}),
+              patch("core.slicer_plate_3mf._triangles",
+                    return_value=iter([left,right])),
+              patch("core.slicer_plate_3mf._transform",
+                    return_value="1 0 0 0 1 0 0 0 1 0 0 0"),
+              patch("core.slicer_colour_painting.validate_colour_paint",
+                    return_value=valid_paint),
+              patch("core.slicer_mesh_thumbnails.render_mesh_thumbnails",
+                    return_value={96:b"small",300:b"large"}) as render):
+            result=prepared_plate_thumbnails(
+                [({"color":"#F2754E","z_mm":0,"colour_paint":valid_paint},
+                  b"private-stl")],
+                ("#FADD4D","#7C7D7E"), model_tools=[0],
+                paint_tools={3:1})
+        self.assertEqual(result,{96:b"small",300:b"large"})
+        self.assertEqual(render.call_args.args[1],
+                         [(250,221,77),(124,125,126)])
+        self.assertEqual([len(group) for group in render.call_args.args[0]],
+                         [2,1])
+
+    def test_painted_surface_without_verified_tools_does_not_fake_colour(self):
+        from core.slicer_mesh_thumbnails import prepared_plate_thumbnails
+        self.assertEqual(prepared_plate_thumbnails(
+            [({"colour_paint":{"regions":[{"slot":1}]}},b"private-stl")],
+            ("#FADD4D","#7C7D7E")), {})
+
+    def test_closed_ring_has_actual_open_center_not_triangulated_fill(self):
+        def quad(x0,y0,x1,y1):
+            a,b,c,d=((x0,y0,0.),(x1,y0,0.),(x1,y1,0.),(x0,y1,0.))
+            return [(a,b,c),(a,c,d)]
+        # Four mesh strips form a square hole; it is NOT a negative
+        # modifier and its empty centre must remain transparent.
+        ring=(quad(-6,-6,6,-3)+quad(-6,3,6,6)+
+              quad(-6,-3,-3,3)+quad(3,-3,6,3))
+        images=render_mesh_thumbnails([ring],[(250,221,77)])
+        with Image.open(BytesIO(images[300])) as img:
+            self.assertEqual(img.getpixel((150,150))[3],0)
+            self.assertGreater(img.getchannel("A").getextrema()[1],0)
+
+    def test_native_thumbnail_is_preserved_and_path_art_is_not_substituted(self):
+        commands=b"G90\\nM83\\nG1 X0 Y0 E1\\nG1 X5 Y0 E1\\n"
+        unchanged,sizes=add_gcode_thumbnails(
+            commands, allow_path_fallback=False)
+        self.assertEqual((unchanged,sizes),(commands,()))
+        native=(b"; thumbnail begin 96x96 4\\n; dGVz\\n; thumbnail end\\n"
+                +commands)
+        self.assertEqual(add_gcode_thumbnails(
+            native, allow_path_fallback=False),(native,()))
+        # Supplying genuinely evaluated triangles still embeds geometry.
+        geometry=render_mesh_thumbnails([
+            [((0.,0.,0.),(4.,0.,0.),(0.,4.,0.))]],[(250,221,77)])
+        out, embedded=add_gcode_thumbnails(
+            commands, mesh_pngs=geometry, allow_path_fallback=False)
+        self.assertEqual(embedded,(96,300))
+        self.assertTrue(out.endswith(commands))
+        self.assertEqual(
+            [line for line in out.splitlines() if line.startswith(b"G")],
+            [line for line in commands.splitlines() if line.startswith(b"G")])
+
     def test_painted_patch_cannot_cover_an_open_area(self):
         face=((0,0,0),(2,0,0),(0,2,0))
         self.assertTrue(_patch_lies_on_face([(0,0,0),(1,0,0),(0,1,0)],face))
