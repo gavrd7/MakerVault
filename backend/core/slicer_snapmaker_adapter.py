@@ -26,11 +26,14 @@ SHARED_MAPPINGS = {
     "mesh_thumbnails": "slicer_mesh_thumbnails",
     "material_topology": "slicer_material_routing",
 }
+VERIFIED_OFFLINE_FIXTURES = frozenset({
+    "slice_stl", "slice_3mf", "multi_object", "per_object_wall_infill",
+    "two_tool_deposition", "four_tool_deposition",
+})
 PENDING_NATIVE_FIXTURES = frozenset({
-    "slice_stl", "slice_3mf", "multi_object", "multi_tool", "tool_change",
-    "colour_paint", "support_paint", "seam_paint", "fuzzy_skin_paint",
-    "variable_layer_profile", "modifier_volumes", "negative_volumes",
-    "prime_tower", "physical_submission",
+    "physical_tool_change", "colour_paint", "support_paint", "seam_paint",
+    "fuzzy_skin_paint", "variable_layer_profile", "modifier_volumes",
+    "negative_volumes", "prime_tower", "physical_submission",
 })
 
 
@@ -49,7 +52,8 @@ def mapping_contract(engine, version):
         "profile_family": PROFILE_FAMILY,
         "shared_routes": dict(SHARED_MAPPINGS),
         "pending_binary_fixtures": sorted(PENDING_NATIVE_FIXTURES),
-        "native_execution_verified": False,
+        "verified_offline_fixtures": sorted(VERIFIED_OFFLINE_FIXTURES),
+        "native_execution_verified": True,
         "printer_submission_verified": False,
     }
 
