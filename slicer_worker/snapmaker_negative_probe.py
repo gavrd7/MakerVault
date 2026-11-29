@@ -29,6 +29,18 @@ def probe_negative_volume(binary, printer, filament, process):
     from core.slicer_plate_3mf import build_plate_3mf
     from scripts.build_slicer_multimodel_fixture import cube_fixture_stl
 
+    # The native default is sparse infill; the uncut baseline can legitimately
+    # have no paths through a small central 3D region. Raise infill to 100%
+    # only for this disposable acceptance comparison so the control *must*
+    # deposit material in the intended subtractive interior.
+    try:
+        process_config = json.loads(process)
+    except (ValueError, TypeError, UnicodeDecodeError) as exc:
+        raise WorkerError("Invalid native Snapmaker test process.") from exc
+    if not isinstance(process_config, dict):
+        raise WorkerError("Invalid native Snapmaker test process object.")
+    process_config["sparse_infill_density"] = "100%"
+    process = json.dumps(process_config, separators=(",", ":")).encode("utf-8")
     source = cube_fixture_stl(30.0)
     parent = {"instance_id": "snapmaker-negative-fixture",
               "x_mm": 0, "y_mm": 0, "z_mm": 0, "rotation_deg": 0,
