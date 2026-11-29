@@ -86,6 +86,25 @@ class PrusaMixedPlateResearchTests(TestCase):
                  "colour_paint":paint}
         plain={"asset_id":"plain","x_mm":35,"y_mm":0,
                "z_mm":0,"rotation_deg":0,"scale_percent":100}
+        paired={**plain,"modifier_volumes":[
+            primitive("modifier",30),primitive("negative",40)]}
+        compound=build_prusa_multi_colour_candidate(
+            [(painted,source),(paired,source)],printer_ini=xl,
+            colour_tool_indices={1:1},bed_width=360,
+            bed_depth=360,model_tools=[1,3])
+        compound_signed=inspect_prusa_multi_colour(
+            compound,printer_ini=xl,tower=None)
+        self.assertEqual([entry["tool"] for entry in compound_signed],[1,2])
+        from slicer_worker.modifier_gcode_audit import modifier_bounds
+        _boxes,roles=modifier_bounds(
+            compound_signed[1]["volume_project"],"prusaslicer",
+            include_kinds=True)
+        self.assertEqual(roles,["modifier_part","negative_part"])
+        with self.assertRaises(SlicerProfileError):
+            build_prusa_multi_colour_candidate(
+                [(painted,source),(paired,source)],printer_ini=mmu,
+                colour_tool_indices={1:1},bed_width=250,
+                bed_depth=210,model_tools=[1,1])
         for role in ("modifier","negative"):
             with self.subTest(role=role):
                 entry={**plain,"modifier_volumes":[primitive(role,35)]}
