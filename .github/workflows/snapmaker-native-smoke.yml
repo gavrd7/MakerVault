@@ -42,12 +42,20 @@ jobs:
           echo "Snapmaker --help exit: $status (actual G-code acceptance follows)"
           if [ "$status" -eq 124 ]; then exit 1; fi
           if [ "$status" -ne 0 ]; then sed -E 's#(/[^ ]+)+#<path>#g' /tmp/snapmaker-help.txt | head -12 || true; fi
-      - name: Verify genuine U1 four-tool machine profile slices an STL offline
+      - name: Probe extracted AppRun U1 G-code (diagnostic)
+        id: extracted
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
           python3 -m compileall -q scripts/probe_snapmaker_native.py
-          timeout 300s python3 scripts/probe_snapmaker_native.py             --apprun /tmp/snapmaker-extract/squashfs-root/AppRun             --model slicer_worker/fixtures/tetrahedron.stl
+          timeout 300s python3 scripts/probe_snapmaker_native.py --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model slicer_worker/fixtures/tetrahedron.stl
+      - name: Require genuine U1 G-code from official AppImage if AppRun fails
+        if: steps.extracted.outcome == 'failure'
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s python3 scripts/probe_snapmaker_native.py --apprun /tmp/snapmakerorca.AppImage --appimage-extract-and-run --model slicer_worker/fixtures/tetrahedron.stl
       - name: Report what the fixture proves
         if: always()
         run: |
