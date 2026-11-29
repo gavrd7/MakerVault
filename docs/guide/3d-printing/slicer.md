@@ -16,6 +16,19 @@ Native ARM64 slicer support may be added in a later release only after verified 
 
 **Prusa-specific qualification:** The integrated native adapter maps the standard MakerVault model, filament, painting, modifiers and G-code controls into Prusa's native 3MF/INI and CLI flows. MMU (single-nozzle material changer) needs native logical tool selection and a verified wipe/prime tower; XL and INDX (independent heads) use their actual profile-derived head counts without an MMU wipe tower. Material colours in thumbnails are display metadata, not a substitute for the actual native tool assignment. The real 2.9.7 binary was exercised on independent painted models, multi-swatch patterns, painted density modifiers and simultaneous colour/support/seam/fuzzy effects. MMU object-specific variable-layer-height plus multiple materials remains blocked because the pinned native binary does not produce valid output for that combination. Actual physical PrusaLink upload/start and tool-pickup behaviour require separate device/firmware verification.
 
+## Changes merged after v1.7.2 (forthcoming release)
+
+The current tagged application release is **v1.7.2**, published 24 November 2026. Features from merged [PRs #201, #202, #205, #206, #208, #214, #215 and #216](../../POST_V1_7_2_SLICER_CHANGES.md) require a subsequently published app/slicer image pair. The PrusaSlicer branch remains a separate [PR #213](https://github.com/gavrd7/MakerVault/pull/213).
+
+- **Fuller plates:** up to 200 instances are admitted under source-mesh, plate, memory and worker limits; varied models, independently positioned repeated sources and rotated-model clearance have improved. This is not unlimited bed capacity.
+- **Creality single filament:** multi-model standard jobs use a validated, placed STL path without changing CFS/paint/modifier handling.
+- **Large G-code review:** complete-source streamed layer indexing and lossless batches, with **Retry remaining layers** after mobile transport failures, avoid dropping full-detail toolpaths. Heavy prints still require time and memory.
+- **External 3MF import:** **Open project (.3mf)** accepts supported external slicer files via geometry extraction to a new one-plate workbench. **Only geometry is imported**; vendor profiles, paint and editable assembly/plate structure are not restored. MakerVault's own saved projects continue to restore their settings.
+- **Correct thumbnails and material display:** geometry-based isometric previews depict genuine cavities and cuts and signed surface paint, defaulting to actual assigned physical slot colour, then linked spool, then saved/native swatches. An explicit colour override changes **only** preview metadata, never the selected nozzle/material tool.
+- **Native engine management:** installer uses reviewed runtime identity and active installed version to resolve matching official profiles. Preserved engine storage and the four-container deployment are unchanged.
+
+For practical upgrade and troubleshooting steps, read the [post-v1.7.2 changes](../../POST_V1_7_2_SLICER_CHANGES.md).
+
 ## 1. Enable the slicer service
 
 The single `docker-compose.yml` starts MakerVault, PostgreSQL, Redis and the separate combined slicer container named `makervault-slicer` (Compose service `slicer-worker`) for **four long-running containers**.
