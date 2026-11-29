@@ -92,7 +92,7 @@ G-code evidence is still required before enabling each native route:
 - Multi-model/mixed-edit colour combinations beyond the one qualified 2/4-tool source-painted model; native paint swatches are mapped through the reviewed component 3MF route.\n  combinations, including correct material-specific deposition
 - Native support, seam and fuzzy skin painting; variable Z layers are qualified for one upright, unscaled single-material model with actual native Z increments audited.
 - Negative volumes other than the verified single axis-aligned independent world-space box, non-box positive modifiers, composite volumes and mixed modifier operations. The narrowly verified one-model positive local box sparse-density modifier and single-model independent negative box are enabled for offline slicing
-- Prime tower positioning, wipe/flush matrices and U1 changeover behaviour
+- Custom wipe/flush transition matrices and physical U1 changeover behaviour (native tower X/Y and process prime_volume are independently verified offline)
 - More than four tools (only when a selected future machine and genuine
   matching native fixture provide support)
 - Desktop/mobile and profile-workflow end-to-end tests, full cross-engine
