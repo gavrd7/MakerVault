@@ -73,3 +73,47 @@ class PrusaMixedPlateResearchTests(TestCase):
             swapped, printer_ini=printer, tower=(55, 150, 0, 250, 210))
         self.assertEqual([row["tool"] for row in reversed_sources], [0, 1])
         self.assertTrue(reversed_sources[0]["plain_model"])
+
+    def test_independent_xl_plain_neighbour_keeps_explicit_t2_not_t0(self):
+        from slicer_worker.prusa_multi_colour import inspect_prusa_multi_colour
+        from slicer_worker.prusa_offline_contract import (
+            validate_prusa_offline_multi_colour_inputs)
+        from core.slicer_profiles import SlicerProfileError
+        raw, _, _, paint = fixture(include_paint=True)
+        printer = ini("0.4,0.4,0.4,0.4,0.4", "0")
+        left = {"asset_id":"painted","x_mm":-35,"y_mm":0,"z_mm":0,
+                "rotation_deg":0,"scale_percent":100,"colour_paint":paint}
+        right = {"asset_id":"plain","x_mm":35,"y_mm":0,"z_mm":0,
+                 "rotation_deg":0,"scale_percent":100}
+        project = build_prusa_multi_colour_candidate(
+            [(left,raw),(right,raw)], printer_ini=printer,
+            colour_tool_indices={1:1},bed_width=360,bed_depth=360,
+            model_tools=[1,3])
+        signed = inspect_prusa_multi_colour(
+            project,printer_ini=printer,tower=None)
+        self.assertEqual([row["tool"] for row in signed],[1,2])
+        self.assertTrue(signed[1]["plain_model"])
+        with zipfile.ZipFile(io.BytesIO(project)) as archive:
+            config=SafeET.fromstring(archive.read(
+                "Metadata/Slic3r_PE_model.config"))
+        binding=config.findall("./object")[1].find("./volume/metadata[@key='extruder']")
+        self.assertEqual(binding.get("value"),"3")
+        # The worker never infers a painted swatch from the plain T2.
+        from unittest.mock import patch
+        with patch("slicer_worker.prusa_offline_contract.inspect_prusa_multi_colour",
+                   return_value=signed) as inspected:
+            # Independently verified source receipt is interpreted by the
+            # native contract, not by swatch count or physical slot numbers.
+            self.assertFalse(signed[1].get("painted"))
+            inspected.assert_not_called()
+        mmu=ini("0.4,0.4,0.4,0.4,0.4","1")
+        with self.assertRaises(SlicerProfileError):
+            build_prusa_multi_colour_candidate(
+                [(left,raw),(right,raw)],printer_ini=mmu,
+                colour_tool_indices={1:1},bed_width=250,bed_depth=210,
+                model_tools=[1,3])
+        with self.assertRaises(SlicerProfileError):
+            build_prusa_multi_colour_candidate(
+                [(left,raw),(right,raw)],printer_ini=printer,
+                colour_tool_indices={1:1},bed_width=360,bed_depth=360,
+                model_tools=[3,1])
