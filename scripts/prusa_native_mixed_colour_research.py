@@ -307,6 +307,50 @@ def main(binary,vendor):
         print("PASS: genuine XL5 signed painted T1 and plain T2 "
               "native per-object variable-Z:",checked,
               hashlib.sha256(gcode).hexdigest(),flush=True)
+    # The same signed native contract must not assume an XL's five tools.
+    # Exercise the existing audited eight-head INDX-style independent
+    # topology with a painted T1 wall and a plain T7 layer-range model.
+    # This is real 2.9.7 G-code qualification, not firmware/dock proof.
+    from scripts.prusa_native_indx_eight_tool_smoke import candidate_printer
+    indx_printer=candidate_printer(xl_printer)
+    indx_palette=compile_prusa_filament_palette(indx_printer,[
+        "".join(f"{k} = {v}\n" for k,v in sorted({
+            **original,"temperature":str(205+5*i),
+            "first_layer_temperature":str(205+5*i)}.items())).encode()
+        for i in range(8)])
+    indx_plate=build_prusa_multi_colour_candidate(
+        [(left,stl),(layered_right,stl)],printer_ini=indx_printer,
+        colour_tool_indices={1:1},bed_width=360,bed_depth=360,
+        model_tools=[1,8])
+    signed=inspect_prusa_multi_colour(
+        indx_plate,printer_ini=indx_printer,tower=None)
+    if ([item["tool"] for item in signed]!=[1,7] or
+            signed[1]["layer_bands"]!=[(4.,16.,.12)]):
+        raise AssertionError("Eight-tool independent native plain assignment was lost.")
+    validate_prusa_offline_multi_colour_inputs(
+        project=indx_plate,printer=indx_printer,filament=indx_palette,
+        process=xl_process,tools=[1],tower=None)
+    with TemporaryDirectory(prefix="prusa-indx-painted-plain-native-") as tmp:
+        work=Path(tmp)
+        for name,data in (("input.3mf",indx_plate),
+                          ("printer.ini",indx_printer),
+                          ("filament.ini",indx_palette),
+                          ("process.ini",xl_process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-xl-colour.marker").write_text("v1")
+        run_prusa(Path(binary),work,timeout_seconds=300)
+        gcode=(work/"output.gcode").read_bytes()
+        audit_prusa_positive_e(gcode)
+        receipt=audit_prusa_multi_colour_gcode(
+            gcode,indx_plate,printer_ini=indx_printer,tower=None,
+            process_ini=xl_process)
+        if (receipt["per_model_wall_moves"][1][7]["plain"]<20 or
+                receipt["per_model_wall_moves"][1][0]["plain"]>2 or
+                any(receipt["tower_extrusion_moves"].values())):
+            raise AssertionError("Independent T7 material or variable layers were not proven.")
+        print("PASS: real eight-tool independent T1 paint + plain T7 "
+              "per-model variable layers:",receipt,
+              hashlib.sha256(gcode).hexdigest(),flush=True)
 
 if __name__=="__main__":
     main(*sys.argv[1:])
