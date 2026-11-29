@@ -117,6 +117,8 @@ def configured_engines():
             continue
         if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
             continue
+        if key == "snapmakerorca" and version != "2.4.1":
+            continue  # Only the pinned official Snapmaker fork is admitted.
         if key == "bambustudio":
             if version == BAMBU_VERSION:
                 if digest != BAMBU_RUNTIME_SHA256:
