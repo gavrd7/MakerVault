@@ -61,18 +61,47 @@ def build_mixed_object_settings_fixture(*, reverse=False):
     return project
 
 
+
+VARIABLE_LAYER_BANDS = [
+    {"from_mm": 2, "to_mm": 8, "layer_mm": 0.12},
+    {"from_mm": 11, "to_mm": 17, "layer_mm": 0.24},
+]
+
+
+def build_variable_layer_fixture():
+    """Exercise the ordinary MakerVault layer-band 3MF exporter on native U1."""
+    item = {
+        "instance_id": "u1-native-variable-layer",
+        "x_mm": 0, "y_mm": 0, "z_mm": 0,
+        "rotation_deg": 0, "scale_percent": 100,
+        "rotation_xyz_deg": [0, 0],
+        "scale_xyz_percent": [100, 100, 100],
+        "variable_layer_profile": {
+            "version": 1, "bands": VARIABLE_LAYER_BANDS,
+        },
+    }
+    project = build_plate_3mf(
+        [(item, cube_fixture_stl())], bed_width=220, bed_depth=220)
+    validate_worker_3mf(project, allow_orca_layer_ranges=True)
+    return project
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--mixed-object-settings", action="store_true")
+    parser.add_argument("--variable-layers", action="store_true")
     parser.add_argument("--reverse-object-settings", action="store_true")
     args = parser.parse_args()
+    if args.variable_layers and (args.mixed_object_settings or args.reverse_object_settings):
+        parser.error("Variable layer fixture is a separate single-model native test.")
     if args.reverse_object_settings and not args.mixed_object_settings:
         parser.error("Reversed settings require the mixed-object fixture.")
     if args.output.exists() or args.output.is_symlink():
         parser.error("Fixture path already exists.")
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    result = (build_mixed_object_settings_fixture(reverse=args.reverse_object_settings)
+    result = (build_variable_layer_fixture() if args.variable_layers else
+              build_mixed_object_settings_fixture(reverse=args.reverse_object_settings)
               if args.mixed_object_settings else build_fixture())
     args.output.write_bytes(result)
     print(f"Prepared native U1 tool and object settings 3MF: {args.output}")
