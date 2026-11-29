@@ -88,6 +88,8 @@ def main():
     parser.add_argument("--appimage-extract-and-run", action="store_true")
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--gdb", action="store_true", help="CI-only crash backtrace")
+    parser.add_argument("--tower-shift-fixture", action="store_true",
+                        help="Prove native U1 prime-tower X/Y relocation with actual positive-E paths")
     parser.add_argument("--negative-fixtures", action="store_true",
                         help="Offline actual native negative-volume CSG subtraction G-code test")
     parser.add_argument("--modifier-production-validator", action="store_true",
@@ -230,6 +232,19 @@ def main():
                 "via": "MakerVault existing Orca worker",
                 **proof,
             }, sort_keys=True))
+            return
+        if args.tower_shift_fixture:
+            if (args.gdb or args.appimage_extract_and_run or
+                    model_path.suffix.lower() != ".3mf"):
+                parser.error("U1 tower relocation acceptance requires extracted AppRun and a 3MF.")
+            from slicer_worker.snapmaker_tower_probe import probe_tower_relocation
+            proof = probe_tower_relocation(
+                runtime_path, model_path.read_bytes(),
+                (workdir / "printer.json").read_bytes(),
+                (workdir / "filament.json").read_bytes(),
+                (workdir / "process.json").read_bytes(),
+            )
+            print(json.dumps(proof, sort_keys=True))
             return
         if args.modifier_fixtures:
             if args.gdb or args.appimage_extract_and_run or model_path.suffix.lower() != ".stl":
