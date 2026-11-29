@@ -271,8 +271,8 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                     except WorkerError:
                         from .prusa_material_validation import _qualified_topology
                         count,changer=_qualified_topology(printer_ini)
-                        if changer or count!=5 or tool!=1:
-                            raise WorkerError("Native angled multi-model paint requires qualified XL5 T1.")
+                        if changer or not 1<=tool<count:
+                            raise WorkerError("Native angled multi-model paint requires an assigned independent head.")
                         from .prusa_slanted_surface import (
                             inspect_prusa_slanted_surface,_surface_tree)
                         try:
@@ -280,11 +280,13 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                         except WorkerError:
                             # A rotated vertical split wall is not an axis-X/Y
                             # rectangle or a Z-slanted plane. Reuse the signed
-                            # finite-triangle 3-D auditor, scoped to XL5 T1.
+                            # finite-triangle 3-D auditor with the assigned native head.
                             surface=inspect_prusa_curved_surface(
                                 one,tool,allow_planar=True)
                             receipt.append({"tool":tool,"planar_xy":surface,
-                                            "bounds":bounds,"layer_bands":layer_bands})
+                                            "bounds":bounds,"layer_bands":layer_bands,
+                                            **({"volume_project":volume_project}
+                                               if volume_project is not None else {})})
                         else:
                             receipt.append({"tool":tool,"slanted":slanted,
                                             "slanted_index":_surface_tree(
