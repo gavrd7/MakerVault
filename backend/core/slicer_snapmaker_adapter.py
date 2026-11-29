@@ -79,10 +79,13 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
         raise SnapmakerMappingError("Invalid Snapmaker plate objects.")
     if any(not isinstance(item, dict) for item in plate_objects):
         raise SnapmakerMappingError("Invalid Snapmaker plate object.")
-    if native_semantic not in (None, "support_paint", "seam_paint", "fuzzy_skin_paint"):
+    if native_semantic not in (None, "support_paint", "seam_paint", "fuzzy_skin_paint", "support_fuzzy"):
         raise SnapmakerMappingError("Unsupported native Snapmaker semantic mapping.")
     if native_semantic and (native_painted or len(plate_objects) != 1 or
-                            not (plate_objects[0].get(native_semantic) or {}).get("regions")):
+                            not (all((plate_objects[0].get(key) or {}).get("regions")
+                                     for key in ("support_paint", "fuzzy_skin_paint"))
+                                 if native_semantic == "support_fuzzy" else
+                                 (plate_objects[0].get(native_semantic) or {}).get("regions"))):
         raise SnapmakerMappingError("Invalid native Snapmaker semantic painting request.")
     # Avoid silently discarding edits until the fork's native 3MF contract is
     # qualified. Single-material appearance colour is independently allowed.
@@ -119,7 +122,9 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
                 item[key].get("faces") or item[key].get("regions"))
             for key in ("colour_paint", "support_paint", "seam_paint", "fuzzy_skin_paint")
             if not (native_painted and key == "colour_paint") and
-               key != native_semantic
+               (key != native_semantic and not (
+                   native_semantic == "support_fuzzy" and
+                   key in ("support_paint", "fuzzy_skin_paint")))
         )
         # Single-material local positive box modifiers and one independent
         # negative box passed the official U1 2.4.1 native worker and
@@ -164,12 +169,12 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
             mapped = json.loads(derived_process)
             if not isinstance(mapped, dict):
                 raise ValueError("Invalid native process object.")
-            if native_semantic == "support_paint":
+            if native_semantic in ("support_paint", "support_fuzzy"):
                 mapped["enable_support"] = "1"
                 mapped["support_type"] = "normal(manual)"
-            elif native_semantic == "seam_paint":
+            if native_semantic == "seam_paint":
                 mapped["seam_position"] = "random"
-            else:
+            if native_semantic in ("fuzzy_skin_paint", "support_fuzzy"):
                 mapped["fuzzy_skin"] = "none"
                 mapped["fuzzy_skin_point_distance"] = "0.5"
                 mapped["fuzzy_skin_thickness"] = "0.25"
