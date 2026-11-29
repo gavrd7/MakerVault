@@ -160,10 +160,11 @@ class SnapmakerU1NativeSubmissionTests(SimpleTestCase):
 class SnapmakerNativeSubmissionIntegrationTests(SimpleTestCase):
     """Exercise the submit path beyond old offline and paint/variable guards."""
 
+    @patch("core.printer_gcode_submission.transaction.atomic")
     @patch("core.printer_gcode_submission.Printer.objects.select_for_update")
     @patch("core.printer_gcode_submission.FileAsset.objects.filter")
     def test_acknowledged_native_multitool_semantic_job_reaches_normal_printer_lock(
-            self, files, printers):
+            self, files, printers, atomic):
         import uuid
         from core.printer_gcode_submission import submit
         asset = SimpleNamespace(
@@ -183,6 +184,8 @@ class SnapmakerNativeSubmissionIntegrationTests(SimpleTestCase):
             file=SimpleNamespace(size=1234),
         )
         files.return_value.first.return_value=asset
+        from contextlib import nullcontext
+        atomic.side_effect=lambda: nullcontext()
         printers.return_value.get.side_effect=RuntimeError("normal printer locking reached")
         printer=SimpleNamespace(model="Snapmaker U1",catalog_model=None,
                                 printer_manufacturer=SimpleNamespace(name="Snapmaker"))
