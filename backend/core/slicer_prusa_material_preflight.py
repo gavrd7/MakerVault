@@ -659,8 +659,7 @@ def prepare_prusa_offline_multi_colour_candidate(
                     for region in regions))) or
                 (plain and paint) or
                 any(item.get(k) for k in (
-                    "negative_volumes","support_paint",
-                    "seam_paint","fuzzy_skin_paint","material_slot"))):
+                    "negative_volumes","material_slot"))):
             raise SlicerProfileError(
                 "Each painted Prusa model needs valid signed swatches.")
         from .slicer_modifier_volumes import validate_modifier_volumes
@@ -685,6 +684,15 @@ def prepare_prusa_offline_multi_colour_candidate(
                 "Prusa independently painted models require signed native density/cavity volumes.")
         if not plain:
             source_slots.extend(region["slot"] for region in regions)
+        semantic=tuple(key for key in (
+            "support_paint","seam_paint","fuzzy_skin_paint")
+            if (item.get(key) or {}).get("regions"))
+        if semantic and (plain or not changer or native_volumes or
+                item.get("variable_layer_profile") or
+                len({region["slot"] for region in regions})!=1 or
+                colour_tool_indices.get(regions[0]["slot"])!=1):
+            raise SlicerProfileError(
+                "Native MMU mixed semantic paint needs a signed T1 wall without conflicting volumes.")
     if set(source_slots)!=set(colour_tool_indices):
         raise SlicerProfileError(
             "Every independently painted Prusa swatch needs a native tool binding.")
@@ -703,6 +711,12 @@ def prepare_prusa_offline_multi_colour_candidate(
     native_process=apply_prusa_process_overrides(
         resolved_prusa_profile(process_profile),
         {} if process_overrides is None else process_overrides)
+    if any((item.get("support_paint") or {}).get("regions") for item,_ in rows):
+        from .slicer_prusa_process_settings import enable_prusa_painted_support
+        native_process=enable_prusa_painted_support(native_process,enforcers_only=True)
+    if any((item.get("seam_paint") or {}).get("regions") for item,_ in rows):
+        from .slicer_prusa_process_settings import qualify_prusa_seam_process
+        native_process=qualify_prusa_seam_process(native_process,"random")
     filament=compile_prusa_filament_palette(
         printer,[resolved_prusa_profile(profile)
                  for profile in filament_profiles],display_colours=display_colours)
