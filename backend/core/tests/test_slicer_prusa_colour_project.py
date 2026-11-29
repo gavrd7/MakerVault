@@ -1307,6 +1307,33 @@ class PrusaIndependentColourModelProjectTests(TestCase):
                 "rotation_deg":0,"scale_percent":100,"colour_paint":right}
         return [(left,stl),(second,stl)]
 
+    def test_each_mixed_object_keeps_its_own_semantic_channels(self):
+        from core.slicer_prusa_colour_project import build_prusa_multi_colour_candidate
+        from core.slicer_prusa_wipe_tower import add_prusa_native_wipe_tower
+        from slicer_worker.prusa_multi_colour import inspect_prusa_multi_colour
+        left,right=self.two_sources()
+        opposite=right[0]["colour_paint"]["regions"][0]["patches"]
+        signature=right[0]["colour_paint"]["signature"]
+        left[0]["seam_paint"]={
+            "version":2,"signature":signature,
+            "regions":[{"slot":0,"patches":opposite}]}
+        left[0]["fuzzy_skin_paint"]={
+            "version":2,"signature":signature,
+            "regions":[{"slot":0,"patches":opposite}]}
+        project=build_prusa_multi_colour_candidate(
+            [left,right],printer_ini=ini("0.4,0.4,0.4,0.4,0.4","1"),
+            colour_tool_indices={1:1,2:2},bed_width=250,bed_depth=210)
+        project=add_prusa_native_wipe_tower(
+            project,x_mm=55,y_mm=150,rotation_deg=0,
+            bed_width=250,bed_depth=210)
+        receipt=inspect_prusa_multi_colour(
+            project,printer_ini=ini("0.4,0.4,0.4,0.4,0.4","1"),
+            tower=(55,150,0,250,210))
+        self.assertEqual(receipt[0]["semantic_channels"],("fuzzy","seam"))
+        self.assertEqual(receipt[0]["tool"],1)
+        self.assertNotIn("semantic_project",receipt[1])
+        self.assertEqual(receipt[1]["tool"],2)
+
     def test_merged_native_3mf_keeps_per_object_tool_state_and_no_facet_leak(self):
         from core.slicer_prusa_colour_project import (
             build_prusa_multi_colour_candidate)
