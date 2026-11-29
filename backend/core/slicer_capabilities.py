@@ -112,6 +112,16 @@ def native_capabilities(engine, version):
                            "ordinary single-filament Creality slicing and "
                            "printer submission are not approved for this mode."),
             }
+    if engine == "snapmakerorca" and version == "2.4.1":
+        result["variable_layer_profile"] = {
+            "status": "verified",
+            "reason": ("Official unchanged Snapmaker Orca 2.4.1 U1 native binary "
+                       "deposited exact 0.12 mm and 0.24 mm Z increments from "
+                       "MakerVault's shared 3MF layer ranges. One upright "
+                       "unscaled single-material model only, with required "
+                       "post-slice layer-height audit; physical printer "
+                       "submission remains unverified."),
+        }
     if engine == "orcaslicer" and version == "2.5.0":
         result["fuzzy_skin_paint"] = {
             "status": "test_only",
