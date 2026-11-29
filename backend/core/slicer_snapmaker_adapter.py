@@ -87,3 +87,44 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
     except (ValueError, TypeError, UnicodeDecodeError) as exc:
         raise SnapmakerMappingError(str(exc)) from exc
     return derived_process, derived_filament
+
+
+def native_tool_topology(resolved_printer):
+    """Read native tool count from the resolved Snapmaker printer preset.
+
+    The official U1 0.4 nozzle child exposes four nozzle diameters while its
+    fdm_U1 parent contains five defaults. The child override, not a global
+    'four colour' assumption or parent array, is authoritative.
+    This reports slicer tools only; it never establishes physical routing.
+    """
+    import json
+    import math
+    try:
+        native = json.loads(resolved_printer)
+    except (TypeError, ValueError, UnicodeDecodeError) as exc:
+        raise SnapmakerMappingError("Invalid resolved Snapmaker machine preset.") from exc
+    if not isinstance(native, dict):
+        raise SnapmakerMappingError("Invalid resolved Snapmaker machine preset.")
+    nozzles = native.get("nozzle_diameter")
+    if not isinstance(nozzles, list) or not 1 <= len(nozzles) <= 64:
+        raise SnapmakerMappingError("Snapmaker native nozzle topology is missing.")
+    try:
+        diameters = tuple(float(v) for v in nozzles if not isinstance(v, bool))
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise SnapmakerMappingError("Invalid native nozzle diameter.") from exc
+    if len(diameters) != len(nozzles) or any(
+        not math.isfinite(d) or not 0 < d <= 5 for d in diameters
+    ):
+        raise SnapmakerMappingError("Invalid native nozzle diameter.")
+    mmu = native.get("single_extruder_multi_material")
+    if mmu not in (None, "0", "1", 0, 1, False, True):
+        raise SnapmakerMappingError("Unrecognized native material changer flag.")
+    return {
+        "native_tool_count": len(diameters),
+        "nozzle_diameters_mm": list(diameters),
+        "topology": "single_nozzle_changer" if str(mmu) in ("1", "True")
+                    else "independent_toolheads" if len(diameters) > 1
+                    else "single_nozzle",
+        "physical_tool_mapping_verified": False,
+        "printer_submission_verified": False,
+    }
