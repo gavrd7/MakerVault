@@ -109,6 +109,14 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
         )
     except (ValueError, TypeError, UnicodeDecodeError) as exc:
         raise SnapmakerMappingError(str(exc)) from exc
+    # The official 2.4.1 CLI calls normalize_fdm() for each preset before
+    # combining machine and process. Its wipe_tower_filament branch dereferences
+    # nozzle_diameter unconditionally (PrintConfig.cpp:7892-7897), which
+    # SIGSEGVs for native U1 process presets without the machine's nozzle vector.
+    # Keep this correction ephemeral, bound to the exact selected machine.
+    derived_process, derived_filament = prepare_native_cli_compatibility(
+        printer, derived_process, derived_filament
+    )
     return derived_process, derived_filament
 
 
@@ -151,3 +159,37 @@ def native_tool_topology(resolved_printer):
         "physical_tool_mapping_verified": False,
         "printer_submission_verified": False,
     }
+
+def prepare_native_cli_compatibility(printer, process, filament):
+    """Prepare ephemeral Snapmaker 2.4.1 JSON for its unmodified CLI.
+
+    The fork independently normalizes each imported profile before merging
+    machine settings. Supplying the selected native nozzle vector only where
+    wipe_tower_filament demands it avoids an upstream null dereference without
+    changing any stored preset, printing settings, or actual nozzle topology.
+    """
+    import json
+    try:
+        original = [json.loads(process), json.loads(filament)]
+    except (ValueError, TypeError, UnicodeDecodeError) as exc:
+        raise SnapmakerMappingError("Invalid Snapmaker native CLI preset.") from exc
+    if not all(isinstance(row, dict) for row in original):
+        raise SnapmakerMappingError("Invalid Snapmaker native CLI preset.")
+    if not any("wipe_tower_filament" in row and "nozzle_diameter" not in row
+               for row in original):
+        return process, filament
+    if printer is None:
+        raise SnapmakerMappingError("Snapmaker CLI requires the exact selected machine nozzle configuration.")
+    topology = native_tool_topology(printer)
+    nozzles = topology["nozzle_diameters_mm"]
+    fixed = []
+    for raw, row in zip((process, filament), original):
+        if "wipe_tower_filament" in row and "nozzle_diameter" not in row:
+            row["nozzle_diameter"] = list(nozzles)
+            encoded = json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            if len(encoded) > 1024 * 1024:
+                raise SnapmakerMappingError("Snapmaker native CLI preset exceeds the approved size.")
+            fixed.append(encoded)
+        else:
+            fixed.append(raw)
+    return tuple(fixed)
