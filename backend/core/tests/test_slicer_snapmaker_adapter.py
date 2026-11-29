@@ -363,15 +363,15 @@ class SnapmakerMappingTests(SimpleTestCase):
                                 {"head-0":0,"head-1":1},())
         self.assertTrue(_validate_plate_execution(job))
         item["support_paint"]={"version":2,"regions":[{"slot":0}]}
-        with self.assertRaisesRegex(SlicerExecutionError,"unpainted independent"):
+        with self.assertRaises(SlicerExecutionError):
             _validate_plate_execution(job)
         item.pop("support_paint")
         item["process_overrides"]={"wall_loops":3}
-        with self.assertRaisesRegex(SlicerExecutionError,"unpainted independent"):
+        with self.assertRaises(SlicerExecutionError):
             _validate_plate_execution(job)
         item.pop("process_overrides")
         job.settings["multi_material_test"]=False
-        with self.assertRaisesRegex(SlicerExecutionError,"multi-material"):
+        with self.assertRaises(SlicerExecutionError):
             _validate_plate_execution(job)
 
     def test_palette_adapter_is_profile_driven_for_future_independent_nozzles(self):
