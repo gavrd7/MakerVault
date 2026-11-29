@@ -510,7 +510,8 @@ class PrusaVirtualToolDraftTests(TestCase):
         src,_,_,paint=painted_fixture(include_paint=True)
         job.settings["plate_objects"][0]["colour_paint"]=paint
         tools["colour_tools"]=[{"slot":1,"tool":2}]
-        self.resolve(job,filaments,ini("0.4,0.4,0.4","0"))
+        PrusaWorkbenchMaterialTests.resolve(
+            self,job,filaments,ini("0.4,0.4,0.4","0"))
         kind,plan=prepare_prusa_workbench_material(job)
         self.assertEqual(kind,"multi_colour")
         self.assertEqual(plan["tools"],[1,3])
