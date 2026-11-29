@@ -426,6 +426,31 @@ jobs:
         run: |
           echo "- Original U1 native 3MF + upstream version option, T0/T1 painted model: ${{ steps.native_paint_version_two.outcome }} (research only)" >> "$GITHUB_STEP_SUMMARY"
           echo "- Original U1 native 3MF + upstream version option, T0–T3 painted model: ${{ steps.native_paint_version_four.outcome }} (research only)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Generate exact native-labelled component 3MF painted fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --component-wrapper --native-marker --project-palette --output /tmp/snapmaker-u1-native-component-2.3mf
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 4 --component-wrapper --native-marker --project-palette --output /tmp/snapmaker-u1-native-component-4.3mf
+      - name: Probe native U1 component paint T0/T1 with official project version compatibility
+        id: native_component_version_two
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --native-project-paint-tools 2 --official-project-version-compat --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-native-component-2.3mf
+      - name: Probe native U1 component paint T0-T3 with official project version compatibility
+        id: native_component_version_four
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --native-project-paint-tools 4 --official-project-version-compat --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-native-component-4.3mf
+      - name: Record fully native-labelled component project colour evidence
+        if: always() && steps.native_component_version_two.outcome != 'skipped'
+        run: |
+          echo "- Official 3MF component and version-compat T0/T1: ${{ steps.native_component_version_two.outcome }} (research)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Official 3MF component and version-compat T0-T3: ${{ steps.native_component_version_four.outcome }} (research)" >> "$GITHUB_STEP_SUMMARY"
       - name: Probe native U1 project vectors with all four painted tools
         id: painted_vectors_four
         continue-on-error: true
