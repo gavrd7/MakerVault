@@ -90,6 +90,11 @@ def validate_modifier_volumes(raw):
 # Explicit exact-version scope for the first owner-verified, single-material
 # production modifier route. A new binary must re-prove regional G-code effects.
 VERIFIED_NATIVE_MODIFIER_VERSIONS = {
+    # Official unchanged 2.4.1 AppImage: actual worker structural marker,
+    # production positive-E auditor, reversed single-box modifier at two Z
+    # positions and paired region acceptance on U1 (PR #218).
+    # Does NOT include negative, composite, mixed-material or arbitrary shape.
+    "snapmakerorca": "2.4.1",
     "orcaslicer": "2.5.0",
     "crealityprint": "7.3.1",
     "bambustudio": "02.09.01.70",
@@ -164,6 +169,21 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
         raise ValueError("Native region slicing exceeds the bounded model or volume limit.")
     if VERIFIED_NATIVE_MODIFIER_VERSIONS.get(engine) != version:
         raise ValueError("Native modifier engine/version has not passed pinned real-binary acceptance.")
+    if engine == "snapmakerorca":
+        # Real U1 proof is restricted to one printable object and bounded
+        # simple box sparse-density modifiers. Do not extrapolate to the
+        # upstream fork's arbitrary primitives, negatives or combined edits.
+        if len(plate) != 1:
+            raise ValueError("Snapmaker single-model positive modifier fixture is the only approved native variant.")
+        for volume in plate[0].get("modifier_volumes") or []:
+            if (volume.get("kind", "modifier") != "modifier"
+                    or volume.get("shape") != "box"
+                    or set(volume.get("settings") or {}) != {"sparse_infill_density"}
+                    or volume.get("coordinate_space") == "world"):
+                raise ValueError(
+                    "Snapmaker native modifier acceptance currently covers model-local "
+                    "box sparse-infill modifiers only; save other geometry in a draft.")
+
     if len(plate) > 1 and VERIFIED_NATIVE_COMPOSITE_VERSIONS.get(engine) != version:
         raise ValueError("Composite native modifier slicing requires real-binary multi-model acceptance for this engine/version.")
     if not isinstance(settings, dict):
