@@ -267,6 +267,17 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --semantic-motion-fixture seam --verify-seam-front --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-seam-full.3mf
+      - name: Investigate native U1 back, left and right seam enforcers
+        id: native_other_seam_faces
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 360s python3 scripts/probe_snapmaker_native.py --other-seam-faces --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-seam-full.3mf
+      - name: Record native back/left/right seam spatial evidence
+        if: always() && steps.native_other_seam_faces.outcome != 'skipped'
+        run: |
+          echo "- Official U1 back/left/right seam enforcers (separate real G-code A/B): ${{ steps.native_other_seam_faces.outcome }} (research; unverified modes remain gated)" >> "$GITHUB_STEP_SUMMARY"
       - name: Test official U1 full-facet seam enforcer with random native preference
         id: semantic_seam_random
 
