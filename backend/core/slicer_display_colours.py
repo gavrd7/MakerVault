@@ -54,7 +54,8 @@ def apply_native_display_colour(raw, colour):
     # The JSON family exposes default_filament_colour as a filament option.
     # Preserve its native scalar/vector shape; do not invent printer options.
     key = "default_filament_colour"
-    profile[key] = colour if isinstance(profile.get(key), str) else [colour]
+    if key in profile:
+        profile[key] = colour if isinstance(profile[key], str) else [colour]
     if "filament_colour" in profile:
         profile["filament_colour"] = (colour if isinstance(profile["filament_colour"], str)
                                       else [colour])
