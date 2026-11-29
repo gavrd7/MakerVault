@@ -223,7 +223,10 @@ test("Prusa MMU admits only qualified T1 colour with disjoint fuzzy skin",()=>{
 test("Independent MMU painted objects bind native T0 bases to profile-derived swatches",()=>{
   assert.match(prepare,/const prusaMultiPaint=activeEngine==="prusaslicer"/);
   assert.match(prepare,/objects\.length>=2 && objects\.length<=200 && \["mmu","xl","indx"\]\.includes/);
-  assert.match(prepare,/row\.instance_id===object\.instance_id && row\.tool===1/);
+  assert.match(prepare,/row\.instance_id===object\.instance_id &&/);
+  assert.match(prepare,/object\.colour_paint\?\.regions\?\.length \|\| prusaNativeTools\.mode==="mmu"/);
+  assert.match(prepare,/row\.tool<=prusaNativeTools\.tool_count/);
+  assert.match(editor,/model\.colour_paint\?\.regions\?\.length \|\| value\.mode==="mmu"/);
   assert.match(prepare,/row\.tool>=2 && row\.tool<=prusaNativeTools\.tool_count/);
   assert.match(prepare,/prusaSinglePaint \|\| prusaMultiPaint/);
   assert.doesNotMatch(prepare,/prusaMultiPaint && \(object\.modifier_volumes\?\.length \|\|/);
