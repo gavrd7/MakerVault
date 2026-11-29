@@ -109,9 +109,13 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
         )
         actual_layers = isinstance(item.get("variable_layer_profile"), dict) and (
             item["variable_layer_profile"].get("bands"))
-        if actual_paint or actual_layers or item.get("modifier_volumes"):
+        # Single-material native positive box modifiers have passed the
+        # exact official U1 binary through the production worker and its
+        # regional positive-E audit. Admission above still rejects negatives,
+        # world-space objects and all unqualified modifier variants.
+        if actual_paint or actual_layers:
             raise SnapmakerMappingError(
-                "Snapmaker Orca native painting/modifier export requires a verified fixture."
+                "Snapmaker Orca native painting and variable-layer export requires a verified fixture."
             )
     try:
         derived_process, derived_filament = apply_orca_job_overrides(
