@@ -18,7 +18,7 @@ Native ARM64 slicer support may be added in a later release only after verified 
 
 ## Changes merged after v1.7.2 (forthcoming release)
 
-The current tagged application release is **v1.7.2**, published 24 November 2026. Features from merged [PRs #201, #202, #205, #206, #208, #214, #215 and #216](../../POST_V1_7_2_SLICER_CHANGES.md) require a subsequently published app/slicer image pair. The PrusaSlicer branch remains a separate [PR #213](https://github.com/gavrd7/MakerVault/pull/213).
+The current tagged application release is **v1.7.2**, published 24 November 2026. Features from merged [PRs #201, #202, #205, #206, #208, #214, #215 and #216](https://github.com/gavrd7/MakerVault/blob/main/docs/POST_V1_7_2_SLICER_CHANGES.md) require a subsequently published app/slicer image pair. The PrusaSlicer branch remains a separate [PR #213](https://github.com/gavrd7/MakerVault/pull/213).
 
 - **Fuller plates:** up to 200 instances are admitted under source-mesh, plate, memory and worker limits; varied models, independently positioned repeated sources and rotated-model clearance have improved. This is not unlimited bed capacity.
 - **Creality single filament:** multi-model standard jobs use a validated, placed STL path without changing CFS/paint/modifier handling.
@@ -27,7 +27,7 @@ The current tagged application release is **v1.7.2**, published 24 November 2026
 - **Correct thumbnails and material display:** geometry-based isometric previews depict genuine cavities and cuts and signed surface paint, defaulting to actual assigned physical slot colour, then linked spool, then saved/native swatches. An explicit colour override changes **only** preview metadata, never the selected nozzle/material tool.
 - **Native engine management:** installer uses reviewed runtime identity and active installed version to resolve matching official profiles. Preserved engine storage and the four-container deployment are unchanged.
 
-For practical upgrade and troubleshooting steps, read the [post-v1.7.2 changes](../../POST_V1_7_2_SLICER_CHANGES.md).
+For practical upgrade and troubleshooting steps, read the [post-v1.7.2 changes](https://github.com/gavrd7/MakerVault/blob/main/docs/POST_V1_7_2_SLICER_CHANGES.md).
 
 ## 1. Enable the slicer service
 
