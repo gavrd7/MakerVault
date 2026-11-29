@@ -74,6 +74,42 @@ class PrusaMixedPlateResearchTests(TestCase):
         self.assertEqual([row["tool"] for row in reversed_sources], [0, 1])
         self.assertTrue(reversed_sources[0]["plain_model"])
 
+    def test_xl_plain_native_modifier_and_cavity_survive_painted_neighbour(self):
+        from scripts.prusa_native_colour_composition_smoke import primitive
+        from slicer_worker.prusa_multi_colour import inspect_prusa_multi_colour
+        from core.slicer_profiles import SlicerProfileError
+        source, _, _, paint = fixture(include_paint=True)
+        xl=ini("0.4,0.4,0.4,0.4,0.4","0")
+        mmu=ini("0.4,0.4,0.4,0.4,0.4","1")
+        painted={"asset_id":"painted","x_mm":-35,"y_mm":0,
+                 "z_mm":0,"rotation_deg":0,"scale_percent":100,
+                 "colour_paint":paint}
+        plain={"asset_id":"plain","x_mm":35,"y_mm":0,
+               "z_mm":0,"rotation_deg":0,"scale_percent":100}
+        for role in ("modifier","negative"):
+            with self.subTest(role=role):
+                entry={**plain,"modifier_volumes":[primitive(role,35)]}
+                project=build_prusa_multi_colour_candidate(
+                    [(painted,source),(entry,source)],printer_ini=xl,
+                    colour_tool_indices={1:1},bed_width=360,
+                    bed_depth=360,model_tools=[1,3])
+                signed=inspect_prusa_multi_colour(
+                    project,printer_ini=xl,tower=None)
+                self.assertEqual([row["tool"] for row in signed],[1,2])
+                self.assertIn("volume_project",signed[1])
+                from slicer_worker.modifier_gcode_audit import modifier_bounds
+                bounds,kinds=modifier_bounds(
+                    signed[1]["volume_project"],"prusaslicer",
+                    include_kinds=True)
+                self.assertEqual(len(bounds),1)
+                self.assertEqual(kinds,[("modifier_part" if
+                    role=="modifier" else "negative_part")])
+                with self.assertRaises(SlicerProfileError):
+                    build_prusa_multi_colour_candidate(
+                        [(painted,source),(entry,source)],printer_ini=mmu,
+                        colour_tool_indices={1:1},bed_width=250,
+                        bed_depth=210,model_tools=[1,1])
+
     def test_independent_xl_plain_neighbour_keeps_explicit_t2_not_t0(self):
         from slicer_worker.prusa_multi_colour import inspect_prusa_multi_colour
         from core.slicer_profiles import SlicerProfileError
