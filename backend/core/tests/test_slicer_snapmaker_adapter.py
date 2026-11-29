@@ -180,6 +180,34 @@ class SnapmakerMappingTests(SimpleTestCase):
             plate_objects=[edited], process_overrides={}),
             (original, filament))
 
+    @patch("core.slicer_execution.trusted_plate_dimensions", return_value=(220, 220))
+    def test_snapmaker_verified_variable_layers_admitted_unpainted_only(self, _dimensions):
+        from core.slicer_execution import _validate_plate_execution, SlicerExecutionError
+        item = {
+            "instance_id": "a", "asset_id": "mesh-a",
+            "x_mm": 0, "y_mm": 0, "z_mm": 0,
+            "rotation_deg": 0, "rotation_xyz_deg": [0, 0],
+            "scale_percent": 100, "scale_xyz_percent": [100, 100, 100],
+            "variable_layer_profile": {"version": 1, "bands": [
+                {"from_mm": 2, "to_mm": 8, "layer_mm": 0.12},
+                {"from_mm": 11, "to_mm": 17, "layer_mm": 0.24},
+            ]},
+        }
+        job = SimpleNamespace(
+            engine="snapmakerorca", engine_version="2.4.1",
+            printer_profile_id="native-u1", printer_profile=SimpleNamespace(),
+            printer_id="printer-u1", filament_profile_id="native-pla",
+            settings={"plate_objects": [item]},
+        )
+        self.assertTrue(_validate_plate_execution(job))
+        item["scale_percent"] = 110
+        with self.assertRaisesRegex(SlicerExecutionError, "unscaled"):
+            _validate_plate_execution(job)
+        item["scale_percent"] = 100
+        job.settings["multi_material_test"] = True
+        with self.assertRaisesRegex(SlicerExecutionError, "Variable layer"):
+            _validate_plate_execution(job)
+
     def test_real_u1_cli_process_requires_ephemeral_nozzle_vector(self):
         # Reproduces the official 2.4.1 SIGSEGV in normalize_fdm:
         # wipe_tower_filament is in the native process, but nozzle_diameter
@@ -398,5 +426,14 @@ class SnapmakerMappingTests(SimpleTestCase):
         model["modifier_volumes"][0]["shape"] = "box"
         model["modifier_volumes"][0]["kind"] = "negative"
         model["modifier_volumes"][0]["settings"] = {}
-        with self.assertRaisesRegex(SlicerExecutionError, "model-local|negative-volume"):
+        # The official v2.4.1 U1 CLI now proves genuine subtraction of
+        # an independent world-space box, without authorising printer upload.
+        model["modifier_volumes"][0]["coordinate_space"] = "world"
+        self.assertTrue(_validate_plate_execution(job))
+        model["modifier_volumes"][0]["shape"] = "sphere"
+        with self.assertRaisesRegex(SlicerExecutionError, "negative-volume|box"):
+            _validate_plate_execution(job)
+        model["modifier_volumes"][0]["shape"] = "box"
+        model["modifier_volumes"][0]["rotation_xyz_deg"] = [0, 0, 30]
+        with self.assertRaisesRegex(SlicerExecutionError, "axis-aligned"):
             _validate_plate_execution(job)
