@@ -107,6 +107,17 @@ jobs:
         if: always() && steps.u1_prime_tower.outcome != 'skipped'
         run: |
           echo "- U1 official process prime tower deposition (not physical changeover verification): ${{ steps.u1_prime_tower.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Qualify U1 native tower X/Y relocation using moving positive-E toolpaths
+        id: native_tower_position
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --tower-shift-fixture --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-two-tools.3mf
+      - name: Report actual U1 tower position mapping
+        if: always() && steps.native_tower_position.outcome != 'skipped'
+        run: |
+          echo "- Official Snapmaker U1 changed tower X/Y positive-E deposition: ${{ steps.native_tower_position.outcome }} (offline test only, custom UI still gated)" >> "$GITHUB_STEP_SUMMARY"
       - name: Build exact U1 four-independent-head MakerVault 3MF
         shell: bash
         run: |
