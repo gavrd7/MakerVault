@@ -1416,7 +1416,7 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "Snapmaker painted project could not map owned native components: "
                     + str(exc)) from exc
-                if model_format == "stl" and not (prusa_placed_stl or creality_placed_stl) and job.input_asset.sha256 and hashlib.sha256(model).hexdigest() != job.input_asset.sha256:
+        if model_format == "stl" and not (prusa_placed_stl or creality_placed_stl) and job.input_asset.sha256 and hashlib.sha256(model).hexdigest() != job.input_asset.sha256:
             raise SlicerExecutionError("Model contents changed since the job was prepared.")
         stage = "executing the isolated slicer worker"
         soft, _hard = slicer_task_time_limits(
