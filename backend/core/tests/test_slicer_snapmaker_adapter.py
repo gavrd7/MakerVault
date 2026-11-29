@@ -7,7 +7,7 @@ from django.test import SimpleTestCase
 
 from core.slicer_snapmaker_adapter import (
     SnapmakerMappingError, mapping_contract, prepare_job_profiles, native_tool_topology,
-    prepare_native_cli_compatibility,
+    prepare_native_cli_compatibility, prepare_native_multitool_palette,
 )
 from core.slicer_native_resolution import resolved_native_profile
 from core.slicer_execution import _check_profile_integrity
@@ -261,3 +261,26 @@ class SnapmakerMappingTests(SimpleTestCase):
         job.settings["prime_tower"] = {"x": 60, "y": 60}
         with self.assertRaisesRegex(SlicerExecutionError, "tower and flushing"):
             _validate_plate_execution(job)
+
+    def test_native_u1_four_tool_palette_preserves_owner_selected_compatible_profiles(self):
+        printer = b'{"name":"Snapmaker U1 (0.4 nozzle)","nozzle_diameter":["0.4","0.4","0.4","0.4"],"single_extruder_multi_material":"0"}'
+        process = b'{"type":"process","wipe_tower_filament":"0"}'
+        filament = b'{"name":"Snapmaker PLA Basic @U1","compatible_printers":["Snapmaker U1 (0.4 nozzle)"]}'
+        source = tuple(filament for _ in range(4))
+        result = prepare_native_multitool_palette(printer, process, source)
+        self.assertEqual(len(result), 4)
+        self.assertEqual(result, source)
+        self.assertTrue(all(item is filament for item in result))
+        self.assertNotIn(b'nozzle_diameter', filament)
+
+    def test_native_u1_palette_rejects_different_machine_presets_and_excess_tools(self):
+        printer = b'{"name":"Snapmaker U1 (0.4 nozzle)","nozzle_diameter":["0.4","0.4","0.4","0.4"],"single_extruder_multi_material":"0"}'
+        filament = b'{"compatible_printers":["Snapmaker A350 (0.4 nozzle)"]}'
+        with self.assertRaisesRegex(SnapmakerMappingError, "not compatible"):
+            prepare_native_multitool_palette(printer, b"{}", (filament, filament))
+        with self.assertRaisesRegex(SnapmakerMappingError, "two to four"):
+            prepare_native_multitool_palette(printer, b"{}", (b"{}",) * 5)
+        with self.assertRaisesRegex(SnapmakerMappingError, "machine"):
+            prepare_native_multitool_palette(
+                b'{"name":"Snapmaker U1","nozzle_diameter":["0.4"]}',
+                b"{}", (b"{}", b"{}"))
