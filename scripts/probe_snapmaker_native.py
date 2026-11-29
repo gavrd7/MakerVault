@@ -100,6 +100,8 @@ def main():
                         help="Exercise exact worker-native modifier marker and G-code audit")
     parser.add_argument("--modifier-fixtures", action="store_true",
                         help="Offline native modifier A/B G-code regression, no printer")
+    parser.add_argument("--worker-snapmaker-painted", type=int, choices=(2,4),
+                        help="Run pinned native component 3MF through strict MakerVault worker and spatial paint audit")
     parser.add_argument("--worker-contract", action="store_true",
                         help="Run the actual MakerVault isolated Orca runner offline")
     parser.add_argument("--official-project-version-compat", action="store_true",
@@ -123,6 +125,8 @@ def main():
     args = parser.parse_args()
     if args.official_project_version_compat and not args.native_project_paint_tools:
         parser.error("Official project-version research only accepts fixed local paint fixtures.")
+    if args.worker_snapmaker_painted and not args.worker_contract:
+        parser.error("Painted worker qualification requires the isolated worker route.")
     if args.native_project_paint_tools and args.worker_contract:
         parser.error("Native project-vector research cannot override the production worker validator.")
     if not args.apprun.is_file() or not args.model.is_file():
@@ -161,10 +165,15 @@ def main():
             if model_path.suffix.lower() not in {".stl", ".3mf"}:
                 parser.error("Only the MakerVault STL/3MF fixture may be used.")
             shutil.copyfile(model_path, workdir / ("input" + model_path.suffix.lower()))
-            if args.verify_two_tools or args.verify_four_tools or args.verify_painted_tools:
+            if args.verify_two_tools or args.verify_four_tools or args.verify_painted_tools or args.worker_snapmaker_painted:
                 native = (workdir / "filament.json").read_bytes()
-                for index in range(args.verify_painted_tools or (4 if args.verify_four_tools else 2)):
+                for index in range(args.worker_snapmaker_painted or args.verify_painted_tools or (4 if args.verify_four_tools else 2)):
                     (workdir / ("filament-" + str(index) + ".json")).write_bytes(native)
+            if args.worker_snapmaker_painted:
+                # This is not an arbitrary bypass: orca_runner independently
+                # validates original source mesh, fixed component geometry,
+                # selected exact profiles, palette and every native facet.
+                (workdir / "snapmaker-painted-project.marker").write_bytes(b"v1")
             result = run_orca(runtime_path, workdir, timeout_seconds=180)
             proof = verify_gcode(Path(result["gcode_path"]).parent)
             if args.verify_two_tools or args.verify_four_tools:
@@ -180,6 +189,14 @@ def main():
                 proof.update(verify_four_u1_object_tool_regions(raw) if args.verify_four_tools
                              else verify_two_object_tool_regions(raw))
                 proof["native_tool_deposition_verified"] = sorted(expected)
+            if args.worker_snapmaker_painted:
+                from slicer_worker.snapmaker_paint_probe import verify_native_painted_cube
+                from slicer_worker.material_gcode_audit import verify_multi_material_output
+                raw = Path(result["gcode_path"]).read_bytes()
+                expected = set(range(args.worker_snapmaker_painted))
+                verify_multi_material_output(raw, expected)
+                proof.update(verify_native_painted_cube(raw, args.worker_snapmaker_painted))
+                proof["native_component_worker_validated"] = True
             if args.verify_painted_tools:
                 if model_path.suffix.lower() != ".3mf":
                     parser.error("Native U1 painted model requires the exact 3MF fixture.")
