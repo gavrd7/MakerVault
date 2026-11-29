@@ -88,6 +88,10 @@ def main():
     parser.add_argument("--appimage-extract-and-run", action="store_true")
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--gdb", action="store_true", help="CI-only crash backtrace")
+    parser.add_argument("--native-seam-random", action="store_true",
+                        help="Compare official U1 painted seam candidates with random seam preference")
+    parser.add_argument("--verify-seam-front", action="store_true",
+                        help="Require native first outer-wall seam starts on the painted front face")
     parser.add_argument("--semantic-motion-fixture", choices=("support", "seam", "fuzzy"),
                         help="Compare pinned native G-code motion on identical 3MF mesh, with/without paint tags")
     parser.add_argument("--tower-volume-fixture", action="store_true",
@@ -127,6 +131,8 @@ def main():
     args = parser.parse_args()
     if args.official_project_version_compat and not args.native_project_paint_tools:
         parser.error("Official project-version research only accepts fixed local paint fixtures.")
+    if (args.native_seam_random or args.verify_seam_front) and args.semantic_motion_fixture!="seam":
+        parser.error("Native seam research requires the exact seam motion A/B fixture.")
     if args.worker_snapmaker_semantic and not args.worker_contract:
         parser.error("Semantic output qualification requires isolated native worker.")
     if args.worker_snapmaker_painted and not args.worker_contract:
@@ -301,8 +307,15 @@ def main():
                 (workdir / "printer.json").read_bytes(),
                 (workdir / "filament.json").read_bytes(),
                 (workdir / "process.json").read_bytes(),
-                args.semantic_motion_fixture,
+                args.semantic_motion_fixture,seam_random=args.native_seam_random,
             )
+            if args.verify_seam_front:
+                baseline=proof["reference_spatial_evidence"]
+                painted=proof["painted_spatial_evidence"]
+                if (painted.get("front_first_outer_layers",0)<10 or
+                        painted["front_first_outer_layers"]<=baseline.get("front_first_outer_layers",0)):
+                    raise RuntimeError("Snapmaker native seam enforcers did not move outer starts to front face.")
+                proof["front_seam_enforcer_verified"]=True
             print(json.dumps(proof, sort_keys=True))
             return
         if args.tower_volume_fixture:
