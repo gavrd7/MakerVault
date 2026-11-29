@@ -31,7 +31,7 @@ def fixture_core_positive_e_paths(gcode):
     relative_xyz = relative_e = False
     matches = 0
     for raw in gcode.decode("utf-8").splitlines():
-        code = raw.partition(";", 1)[0].strip().upper()
+        code = raw.partition(";")[0].strip().upper()
         cmd = _COMMAND.match(code)
         if cmd is None:
             continue
