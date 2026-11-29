@@ -31,6 +31,7 @@ VERIFIED_OFFLINE_FIXTURES = frozenset({
     "two_tool_deposition", "four_tool_deposition",
     "mixed_two_tool_object_wall_infill", "single_model_variable_layers",
     "single_model_axis_aligned_negative_box", "native_two_tool_prime_tower",
+    "native_independent_toolhead_prime_volume",
 })
 PENDING_NATIVE_FIXTURES = frozenset({
     "physical_tool_change", "colour_paint", "support_paint", "seam_paint",
