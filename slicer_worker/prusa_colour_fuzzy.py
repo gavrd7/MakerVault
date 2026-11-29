@@ -25,6 +25,8 @@ def qualified_prusa_colour_fuzzy(project):
     """Identify only the genuine pinned MMU T1-front/opposite-fuzzy layout."""
     if not isinstance(project,bytes) or not 0<len(project)<=32*1024*1024:
         raise WorkerError("Invalid Prusa native painted fuzzy project.")
+    from .prusa_semantic_view import semantic_view
+    project=semantic_view(project,"fuzzy")
     try:
         with zipfile.ZipFile(io.BytesIO(project)) as archive:
             root=SafeET.fromstring(archive.read(MODEL))
@@ -111,6 +113,8 @@ def qualified_prusa_colour_fuzzy(project):
 
 
 def audit_prusa_colour_fuzzy_gcode(data,project):
+    from .prusa_semantic_view import semantic_view
+    project=semantic_view(project,"fuzzy")
     """Verify the independently painted T0 back-face texture on actual G-code."""
     if not qualified_prusa_colour_fuzzy(project):
         raise WorkerError("Prusa G-code has no qualified selective fuzzy region.")
