@@ -274,12 +274,26 @@ class SnapmakerMappingTests(SimpleTestCase):
         self.assertTrue(all(item is filament for item in result))
         self.assertNotIn(b'nozzle_diameter', filament)
 
+    def test_palette_adapter_is_profile_driven_for_future_independent_nozzles(self):
+        printer = json.dumps({
+            "name": "Native six-tool test fixture",
+            "nozzle_diameter": ["0.4"] * 6,
+            "single_extruder_multi_material": "0",
+        }).encode()
+        raw = b'{"compatible_printers":["Native six-tool test fixture"]}'
+        palette = prepare_native_multitool_palette(
+            printer, b"{}", tuple(raw for _ in range(6)))
+        self.assertEqual(palette, (raw,) * 6)
+        self.assertTrue(all(value is raw for value in palette))
+        # This only tests the adapter. Slice admission must still demand
+        # separate real-binary evidence before enabling six physical tools.
+
     def test_native_u1_palette_rejects_different_machine_presets_and_excess_tools(self):
         printer = b'{"name":"Snapmaker U1 (0.4 nozzle)","nozzle_diameter":["0.4","0.4","0.4","0.4"],"single_extruder_multi_material":"0"}'
         filament = b'{"compatible_printers":["Snapmaker A350 (0.4 nozzle)"]}'
         with self.assertRaisesRegex(SnapmakerMappingError, "not compatible"):
             prepare_native_multitool_palette(printer, b"{}", (filament, filament))
-        with self.assertRaisesRegex(SnapmakerMappingError, "two to four"):
+        with self.assertRaisesRegex(SnapmakerMappingError, "nozzle topology"):
             prepare_native_multitool_palette(printer, b"{}", (b"{}",) * 5)
         with self.assertRaisesRegex(SnapmakerMappingError, "machine"):
             prepare_native_multitool_palette(
