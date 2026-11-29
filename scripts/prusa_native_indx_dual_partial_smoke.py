@@ -72,29 +72,34 @@ def main(binary, vendor):
     row={"asset_id":"native-dual-brush","x_mm":0,"y_mm":0,
          "z_mm":0,"rotation_deg":0,"scale_percent":100,
          "colour_paint":paint}
-    model=build_prusa_colour_candidate(
-        row,stl,printer_ini=printer,colour_tool_indices={1:5,2:7},
-        bed_width=360,bed_depth=360)
-    mask=inspect_prusa_dual_partial(model,(5,7))
-    assert mask["axis"]==1
-    tools=validate_prusa_material_candidate(
-        model,printer_ini=printer,colour=True,independent_colour=True)
-    assert tools["tools"]==(1,6,8)
-    with TemporaryDirectory(prefix="prusa-indx-dual-partial-") as folder:
-        path=Path(folder)
-        for name,content in (
-                ("input.3mf",model),("printer.ini",printer),
-                ("filament.ini",palette),("process.ini",process)):
-            (path/name).write_bytes(content)
-        (path/"prusa-offline-xl-colour.marker").write_text("v1")
-        run_prusa(Path(binary),path,timeout_seconds=300)
-        data=(path/"output.gcode").read_bytes()
-        receipt=audit_prusa_dual_partial_gcode(
-            data,model,printer_ini=printer,
-            tools=(5,7),tower=None)
-        print("PASS: genuine native Prusa INDX eight-head T5/T7 "
-              "opposite painted walls",receipt,
-              "sha256",hashlib.sha256(data).hexdigest(),flush=True)
+    from slicer_worker.prusa_offline_contract import validate_prusa_offline_xl_colour_inputs
+    for selected in ((5,7),(2,4)):
+        model=build_prusa_colour_candidate(
+            row,stl,printer_ini=printer,
+            colour_tool_indices=dict(zip((1,2),selected)),
+            bed_width=360,bed_depth=360)
+        mask=inspect_prusa_dual_partial(model,selected)
+        assert mask["axis"]==1
+        tools=validate_prusa_material_candidate(
+            model,printer_ini=printer,colour=True,independent_colour=True)
+        assert tools["tools"]==tuple(sorted((1,*(t+1 for t in selected))))
+        signed=validate_prusa_offline_xl_colour_inputs(
+            project=model,printer=printer,filament=palette,process=process,
+            tools=list(selected))
+        assert signed["dual_partial"],signed
+        with TemporaryDirectory(prefix="prusa-indx-dual-partial-") as folder:
+            path=Path(folder)
+            for name,content in (
+                    ("input.3mf",model),("printer.ini",printer),
+                    ("filament.ini",palette),("process.ini",process)):
+                (path/name).write_bytes(content)
+            (path/"prusa-offline-xl-colour.marker").write_text("v1")
+            run_prusa(Path(binary),path,timeout_seconds=300)
+            data=(path/"output.gcode").read_bytes()
+            receipt=audit_prusa_dual_partial_gcode(
+                data,model,printer_ini=printer,tools=selected,tower=None)
+            print("PASS: genuine native INDX opposite painted walls",
+                  selected,receipt,hashlib.sha256(data).hexdigest(),flush=True)
 
 
 if __name__=="__main__":
