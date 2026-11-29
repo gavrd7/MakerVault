@@ -393,6 +393,16 @@ jobs:
         run: |
           echo "- Native component-object 3MF painted T0/T1 deposition: ${{ steps.native_component_paint_two.outcome }} (research only)" >> "$GITHUB_STEP_SUMMARY"
           echo "- Native component-object 3MF painted T0-T3 deposition: ${{ steps.native_component_paint_four.outcome }} (research only)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Require native 2-tool painted component through exact isolated worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-painted 2 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-component-paint-2.3mf
+      - name: Require native 4-tool painted component through exact isolated worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-painted 4 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-component-paint-4.3mf
       - name: Probe native U1 project vectors with two painted tools
         id: painted_vectors_two
         continue-on-error: true
