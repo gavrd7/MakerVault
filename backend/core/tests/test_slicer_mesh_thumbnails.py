@@ -3,7 +3,7 @@ from unittest import TestCase
 
 from PIL import Image
 
-from core.slicer_mesh_thumbnails import render_mesh_thumbnails
+from core.slicer_mesh_thumbnails import render_mesh_thumbnails, _patch_lies_on_face, prepared_plate_thumbnails
 from core.slicer_gcode_thumbnails import add_gcode_thumbnails
 
 
