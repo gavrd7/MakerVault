@@ -376,3 +376,13 @@ test("Plain XL and INDX models retain one native density modifier or cavity besi
   assert.match(gate,/Object\.hasOwn\(object\.modifier_volumes\[0\]\?\.settings\|\|\{\},/);
   assert.match(gate,/sparse_infill_density/);
 });
+
+test("Native Prusa MMU 2.9.7 disables unsupported variable-layer editing with exact explanation",()=>{
+  assert.match(prepare,/const prusaMmuVariableLayersUnsupported =/);
+  assert.match(prepare,/activeEngine==="prusaslicer" && prusaNativeTools\?\.mode==="mmu"/);
+  assert.match(prepare,/PrusaSlicer 2\.9\.7 does not generate usable/);
+  assert.match(prepare,/tool\.target==="variable_layers" && prusaMmuVariableLayersUnsupported/);
+  assert.match(prepare,/disabled=\{!variableLayersSelected \|\| prusaMmuVariableLayersUnsupported\}/);
+  assert.match(prepare,/\{prusaMmuVariableLayersUnsupported && <small role="alert">/);
+  assert.match(prepare,/\["xl","indx"\]\.includes\(prusaNativeTools\?\.mode\)/);
+});
