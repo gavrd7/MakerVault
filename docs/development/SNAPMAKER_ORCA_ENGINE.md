@@ -139,14 +139,17 @@ These experiments are CI diagnostics, **not approved MakerVault operations**.
 - **Native split-surface colour:** MakerVault's real polygon-based
   `build_plate_3mf` emitted one painted 20-mm cube with two and four native
   logical tools, and the official v2.4.1 worker did generate G-code. **Both
-  requested palettes emitted only T0**, even when the 3MF contained an
-  upstream-source-recognized `Snapmaker_Orca:3mfVersion` metadata marker.
-  The pinned official fork source `src/libslic3r/Format/bbs_3mf.cpp`
-  recognizes `paint_color` and `mmu_segmentation_facets`, but recognizing
-  3MF facet metadata does *not* prove the CLI has applied a multi-colour
-  segmentation. A fork-specific project/palette conversion is still needed
-  and must pass actual coloured-region toolpath deposition tests before
-  enabling colour painting.
+  requested palettes emitted only T0**. Adding the upstream-recognized
+  `Snapmaker_Orca:3mfVersion` alone did not enable coloured extrusion.
+  Supplying **both** upstream-native `Application=Snapmaker_Orca-2.4.1`
+  and the 3MF version changed the native parser path, but **the exact
+  official CLI rejected that incomplete project with exit 232** rather
+  than producing valid toolpaths. The pinned official fork source
+  `src/libslic3r/Format/bbs_3mf.cpp` recognizes `paint_color` and
+  `mmu_segmentation_facets`, but importing paint metadata does not prove
+  that the CLI applied multi-colour segmentation. An actual fork-native
+  project settings/filament payload with independent positive-E tool
+  deposition is needed before enabling colour painting.
 - **Native negative-volume subtraction:** The same production worker
   structural marker and existing zero-interior-deposition audit accepted
   the generated negative-volume 3MF. However, a controlled uncut reference
