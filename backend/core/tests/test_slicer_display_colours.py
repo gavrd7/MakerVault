@@ -40,6 +40,43 @@ class DisplayColourTests(TestCase):
         self.assertEqual(resolve_job_colours([{"color":"#FFFFFF"}, {"color":"#000000"}]),
                          (None,))
 
+    def test_explicit_user_override_beats_loaded_and_spool_colours(self):
+        objects = [{"color": "#F2754E", "colour_override": "#112233",
+                    "material_slot": {"slot_id": "loaded"}}]
+        self.assertEqual(resolve_job_colours(
+            objects, count=1, slot_colours={"loaded": "#FADD4D"},
+            spool_colour="#7C7D7E"), ("#112233",))
+
+    def test_physical_loaded_colour_beats_saved_model_swatch_and_spool(self):
+        objects = [{"color": "#F2754E",
+                    "material_slot": {"slot_id": "loaded"}}]
+        self.assertEqual(resolve_job_colours(
+            objects, count=1, slot_colours={"loaded": "#FADD4D"},
+            spool_colour="#7C7D7E"), ("#FADD4D",))
+
+    def test_linked_spool_colour_beats_saved_swatch_when_not_loaded(self):
+        self.assertEqual(resolve_job_colours(
+            [{"color": "#F2754E"}], count=1,
+            spool_colour="#FADD4D"), ("#FADD4D",))
+
+    def test_eight_virtual_prusa_tools_preserve_explicit_order(self):
+        objects = [
+            {"color": "#111111", "colour_paint": {
+                "palette": [{"color": "#111111"}] +
+                    [{"color": "#%06X" % (0x101010 + i)} for i in range(7)],
+                "regions": [{"slot": i} for i in range(1, 8)]}},
+            {"color": "#111111"}
+        ]
+        self.assertEqual(resolve_job_colours(
+            objects, count=8, model_tools=[0, 0],
+            paint_tools={i: i for i in range(1, 8)}), (
+                "#111111", *("#%06X" % (0x101010 + i) for i in range(7))))
+
+    def test_equal_priority_conflict_never_guesses_native_tool_colour(self):
+        self.assertEqual(resolve_job_colours(
+            [{"color": "#111111"}, {"color": "#222222"}],
+            count=2, model_tools=[1, 1]), (None, None))
+
     def test_manual_thumbnail_colour_overrides_live_slot(self):
         objects = [{"color": "#F2754E", "display_color_override": "#00FF88",
                     "material_slot": {"slot_id": "gold"}}]
