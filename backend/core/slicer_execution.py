@@ -553,14 +553,15 @@ def _validate_plate_execution(job):
     if job.engine == "snapmakerorca" and settings.get("multi_material_test") is True:
         # Official Snapmaker Orca 2.4.1 passed actual two- and four-tool
         # spatial deposition tests with the existing MakerVault 3MF builder.
-        # Only the proven unpainted, independent-model mapping is approved
-        # here. Painter, modifier, mixed settings and physical submission
-        # have separate native qualification gates.
+        # Combined native two-tool deposition and independent per-object
+        # wall/infill effects also passed the exact U1 official binary A/B
+        # fixture (including reversed settings). Painted models, modifiers
+        # and physical submission retain their separate qualification gates.
         if (not isinstance(objects, list) or not 2 <= len(objects) <= 12
                 or any(not isinstance(row, dict) for row in objects)):
             raise SlicerExecutionError("Snapmaker native multi-tool test needs two to twelve objects.")
         if any(
-            row.get("process_overrides") or row.get("modifier_volumes") or
+            row.get("modifier_volumes") or
             (row.get("colour_paint") or {}).get("regions") or
             (row.get("colour_paint") or {}).get("faces") or
             (row.get("support_paint") or {}).get("regions") or
@@ -570,8 +571,8 @@ def _validate_plate_execution(job):
             for row in objects
         ):
             raise SlicerExecutionError(
-                "Snapmaker four-head native tests currently cover separate "
-                "unpainted models only; save unsupported mixed edits in the draft.")
+                "Snapmaker native multi-tool tests cover unpainted independent "
+                "models and per-object wall/infill only; save other mixed edits in the draft.")
         from .slicer_snapmaker_adapter import native_tool_topology, SnapmakerMappingError
         try:
             native = native_tool_topology(resolved_native_profile(job.printer_profile))
