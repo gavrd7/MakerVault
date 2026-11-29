@@ -96,6 +96,17 @@ class PrusaNativeColourProjectTests(TestCase):
             ("\n".join(commands)+"\n").encode(),project)
         self.assertEqual(result["sampled_layers"],7)
         self.assertEqual(result["matching_layers"],7)
+        other=("\n".join(commands)+"\n").encode()+(
+            b"T2\n;TYPE:External perimeter\nG0 X190 Y190 Z6\nG1 X190.2 Y190 E.02\n")
+        self.assertEqual(audit_prusa_colour_seam_gcode(
+            other,project,model_local=True)["matching_layers"],7)
+        with self.assertRaises(WorkerError):
+            audit_prusa_colour_seam_gcode(other,project)
+        wrong=("\n".join(commands)+"\n").encode()+(
+            f"T2\n;TYPE:External perimeter\nG0 X{x-1:.3f} Y{y:.3f} Z6\n"
+            f"G1 X{x:.3f} Y{y:.3f} E.02\n").encode()
+        with self.assertRaises(WorkerError):
+            audit_prusa_colour_seam_gcode(wrong,project,model_local=True)
         invalid=[line.replace(f"Y{y:.3f}",f"Y{y+40:.3f}")
                  for line in commands]
         with self.assertRaises(WorkerError):
