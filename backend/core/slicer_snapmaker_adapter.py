@@ -62,7 +62,8 @@ def mapping_contract(engine, version):
 
 
 def prepare_job_profiles(*, engine, version, process, filament, plate,
-                         plate_objects, process_overrides, printer_profile=None, printer=None):
+                         plate_objects, process_overrides, printer_profile=None, printer=None,
+                         native_painted=False):
     """Apply existing MakerVault editor controls to ephemeral native JSON.
 
     This is the native-setting preparation step, not an executable slicing
@@ -107,13 +108,20 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
         actual_paint = any(
             isinstance(item.get(key), dict) and (
                 item[key].get("faces") or item[key].get("regions"))
-            for key in ("colour_paint", "support_paint", "seam_paint",
-                        "fuzzy_skin_paint")
+            for key in (("support_paint", "seam_paint", "fuzzy_skin_paint")
+                        if native_painted else
+                        ("colour_paint", "support_paint", "seam_paint",
+                         "fuzzy_skin_paint"))
         )
         # Single-material local positive box modifiers and one independent
         # negative box passed the official U1 2.4.1 native worker and
         # corresponding regional deposition audits. The dedicated modifier
         # validator still rejects unqualified volumes and combinations.
+        if native_painted and (
+                len(plate_objects) != 1 or
+                not (item.get("colour_paint") or {}).get("regions") or
+                (item.get("colour_paint") or {}).get("faces")):
+            raise SnapmakerMappingError("Unqualified Snapmaker native painted project.")
         if actual_paint:
             raise SnapmakerMappingError(
                 "Snapmaker Orca native painting requires a verified fixture."
