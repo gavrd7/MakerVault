@@ -1426,3 +1426,28 @@ class PendingPrinterSubmissionStatusTests(SimpleTestCase):
         response = submission_status(request, printer_id, connection_id, request_id)
         self.assertEqual(json.loads(response.content)["submission"]["status"], "unknown")
         poll.assert_called_once_with(connection)
+
+
+class SnapmakerOfflineSubmissionTests(SimpleTestCase):
+    """No imported fork G-code may reach a printer before native qualification."""
+
+    @patch("core.printer_gcode_submission.FileAsset.objects.filter")
+    def test_snapmaker_gcode_upload_and_print_are_both_blocked(self, lookup):
+        import uuid
+        from core.printer_gcode_submission import submit
+        for metadata in (
+            {"extension": ".gcode", "engine": "snapmakerorca"},
+            {"extension": ".gcode", "engine": "snapmakerorca",
+             "snapmaker_offline_native": True,
+             "printer_submission_verified": False},
+        ):
+            lookup.return_value.first.return_value = SimpleNamespace(
+                metadata=metadata, file=SimpleNamespace(size=4096))
+            for action in ("upload", "print"):
+                with self.subTest(metadata=metadata, action=action):
+                    with self.assertRaisesRegex(GcodeSubmissionError, "offline-only"):
+                        submit(SimpleNamespace(), SimpleNamespace(), {
+                            "confirmed": True, "source": "makervault",
+                            "action": action, "request_id": str(uuid.uuid4()),
+                            "file_asset_id": str(uuid.uuid4()),
+                        })
