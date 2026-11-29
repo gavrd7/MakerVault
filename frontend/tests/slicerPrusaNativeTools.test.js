@@ -386,6 +386,9 @@ test("Native Prusa MMU 2.9.7 disables unsupported variable-layer editing with ex
   assert.match(prepare,/\{prusaMmuVariableLayersUnsupported && <small role="alert">/);
   assert.match(prepare,/objects\.some\(row=>row\.variable_layer_profile\?\.bands\?\.length\)/);
   assert.match(prepare,/Remove the existing layer bands from this draft before slicing/);
+  assert.match(prepare,/Existing bands can be removed here; new bands cannot be added/);
+  assert.match(prepare,/!objects\.some\(row=>row\.variable_layer_profile\?\.bands\?\.length\)/);
+  assert.match(prepare,/disabled=\{!variableLayerBands\.length\}/);
   assert.match(prepare,/Prusa XL\/INDX native layer-height bands are exported and verified/);
   assert.match(prepare,/Native Prusa MMU variable layers are unsupported in 2\.9\.7/);
   assert.match(prepare,/\["xl","indx"\]\.includes\(prusaNativeTools\?\.mode\)/);
