@@ -331,6 +331,17 @@ class SnapmakerMappingTests(SimpleTestCase):
             "independent_toolheads", {row["material_slot"]["slot_id"]: i
                                      for i, row in enumerate(objects)}, ())
         self.assertTrue(_validate_plate_execution(job))
+        # Real U1 binary A/B evidence now qualifies mixing model-local
+        # wall/infill and independent native material selection offline.
+        objects[0]["process_overrides"] = {
+            "wall_loops": 2, "sparse_infill_density": 15}
+        objects[1]["process_overrides"] = {
+            "wall_loops": 5, "sparse_infill_density": 37}
+        self.assertTrue(_validate_plate_execution(job))
+        objects[1]["process_overrides"]["perimeter_speed"] = 80
+        with self.assertRaisesRegex(SlicerExecutionError, "wall and infill"):
+            _validate_plate_execution(job)
+        objects[1]["process_overrides"].pop("perimeter_speed")
         # Never map four logical heads by comparing source slot_index to 0..3.
         self.assertEqual(routing.call_count, 2)
         routing.return_value = ("independent_toolheads",
