@@ -48,7 +48,7 @@ sudo docker compose up -d
 
 Open **`http://YOUR-SERVER-IP:8765`** in your browser and follow the initial setup wizard.
 
-**MakerVault Slicer** is published automatically alongside the main MakerVault GHCR image for each versioned release. It runs in a separate container and supports OrcaSlicer, Creality Print and Bambu Studio. Use the [dedicated slicer guide](https://gavrd7.github.io/MakerVault-docs/slicer/) for installation, engine management, profiles and painting, or the [in-repository reference](docs/guide/3d-printing/slicer.md).
+**MakerVault Slicer** is published automatically alongside the main MakerVault GHCR image for each versioned release. It runs in a separate container and supports OrcaSlicer, Creality Print and Bambu Studio. **The PR #213 integration adds PrusaSlicer** using the same browser workbench and existing native-profile/engine-management framework; it becomes available with the release that merges the PR, not retroactively in older published builds. Use the [dedicated slicer guide](https://gavrd7.github.io/MakerVault-docs/slicer/) for installation, engine management, profiles and painting, or the [in-repository reference](docs/guide/3d-printing/slicer.md).
 
 For detailed instructions, see the [Linux installation guide](docs/guide/getting-started/install.md), [Windows / Docker Desktop guide](docs/guide/getting-started/windows.md), [environment configuration](docs/guide/getting-started/environment.md) and [first sign-in guide](docs/guide/getting-started/first-sign-in.md). Already using MakerVault? Follow the [upgrade guide](docs/guide/administration/updates.md) and [backup guide](docs/guide/administration/backup.md) instead of starting from scratch.
 
@@ -60,13 +60,15 @@ For detailed instructions, see the [Linux installation guide](docs/guide/getting
 | **Projects and bills of materials** | Project workspaces, notes, files, build information, BOMs, quantity-aware stock allocation and cost tracking |
 | **Wiring Lab** | Interactive wiring diagrams, catalogue-aware pin selection, basic electrical checks and JSON/SVG export |
 | **Files and 3D models** | Private files with version history; STL/3MF viewing and analysis; model revisions; printer-fit and orientation assistance; plain-text G-code library with bounded XY path preview, source inspection and save-as-new-version editing |
-| **MakerVault Slicer** | Independently installed OrcaSlicer, Creality Print and Bambu Studio engines; native profiles and build-plate preparation, supports, multicolour, painting, variable layers, G-code review, and per-engine version management |
+| **MakerVault Slicer** | Independently installed OrcaSlicer, Creality Print and Bambu Studio engines, with native PrusaSlicer on the PR #213 integration branch; engine-specific profiles, build-plate preparation, model transforms, multi-tool painting, support/seam/fuzzy editing, native modifiers/negative volumes, variable layers where supported, G-code review and per-engine version management |
 | **G-code transfer and printing** | Explicit upload-only, upload-and-start or start-existing-printer-file workflows from compatible live printer connections; per-adapter file browsing and print verification; Creality K2 CFS mapping where supported (hardware validation varies) |
 | **3D printers and materials** | Printer inventory, filament products, physical spools, reusable spool hardware, printed parts, print history and material/cost reporting |
 | **Live integrations** | Optional local printer monitoring and compatible camera feeds, supported printer controls, Spoolman review and Creality CFS material-database read-only snapshots |
 | **MakerTags** | Printable QR labels, stable `MV-XXXXXXXX` identities, RFID/NFC UID association, reassignment history and verified NTAG215 URLs; **Clean NFC data**, **Remove MakerTag**, and optional clean-before-remove |
 | **Connected Devices** | Certificate-verified HTTPS pairing, device permissions and heartbeats; with **MakerVault Terminal v1.0**, browse records, create MakerTags, scan filament RFID tags and identify physical spools from the handheld |
 | **Search and administration** | Universal search, role-based access, optional OIDC/MFA, account quotas, backups, guarded restore and catalogue-maintenance tools |
+
+**PrusaSlicer integration qualification (PR #213):** Real native PrusaSlicer 2.9.7 slicing was verified for MMU, XL and INDX-style tool topologies, independently coloured models, multiple swatches, painted model modifiers, and combined MMU colour/support/seam/fuzzy effects. MakerVault uses the existing desktop/mobile tools and its engine installer; no separate Prusa application build or Prusa-only workbench is required. The pinned binary has a verified incompatibility with MMU multi-material object-specific variable-layer scheduling, so that combination is rejected instead of silently losing the edit. Physical PrusaLink toolchange/print-start acknowledgement has **not** been claimed from offline slicing tests. See [engine parity acceptance](docs/development/prusa-makervault-parity.md) and the [Prusa engine PR](https://github.com/gavrd7/MakerVault/pull/213).
 
 **G-code availability:** K1 native storage browsing and print-start were tested on a clean stock-firmware installation; K2 native HTTP transfer, Moonraker print-start and K1/K2 same-origin camera previews were also tested. A print-start command is sent only after confirmation, is not silently retried, and counts as verified only after correlated printer telemetry. Proprietary K2 mapped-CFS start and other manufacturer-specific transfers remain subject to hardware/firmware checks. The G-code Library reviews existing output, while MakerVault Slicer generates G-code through an installed and verified native engine; binary BGCODE editing is not supported.
 
@@ -100,7 +102,7 @@ A concise view of what's delivered and where MakerVault may go next. Checkmarks 
 
 ### Available
 
-- [x] Integrated MakerVault Slicer for OrcaSlicer, Creality Print and Bambu Studio, independently installed and explicitly verified through the combined slicer service.
+- [x] Integrated MakerVault Slicer for OrcaSlicer, Creality Print and Bambu Studio, independently installed and explicitly verified through the combined slicer service. PrusaSlicer 2.9.7 integration is completed and verified in [PR #213](https://github.com/gavrd7/MakerVault/pull/213), pending merge/release.
 - [x] Self-hosted Docker deployment, first-run setup, account security and managed backup/restore
 - [x] Electronic component/board catalogues, physical inventory and storage locations
 - [x] Projects, BOMs, stock allocation, files and version history
@@ -115,7 +117,7 @@ A concise view of what's delivered and where MakerVault may go next. Checkmarks 
 ### Planned / under evaluation
 
 
-- [ ] **Additional native slicing engines and interoperability:** build on the existing OrcaSlicer, Creality Print and Bambu Studio integrations after per-engine validation.
+- [ ] **Additional native slicing engines and interoperability:** build on OrcaSlicer, Creality Print and Bambu Studio, plus the completed PrusaSlicer integration in PR #213 after it is released; qualify future engines individually.
 - [ ] **MakerVault Weigh Station:** connected scale/RFID hardware with a removable printable platform (hardware development)
 - [x] **Read-only CFS material-tag decoding**, K2 printer material-database snapshots, scoped online material lookup and explicit physical spool UID association; no CFS tag writing or printer database push
 - [ ] Expanded real-hardware validation and compatibility for printer/camera adapters ([issue #37](https://github.com/gavrd7/MakerVault/issues/37))
@@ -126,7 +128,7 @@ These are roadmap intentions, not promises for the next release.
 ## Project and documentation
 
 - **[MakerVault User Guide](https://gavrd7.github.io/MakerVault-docs/)** ([source](https://github.com/gavrd7/MakerVault-docs)) — installation, daily use, administration and troubleshooting.
-- **[MakerVault Slicer Guide](https://gavrd7.github.io/MakerVault-docs/slicer/)** — a dedicated walkthrough for OrcaSlicer, Creality Print, Bambu Studio, profiles, painting and G-code review.
+- **[MakerVault Slicer Guide](https://gavrd7.github.io/MakerVault-docs/slicer/)** — a dedicated walkthrough for OrcaSlicer, Creality Print, Bambu Studio and the incoming PrusaSlicer integration, including profiles, painting and G-code review.
 - **[MakerVault-Hardware](https://github.com/gavrd7/MakerVault-Hardware)** — terminal firmware, 3D-printable enclosure, wiring and future connected hardware.
 - **[Changelog](CHANGELOG.md)** — release-by-release features and fixes.
 - **[Detailed roadmap](docs/ROADMAP.md)** — delivered milestones, implementation constraints and outstanding validation.
