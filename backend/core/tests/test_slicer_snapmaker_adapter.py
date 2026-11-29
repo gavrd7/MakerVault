@@ -7,6 +7,7 @@ from django.test import SimpleTestCase
 
 from core.slicer_snapmaker_adapter import (
     SnapmakerMappingError, mapping_contract, prepare_job_profiles, native_tool_topology,
+    prepare_native_cli_compatibility,
 )
 from core.slicer_native_resolution import resolved_native_profile
 from core.slicer_execution import _check_profile_integrity
@@ -156,3 +157,39 @@ class SnapmakerMappingTests(SimpleTestCase):
                     else:
                         with self.assertRaisesRegex(SnapmakerMappingError, "not compatible"):
                             prepare_job_profiles(**kwargs)
+
+    def test_real_u1_cli_process_requires_ephemeral_nozzle_vector(self):
+        # Reproduces the official 2.4.1 SIGSEGV in normalize_fdm:
+        # wipe_tower_filament is in the native process, but nozzle_diameter
+        # is only declared in the selected U1 machine JSON.
+        printer = json.dumps({
+            "name": "Snapmaker U1 (0.4 nozzle)",
+            "nozzle_diameter": ["0.4", "0.4", "0.4", "0.4"],
+            "single_extruder_multi_material": "0",
+        }).encode()
+        process = b'{"type":"process","wipe_tower_filament":"0","wall_loops":"3"}'
+        filament = b'{"type":"filament","name":"Snapmaker PLA Basic @U1"}'
+        derived_process, derived_filament = prepare_native_cli_compatibility(
+            printer, process, filament)
+        self.assertEqual(
+            json.loads(derived_process)["nozzle_diameter"], [0.4] * 4)
+        self.assertEqual(derived_filament, filament)
+        self.assertNotIn(b"nozzle_diameter", process)
+        self.assertEqual(json.loads(derived_process)["wall_loops"], "3")
+
+    def test_native_cli_nozzle_compat_does_not_rewrite_other_presets(self):
+        printer = b'{"nozzle_diameter":["0.4","0.4"]}'
+        process = b'{"wall_loops":"2"}'
+        filament = b'{"filament_type":["PLA"]}'
+        self.assertEqual(
+            prepare_native_cli_compatibility(printer, process, filament),
+            (process, filament))
+
+    def test_native_cli_null_dereference_cannot_be_bypassed_with_unknown_machine(self):
+        process = b'{"wipe_tower_filament":"0"}'
+        for machine in (None, b'{}', b'{"nozzle_diameter":[]}',
+                        b'{"nozzle_diameter":["nan"]}'):
+            with self.subTest(machine=machine):
+                with self.assertRaises(SnapmakerMappingError):
+                    prepare_native_cli_compatibility(
+                        machine, process, b'{"type":"filament"}')
