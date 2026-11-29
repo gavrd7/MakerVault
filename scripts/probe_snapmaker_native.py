@@ -88,6 +88,8 @@ def main():
     parser.add_argument("--appimage-extract-and-run", action="store_true")
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--gdb", action="store_true", help="CI-only crash backtrace")
+    parser.add_argument("--semantic-motion-fixture", choices=("support", "seam", "fuzzy"),
+                        help="Compare pinned native G-code motion on identical 3MF mesh, with/without paint tags")
     parser.add_argument("--tower-shift-fixture", action="store_true",
                         help="Prove native U1 prime-tower X/Y relocation with actual positive-E paths")
     parser.add_argument("--negative-fixtures", action="store_true",
@@ -232,6 +234,20 @@ def main():
                 "via": "MakerVault existing Orca worker",
                 **proof,
             }, sort_keys=True))
+            return
+        if args.semantic_motion_fixture:
+            if (args.gdb or args.appimage_extract_and_run or
+                    model_path.suffix.lower() != ".3mf"):
+                parser.error("Native semantic comparison needs extracted AppRun and a validated 3MF.")
+            from slicer_worker.snapmaker_semantic_probe import probe_semantic_effect
+            proof = probe_semantic_effect(
+                runtime_path, model_path.read_bytes(),
+                (workdir / "printer.json").read_bytes(),
+                (workdir / "filament.json").read_bytes(),
+                (workdir / "process.json").read_bytes(),
+                args.semantic_motion_fixture,
+            )
+            print(json.dumps(proof, sort_keys=True))
             return
         if args.tower_shift_fixture:
             if (args.gdb or args.appimage_extract_and_run or
