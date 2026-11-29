@@ -90,6 +90,8 @@ def main():
     parser.add_argument("--gdb", action="store_true", help="CI-only crash backtrace")
     parser.add_argument("--semantic-motion-fixture", choices=("support", "seam", "fuzzy"),
                         help="Compare pinned native G-code motion on identical 3MF mesh, with/without paint tags")
+    parser.add_argument("--tower-volume-fixture", action="store_true",
+                        help="Prove real U1 prime_volume native tower extrusion effect")
     parser.add_argument("--tower-shift-fixture", action="store_true",
                         help="Prove native U1 prime-tower X/Y relocation with actual positive-E paths")
     parser.add_argument("--negative-fixtures", action="store_true",
@@ -246,6 +248,19 @@ def main():
                 (workdir / "filament.json").read_bytes(),
                 (workdir / "process.json").read_bytes(),
                 args.semantic_motion_fixture,
+            )
+            print(json.dumps(proof, sort_keys=True))
+            return
+        if args.tower_volume_fixture:
+            if (args.gdb or args.appimage_extract_and_run or
+                    model_path.suffix.lower() != ".3mf"):
+                parser.error("Native U1 prime-volume acceptance needs extracted AppRun and a 3MF.")
+            from slicer_worker.snapmaker_tower_probe import probe_native_prime_volume
+            proof = probe_native_prime_volume(
+                runtime_path, model_path.read_bytes(),
+                (workdir / "printer.json").read_bytes(),
+                (workdir / "filament.json").read_bytes(),
+                (workdir / "process.json").read_bytes(),
             )
             print(json.dumps(proof, sort_keys=True))
             return
