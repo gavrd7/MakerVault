@@ -196,6 +196,12 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                                 ["modifier_part"], ["negative_part"],
                                 ["modifier_part","negative_part"])):
                         raise ValueError("Plain native regional source is unsupported.")
+                    if len(bounds)==2 and all(
+                            min(a[1],b[1])-max(a[0],b[0])>0.01
+                            for a,b in zip(bounds[0],bounds[1])):
+                        raise ValueError(
+                            "Prusa plain density and cavity volumes overlap; "
+                            "the signed mixed-plate compound must be disjoint.")
                 vertices=resources[index].findall(
                     "./"+NS+"mesh/"+NS+"vertices/"+NS+"vertex")
                 points=[tuple(float(node.get(axis)) for axis in ("x","y","z"))
