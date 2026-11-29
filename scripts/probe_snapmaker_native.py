@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -84,6 +85,8 @@ def main():
     parser.add_argument("--appimage-extract-and-run", action="store_true")
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--gdb", action="store_true", help="CI-only crash backtrace")
+    parser.add_argument("--worker-contract", action="store_true",
+                        help="Run the actual MakerVault isolated Orca runner offline")
     args = parser.parse_args()
     if not args.apprun.is_file() or not args.model.is_file():
         parser.error("Native runtime or model is missing.")
@@ -114,6 +117,20 @@ def main():
         for kind, payload in profiles.items():
             (workdir / (kind + ".json")).write_text(
                 json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        if args.worker_contract:
+            if args.appimage_extract_and_run or args.gdb:
+                parser.error("Worker contract requires an extracted, verified AppRun.")
+            from slicer_worker.orca_runner import run_orca
+            shutil.copyfile(model_path, workdir / "input.stl")
+            result = run_orca(runtime_path, workdir, timeout_seconds=180)
+            proof = verify_gcode(Path(result["gcode_path"]).parent)
+            print(json.dumps({
+                "engine": "snapmakerorca", "version": VERSION,
+                "printer": CHOICES["printer"], "native_tools": len(nozzles),
+                "via": "MakerVault existing Orca worker",
+                **proof,
+            }, sort_keys=True))
+            return
         destination = workdir / "output"
         destination.mkdir()
         cmd = [
