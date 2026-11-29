@@ -1150,8 +1150,6 @@ export default function SlicerPrepareWorkspace({
   const prusaMultiPaint=activeEngine==="prusaslicer" &&
     objects.length>=2 && objects.length<=200 && ["mmu","xl","indx"].includes(prusaNativeTools?.mode) &&
     objects.some(object=>object.colour_paint?.regions?.length) &&
-    objects.every(object=>!object.colour_paint?.regions?.length ||
-      new Set(object.colour_paint.regions.map(region=>region.slot)).size===1) &&
     prusaPaintedSlots.length>=1 && prusaPaintedSlots.length<prusaNativeTools.tool_count &&
     prusaNativeTools?.model_tools?.length===objects.length &&
     objects.every(object=>prusaNativeTools.model_tools.some(row=>
@@ -1302,24 +1300,18 @@ export default function SlicerPrepareWorkspace({
           object.support_paint.regions.length===1 &&
           object.support_paint.regions[0]?.slot===0 &&
           !object.modifier_volumes?.length &&
-          !object.seam_paint?.regions?.length &&
-          !object.fuzzy_skin_paint?.regions?.length &&
           !object.variable_layer_profile?.bands?.length)) ||
       (object.seam_paint?.regions?.length &&
         !(prusaSinglePaint && prusaNativeTools?.mode==="mmu" &&
           prusaPaintedSlots.length===1 &&
           prusaNativeTools?.colour_tools?.[0]?.tool===2 &&
           !object.modifier_volumes?.length &&
-          !object.support_paint?.regions?.length &&
-          !object.fuzzy_skin_paint?.regions?.length &&
           !object.variable_layer_profile?.bands?.length)) ||
       (object.fuzzy_skin_paint?.regions?.length &&
         !(prusaSinglePaint && prusaNativeTools?.mode==="mmu" &&
           prusaPaintedSlots.length===1 &&
           prusaNativeTools?.colour_tools?.[0]?.tool===2 &&
           !object.modifier_volumes?.length &&
-          !object.support_paint?.regions?.length &&
-          !object.seam_paint?.regions?.length &&
           !object.variable_layer_profile?.bands?.length)) ||
       (object.colour_paint?.regions?.length &&
         !(prusaSinglePaint || prusaMultiPaint))) &&
