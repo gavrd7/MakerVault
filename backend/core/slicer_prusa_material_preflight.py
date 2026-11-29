@@ -657,14 +657,13 @@ def prepare_prusa_offline_multi_colour_candidate(
         plain=not regions
         if ((not plain and (not isinstance(regions,list) or
                 any(not isinstance(region,dict) or type(region.get("slot")) is not int
-                    for region in regions) or
-                len({region["slot"] for region in regions})!=1)) or
+                    for region in regions))) or
                 (plain and paint) or
                 any(item.get(k) for k in (
                     "negative_volumes","support_paint",
                     "seam_paint","fuzzy_skin_paint","material_slot"))):
             raise SlicerProfileError(
-                "Each painted Prusa model needs one signed swatch; plain models must remain T0.")
+                "Each painted Prusa model needs valid signed swatches.")
         from .slicer_modifier_volumes import validate_modifier_volumes
         try:
             native_volumes=validate_modifier_volumes(item.get("modifier_volumes"))
