@@ -121,7 +121,9 @@ def main():
             if args.appimage_extract_and_run or args.gdb:
                 parser.error("Worker contract requires an extracted, verified AppRun.")
             from slicer_worker.orca_runner import run_orca
-            shutil.copyfile(model_path, workdir / "input.stl")
+            if model_path.suffix.lower() not in {".stl", ".3mf"}:
+                parser.error("Only the MakerVault STL/3MF fixture may be used.")
+            shutil.copyfile(model_path, workdir / ("input" + model_path.suffix.lower()))
             result = run_orca(runtime_path, workdir, timeout_seconds=180)
             proof = verify_gcode(Path(result["gcode_path"]).parent)
             print(json.dumps({
