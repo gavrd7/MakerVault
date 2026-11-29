@@ -106,7 +106,9 @@ class PrusaQueuedMaterialLifecycleTests(TestCase):
         from core.slicer_output import store_generated_gcode
         from core.slicer_mesh_thumbnails import render_mesh_thumbnails
         from core.slicer_gcode_thumbnails import THUMBNAIL
-        from core.tests.test_slicer_gcode_thumbnails import actual_commands
+        def actual_commands(raw):
+            return [line.strip() for line in raw.splitlines()
+                    if line.strip() and not line.lstrip().startswith(b";")]
         geometry=render_mesh_thumbnails([
             [((0.,0.,0.),(10.,0.,0.),(0.,10.,0.))]],[(250,221,77)])
         self.job.settings["plate_volumes"]=[{"id":"world-cavity","kind":"negative"}]
