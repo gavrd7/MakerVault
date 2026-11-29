@@ -213,6 +213,15 @@ requested effect, not merely that a 3MF was accepted.
   against the arbitrary split-surface patches on exact unchanged geometry;
   this isolates unsupported native facet mappings from small-area clipping
   without silently treating metadata as T1–T3 deposition evidence.
+- **Official U1 prime-volume print setting is now empirically qualified**
+  through MakerVault's existing `prime_volume` process override, rather
+  than through a false CFS/AMS directional flush-matrix mapping. With
+  unchanged official 2.4.1 U1 process/printer/filament and the same
+  independently routed T0/T1 plate, changing `prime_volume` from 15 to
+  90 mm³ increased genuine moving **prime-tower positive-E from
+  1,335.423 to 4,962.362 mm** while preserving both model toolheads.
+  CI now requires this response. This establishes process tuning only,
+  not user-defined independent-head purge scripts or real printer firmware.
 - **Custom flushing:** U1 has independently reported nozzle/toolheads,
   while Orca's current MakerVault directional `flush_volumes_matrix`
   adapter is for a **single-nozzle** CFS/AMS changer. Do not apply that
