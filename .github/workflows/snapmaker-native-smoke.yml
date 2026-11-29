@@ -69,6 +69,27 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model slicer_worker/fixtures/tetrahedron.stl
+      - name: Build standard MakerVault multi-object and per-object settings 3MF fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_slicer_multimodel_fixture.py --output /tmp/snapmaker-u1-plate.3mf --compound-output /tmp/snapmaker-u1-compound.3mf --object-output /tmp/snapmaker-u1-overrides.3mf
+      - name: Require actual U1 native single-material multi-object plate G-code
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-compound.3mf
+      - name: Probe native independent-object placement and wall/infill settings
+        id: object_settings
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-overrides.3mf
+      - name: Report independent-object fixture separately from basic plate
+        if: always() && steps.object_settings.outcome != 'skipped'
+        run: |
+          echo "- Independent per-object wall/infill fixture: ${{ steps.object_settings.outcome }} (advisory until toolpath-differentiation audit)" >> "$GITHUB_STEP_SUMMARY"
       - name: Report what the fixture proves
         if: always()
         run: |
