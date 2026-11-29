@@ -1171,8 +1171,12 @@ def process_queued_job(job_id):
                     material_result['tool_bindings'] if material_result is not None else None)
         except (ValueError, OSError, OverflowError, MemoryError):
             logger.warning('Solid thumbnail rendering unavailable for job %s', job.pk, exc_info=True)
-        asset = (store_generated_gcode(job.pk, output, mesh_pngs=mesh_pngs)
-                 if mesh_pngs else store_generated_gcode(job.pk, output))
+        # For jobs with source geometry, never replace a missing/unsupported
+        # solid render with an incorrect toolpath approximation. Imported
+        # G-code without a model still uses the legacy bounded fallback.
+        asset = store_generated_gcode(
+            job.pk, output, mesh_pngs=mesh_pngs,
+            allow_path_fallback=not bool(plate))
         # Prepare GPU-friendly overviews outside the HTTP request and outside
         # the slicing transaction. The task is advisory: queue outages must
         # never turn a successfully stored slice into a failed job.
