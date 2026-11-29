@@ -149,6 +149,7 @@ def audit_prusa_colour_seam_gcode(data,project,*,model_local=False):
                     op in ("G1","G01") and delta>1e-6 and
                     role=="external perimeter" and
                     all(n is not None for n in (*old.values(),*pos.values())) and
+                    abs(old["X"]-pos["X"])+abs(old["Y"]-pos["Y"])>1e-7 and
                     footprint[0]<=old["X"]<=footprint[1] and
                     footprint[2]<=old["Y"]<=footprint[3] and
                     footprint[0]<=pos["X"]<=footprint[1] and
