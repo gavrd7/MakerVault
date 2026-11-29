@@ -194,6 +194,48 @@ jobs:
         if: always() && steps.negative.outcome != 'skipped'
         run: |
           echo "- Native single-model negative-volume real G-code audit: ${{ steps.negative.outcome }} (offline native subtraction evidence; required regression)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Build exact U1 native semantic mask fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          for kind in baseline support seam fuzzy; do
+            python3 scripts/build_snapmaker_semantic_fixture.py --kind "$kind" --output "/tmp/snapmaker-semantic-$kind.3mf"
+          done
+      - name: Require native U1 baseline semantic-mesh G-code
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-baseline.3mf
+      - name: Probe native U1 support enforcer facet import
+        id: semantic_support
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-support.3mf
+      - name: Probe native U1 seam enforcer facet import
+        id: semantic_seam
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-seam.3mf
+      - name: Probe native U1 painted-only fuzzy skin facet import
+        id: semantic_fuzzy
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-fuzzy.3mf
+      - name: Record Snapmaker U1 semantic native-3MF compatibility only
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "- Support facet 3MF native import: ${{ steps.semantic_support.outcome }} (G-code effect unqualified)"
+            echo "- Seam facet 3MF native import: ${{ steps.semantic_seam.outcome }} (G-code effect unqualified)"
+            echo "- Fuzzy facet 3MF native import: ${{ steps.semantic_fuzzy.outcome }} (G-code effect unqualified)"
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Generate genuine one-model native U1 two/four-colour painted 3MF projects
         shell: bash
         run: |
