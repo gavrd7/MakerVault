@@ -89,8 +89,8 @@ The following tools remain editable in saved MakerVault projects but **must
 not silently disappear during slicing**. Real exact-v2.4.1 Snapmaker 3MF and
 G-code evidence is still required before enabling each native route:
 
-- Multi-model/mixed-edit colour combinations beyond the one qualified 2/4-tool source-painted model; native paint swatches are mapped through the reviewed component 3MF route.\n  combinations, including correct material-specific deposition
-- Native support, seam and fuzzy skin painting; variable Z layers are qualified for one upright, unscaled single-material model with actual native Z increments audited.
+- Multi-model/mixed-edit colour combinations beyond the one qualified 2/4-tool source-painted model. The existing colour editor maps through the verified native component 3MF route; no mask is dropped.
+- Seam painting, support blockers and mixed support/fuzzy/colour combinations. Single-model native **support enforcers and selective fuzzy skin** have now passed genuine local positive-E controls and the isolated worker. Variable Z layers are independently qualified on one upright single-material model.
 - Negative volumes other than the verified single axis-aligned independent world-space box, non-box positive modifiers, composite volumes and mixed modifier operations. The narrowly verified one-model positive local box sparse-density modifier and single-model independent negative box are enabled for offline slicing
 - Custom wipe/flush transition matrices and physical U1 changeover behaviour (native tower X/Y and process prime_volume are independently verified offline)
 - More than four tools (only when a selected future machine and genuine
@@ -225,14 +225,28 @@ requested effect, not merely that a 3MF was accepted.
   verified on T0/T1 and T0–T3. Additional mixed features, painted multiple
   objects, physical toolhead transitions and release workflow checks remain
   unverified.
-- **Support/seam/fuzzy:** `scripts/build_snapmaker_semantic_fixture.py`
-  creates strictly fingerprinted source polygons using the existing
-  `build_plate_3mf` export. The isolated worker tests original official
-  U1 import for each channel. A second A/B comparison removes **only**
-  `paint_supports`, `paint_seam` or `paint_fuzzy_skin` attributes from the
-  same split geometry and checks native G-code **motion**, not file size
-  or comments. Motion changes alone do not yet prove correct localized
-  supports, seam placement or fuzzy texture. All three remain gated.
+- **Support enforcer: qualified for one-model offline U1 slicing.**
+  `scripts/build_snapmaker_semantic_fixture.py` creates the same source
+  overhang with and without its `paint_supports=4` polygons. The native
+  A/B measured **1,079 positive-E support moves beneath the painted right
+  ledge, zero under the unpainted left ledge and zero when removing the
+  annotation**. The exact worker production-placed 3MF also produced
+  **852 model-region support-E moves** using the original U1 process and
+  native `normal(manual)` support setting. The existing shared painted facet
+  builder, 3MF validator and per-job output audit now support this one
+  upright single-material enforcer mode; blockers remain gated.
+- **Selective fuzzy: qualified for one-model offline U1 slicing.**
+  Identical source-facet A/B produced **3,323 short outer-wall extrusion
+  moves on the painted front face versus zero on the unpainted back**, and
+  the exact production worker route produced **3,905 short model-region
+  native outer-wall E moves**. MakerVault uses Orca's native
+  `fuzzy_skin=none` painted-only mode plus the same validated polygon
+  export. Other mixed edits remain separately gated.
+- **Seam painting still needs localized proof.** Its native `paint_seam`
+  importer changes G-code under a source-identical A/B test, but the
+  initial seam-start audit remained at the unpainted rear face. Full-facet
+  and alternate native random-preference fixtures are in CI; an arbitrary
+  G-code difference is *not* accepted as seam parity.
 - **User-positioned prime tower now mapped for offline U1 2.4.1 multi-tool jobs:**
   the unchanged binary's exact two-run positive-E centroid comparison
   showed **+30.0 mm X / +10.0 mm Y** displacement for those native
@@ -267,8 +281,10 @@ requested effect, not merely that a 3MF was accepted.
 
 ### Next parity implementation
 
-Finalize **the production worker and backend regression checks** for the now-
-proven generic component-wrapped T0–T3 paint route. The independent negative-box route now has affirmative native evidence;
-expand other cutter geometries only after further fixture comparisons. Continue native support/seam/fuzzy painting,
-variable layers and prime-tower/flush controls using the same exact-fixture
-approach, while retaining physical U1 printer submission protection.
+Finalize the mandatory native support/fuzzy production regression checks
+and isolated backend tests, then use the native full-facet seam A/B research
+to determine whether painted front-face seam selection is actually enforced
+before enabling the final semantic paint mode. Retain the exact binary and
+owner-native profile requirements, validate any further modifier combinations
+with real positive-E regions, and qualify physical U1 toolchanges/submission
+separately before claiming a print-ready release.
