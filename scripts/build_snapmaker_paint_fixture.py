@@ -5,6 +5,9 @@ generator. Three separate face pairs may carry distinct native paint tools.
 No screenshot, simulated G-code, physical printer or duplicate slicer.
 """
 import argparse
+import io
+import zipfile
+from xml.etree import ElementTree as ET
 from pathlib import Path
 import sys
 
@@ -12,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT))
 
-from core.slicer_plate_3mf import _triangles, build_plate_3mf
+from core.slicer_plate_3mf import NS, _triangles, build_plate_3mf
 from core.slicer_native_support_paint import _fingerprint
 from scripts.build_slicer_multimodel_fixture import cube_fixture_stl
 from slicer_worker.three_mf_validation import validate_worker_3mf
@@ -20,7 +23,31 @@ from slicer_worker.three_mf_validation import validate_worker_3mf
 PRINTER_ID = "11111111-1111-4111-8111-111111111111"
 
 
-def build(colours):
+def mark_official_snapmaker_project(data):
+    """Test upstream source-recognized Snapmaker 3MF version metadata.
+
+    Snapmaker/OrcaSlicer v2.4.1 bbs_3mf.cpp imports
+    Snapmaker_Orca:3mfVersion. It is not yet established whether this
+    discriminator changes facet-paint import or CLI print preparation.
+    """
+    with zipfile.ZipFile(io.BytesIO(data)) as source:
+        members = [(name, source.read(name)) for name in source.namelist()]
+    ET.register_namespace("", NS)
+    result = io.BytesIO()
+    with zipfile.ZipFile(result, "w", compression=zipfile.ZIP_DEFLATED) as target:
+        for name, raw in members:
+            if name == "3D/3dmodel.model":
+                root = ET.fromstring(raw)
+                marker = ET.Element("{" + NS + "}metadata",
+                                    {"name": "Snapmaker_Orca:3mfVersion"})
+                marker.text = "2"
+                root.insert(0, marker)
+                raw = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+            target.writestr(name, raw)
+    return result.getvalue()
+
+
+def build(colours, *, native_marker=False):
     if colours not in (2, 4):
         raise ValueError("Only exact two/four native U1 face fixture variants exist.")
     raw = cube_fixture_stl()
@@ -69,6 +96,8 @@ def build(colours):
     project = build_plate_3mf(
         [(item, raw)], bed_width=220, bed_depth=220,
         native_tool_indices=[0], native_colour_tools=mapping)
+    if native_marker:
+        project = mark_official_snapmaker_project(project)
     validate_worker_3mf(project, native_tool_count=colours)
     return project
 
@@ -77,11 +106,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--colours", type=int, choices=(2, 4), required=True)
+    parser.add_argument("--native-marker", action="store_true",
+                        help="Add official source-recognized Snapmaker 3MF version marker")
     args = parser.parse_args()
     if args.output.exists() or args.output.is_symlink():
         parser.error("Output fixture already exists.")
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_bytes(build(args.colours))
+    args.output.write_bytes(build(args.colours, native_marker=args.native_marker))
     print(f"MakerVault one-model {args.colours}-tool native colour facet fixture: {args.output}")
 
 
