@@ -268,8 +268,20 @@ def main():
                     expected, seam_source = make(
                         "seam", preserve_native_placement=True,
                         full_facet=True, return_source=True)
-                    if expected != model_path.read_bytes():
-                        raise RuntimeError("Native front seam model has changed.")
+                    # ZIP timestamps/headers are not semantic geometry.
+                    # Compare *every* member's actual bytes so the native
+                    # painted facets, placements and metadata must still be
+                    # identical to the trusted generated fixture.
+                    import io, zipfile
+                    with zipfile.ZipFile(io.BytesIO(expected)) as reference, \
+                            zipfile.ZipFile(model_path) as submitted:
+                        names = reference.namelist()
+                        if (len(names) != len(set(names)) or
+                                names != submitted.namelist() or
+                                any(reference.read(name) != submitted.read(name)
+                                    for name in names)):
+                            raise RuntimeError(
+                                "Native front seam model members differ from the trusted fixture.")
                     from core.slicer_snapmaker_seam_audit import audit_snapmaker_front_seam
                     proof.update(audit_snapmaker_front_seam(
                         Path(result["gcode_path"]).read_bytes(), seam_source,
