@@ -11,6 +11,7 @@ from core.slicer_snapmaker_adapter import (
 )
 from core.slicer_native_resolution import resolved_native_profile
 from core.slicer_execution import _check_profile_integrity
+from core.slicer_capabilities import native_capabilities
 
 
 class SnapmakerMappingTests(SimpleTestCase):
@@ -25,6 +26,14 @@ class SnapmakerMappingTests(SimpleTestCase):
         self.assertNotIn("negative_volumes", contract["pending_binary_fixtures"])
         self.assertIn("physical_tool_change", contract["pending_binary_fixtures"])
         self.assertIn("process_controls", contract["shared_routes"])
+
+    def test_editor_reports_only_actually_qualified_native_surface_features(self):
+        caps = native_capabilities("snapmakerorca", "2.4.1")
+        self.assertEqual(caps["variable_layer_profile"]["status"], "verified")
+        for key in ("colour_paint", "support_paint",
+                    "seam_paint", "fuzzy_skin_paint"):
+            self.assertNotIn(caps[key]["status"], {"verified", "test_only"})
+        # The same state contract feeds desktop and mobile via the Slicer API.
 
     def test_no_fallback_to_stock_orca_version(self):
         for engine, version in (
