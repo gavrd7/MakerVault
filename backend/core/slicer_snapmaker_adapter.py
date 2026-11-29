@@ -29,11 +29,13 @@ SHARED_MAPPINGS = {
 VERIFIED_OFFLINE_FIXTURES = frozenset({
     "slice_stl", "slice_3mf", "multi_object", "per_object_wall_infill",
     "two_tool_deposition", "four_tool_deposition",
+    "mixed_two_tool_object_wall_infill", "single_model_variable_layers",
+    "single_model_axis_aligned_negative_box", "native_two_tool_prime_tower",
 })
 PENDING_NATIVE_FIXTURES = frozenset({
     "physical_tool_change", "colour_paint", "support_paint", "seam_paint",
-    "fuzzy_skin_paint", "variable_layer_profile", "modifier_volumes",
-    "negative_volumes", "prime_tower", "physical_submission",
+    "fuzzy_skin_paint", "unqualified_modifier_combinations",
+    "custom_prime_tower_settings", "custom_flushing", "physical_submission",
 })
 
 
@@ -107,12 +109,10 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
             for key in ("colour_paint", "support_paint", "seam_paint",
                         "fuzzy_skin_paint")
         )
-        actual_layers = isinstance(item.get("variable_layer_profile"), dict) and (
-            item["variable_layer_profile"].get("bands"))
-        # Single-material native positive box modifiers have passed the
-        # exact official U1 binary through the production worker and its
-        # regional positive-E audit. Admission above still rejects negatives,
-        # world-space objects and all unqualified modifier variants.
+        # Single-material local positive box modifiers and one independent
+        # negative box passed the official U1 2.4.1 native worker and
+        # corresponding regional deposition audits. The dedicated modifier
+        # validator still rejects unqualified volumes and combinations.
         if actual_paint:
             raise SnapmakerMappingError(
                 "Snapmaker Orca native painting requires a verified fixture."
