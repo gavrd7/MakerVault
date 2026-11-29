@@ -5,6 +5,9 @@ import re
 from .runner import WorkerError
 from .material_gcode_audit import MOVE, E_AXIS
 
+# Fixture-only positions, not a production printer or plate restriction.
+POSITIONS=((-60,-30),(0,-30),(60,-30),(-60,40),(0,40),(60,40))
+
 _WORD=re.compile(r"(?:^|\s)([XY])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=\s|$)")
 
 
@@ -17,7 +20,6 @@ def verify_native_mixed_bed(gcode):
     """
     if not isinstance(gcode,bytes) or not 0<len(gcode)<=90*1024*1024:
         raise WorkerError("Invalid native U1 heterogeneous plate G-code.")
-    from scripts.build_snapmaker_mixed_plate_fixture import POSITIONS
     centres=[(110+x,110+y) for x,y in POSITIONS]
     counts=[0]*len(centres)
     x=y=e=0.
