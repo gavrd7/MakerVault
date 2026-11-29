@@ -32,15 +32,50 @@ def build_fixture():
     return result
 
 
+
+def build_mixed_object_settings_fixture(*, reverse=False):
+    """Qualify native two-tool assignment AND independent object controls together.
+
+    The previous official tests prove these features separately. This project
+    exercises both on the same original two-cube plate. No native slicer fork,
+    source model rewriting or independent geometry pipeline is involved.
+    """
+    source = cube_fixture_stl()
+    overrides = [
+        {"wall_loops": 2, "sparse_infill_density": 15},
+        {"wall_loops": 5, "sparse_infill_density": 37},
+    ]
+    if reverse:
+        overrides.reverse()
+    objects = [({
+        "instance_id": f"u1-mixed-{i}",
+        "x_mm": x, "y_mm": 0, "z_mm": 0,
+        "rotation_deg": 0, "scale_percent": 100,
+        "rotation_xyz_deg": [0, 0],
+        "scale_xyz_percent": [100, 100, 100],
+        "process_overrides": overrides[i],
+    }, source) for i, x in enumerate((-35, 35))]
+    project = build_plate_3mf(
+        objects, bed_width=220, bed_depth=220, native_tool_indices=[0, 1])
+    validate_worker_3mf(project, native_tool_count=2)
+    return project
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--mixed-object-settings", action="store_true")
+    parser.add_argument("--reverse-object-settings", action="store_true")
     args = parser.parse_args()
+    if args.reverse_object_settings and not args.mixed_object_settings:
+        parser.error("Reversed settings require the mixed-object fixture.")
     if args.output.exists() or args.output.is_symlink():
         parser.error("Fixture path already exists.")
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_bytes(build_fixture())
-    print(f"Prepared four-tool native U1 3MF: {args.output}")
+    result = (build_mixed_object_settings_fixture(reverse=args.reverse_object_settings)
+              if args.mixed_object_settings else build_fixture())
+    args.output.write_bytes(result)
+    print(f"Prepared native U1 tool and object settings 3MF: {args.output}")
 
 
 if __name__ == "__main__":
