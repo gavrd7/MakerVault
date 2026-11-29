@@ -30,23 +30,7 @@ class ReleaseImageContractTests(unittest.TestCase):
 
     def test_backend_frontend_and_release_guidance_versions_match(self):
         backend = (ROOT / "backend/makervault/version.py").read_text()
-        match = re.search(r'^VERSION = "([0-9]+\\.[0-9]+\\.[0-9]+)"
-        dockerfile = (ROOT / "Dockerfile").read_text()
-        compose = (ROOT / "docker-compose.yml").read_text()
-        self.assertIn("ARG MAKERVAULT_SLICER_ENGINE_IMAGE_DIGEST", dockerfile)
-        self.assertIn("ARG MAKERVAULT_SLICER_WORKER_IMAGE", dockerfile)
-        self.assertIn("ENV MAKERVAULT_SLICER_WORKER_IMAGE=", dockerfile)
-        self.assertIn("MAKERVAULT_SLICER_ENGINE_IMAGE_DIGEST=", dockerfile)
-        self.assertIn("ghcr.io/gavrd7/makervault-slicer:latest", compose)
-        self.assertNotIn("ghcr.io/gavrd7/makervault-slicer:1.7.0", compose)
-        self.assertNotIn("      MAKERVAULT_SLICER_ENGINE_IMAGE_DIGEST:", compose)
-        self.assertNotIn("      MAKERVAULT_SLICER_WORKER_IMAGE:", compose)
-        self.assertIn("slicer_worker.combined_service", compose)
-
-
-if __name__ == "__main__":
-    unittest.main()
-, backend, re.M)
+        match = re.search(r'^VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$', backend, re.M)
         self.assertIsNotNone(match)
         version = match.group(1)
         frontend = json.loads((ROOT / "frontend/package.json").read_text())
