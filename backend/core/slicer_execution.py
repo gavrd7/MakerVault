@@ -1496,6 +1496,18 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "Multi-colour test G-code did not pass the native tool/extrusion audit."
                 ) from exc
+        if snapmaker_semantic:
+            stage = "auditing exact native U1 support/fuzzy deposition on the model"
+            from .slicer_snapmaker_semantic_audit import audit_snapmaker_semantic_output
+            width, depth = trusted_plate_dimensions(job.printer_profile)
+            try:
+                audit_snapmaker_semantic_output(
+                    output, source_models[0], bed_width=width, bed_depth=depth,
+                    kind=snapmaker_semantic)
+            except (ValueError, MaterialGcodeAuditError) as exc:
+                raise SlicerExecutionError(
+                    "Snapmaker 2.4.1 did not produce qualified native "
+                    "support/fuzzy model-region toolpaths.") from exc
         if snapmaker_painted:
             stage = "auditing native U1 painted model-region material deposition"
             from .slicer_snapmaker_paint_audit import audit_snapmaker_painted_model
