@@ -59,6 +59,10 @@ def verify_native_mixed_bed(gcode):
             continue
         if not MOVE.match(code):
             continue
+        # G0 travel commands may carry E for calibration/retraction, but
+        # they cannot establish actual deposited source material.
+        if command not in ("G1", "G01"):
+            continue
         xy={key:float(value) for key,value in _WORD.findall(code)}
         old_x,old_y=x,y
         x=(xy["X"] if absolute_xyz else x+xy["X"]) if "X" in xy else x
