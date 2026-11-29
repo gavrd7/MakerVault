@@ -992,6 +992,23 @@ def process_queued_job(job_id):
             profiles[1] = apply_creality_plate(
                 profiles[2], material_result["filament_profiles"][0],
                 job.plate, job.printer_profile)[1]
+        # Resolve display colours after all native physics/bed overrides.
+        # Bind only to the already validated logical palette, never bay IDs.
+        from .slicer_display_colours import resolve_loaded_job_colours, apply_job_palette
+        if material_result is None:
+            display_colours = resolve_loaded_job_colours(job, plate)
+            profiles[1], _ = apply_job_palette(profiles[1], None, display_colours)
+        else:
+            display_colours = resolve_loaded_job_colours(
+                job, plate, material_result["tool_bindings"],
+                len(material_result["filament_profiles"]))
+            # Preserve the established Creality/Bambu project palette.
+            if material_result.get("tool_colours"):
+                display_colours = tuple(value or previous for value, previous in
+                                        zip(display_colours, material_result["tool_colours"]))
+                material_result["tool_colours"] = display_colours
+            profiles[1], material_result["filament_profiles"] = apply_job_palette(
+                profiles[1], material_result["filament_profiles"], display_colours)
         if has_native_modifiers and job.engine == "crealityprint":
             # Preserve the proven native 7.3.1 external-component project
             # structure without ever treating modifier meshes as printables.
@@ -1042,7 +1059,8 @@ def process_queued_job(job_id):
                 model = add_bambu_project_settings(
                     model, printer=profiles[0], process=profiles[2],
                     filaments=material_result["filament_profiles"],
-                    tool_colours=colours, version=job.engine_version)
+                    tool_colours=tuple(value or previous for value, previous in
+                                       zip(display_colours, colours)), version=job.engine_version)
             except (SlicerProfileError, ValueError, TypeError) as exc:
                 raise SlicerExecutionError(
                     "Bambu multi-material project settings could not be validated: "
@@ -1143,7 +1161,27 @@ def process_queued_job(job_id):
                     "heights. The generated G-code has not been approved or stored."
                 ) from exc
         stage = "validating and storing generated G-code"
-        asset = store_generated_gcode(job.pk, output)
+        mesh_pngs = None
+        try:
+            from .slicer_mesh_thumbnails import prepared_plate_thumbnails
+            from .slicer_gcode_thumbnails import THUMBNAIL, _native_thumbnail_replacement
+            native_invalid = (THUMBNAIL.search(output)
+                              and _native_thumbnail_replacement(output) != output)
+            if plate and (not THUMBNAIL.search(output) or native_invalid) and not (
+                    job.engine == "crealityprint" and
+                    (job.settings or {}).get("creality_auto_arrange_offline") is True):
+                mesh_pngs = prepared_plate_thumbnails(
+                    source_models, display_colours,
+                    material_result['tool_bindings'] if material_result is not None else None,
+                    plate_volumes=(job.settings or {}).get('plate_volumes'))
+        except (ValueError, OSError, OverflowError, MemoryError):
+            logger.warning('Solid thumbnail rendering unavailable for job %s', job.pk, exc_info=True)
+        # For jobs with source geometry, never replace a missing/unsupported
+        # solid render with an incorrect toolpath approximation. Imported
+        # G-code without a model still uses the legacy bounded fallback.
+        asset = store_generated_gcode(
+            job.pk, output, mesh_pngs=mesh_pngs,
+            allow_path_fallback=not bool(plate))
         # Prepare GPU-friendly overviews outside the HTTP request and outside
         # the slicing transaction. The task is advisory: queue outages must
         # never turn a successfully stored slice into a failed job.

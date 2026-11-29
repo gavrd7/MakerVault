@@ -369,6 +369,16 @@ export default function SlicerPrepareWorkspace({
   };
   const validSlotColor = slot => /^#[0-9a-f]{6}$/i.test(slot?.color_hex || "")
     ? slot.color_hex.toUpperCase() : null;
+  const effectivePreviewColour = model => {
+    if (model.display_color_override) return model.display_color_override;
+    const mapping = model.material_slot;
+    if (mapping && String(mapping.printer_id) === String(printerId)) {
+      const live = liveMaterials.find(slot => String(slot.id) === String(mapping.slot_id));
+      const reported = validSlotColor(live);
+      if (reported) return reported;
+    }
+    return model.color;
+  };
   const slotName = slot => (slot.product_name || slot.material || "Unknown filament") +
     " · " + (slot.system_label || "Printer") + " slot " + ((slot.slot_index ?? 0) + 1);
   // A physical slot selection is an advisory project mapping, independent of
@@ -383,7 +393,8 @@ export default function SlicerPrepareWorkspace({
       slot_index: Number(slot.slot_index ?? 0),
     };
     updatePlate(latest.current.map(item => item.instance_id === instanceId
-      ? { ...item, ...(hex ? {color:hex} : {}), material_slot:materialSlot } : item));
+      ? { ...item, ...(hex ? {color:hex} : {}), material_slot:materialSlot,
+          display_color_override: undefined } : item));
     if (hex) onManualColorChange?.(instanceId);
     setFilamentPickerId("");
     setFilamentNotice("Assigned " + slotName(slot) +
@@ -1956,7 +1967,7 @@ export default function SlicerPrepareWorkspace({
                 : "Intended slot: " + slotName(liveSlot) + " (draft mapping only)";
               return <>
                 <span className="slicerPrepareModelSwatch slicerPrepareMaterialSwatch"
-                  style={{ background: object.color, color: materialTextColor(object.color) }}
+                  style={{ background: effectivePreviewColour(object), color: materialTextColor(effectivePreviewColour(object)) }}
                   title={liveSlot ? (rawMaterial || "Unknown material") : "Model preview colour"}
                   aria-hidden="true">{material}</span>
                 <span className="slicerPrepareModelName">{objects.findIndex(row=>row.instance_id===object.instance_id) + 1}. {itemName(object)}</span>
@@ -1973,6 +1984,25 @@ export default function SlicerPrepareWorkspace({
               setSolidRequest({kind:"text",editTargetId:object.instance_id,
                 id:Date.now()+Math.random()});
             }}>Edit text</button>}
+          <label className="slicerModelDisplayColour">
+            Thumbnail colour
+            <input type="color" disabled={!canEdit || busy}
+              aria-label={"Manual thumbnail colour for " + itemName(object)}
+              value={effectivePreviewColour(object)}
+              onChange={event => {
+                const hex = event.target.value.toUpperCase();
+                updatePlate(latest.current.map(row => row.instance_id === object.instance_id
+                  ? {...row, display_color_override: hex} : row));
+                onManualColorChange?.(object.instance_id);
+              }}/>
+          </label>
+          {object.display_color_override && <button type="button"
+            disabled={!canEdit || busy}
+            onClick={() => updatePlate(latest.current.map(row =>
+              row.instance_id === object.instance_id
+                ? {...row, display_color_override: undefined} : row))}>
+            Use loaded filament colour
+          </button>}
           <button type="button" className="slicerModelChangeFilament"
             disabled={!canEdit || busy || (!liveMaterials.length && !object.material_slot)}
             aria-expanded={filamentPickerId === object.instance_id}

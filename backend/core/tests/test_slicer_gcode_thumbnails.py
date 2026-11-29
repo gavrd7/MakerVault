@@ -174,3 +174,30 @@ class SlicerGcodeThumbnailTests(SimpleTestCase):
             return [line.strip() for line in raw.splitlines()
                     if line.strip() and not line.lstrip().startswith(b";")]
         self.assertEqual(actual_commands(out), actual_commands(SAMPLE))
+
+    def test_corrupt_native_thumbnail_is_replaced_only_when_mesh_available(self):
+        from core.slicer_mesh_thumbnails import render_mesh_thumbnails
+        face = [((0, 0, 0), (10, 0, 0), (0, 10, 0))]
+        images = render_mesh_thumbnails([face], [(250, 221, 77)])
+        broken = (SAMPLE + b"; thumbnail begin 96x96 4\n"
+                  b"; dGVz\n; thumbnail end\n")
+        self.assertEqual(add_gcode_thumbnails(broken), (broken, ()))
+        repaired, sizes = add_gcode_thumbnails(broken, mesh_pngs=images,
+                                               allow_path_fallback=False)
+        self.assertEqual(sizes, (96, 300))
+        self.assertEqual(self._extract(repaired), [(96, 96), (300, 300)])
+        self.assertNotIn(b"; dGVz", repaired)
+        commands = lambda raw: [line for line in raw.splitlines()
+                                 if line.strip() and not line.lstrip().startswith(b";")]
+        self.assertEqual(commands(repaired), commands(SAMPLE))
+
+    def test_valid_native_png_is_not_replaced_by_shared_mesh(self):
+        from core.slicer_mesh_thumbnails import render_mesh_thumbnails
+        images = render_mesh_thumbnails(
+            [[((0, 0, 0), (10, 0, 0), (0, 10, 0))]], [(250, 221, 77)])
+        encoded = base64.b64encode(images[96])
+        native = (SAMPLE + b"; thumbnail begin 96x96 " +
+                  str(len(encoded)).encode("ascii") + b"\n" +
+                  b"; " + encoded + b"\n; thumbnail end\n")
+        self.assertEqual(add_gcode_thumbnails(native, mesh_pngs=images),
+                         (native, ()))
