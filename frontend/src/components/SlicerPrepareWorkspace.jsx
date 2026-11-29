@@ -2797,12 +2797,9 @@ export default function SlicerPrepareWorkspace({
         {objects.some(item => (item.fuzzy_skin_paint?.regions || []).length > 0) &&
           engineCapabilities.fuzzy_skin_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
-            Selective fuzzy skin is an experimental native painting feature.
-            Creality 7.3.x currently requires one upright, unscaled,
-            colour-painted CFS model with two assigned filaments; Orca 2.5.0
-            supports its separate offline test route. Check the process fuzzy
-            settings and actual outer-wall texture paths against an unpainted
-            baseline. Experimental G-code is not approved for printer submission.
+            {activeEngine==="snapmakerorca"
+              ? "Snapmaker Orca 2.4.1 selectively paints fuzzy skin on one upright, unscaled single-material model. The original U1 native binary and spatial output audit verify texture is deposited on painted faces only. Offline slicing is available; physical U1 submission is not yet approved."
+              : "Selective fuzzy skin is experimental. Creality 7.3.x requires one upright, unscaled, colour-painted CFS model with two assigned filaments; Orca 2.5.0 has a separate offline route. Inspect the generated outer-wall paths; test G-code is not approved for printer submission."}
           </p>}
         {objects.some(item => (item.seam_paint?.regions || []).length > 0) &&
           engineCapabilities.seam_paint?.status === "test_only" &&
@@ -2815,10 +2812,9 @@ export default function SlicerPrepareWorkspace({
         {objects.some(item => (item.support_paint?.regions || []).length > 0) &&
           engineCapabilities.support_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
-            Support painting is an experimental offline native test. Creality 7.3.x
-            requires one upright, unscaled colour-painted CFS model and two assigned
-            filaments. Enable supports in the process profile and inspect the
-            generated supports; experimental G-code is not print-approved.
+            {activeEngine==="snapmakerorca"
+              ? "Snapmaker Orca 2.4.1 supports one single-material model with native manual support enforcer painting. The unchanged U1 slicer generated support extrusion beneath the painted overhang, with none beneath the identical unpainted overhang. The slicer audits actual support deposition; physical U1 printing is not yet approved."
+              : "Support painting is an experimental offline native test. Creality 7.3.x requires one upright, unscaled colour-painted CFS model and two assigned filaments. Enable supports in the process profile and inspect the generated supports; experimental G-code is not print-approved."}
           </p>}
         {objects.some(item => (item.variable_layer_profile?.bands || []).length > 0) &&
           engineCapabilities.variable_layer_profile?.status === "test_only" &&
