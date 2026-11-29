@@ -79,3 +79,16 @@ class SolidThumbnailTests(TestCase):
         self.assertEqual(prepared_plate_thumbnails(
             [({"colour_paint":{"regions":[{"slot":1}]}},b"private-stl")],
             ("#FADD4D","#7C7D7E")), {})
+
+    def test_closed_ring_has_actual_open_center_not_triangulated_fill(self):
+        def quad(x0,y0,x1,y1):
+            a,b,c,d=((x0,y0,0.),(x1,y0,0.),(x1,y1,0.),(x0,y1,0.))
+            return [(a,b,c),(a,c,d)]
+        # Four mesh strips form a square hole; it is NOT a negative
+        # modifier and its empty centre must remain transparent.
+        ring=(quad(-6,-6,6,-3)+quad(-6,3,6,6)+
+              quad(-6,-3,-3,3)+quad(3,-3,6,3))
+        images=render_mesh_thumbnails([ring],[(250,221,77)])
+        with Image.open(BytesIO(images[300])) as img:
+            self.assertEqual(img.getpixel((150,150))[3],0)
+            self.assertGreater(img.getchannel("A").getextrema()[1],0)
