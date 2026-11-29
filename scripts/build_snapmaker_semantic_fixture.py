@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 import zipfile
 import io
+import struct
 from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,10 +27,46 @@ ATTRIBUTES = {"support": "paint_supports", "seam": "paint_seam",
               "fuzzy": "paint_fuzzy_skin"}
 
 
+def overhang_fixture_stl():
+    """Watertight T-bracket with two downward-facing overhang ledges.
+
+    Unlike the original cube, a manual support enforcer beneath the right
+    ledge has a meaningful unsupported region in actual native G-code.
+    The left identical ledge is an unpainted spatial control.
+    """
+    faces = []
+    def quad(a, b, c, d):
+        faces.extend(((a, b, c), (a, c, d)))
+    y0, y1 = -8.0, 8.0
+    # Central pillar: 20 x 16 x 15 mm
+    a, b, z0, z1 = -10.0, 10.0, 0.0, 15.0
+    quad((a,y0,z0),(a,y1,z0),(b,y1,z0),(b,y0,z0))
+    quad((a,y0,z0),(a,y0,z1),(a,y1,z1),(a,y1,z0))
+    quad((b,y0,z0),(b,y1,z0),(b,y1,z1),(b,y0,z1))
+    quad((a,y0,z0),(b,y0,z0),(b,y0,z1),(a,y0,z1))
+    quad((a,y1,z0),(a,y1,z1),(b,y1,z1),(b,y1,z0))
+    # Upper cap: 40 x 16 x 5 mm; shared central underside omitted.
+    a, b, z0, z1 = -20.0, 20.0, 15.0, 20.0
+    quad((a,y0,z1),(b,y0,z1),(b,y1,z1),(a,y1,z1))
+    quad((a,y0,z0),(a,y0,z1),(a,y1,z1),(a,y1,z0))
+    quad((b,y0,z0),(b,y1,z0),(b,y1,z1),(b,y0,z1))
+    quad((a,y0,z0),(b,y0,z0),(b,y0,z1),(a,y0,z1))
+    quad((a,y1,z0),(a,y1,z1),(b,y1,z1),(b,y1,z0))
+    # Only outside edges beneath the cap are external.
+    quad((-20,y0,15),(-20,y1,15),(-10,y1,15),(-10,y0,15))
+    right_underside_start = len(faces)
+    quad((10,y0,15),(10,y1,15),(20,y1,15),(20,y0,15))
+    data = b"".join(
+        struct.pack("<12fH",0,0,1,*p,*q,*r,0) for p,q,r in faces)
+    return (b"MakerVault native U1 asymmetric support ledge".ljust(80,b" ") +
+            struct.pack("<I",len(faces))+data), (right_underside_start,
+                                                 right_underside_start+1)
+
+
 def make(kind):
     if kind not in KINDS:
         raise ValueError("Unknown native semantic paint fixture.")
-    source = cube_fixture_stl()
+    source, support_face_ids = overhang_fixture_stl() if kind == "support" else (cube_fixture_stl(), (4, 5))
     triangles = list(_triangles(source))
     lower = [min(v[a] for tri in triangles for v in tri) for a in range(3)]
     upper = [max(v[a] for tri in triangles for v in tri) for a in range(3)]
@@ -44,7 +81,7 @@ def make(kind):
     }
     if KINDS[kind] is not None:
         patches = []
-        for index in (4, 5):
+        for index in support_face_ids:
             vertices = local[index]
             center = [sum(p[a] for p in vertices) / 3 for a in range(3)]
             polygon = [
