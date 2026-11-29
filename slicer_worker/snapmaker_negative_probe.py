@@ -5,7 +5,6 @@ runner, structurally validate the 3MF project, then require the same
 positive-E subtraction auditor used by the isolated worker.
 """
 import json
-import shutil
 import tempfile
 import uuid
 from pathlib import Path
@@ -16,6 +15,26 @@ from .modifier_acceptance_probe import regional_extrusion
 from .three_mf_validation import validate_worker_3mf
 from .runner import WorkerError
 
+
+
+def _crosses_core(x, y, nx, ny):
+    """Clip a planar segment against the open cutter core.
+
+    Long infill lines may cross the cavity even if both endpoints and the
+    midpoint are outside it. Tangencies alone do not deposit inside it.
+    """
+    lo, hi = 0.0, 1.0
+    for start, end in ((x, nx), (y, ny)):
+        delta = end - start
+        if abs(delta) < 1e-12:
+            if not 105 < start < 115:
+                return False
+            continue
+        a, b = sorted(((105 - start) / delta, (115 - start) / delta))
+        lo, hi = max(lo, a), min(hi, b)
+        if hi - lo <= 1e-9:
+            return False
+    return hi - lo > 1e-9
 
 
 def fixture_core_positive_e_paths(gcode):
@@ -57,8 +76,8 @@ def fixture_core_positive_e_paths(gcode):
                 e = words["E"]
         if (op in ("G1", "G01") and extruded > 0 and
                 (nx != x or ny != y) and
-                105 < (x + nx) / 2 < 115 and
-                105 < (y + ny) / 2 < 115 and 12 < nz < 18):
+                abs(nz - z) < 1e-6 and 12 < nz < 18 and
+                _crosses_core(x, y, nx, ny)):
             matches += 1
         x, y, z = nx, ny, nz
     return matches
