@@ -38,6 +38,16 @@ class NativeMultiSurfaceTests(unittest.TestCase):
         self.assertEqual(classify_multi_surface(project,(2,-10,2)),0)
         self.assertIsNone(classify_multi_surface(project,(5,5,5)))
 
+    def test_horizontal_top_colour_requires_top_solid_material_proof(self):
+        faces,points=_source()
+        wall_only=inspect_multi_surface(faces,points,(1,2))
+        self.assertFalse(wall_only["top_tools"])
+        points.extend(((0.,0.,10.),(10.,0.,10.),(0.,10.,10.)))
+        faces.append(ET.Element("triangle",{
+            "v1":"9","v2":"10","v3":"11",PAINT:"8"}))
+        painted_top=inspect_multi_surface(faces,points,(1,2))
+        self.assertEqual(painted_top["top_tools"],frozenset((1,)))
+
     def test_unselected_swatches_fail_closed(self):
         faces,points=_source()
         with self.assertRaises(WorkerError):
