@@ -20,6 +20,7 @@ def inspect_multi_surface(faces, points, tools):
         raise WorkerError("Invalid native multi-swatch surface tool set.")
     labels={0,*tools}
     found={t:0 for t in tools}
+    top_tools=set()
     entries=[]
     for face in faces:
         state=face.get(PAINT)
@@ -40,8 +41,16 @@ def inspect_multi_surface(faces, points, tools):
         normal=(e1[1]*e2[2]-e1[2]*e2[1],
                 e1[2]*e2[0]-e1[0]*e2[2],
                 e1[0]*e2[1]-e1[1]*e2[0])
-        if sum(v*v for v in normal)<1e-16:
+        norm2=sum(v*v for v in normal)
+        if norm2<1e-16:
             raise WorkerError("Degenerate native multi-swatch triangle area.")
+        # A selected *upward* source facet can require top-solid material
+        # evidence. A vertical painted wall cannot: native top-solid infill
+        # sometimes uses its adjacent wall's tool within a plain top face.
+        # Keep its surface-colour audit confined to exterior perimeters;
+        # the independent typed-volume auditor checks all infill paths.
+        if label in found and normal[2]>0 and normal[2]**2>.49*norm2:
+            top_tools.add(label)
         bounds=tuple((min(p[axis] for p in tri), max(p[axis] for p in tri))
                      for axis in range(3))
         entries.append((label,tri,bounds))
@@ -59,7 +68,8 @@ def inspect_multi_surface(faces, points, tools):
         rows.sort(key=lambda e:e[2][axis][0]+e[2][axis][1])
         cut=len(rows)//2
         return bounds,build(rows[:cut]),build(rows[cut:]),None
-    return {"tree":build(entries),"tools":tuple(tools),"labels":labels}
+    return {"tree":build(entries),"tools":tuple(tools),
+            "labels":labels,"top_tools":frozenset(top_tools)}
 
 
 def classify_multi_surface(source,point,*,limit=.85,margin=.17):
