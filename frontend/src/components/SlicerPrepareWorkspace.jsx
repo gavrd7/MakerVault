@@ -1185,15 +1185,26 @@ export default function SlicerPrepareWorkspace({
       (prusaMultiPaint && !object.colour_paint?.regions?.length &&
         object.modifier_volumes?.length &&
         !(prusaNativeTools?.mode!=="mmu" &&
-          object.modifier_volumes.length===1 &&
-          ["box","cone","cylinder","disc","sphere","torus"].includes(
-            object.modifier_volumes[0]?.shape) &&
-          ((object.modifier_volumes[0]?.kind==="modifier" &&
+          ((object.modifier_volumes.length===1 &&
+            ["box","cone","cylinder","disc","sphere","torus"].includes(
+              object.modifier_volumes[0]?.shape) &&
+            ((object.modifier_volumes[0]?.kind==="modifier" &&
+              Object.keys(object.modifier_volumes[0]?.settings||{}).length===1 &&
+              Object.hasOwn(object.modifier_volumes[0]?.settings||{},
+                            "sparse_infill_density")) ||
+             (object.modifier_volumes[0]?.kind==="negative" &&
+              Object.keys(object.modifier_volumes[0]?.settings||{}).length===0))) ||
+           (object.modifier_volumes.length===2 &&
+            object.modifier_volumes[0]?.kind==="modifier" &&
+            object.modifier_volumes[0]?.shape==="box" &&
+            object.modifier_volumes[0]?.coordinate_space==="world" &&
             Object.keys(object.modifier_volumes[0]?.settings||{}).length===1 &&
             Object.hasOwn(object.modifier_volumes[0]?.settings||{},
-                          "sparse_infill_density")) ||
-           (object.modifier_volumes[0]?.kind==="negative" &&
-            Object.keys(object.modifier_volumes[0]?.settings||{}).length===0)))) ||
+                          "sparse_infill_density") &&
+            object.modifier_volumes[1]?.kind==="negative" &&
+            object.modifier_volumes[1]?.shape==="box" &&
+            object.modifier_volumes[1]?.coordinate_space==="world" &&
+            Object.keys(object.modifier_volumes[1]?.settings||{}).length===0)))) ||
       (prusaMultiPaint && object.modifier_volumes?.length &&
         !((object.modifier_volumes.length===1 &&
           ["box","cone","cylinder","disc","sphere","torus"].includes(
@@ -1205,9 +1216,11 @@ export default function SlicerPrepareWorkspace({
            (object.modifier_volumes[0]?.kind==="negative" &&
             Object.keys(object.modifier_volumes[0]?.settings||{}).length===0))) ||
          (object.modifier_volumes.length===2 &&
-           (prusaNativeTools?.mode==="mmu" ||
-             (prusaNativeTools?.mode==="xl" &&
-              prusaNativeTools?.tool_count===5)) &&
+           (!object.colour_paint?.regions?.length
+             ? ["xl","indx"].includes(prusaNativeTools?.mode)
+             : (prusaNativeTools?.mode==="mmu" ||
+                (prusaNativeTools?.mode==="xl" &&
+                 prusaNativeTools?.tool_count===5))) &&
            object.modifier_volumes[0]?.kind==="modifier" &&
            object.modifier_volumes[0]?.shape==="box" &&
            object.modifier_volumes[0]?.coordinate_space==="world" &&
