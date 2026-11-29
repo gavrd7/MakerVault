@@ -10,8 +10,8 @@ Learn to install MakerVault, record what you own and bring your projects, files 
 [MakerVault Slicer guide](3d-printing/slicer.md)
 </div>
 
-!!! info "MakerVault v1.7.0"
-    MakerVault includes the browser-based **MakerVault Slicer**, with integrated **OrcaSlicer, Creality Print and Bambu Studio** engines. Install native engine binaries and printer/process/filament presets separately using the verified combined slicer service. The same release retains the G-code Library, explicit printer submission, live monitoring, MakerTags, connected terminal support and the existing inventory/project workflows. Printer-specific compatibility and successful physical printing require independent verification.
+!!! info "MakerVault v1.7.3"
+    MakerVault includes the browser-based **MakerVault Slicer**, with integrated **OrcaSlicer, Creality Print, Bambu Studio and PrusaSlicer** engines. Install native engine binaries and printer/process/filament presets separately using the verified combined slicer service. The same release retains the G-code Library, explicit printer submission, live monitoring, MakerTags, connected terminal support and the existing inventory/project workflows. Printer-specific compatibility and successful physical printing require independent verification.
 
 <div class="guide-grid" markdown>
 <div class="guide-card" markdown>
