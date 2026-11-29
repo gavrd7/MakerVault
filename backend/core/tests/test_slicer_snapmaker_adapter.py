@@ -285,3 +285,44 @@ class SnapmakerMappingTests(SimpleTestCase):
             prepare_native_multitool_palette(
                 b'{"name":"Snapmaker U1","nozzle_diameter":["0.4"]}',
                 b"{}", (b"{}", b"{}"))
+
+    @patch("core.slicer_execution.plan_native_multimaterial")
+    @patch("core.slicer_execution.resolved_native_profile")
+    @patch("core.slicer_execution.trusted_plate_dimensions", return_value=(220, 220))
+    def test_multi_tool_admission_follows_native_profile_count_not_bay_number(
+            self, _dimensions, native, routing):
+        from core.slicer_execution import _validate_plate_execution, SlicerExecutionError
+        native.return_value = b'{"name":"Snapmaker U1 (0.4 nozzle)","nozzle_diameter":["0.4","0.4","0.4","0.4"],"single_extruder_multi_material":"0"}'
+        objects = [{
+            "instance_id": str(i), "asset_id": str(i),
+            "material_slot": {
+                "printer_id": "printer-u1",
+                "slot_id": "real-slot-" + str(i),
+                "slot_index": 10 + i,
+            },
+            "x_mm": i * 35, "y_mm": 0,
+            "z_mm": 0, "rotation_deg": 0,
+            "rotation_xyz_deg": [0, 0], "scale_percent": 100,
+            "scale_xyz_percent": [100, 100, 100],
+        } for i in range(4)]
+        job = SimpleNamespace(
+            engine="snapmakerorca", engine_version="2.4.1",
+            owner=None, owner_id=5,
+            printer_profile=SimpleNamespace(),
+            printer_profile_id="native-u1", printer_id="printer-u1",
+            filament_profile_id="native-pla",
+            settings={"plate_objects": objects, "multi_material_test": True},
+        )
+        routing.return_value = (
+            "independent_toolheads", {row["material_slot"]["slot_id"]: i
+                                     for i, row in enumerate(objects)}, ())
+        self.assertTrue(_validate_plate_execution(job))
+        # Never map four logical heads by comparing source slot_index to 0..3.
+        self.assertEqual(routing.call_count, 2)
+        routing.return_value = ("independent_toolheads",
+                                {str(i): i for i in range(5)}, ())
+        with self.assertRaisesRegex(SlicerExecutionError, "two to four"):
+            _validate_plate_execution(job)
+        routing.return_value = ("single_nozzle_changer", {"a": 0, "b": 1}, ())
+        with self.assertRaisesRegex(SlicerExecutionError, "independent toolheads"):
+            _validate_plate_execution(job)
