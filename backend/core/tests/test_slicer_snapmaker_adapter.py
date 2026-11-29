@@ -231,8 +231,8 @@ class SnapmakerMappingTests(SimpleTestCase):
         ]
         job = SimpleNamespace(
             engine="snapmakerorca", engine_version="2.4.1",
-            printer_profile_id="native-u1", printer_id="printer-u1",
-            filament_profile_id="native-pla",
+            printer_profile_id="native-u1", printer_profile=SimpleNamespace(),
+            printer_id="printer-u1", filament_profile_id="native-pla",
             settings={"plate_objects": plate},
         )
         self.assertTrue(_validate_plate_execution(job))
