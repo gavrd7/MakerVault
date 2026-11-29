@@ -207,6 +207,39 @@ def main(binary,vendor):
         assert proof["per_model_multi_surface_moves"][0][2][2]>=8
         print("PASS: native model-local multi-swatch plate",proof,flush=True)
 
+    # Multi-swatch paint and a typed native infill modifier share the same
+    # independently fingerprinted ModelPart and real regional-E audit.
+    from scripts.prusa_native_colour_composition_smoke import primitive
+    typed_rows=[({**multi_rows[0][0],
+                  "modifier_volumes":[primitive("modifier",-41)]},stl),
+                multi_rows[1]]
+    typed_project=build_prusa_multi_colour_candidate(
+        typed_rows,printer_ini=printer,colour_tool_indices={1:1,2:2},
+        bed_width=250,bed_depth=210)
+    typed_project=add_prusa_native_wipe_tower(
+        typed_project,x_mm=55,y_mm=150,rotation_deg=0,
+        bed_width=250,bed_depth=210)
+    typed_signed=inspect_prusa_multi_colour(
+        typed_project,printer_ini=printer,tower=multi_tower)
+    assert typed_signed[0]["tools"]==(1,2)
+    assert "volume_project" in typed_signed[0]
+    with TemporaryDirectory(prefix="prusa-multi-swatch-typed-region-") as folder:
+        work=Path(folder)
+        for filename,raw in (("input.3mf",typed_project),("printer.ini",printer),
+                             ("filament.ini",palette),("process.ini",process)):
+            (work/filename).write_bytes(raw)
+        (work/"prusa-offline-colour.marker").write_text("v1")
+        _,gcode=run_prusa_mmu_with_numeric_recheck(
+            run_prusa,Path(binary),work,timeout_seconds=300,max_bytes=64*1024*1024,
+            output_audit=lambda candidate:audit_prusa_multi_colour_gcode(
+                candidate,typed_project,printer_ini=printer,tower=multi_tower))
+        proof=audit_prusa_multi_colour_gcode(
+            gcode,typed_project,printer_ini=printer,tower=multi_tower)
+        assert proof["per_model_multi_surface_moves"][0][1][1]>=8
+        assert proof["per_model_multi_surface_moves"][0][2][2]>=8
+        print("PASS: native multi-swatch and typed volume coexist",
+              proof,flush=True)
+
     # Verify independent MakerVault Object controls survive the same painted
     # 3MF route, rather than silently reverting to global print settings.
     altered=[({**item,"process_overrides":{"wall_loops":3+i*2,
