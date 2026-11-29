@@ -626,12 +626,17 @@ def _validate_plate_execution(job):
             raise SlicerExecutionError(
                 "Snapmaker 2.4.1 has offline deposition proof for two to four "
                 "native independent tools; additional tools need a pinned fixture.")
-    if job.engine == "snapmakerorca" and (
-            settings.get("flush_settings") is not None or
-            settings.get("prime_tower") is not None):
-        raise SlicerExecutionError(
-            "Snapmaker U1 native tower and flushing controls require real "
-            "multi-tool G-code qualification; save the draft until verified.")
+    if job.engine == "snapmakerorca":
+        if settings.get("flush_settings") is not None:
+            raise SlicerExecutionError(
+                "Snapmaker U1 independent-head custom flushing has no verified "
+                "native mapping; retain the selected original U1 process.")
+        if settings.get("prime_tower") is not None and (
+                job.engine_version != "2.4.1" or
+                settings.get("multi_material_test") is not True):
+            raise SlicerExecutionError(
+                "Snapmaker user-positioned native tower is verified only for "
+                "offline 2.4.1 independent multi-tool slicing.")
     if settings.get("multi_material_test") is True:
         if job.engine == "crealityprint":
             single_painted = (len(objects) == 1 and isinstance(objects[0], dict)
