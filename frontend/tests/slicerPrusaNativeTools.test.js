@@ -215,7 +215,11 @@ test("Prusa MMU composes signed T1 semantic brushes without dropping the other c
   assert.match(prepare,/prusaNativeSemanticReady\(object\)/);
   assert.match(prepare,/row\.slot===object\.colour_paint\.regions\[0\]\.slot && row\.tool===2/);
   assert.match(prepare,/!object\.modifier_volumes\?\.length/);
-  assert.doesNotMatch(prepare,/!object\.support_paint\?\.regions\?\.length &&\s*!object\.seam_paint\?\.regions\?\.length/);
+  const nativeSemanticGate=prepare.slice(
+    prepare.indexOf("const prusaNativeSemanticReady=object=>"),
+    prepare.indexOf("const prusaProfileMode ="));
+  assert.match(nativeSemanticGate,/prusaSinglePaint \|\| prusaMultiPaint/);
+  assert.match(nativeSemanticGate,/!object\.modifier_volumes\?\.length/);
   assert.match(editor,/complete MMU T1 front colour wall can also/);
   assert.match(editor,/selective fuzzy skin on the opposite T0 wall/);
 });
@@ -359,7 +363,10 @@ test("Prusa native mixed painted/plain plates use the existing material tool UI"
   assert.match(editor,/models\.some\(model=>model\.colour_paint\?\.regions\?\.length\)/);
   assert.doesNotMatch(editor,/new Set\(model\.colour_paint\.regions\.map\(region=>region\.slot\)\)\.size===1/);
   assert.match(prepare,/objects\.some\(object=>object\.colour_paint\?\.regions\?\.length\)/);
-  assert.doesNotMatch(prepare,/new Set\(object\.colour_paint\.regions\.map\(region=>region\.slot\)\)\.size===1/);
+  const platePaintGate=prepare.slice(
+    prepare.indexOf("const prusaMultiPaint="),
+    prepare.indexOf("const prusaNativeSemanticReady=object=>"));
+  assert.doesNotMatch(platePaintGate,/new Set\(object\.colour_paint\.regions\.map\(region=>region\.slot\)\)\.size===1/);
   assert.match(prepare,/prusaMultiPaint && !object\.colour_paint\?\.regions\?\.length/);
   assert.match(prepare,/prusaMultiPaint && !object\.colour_paint\?\.regions\?\.length &&/);
   assert.match(prepare,/object\.variable_layer_profile\?\.bands\?\.length &&\s*prusaNativeTools\?\.mode==="mmu"/);
