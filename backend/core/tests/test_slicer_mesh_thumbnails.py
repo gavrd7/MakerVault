@@ -3,7 +3,7 @@ from unittest import TestCase
 
 from PIL import Image
 
-from core.slicer_mesh_thumbnails import render_mesh_thumbnails
+from core.slicer_mesh_thumbnails import render_mesh_thumbnails, _patch_lies_on_face
 from core.slicer_gcode_thumbnails import add_gcode_thumbnails
 
 
@@ -30,3 +30,9 @@ class SolidThumbnailTests(TestCase):
         self.assertEqual(sizes,(96,300))
         self.assertTrue(enriched.endswith(raw))
         self.assertEqual(add_gcode_thumbnails(enriched,mesh_pngs=images),(enriched,()))
+
+    def test_painted_patch_cannot_cover_an_open_area(self):
+        face=((0,0,0),(2,0,0),(0,2,0))
+        self.assertTrue(_patch_lies_on_face([(0,0,0),(1,0,0),(0,1,0)],face))
+        self.assertFalse(_patch_lies_on_face([(0,0,0),(2,0,0),(2,2,0)],face))
+        self.assertFalse(_patch_lies_on_face([(0,0,0),(1,0,0),(0,1,1)],face))
