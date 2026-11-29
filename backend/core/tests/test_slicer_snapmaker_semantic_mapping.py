@@ -5,7 +5,7 @@ import unittest
 import zipfile
 from unittest.mock import patch
 from types import SimpleNamespace
-from xml.etree import ElementTree as ET
+from defusedxml import ElementTree as SafeET
 
 from django.test import SimpleTestCase
 from core.slicer_snapmaker_adapter import prepare_job_profiles, SnapmakerMappingError
@@ -86,7 +86,7 @@ class SnapmakerNativeSemanticMappingTests(SimpleTestCase):
                 raw=make(kind,preserve_native_placement=True)
                 validate_worker_3mf(raw)
                 with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-                    model=ET.fromstring(archive.read("3D/3dmodel.model"))
+                    model=SafeET.fromstring(archive.read("3D/3dmodel.model"))
                     conf=ET.fromstring(archive.read("Metadata/model_settings.config"))
                 self.assertEqual(len(conf.findall("object")),1)
                 self.assertFalse(conf.findall("object")[0].findall("metadata"))
