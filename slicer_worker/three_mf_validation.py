@@ -316,7 +316,14 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                 if set(node.attrib) != {"id"} or obj_id not in ids or obj_id in object_ids:
                     raise WorkerError("Invalid per-object 3MF settings identity.")
                 object_ids.add(obj_id)
-                if not 1 <= len(node) <= MAX_OBJECT_SETTINGS:
+                if len(node) > MAX_OBJECT_SETTINGS or (
+                        not len(node) and (len(items) != 1 or
+                                           native_tool_count is not None)):
+                    # A single, non-multimaterial native object may have an
+                    # inert identity-only record to preserve verified 3MF
+                    # placement without fabricating an object process value.
+                    # Multi-model and tool-routed contracts still require
+                    # actual allowlisted native metadata.
                     raise WorkerError("Invalid per-object settings count.")
                 used_keys = set()
                 for entry in node:
