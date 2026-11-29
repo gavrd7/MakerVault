@@ -64,7 +64,7 @@ def mapping_contract(engine, version):
 
 def prepare_job_profiles(*, engine, version, process, filament, plate,
                          plate_objects, process_overrides, printer_profile=None, printer=None,
-                         native_painted=False):
+                         native_painted=False, native_semantic=None):
     """Apply existing MakerVault editor controls to ephemeral native JSON.
 
     This is the native-setting preparation step, not an executable slicing
@@ -72,6 +72,11 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
     U1 toolhead topology and painting require a separate audited worker route.
     """
     mapping_contract(engine, version)
+    if native_semantic not in (None, "support_paint", "fuzzy_skin_paint"):
+        raise SnapmakerMappingError("Unsupported native Snapmaker semantic mapping.")
+    if native_semantic and (native_painted or len(plate_objects) != 1 or
+                            not (plate_objects[0].get(native_semantic) or {}).get("regions")):
+        raise SnapmakerMappingError("Invalid native Snapmaker semantic painting request.")
     if not isinstance(plate_objects, list) or len(plate_objects) > 200:
         raise SnapmakerMappingError("Invalid Snapmaker plate objects.")
     if any(not isinstance(item, dict) for item in plate_objects):
@@ -109,10 +114,9 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
         actual_paint = any(
             isinstance(item.get(key), dict) and (
                 item[key].get("faces") or item[key].get("regions"))
-            for key in (("support_paint", "seam_paint", "fuzzy_skin_paint")
-                        if native_painted else
-                        ("colour_paint", "support_paint", "seam_paint",
-                         "fuzzy_skin_paint"))
+            for key in ("colour_paint", "support_paint", "seam_paint", "fuzzy_skin_paint")
+            if not (native_painted and key == "colour_paint") and
+               key != native_semantic
         )
         # Single-material local positive box modifiers and one independent
         # negative box passed the official U1 2.4.1 native worker and
@@ -147,6 +151,27 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
             validate_orca_variable_support_compatibility(derived_process, True)
         except ValueError as exc:
             raise SnapmakerMappingError(str(exc)) from exc
+    if native_semantic:
+        # Source-native pinned U1 A/B compared unchanged 3MF geometry with
+        # and without native annotations. Map onto existing Orca process JSON:
+        # manual supports only from paint_supports=4; painted-only fuzzy
+        # requires "none" (not disabled_fuzzy), plus native nonzero amplitude.
+        import json
+        try:
+            mapped = json.loads(derived_process)
+            if not isinstance(mapped, dict):
+                raise ValueError("Invalid native process object.")
+            if native_semantic == "support_paint":
+                mapped["enable_support"] = "1"
+                mapped["support_type"] = "normal(manual)"
+            else:
+                mapped["fuzzy_skin"] = "none"
+                mapped["fuzzy_skin_point_distance"] = "0.5"
+                mapped["fuzzy_skin_thickness"] = "0.25"
+            derived_process = json.dumps(
+                mapped,ensure_ascii=False,separators=(",",":")).encode("utf-8")
+        except (ValueError,TypeError,UnicodeDecodeError) as exc:
+            raise SnapmakerMappingError("Invalid Snapmaker native semantic process settings.") from exc
     # The official 2.4.1 CLI calls normalize_fdm() for each preset before
     # combining machine and process. Its wipe_tower_filament branch dereferences
     # nozzle_diameter unconditionally (PrintConfig.cpp:7892-7897), which
