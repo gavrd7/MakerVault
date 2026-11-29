@@ -8,6 +8,7 @@ geometry. Motion change is a diagnostic, NOT localized semantic proof.
 import hashlib
 import io
 import json
+import math
 import re
 import tempfile
 import zipfile
@@ -302,7 +303,7 @@ def _native_cube_seam_starts(gcode):
     The nearest bounding face is determined from the actual G-code segment,
     not from annotations, tool changes or comments alone.
     """
-    words = re.compile(rb"(?:^|\\s)([XYZE])([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))(?=\\s|$)")
+    words = re.compile(rb"(?:^|\s)([XYZE])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=\s|$)")
     xyz = {"X":None,"Y":None,"Z":None}
     e = 0.
     abs_xyz = abs_e = True
