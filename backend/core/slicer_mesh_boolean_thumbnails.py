@@ -126,6 +126,20 @@ def render_boolean_mesh_thumbnails(models, colours, cutters, paint_layers=(),
         if not hits:
             continue
         hits.sort(key=lambda e: -e[0])
+        # A ray passing exactly through the diagonal shared by two STL
+        # triangles hits the same physical surface twice. Treat these as
+        # ONE boundary crossing; otherwise parity would create fake holes.
+        unique = []
+        last_depth = {}
+        for event in hits:
+            depth, category, identity, _, _ = event
+            key = (category, identity)
+            previous = last_depth.get(key)
+            if previous is not None and abs(previous-depth) < 1e-6:
+                continue
+            unique.append(event)
+            last_depth[key] = depth
+        hits = unique
         models_inside = set()
         cutters_inside = set()
         paints = [h for h in hits if h[1] == 2]
