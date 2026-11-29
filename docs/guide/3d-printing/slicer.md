@@ -31,7 +31,10 @@ For practical upgrade and troubleshooting steps, read the [v1.7.3 release notes]
 
 ## 1. Enable the slicer service
 
-The single `docker-compose.yml` starts MakerVault, PostgreSQL, Redis and the separate combined slicer container named `makervault-slicer` (Compose service `slicer-worker`) for **four long-running containers**.
+The single `docker-compose.yml` starts MakerVault, PostgreSQL, Redis and the separate combined slicer container named `makervault-slicer` (Compose service `makervault-slicer`, with the legacy network alias `slicer-worker` retained for compatibility) for **four long-running containers**.
+
+**Updating an installation that used the old service name:** The image, container name, persistent engine storage and internal ports are unchanged, but Docker Compose regards the new service key as a different service. **After stopping or finishing any active slicing jobs**, update your Compose file, then run `docker rm -f makervault-slicer` **once** to remove the old container with the conflicting name (this does **not** delete the engine volume). Follow with `docker compose up -d --remove-orphans` to start the renamed service and clean up the old Compose record. A brief slicer interruption is expected; existing native engines and saved job data stay on the same persistent volume. If installing from scratch, just use `docker compose up -d`. For logs use `docker compose logs makervault-slicer`, not the old Compose service key.
+
 
 The combined slicer container has two isolated processes with different credentials and filesystem permissions:
 
