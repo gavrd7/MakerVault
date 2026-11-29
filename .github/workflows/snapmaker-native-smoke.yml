@@ -299,6 +299,17 @@ jobs:
           for kind in support fuzzy; do
             python3 scripts/build_snapmaker_semantic_fixture.py --kind "$kind" --production-placement --output "/tmp/snapmaker-semantic-production-$kind.3mf"
           done
+      - name: Research native U1 combined support enforcer and selective fuzzy
+        id: native_support_fuzzy_combo
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --combined-support-fuzzy --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-production-support.3mf
+      - name: Record independent localized native support/fuzzy combination proof
+        if: always() && steps.native_support_fuzzy_combo.outcome != 'skipped'
+        run: |
+          echo "- Official U1 painted support + selective fuzzy on disjoint source regions: ${{ steps.native_support_fuzzy_combo.outcome }} (offline research; production gate unchanged)" >> "$GITHUB_STEP_SUMMARY"
       - name: Require actual U1 model-region enforcer support extrusion
         shell: bash
         run: |
