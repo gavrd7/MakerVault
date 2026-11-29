@@ -698,10 +698,11 @@ def prepare_prusa_offline_multi_colour_candidate(
             raise SlicerProfileError("Invalid native painted model modifier.") from exc
         from .slicer_prusa_colour_project import qualified_prusa_painted_volume_stack
         if (plain and ((native_volumes and
-                        (changer or len(native_volumes)!=1)) or
+                        (changer or
+                         not qualified_prusa_painted_volume_stack(native_volumes))) or
                        (item.get("variable_layer_profile") and changer))):
-            # Independent XL/INDX ModelParts support one native typed
-            # modifier/cavity with full worker-side positive-E volume audit.
+            # Independent XL/INDX ModelParts support a signed native
+            # density/cavity stack with full worker positive-E volume audit.
             # MMU painted/volume stacking and MMU variable layers remain
             # unqualified by genuine pinned native processing.
             raise SlicerProfileError(
