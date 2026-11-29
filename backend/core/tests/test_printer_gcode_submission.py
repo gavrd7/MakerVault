@@ -157,6 +157,73 @@ class SnapmakerU1NativeSubmissionTests(SimpleTestCase):
             ready(conn,asset,{"snapmaker_unverified_acknowledged":True})
 
 
+class SnapmakerNativeSubmissionIntegrationTests(SimpleTestCase):
+    """Exercise the submit path beyond old offline and paint/variable guards."""
+
+    @patch("core.printer_gcode_submission.Printer.objects.select_for_update")
+    @patch("core.printer_gcode_submission.FileAsset.objects.filter")
+    def test_acknowledged_native_multitool_semantic_job_reaches_normal_printer_lock(
+            self, files, printers):
+        import uuid
+        from core.printer_gcode_submission import submit
+        asset = SimpleNamespace(
+            pk=uuid.uuid4(),
+            metadata={
+                "extension":".gcode","engine":"snapmakerorca",
+                "engine_version":"2.4.1","snapmaker_offline_native":True,
+                "generated_by":"makervault-slicer",
+                "slice_job_id":str(uuid.uuid4()),
+                "printer_id":"registered-u1",
+                "multi_material_test":True,
+                "variable_layer_test":True,
+                "support_paint_test":True,
+                "seam_paint_test":True,
+                "fuzzy_skin_paint_test":True,
+            },
+            file=SimpleNamespace(size=1234),
+        )
+        files.return_value.first.return_value=asset
+        printers.return_value.get.side_effect=RuntimeError("normal printer locking reached")
+        printer=SimpleNamespace(model="Snapmaker U1",catalog_model=None,
+                                printer_manufacturer=SimpleNamespace(name="Snapmaker"))
+        conn=SimpleNamespace(adapter="snapmaker",printer_id="registered-u1",
+                             printer=printer)
+        owner=SimpleNamespace(pk="owner")
+        data={"source":"makervault","action":"upload",
+              "confirmed":True,"file_asset_id":str(asset.pk),
+              "request_id":str(uuid.uuid4()),
+              "snapmaker_unverified_acknowledged":True}
+        with self.assertRaisesRegex(RuntimeError,"normal printer locking reached"):
+            submit(conn,owner,data)
+        printers.assert_called_once()
+
+    @patch("core.printer_gcode_submission.Printer.objects.select_for_update")
+    @patch("core.printer_gcode_submission.FileAsset.objects.filter")
+    def test_native_gcode_must_be_acknowledged_before_any_printer_dispatch(
+            self, files, printers):
+        import uuid
+        from core.printer_gcode_submission import submit
+        asset=SimpleNamespace(metadata={
+            "extension":".gcode","engine":"snapmakerorca",
+            "snapmaker_offline_native":True,"engine_version":"2.4.1",
+            "generated_by":"makervault-slicer","slice_job_id":"trusted",
+            "printer_id":"registered-u1",
+        },file=SimpleNamespace(size=1234))
+        files.return_value.first.return_value=asset
+        conn=SimpleNamespace(adapter="snapmaker",printer_id="registered-u1",
+            printer=SimpleNamespace(model="Snapmaker U1",catalog_model=None,
+                                    printer_manufacturer=SimpleNamespace(name="Snapmaker")))
+        for action in ("upload","print"):
+            with self.subTest(action=action):
+                with self.assertRaisesRegex(GcodeSubmissionError,"Acknowledge"):
+                    submit(conn,SimpleNamespace(pk="owner"),{
+                        "source":"makervault","action":action,"confirmed":True,
+                        "file_asset_id":str(uuid.uuid4()),
+                        "request_id":str(uuid.uuid4()),
+                    })
+        printers.assert_not_called()
+
+
 class UnverifiedMaterialSubmissionTests(SimpleTestCase):
     @patch("core.printer_gcode_submission.FileAsset.objects.filter")
     def test_multicolour_test_gcode_cannot_be_uploaded_or_started(self, fetch):
