@@ -258,11 +258,26 @@ def main():
                            "rotation_deg":0,"rotation_xyz_deg":[0,0],
                            "scale_percent":100,
                            "scale_xyz_percent":[100,100,100]},raw_model)
-                proof.update(audit_snapmaker_semantic_output(
-                    Path(result["gcode_path"]).read_bytes(),source,
-                    bed_width=220,bed_depth=220,
-                    kind={"support":"support_paint","fuzzy":"fuzzy_skin_paint"}[
-                        args.worker_snapmaker_semantic]))
+                if args.worker_snapmaker_semantic == "seam":
+                    # Rebuild the same bounded fixture from its source STL,
+                    # exact fingerprint and entire front-wall facet masks.
+                    # This production audit never counts seam metadata alone.
+                    from scripts.build_snapmaker_semantic_fixture import make
+                    expected, seam_source = make(
+                        "seam", preserve_native_placement=True,
+                        full_facet=True, return_source=True)
+                    if expected != model_path.read_bytes():
+                        raise RuntimeError("Native front seam model has changed.")
+                    from core.slicer_snapmaker_seam_audit import audit_snapmaker_front_seam
+                    proof.update(audit_snapmaker_front_seam(
+                        Path(result["gcode_path"]).read_bytes(), seam_source,
+                        bed_width=220, bed_depth=220))
+                else:
+                    proof.update(audit_snapmaker_semantic_output(
+                        Path(result["gcode_path"]).read_bytes(),source,
+                        bed_width=220,bed_depth=220,
+                        kind={"support":"support_paint","fuzzy":"fuzzy_skin_paint"}[
+                            args.worker_snapmaker_semantic]))
                 proof["native_semantic_worker_validated"] = True
             if args.verify_prime_tower:
                 if model_path.suffix.lower() != ".3mf":
