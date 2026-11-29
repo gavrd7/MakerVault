@@ -167,6 +167,20 @@ def main():
                 expected = expected_native_tools(model_path.read_bytes())
                 if expected != set(range(args.verify_painted_tools)):
                     raise RuntimeError("Native painted fixture palette does not match requested tools.")
+                # Native fork paint diagnostics must distinguish an ignored
+                # 3MF paint channel (T0 only) from missing model-region
+                # deposition (T1 exists only in a purge tower). No raw
+                # G-code, model coordinates or firmware macros are logged.
+                from slicer_worker.material_gcode_audit import TOOL
+                selected = sorted({
+                    int(match.group(1))
+                    for line in raw.decode("utf-8").splitlines()
+                    if (match := TOOL.fullmatch(line.partition(";", 1)[0].strip().upper()))
+                })
+                print(json.dumps({
+                    "snapmaker_painted_fixture_requested_tools": sorted(expected),
+                    "native_gcode_selected_tools": selected,
+                }, sort_keys=True), flush=True)
                 verify_multi_material_output(raw, expected)
                 proof.update(verify_native_painted_cube(raw, args.verify_painted_tools))
             if args.verify_object_effects:
