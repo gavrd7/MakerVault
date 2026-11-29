@@ -4,6 +4,7 @@ Tool selections and prime-tower extrusion alone are insufficient. This
 engine-neutral G-code observation is attached only to Snapmaker's source-
 verified component colour path, after the ordinary multi-tool audit.
 """
+import io
 import math
 import re
 from .slicer_material_gcode_audit import MaterialGcodeAuditError
@@ -33,10 +34,13 @@ def audit_snapmaker_painted_model(gcode, source, *, bed_width, bed_depth, expect
     e_by_tool={}
     count={v:0 for v in expected_tools}
     try:
-        for index,raw in enumerate(gcode.decode("utf-8").splitlines()):
-            if index>2_000_000 or len(raw)>16384:
-                raise MaterialGcodeAuditError("U1 painted model audit exceeds source limits.")
-            line=raw.partition(";")[0].strip().upper()
+        # Stream the byte-limited G-code without materialising millions of
+        # decoded lines. Plate complexity must follow native budgeted output
+        # size, not a fixed path-count ceiling.
+        for raw_line in io.BytesIO(gcode):
+            if len(raw_line)>16384:
+                raise MaterialGcodeAuditError("U1 native G-code line exceeds source limits.")
+            line=raw_line.decode("utf-8").partition(";")[0].strip().upper()
             if not line:
                 continue
             matched=_TOOL.fullmatch(line)
