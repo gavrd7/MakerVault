@@ -70,24 +70,25 @@ jobs:
           import json,sys
           stack=json.load(sys.stdin)
           services=stack["services"]
-          assert set(services) == {"makervault","postgres","redis","slicer-worker"}, services.keys()
+          assert set(services) == {"makervault","postgres","redis","makervault-slicer"}, services.keys()
           assert set(stack["networks"]) == {"makervault"}, stack["networks"]
           from pathlib import Path
           compose=Path("docker-compose.yml").read_text()
-          assert compose.index("  makervault:") < compose.index("  postgres:") < compose.index("  redis:") < compose.index("  slicer-worker:")
-          assert services["slicer-worker"]["volumes"][0]["source"] == "makervault_slicer_engines"
+          assert compose.index("  makervault:") < compose.index("  postgres:") < compose.index("  redis:") < compose.index("  makervault-slicer:")
+          assert services["makervault-slicer"]["volumes"][0]["source"] == "makervault_slicer_engines"
           assert not any(p.get("target")==8555 for p in services["makervault"].get("ports",[]) if isinstance(p,dict))
-          for name in ("makervault","postgres","redis","slicer-worker"):
+          for name in ("makervault","postgres","redis","makervault-slicer"):
               assert len(services[name]["networks"]) == 1
-          for name in ("postgres","redis","slicer-worker"):
+          for name in ("postgres","redis","makervault-slicer"):
               assert not services[name].get("ports"), name
-          for name in ("makervault","slicer-worker"):
+          for name in ("makervault","makervault-slicer"):
               assert "build" not in services[name]
           assert not any("profiles" in value for value in services.values())
-          assert set(services["slicer-worker"]["cap_add"]) == {"SETUID","SETGID","KILL"}
-          assert services["slicer-worker"]["container_name"] == "makervault-slicer"
-          assert services["slicer-worker"]["environment"]["SLICER_INSTALLER_TOKEN"] != services["slicer-worker"]["environment"]["SLICER_WORKER_TOKEN"]
-          assert not any(k in services["slicer-worker"] for k in ("cpus","mem_limit"))
+          assert set(services["makervault-slicer"]["cap_add"]) == {"SETUID","SETGID","KILL"}
+          assert services["makervault-slicer"]["container_name"] == "makervault-slicer"
+          assert "slicer-worker" in services["makervault-slicer"]["networks"]["makervault"]["aliases"]
+          assert services["makervault-slicer"]["environment"]["SLICER_INSTALLER_TOKEN"] != services["makervault-slicer"]["environment"]["SLICER_WORKER_TOKEN"]
+          assert not any(k in services["makervault-slicer"] for k in ("cpus","mem_limit"))
           assert "slicer-engine-store-init" not in services
           '
 
@@ -103,7 +104,7 @@ jobs:
           docker compose config --format json | python3 -c '
           import json,sys
           services=json.load(sys.stdin)["services"]
-          slicer=services["slicer-worker"]["volumes"][0]
+          slicer=services["makervault-slicer"]["volumes"][0]
           media=services["makervault"]["volumes"][0]
           assert slicer["type"] == "bind" and slicer["source"] == "/srv/makervault/slicer-engines"
           assert slicer["target"] == "/opt/engine-store"

@@ -53,13 +53,16 @@ class CombinedSlicerTests(unittest.TestCase):
             ["git", "show", "HEAD:docker-compose.yml"], cwd=ROOT,
             check=True, capture_output=True, text=True, timeout=10)
         compose = result.stdout
-        self.assertIn("  slicer-worker:", compose)
+        self.assertIn("  makervault-slicer:", compose)
+        self.assertNotIn("\n  slicer-worker:", compose)
         self.assertNotIn("    profiles: [slicer]", compose)
         self.assertIn("  makervault:", compose)
         self.assertIn("    name: makervault", compose)
         self.assertIn("    container_name: makervault-slicer", compose)
         self.assertNotIn("\n  slicer-engine-installer:", compose)
-        self.assertIn("http://slicer-worker:8091", compose)
+        self.assertIn("http://makervault-slicer:8088", compose)
+        self.assertIn("http://makervault-slicer:8091", compose)
+        self.assertIn("          - slicer-worker", compose)
         self.assertIn("slicer_worker.combined_service", compose)
         self.assertIn("cap_add: [SETUID, SETGID, KILL]", compose)
         self.assertNotIn("\\n  slicer-engine-store-init:", compose)
