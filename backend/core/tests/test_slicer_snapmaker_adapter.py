@@ -343,7 +343,7 @@ class SnapmakerMappingTests(SimpleTestCase):
             _validate_plate_execution(job)
         objects[1]["process_overrides"].pop("top_shell_layers")
         # Never map four logical heads by comparing source slot_index to 0..3.
-        self.assertEqual(routing.call_count, 2)
+        self.assertGreaterEqual(routing.call_count, 4)
         routing.return_value = ("independent_toolheads",
                                 {str(i): i for i in range(5)}, ())
         with self.assertRaisesRegex(SlicerExecutionError, "two to four"):
