@@ -45,3 +45,37 @@ class SolidThumbnailTests(TestCase):
                 self.assertEqual(prepared_plate_thumbnails(
                     [({"asset_id":"model",**edit},b"uninspected-private-STL")],
                     ("#FADD4D",)), {})
+
+    def test_signed_paint_facets_use_verified_native_tools_and_shared_mesh(self):
+        from unittest.mock import patch
+        from core.slicer_mesh_thumbnails import prepared_plate_thumbnails
+        left=((0.,0.,0.),(1.,0.,0.),(0.,1.,0.))
+        right=((3.,0.,0.),(4.,0.,0.),(3.,1.,0.))
+        # Native facet splitter owns clipping/paint validation. Thumbnail
+        # code must not guess from RGB, and must retain every split surface.
+        with (patch("core.slicer_mesh.inspect_stl",
+                    return_value={"triangles":2,"format":"binary"}),
+              patch("core.slicer_plate_3mf._triangles",
+                    return_value=iter([left,right])),
+              patch("core.slicer_plate_3mf._transform",
+                    return_value="1 0 0 0 1 0 0 0 1 0 0 0"),
+              patch("core.slicer_native_support_paint.native_combined_paint_triangles",
+                    return_value=[(left,{}),(right,{"paint_color":"8"})]) as splitter,
+              patch("core.slicer_mesh_thumbnails.render_mesh_thumbnails",
+                    return_value={96:b"small",300:b"large"}) as render):
+            result=prepared_plate_thumbnails(
+                [({"color":"#F2754E",
+                   "colour_paint":{"regions":[{"slot":3}]}},b"private-stl")],
+                ("#FADD4D","#7C7D7E"), model_tools=[0],
+                paint_tools={3:1})
+        self.assertEqual(result,{96:b"small",300:b"large"})
+        self.assertEqual(render.call_args.args[1],
+                         [(250,221,77),(124,125,126)])
+        self.assertEqual([len(group) for group in render.call_args.args[0]], [1,1])
+        self.assertEqual(splitter.call_args.kwargs["colour_tool_indices"], {3:1})
+
+    def test_painted_surface_without_verified_tools_does_not_fake_colour(self):
+        from core.slicer_mesh_thumbnails import prepared_plate_thumbnails
+        self.assertEqual(prepared_plate_thumbnails(
+            [({"colour_paint":{"regions":[{"slot":1}]}},b"private-stl")],
+            ("#FADD4D","#7C7D7E")), {})
