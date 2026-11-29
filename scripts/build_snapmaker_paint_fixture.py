@@ -86,7 +86,7 @@ def add_native_project_palette(data, colours):
     return result.getvalue()
 
 
-def build(colours, *, native_marker=False, project_palette=False):
+def build(colours, *, native_marker=False, project_palette=False, full_face=False):
     if colours not in (2, 4):
         raise ValueError("Only exact two/four native U1 face fixture variants exist.")
     raw = cube_fixture_stl()
@@ -109,7 +109,7 @@ def build(colours, *, native_marker=False, project_palette=False):
                            for axis in range(3))
             # A nearly complete triangle is deliberately nonzero-area and
             # sits strictly inside the face to avoid edge ambiguity.
-            polygon = [[center[axis] + .94 * (vertex[axis] - center[axis])
+            polygon = [[center[axis] + (1.0 if full_face else .94) * (vertex[axis] - center[axis])
                         for axis in range(3)] for vertex in vertices]
             patches.append({"face": face_id, "polygon": polygon})
         regions.append({"slot": slot, "patches": patches})
@@ -155,6 +155,8 @@ def main():
     parser.add_argument("--colours", type=int, choices=(2, 4), required=True)
     parser.add_argument("--native-marker", action="store_true",
                         help="Add official source-recognized Snapmaker 3MF version marker")
+    parser.add_argument("--full-face", action="store_true",
+                        help="Native capability isolation: exact full face rather than partial inset polygon")
     parser.add_argument("--project-palette", action="store_true",
                         help="Research project vectors with optional native marker (direct CLI only)")
     args = parser.parse_args()
@@ -162,7 +164,8 @@ def main():
         parser.error("Output fixture already exists.")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(build(args.colours, native_marker=args.native_marker,
-                                     project_palette=args.project_palette))
+                                     project_palette=args.project_palette,
+                                     full_face=args.full_face))
     print(f"MakerVault one-model {args.colours}-tool native colour facet fixture: {args.output}")
 
 
