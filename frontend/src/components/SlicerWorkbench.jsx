@@ -1758,6 +1758,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       engine={form.engine + " " + form.engine_version} printer={selectedPrinter?.name}
       printerDetails={selectedPrinter} nozzleMm={form.nozzle_mm} plateType={form.plate}
       printerId={form.printer_id}
+      nativeToolTopology={nativePlate?.id === form.printer_profile_id ? nativePlate?.plate?.native_tool_topology : null}
       onOpenDevice={onOpenDevice}
       processProfiles={forKind("process")}
       onSelectProcessProfile={id => {
