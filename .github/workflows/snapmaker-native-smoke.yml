@@ -280,6 +280,26 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-painted-tools 4 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-paint-4.3mf
+      - name: Build full-facet U1 painting control fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --full-face --output /tmp/snapmaker-u1-paint-full-2.3mf
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 4 --full-face --output /tmp/snapmaker-u1-paint-full-4.3mf
+      - name: Check whether U1 fork supports entire-face native two-colour painting
+        id: painted_full_two
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-painted-tools 2 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-paint-full-2.3mf
+      - name: Check whether U1 fork supports entire-face native four-colour painting
+        id: painted_full_four
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-painted-tools 4 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-paint-full-4.3mf
       - name: Probe official U1 Color Mixing process on native painted model
         id: u1_colour_mixing_profile
         continue-on-error: true
@@ -356,6 +376,8 @@ jobs:
         run: |
           echo "- Exact native U1 two-colour painted model-region extrusion: ${{ steps.painted_two.outcome }} (offline research only)" >> "$GITHUB_STEP_SUMMARY"
           echo "- Exact native U1 four-colour painted model-region extrusion: ${{ steps.painted_four.outcome }} (offline research only)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Native full-facet T0/T1 painting (independent of tiny slivers): ${{ steps.painted_full_two.outcome }} (research)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Native full-facet T0–T3 painting: ${{ steps.painted_full_four.outcome }} (research)" >> "$GITHUB_STEP_SUMMARY"
           echo "- Source-labelled Snapmaker 3MF two-colour import: ${{ steps.painted_native_two.outcome }} (diagnostic)" >> "$GITHUB_STEP_SUMMARY"
           echo "- Source-labelled Snapmaker 3MF four-colour import: ${{ steps.painted_native_four.outcome }} (diagnostic)" >> "$GITHUB_STEP_SUMMARY"
           echo "- Official Snapmaker 3MF with bounded two-tool project vectors: ${{ steps.painted_vectors_two.outcome }} (direct native CLI research)" >> "$GITHUB_STEP_SUMMARY"
