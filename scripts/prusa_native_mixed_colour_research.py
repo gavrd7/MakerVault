@@ -310,6 +310,40 @@ def main(binary,vendor):
             print("PASS: genuine XL5 painted T1 / plain T2 native",role,
                   "and isolated regional extrusion",result,
                   hashlib.sha256(gcode).hexdigest(),flush=True)
+    # Pair two native typed regions on the plain independent head.
+    # Real 2.9.7 must retain T1 paint, T2 plain extrusion, regional
+    # density, and a genuinely empty disjoint subtractive cavity.
+    compound_plain={**right,"modifier_volumes":[
+        primitive("modifier",30),primitive("negative",40)]}
+    compound_plate=build_prusa_multi_colour_candidate(
+        [(left,stl),(compound_plain,stl)],printer_ini=xl_printer,
+        colour_tool_indices={1:1},bed_width=360,bed_depth=360,
+        model_tools=[1,3])
+    signed_compound=inspect_prusa_multi_colour(
+        compound_plate,printer_ini=xl_printer,tower=None)
+    if signed_compound[1]["tool"]!=2 or "volume_project" not in signed_compound[1]:
+        raise AssertionError("XL plain dual native volume project lost signed tool ownership.")
+    validate_prusa_offline_multi_colour_inputs(
+        project=compound_plate,printer=xl_printer,filament=xl_palette,
+        process=xl_process,tools=[1],tower=None)
+    with TemporaryDirectory(prefix="prusa-xl-plain-dual-region-") as tmp:
+        work=Path(tmp)
+        for name,data in (("input.3mf",compound_plate),
+                          ("printer.ini",xl_printer),
+                          ("filament.ini",xl_palette),
+                          ("process.ini",xl_process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-xl-colour.marker").write_text("v1")
+        run_prusa(Path(binary),work,timeout_seconds=300)
+        gcode=(work/"output.gcode").read_bytes()
+        audit_prusa_positive_e(gcode)
+        receipt=audit_prusa_multi_colour_gcode(
+            gcode,compound_plate,printer_ini=xl_printer,tower=None,
+            process_ini=xl_process)
+        if receipt["per_model_wall_moves"][1][2]["plain"]<20:
+            raise AssertionError("XL typed modifier/cavity lost plain T2 deposition.")
+        print("PASS: genuine XL5 painted T1 plus plain T2 density/cavity pair",
+              receipt,hashlib.sha256(gcode).hexdigest(),flush=True)
     # Independent XL toolheads also support object-local Prusa layer
     # ranges, unlike the pinned MMU wipe-tower path. Prove the same
     # painted T1 and plain T2 job preserves the plain neighbour's
