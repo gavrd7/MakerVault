@@ -81,6 +81,7 @@ def verify_gcode(outputdir):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--apprun", type=Path, required=True)
+    parser.add_argument("--appimage-extract-and-run", action="store_true")
     parser.add_argument("--model", type=Path, required=True)
     args = parser.parse_args()
     if not args.apprun.is_file() or not args.model.is_file():
@@ -103,7 +104,8 @@ def main():
         destination = workdir / "output"
         destination.mkdir()
         cmd = [
-            str(runtime_path), str(model_path), "--load-settings",
+            str(runtime_path), *(["--appimage-extract-and-run"]
+                if args.appimage_extract_and_run else []), str(model_path), "--load-settings",
             str(workdir / "process.json") + ";" + str(workdir / "printer.json"),
             "--load-filaments", str(workdir / "filament.json"),
             "--load-defaultfila", "--arrange", "1", "--slice", "1",
