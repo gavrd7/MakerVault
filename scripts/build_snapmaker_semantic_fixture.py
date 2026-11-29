@@ -64,10 +64,15 @@ def overhang_fixture_stl():
                                                  right_underside_start+1)
 
 
-def make(kind, *, preserve_native_placement=False, full_facet=False, return_source=False):
+def make(kind, *, preserve_native_placement=False, full_facet=False,
+         return_source=False, seam_face="front"):
     if kind not in KINDS:
         raise ValueError("Unknown native semantic paint fixture.")
-    source, support_face_ids = overhang_fixture_stl() if kind in ("support", "support-fuzzy") else (cube_fixture_stl(), (4, 5))
+    if seam_face not in ("front","back","left","right") or (kind != "seam" and seam_face != "front"):
+        raise ValueError("Snapmaker seam surface fixture requires an explicit native face.")
+    seam_indices = {"front":(4,5),"right":(6,7),"back":(8,9),"left":(10,11)}
+    source, support_face_ids = (overhang_fixture_stl() if kind in ("support", "support-fuzzy")
+                                else (cube_fixture_stl(), seam_indices[seam_face] if kind=="seam" else (4,5)))
     triangles = list(_triangles(source))
     lower = [min(v[a] for tri in triangles for v in tri) for a in range(3)]
     upper = [max(v[a] for tri in triangles for v in tri) for a in range(3)]
@@ -131,6 +136,8 @@ def make(kind, *, preserve_native_placement=False, full_facet=False, return_sour
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kind", choices=tuple(KINDS), required=True)
+    parser.add_argument("--seam-face", choices=("front","back","left","right"), default="front",
+                        help="Research native per-face seam enforcer on source-identical cube")
     parser.add_argument("--full-facet", action="store_true",
                         help="Research native seam selection from fully painted wall triangles")
     parser.add_argument("--production-placement", action="store_true",
@@ -141,7 +148,7 @@ def main():
         parser.error("Native fixture path must not exist.")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(make(args.kind, preserve_native_placement=args.production_placement,
-                                 full_facet=args.full_facet))
+                                 full_facet=args.full_facet, seam_face=args.seam_face))
     print(f"Generated Snapmaker source-fingerprinted {args.kind} facet fixture.")
 
 
