@@ -694,11 +694,16 @@ def prepare_prusa_offline_multi_colour_candidate(
         except (TypeError,ValueError) as exc:
             raise SlicerProfileError("Invalid native painted model modifier.") from exc
         from .slicer_prusa_colour_project import qualified_prusa_painted_volume_stack
-        if (plain and (native_volumes or item.get("variable_layer_profile"))):
-            # The initial mixed-material contract certifies only a plain
-            # ModelPart, not unconstrained modifiers or native layer bands.
+        if (plain and (native_volumes or
+                       (item.get("variable_layer_profile") and
+                        (topology:=prusa_machine_topology(
+                            resolved_prusa_profile(printer_profile)))["kind"]
+                        =="single_nozzle_changer"))):
+            # MMU 2.9.7 failed genuine native layer-range G-code generation.
+            # Independent heads retain layer bands, checked per model by
+            # the isolated worker's measured positive-E Z schedule.
             raise SlicerProfileError(
-                "Mixed Prusa plain models cannot carry unqualified volumes or layer ranges.")
+                "Prusa mixed plain models cannot drop native volumes or MMU layer ranges.")
         if not plain and not qualified_prusa_painted_volume_stack(native_volumes):
             raise SlicerProfileError(
                 "Prusa independently painted models require signed native density/cavity volumes.")
