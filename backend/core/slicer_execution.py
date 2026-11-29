@@ -551,10 +551,42 @@ def _validate_plate_execution(job):
             raise SlicerExecutionError(
                 "Combine variable layer height with Object settings after the native test fixture.")
     if job.engine == "snapmakerorca" and settings.get("multi_material_test") is True:
-        raise SlicerExecutionError(
-            "Snapmaker native four-head material, painted regions and toolchanges "
-            "still require a genuine U1 multi-tool 3MF/G-code acceptance test. "
-            "Use an unpainted single-filament plate or save the draft.")
+        # Official Snapmaker Orca 2.4.1 passed actual two- and four-tool
+        # spatial deposition tests with the existing MakerVault 3MF builder.
+        # Only the proven unpainted, independent-model mapping is approved
+        # here. Painter, modifier, mixed settings and physical submission
+        # have separate native qualification gates.
+        if (not isinstance(objects, list) or not 2 <= len(objects) <= 12
+                or any(not isinstance(row, dict) for row in objects)):
+            raise SlicerExecutionError("Snapmaker native multi-tool test needs two to twelve objects.")
+        if any(
+            row.get("process_overrides") or row.get("modifier_volumes") or
+            (row.get("colour_paint") or {}).get("regions") or
+            (row.get("colour_paint") or {}).get("faces") or
+            (row.get("support_paint") or {}).get("regions") or
+            (row.get("seam_paint") or {}).get("regions") or
+            (row.get("fuzzy_skin_paint") or {}).get("regions") or
+            (row.get("variable_layer_profile") or {}).get("bands")
+            for row in objects
+        ):
+            raise SlicerExecutionError(
+                "Snapmaker four-head native tests currently cover separate "
+                "unpainted models only; save unsupported mixed edits in the draft.")
+        from .slicer_snapmaker_adapter import native_tool_topology, SnapmakerMappingError
+        try:
+            native = native_tool_topology(resolved_native_profile(job.printer_profile))
+            topology, bindings, _palette = plan_native_multimaterial(
+                job, settings=settings)
+        except (MaterialRoutingError, SnapmakerMappingError, ValueError, OSError) as exc:
+            raise SlicerExecutionError(str(exc)) from exc
+        if topology != native["topology"] or topology != "independent_toolheads":
+            raise SlicerExecutionError(
+                "Snapmaker multi-tool slicing requires native independent toolheads "
+                "matching the selected printer material connection.")
+        if (not 2 <= len(bindings) <= min(4, native["native_tool_count"])):
+            raise SlicerExecutionError(
+                "Snapmaker 2.4.1 has offline deposition proof for two to four "
+                "native independent tools; additional tools need a pinned fixture.")
     if job.engine == "snapmakerorca" and (
             settings.get("flush_settings") is not None or
             settings.get("prime_tower") is not None):
