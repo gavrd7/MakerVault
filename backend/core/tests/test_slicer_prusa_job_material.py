@@ -493,6 +493,42 @@ class PrusaVirtualToolDraftTests(TestCase):
         with self.assertRaises(SlicerProfileError):
             prepare_prusa_workbench_material(job)
 
+    def test_xl_plain_neighbour_uses_explicit_native_t2_with_t1_paint(self):
+        from uuid import UUID
+        from scripts.prusa_generate_mmu_paint import fixture as painted_fixture
+        job,filaments,_=self.config()
+        third="33333333-3333-4333-8333-333333333333"
+        filaments.append(profile("filament",UUID(third)))
+        tools=job.settings["prusa_native_tools"]
+        tools["mode"]="xl"
+        tools["tool_count"]=3
+        tools["filament_profile_ids"].append(third)
+        tools["purge_matrix"]=None
+        tools["model_tools"]=[{**tools["model_tools"][0],"tool":1},
+                              {**tools["model_tools"][1],"tool":3}]
+        job.settings.pop("prime_tower")
+        src,_,_,paint=painted_fixture(include_paint=True)
+        job.settings["plate_objects"][0]["colour_paint"]=paint
+        tools["colour_tools"]=[{"slot":1,"tool":2}]
+        self.resolve(job,filaments,ini("0.4,0.4,0.4","0"))
+        kind,plan=prepare_prusa_workbench_material(job)
+        self.assertEqual(kind,"multi_colour")
+        self.assertEqual(plan["tools"],[1,3])
+        self.assertEqual(plan["colour_tool_indices"],{1:1})
+        with patch("core.slicer_prusa_job_material.slice_prusa_offline_multi_colour_candidate",
+                   return_value=b"audited-xl-other-head") as worker:
+            output=slice_prusa_workbench_material(
+                job,[(dict(item),src) for item in job.settings["plate_objects"]])
+        self.assertEqual(output,b"audited-xl-other-head")
+        self.assertEqual(worker.call_args.kwargs["tools"],[1,3])
+        # MMU3 shares one nozzle; this specific independent-head path
+        # must not silently be backported to it without purge evidence.
+        tools["mode"]="mmu"
+        tools["purge_matrix"]=[[0,80,80],[90,0,80],[90,80,0]]
+        job.settings["prime_tower"]={"x":55,"y":150}
+        with self.assertRaises(SlicerProfileError):
+            prepare_prusa_workbench_material(job)
+
     def test_two_separately_painted_mmu_models_use_shared_native_workbench(self):
         from uuid import UUID
         from scripts.prusa_generate_mmu_paint import fixture as painted_fixture
