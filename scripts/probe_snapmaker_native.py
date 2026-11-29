@@ -85,6 +85,8 @@ def main():
     parser.add_argument("--appimage-extract-and-run", action="store_true")
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--gdb", action="store_true", help="CI-only crash backtrace")
+    parser.add_argument("--modifier-fixtures", action="store_true",
+                        help="Offline native modifier A/B G-code regression, no printer")
     parser.add_argument("--worker-contract", action="store_true",
                         help="Run the actual MakerVault isolated Orca runner offline")
     parser.add_argument("--verify-four-tools", action="store_true",
@@ -160,6 +162,21 @@ def main():
                 "via": "MakerVault existing Orca worker",
                 **proof,
             }, sort_keys=True))
+            return
+        if args.modifier_fixtures:
+            if args.gdb or args.appimage_extract_and_run or model_path.suffix.lower() != ".stl":
+                parser.error("Modifier acceptance requires official extracted AppRun.")
+            from scripts.build_native_modifier_fixture import build
+            from slicer_worker.modifier_acceptance_probe import probe
+            fixture_dir = workdir / "modifiers"
+            build(fixture_dir)
+            for kind in ("printer", "filament", "process"):
+                shutil.copyfile(workdir / (kind + ".json"),
+                                fixture_dir / (kind + ".json"))
+            result = probe(fixture_dir, runtime_path, engine="snapmakerorca")
+            print(json.dumps({"engine": "snapmakerorca",
+                "version": VERSION, "native_tools": len(nozzles),
+                "modifier_audit": result}, sort_keys=True))
             return
         destination = workdir / "output"
         destination.mkdir()
