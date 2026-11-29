@@ -57,3 +57,13 @@ class NegativeVolumeThumbnailTests(TestCase):
         image = render_boolean_mesh_thumbnails(
             [model], [(250,221,77)], [(cutter, None)])
         self.assertEqual(image, {})
+
+    def test_nonintersecting_cutter_does_not_create_triangle_seams(self):
+        model = cube(-5, 5, -5, 5, 0, 10)
+        far_cutter = cube(50, 60, 50, 60, 0, 10)
+        baseline = png(render_mesh_thumbnails([model], [(250,221,77)])[96])
+        boolean = png(render_boolean_mesh_thumbnails(
+            [model], [(250,221,77)], [(far_cutter,None)])[96])
+        # Both renderers use the exact same camera and raster boundaries.
+        self.assertEqual(baseline.getchannel("A").tobytes(),
+                         boolean.getchannel("A").tobytes())
