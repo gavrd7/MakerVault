@@ -37,7 +37,7 @@ def render_mesh_thumbnails(rows, colours, *, sizes=(96, 300)):
             for x,y,z in tri:
                 # Orthographic camera from negative X/Y and positive Z.
                 p = ((x-y)*.70710678, (x+y)*.40824829-z*.81649658,
-                     -(x+y)*.57735027+z*.57735027)
+                     (x+y+z)*.57735027)
                 if not all(math.isfinite(k) for k in p):
                     raise ValueError("Non-finite thumbnail geometry")
                 for i in range(2):
