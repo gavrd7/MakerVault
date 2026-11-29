@@ -368,6 +368,31 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --native-project-paint-tools 4 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-generic-vectors-4.3mf
+      - name: Generate source-identical component-wrapper U1 paint projects
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --component-wrapper --project-palette --output /tmp/snapmaker-u1-component-paint-2.3mf
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 4 --component-wrapper --project-palette --output /tmp/snapmaker-u1-component-paint-4.3mf
+      - name: Test direct versus component native 3MF paint facet import (T0/T1)
+        id: native_component_paint_two
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --native-project-paint-tools 2 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-component-paint-2.3mf
+      - name: Test direct versus component native 3MF paint facet import (T0-T3)
+        id: native_component_paint_four
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --native-project-paint-tools 4 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-component-paint-4.3mf
+      - name: Report native component-object paint facet route
+        if: always() && steps.native_component_paint_two.outcome != 'skipped'
+        run: |
+          echo "- Native component-object 3MF painted T0/T1 deposition: ${{ steps.native_component_paint_two.outcome }} (research only)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Native component-object 3MF painted T0-T3 deposition: ${{ steps.native_component_paint_four.outcome }} (research only)" >> "$GITHUB_STEP_SUMMARY"
       - name: Probe native U1 project vectors with two painted tools
         id: painted_vectors_two
         continue-on-error: true
