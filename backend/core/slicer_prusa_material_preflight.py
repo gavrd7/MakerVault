@@ -511,40 +511,21 @@ def prepare_prusa_offline_xl_colour_candidate(
             raise SlicerProfileError("Four painted walls require the qualified native XL5 printer.")
         selection={"tools":list(selected)}
     elif len(colour_tool_indices)==2:
-        from slicer_worker.prusa_colour_gcode_audit import _two_painted_wall_regions
+        from slicer_worker.prusa_dual_partial import qualified_prusa_dual_colour_mode
         from slicer_worker.runner import WorkerError
-        from slicer_worker.prusa_dual_partial import inspect_prusa_dual_partial
-        # Browser palette order is not wall order. Resolve from exact signed
-        # source; only the genuine eight-head T5/T7 split topology is
-        # additionally qualified, never a generic partial-mask opt-in.
+        # Resolve wall order from signed native geometry, not palette order
+        # or a previously tested printer/tool-number combination.
         selected=tuple(colour_tool_indices.values())
-        if (topology["logical_tool_count"]==8 and
-                set(selected)=={5,7}):
+        for choice in (selected,tuple(reversed(selected))):
             try:
-                inspect_prusa_dual_partial(project,(5,7))
-                selected=(5,7)
+                qualified_prusa_dual_colour_mode(project,choice)
+                selected=choice
+                break
             except WorkerError:
-                for choice in (selected,tuple(reversed(selected))):
-                    try:
-                        _two_painted_wall_regions(project,choice)
-                        selected=choice
-                        break
-                    except WorkerError:
-                        continue
-                else:
-                    raise SlicerProfileError(
-                        "Prusa INDX8 T5/T7 split masks lack signed native source proof.")
+                continue
         else:
-            try:
-                _two_painted_wall_regions(project,selected)
-            except WorkerError:
-                selected=tuple(reversed(selected))
-                try:
-                    _two_painted_wall_regions(project,selected)
-                except WorkerError as exc:
-                    raise SlicerProfileError(
-                        "Prusa XL dual painting needs complete opposite exterior walls."
-                    ) from exc
+            raise SlicerProfileError(
+                "Prusa dual painting needs two signed opposite exterior wall masks.")
         selection={"tools":list(selected)}
     else:
         selected=(next(iter(colour_tool_indices.values())),)
