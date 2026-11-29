@@ -87,6 +87,8 @@ def main():
     parser.add_argument("--gdb", action="store_true", help="CI-only crash backtrace")
     parser.add_argument("--worker-contract", action="store_true",
                         help="Run the actual MakerVault isolated Orca runner offline")
+    parser.add_argument("--verify-four-tools", action="store_true",
+                        help="Verify the official U1 four-nozzle separate extrusion fixture")
     parser.add_argument("--verify-two-tools", action="store_true",
                         help="Prove two U1 printheads deposit in separate model regions")
     parser.add_argument("--verify-object-effects", action="store_true")
@@ -128,23 +130,24 @@ def main():
             if model_path.suffix.lower() not in {".stl", ".3mf"}:
                 parser.error("Only the MakerVault STL/3MF fixture may be used.")
             shutil.copyfile(model_path, workdir / ("input" + model_path.suffix.lower()))
-            if args.verify_two_tools:
+            if args.verify_two_tools or args.verify_four_tools:
                 native = (workdir / "filament.json").read_bytes()
-                (workdir / "filament-0.json").write_bytes(native)
-                (workdir / "filament-1.json").write_bytes(native)
+                for index in range(4 if args.verify_four_tools else 2):
+                    (workdir / ("filament-" + str(index) + ".json")).write_bytes(native)
             result = run_orca(runtime_path, workdir, timeout_seconds=180)
             proof = verify_gcode(Path(result["gcode_path"]).parent)
-            if args.verify_two_tools:
+            if args.verify_two_tools or args.verify_four_tools:
                 if model_path.suffix.lower() != ".3mf":
                     parser.error("Native U1 multi-tool fixture requires a verified 3MF.")
                 from slicer_worker.material_gcode_audit import (
                     verify_multi_material_output, expected_native_tools,
-                    verify_two_object_tool_regions,
+                    verify_two_object_tool_regions, verify_four_u1_object_tool_regions,
                 )
                 raw = Path(result["gcode_path"]).read_bytes()
                 expected = expected_native_tools(model_path.read_bytes())
                 verify_multi_material_output(raw, expected)
-                proof.update(verify_two_object_tool_regions(raw))
+                proof.update(verify_four_u1_object_tool_regions(raw) if args.verify_four_tools
+                             else verify_two_object_tool_regions(raw))
                 proof["native_tool_deposition_verified"] = sorted(expected)
             if args.verify_object_effects:
                 from slicer_worker.probe import _verify_two_native_object_effects
