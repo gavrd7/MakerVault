@@ -73,15 +73,15 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
     U1 toolhead topology and painting require a separate audited worker route.
     """
     mapping_contract(engine, version)
+    if not isinstance(plate_objects, list) or len(plate_objects) > 200:
+        raise SnapmakerMappingError("Invalid Snapmaker plate objects.")
+    if any(not isinstance(item, dict) for item in plate_objects):
+        raise SnapmakerMappingError("Invalid Snapmaker plate object.")
     if native_semantic not in (None, "support_paint", "fuzzy_skin_paint"):
         raise SnapmakerMappingError("Unsupported native Snapmaker semantic mapping.")
     if native_semantic and (native_painted or len(plate_objects) != 1 or
                             not (plate_objects[0].get(native_semantic) or {}).get("regions")):
         raise SnapmakerMappingError("Invalid native Snapmaker semantic painting request.")
-    if not isinstance(plate_objects, list) or len(plate_objects) > 200:
-        raise SnapmakerMappingError("Invalid Snapmaker plate objects.")
-    if any(not isinstance(item, dict) for item in plate_objects):
-        raise SnapmakerMappingError("Invalid Snapmaker plate object.")
     # Avoid silently discarding edits until the fork's native 3MF contract is
     # qualified. Single-material appearance colour is independently allowed.
     if printer is not None:
