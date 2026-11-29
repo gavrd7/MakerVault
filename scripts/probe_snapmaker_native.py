@@ -140,7 +140,7 @@ def main():
                 if args.appimage_extract_and_run else []), str(model_path), "--load-settings",
             str(workdir / "process.json") + ";" + str(workdir / "printer.json"),
             "--load-filaments", str(workdir / "filament.json"),
-            "--load-defaultfila", "--arrange", "1", "--slice", "1",
+            "--load-defaultfila", *(["--arrange", "1"] if model_path.suffix.lower() != ".3mf" else []), "--slice", "1",
             "--mtcpp", "500000", "--mstpp", "300",
             "--outputdir", str(destination),
         ]
