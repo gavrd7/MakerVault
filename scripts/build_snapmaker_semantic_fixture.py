@@ -65,14 +65,18 @@ def overhang_fixture_stl():
 
 
 def make(kind, *, preserve_native_placement=False, full_facet=False,
-         return_source=False, seam_face="front"):
+         return_source=False, seam_face="front", support_blocker=False):
     if kind not in KINDS:
         raise ValueError("Unknown native semantic paint fixture.")
     if seam_face not in ("front","back","left","right") or (kind != "seam" and seam_face != "front"):
         raise ValueError("Snapmaker seam surface fixture requires an explicit native face.")
+    if support_blocker and kind != "support":
+        raise ValueError("Native support blocker fixture applies only to original support paint.")
     seam_indices = {"front":(4,5),"right":(6,7),"back":(8,9),"left":(10,11)}
     source, support_face_ids = (overhang_fixture_stl() if kind in ("support", "support-fuzzy")
                                 else (cube_fixture_stl(), seam_indices[seam_face] if kind=="seam" else (4,5)))
+    if support_blocker:
+        support_face_ids=(20,21)  # The unpainted left overhang controls real automatic support.
     triangles = list(_triangles(source))
     lower = [min(v[a] for tri in triangles for v in tri) for a in range(3)]
     upper = [max(v[a] for tri in triangles for v in tri) for a in range(3)]
@@ -116,7 +120,7 @@ def make(kind, *, preserve_native_placement=False, full_facet=False,
                 patches.append({"face": index, "polygon": polygon})
             item[semantic_key] = {
                 "version": 2, "signature": _fingerprint(local),
-                "regions": [{"slot": 0, "patches": patches}],
+                "regions": [{"slot": (1 if support_blocker else 0), "patches": patches}],
             }
     archive = build_plate_3mf([(item, source)], bed_width=220, bed_depth=220,
                                preserve_native_object_placement=preserve_native_placement)
@@ -136,6 +140,8 @@ def make(kind, *, preserve_native_placement=False, full_facet=False,
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kind", choices=tuple(KINDS), required=True)
+    parser.add_argument("--support-blocker", action="store_true",
+                        help="Research native automatic support suppression beneath the left ledge")
     parser.add_argument("--seam-face", choices=("front","back","left","right"), default="front",
                         help="Research native per-face seam enforcer on source-identical cube")
     parser.add_argument("--full-facet", action="store_true",
@@ -148,7 +154,8 @@ def main():
         parser.error("Native fixture path must not exist.")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(make(args.kind, preserve_native_placement=args.production_placement,
-                                 full_facet=args.full_facet, seam_face=args.seam_face))
+                                 full_facet=args.full_facet, seam_face=args.seam_face,
+                                 support_blocker=args.support_blocker))
     print(f"Generated Snapmaker source-fingerprinted {args.kind} facet fixture.")
 
 
