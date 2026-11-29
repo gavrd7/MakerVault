@@ -71,7 +71,7 @@ ghcr.io/gavrd7/makervault:latest
 You normally do not need to add anything to `.env`. If you want to stay on a specific release until you deliberately upgrade, set:
 
 ```dotenv
-MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.7.0
+MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.7.3
 ```
 
 This setting controls only the MakerVault application image. It does not change your database or storage. MakerVault uses the published GHCR application image; no local build is part of the standard installation.
@@ -82,9 +82,9 @@ The standard stack includes a separate `makervault-slicer` container. **You don'
 
 The first-time setup helper generates a strong worker token and a **different** installer token alongside the application and database secrets. They are kept in your private `.env` and must not be shared.
 
-The v1.7.0 release workflow publishes the combined slicer image alongside the MakerVault application and embeds the reviewed slicer digest into the application image. By default, Compose pulls `ghcr.io/gavrd7/makervault-slicer:1.7.0`. Administrators install and choose individual OrcaSlicer, Creality Print and Bambu Studio engines through MakerVault. For the normal GHCR installation, no slicer image/digest environment variables are necessary. Advanced deployments can override image identities when using independently reviewed images; the approval check still requires matching immutable digests.
+The v1.7.3 release workflow publishes the combined slicer image alongside the MakerVault application and embeds the reviewed slicer digest into the application image. By default, Compose pulls `ghcr.io/gavrd7/makervault-slicer:1.7.3`. Administrators install and choose individual OrcaSlicer, Creality Print, Bambu Studio and PrusaSlicer engines through MakerVault. For the normal GHCR installation, no slicer image/digest environment variables are necessary. Advanced deployments can override image identities when using independently reviewed images; the approval check still requires matching immutable digests.
 
-The older `makervault-slicer:0.1.0` image is **not** the combined worker/installer and must not be used in v1.7.0.
+The older `makervault-slicer:0.1.0` image is **not** the combined worker/installer and must not be used in v1.7.3.
 
 For persistent storage, `SLICER_ENGINE_STORAGE` can be a Docker volume name or an absolute host directory, just like `MEDIA_STORAGE`, `KEY_STORAGE`, `BACKUP_STORAGE`, `POSTGRES_STORAGE` and `REDIS_STORAGE`. The slicer folder must be owned by UID 10002 with no group/world write permission; see [storage options](storage.md#slicer-engine-store-permissions-important-for-custom-mounts). Use `sudo docker compose config --quiet` to validate the complete configuration without revealing secret values. See the [Slicer guide](../3d-printing/slicer.md) for native engine installation and safe print checks.
 

@@ -82,7 +82,7 @@ def official_catalogue_models(vendor="Creality", version=ENGINE_VERSION):
     return models_from_machines(_entries("printer", vendor, version))
 
 
-def search_creality_profiles(query, kind, vendor="Creality", printer_model=None, version=ENGINE_VERSION):
+def search_creality_profiles(query, kind, vendor="Creality", printer_model=None, version=ENGINE_VERSION, *, offset=0):
     release = _release(version)
     if vendor not in VENDORS or not isinstance(query, str) or len(query.strip()) > 80:
         raise OfficialProfileError("Choose an upstream manufacturer catalogue; search terms must be 80 characters or fewer.")
@@ -94,7 +94,7 @@ def search_creality_profiles(query, kind, vendor="Creality", printer_model=None,
         "engine": ENGINE, "engine_version": release.version,
         "vendor": vendor, "kind": kind,
         "source": release.source, "ref": release.ref,
-        "profiles": [{"name": name, "sub_path": path} for name, path in matches[:40]],
+        "profiles": [{"name": name, "sub_path": path} for name, path in matches[offset:offset + 40]],
         "total_matches": len(matches),
         "import_status": "candidate_only",
     }

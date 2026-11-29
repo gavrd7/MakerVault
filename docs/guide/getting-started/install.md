@@ -96,7 +96,7 @@ Leave the storage values at their defaults for named volumes. Leave `DJANGO_DEBU
 To pin MakerVault to one published version, optionally add:
 
 ```dotenv
-MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.1.0
+MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.7.3
 ```
 
 If that setting is omitted, Compose uses `ghcr.io/gavrd7/makervault:latest`.
@@ -121,13 +121,13 @@ Press **Ctrl+C** to stop following logs; this does not stop MakerVault.
 
 ### MakerVault Slicer in its own container
 
-**Platform requirement:** v1.7.0 publishes the slicer container for **Linux AMD64 (x86-64)** only. This includes x86-64 Docker Desktop hosts using Linux containers; native Windows/macOS slicer images are not shipped. The main application image supports AMD64 and ARM64, but the default four-container Compose stack is **not natively supported on ARM64** because the slicer image is AMD64-only. ARM64 users should not expect the slicer to start natively, and emulation is not validated. See [Slicer platform compatibility](../3d-printing/slicer.md#platform-compatibility-v170) before deploying on Raspberry Pi, Apple Silicon or other ARM64 systems.
+**Platform requirement:** v1.7.3 publishes the slicer container for **Linux AMD64 (x86-64)** only. This includes x86-64 Docker Desktop hosts using Linux containers; native Windows/macOS slicer images are not shipped. The main application image supports AMD64 and ARM64, but the default four-container Compose stack is **not natively supported on ARM64** because the slicer image is AMD64-only. ARM64 users should not expect the slicer to start natively, and emulation is not validated. See [Slicer platform compatibility](../3d-printing/slicer.md#platform-compatibility-v173) before deploying on Raspberry Pi, Apple Silicon or other ARM64 systems.
 
 The standard `docker compose up -d` starts four long-running containers: MakerVault, **`makervault-slicer`**, PostgreSQL and Redis. There are **no profiles, extra Compose files or local builds**. The application and slicer are downloaded from GHCR. Only MakerVault's web/camera ports are published; the slicer, database and Redis are accessible only on the Docker network.
 
 Your private `.env` must contain distinct strong worker and installer tokens. The slicer uses a verified GHCR image; individual OrcaSlicer, Creality Print and Bambu Studio engines are managed separately in MakerVault. The engine-store volume is initialised from the published image on first deployment.
 
-When the `v1.7.0` release tag is published, the same GitHub Actions workflow builds and publishes both GHCR images, recording the combined slicer's immutable digest in the application image. The deployment uses `ghcr.io/gavrd7/makervault-slicer:1.7.0` automatically. Do not substitute the earlier `0.1.0` image, which lacks the combined worker/installer. See [MakerVault Slicer](../3d-printing/slicer.md) for engine setup and compatibility checks, and [storage options](storage.md) to place the slicer engine store and other persistent data on selected host disks.
+For the `v1.7.3` release tag, the same GitHub Actions workflow builds and publishes both GHCR images, recording the combined slicer's immutable digest in the application image. The deployment uses `ghcr.io/gavrd7/makervault-slicer:1.7.3` automatically. Do not substitute the earlier `0.1.0` image, which lacks the combined worker/installer. See [MakerVault Slicer](../3d-printing/slicer.md) for engine setup and compatibility checks, and [storage options](storage.md) to place the slicer engine store and other persistent data on selected host disks.
 
 ## 5. Set up the first administrator
 

@@ -1,6 +1,6 @@
-# Future standalone MakerVault Slicer guide — documentation handoff
+# Historical MakerVault Slicer guide handoff (completed in v1.7.3)
 
-Status: **planned for the separate docs repository, after the slicer is feature-complete.**
+**Status in v1.7.3:** The separate [MakerVault-docs slicer guide](https://gavrd7.github.io/MakerVault-docs/slicer/) is complete. The following is retained as the original documentation handoff and should not be read as current release work.
 
 The maker-facing slicer documentation should be a dedicated guide. Do **not**
 expand the main MakerVault user guide into a slicer manual. The main guide

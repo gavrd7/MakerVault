@@ -3,6 +3,8 @@
 This is a static contract test; it does not push GHCR images.
 """
 from pathlib import Path
+import json
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -25,6 +27,20 @@ class ReleaseImageContractTests(unittest.TestCase):
         self.assertIn("MAKERVAULT_SLICER_WORKER_IMAGE=${{", workflow)
         self.assertIn("name: Verify released application embeds the matching slicer digest", workflow)
         self.assertFalse((ROOT / ".github/workflows/publish-combined-slicer.yml").exists())
+
+    def test_backend_frontend_and_release_guidance_versions_match(self):
+        backend = (ROOT / "backend/makervault/version.py").read_text()
+        match = re.search(r'^VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$', backend, re.M)
+        self.assertIsNotNone(match)
+        version = match.group(1)
+        frontend = json.loads((ROOT / "frontend/package.json").read_text())
+        self.assertEqual(version, frontend["version"])
+        self.assertIn(f"Application version: v{version}", (ROOT / "README.md").read_text())
+        self.assertIn(f"MakerVault v{version}", (ROOT / ".env.example").read_text())
+        workflow = (ROOT / ".github/workflows/publish-container.yml").read_text()
+        self.assertIn('frontend/package.json', workflow)
+        self.assertIn('FRONTEND_VERSION', workflow)
+        self.assertIn('Validate release tag against application version', workflow)
 
     def test_published_app_defaults_to_release_pinned_slicer_identity(self):
         dockerfile = (ROOT / "Dockerfile").read_text()

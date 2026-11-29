@@ -74,6 +74,11 @@ jobs:
             echo "::error::Release tag is $EXPECTED_VERSION but backend/makervault/version.py declares $ACTUAL_VERSION"
             exit 1
           fi
+          FRONTEND_VERSION=$(python3 -c 'import json; print(json.load(open("frontend/package.json", encoding="utf-8"))["version"])')
+          if [[ "$FRONTEND_VERSION" != "$EXPECTED_VERSION" ]]; then
+            echo "::error::Release tag is $EXPECTED_VERSION but frontend/package.json declares $FRONTEND_VERSION"
+            exit 1
+          fi
 
       - name: Generate image metadata
         id: meta

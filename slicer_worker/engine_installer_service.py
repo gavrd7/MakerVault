@@ -33,12 +33,21 @@ from .engine_store_admin import (
 from .engine_store_lifecycle import installed_versions, activate_installed, uninstall_engine, preserve_active_identities, IDENTITY
 from .engine_registry import SUPPORTED as INSTALLED_ENGINE_TYPES, BAMBU_VERSION, BAMBU_RUNTIME_SHA256
 from .engine_store_permissions import make_runtime_worker_readable
+from .prusa_runtime_install import (
+    VERSION as PRUSA_VERSION, RELEASE_TAG as PRUSA_RELEASE_TAG,
+    ASSET_NAME as PRUSA_ASSET, ARCHIVE_SHA256 as PRUSA_ARCHIVE_SHA256,
+    ASSET_SIZE as PRUSA_ASSET_SIZE, BINARY_SHA256 as PRUSA_BINARY_SHA256,
+    sha256 as prusa_sha256, unpack_reviewed_prusa,
+)
 
 STORE = Path(os.environ.get("SLICER_ENGINE_STORE", "/opt/engine-store"))
 TOKEN = os.environ.get("SLICER_INSTALLER_TOKEN", "")
 SUPPORTED = {"crealityprint": "CrealityOfficial/CrealityPrint",
              "orcaslicer": "OrcaSlicer/OrcaSlicer"}
 SUPPORTED["bambustudio"] = "bambulab/BambuStudio"
+# Prusa is separately packaged by MakerVault from the exact tagged upstream
+# source. Only an immutable, SHA-pinned MakerVault release asset is admitted.
+SUPPORTED["prusaslicer"] = "gavrd7/MakerVault"
 BAMBU_APPIMAGE_SHA256 = "668dabb1be53c758189ed6bc89935285dea5e0af46216546b1bafd6882e9aff0"
 BAMBU_ASSET = "BambuStudio_ubu24-v02.09.01.70-20261103183404.AppImage"
 
@@ -146,6 +155,32 @@ def _request(url, *, timeout=12):
     return urllib.request.urlopen(req, timeout=timeout)
 
 
+def _prusa_upstream_commit(version):
+    """Resolve the exact stable upstream source tag, including annotated tags."""
+    base = "https://api.github.com/repos/prusa3d/PrusaSlicer"
+    def read(path):
+        with _request(base + path) as response:
+            raw = response.read(2 * 1024 * 1024 + 1)
+        if len(raw) > 2 * 1024 * 1024:
+            raise ValueError("Prusa upstream response exceeds limit.")
+        return json.loads(raw)
+    tag = "version_" + version
+    release = read("/releases/tags/" + tag)
+    if release.get("tag_name") != tag or release.get("draft") is not False or release.get("prerelease") is not False:
+        raise ValueError("Prusa source is not a stable release.")
+    obj = read("/git/ref/tags/" + tag).get("object", {})
+    for _ in range(4):
+        sha = obj.get("sha", "")
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            break
+        if obj.get("type") == "commit":
+            return sha
+        if obj.get("type") != "tag":
+            break
+        obj = read("/git/tags/" + sha).get("object", {})
+    raise ValueError("Prusa upstream source identity is invalid.")
+
+
 def release_catalogue():
     """Return only official, digest-bearing Linux x86_64 AppImages."""
     if platform.machine() not in {"x86_64", "AMD64"}:
@@ -155,6 +190,64 @@ def release_catalogue():
             return list(RELEASE_CACHE["items"])
     releases = []
     for engine, repo in SUPPORTED.items():
+        if engine == "prusaslicer":
+            # Permanent independently published runtime releases, not expiring
+            # Actions artifacts. The legacy package retains its exact pins.
+            try:
+                with _request(f"https://api.github.com/repos/{repo}/releases?per_page=100") as response:
+                    raw = response.read(8 * 1024 * 1024 + 1)
+                if len(raw) > 8 * 1024 * 1024:
+                    continue
+                docs = json.loads(raw)
+            except (OSError, ValueError, urllib.error.URLError):
+                continue
+            if isinstance(docs, dict):
+                docs = [docs]
+            if not isinstance(docs, list):
+                continue
+            seen = set()
+            for doc in docs:
+                if not isinstance(doc, dict) or doc.get("draft") or doc.get("prerelease"):
+                    continue
+                tag = doc.get("tag_name", "")
+                match = re.fullmatch(r"prusa-runtime-v([0-9]+\.[0-9]+\.[0-9]+)-([0-9a-f]{7,40})", tag) if isinstance(tag, str) else None
+                if not match:
+                    continue
+                version, prefix = match.groups()
+                if version in seen:
+                    continue
+                name = f"prusa-{version}-headless-linux-amd64.tar.gz"
+                expected_url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+                assets = [a for a in doc.get("assets", []) if isinstance(a, dict) and a.get("name") == name]
+                if len(assets) != 1:
+                    continue
+                asset = assets[0]
+                digest = asset.get("digest")
+                size = asset.get("size")
+                if (not isinstance(digest, str) or not digest.startswith("sha256:")
+                        or not HEX.fullmatch(digest[7:]) or asset.get("browser_download_url") != expected_url
+                        or type(size) is not int or not 10_000_000 <= size <= 400 * 1024 * 1024):
+                    continue
+                if version == PRUSA_VERSION:
+                    if (tag, digest[7:], size) != (PRUSA_RELEASE_TAG, PRUSA_ARCHIVE_SHA256, PRUSA_ASSET_SIZE):
+                        continue
+                    source_commit = "450d70dd81c9b8990bc6bc8e690e31f82ddceb11"
+                else:
+                    try:
+                        source_commit = _prusa_upstream_commit(version)
+                    except (OSError, ValueError, urllib.error.URLError):
+                        continue
+                    if not source_commit.startswith(prefix):
+                        continue
+                seen.add(version)
+                releases.append({
+                    "engine": engine, "version": version, "source_commit": source_commit,
+                    "bundle_sha256": digest[7:], "bundle_url": expected_url,
+                    "binary_sha256": PRUSA_BINARY_SHA256 if version == PRUSA_VERSION else None,
+                    "architecture": "linux/amd64", "notes": "MakerVault PrusaSlicer runtime " + version,
+                    "asset_size": size,
+                })
+            continue
         if engine == "bambustudio":
             # Retain the reviewed release and discover newer official AMD64
             # Ubuntu 24 AppImages. No arbitrary hosts, filenames or digests.
@@ -320,6 +413,10 @@ def _write_operation(op_id, **changes):
 
 def _install(op_id, release):
     engine, version = release["engine"], release["version"]
+    if engine == "prusaslicer":
+        # Separate, tar-verified native CLI path. Existing AppImage engines
+        # never enter this branch and retain their exact original code.
+        return _install_reviewed_prusa(op_id, release)
     base = STORE / "versions" / engine
     target = base / version
     stage = None
@@ -471,8 +568,108 @@ def _install(op_id, release):
             shutil.rmtree(stage, ignore_errors=True)
 
 
+def _install_reviewed_prusa(op_id, release):
+    """Install the exact reviewed Prusa source artifact, preserving other engines."""
+    engine, version = "prusaslicer", release["version"]
+    base = STORE / "versions" / engine
+    target = base / version
+    stage = None
+    archive_path = None
+    try:
+        if not VERSION.fullmatch(version) or version.startswith("v"):
+            raise ValueError("Invalid Prusa runtime version.")
+        source_commit = release.get("source_commit")
+        if version == PRUSA_VERSION:
+            source_commit = "450d70dd81c9b8990bc6bc8e690e31f82ddceb11"
+            if (release.get("bundle_sha256") != PRUSA_ARCHIVE_SHA256
+                    or release.get("binary_sha256") != PRUSA_BINARY_SHA256
+                    or release.get("asset_size") != PRUSA_ASSET_SIZE):
+                raise ValueError("Prusa legacy release identity is not approved.")
+        elif source_commit != _prusa_upstream_commit(version):
+            raise ValueError("Prusa upstream identity changed.")
+        url = release.get("bundle_url", "")
+        expected = r"https://github\.com/gavrd7/MakerVault/releases/download/prusa-runtime-v" + re.escape(version) + r"-([0-9a-f]{7,40})/prusa-" + re.escape(version) + r"-headless-linux-amd64\.tar\.gz"
+        match = re.fullmatch(expected, url)
+        if not match or not source_commit.startswith(match.group(1)):
+            raise ValueError("Invalid Prusa runtime package source.")
+        _write_operation(op_id, status="downloading", progress=2,
+                         message="Downloading approved Prusa native runtime")
+        if any(p.is_symlink() for p in (STORE, STORE / "versions", base, target)):
+            raise ValueError("Unsafe Prusa engine store path.")
+        base.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            raise ValueError("PrusaSlicer version is already installed.")
+        # Keep downloaded tar outside the extracted stage, so every staged
+        # file is subject to the manifest's exact-content verification.
+        with tempfile.NamedTemporaryFile(prefix=".prusa-source-", suffix=".tar.gz",
+                                         dir=base, delete=False) as temporary:
+            archive_path = Path(temporary.name)
+        archive_path.unlink()
+        _download(release, archive_path, lambda n: _write_operation(op_id, progress=n))
+        _write_operation(op_id, status="verifying", progress=70,
+                         message="Checking Prusa native package and profile checksums")
+        stage = Path(tempfile.mkdtemp(prefix=".prusa-stage-", dir=base))
+        binary = unpack_reviewed_prusa(archive_path, stage, version=version,
+            source_commit=source_commit, archive_digest=release["bundle_sha256"],
+            archive_size=release["asset_size"])
+        _write_operation(op_id, status="staged", progress=85,
+                         message="Checking isolated Prusa CLI compatibility")
+        # The exact binary already passed an authentic 3,737-extrusion cube
+        # in the pinned GitHub acceptance run. Probe packaged CLI here without
+        # a UI, network, shell, arbitrary input or developer-supplied script.
+        try:
+            probe = subprocess.run([str(binary), "--help"], cwd=stage,
+                env={"HOME": str(stage), "TMPDIR": str(stage),
+                     "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, timeout=30, check=False)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ValueError("Prusa native CLI could not complete its headless check.") from exc
+        if probe.returncode != 0:
+            raise ValueError("Prusa native CLI failed its headless check.")
+        binary_hash = prusa_sha256(binary)
+        if version == PRUSA_VERSION and binary_hash != PRUSA_BINARY_SHA256:
+            raise ValueError("Prusa native runtime digest changed after verification.")
+        (stage / IDENTITY).write_text(json.dumps({
+            "engine": engine, "version": version,
+            "binary": str(target / "bin" / "prusa-slicer"),
+            "binary_sha256": binary_hash,
+        }, separators=(",", ":")), encoding="utf-8")
+        make_runtime_worker_readable(stage, required_executables=("bin/prusa-slicer",))
+        stage.chmod(0o755)
+        os.rename(stage, target)
+        stage = None
+        _write_operation(op_id, status="activating", progress=94,
+                         message="Activating verified Prusa runtime")
+        current = _manifest(STORE)
+        if current["engines"]:
+            preserve_active_identities(STORE)
+            (STORE / "previous.json").write_text(
+                json.dumps(current, separators=(",", ":")), encoding="utf-8")
+        _write(STORE, {"schema_version": 1, "engines": {
+            **current["engines"], engine: {
+                "binary": str(target / "bin" / "prusa-slicer"),
+                "version": version, "binary_sha256": binary_hash,
+            },
+        }})
+        _write_operation(op_id, status="completed", progress=100,
+                         message="PrusaSlicer installed and activated",
+                         binary_sha256=binary_hash)
+    except Exception as exc:
+        reason = str(exc) if isinstance(exc, ValueError) else (
+            "Prusa installation could not complete safely (" + type(exc).__name__ + ").")
+        LOGGER.error("Prusa runtime installation failed: %s", reason[:180])
+        _write_operation(op_id, status="failed", progress=0, message=reason[:180])
+    finally:
+        if stage is not None:
+            shutil.rmtree(stage, ignore_errors=True)
+        if archive_path is not None:
+            archive_path.unlink(missing_ok=True)
+
+
 def start_install(engine, version, digest):
     version_ok = (isinstance(version, str) and bool(BAMBU_RELEASE_VERSION.fullmatch(version)) if engine == "bambustudio"
+                  else isinstance(version, str) and bool(VERSION.fullmatch(version)) if engine == "prusaslicer"
                   else isinstance(version, str) and bool(VERSION.fullmatch(version)))
     if engine not in SUPPORTED or not version_ok or not isinstance(digest, str) or not HEX.fullmatch(digest):
         raise ValueError("Unknown engine release.")

@@ -8,7 +8,6 @@ This is source identity, not execution approval.
 from dataclasses import dataclass
 from functools import lru_cache
 import re
-
 from .slicer_official_profiles import _get_json
 
 from .slicer_official_profiles import OfficialProfileError
@@ -21,7 +20,7 @@ class CatalogueRelease:
     ref: str
 
 # The providers themselves own the upstream layout and index parsers.
-# Legacy mappings preserve previously imported source identities.
+# Every new slicer engine release needs its own reviewed source mapping.
 _RELEASES = {
     "orcaslicer": {
         "2.4.2": ("OrcaSlicer/OrcaSlicer", "v2.4.2"),
@@ -35,7 +34,7 @@ _RELEASES = {
         "02.09.01.70": ("bambulab/BambuStudio", "v02.09.01.70"),
     },
     "prusaslicer": {
-        "2.9.6": ("prusa3d/PrusaSlicer", "version_2.9.6"),
+        "2.9.7": ("prusa3d/PrusaSlicer", "version_2.9.7"),
     },
     "snapmakerorca": {
         "2.4.1": ("Snapmaker/OrcaSlicer", "v2.4.1"),
@@ -91,6 +90,32 @@ def _discover_release(engine, version):
     return source, sha
 
 
+@lru_cache(maxsize=64)
+def _discover_prusa_release(version):
+    # Version-specific native Prusa INI files are pinned to an immutable
+    # commit. An upstream release is not proof that a Linux binary is usable.
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or len(version) > 30:
+        raise OfficialProfileError("Invalid Prusa release version.")
+    repo = "prusa3d/PrusaSlicer"
+    tag = "version_" + version
+    release, _ = _get_json(f"https://api.github.com/repos/{repo}/releases/tags/{tag}", 2 * 1024 * 1024)
+    if release.get("tag_name") != tag or release.get("draft") is not False or release.get("prerelease") is not False:
+        raise OfficialProfileError("No stable upstream Prusa release matches this version.")
+    head, _ = _get_json(f"https://api.github.com/repos/{repo}/git/ref/tags/{tag}", 128 * 1024)
+    obj = head.get("object", {})
+    for _ in range(4):
+        sha = obj.get("sha")
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise OfficialProfileError("Invalid Prusa source commit.")
+        if obj.get("type") == "commit":
+            return repo, sha
+        if obj.get("type") != "tag":
+            raise OfficialProfileError("Invalid Prusa signed release source.")
+        nested, _ = _get_json(f"https://api.github.com/repos/{repo}/git/tags/{sha}", 128 * 1024)
+        obj = nested.get("object", {})
+    raise OfficialProfileError("Prusa source tag nesting exceeds limit.")
+
+
 def resolve_official_release(engine, version):
     """Resolve only an exact approved engine/version pair, never a fallback."""
     if not isinstance(engine, str) or not isinstance(version, str):
@@ -98,6 +123,8 @@ def resolve_official_release(engine, version):
     source_ref = _RELEASES.get(engine, {}).get(version)
     if source_ref is None and engine in _DYNAMIC:
         source_ref = _discover_release(engine, version)
+    if source_ref is None and engine == "prusaslicer":
+        source_ref = _discover_prusa_release(version)
     if source_ref is None:
         supported = ", ".join(approved_catalogue_versions(engine)) or "none"
         raise OfficialProfileError(
@@ -115,7 +142,7 @@ def default_catalogue_version(engine):
     if len(values) == 1:
         return values[0]
     if engine == "crealityprint":
-        return "7.3.1"  # Preserve legacy callers; UI sends installed version.
+        return "7.3.1"  # Preserve existing callers; UI sends installed version.
     if engine == "orcaslicer":
         # Preserve old Orca endpoint default; UI always sends a chosen version.
         return "2.4.2"

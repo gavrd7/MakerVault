@@ -1,0 +1,141 @@
+name: Publish source-verified Prusa Linux runtime (manual)
+
+# Standalone engine release, independent of the MakerVault application.
+# Intentionally never builds/publishes during ordinary PR pushes.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Stable upstream PrusaSlicer version (e.g. 2.9.8)"
+        required: true
+        type: string
+      confirmation:
+        description: "Type PUBLISH-PRUSA-RUNTIME to opt into source build, native slicing test and publication"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prusa-native-runtime-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: ${{ inputs.confirmation == 'PUBLISH-PRUSA-RUNTIME' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate stable upstream release
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          # The previously reviewed 2.9.7 artifact has an immutable separate
+          # publication path. Never overwrite it with a fresh compiler build.
+          test "$VERSION" != '2.9.7'
+          tag="version_$VERSION"
+          gh api "repos/prusa3d/PrusaSlicer/releases/tags/$tag" \
+            --jq 'select(.draft == false and .prerelease == false) | .tag_name' \
+            | grep -Fx "$tag"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Build dependencies for native Linux CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git build-essential autoconf automake libtool cmake ninja-build \
+            pkg-config libglu1-mesa-dev libgtk-3-dev libdbus-1-dev \
+            libwebkit2gtk-4.1-dev texinfo libpng16-16
+
+      - name: Fetch immutable upstream tagged source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --single-branch --branch "version_$VERSION" \
+            https://github.com/prusa3d/PrusaSlicer.git upstream-prusa
+          sha="$(git -C upstream-prusa rev-parse HEAD)"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "SOURCE_COMMIT=$sha" >> "$GITHUB_ENV"
+          echo "Upstream PrusaSlicer $VERSION: $sha" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build reviewed-source-compatible CLI
+        shell: bash
+        working-directory: upstream-prusa
+        run: |
+          set -euo pipefail
+          # Historical upstream GMP download URL is gone, retain its exact
+          # SHA-256 if the matching legacy dependency still exists.
+          f=deps/+GMP/GMP.cmake
+          if grep -Fq 'https://gmplib.org/download/gmp/gmp-6.2.1.tar.bz2' "$f"; then
+            grep -Fq 'SHA256=eae9326beb4158c386e39a356818031bd28f3124cf915f8c5b1dc4c7a36b4d7c' "$f"
+            sed -i 's@https://gmplib.org/download/gmp/gmp-6.2.1.tar.bz2@https://ftp.gnu.org/gnu/gmp/gmp-6.2.1.tar.bz2@' "$f"
+          fi
+          cmake -S deps -B deps/build -DDEP_WX_GTK3=ON
+          cmake --build deps/build --parallel 2
+          cmake -S . -B build -DSLIC3R_STATIC=ON -DSLIC3R_GUI=OFF \
+            -DSLIC3R_PCH=OFF -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$PWD/deps/build/destdir/usr/local"
+          cmake --build build --parallel 2 --target PrusaSlicer
+          test -x build/src/prusa-slicer
+
+      - name: Package bounded native runtime and prove positive extrusion
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/prusa-candidate/bin"
+          cp upstream-prusa/build/src/prusa-slicer "$RUNNER_TEMP/prusa-candidate/bin/prusa-slicer"
+          cp -a upstream-prusa/resources "$RUNNER_TEMP/prusa-candidate/resources"
+          cp upstream-prusa/LICENSE "$RUNNER_TEMP/prusa-candidate/LICENSE"
+          "$RUNNER_TEMP/prusa-candidate/bin/prusa-slicer" --help > "$RUNNER_TEMP/prusa-help.txt"
+          grep -F -- '--export-gcode' "$RUNNER_TEMP/prusa-help.txt"
+          PYTHONPATH="$GITHUB_WORKSPACE" python3 scripts/prusa_real_binary_smoke.py \
+            --binary "$RUNNER_TEMP/prusa-candidate/bin/prusa-slicer" \
+            --vendor "$RUNNER_TEMP/prusa-candidate/resources/profiles/PrusaResearch.ini"
+          python3 scripts/prusa_candidate_manifest.py \
+            --root "$RUNNER_TEMP/prusa-candidate" \
+            --output "$RUNNER_TEMP/prusa-candidate/review-manifest.json" \
+            --version "$VERSION" --source-commit "$SOURCE_COMMIT"
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/prusa-$VERSION-headless-linux-amd64.tar.gz" prusa-candidate
+          PYTHONPATH="$GITHUB_WORKSPACE" python3 - <<'PY'
+          import hashlib, os
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from slicer_worker.prusa_runtime_install import unpack_reviewed_prusa
+          archive=Path(os.environ["RUNNER_TEMP"])/f"prusa-{os.environ['VERSION']}-headless-linux-amd64.tar.gz"
+          sha=hashlib.file_digest(archive.open("rb"),"sha256").hexdigest()
+          with TemporaryDirectory() as scratch:
+              binary=unpack_reviewed_prusa(archive, Path(scratch),
+                  version=os.environ["VERSION"], source_commit=os.environ["SOURCE_COMMIT"],
+                  archive_digest=sha, archive_size=archive.stat().st_size)
+              assert binary.is_file()
+          print("Per-file runtime identity, source manifest and Linux AMD64 ELF verified")
+          PY
+
+      - name: Publish independent runtime release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          short="${SOURCE_COMMIT:0:7}"
+          tag="prusa-runtime-v$VERSION-$short"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Runtime already published; immutable release must not be overwritten."
+            exit 1
+          fi
+          gh release create "$tag" "$RUNNER_TEMP/prusa-$VERSION-headless-linux-amd64.tar.gz" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "PrusaSlicer $VERSION verified Linux AMD64 runtime" \
+            --notes "Separately published native Prusa runtime from upstream stable version_$VERSION commit $SOURCE_COMMIT. Bounded source manifest, integrity checks and real G-code positive-extrusion smoke passed. Not a MakerVault application update."
+          echo "Published $tag independently of application images" >> "$GITHUB_STEP_SUMMARY"
