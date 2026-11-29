@@ -1109,7 +1109,7 @@ export default function SlicerPrepareWorkspace({
     objects.length >= 2 && objects.length <= 12 &&
     nativeMultiMaterialBaseReady &&
     requiredMultiSlots.length <= Math.min(nativeToolTopology.native_tool_count, 4) &&
-    !primeTower && !flushSettings &&
+    !flushSettings &&
     objects.every(item =>
       Object.keys(item.process_overrides || {}).every(key =>
         ["wall_loops", "sparse_infill_density"].includes(key)) &&
@@ -2707,7 +2707,9 @@ export default function SlicerPrepareWorkspace({
         </section> : <SlicerPlateEditor key={activePlateId} plateIndex={Math.max(0,plates.findIndex(item=>item.id===activePlateId))} plateCount={plates.length||1} toolbar={modelToolbar} paintControls={variableLayerPanel || paintPanel} files={files} localAssets={localAssets}
           onLocalAssetsChange={onLocalAssetsChange} onPlateIssuesChange={onPlateIssuesChange} validationRefreshKey={validationRefreshKey} objects={objects} onChange={updatePlate}
           primeTower={primeTower} onPrimeTowerChange={onPrimeTowerChange}
-          primeTowerEnabled={["orcaslicer","crealityprint"].includes(activeEngine) &&
+          primeTowerEnabled={((["orcaslicer","crealityprint"].includes(activeEngine)) ||
+            (activeEngine==="snapmakerorca" && activeEngineVersion==="2.4.1" &&
+              snapmakerMultiReady)) &&
             requiredMultiSlots.length>1 &&
             processOverrides.enable_prime_tower!=="0" && flushSettings?.prime_tower!=="disabled"}
           primeTowerWidth={Number(processOverrides.prime_tower_width ??
