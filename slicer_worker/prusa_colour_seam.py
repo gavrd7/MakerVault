@@ -18,6 +18,8 @@ HEADER="slic3rpe:SeamPaintingVersion"
 def qualified_prusa_colour_seam(project):
     if not isinstance(project,bytes) or not 0<len(project)<=32*1024*1024:
         raise WorkerError("Invalid native Prusa painted seam archive.")
+    from .prusa_semantic_view import semantic_view
+    project=semantic_view(project,"seam")
     try:
         with zipfile.ZipFile(io.BytesIO(project)) as z:
             if (z.getinfo(MODEL).file_size>80*1024*1024 or
@@ -76,6 +78,8 @@ def qualified_prusa_colour_seam(project):
         raise WorkerError("Unqualified signed native Prusa colour/seam source.") from None
 
 def audit_prusa_colour_seam_gcode(data,project):
+    from .prusa_semantic_view import semantic_view
+    project=semantic_view(project,"seam")
     box=qualified_prusa_colour_seam(project)
     if not box or not isinstance(data,bytes) or not 0<len(data)<=90*1024*1024:
         raise WorkerError("Invalid native Prusa colour/seam G-code.")
