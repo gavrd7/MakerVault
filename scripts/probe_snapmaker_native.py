@@ -94,6 +94,18 @@ def main():
     profiles = native_profiles()
     if profiles["printer"].get("printer_model") != "Snapmaker U1":
         raise ValueError("Official Snapmaker U1 machine identity changed.")
+    # Snapmaker 2.4.1's CLI load_config_file() normalizes each JSON
+    # separately. In PrintConfig.cpp::normalize_fdm(), the presence of
+    # wipe_tower_filament dereferences nozzle_diameter without checking
+    # whether that option was loaded. Supply the *selected native machine's*
+    # exact nozzle vector in the ephemeral CLI preset (not a stored edit).
+    for kind in ("process", "filament"):
+        if ("wipe_tower_filament" in profiles[kind]
+                and "nozzle_diameter" not in profiles[kind]):
+            profiles[kind]["nozzle_diameter"] = list(
+                profiles["printer"]["nozzle_diameter"])
+            print(f"Snapmaker CLI preset normalization: supplied native nozzle vector to {kind}",
+                  flush=True)
     nozzles = profiles["printer"].get("nozzle_diameter")
     if not isinstance(nozzles, list) or len(nozzles) != 4:
         raise ValueError("U1 0.4 nozzle native profile no longer declares four tools.")
