@@ -109,7 +109,8 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
             original_raw = raw
             thumbnail_sizes = ()
             try:
-                enriched, candidate_sizes = add_gcode_thumbnails(raw, mesh_pngs=mesh_pngs,\n                                                         allow_path_fallback=allow_path_fallback)
+                enriched, candidate_sizes = add_gcode_thumbnails(raw, mesh_pngs=mesh_pngs,
+                                                         allow_path_fallback=allow_path_fallback)
                 if len(enriched) <= gcode_transport_budget():
                     raw, thumbnail_sizes = enriched, candidate_sizes
             except (ValueError, OSError, OverflowError, MemoryError):
