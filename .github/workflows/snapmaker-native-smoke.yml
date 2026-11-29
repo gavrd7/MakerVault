@@ -245,6 +245,25 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --semantic-motion-fixture support --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-support.3mf
+      - name: Build U1 native complete-facet seam enforcer control
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_semantic_fixture.py --kind seam --production-placement --full-facet --output /tmp/snapmaker-seam-full.3mf
+      - name: Test official U1 full-facet seam enforcement at native aligned preference
+        id: semantic_seam_full
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --semantic-motion-fixture seam --verify-seam-front --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-seam-full.3mf
+      - name: Test official U1 full-facet seam enforcer with random native preference
+        id: semantic_seam_random
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --semantic-motion-fixture seam --native-seam-random --verify-seam-front --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-seam-full.3mf
       - name: Compare genuine U1 seam-painted motion vs identical unpainted geometry
         id: semantic_seam_effect
         continue-on-error: true
@@ -269,6 +288,8 @@ jobs:
             echo "- Fuzzy facet 3MF native import: ${{ steps.semantic_fuzzy.outcome }} (G-code effect unqualified)"
             echo "- Support facets alter native motion with fixed geometry: ${{ steps.semantic_support_effect.outcome }} (localized effect unqualified)"
             echo "- Seam facets alter native motion with fixed geometry: ${{ steps.semantic_seam_effect.outcome }} (localized effect unqualified)"
+            echo "- Full-facet seam enforcer moves actual layer starts to front: ${{ steps.semantic_seam_full.outcome }} (research)"
+            echo "- Random native seam + full-facet enforcer moves starts to front: ${{ steps.semantic_seam_random.outcome }} (research)"
             echo "- Fuzzy facets alter native motion with fixed geometry: ${{ steps.semantic_fuzzy_effect.outcome }} (localized effect unqualified)"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Generate exact worker-qualified single-model native semantic source 3MF
