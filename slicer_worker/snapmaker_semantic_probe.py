@@ -13,7 +13,6 @@ import tempfile
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
-from defusedxml import ElementTree as SafeET
 
 from .orca_runner import run_orca
 from .runner import WorkerError
@@ -37,7 +36,7 @@ def remove_semantic_attribute(project, kind):
                          allowZip64=False) as archive:
         for name, raw in files:
             if name == "3D/3dmodel.model":
-                root = SafeET.fromstring(raw)
+                root = ET.fromstring(raw)
                 for node in root.iter():
                     if node.tag.endswith("}triangle") and ATTRIBUTES[kind] in node.attrib:
                         del node.attrib[ATTRIBUTES[kind]]
