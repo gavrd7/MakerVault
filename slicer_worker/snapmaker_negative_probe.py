@@ -46,6 +46,7 @@ def probe_negative_volume(binary, printer, filament, process):
     validate_worker_3mf(baseline)
     validate_worker_3mf(negative, allow_native_modifier_fixture=True)
     results = {}
+    baseline_gcode = None
     for name, project in (("baseline", baseline), ("negative", negative)):
         with tempfile.TemporaryDirectory(prefix="snapmaker-negative-native-") as tmp:
             root = Path(tmp)
@@ -61,15 +62,28 @@ def probe_negative_volume(binary, printer, filament, process):
             if name == "negative":
                 results["subtraction_audit"] = audit_modifier_positive_e(
                     raw, project, "snapmakerorca")
+            else:
+                baseline_gcode = raw
             results[name] = regional_extrusion(raw)
+    # A removed volume creates perimeter walls along its new cavity edges,
+    # so *total* deposition in a broad Z band can INCREASE. Comparing total
+    # extrusion is not an appropriate proof of real subtraction.
+    # Instead, the exact same strict interior audit must reject the original
+    # uncut model, while accepting the modified output above. This proves
+    # the absent interior is the result of the requested cutter and not an
+    # empty/no-infill baseline or a metadata-only 3MF change.
+    try:
+        audit_modifier_positive_e(baseline_gcode, negative, "snapmakerorca")
+    except WorkerError as exc:
+        if str(exc) != "Generated G-code deposits material inside a requested negative volume.":
+            raise
+    else:
+        raise WorkerError(
+            "Unmodified baseline had no positive-E deposition in the negative-volume interior.")
     initial = results["baseline"]["totals"]["changed"]
     after = results["negative"]["totals"]["changed"]
-    # The native negative must change deposition, not just carry a 3MF
-    # sidecar. Interior zero-E is independently enforced above.
-    if initial <= 0 or after >= initial * .95:
-        raise WorkerError(
-            "Snapmaker native negative volume did not materially reduce affected deposition.")
     return {"status": "passed", "engine": "snapmakerorca",
-            "affected_extrusion_ratio": round(after / initial, 3),
+            "affected_band_extrusion_ratio": round(after / initial, 3) if initial else None,
+            "baseline_interior_deposition_proven": True,
             "negative_volume_count": results["subtraction_audit"]["negative_volume_count"],
             "note": "Unmodified official native binary offline G-code only; printer and feature gates unchanged."}
