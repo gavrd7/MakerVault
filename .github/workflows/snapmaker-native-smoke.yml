@@ -73,23 +73,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/build_slicer_multimodel_fixture.py --output /tmp/snapmaker-u1-plate.3mf --compound-output /tmp/snapmaker-u1-compound.3mf --object-output /tmp/snapmaker-u1-overrides.3mf
+          python3 scripts/build_slicer_multimodel_fixture.py --output /tmp/snapmaker-u1-plate.3mf --compound-output /tmp/snapmaker-u1-compound.3mf --object-output /tmp/snapmaker-u1-overrides.3mf --object-reverse-output /tmp/snapmaker-u1-overrides-reverse.3mf
       - name: Require actual U1 native single-material multi-object plate G-code
         shell: bash
         run: |
           set -euo pipefail
           PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-compound.3mf
-      - name: Probe native independent-object placement and wall/infill settings
-        id: object_settings
-        continue-on-error: true
+      - name: Prove independent wall/infill native effects with spatial G-code audit
         shell: bash
         run: |
           set -euo pipefail
-          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-overrides.3mf
-      - name: Report independent-object fixture separately from basic plate
-        if: always() && steps.object_settings.outcome != 'skipped'
-        run: |
-          echo "- Independent per-object wall/infill fixture: ${{ steps.object_settings.outcome }} (advisory until toolpath-differentiation audit)" >> "$GITHUB_STEP_SUMMARY"
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-object-effects --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-overrides.3mf
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-object-effects --reverse-object-effects --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-overrides-reverse.3mf
       - name: Report what the fixture proves
         if: always()
         run: |
@@ -98,5 +93,5 @@ jobs:
             echo "- Official exact Linux x86_64 AppImage hash pinned to release v2.4.1"
             echo "- U1 native 0.4-nozzle machine/filament/process presets fetched from the fork"
             echo "- Real headless single-model G-code extrusion acceptance: ${{ job.status }}"
-            echo "- No U1 hardware contacted; multi-tool changeovers, painting and physical submission remain separately gated"
+            echo "- Native two-object printer plate and independent process setting effects checked against distinct spatial extrusion regions"\n            echo "- No U1 hardware contacted; multi-tool changeovers, painting and physical submission remain separately gated"
           } >> "$GITHUB_STEP_SUMMARY"
