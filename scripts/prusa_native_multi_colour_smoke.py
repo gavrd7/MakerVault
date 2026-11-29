@@ -657,10 +657,11 @@ def main(binary,vendor):
         "colour_paint":split(rows[0][0]["colour_paint"])},rows[0][1]),rows[1]]
     xl_rotated_plate=build_prusa_multi_colour_candidate(
         xl_rotated_rows,printer_ini=xl_profile,
-        colour_tool_indices={1:1,2:2},bed_width=360,bed_depth=360)
+        colour_tool_indices={1:4,2:2},bed_width=360,bed_depth=360)
     rotated_parts=inspect_prusa_multi_colour(
         xl_rotated_plate,printer_ini=xl_profile,tower=None)
     assert "planar_xy" in rotated_parts[0] and "painted" in rotated_parts[1]
+    assert [part["tool"] for part in rotated_parts]==[4,2]
     with TemporaryDirectory(prefix="prusa-xl-multi-rotated-surface-") as folder:
         work=Path(folder)
         for name,data in (("input.3mf",xl_rotated_plate),
