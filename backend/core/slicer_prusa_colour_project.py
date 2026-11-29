@@ -226,7 +226,8 @@ def build_prusa_multi_colour_candidate(rows, *, printer_ini,
         volumes=validate_modifier_volumes(item.get("modifier_volumes"))
         painted=bool((item.get("colour_paint") or {}).get("regions"))
         if not painted:
-            if (volumes or
+            if ((volumes and (len(volumes)!=1 or
+                             not qualified_prusa_painted_volume_stack(volumes))) or
                     (item.get("variable_layer_profile") and
                      topology["kind"]=="single_nozzle_changer") or
                     any(item.get(channel) for channel in
