@@ -76,3 +76,14 @@ class DisplayColourTests(TestCase):
         self.assertEqual(resolve_job_colours(
             [{"color": "#111111"}, {"color": "#222222"}],
             count=2, model_tools=[1, 1]), (None, None))
+
+    def test_manual_thumbnail_colour_overrides_live_slot(self):
+        objects = [{"color": "#F2754E", "display_color_override": "#00FF88",
+                    "material_slot": {"slot_id": "gold"}}]
+        self.assertEqual(resolve_job_colours(objects, slot_colours={"gold": "#FADD4D"}),
+                         ("#00FF88",))
+
+    def test_without_manual_override_live_colour_wins(self):
+        objects = [{"color": "#F2754E", "material_slot": {"slot_id": "gold"}}]
+        self.assertEqual(resolve_job_colours(objects, slot_colours={"gold": "#FADD4D"}),
+                         ("#FADD4D",))
