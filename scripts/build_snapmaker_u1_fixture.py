@@ -82,7 +82,7 @@ def build_variable_layer_fixture():
     }
     project = build_plate_3mf(
         [(item, cube_fixture_stl())], bed_width=220, bed_depth=220)
-    validate_worker_3mf(project, allow_orca_layer_ranges=True)
+    validate_worker_3mf(project)
     return project
 
 
