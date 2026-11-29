@@ -239,10 +239,11 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                 independent_colour=tower is None,
                 compound_colour=compound,
                 painted_layers=layer_node is not None)
-            if (verified["objects"]!=1 or len(verified["tools"])!=2 or
+            if (verified["objects"]!=1 or len(verified["tools"])<2 or
                     verified["tools"][0]!=1):
                 raise ValueError("Unsigned native Prusa painted tool assignment.")
-            tool=verified["tools"][1]-1
+            model_tools=tuple(t-1 for t in verified["tools"][1:])
+            tool=model_tools[0]
             volume_project=one if len(child_volumes)>1 else None
             layer_bands=[]
             if layer_node is not None:
@@ -258,6 +259,15 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                     for v in resources[index].findall("./"+NS+"mesh/"+NS+"vertices/"+NS+"vertex")]
             bounds=tuple((min(p[i] for p in points)-2,max(p[i] for p in points)+2)
                          for i in range(2))
+            if len(model_tools)>1:
+                if len(child_volumes)!=1:
+                    raise ValueError("Multi-swatch painted volumes need separate validation.")
+                from .prusa_multi_surface import inspect_multi_surface
+                receipt.append({"tool":tool,"tools":model_tools,
+                                "multi_surface":inspect_multi_surface(
+                                    signed_faces,points,model_tools),
+                                "bounds":bounds,"layer_bands":layer_bands})
+                continue
             try:
                 front,back=_wall_regions(one,tool)
             except WorkerError:
@@ -378,7 +388,8 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
     if tower is not None:
         tx,ty=tower[:2]
         area=(tx-6,tx+65,ty-12,ty+45)
-    selected=sorted({source["tool"] for source in sources if source["tool"]!=0})
+    selected=sorted({tool for source in sources
+                     for tool in source.get("tools",(source["tool"],)) if tool!=0})
     active_tools=[0,*selected]
     counts=[{tool:{"painted":0,"plain":0} for tool in active_tools}
             for _ in sources]
@@ -389,6 +400,8 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
     plain_roles=[{tool:{} for tool in active_tools} for _ in sources]
     purge={tool:0 for tool in active_tools}
     model_z=[set() for _ in sources]
+    multi_counts=[{t:{label:0 for label in (0,*source.get("tools",()))}
+                   for t in active_tools} for source in sources]
     observed_xy={tool:[math.inf,-math.inf,math.inf,-math.inf,0] for tool in active_tools}
     if any(source["layer_bands"] for source in sources):
         if process_ini is None or tower is not None:
@@ -485,7 +498,20 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                         by_role[role]=by_role.get(role,0)+1
                     if z is not None and old_z is not None:
                         model_z[owner].add(round(z,4))
-            if not moving or role!="external perimeter":
+            if not moving:
+                continue
+            if role in ("external perimeter","top solid infill") and None not in (z,old_z):
+                from .prusa_multi_surface import classify_multi_surface
+                midpoint=((x+old_x)/2,(y+old_y)/2,(z+old_z)/2)
+                for index,source in enumerate(sources):
+                    if "multi_surface" not in source or not all(
+                            lo<=midpoint[axis]<=hi for axis,(lo,hi)
+                            in enumerate(source["bounds"])):
+                        continue
+                    label=classify_multi_surface(source["multi_surface"],midpoint)
+                    if label is not None:
+                        multi_counts[index][active][label]+=1
+            if role!="external perimeter":
                 continue
             for index,source in enumerate(sources):
                 if source.get("plain_model"):
@@ -493,6 +519,8 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                     if all(low<=midpoint[axis]<=high
                            for axis,(low,high) in enumerate(source["bounds"])):
                         counts[index][active]["plain"]+=1
+                    continue
+                if "multi_surface" in source:
                     continue
                 if "slanted" in source:
                     if z is None or old_z is None:
@@ -568,6 +596,10 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                           "model_moves":plain_deposition[i],
                           "exterior_moves":counts[i]}))
             continue
+        if "multi_surface" in source:
+            from .prusa_multi_surface import audit_multi_surface_counts
+            audit_multi_surface_counts(multi_counts[i],source["tools"])
+            continue
         if "slanted" in source:
             if (counts[i][tool]["painted"]<8 or counts[i][0]["plain"]<8 or
                     counts[i][tool]["plain"]>max(2,counts[i][tool]["painted"]//25) or
@@ -634,6 +666,7 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
                 if len(steps)<4 or matched<math.ceil(.65*len(steps)):
                     raise WorkerError("Native Prusa painted object ignored variable layer ranges: "+repr({"model":index+1,"expected":target,"sampled":len(steps),"matched":matched,"delta_sample":steps[:12],"z_count":len(zs),"z_first":zs[:5],"z_last":zs[-5:],"source_bounds":source["bounds"],"observed_xy_by_tool":observed_xy,"model_colour_counts":counts[index]}))
     return {"per_model_wall_moves":counts,
+            "per_model_multi_surface_moves":multi_counts,
             "tower_extrusion_moves":purge,
             "offline_only":True}
 
