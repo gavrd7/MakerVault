@@ -64,6 +64,65 @@ def motion_summary(raw):
             "motion_sha256": hashlib.sha256(b"\n".join(moves)).hexdigest()}
 
 
+def native_support_spatial_evidence(raw):
+    """Measure source-native support E under painted RIGHT and plain LEFT ledges.
+
+    Both ledges have identical downward overhangs. A passing native CLI
+    import is insufficient: only positive-E support roles placed beneath
+    the intended painted ledge can qualify manual support painting.
+    """
+    word = re.compile(rb"(?:^|\s)([XYZE])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=\s|$)")
+    x = y = z = 0.0
+    e = 0.0
+    absolute_e = absolute_xyz = True
+    role = ""
+    counts = [0, 0]
+    layers = [set(), set()]
+    for line in raw.splitlines():
+        cmd, _, comment = line.partition(b";")
+        comment = comment.strip().lower()
+        if comment.startswith((b"feature:", b"type:")):
+            role = comment.split(b":", 1)[1].decode("ascii", "replace").strip()
+        cmd = cmd.strip().upper()
+        if not cmd:
+            continue
+        op = cmd.split(None, 1)[0]
+        if op in (b"G90", b"G91"):
+            absolute_xyz = op == b"G90"
+            continue
+        if op in (b"M82", b"M83"):
+            absolute_e = op == b"M82"
+            continue
+        if op not in (b"G0", b"G00", b"G1", b"G01", b"G92"):
+            continue
+        values = {k.decode("ascii"): float(v) for k,v in word.findall(cmd)}
+        if op == b"G92":
+            x, y, z, e = (values.get("X",x), values.get("Y",y),
+                          values.get("Z",z), values.get("E",e))
+            continue
+        nx, ny, nz = (
+            values.get("X",0)+ (0 if absolute_xyz else x) if "X" in values else x,
+            values.get("Y",0)+ (0 if absolute_xyz else y) if "Y" in values else y,
+            values.get("Z",0)+ (0 if absolute_xyz else z) if "Z" in values else z)
+        extrusion = (values["E"] - e if absolute_e else values["E"]) if "E" in values else 0.
+        if "E" in values:
+            e = values["E"] if absolute_e else e+values["E"]
+        if (op in (b"G1", b"G01") and extrusion > 1e-6 and
+                "support" in role and (nx != x or ny != y) and
+                0 <= nz < 14.8 and 101 <= ny <= 119):
+            if 119 <= nx <= 131:
+                counts[0] += 1
+                layers[0].add(round(nz,2))
+            elif 89 <= nx <= 101:
+                counts[1] += 1
+                layers[1].add(round(nz,2))
+        x,y,z = nx,ny,nz
+    return {"painted_right_support_e_moves": counts[0],
+            "plain_left_support_e_moves": counts[1],
+            "painted_right_support_layers": len(layers[0]),
+            "plain_left_support_layers": len(layers[1])}
+
+
 def native_semantic_spatial_evidence(raw):
     """Diagnostic only: localized moving-E outer walls on an unchanged U1 cube.
 
@@ -167,7 +226,8 @@ def probe_semantic_effect(binary, model, printer, filament, process, kind):
             result = run_orca(Path(binary), directory, timeout_seconds=180)
             output = Path(result["gcode_path"]).read_bytes()
             summaries.append(motion_summary(output))
-            spatial.append(native_semantic_spatial_evidence(output))
+            spatial.append(native_support_spatial_evidence(output) if kind == "support"
+                           else native_semantic_spatial_evidence(output))
     print(json.dumps({"snapmaker_semantic_spatial_reference": spatial[0],
                       "snapmaker_semantic_spatial_painted": spatial[1],
                       "native_semantic_mode": kind}, sort_keys=True), flush=True)
