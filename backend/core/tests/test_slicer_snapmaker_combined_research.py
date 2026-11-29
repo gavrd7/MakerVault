@@ -2,7 +2,7 @@
 import io
 import zipfile
 from unittest import TestCase
-from xml.etree import ElementTree as ET
+from defusedxml import ElementTree as ET
 
 from scripts.build_snapmaker_semantic_fixture import make
 from slicer_worker.three_mf_validation import validate_worker_3mf
