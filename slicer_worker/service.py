@@ -93,7 +93,7 @@ def _decode_payload(payload):
     }
     if not isinstance(payload, dict) or not expected.issubset(payload) or (
             set(payload) - expected - {"model_format", "filament_profiles", "creality_model_stls", "creality_tool_ids", "creality_native_project", "native_modifier_project", "prusa_placed_stl", "creality_placed_stl", "creality_model_raw_sha256", "prusa_offline_mmu", "prusa_offline_xl", "prusa_offline_colour", "prusa_offline_xl_colour", "prusa_offline_multi_colour",
-                "orca_streamed_plate", "orca_streamed_sha256", "slice_timeout_seconds"}):
+                "orca_streamed_plate", "orca_streamed_sha256", "slice_timeout_seconds", "snapmaker_painted_project"}):
         raise WorkerError("Invalid slicing job payload.")
     try:
         uuid.UUID(str(payload["job_id"]))
@@ -421,6 +421,21 @@ def _decode_payload(payload):
         else:
             validate_worker_3mf(files["model"], allow_native_modifier_fixture=True)
         files["native_modifier_project"] = True
+    if "snapmaker_painted_project" in payload:
+        if (payload["snapmaker_painted_project"] is not True or
+                payload["engine"] != "snapmakerorca" or
+                payload["engine_version"] != "2.4.1" or
+                model_format != "3mf" or not 2 <= len(files.get("filament_profiles",[])) <= 4 or
+                any(key in payload for key in (
+                    "native_modifier_project","creality_native_project",
+                    "creality_model_stls","orca_streamed_plate"))):
+            raise WorkerError("Unsupported native Snapmaker painted project.")
+        from .snapmaker_component_validation import validate_snapmaker_painted_components
+        validate_snapmaker_painted_components(
+            files["model"],printer=files["printer_profile"],
+            process=files["process_profile"],
+            filaments=files["filament_profiles"])
+        files["snapmaker_painted_project"] = True
     if "creality_native_project" in payload:
         if (payload["creality_native_project"] is not True or
                 payload["engine"] != "crealityprint" or model_format != "3mf" or
@@ -436,7 +451,7 @@ def _decode_payload(payload):
                 files.get("prusa_offline_multi_colour")):
             from .prusa_3mf_validation import validate_prusa_native_3mf
             validate_prusa_native_3mf(files["model"])
-    elif model_format == "3mf" and not files.get("native_modifier_project") and not streamed:
+    elif model_format == "3mf" and not files.get("native_modifier_project") and not streamed and not files.get("snapmaker_painted_project"):
         options = {"native_tool_count": len(files["filament_profiles"])
                    if "filament_profiles" in files else None}
         if payload["engine"] == "bambustudio":
@@ -531,6 +546,8 @@ class Handler(BaseHTTPRequestHandler):
                     (workdir / "creality-native-project.marker").write_text("v1")
                 if files.get("native_modifier_project"):
                     (workdir / "native-modifier-project.marker").write_text("v1")
+                if files.get("snapmaker_painted_project"):
+                    (workdir / "snapmaker-painted-project.marker").write_text("v1")
                 if files.get("creality_placed_stl"):
                     (workdir / "creality-placed-stl.marker").write_text("v1")
                 if files.get("orca_streamed_plate"):
