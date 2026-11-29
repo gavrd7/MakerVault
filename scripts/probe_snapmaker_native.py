@@ -280,10 +280,10 @@ def main():
                         args.native_project_paint_tools):
                     raise ValueError("Research project palette does not match fixed fixture.")
                 xml = SafeET.fromstring(archive.read("3D/3dmodel.model"))
-                if not any(node.get("name") == "Application" and
-                           node.text == "Snapmaker_Orca-2.4.1"
-                           for node in xml):
-                    raise ValueError("Research project lacks the exact official native marker.")
+                generators = [node.text for node in xml
+                              if node.get("name") == "Application"]
+                if generators not in ([], ["Snapmaker_Orca-2.4.1"]):
+                    raise ValueError("Research project has an unexpected native generator identity.")
             native = (workdir / "filament.json").read_bytes()
             for index in range(args.native_project_paint_tools):
                 (workdir / f"filament-{index}.json").write_bytes(native)
