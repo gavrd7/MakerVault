@@ -352,8 +352,11 @@ test("Existing MakerVault support painter reaches only signed Prusa MMU T1 colou
   assert.match(prepare,/prusaNativeTools\?\.mode==="mmu"/);
   assert.match(support,/object\.support_paint\.regions\.length===1/);
   assert.match(support,/object\.support_paint\.regions\[0\]\?\.slot===0/);
+  const semanticGate=prepare.slice(
+    prepare.indexOf("const prusaNativeSemanticReady=object=>"),
+    prepare.indexOf("const prusaProfileMode ="));
   for(const required of ["modifier_volumes","variable_layer_profile"])
-    assert.match(support,new RegExp(required));
+    assert.match(semanticGate,new RegExp(required));
   assert.doesNotMatch(support,/!object\.seam_paint\?\.regions\?\.length/);
   assert.doesNotMatch(support,/!object\.fuzzy_skin_paint\?\.regions\?\.length/);
 });
