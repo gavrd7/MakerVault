@@ -96,6 +96,17 @@ jobs:
         if: always() && steps.two_head.outcome != 'skipped'
         run: |
           echo "- Exact U1 two-head material deposition fixture: ${{ steps.two_head.outcome }} (offline only, distinct physical U1 printheads and firmware command sequences still require verification)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Probe native U1 two-tool prime tower deposition
+        id: u1_prime_tower
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-two-tools --verify-prime-tower --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-two-tools.3mf
+      - name: Report actual U1 prime tower deposition separately
+        if: always() && steps.u1_prime_tower.outcome != 'skipped'
+        run: |
+          echo "- U1 official process prime tower deposition (not physical changeover verification): ${{ steps.u1_prime_tower.outcome }}" >> "$GITHUB_STEP_SUMMARY"
       - name: Build exact U1 four-independent-head MakerVault 3MF
         shell: bash
         run: |
