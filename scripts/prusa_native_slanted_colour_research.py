@@ -60,34 +60,33 @@ def main(binary, vendor):
             "face": target, "polygon": [
                 list(a), [(a[i]+b[i])/2 for i in range(3)],
                 [(a[i]+c[i])/2 for i in range(3)]]}]}]}
-    project = build_prusa_colour_candidate(
-        {"asset_id": "xl-slanted-brush", "x_mm": 0, "y_mm": 0,
-         "z_mm": 0, "rotation_deg": 0, "rotation_xyz_deg": [30, 0],
-         "scale_percent": 100,
-         "colour_paint": colour},
-        stl, printer_ini=printer, colour_tool_indices={1: 1},
-        bed_width=360, bed_depth=360)
-    receipt = validate_prusa_material_candidate(
-        project, printer_ini=printer, colour=True, independent_colour=True)
-    assert receipt["tools"] == (1, 2)
     from slicer_worker.prusa_offline_contract import validate_prusa_offline_xl_colour_inputs
-    signed = validate_prusa_offline_xl_colour_inputs(
-        project=project,printer=printer,filament=filament,
-        process=process,tool=1)
-    assert signed["partial_slanted"] and not signed["partial_top"], signed
-    with TemporaryDirectory(prefix="prusa-xl-slanted-brush-") as dirname:
-        folder = Path(dirname)
-        for name, value in (
-                ("input.3mf", project), ("printer.ini", printer),
-                ("filament.ini", filament), ("process.ini", process)):
-            (folder / name).write_bytes(value)
-        (folder / "prusa-offline-xl-colour.marker").write_text("v1")
-        run_prusa(Path(binary), folder)
-        output = (folder / "output.gcode").read_bytes()
-        proof = audit_prusa_slanted_surface_gcode(
-            output, project, tool=1)
-        print("PASS: genuine XL5 slanted surface partial T1 deposition",
-              proof, hashlib.sha256(output).hexdigest(), flush=True)
+    for tool in (1,4):
+        project = build_prusa_colour_candidate(
+            {"asset_id": "xl-slanted-brush", "x_mm": 0, "y_mm": 0,
+             "z_mm": 0, "rotation_deg": 0, "rotation_xyz_deg": [30, 0],
+             "scale_percent": 100, "colour_paint": colour},
+            stl, printer_ini=printer, colour_tool_indices={1: tool},
+            bed_width=360, bed_depth=360)
+        receipt = validate_prusa_material_candidate(
+            project, printer_ini=printer, colour=True, independent_colour=True)
+        assert receipt["tools"] == (1, tool+1)
+        signed = validate_prusa_offline_xl_colour_inputs(
+            project=project,printer=printer,filament=filament,
+            process=process,tool=tool)
+        assert signed["partial_slanted"] and not signed["partial_top"], signed
+        with TemporaryDirectory(prefix="prusa-xl-slanted-brush-") as dirname:
+            folder = Path(dirname)
+            for name, value in (
+                    ("input.3mf", project), ("printer.ini", printer),
+                    ("filament.ini", filament), ("process.ini", process)):
+                (folder / name).write_bytes(value)
+            (folder / "prusa-offline-xl-colour.marker").write_text("v1")
+            run_prusa(Path(binary), folder)
+            output = (folder / "output.gcode").read_bytes()
+            proof = audit_prusa_slanted_surface_gcode(output, project, tool=tool)
+            print("PASS: genuine XL5 slanted surface partial deposition",tool,
+                  proof, hashlib.sha256(output).hexdigest(), flush=True)
 
 
 if __name__ == "__main__":
