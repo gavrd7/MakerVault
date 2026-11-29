@@ -348,9 +348,10 @@ test("Existing MakerVault support painter reaches only signed Prusa MMU T1 colou
   assert.match(support,/prusaNativeTools\?\.colour_tools\?\.\[0\]\?\.tool===2/);
   assert.match(support,/object\.support_paint\.regions\.length===1/);
   assert.match(support,/object\.support_paint\.regions\[0\]\?\.slot===0/);
-  for(const other of ["modifier_volumes","seam_paint","fuzzy_skin_paint",
-                       "variable_layer_profile"])
-    assert.match(support,new RegExp(other));
+  for(const required of ["modifier_volumes","variable_layer_profile"])
+    assert.match(support,new RegExp(required));
+  assert.doesNotMatch(support,/!object\.seam_paint\?\.regions\?\.length/);
+  assert.doesNotMatch(support,/!object\.fuzzy_skin_paint\?\.regions\?\.length/);
 });
 
 
@@ -358,7 +359,7 @@ test("Prusa native mixed painted/plain plates use the existing material tool UI"
   assert.match(editor,/models\.some\(model=>model\.colour_paint\?\.regions\?\.length\)/);
   assert.doesNotMatch(editor,/new Set\(model\.colour_paint\.regions\.map\(region=>region\.slot\)\)\.size===1/);
   assert.match(prepare,/objects\.some\(object=>object\.colour_paint\?\.regions\?\.length\)/);
-  assert.match(prepare,/objects\.every\(object=>!object\.colour_paint\?\.regions\?\.length \|\|/);
+  assert.doesNotMatch(prepare,/new Set\(object\.colour_paint\.regions\.map\(region=>region\.slot\)\)\.size===1/);
   assert.match(prepare,/prusaMultiPaint && !object\.colour_paint\?\.regions\?\.length/);
   assert.match(prepare,/prusaMultiPaint && !object\.colour_paint\?\.regions\?\.length &&/);
   assert.match(prepare,/object\.variable_layer_profile\?\.bands\?\.length &&\s*prusaNativeTools\?\.mode==="mmu"/);
