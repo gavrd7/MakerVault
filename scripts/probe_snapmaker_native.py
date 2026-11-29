@@ -87,6 +87,8 @@ def main():
     parser.add_argument("--gdb", action="store_true", help="CI-only crash backtrace")
     parser.add_argument("--worker-contract", action="store_true",
                         help="Run the actual MakerVault isolated Orca runner offline")
+    parser.add_argument("--verify-object-effects", action="store_true")
+    parser.add_argument("--reverse-object-effects", action="store_true")
     args = parser.parse_args()
     if not args.apprun.is_file() or not args.model.is_file():
         parser.error("Native runtime or model is missing.")
@@ -126,6 +128,11 @@ def main():
             shutil.copyfile(model_path, workdir / ("input" + model_path.suffix.lower()))
             result = run_orca(runtime_path, workdir, timeout_seconds=180)
             proof = verify_gcode(Path(result["gcode_path"]).parent)
+            if args.verify_object_effects:
+                from slicer_worker.probe import _verify_two_native_object_effects
+                effects = _verify_two_native_object_effects(
+                    result["gcode_path"], reverse=args.reverse_object_effects)
+                proof.update(effects)
             print(json.dumps({
                 "engine": "snapmakerorca", "version": VERSION,
                 "printer": CHOICES["printer"], "native_tools": len(nozzles),
