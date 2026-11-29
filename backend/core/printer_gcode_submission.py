@@ -1092,7 +1092,9 @@ def _snapmaker_native_submission_ready(connection, asset, payload):
     metadata = getattr(asset, "metadata", None) or {}
     if (metadata.get("engine") != "snapmakerorca" or
             metadata.get("snapmaker_offline_native") is not True):
-        return False
+        raise GcodeSubmissionError(
+            "Snapmaker native flags disagree with the selected slicer output; "
+            "transfer is disabled.", 409)
     if payload.get("snapmaker_unverified_acknowledged") is not True:
         raise GcodeSubmissionError(
             "Acknowledge unverified Snapmaker U1 hardware and toolhead behaviour "
@@ -1114,7 +1116,8 @@ def _snapmaker_native_submission_ready(connection, asset, payload):
         str(getattr(getattr(printer,"catalog_model",None),"name","") or ""),
     )).casefold()
     maker = str(getattr(getattr(printer,"printer_manufacturer",None),"name","") or "").casefold()
-    if not ("u1" in model and ("snapmaker" in model or "snapmaker" in maker)):
+    if not (re.search(r"(?<![a-z0-9])u1(?![a-z0-9])", model) and
+            ("snapmaker" in model or "snapmaker" in maker)):
         raise GcodeSubmissionError(
             "Snapmaker U1 native G-code cannot be transferred to another "
             "printer model; verify the selected printer's identity.", 409)
