@@ -93,5 +93,6 @@ jobs:
             echo "- Official exact Linux x86_64 AppImage hash pinned to release v2.4.1"
             echo "- U1 native 0.4-nozzle machine/filament/process presets fetched from the fork"
             echo "- Real headless single-model G-code extrusion acceptance: ${{ job.status }}"
-            echo "- Native two-object printer plate and independent process setting effects checked against distinct spatial extrusion regions"\n            echo "- No U1 hardware contacted; multi-tool changeovers, painting and physical submission remain separately gated"
+            echo "- Native two-object printer plate and independent process setting effects checked against distinct spatial extrusion regions"
+            echo "- No U1 hardware contacted; multi-tool changeovers, painting and physical submission remain separately gated"
           } >> "$GITHUB_STEP_SUMMARY"
