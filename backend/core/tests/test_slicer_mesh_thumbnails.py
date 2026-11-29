@@ -45,3 +45,15 @@ class SolidThumbnailTests(TestCase):
         raw = b"G90\\nM83\\nG1 X10 Y10 E1\\nG1 X12 Y10 E1\\n"
         self.assertEqual(add_gcode_thumbnails(raw, allow_path_fallback=False),
                          (raw, ()))
+
+    def test_nearer_surface_occludes_farther_surface_independent_of_order(self):
+        # Equal screen-space projection but different camera depth.
+        back = [((-5,-5,0), (5,-5,0), (-5,5,0))]
+        front = [tuple((x+10,y+10,z+10) for x,y,z in tri) for tri in back]
+        image_a = render_mesh_thumbnails(
+            [back,front], [(100,20,20),(250,221,77)])[96]
+        image_b = render_mesh_thumbnails(
+            [front,back], [(250,221,77),(100,20,20)])[96]
+        with Image.open(BytesIO(image_a)) as one, Image.open(BytesIO(image_b)) as two:
+            self.assertEqual(one.tobytes(),two.tobytes())
+            self.assertGreater(one.getpixel((48,48))[0], 120)
