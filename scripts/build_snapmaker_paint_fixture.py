@@ -138,8 +138,10 @@ def build(colours, *, native_marker=False, project_palette=False):
     # Validate the ordinary shared MakerVault 3MF before adding any research
     # metadata. Only the official direct CLI diagnostic receives sidecars.
     validate_worker_3mf(project, native_tool_count=colours)
-    if project_palette and not native_marker:
-        raise ValueError("Native project palette test requires official fork markers.")
+    # Project filament vectors and 3MF generator identity are independent
+    # native mechanisms. The generic importer previously sliced geometry
+    # successfully but ignored painted T1..T3. Probe the palette with and
+    # without a fork application marker to distinguish those failure modes.
     if native_marker:
         project = mark_official_snapmaker_project(project)
     if project_palette:
@@ -154,7 +156,7 @@ def main():
     parser.add_argument("--native-marker", action="store_true",
                         help="Add official source-recognized Snapmaker 3MF version marker")
     parser.add_argument("--project-palette", action="store_true",
-                        help="Research official Snapmaker 3MF project filament vectors (direct CLI only)")
+                        help="Research project vectors with optional native marker (direct CLI only)")
     args = parser.parse_args()
     if args.output.exists() or args.output.is_symlink():
         parser.error("Output fixture already exists.")
