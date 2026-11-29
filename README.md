@@ -48,7 +48,7 @@ sudo docker compose up -d
 
 Open **`http://YOUR-SERVER-IP:8765`** in your browser and follow the initial setup wizard.
 
-The combined slicer uses the Compose service and container name **`makervault-slicer`**, matching its GHCR image. Existing deployments that previously used the `slicer-worker` service key should follow the [one-time service rename steps](docs/guide/3d-printing/slicer.md) before upgrading the Compose file; native engine volumes are retained and the old internal `slicer-worker` DNS name remains an alias.
+The example Compose file now uses **`makervault-slicer`** as the service key, consistent with the existing container and image. **Existing deployments may keep their own service name (including `slicer-worker`) without changing anything.** If adopting the updated example instead, see the [optional service rename guidance](docs/guide/3d-printing/slicer.md); its legacy `slicer-worker` network alias preserves old internal URLs.
 
 **MakerVault Slicer** is published automatically alongside the main MakerVault GHCR image for each versioned release. It runs in a separate container and supports OrcaSlicer, Creality Print and Bambu Studio. **MakerVault v1.7.3 includes PrusaSlicer** alongside OrcaSlicer, Creality Print and Bambu Studio, using the same browser workbench and existing native-profile/engine-management framework. Use the [dedicated slicer guide](https://gavrd7.github.io/MakerVault-docs/slicer/) for installation, engine management, profiles and painting, or the [in-repository reference](docs/guide/3d-printing/slicer.md).
 
