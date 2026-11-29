@@ -64,9 +64,14 @@ def _virtual_native_tools(job, settings, objects, kind, count, *, single_colour=
         raise SlicerProfileError("Prusa tool selections do not match active model identities.")
     tools = [mapping[str(row["instance_id"])] for row in objects]
     if multi_colour:
-        if expected not in ("mmu","xl","indx") or tools!=[1]*len(objects) or not 2<=len(objects)<=200:
+        if (expected not in ("mmu","xl","indx") or
+                not 2<=len(objects)<=200 or
+                any((bool((row.get("colour_paint") or {}).get("regions"))
+                     or expected=="mmu") and tool!=1
+                    for row,tool in zip(objects,tools))):
             raise SlicerProfileError(
-                "Native independently painted models require T0 bases.")
+                "Painted Prusa models need T0 bases; independent XL/INDX "
+                "plain neighbours may use explicitly selected native tools.")
         colour_rows=config.get("colour_tools",[])
         slots=[]
         for item in objects:
