@@ -57,8 +57,13 @@ def semantic_view(project, keep):
                     data=ET.tostring(root,encoding="utf-8",xml_declaration=True) if part.filename==MODEL else archive.read(part.filename)
                     destination.writestr(part.filename,data)
             return output.getvalue()
+    except (zipfile.BadZipFile,KeyError):
+        # Leave malformed archive handling to each existing channel auditor.
+        # Those return False or reject the source according to their original
+        # contracts; the mandatory material validator still fails closed.
+        return project
     except WorkerError:
         raise
-    except (OSError,ValueError,TypeError,KeyError,IndexError,AttributeError,
-            zipfile.BadZipFile,SafeET.ParseError,OverflowError):
+    except (OSError,ValueError,TypeError,IndexError,AttributeError,
+            SafeET.ParseError,OverflowError):
         raise WorkerError("Cannot independently validate native Prusa semantic paint.") from None
