@@ -1,0 +1,124 @@
+"""Real, offline Snapmaker Orca v2.4.1 U1 CLI acceptance (no printer).
+
+This is a *fixture probe*, not an alternate slicer, profile importer or
+production implementation. Use the existing MakerVault Orca CLI argument
+contract and the exact official fork's native presets, without rewriting
+the U1 machine topology or firmware macros.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import urllib.parse
+import urllib.request
+
+VERSION = "2.4.1"
+SOURCE = "Snapmaker/OrcaSlicer"
+PREFIX = f"https://raw.githubusercontent.com/{SOURCE}/v{VERSION}/resources/profiles"
+CHOICES = {
+    "printer": "Snapmaker U1 (0.4 nozzle)",
+    "process": "0.20mm Standard @Snapmaker U1 (0.4 nozzle)",
+    "filament": "Snapmaker PLA Basic @U1",
+}
+INDEX_KEYS = {"printer": "machine_list", "process": "process_list", "filament": "filament_list"}
+HEADER = {"User-Agent": "MakerVault-Snapmaker-native-fixture/1"}
+
+
+def fetch_json(relative, limit=1024 * 1024):
+    url = PREFIX + "/" + "/".join(urllib.parse.quote(bit, safe="") for bit in relative.split("/"))
+    with urllib.request.urlopen(urllib.request.Request(url, headers=HEADER), timeout=30) as response:
+        raw = response.read(limit + 1)
+    if not raw or len(raw) > limit:
+        raise ValueError("Official Snapmaker native profile exceeds fixture budget.")
+    result = json.loads(raw.decode("utf-8-sig"))
+    if not isinstance(result, dict):
+        raise ValueError("Official Snapmaker native profile is invalid.")
+    return result
+
+
+def native_profiles():
+    manifest = fetch_json("Snapmaker.json", 512 * 1024)
+    result = {}
+    for kind, name in CHOICES.items():
+        entries = manifest[INDEX_KEYS[kind]]
+        index = {row["name"]: row["sub_path"] for row in entries}
+        def resolve(selected, visited=()):
+            if selected in visited or len(visited) >= 12 or selected not in index:
+                raise ValueError("Snapmaker native preset parent missing or circular.")
+            filename = index[selected]
+            prefix = "machine/" if kind == "printer" else kind + "/"
+            if not filename.startswith(prefix) or ".." in filename or not filename.endswith(".json"):
+                raise ValueError("Unexpected native preset path.")
+            current = fetch_json("Snapmaker/" + filename)
+            parent = current.get("inherits")
+            if parent:
+                inherited = resolve(parent, visited + (selected,))
+                inherited.update(current)
+                current = inherited
+            current.pop("inherits", None)
+            return current
+        result[kind] = resolve(name)
+        if result[kind].get("name") != name:
+            raise ValueError("Resolved official native identity differs from requested preset.")
+    return result
+
+
+def verify_gcode(outputdir):
+    files = list(outputdir.glob("*.gcode"))
+    if len(files) != 1 or not 0 < files[0].stat().st_size < 64 * 1024 * 1024:
+        raise ValueError("Native Snapmaker CLI did not produce exactly one bounded G-code.")
+    with files[0].open("rb") as handle:
+        raw = handle.read()
+    if b"\x00" in raw or not any(line.startswith((b"G1 ", b"G1\t")) and b"E" in line
+                                   for line in raw.splitlines()):
+        raise ValueError("Native Snapmaker output has no printable extrusion moves.")
+    return {"gcode_bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--apprun", type=Path, required=True)
+    parser.add_argument("--model", type=Path, required=True)
+    args = parser.parse_args()
+    if not args.apprun.is_file() or not args.model.is_file():
+        parser.error("Native runtime or model is missing.")
+    profiles = native_profiles()
+    if profiles["printer"].get("printer_model") != "Snapmaker U1":
+        raise ValueError("Official Snapmaker U1 machine identity changed.")
+    nozzles = profiles["printer"].get("nozzle_diameter")
+    if not isinstance(nozzles, list) or len(nozzles) != 4:
+        raise ValueError("U1 0.4 nozzle native profile no longer declares four tools.")
+    with tempfile.TemporaryDirectory(prefix="snapmaker-native-fixture-") as root:
+        workdir = Path(root)
+        for kind, payload in profiles.items():
+            (workdir / (kind + ".json")).write_text(
+                json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        destination = workdir / "output"
+        destination.mkdir()
+        cmd = [
+            str(args.apprun), str(args.model), "--load-settings",
+            str(workdir / "process.json") + ";" + str(workdir / "printer.json"),
+            "--load-filaments", str(workdir / "filament.json"),
+            "--load-defaultfila", "--arrange", "1", "--slice", "1",
+            "--mtcpp", "500000", "--mstpp", "300",
+            "--outputdir", str(destination),
+        ]
+        env = {**os.environ, "HOME": str(workdir), "TMPDIR": str(workdir),
+               "QT_QPA_PLATFORM": "offscreen", "LIBGL_ALWAYS_SOFTWARE": "1"}
+        result = subprocess.run(cmd, cwd=workdir, env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                timeout=240, check=False)
+        if result.returncode != 0:
+            # Do not print native preset contents or commands. Only a bounded
+            # exit code is reported to prevent accidentally logging scripts.
+            raise RuntimeError(f"Snapmaker official native CLI failed: exit={result.returncode}")
+        print(json.dumps({"engine": "snapmakerorca", "version": VERSION,
+                          "printer": CHOICES["printer"], "native_tools": len(nozzles),
+                          **verify_gcode(destination)}, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
