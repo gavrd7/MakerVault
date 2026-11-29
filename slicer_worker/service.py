@@ -100,6 +100,8 @@ def _decode_payload(payload):
         raise WorkerError("Invalid job identifier.") from None
     if payload["engine"] not in {"orcaslicer", "crealityprint", "prusaslicer", "bambustudio", "snapmakerorca"}:
         raise WorkerError("Unsupported isolated worker engine.")
+    if payload["engine"] == "snapmakerorca" and payload["engine_version"] != "2.4.1":
+        raise WorkerError("Unsupported Snapmaker Orca native runtime version.")
     model_format = payload.get("model_format", "stl")
     if model_format not in {"stl", "3mf"}:
         raise WorkerError("Unsupported model input format.")
