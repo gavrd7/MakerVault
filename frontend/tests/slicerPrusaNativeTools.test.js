@@ -384,5 +384,7 @@ test("Native Prusa MMU 2.9.7 disables unsupported variable-layer editing with ex
   assert.match(prepare,/tool\.target==="variable_layers" && prusaMmuVariableLayersUnsupported/);
   assert.match(prepare,/disabled=\{!variableLayersSelected \|\| prusaMmuVariableLayersUnsupported\}/);
   assert.match(prepare,/\{prusaMmuVariableLayersUnsupported && <small role="alert">/);
+  assert.match(prepare,/objects\.some\(row=>row\.variable_layer_profile\?\.bands\?\.length\)/);
+  assert.match(prepare,/Remove the existing layer bands from this draft before slicing/);
   assert.match(prepare,/\["xl","indx"\]\.includes\(prusaNativeTools\?\.mode\)/);
 });
