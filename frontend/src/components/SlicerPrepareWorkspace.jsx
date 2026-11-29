@@ -2798,14 +2798,14 @@ export default function SlicerPrepareWorkspace({
           engineCapabilities.fuzzy_skin_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
             {activeEngine==="snapmakerorca"
-              ? "Snapmaker Orca 2.4.1 selectively paints fuzzy skin on one upright, unscaled single-material model. The original U1 native binary and spatial output audit verify texture is deposited on painted faces only. Offline slicing is available; physical U1 submission is not yet approved."
+              ? "Snapmaker Orca 2.4.1 selectively paints fuzzy skin on one upright, unscaled single-material model. The original U1 native binary and spatial output audit verify texture is deposited on painted faces only. Native slicing is available. U1 submission requires an explicit hardware-unverified acknowledgement and review of the real toolhead mapping."
               : "Selective fuzzy skin is experimental. Creality 7.3.x requires one upright, unscaled, colour-painted CFS model with two assigned filaments; Orca 2.5.0 has a separate offline route. Inspect the generated outer-wall paths; test G-code is not approved for printer submission."}
           </p>}
         {objects.some(item => (item.seam_paint?.regions || []).length > 0) &&
           engineCapabilities.seam_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
             {activeEngine==="snapmakerorca"
-              ? "Snapmaker Orca 2.4.1 verifies one fully painted front vertical seam enforcer on an upright, unscaled single-material model. The original native U1 binary moves first outer-wall extrusion starts to the front with a temporary random seam preference; each offline slice must pass a spatial audit. Back/left/right masks, combined edits and physical printer submission remain unqualified."
+              ? "Snapmaker Orca 2.4.1 verifies one fully painted front vertical seam enforcer on an upright, unscaled single-material model. The original native U1 binary moves first outer-wall extrusion starts to the front with a temporary random seam preference; each offline slice must pass a spatial audit. Other seam faces and untested combinations remain under research. Registered U1 submission is an explicit hardware-unverified user choice."
               : "Seam painting is an experimental offline native test. For Creality 7.3.x use one upright, unscaled colour-painted CFS model with two assigned filaments. Verify extrusion starts follow painted enforcer/blocker regions; generated G-code is not print-approved."}
           </p>}
         {objects.some(item => (item.support_paint?.regions || []).length > 0) &&
