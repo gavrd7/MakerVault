@@ -29,7 +29,7 @@ def verify_native_painted_cube(raw_gcode, tool_count):
     previous = {}
     hits = {i: 0 for i in range(tool_count)}
     for raw in lines:
-        code = raw.partition(";", 1)[0].strip().upper()
+        code = raw.partition(";")[0].strip().upper()
         selection = TOOL.fullmatch(code)
         if selection:
             active = int(selection.group(1))
