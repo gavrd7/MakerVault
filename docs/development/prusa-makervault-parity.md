@@ -1,10 +1,10 @@
 # MakerVault PrusaSlicer feature-parity acceptance matrix
 
-**Status (29 November 2026):** PR #213 has passed all seven exact-head CI / native-slicing workflows and is ready for review. The historical checklist below records earlier development criteria and findings, some of which have since been superseded; consult the acceptance summary immediately below and [PR #213](https://github.com/gavrd7/MakerVault/pull/213) for the final tested state. This integration maps MakerVault's existing tools into native PrusaSlicer rather than rebuilding the slicer or implementing every upstream feature.
+**MakerVault v1.7.3 release qualification:** Native PrusaSlicer 2.9.7 is included as the fourth slicing engine through [PR #213](https://github.com/gavrd7/MakerVault/pull/213), using the standard MakerVault desktop/mobile controls rather than a rebuilt application or separate Prusa workbench. Historical draft restrictions below are superseded by the final native acceptance and this release status.
 
 ## Final native acceptance — 29 November 2026
 
-**Validated SHA:** `e3500ebbaa38fa4c109071b5ae40c1fec307f9e6` (before this documentation-only commit). All seven PR workflow suites passed on that code revision, including backend/frontend/installer/container tests and a real pinned PrusaSlicer 2.9.7 binary. The source branch was reconciled with `main` (zero commits behind) and the pull request transitioned out of draft. Documentation-only revisions require subsequent checks before merge.
+**Native proof baseline:** Commit `e3500ebbaa38fa4c109071b5ae40c1fec307f9e6` passed all seven PR workflow suites, including the pinned PrusaSlicer 2.9.7 binary. The v1.7.3 release branch adds version and documentation changes on top; verify the final exact-head CI checks before tagging the release or distributing paired GHCR images.
 
 - **Shared UI:** No Prusa-only rebuild or duplicate workbench. The same desktop/mobile editor, native profile browser, Model Library, G-code preview and guarded printer submission are used.
 - **Verified material tools:** MMU, independent XL and INDX-compatible layouts; printer-profile-derived logical tool counts; real native paint and selected-tool G-code attribution. Multi-model plates and multi-swatch ModelParts have independent source/geometry audits, including the painted-model native modifier case.
