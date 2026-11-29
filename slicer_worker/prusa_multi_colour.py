@@ -62,10 +62,19 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                 [node.get("id") for node in objects]!=ids or
                 [part.get("objectid") for part in build]!=ids):
             raise ValueError("Multiple native painted ModelParts are not isolated.")
-        metadata=[node.get("name") for node in root.findall(NS+"metadata")]
-        if metadata.count("slic3rpe:MmPaintingVersion")!=1 or any(
-                name not in ("slic3rpe:MmPaintingVersion","slic3rpe:Version3mf")
-                for name in metadata):
+        from .prusa_semantic_view import CHANNELS
+        semantic_headers={key:header for key,(header,_) in CHANNELS.items()}
+        headers=root.findall(NS+"metadata")
+        metadata=[node.get("name") for node in headers]
+        if (metadata.count("slic3rpe:MmPaintingVersion")!=1 or
+                len(set(metadata))!=len(metadata) or
+                any(name not in ({"slic3rpe:MmPaintingVersion",
+                                  "slic3rpe:Version3mf"} |
+                                 set(semantic_headers.values()))
+                    for name in metadata) or
+                any(node.get("name") in semantic_headers.values() and
+                    (node.attrib!={"name":node.get("name")} or node.text!="2")
+                    for node in headers)):
             raise ValueError("Unqualified multi-object paint metadata.")
         layer_root=SafeET.fromstring(parts[LAYER_RANGES]) if LAYER_RANGES in parts else None
         if layer_root is not None and (layer_root.tag!="objects" or layer_root.attrib):
@@ -79,11 +88,25 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                     raise ValueError("Invalid native painted layer owner.")
                 layer_by_id[key]=node
         receipt=[]
+        semantic_projects={}
         for index in range(len(objects)):
             # Reconstruct a single signed candidate with no other printable
             # resources. The existing material validator checks every 3MF
             # facet, native volume, asset and palette extrusion binding.
             single=copy.copy(root)
+            signed_faces=resources[index].findall(
+                "./"+NS+"mesh/"+NS+"triangles/"+NS+"triangle")
+            active_semantic={
+                channel for channel,(_,attribute) in CHANNELS.items()
+                if any(attribute in face.attrib for face in signed_faces)}
+            # Shared native 3MF metadata is project-scoped; an independently
+            # isolated object must carry only the semantic channels actually
+            # painted on that object's own fingerprinted triangles.
+            for node in list(single.findall(NS+"metadata")):
+                if (node.get("name") in semantic_headers.values() and
+                        node.get("name") not in {
+                            semantic_headers[key] for key in active_semantic}):
+                    single.remove(node)
             single_resources=ET.Element(resources.tag,resources.attrib)
             single_build=ET.Element(build.tag,build.attrib)
             single_resources.append(copy.deepcopy(resources[index]))
@@ -120,9 +143,9 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                         data=ET.tostring(layer_one,encoding="utf-8",xml_declaration=True)
                     out.writestr(name,data)
             one=candidate.getvalue()
-            signed_faces=resources[index].findall(
-                "./"+NS+"mesh/"+NS+"triangles/"+NS+"triangle")
             is_plain=not any(PAINT in face.attrib for face in signed_faces)
+            if is_plain and active_semantic:
+                raise ValueError("Semantic paint on uncoloured mixed source requires a separate native contract.")
             if is_plain:
                 # Never infer the material of a plain neighbour from paint
                 # or RGB. Read and verify its explicit native extruder index,
@@ -234,11 +257,27 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                 from .prusa_colour_compound import qualified_prusa_colour_compound
                 if not qualified_prusa_colour_compound(one):
                     raise ValueError("Unqualified painted density/cavity volume pair.")
+            if active_semantic and (tower is None or compound or layer_node is not None):
+                raise ValueError("Mixed semantic ModelParts require a native MMU without compound regions.")
+            from .prusa_colour_support import qualified_prusa_colour_support
+            from .prusa_colour_seam import qualified_prusa_colour_seam
+            from .prusa_colour_fuzzy import qualified_prusa_colour_fuzzy
+            semantic_checks={
+                "support":bool(qualified_prusa_colour_support(one)),
+                "seam":bool(qualified_prusa_colour_seam(one)),
+                "fuzzy":bool(qualified_prusa_colour_fuzzy(one))}
+            if {key for key,value in semantic_checks.items() if value}!=active_semantic:
+                raise ValueError("One or more signed native semantic channels were lost.")
             verified=validate_prusa_material_candidate(
                 one,printer_ini=printer_ini,colour=True,tower=tower,
                 independent_colour=tower is None,
                 compound_colour=compound,
-                painted_layers=layer_node is not None)
+                painted_layers=layer_node is not None,
+                support_colour=semantic_checks["support"],
+                seam_colour=semantic_checks["seam"],
+                fuzzy_colour=semantic_checks["fuzzy"])
+            if active_semantic:
+                semantic_projects[index]=(one,tuple(sorted(active_semantic)))
             if (verified["objects"]!=1 or len(verified["tools"])<2 or
                     verified["tools"][0]!=1):
                 raise ValueError("Unsigned native Prusa painted tool assignment.")
@@ -326,6 +365,9 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                                 "bounds":bounds,"layer_bands":layer_bands,
                                     **({"volume_project":volume_project}
                                        if volume_project is not None else {})})
+        for index,(project_one,channels) in semantic_projects.items():
+            receipt[index]["semantic_project"]=project_one
+            receipt[index]["semantic_channels"]=channels
         # Neither object may overlap any face region of the other, otherwise
         # extrusion toolpaths cannot be attributed to independent sources.
         for i,left in enumerate(receipt):
@@ -653,6 +695,18 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
     if tower is not None and any(purge[t]<10 for t in active_tools):
         raise WorkerError("Native Prusa multi-model colour omitted required moving wipe purging: "+repr({"selected":active_tools,"deposited":purge}))
     for source in sources:
+        if "semantic_project" in source:
+            signed=source["semantic_project"]
+            for channel in source["semantic_channels"]:
+                if channel=="support":
+                    from .prusa_colour_support import audit_prusa_colour_support_gcode
+                    audit_prusa_colour_support_gcode(data,signed)
+                elif channel=="fuzzy":
+                    from .prusa_colour_fuzzy import audit_prusa_colour_fuzzy_gcode
+                    audit_prusa_colour_fuzzy_gcode(data,signed)
+                elif channel=="seam":
+                    from .prusa_colour_seam import audit_prusa_colour_seam_gcode
+                    audit_prusa_colour_seam_gcode(data,signed,model_local=True)
         if "volume_project" in source:
             if source.get("plain_model"):
                 from .modifier_gcode_audit import audit_modifier_positive_e
