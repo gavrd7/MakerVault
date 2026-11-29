@@ -836,6 +836,16 @@ def import_project_3mf(request):
                     > max(project_archive_budget(), input_model_budget()) * 4 or
                     any(info.flag_bits & 1 for info in infos)):
                 raise ValueError("Project archive exceeds safe limits.")
+            # Foreign slicer 3MF projects have printable geometry but no
+            # MakerVault manifest. Return a specific code for the existing
+            # geometry-only importer, never trust vendor printer settings.
+            if "Metadata/makervault-project.json" not in archive.namelist():
+                if "3D/3dmodel.model" not in archive.namelist():
+                    raise ValueError("No supported 3MF printable model was found.")
+                return JsonResponse({
+                    "error": "This 3MF is an external slicer project. Its geometry can be opened, but native project settings cannot be restored.",
+                    "code": "external_3mf_project",
+                }, status=422)
             manifest_info = archive.getinfo("Metadata/makervault-project.json")
             if manifest_info.file_size > 131072:
                 raise ValueError("Project metadata is too large.")
