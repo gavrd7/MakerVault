@@ -1,6 +1,6 @@
 # Snapmaker Orca — native MakerVault engine integration
 
-Status: **draft PR #218 — native STL, 3MF, four U1 tools, mixed object/material settings, single-model variable layers and independent box subtraction pass official 2.4.1 offline G-code tests. Colour painting and physical printer submission are not complete.**
+Status: **draft PR #218 — native STL, 3MF, independent U1 tools, mixed object/material settings, variable layers, negative box and single-model 2/4-colour surface painting have exact official 2.4.1 offline G-code evidence. The new painted worker production route and regression checks must pass before merge; physical printer submission remains blocked.**
 
 ## Integration architecture
 
@@ -89,8 +89,7 @@ The following tools remain editable in saved MakerVault projects but **must
 not silently disappear during slicing**. Real exact-v2.4.1 Snapmaker 3MF and
 G-code evidence is still required before enabling each native route:
 
-- Split-surface colour painting, native paint swatches and four-tool
-  combinations, including correct material-specific deposition
+- Multi-model/mixed-edit colour combinations beyond the one qualified 2/4-tool source-painted model; native paint swatches are mapped through the reviewed component 3MF route.\n  combinations, including correct material-specific deposition
 - Native support, seam and fuzzy skin painting; variable Z layers are qualified for one upright, unscaled single-material model with actual native Z increments audited.
 - Negative volumes other than the verified single axis-aligned independent world-space box, non-box positive modifiers, composite volumes and mixed modifier operations. The narrowly verified one-model positive local box sparse-density modifier and single-model independent negative box are enabled for offline slicing
 - Prime tower positioning, wipe/flush matrices and U1 changeover behaviour
@@ -178,6 +177,42 @@ Positive G-code results are evidence for the exact pinned binary and fixture.
 They do not permit hardware print submission, and the unqualified feature
 admission restrictions remain in place.
 
+### Official 2.4.1 native component-paint discovery and release gate
+
+The original unmodified U1 CLI accepted MakerVault's direct-mesh
+`paint_color` 3MF geometry but generated **T0-only** output. Inspection of
+Snapmaker's upstream `bbs_3mf.cpp` identified the cause: the component-volume
+import path calls `mmu_segmentation_facets.touch()` after recovering 3MF
+triangle paint states, while the direct-mesh import path does not.
+
+Repackaging the **same unmodified source polygons, tool indices and filament
+presets** as one standards-compliant mesh object referenced by one component
+object, with a small native project filament vector, produced:
+
+- **Two tools:** 4,586 T0 and 2,625 T1 moving positive-E paths **inside the
+  painted model**, not merely prime-tower extrusion.
+- **Four tools:** 4,151 T0, 2,623 T1, 2,619 T2 and 2,636 T3 model-region
+  moving positive-E paths. Actual output size was 2,765,965 bytes.
+- The binary was the original SHA256-pinned Snapmaker Orca 2.4.1 AppRun;
+  no native source rebuilding, API emulation or G-code postprocessing.
+
+MakerVault now has `slicer_snapmaker_painted_project.py` to make the same
+single-model source-faithful component mapping from authenticated owner-native
+profiles and validated MakerVault masks. The isolated worker explicitly
+checks exact component identity and one bounded 2–4 tool project sidecar;
+it reuses the existing ordinary 3MF validator on a reconstructed original
+3MF to reject other metadata/geometry. The backend additionally checks
+that every selected native tool deposits moving positive E in the source
+model footprint. Both desktop and mobile reuse the existing colour painting
+editor. This scope is **offline only** and is **awaiting the newly mandatory
+production worker smoke and backend regressions**. Do not confuse previous
+direct CLI proof with a completed end-to-end release qualification.
+
+Using the fork's `Application=Snapmaker_Orca-2.4.1` identity is deliberately
+avoided: official native source compares that version to an unrelated
+internal SLIC3R_VERSION (01.10.01.50) and exits 232. The generic standards-
+compliant component route works without the upstream version workaround.
+
 ### Current remaining parity investigations
 
 The official 2.4.1 binary is **not** rebuilt, patched or replaced to
@@ -185,13 +220,11 @@ implement any of these. Everything below remains unapproved for production
 feature admission until the relevant positive-E or spatial output proves the
 requested effect, not merely that a 3MF was accepted.
 
-- **Colour painting:** generic one-model 2/4-colour 3MF files include real
-  `paint_color` native facet strings but the fork generated T0-only output.
-  The official `Snapmaker_Orca-2.4.1` generator marker switches to a native
-  project import path which exits 232, even when paired with a bounded
-  `Metadata/project_settings.config` filament vector. New controlled tests
-  try the same palette sidecar **without** the generator marker, separating
-  project-file recognition from native material allocation.
+- **Colour painting combinations beyond the verified route:** direct-mesh
+  3MF is T0-only, but **component-wrapped single-model native colour** is
+  verified on T0/T1 and T0–T3. Additional mixed features, painted multiple
+  objects, physical toolhead transitions and release workflow checks remain
+  unverified.
 - **Support/seam/fuzzy:** `scripts/build_snapmaker_semantic_fixture.py`
   creates strictly fingerprinted source polygons using the existing
   `build_plate_3mf` export. The isolated worker tests original official
@@ -234,9 +267,8 @@ requested effect, not merely that a 3MF was accepted.
 
 ### Next parity implementation
 
-First resolve **source-native project/filament vectors for painted facets**
-and prove T0+T1 / T0+T1+T2+T3 deposition on **one** model with real
-`snapmakerorca` G-code. The independent negative-box route now has affirmative native evidence;
+Finalize **the production worker and backend regression checks** for the now-
+proven generic component-wrapped T0–T3 paint route. The independent negative-box route now has affirmative native evidence;
 expand other cutter geometries only after further fixture comparisons. Continue native support/seam/fuzzy painting,
 variable layers and prime-tower/flush controls using the same exact-fixture
 approach, while retaining physical U1 printer submission protection.
