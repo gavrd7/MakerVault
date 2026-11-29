@@ -158,6 +158,8 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                     "slicer_library_status": "saved" if keep_in_library else "pending",
                     "slice_job_id": str(job.pk), "engine": job.engine,
                     "engine_version": job.engine_version,
+                    **({"snapmaker_offline_native": True, "printer_submission_verified": False}
+                       if job.engine == "snapmakerorca" else {}),
                     "input_asset_id": str(job.input_asset_id),
                     "printer_id": str(job.printer_id),
                     "source_review": report.get("target_review", {}),
