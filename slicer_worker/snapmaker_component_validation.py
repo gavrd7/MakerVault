@@ -1,0 +1,126 @@
+"""Strict, Snapmaker-only painted component 3MF admission.
+
+Reconstruct the normal one-object MakerVault 3MF to reuse every existing
+geometry, palette, facet and plate-manifest check.  Only the official
+source-verified component shape and bounded native material sidecar are
+permitted; no custom scripts, native generator markers or arbitrary settings.
+"""
+import io
+import json
+import math
+import re
+import zipfile
+from xml.etree import ElementTree as ET
+
+from .three_mf_validation import validate_worker_3mf
+from .runner import WorkerError
+
+_NS = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
+_PARTS = {"3D/3dmodel.model", "Metadata/model_settings.config",
+          "[Content_Types].xml", "_rels/.rels",
+          "Metadata/project_settings.config"}
+_HEX = re.compile(r"#[0-9A-Fa-f]{6}\Z")
+_IDENTITY = "1 0 0 0 1 0 0 0 1 0 0 0"
+
+
+def validate_snapmaker_painted_components(project, *, printer, process, filaments):
+    if (not isinstance(project, bytes) or not 0<len(project)<=32*1024*1024
+            or not isinstance(filaments,(list,tuple)) or not 2<=len(filaments)<=4):
+        raise WorkerError("Invalid native Snapmaker painted project request.")
+    try:
+        with zipfile.ZipFile(io.BytesIO(project)) as archive:
+            parts_info=archive.infolist()
+            names=[entry.filename for entry in parts_info]
+            if (len(names)!=5 or set(names)!=_PARTS or
+                    any(entry.file_size>32*1024*1024 or entry.file_size==0
+                        or entry.is_dir() for entry in parts_info) or
+                    sum(entry.file_size for entry in parts_info)>40*1024*1024):
+                raise WorkerError("Unsupported Snapmaker painted 3MF members.")
+            parts={name:archive.read(name) for name in names}
+        if len(parts["Metadata/project_settings.config"])>16384:
+            raise WorkerError("Snapmaker native material vector exceeds limit.")
+        vectors=json.loads(parts["Metadata/project_settings.config"])
+        if (not isinstance(vectors,dict) or set(vectors)!={
+                "printer_settings_id","print_settings_id","filament_settings_id",
+                "filament_colour","filament_type","filament_diameter"}):
+            raise WorkerError("Unsafe Snapmaker project material metadata.")
+        machine, native_process = json.loads(printer), json.loads(process)
+        palette=[json.loads(blob) for blob in filaments]
+        n=len(palette)
+        if (not isinstance(machine,dict) or not isinstance(native_process,dict)
+                or any(not isinstance(p,dict) for p in palette)
+                or vectors["printer_settings_id"]!=machine.get("name")
+                or vectors["print_settings_id"]!=native_process.get("name")):
+            raise WorkerError("Snapmaker project material identity does not match native presets.")
+        def single(value):
+            return value[0] if isinstance(value,list) and len(value)==1 else None
+        expected={
+            "filament_settings_id":[p.get("name") for p in palette],
+            "filament_type":[single(p.get("filament_type")) if isinstance(p.get("filament_type"),list)
+                             else p.get("filament_type") for p in palette],
+            "filament_diameter":[str(single(p.get("filament_diameter"))) for p in palette],
+        }
+        for key, values in expected.items():
+            if (not isinstance(vectors[key],list) or len(vectors[key])!=n
+                    or vectors[key]!=values or
+                    any(type(value) is not str or not value or len(value)>200 for value in values)):
+                raise WorkerError("Snapmaker project filament vectors differ from native palette.")
+        colours=vectors["filament_colour"]
+        if (not isinstance(colours,list) or len(colours)!=n or
+                any(type(c) is not str or not _HEX.fullmatch(c) for c in colours)):
+            raise WorkerError("Invalid Snapmaker native tool colours.")
+        for value in vectors["filament_diameter"]:
+            if not 1<=float(value)<=3.5 or not math.isfinite(float(value)):
+                raise WorkerError("Unsafe native filament diameter.")
+        nozzle=machine.get("nozzle_diameter")
+        if (not isinstance(nozzle,list) or len(nozzle)<n or len(nozzle)>16
+                or str(machine.get("single_extruder_multi_material","0")) not in ("0","false","False")):
+            raise WorkerError("Snapmaker painted project requires independently declared native nozzles.")
+        model=ET.fromstring(parts["3D/3dmodel.model"])
+        if model.tag!=_NS+"model" or any(node.tag==_NS+"metadata"
+                                          for node in model):
+            raise WorkerError("Snapmaker painter requires generic native 3MF, not a forged project.")
+        resources, build=model.find(_NS+"resources"),model.find(_NS+"build")
+        if resources is None or build is None:
+            raise WorkerError("Snapmaker painted 3MF has no native mesh and build.")
+        objects=resources.findall(_NS+"object")
+        items=build.findall(_NS+"item")
+        if (len(objects)!=2 or len(items)!=1 or
+                [obj.get("id") for obj in objects]!=["1","2"] or
+                items[0].get("objectid")!="2" or objects[0].find(_NS+"mesh") is None
+                or objects[1].find(_NS+"mesh") is not None):
+            raise WorkerError("Snapmaker painted 3MF must have one fixed component wrapper.")
+        children=objects[1].find(_NS+"components")
+        if (children is None or len(children)!=1 or
+                children[0].tag!=_NS+"component" or
+                children[0].attrib!={"objectid":"1","transform":_IDENTITY}):
+            raise WorkerError("Unverified Snapmaker native component placement.")
+        if len(objects[1])!=1 or len(objects[0])!=1:
+            raise WorkerError("Unexpected Snapmaker native component geometry.")
+        mesh_triangles=objects[0].findall(".//"+_NS+"triangle")
+        if not any("paint_color" in tri.attrib for tri in mesh_triangles):
+            raise WorkerError("Snapmaker native component contains no painted material.")
+        manifest=ET.fromstring(parts["Metadata/model_settings.config"])
+        object_settings=manifest.findall("object")
+        if len(object_settings)!=1 or object_settings[0].get("id")!="2":
+            raise WorkerError("Incorrect Snapmaker component material ID.")
+        for prop in manifest.iter("metadata"):
+            if prop.get("key")=="object_id" and prop.get("value")=="2":
+                prop.set("value","1")
+        object_settings[0].set("id","1")
+        items[0].set("objectid","1")
+        resources.remove(objects[1])
+        parts["3D/3dmodel.model"]=ET.tostring(model,encoding="utf-8")
+        parts["Metadata/model_settings.config"]=ET.tostring(manifest,encoding="utf-8")
+        with io.BytesIO() as unwrapped:
+            with zipfile.ZipFile(unwrapped,"w",compression=zipfile.ZIP_DEFLATED) as archive:
+                for name in ("3D/3dmodel.model","Metadata/model_settings.config",
+                             "[Content_Types].xml","_rels/.rels"):
+                    archive.writestr(name,parts[name])
+            validate_worker_3mf(unwrapped.getvalue(),native_tool_count=n)
+    except WorkerError:
+        raise
+    except (ValueError,TypeError,KeyError,AttributeError,ET.ParseError,
+            zipfile.BadZipFile,UnicodeDecodeError,OverflowError) as exc:
+        raise WorkerError("Malformed Snapmaker painted 3MF or native presets.") from exc
+    return True
