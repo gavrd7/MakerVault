@@ -224,10 +224,9 @@ export default function PrusaNativeToolEditor({
           surface masks. Each selected tool's actual deposited paths must
           pass source-derived spatial validation without MMU purging.
           Complete opposing-wall colours and
-          profile-qualified T1–T7 INDX/XL tools remain supported. On the
-          eight-head INDX profile, two independently partial painted
-          opposite exterior walls also qualify with native T5 and T7,
-          without an MMU wipe tower. XL5 supports four complete exterior
+          profile-bound INDX/XL tools remain supported. Two independently
+          partial painted opposite exterior walls use the same signed
+          mask audit for any selected independent tool pair, without a wipe tower. XL5 supports four complete exterior
           walls using T1–T4. For MMU,
           one complete T1-painted wall can combine Object process settings,
           one box infill modifier and one disjoint negative box: native
