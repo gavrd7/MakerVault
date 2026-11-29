@@ -14,7 +14,7 @@ POINT = re.compile(r"^\s*([+-]?\d+(?:\.\d+)?)\s*[xX,]\s*([+-]?\d+(?:\.\d+)?)\s*$
 
 
 def inspect_orca_plate(profile):
-    if profile.engine != "orcaslicer" or profile.kind != "printer":
+    if profile.engine not in {"orcaslicer", "snapmakerorca"} or profile.kind != "printer":
         raise SlicerProfileError("A native Orca machine profile is required.")
     data = _inspect_source(profile)
     parent = data.get("inherits")
