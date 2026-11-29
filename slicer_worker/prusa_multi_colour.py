@@ -182,7 +182,7 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                 bare_project=standalone.getvalue()
                 proof=validate_prusa_native_3mf(bare_project)
                 if (proof["objects"]!=1 or proof["paint_channels"] or
-                        (len(plain_volumes)==2 and proof["regions"]!=(1,))):
+                        (len(plain_volumes)==2 and proof["regions"]!=1)):
                     raise ValueError("Plain mixed Prusa source lost its typed volume.")
                 # Reuse the existing native positive-E volume verifier on
                 # the actual source geometry after slicing. Never infer
