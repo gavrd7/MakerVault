@@ -39,3 +39,14 @@ class DisplayColourTests(TestCase):
     def test_conflicting_unbound_colours_do_not_guess(self):
         self.assertEqual(resolve_job_colours([{"color":"#FFFFFF"}, {"color":"#000000"}]),
                          (None,))
+
+    def test_manual_thumbnail_colour_overrides_live_slot(self):
+        objects = [{"color": "#F2754E", "display_color_override": "#00FF88",
+                    "material_slot": {"slot_id": "gold"}}]
+        self.assertEqual(resolve_job_colours(objects, slot_colours={"gold": "#FADD4D"}),
+                         ("#00FF88",))
+
+    def test_without_manual_override_live_colour_wins(self):
+        objects = [{"color": "#F2754E", "material_slot": {"slot_id": "gold"}}]
+        self.assertEqual(resolve_job_colours(objects, slot_colours={"gold": "#FADD4D"}),
+                         ("#FADD4D",))
