@@ -63,7 +63,7 @@ def overhang_fixture_stl():
                                                  right_underside_start+1)
 
 
-def make(kind):
+def make(kind, *, preserve_native_placement=False):
     if kind not in KINDS:
         raise ValueError("Unknown native semantic paint fixture.")
     source, support_face_ids = overhang_fixture_stl() if kind == "support" else (cube_fixture_stl(), (4, 5))
@@ -84,6 +84,11 @@ def make(kind):
         # of silently relocating this single model before the spatial audit.
         "process_overrides": {"wall_loops": 3},
     }
+    if preserve_native_placement:
+        # Match the released editor: no synthetic per-object wall overrides.
+        # The optional existing plate exporter flag emits an empty native
+        # object identity manifest, preserving real world-space placement.
+        item.pop("process_overrides")
     if KINDS[kind] is not None:
         patches = []
         for index in support_face_ids:
@@ -97,7 +102,8 @@ def make(kind):
             "version": 2, "signature": _fingerprint(local),
             "regions": [{"slot": 0, "patches": patches}],
         }
-    archive = build_plate_3mf([(item, source)], bed_width=220, bed_depth=220)
+    archive = build_plate_3mf([(item, source)], bed_width=220, bed_depth=220,
+                               preserve_native_object_placement=preserve_native_placement)
     validate_worker_3mf(archive)
     with zipfile.ZipFile(io.BytesIO(archive)) as package:
         root = ET.fromstring(package.read("3D/3dmodel.model"))
@@ -111,12 +117,14 @@ def make(kind):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kind", choices=tuple(KINDS), required=True)
+    parser.add_argument("--production-placement", action="store_true",
+                        help="Require exact identity object manifest with no per-object process edits")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.output.exists() or args.output.is_symlink():
         parser.error("Native fixture path must not exist.")
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_bytes(make(args.kind))
+    args.output.write_bytes(make(args.kind, preserve_native_placement=args.production_placement))
     print(f"Generated Snapmaker source-fingerprinted {args.kind} facet fixture.")
 
 
