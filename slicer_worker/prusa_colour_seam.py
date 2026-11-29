@@ -153,7 +153,10 @@ def audit_prusa_colour_seam_gcode(data,project,*,model_local=False):
                     footprint[2]<=old["Y"]<=footprint[3] and
                     footprint[0]<=pos["X"]<=footprint[1] and
                     footprint[2]<=pos["Y"]<=footprint[3]):
-                raise WorkerError("Other native tool deposited inside signed seam ModelPart.")
+                raise WorkerError(
+                    "Other native tool deposited inside signed seam ModelPart: "+
+                    repr({"tool":active,"before":old,"after":pos,
+                          "footprint":footprint,"role":role}))
             if (not captured and active==0 and op in ("G1","G01") and
                     delta>1e-6 and role=="external perimeter" and
                     all(n is not None for n in (*old.values(),*pos.values())) and
