@@ -238,12 +238,11 @@ test("Shared Prusa colour help differentiates native split walls from unqualifie
   assert.match(editor,/MMU supports one painted vertical wall or two/);
   assert.match(editor,/independently coloured opposite vertical walls/);
   assert.match(editor,/independently audited/);
-  assert.match(editor,/XL5 independently supports both split/);
-  assert.match(editor,/partially painted horizontal top faces/);
-  assert.match(editor,/curved\/nonplanar facets/);
+  assert.match(editor,/Independent XL and INDX profiles use their assigned native heads/);
+  assert.match(editor,/split vertical walls, horizontal top faces, angled and curved/);
+  assert.match(editor,/source-derived spatial validation/);
   assert.match(editor,/genuinely curved T1 brush/);
-  assert.match(editor,/other MMU\/INDX\/XL tools/);
-  assert.match(editor,/T1 brush region on a planar angled face/);
+  assert.match(editor,/curved surfaces with other MMU tools/);
   assert.match(editor,/Split multi-model masks/);
 });
 
@@ -357,7 +356,7 @@ test("Existing MakerVault support painter reaches only signed Prusa MMU T1 colou
 
 test("Prusa native mixed painted/plain plates use the existing material tool UI",()=>{
   assert.match(editor,/models\.some\(model=>model\.colour_paint\?\.regions\?\.length\)/);
-  assert.match(editor,/models\.every\(model=>!model\.colour_paint\?\.regions\?\.length \|\|/);
+  assert.doesNotMatch(editor,/new Set\(model\.colour_paint\.regions\.map\(region=>region\.slot\)\)\.size===1/);
   assert.match(prepare,/objects\.some\(object=>object\.colour_paint\?\.regions\?\.length\)/);
   assert.match(prepare,/objects\.every\(object=>!object\.colour_paint\?\.regions\?\.length \|\|/);
   assert.match(prepare,/prusaMultiPaint && !object\.colour_paint\?\.regions\?\.length/);
