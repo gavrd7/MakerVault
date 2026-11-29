@@ -1125,7 +1125,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
               ...(flushSettings ? {flush_settings:flushSettings} : {}),
               ...(slotFilamentProfiles.length ? {slot_filament_profiles:slotFilamentProfiles} : {}),
               ...(prusaNativeOffline ? {prusa_native_tools:prusaNativeTools,multi_material_test:true} : {}),
-              ...(["orcaslicer","prusaslicer"].includes(form.engine)?{process_overrides:processOverrides}:{}),
+              ...(["orcaslicer","prusaslicer","snapmakerorca"].includes(form.engine)?{process_overrides:processOverrides}:{}),
             },
           };
           // Each plate is independently checked and admitted by the server.
@@ -1176,7 +1176,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             ...(flushSettings ? { flush_settings: flushSettings } : {}),
             ...(slotFilamentProfiles.length && !prusaNativeOffline ? {slot_filament_profiles:slotFilamentProfiles} : {}),
             ...(prusaNativeOffline ? {prusa_native_tools:prusaNativeTools} : {}),
-            ...(["orcaslicer", "prusaslicer"].includes(form.engine) ? { process_overrides: processOverrides } : {}) },
+            ...(["orcaslicer", "prusaslicer", "snapmakerorca"].includes(form.engine) ? { process_overrides: processOverrides } : {}) },
         },
       });
       savedJob = job;
@@ -1416,7 +1416,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   }
 
   async function saveInteractiveProcessProfile(name) {
-    if (!canPrepare || busy || loading || !["orcaslicer", "crealityprint", "bambustudio", "prusaslicer"].includes(form.engine) ||
+    if (!canPrepare || busy || loading || !["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"].includes(form.engine) ||
         !form.process_profile_id || !Object.keys(processOverrides).length) {
       throw new Error("Choose an installed engine process profile and change a supported setting first.");
     }
@@ -1918,14 +1918,14 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           <SlicerBedTypePicker value={form.plate} onChange={choosePlate}
             disabled={!canPrepare||busy} options={availablePlateOptions} compact/>
           {bedTypes?.default && <small>Printer's native default: {ORCA_PLATE_TYPES.find(([key])=>key===bedTypes.default)?.[1]||bedTypes.default}.</small>}
-          {["orcaslicer", "crealityprint", "bambustudio"].includes(form.engine) && bedTypes && !bedTypes.default && <small>
+          {["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"].includes(form.engine) && bedTypes && !bedTypes.default && <small>
             This printer profile does not declare a reliable default plate.
             Choose the actual fitted surface manually. These generic illustrations
             do not confirm physical compatibility; the selected filament must
             declare temperatures for that surface.
           </small>}
         </div>
-      {["orcaslicer", "crealityprint", "bambustudio"].includes(form.engine) && nativePlate?.id === form.printer_profile_id &&
+      {["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"].includes(form.engine) && nativePlate?.id === form.printer_profile_id &&
         <div className="slicerNativeVolume" aria-label="Native slicer build volume">
           <strong>Build volume</strong>
           <span>{nativePlate.loading ? "Loading…" :
