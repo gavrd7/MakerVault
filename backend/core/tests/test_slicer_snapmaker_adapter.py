@@ -158,6 +158,27 @@ class SnapmakerMappingTests(SimpleTestCase):
                         with self.assertRaisesRegex(SnapmakerMappingError, "not compatible"):
                             prepare_job_profiles(**kwargs)
 
+    @patch("core.slicer_snapmaker_adapter.apply_process_overrides",
+           side_effect=lambda raw, overrides: raw)
+    @patch("core.slicer_snapmaker_adapter.apply_orca_job_overrides",
+           side_effect=lambda process, filament, *args, **kwargs: (process, filament))
+    def test_empty_annotations_are_not_misclassified_as_native_paint(self, _orca, _process):
+        edited = {
+            "colour_paint": {"version": 2, "regions": [], "faces": {}},
+            "support_paint": {"version": 2, "regions": []},
+            "seam_paint": {"version": 2, "regions": []},
+            "fuzzy_skin_paint": {"version": 2, "regions": []},
+            "variable_layer_profile": {"version": 1, "bands": []},
+            "modifier_volumes": [],
+        }
+        original = b'{"name":"Official U1 process"}'
+        filament = b'{"name":"Official U1 PLA"}'
+        self.assertEqual(prepare_job_profiles(
+            engine="snapmakerorca", version="2.4.1",
+            process=original, filament=filament, plate="default",
+            plate_objects=[edited], process_overrides={}),
+            (original, filament))
+
     def test_real_u1_cli_process_requires_ephemeral_nozzle_vector(self):
         # Reproduces the official 2.4.1 SIGSEGV in normalize_fdm:
         # wipe_tower_filament is in the native process, but nozzle_diameter
