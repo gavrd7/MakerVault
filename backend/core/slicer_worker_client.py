@@ -73,8 +73,8 @@ def health():
         payload = response.json()
         if not isinstance(payload, dict):
             raise SlicerWorkerError("Worker returned invalid health information.")
-        supported = {"orcaslicer", "crealityprint", "prusaslicer"}
-        supported.add("bambustudio")
+        supported = {"orcaslicer", "crealityprint", "prusaslicer",
+                     "bambustudio", "snapmakerorca"}
         engines = {}
         if isinstance(payload.get("engines"), dict) and len(payload["engines"]) <= len(supported):
             for key, entry in payload["engines"].items():
