@@ -649,7 +649,8 @@ def prepare_prusa_offline_multi_colour_candidate(
     """
     if (type(owner_id) is not int or owner_id<1 or
             not isinstance(rows,(tuple,list)) or not 2<=len(rows)<=200 or
-            not isinstance(tools,(tuple,list)) or list(tools)!=[1]*len(rows) or
+            not isinstance(tools,(tuple,list)) or len(tools)!=len(rows) or
+            any(type(tool) is not int or tool<1 for tool in tools) or
             not isinstance(colour_tool_indices,dict) or
             not 1<=len(colour_tool_indices)<=7 or
             len(set(colour_tool_indices.values()))!=len(colour_tool_indices) or
@@ -709,6 +710,13 @@ def prepare_prusa_offline_multi_colour_candidate(
     printer=resolved_prusa_profile(printer_profile)
     topology=prusa_machine_topology(printer)
     changer=topology["kind"]=="single_nozzle_changer"
+    if (any(tool>topology["logical_tool_count"] or
+            ((item.get("colour_paint") or {}).get("regions") or changer)
+            and tool!=1
+            for (item,_raw),tool in zip(rows,tools))):
+        raise SlicerProfileError(
+            "Painted native Prusa bases and MMU plain neighbours must use T0; "
+            "only XL/INDX plain neighbours may select other verified tools.")
     if (topology["kind"] not in ("single_nozzle_changer","independent_tools","indx") or
             not 2<=topology["logical_tool_count"]<=(5 if changer else 8) or
             len(filament_profiles)!=topology["logical_tool_count"] or
@@ -732,7 +740,7 @@ def prepare_prusa_offline_multi_colour_candidate(
     from .slicer_prusa_colour_project import build_prusa_multi_colour_candidate
     project=build_prusa_multi_colour_candidate(
         rows,printer_ini=printer,colour_tool_indices=colour_tool_indices,
-        bed_width=bed_width,bed_depth=bed_depth)
+        bed_width=bed_width,bed_depth=bed_depth,model_tools=tools)
     tower=None
     if changer:
         project=add_prusa_native_wipe_tower(
