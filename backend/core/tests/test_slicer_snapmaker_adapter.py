@@ -1,0 +1,102 @@
+"""Snapmaker fork integration tests: keep native identity distinct from Orca."""
+import json
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from django.test import SimpleTestCase
+
+from core.slicer_snapmaker_adapter import (
+    SnapmakerMappingError, mapping_contract, prepare_job_profiles,
+)
+from core.slicer_native_resolution import resolved_native_profile
+from core.slicer_execution import _check_profile_integrity
+
+
+class SnapmakerMappingTests(SimpleTestCase):
+    def test_contract_keeps_unverified_native_features_closed(self):
+        contract = mapping_contract("snapmakerorca", "2.4.1")
+        self.assertEqual(contract["profile_family"], "orca-json")
+        self.assertFalse(contract["native_execution_verified"])
+        self.assertFalse(contract["printer_submission_verified"])
+        self.assertIn("multi_tool", contract["pending_binary_fixtures"])
+        self.assertIn("process_controls", contract["shared_routes"])
+
+    def test_no_fallback_to_stock_orca_version(self):
+        for engine, version in (
+            ("orcaslicer", "2.4.1"), ("snapmakerorca", "2.5.0"),
+            ("snapmakerorca", ""), ("snapmakerorca", "v2.4.1"),
+        ):
+            with self.subTest(engine=engine, version=version):
+                with self.assertRaises(SnapmakerMappingError):
+                    mapping_contract(engine, version)
+
+    @patch("core.slicer_snapmaker_adapter.apply_process_overrides")
+    @patch("core.slicer_snapmaker_adapter.apply_orca_job_overrides")
+    def test_uses_existing_shared_controls_on_ephemeral_copies(self, orca, process):
+        original = b'{"name":"Original"}'
+        filament = b'{"name":"Snapmaker PLA"}'
+        orca.return_value = (b'{"curr_bed_type":null}', filament)
+        process.return_value = b'{"wall_loops":"3"}'
+        result = prepare_job_profiles(
+            engine="snapmakerorca", version="2.4.1",
+            process=original, filament=filament, plate="default",
+            plate_objects=[{"color": "#AABBCC"}],
+            process_overrides={"wall_loops": 3},
+        )
+        self.assertEqual(result, (b'{"wall_loops":"3"}', filament))
+        orca.assert_called_once()
+        process.assert_called_once_with(
+            b'{"curr_bed_type":null}', {"wall_loops": 3})
+        self.assertEqual(original, b'{"name":"Original"}')
+
+    @patch("core.slicer_snapmaker_adapter.apply_orca_job_overrides")
+    def test_native_paint_is_not_silently_dropped(self, orca):
+        with self.assertRaisesRegex(SnapmakerMappingError, "verified fixture"):
+            prepare_job_profiles(
+                engine="snapmakerorca", version="2.4.1",
+                process=b"{}", filament=b"{}", plate="default",
+                plate_objects=[{"colour_paint": {"regions": [{"face": 1}]}}],
+                process_overrides={},
+            )
+        orca.assert_not_called()
+
+    @patch("core.slicer_native_resolution.SlicerProfile.objects")
+    def test_snapmaker_inheritance_never_uses_orca_or_other_owner(self, objects):
+        import hashlib
+        from io import BytesIO
+        parent_doc = b'{"name":"Snapmaker Base","wall_loops":"3"}'
+        child_doc = b'{"name":"Snapmaker Child","inherits":"Snapmaker Base","wall_loops":"4"}'
+        def profile(pk, name, raw, engine="snapmakerorca", owner=5):
+            storage = SimpleNamespace(open=lambda name, mode: BytesIO(raw))
+            file = SimpleNamespace(name=name, storage=storage)
+            asset = SimpleNamespace(file=file, owner_id=owner)
+            return SimpleNamespace(pk=pk, name=name, engine=engine,
+                engine_version="2.4.1", kind="process", owner_id=owner,
+                source_scope="Snapmaker/OrcaSlicer@v2.4.1",
+                file_asset=asset, content_sha256=hashlib.sha256(raw).hexdigest())
+        parent = profile(1, "Snapmaker Base", parent_doc)
+        child = profile(2, "Snapmaker Child", child_doc)
+        # The ORM query is asserted as part of the safety contract, rather
+        # than allowing a same-named stock OrcaSlicer parent.
+        queryset = objects.select_related.return_value.filter.return_value
+        queryset.__getitem__.return_value = [parent]
+        result = json.loads(resolved_native_profile(child))
+        self.assertEqual(result["wall_loops"], "4")
+        self.assertNotIn("inherits", result)
+        self.assertEqual(objects.select_related.return_value.filter.call_args.kwargs,
+            {"owner_id": 5, "engine": "snapmakerorca",
+             "engine_version": "2.4.1", "kind": "process",
+             "name": "Snapmaker Base",
+             "source_scope": "Snapmaker/OrcaSlicer@v2.4.1"})
+
+    @patch("core.slicer_native_resolution.resolved_native_profile", return_value=b'{}')
+    @patch("core.slicer_profiles.inspect_native_profile")
+    def test_snapmaker_imported_chain_is_checked_before_execution(self, inspect, resolve):
+        inspect.return_value = {"sha256": "a" * 64}
+        profile = SimpleNamespace(owner_id=5, engine="snapmakerorca",
+            engine_version="2.4.1", kind="filament", name="Snapmaker PLA",
+            content_sha256="a"*64, file_asset=SimpleNamespace())
+        job = SimpleNamespace(owner_id=5, engine="snapmakerorca",
+            engine_version="2.4.1", filament_preset="Snapmaker PLA")
+        _check_profile_integrity(profile, job, "filament")
+        resolve.assert_called_once_with(profile)
