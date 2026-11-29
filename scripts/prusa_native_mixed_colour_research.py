@@ -459,6 +459,43 @@ def main(binary,vendor):
         print("PASS: real eight-tool independent T1 paint + plain T7 "
               "per-model variable layers:",receipt,
               hashlib.sha256(gcode).hexdigest(),flush=True)
+    # Independently qualify the full native 8-tool indexed palette with
+    # the *same* density/cavity pair and per-object variable-Z. This
+    # validates only pinned 2.9.7 offline G-code, not physical INDX docks.
+    indx_compound=build_prusa_multi_colour_candidate(
+        [(left,stl),(composite_layers,stl)],printer_ini=indx_printer,
+        colour_tool_indices={1:1},bed_width=360,bed_depth=360,
+        model_tools=[1,8])
+    signed_compound=inspect_prusa_multi_colour(
+        indx_compound,printer_ini=indx_printer,tower=None)
+    if (signed_compound[1]["tool"]!=7 or
+            signed_compound[1]["layer_bands"]!=[(4.,16.,.12)] or
+            "volume_project" not in signed_compound[1]):
+        raise AssertionError("INDX T7 native compound operation mapping was lost.")
+    validate_prusa_offline_multi_colour_inputs(
+        project=indx_compound,printer=indx_printer,
+        filament=indx_palette,process=xl_process,tools=[1],tower=None)
+    with TemporaryDirectory(prefix="prusa-indx-eight-compound-") as tmp:
+        work=Path(tmp)
+        for name,data in (("input.3mf",indx_compound),
+                          ("printer.ini",indx_printer),
+                          ("filament.ini",indx_palette),
+                          ("process.ini",xl_process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-xl-colour.marker").write_text("v1")
+        run_prusa(Path(binary),work,timeout_seconds=300)
+        gcode=(work/"output.gcode").read_bytes()
+        audit_prusa_positive_e(gcode)
+        receipt=audit_prusa_multi_colour_gcode(
+            gcode,indx_compound,printer_ini=indx_printer,tower=None,
+            process_ini=xl_process)
+        if (receipt["per_model_wall_moves"][1][7]["plain"]<20 or
+                receipt["per_model_wall_moves"][1][0]["plain"]>2 or
+                any(receipt["tower_extrusion_moves"].values())):
+            raise AssertionError("Native INDX T7 compound deposition was not isolated.")
+        print("PASS: native eight-head T1 painted/T7 plain density + cavity "
+              "and variable-Z",receipt,
+              hashlib.sha256(gcode).hexdigest(),flush=True)
 
 if __name__=="__main__":
     main(*sys.argv[1:])
