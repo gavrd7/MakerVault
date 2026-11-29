@@ -359,7 +359,9 @@ test("Prusa native mixed painted/plain plates use the existing material tool UI"
   assert.match(prepare,/objects\.some\(object=>object\.colour_paint\?\.regions\?\.length\)/);
   assert.match(prepare,/objects\.every\(object=>!object\.colour_paint\?\.regions\?\.length \|\|/);
   assert.match(prepare,/prusaMultiPaint && !object\.colour_paint\?\.regions\?\.length/);
-  assert.match(prepare,/object\.modifier_volumes\?\.length \|\| object\.variable_layer_profile\?\.bands\?\.length/);
+  assert.match(prepare,/prusaMultiPaint && !object\.colour_paint\?\.regions\?\.length &&/);
+  assert.match(prepare,/object\.variable_layer_profile\?\.bands\?\.length &&\s*prusaNativeTools\?\.mode==="mmu"/);
   assert.match(workbench,/form\.engine==="prusaslicer" && prusaNativeOffline/);
-  assert.match(editor,/value\.model_tools\.every\(row=>row\.tool===1\)/);
+  assert.match(editor,/model\.colour_paint\?\.regions\?\.length \|\| value\.mode==="mmu"/);
+  assert.match(editor,/row\.tool<=value\.tool_count/);
 });
