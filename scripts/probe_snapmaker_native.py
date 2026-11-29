@@ -92,6 +92,8 @@ def main():
                         help="Compare official U1 painted seam candidates with random seam preference")
     parser.add_argument("--verify-seam-front", action="store_true",
                         help="Require native first outer-wall seam starts on the painted front face")
+    parser.add_argument("--support-blocker-research", action="store_true",
+                        help="Compare U1 source-identical automatic supports with a native left-ledge blocker")
     parser.add_argument("--other-seam-faces", action="store_true",
                         help="Research source-identical back/left/right U1 seam enforcer deposition")
     parser.add_argument("--combined-support-fuzzy", action="store_true",
@@ -357,6 +359,16 @@ def main():
                 "via": "MakerVault existing Orca worker",
                 **proof,
             }, sort_keys=True))
+            return
+        if args.support_blocker_research:
+            if args.gdb or args.appimage_extract_and_run or args.worker_contract:
+                parser.error("U1 support-blocker research requires the official extracted runtime.")
+            from slicer_worker.snapmaker_semantic_probe import probe_native_support_blocker
+            outcome=probe_native_support_blocker(
+                runtime_path,(workdir/"printer.json").read_bytes(),
+                (workdir/"filament.json").read_bytes(),
+                (workdir/"process.json").read_bytes())
+            print(json.dumps(outcome,sort_keys=True))
             return
         if args.other_seam_faces:
             if args.gdb or args.appimage_extract_and_run or args.worker_contract:
