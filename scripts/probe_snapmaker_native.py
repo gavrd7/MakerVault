@@ -93,6 +93,8 @@ def main():
                         help="Offline native modifier A/B G-code regression, no printer")
     parser.add_argument("--worker-contract", action="store_true",
                         help="Run the actual MakerVault isolated Orca runner offline")
+    parser.add_argument("--verify-painted-tools", type=int, choices=(2, 4),
+                        help="Prove native two/four-tool extrusion inside ONE painted MakerVault cube")
     parser.add_argument("--verify-four-tools", action="store_true",
                         help="Verify the official U1 four-nozzle separate extrusion fixture")
     parser.add_argument("--verify-two-tools", action="store_true",
@@ -136,9 +138,9 @@ def main():
             if model_path.suffix.lower() not in {".stl", ".3mf"}:
                 parser.error("Only the MakerVault STL/3MF fixture may be used.")
             shutil.copyfile(model_path, workdir / ("input" + model_path.suffix.lower()))
-            if args.verify_two_tools or args.verify_four_tools:
+            if args.verify_two_tools or args.verify_four_tools or args.verify_painted_tools:
                 native = (workdir / "filament.json").read_bytes()
-                for index in range(4 if args.verify_four_tools else 2):
+                for index in range(args.verify_painted_tools or (4 if args.verify_four_tools else 2)):
                     (workdir / ("filament-" + str(index) + ".json")).write_bytes(native)
             result = run_orca(runtime_path, workdir, timeout_seconds=180)
             proof = verify_gcode(Path(result["gcode_path"]).parent)
@@ -155,6 +157,18 @@ def main():
                 proof.update(verify_four_u1_object_tool_regions(raw) if args.verify_four_tools
                              else verify_two_object_tool_regions(raw))
                 proof["native_tool_deposition_verified"] = sorted(expected)
+            if args.verify_painted_tools:
+                if model_path.suffix.lower() != ".3mf":
+                    parser.error("Native U1 painted model requires the exact 3MF fixture.")
+                from slicer_worker.material_gcode_audit import (
+                    verify_multi_material_output, expected_native_tools)
+                from slicer_worker.snapmaker_paint_probe import verify_native_painted_cube
+                raw = Path(result["gcode_path"]).read_bytes()
+                expected = expected_native_tools(model_path.read_bytes())
+                if expected != set(range(args.verify_painted_tools)):
+                    raise RuntimeError("Native painted fixture palette does not match requested tools.")
+                verify_multi_material_output(raw, expected)
+                proof.update(verify_native_painted_cube(raw, args.verify_painted_tools))
             if args.verify_object_effects:
                 from slicer_worker.probe import _verify_two_native_object_effects
                 effects = _verify_two_native_object_effects(
