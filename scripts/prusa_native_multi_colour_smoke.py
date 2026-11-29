@@ -177,6 +177,36 @@ def main(binary,vendor):
               direct,proof,
               hashlib.sha256(gcode).hexdigest(),flush=True)
 
+    # Two swatches on one ModelPart, a different assigned swatch on its neighbour.
+    multi_paint={**right_paint,"regions":[*left_paint["regions"],*right_paint["regions"]]}
+    multi_rows=[({**rows[0][0],"colour_paint":multi_paint},stl),
+                ({**rows[1][0],"colour_paint":{**right_paint,
+                    "regions":[{"slot":1,"patches":back}]}},stl)]
+    multi_project=build_prusa_multi_colour_candidate(
+        multi_rows,printer_ini=printer,colour_tool_indices={1:1,2:2},
+        bed_width=250,bed_depth=210)
+    multi_project=add_prusa_native_wipe_tower(
+        multi_project,x_mm=55,y_mm=150,rotation_deg=0,bed_width=250,bed_depth=210)
+    multi_tower=(55,150,0,250,210)
+    multi_signed=inspect_prusa_multi_colour(
+        multi_project,printer_ini=printer,tower=multi_tower)
+    assert multi_signed[0]["tools"]==(1,2) and multi_signed[1]["tool"]==1
+    with TemporaryDirectory(prefix="prusa-model-local-multi-swatch-") as folder:
+        work=Path(folder)
+        for filename,payload in (("input.3mf",multi_project),("printer.ini",printer),
+                                 ("filament.ini",palette),("process.ini",process)):
+            (work/filename).write_bytes(payload)
+        (work/"prusa-offline-colour.marker").write_text("v1")
+        _,gcode=run_prusa_mmu_with_numeric_recheck(
+            run_prusa,Path(binary),work,timeout_seconds=300,max_bytes=64*1024*1024,
+            output_audit=lambda candidate:audit_prusa_multi_colour_gcode(
+                candidate,multi_project,printer_ini=printer,tower=multi_tower))
+        proof=audit_prusa_multi_colour_gcode(
+            gcode,multi_project,printer_ini=printer,tower=multi_tower)
+        assert proof["per_model_multi_surface_moves"][0][1][1]>=8
+        assert proof["per_model_multi_surface_moves"][0][2][2]>=8
+        print("PASS: native model-local multi-swatch plate",proof,flush=True)
+
     # Verify independent MakerVault Object controls survive the same painted
     # 3MF route, rather than silently reverting to global print settings.
     altered=[({**item,"process_overrides":{"wall_loops":3+i*2,
