@@ -595,13 +595,19 @@ def _validate_plate_execution(job):
         # wall/infill effects also passed the exact U1 official binary A/B
         # fixture (including reversed settings). Painted models, modifiers
         # and physical submission retain their separate qualification gates.
-        if (not isinstance(objects, list) or not 2 <= len(objects) <= 12
+        painted_single = (
+            isinstance(objects,list) and len(objects)==1 and
+            isinstance(objects[0],dict) and
+            bool((objects[0].get("colour_paint") or {}).get("regions")))
+        if (not isinstance(objects, list) or
+                not (painted_single or 2 <= len(objects) <= 12)
                 or any(not isinstance(row, dict) for row in objects)):
             raise SlicerExecutionError("Snapmaker native multi-tool test needs two to twelve objects.")
         if any(
             row.get("modifier_volumes") or
-            (row.get("colour_paint") or {}).get("regions") or
+            ((row.get("colour_paint") or {}).get("regions") and not painted_single) or
             (row.get("colour_paint") or {}).get("faces") or
+            (painted_single and row.get("process_overrides")) or
             (row.get("support_paint") or {}).get("regions") or
             (row.get("seam_paint") or {}).get("regions") or
             (row.get("fuzzy_skin_paint") or {}).get("regions") or
@@ -611,6 +617,14 @@ def _validate_plate_execution(job):
             raise SlicerExecutionError(
                 "Snapmaker native multi-tool tests cover unpainted independent "
                 "models and per-object wall/infill only; save other mixed edits in the draft.")
+        if painted_single:
+            from .slicer_colour_painting import validate_colour_paint
+            try:
+                paint = validate_colour_paint(objects[0]["colour_paint"])
+                if paint["version"] != 2 or not paint["regions"]:
+                    raise ValueError("Snapmaker native painting requires fingerprinted surface regions.")
+            except (ValueError,TypeError) as exc:
+                raise SlicerExecutionError("Snapmaker native painting needs validated source-facet regions.") from exc
         from .slicer_snapmaker_adapter import native_tool_topology, SnapmakerMappingError
         try:
             native = native_tool_topology(resolved_native_profile(job.printer_profile))
