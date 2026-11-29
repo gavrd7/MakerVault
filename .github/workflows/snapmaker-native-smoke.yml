@@ -320,6 +320,16 @@ jobs:
         if: always() && steps.native_support_fuzzy_combo.outcome != 'skipped'
         run: |
           echo "- Official U1 painted support + selective fuzzy on disjoint source regions: ${{ steps.native_support_fuzzy_combo.outcome }} (offline research; production gate unchanged)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Generate production-qualified combined native semantic 3MF
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_semantic_fixture.py --kind support-fuzzy --production-placement --output /tmp/snapmaker-semantic-production-support-fuzzy.3mf
+      - name: Require original U1 worker to retain both localized support and fuzzy effects
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-semantic support-fuzzy --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-production-support-fuzzy.3mf
       - name: Require actual U1 model-region enforcer support extrusion
         shell: bash
         run: |
