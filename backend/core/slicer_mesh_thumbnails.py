@@ -35,10 +35,9 @@ def render_mesh_thumbnails(rows, colours, *, sizes=(96, 300)):
             colour = bytes((*[round(x*light) for x in rgb], 255))
             points = []
             for x,y,z in tri:
+                # Orthographic camera from negative X/Y and positive Z.
                 p = ((x-y)*.70710678, (x+y)*.40824829-z*.81649658,
-                     -(x+y)*.57735027-z*.57735027)
-                # Camera looks from negative X/Y and positive Z.
-                p = (p[0], p[1], -(x+y)*.57735027+z*.57735027)
+                     (x+y+z)*.57735027)
                 if not all(math.isfinite(k) for k in p):
                     raise ValueError("Non-finite thumbnail geometry")
                 for i in range(2):
@@ -92,8 +91,61 @@ def render_mesh_thumbnails(rows, colours, *, sizes=(96, 300)):
     return result
 
 
+def _patch_lies_on_face(polygon, face):
+    """Do not let malformed paint polygons cover holes or adjacent faces."""
+    a, b, c = face
+    u = tuple(b[i] - a[i] for i in range(3))
+    v = tuple(c[i] - a[i] for i in range(3))
+    uu = sum(x*x for x in u)
+    uv = sum(x*y for x, y in zip(u, v))
+    vv = sum(x*x for x in v)
+    denominator = uu*vv - uv*uv
+    if denominator <= 1e-18:
+        return False
+    for point in polygon:
+        w = tuple(point[i]-a[i] for i in range(3))
+        wu = sum(x*y for x, y in zip(w,u))
+        wv = sum(x*y for x, y in zip(w,v))
+        beta = (wu*vv - wv*uv)/denominator
+        gamma = (wv*uu - wu*uv)/denominator
+        projected = tuple(a[i]+beta*u[i]+gamma*v[i] for i in range(3))
+        if (min(beta, gamma, 1-beta-gamma) < -0.002
+                or math.dist(projected, point) > 0.02):
+            return False
+    return True
+
+
+def _negative_primitive_faces(volume, transform, *, parent_dz=0.0):
+    """Use the exact source primitive and placement convention of native 3MF."""
+    from .slicer_modifier_3mf import _primitive_geometry
+    from .slicer_plate_3mf import _transform
+    verts, faces = _primitive_geometry(volume)
+    if volume.get("coordinate_space") == "world":
+        pose = {
+            "x_mm": volume["x_mm"], "y_mm": volume["y_mm"],
+            "z_mm": volume["z_mm"],
+            "rotation_deg": volume["rotation_xyz_deg"][2],
+            "rotation_xyz_deg": volume["rotation_xyz_deg"][:2],
+            "scale_xyz_percent": volume["scale_xyz_percent"],
+        }
+        matrix = [float(x) for x in _transform(pose, 0, 0).split()]
+        offset = (0, 0, 0)
+        dz = 0.0
+    else:
+        matrix = transform
+        offset = (volume["x_mm"], volume["y_mm"], volume["z_mm"])
+        dz = parent_dz
+    result = []
+    for p in verts:
+        local = [p[i] + offset[i] for i in range(3)]
+        result.append(tuple(sum(matrix[axis+3*i]*local[i] for i in range(3))
+                            + matrix[9+axis] + (dz if axis == 2 else 0)
+                            for axis in range(3)))
+    return [tuple(result[v] for v in face) for face in faces]
+
+
 def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *,
-                              model_tools=None, paint_tools=None):
+                              plate_volumes=None, model_tools=None, paint_tools=None):
     """Use the same validated STL placement adapter as native preparation.
 
     Unsupported geometry-changing features return no image; a caller must
@@ -102,23 +154,15 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *,
     from .slicer_plate_3mf import _triangles, _transform
     from .slicer_mesh import inspect_stl
     from .slicer_gcode_thumbnails import _rgb
-    rows=[]
-    colours=[]
-    total=0
-    from .slicer_native_support_paint import native_combined_paint_triangles
-    for index, (item, raw) in enumerate(source_models):
-        if (item.get("modifier_volumes") or item.get("negative_volumes") or
-                any((item.get(name) or {}).get(k)
-                    for name in ("support_paint", "fuzzy_skin_paint")
-                    for k in ("regions", "faces"))):
-            # Native support structures, fuzzy topology, modifiers and CSG
-            # cannot be fabricated from the original source triangles.
-            return {}
-        paint = item.get("colour_paint") or {}
-        painted = any(paint.get(k) for k in ("regions", "faces"))
-        if painted and (not isinstance(paint_tools, dict) or
-                        not paint.get("regions")):
-            return {}
+    rows = []
+    colours = []
+    models = []
+    model_colours = []
+    painted = []
+    cutters = []
+    world_ids = set()
+    total = 0
+    for model_index, (item, raw) in enumerate(source_models):
         info=inspect_stl(raw)
         total+=info["triangles"]
         if total>MAX_FACES:
@@ -133,43 +177,86 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *,
         def mapped(p):
             x,y,z=(p[i]-pivot[i] for i in range(3))
             return tuple(matrix[i]*x+matrix[i+3]*y+matrix[i+6]*z+matrix[i+9] for i in range(3))
-        # The same audited facet splitter used to build native Prusa colour
-        # projects supplies the true surface tessellation. This never
-        # approximates an entire original face as one painted colour.
-        if painted:
-            signed = native_combined_paint_triangles(
-                triangles, colour=paint, colour_tool_indices=paint_tools)
-        else:
-            signed = [(tri, {}) for tri in triangles]
-        placed = [(tuple(mapped(p) for p in tri), tags) for tri, tags in signed]
-        dz = float(item.get("z_mm", 0)) - min(
-            p[2] for tri, _ in placed for p in tri)
-        base_tool=(model_tools[index] if isinstance(model_tools,(tuple,list)) and
-                   index<len(model_tools) else
-                   0 if bindings is None else
-                   bindings.get((item.get("material_slot") or {}).get("slot_id")))
-        grouped = {}
-        for tri, tags in placed:
-            state = tags.get("paint_color")
-            if state is None:
-                tool = base_tool
-            elif state == "4":
-                tool = 0
-            elif state == "8":
-                tool = 1
-            elif isinstance(state, str) and state.endswith("C"):
-                try:
-                    tool = int(state[:-1], 16) + 2
-                except ValueError:
-                    return {}
+        placed=[tuple(mapped(p) for p in tri) for tri in triangles]
+        dz=float(item.get("z_mm",0))-min(p[2] for tri in placed for p in tri)
+        model_triangles = [tuple((x,y,z+dz) for x,y,z in tri) for tri in placed]
+        rows.append(model_triangles)
+        models.append(model_triangles)
+        model_index = len(models)-1
+        for volume in item.get("modifier_volumes") or []:
+            if volume.get("kind") != "negative":
+                continue
+            if volume.get("coordinate_space") == "world":
+                if volume["id"] in world_ids:
+                    continue
+                world_ids.add(volume["id"])
+                scope = None
             else:
+                scope = model_index
+            cutters.append((_negative_primitive_faces(volume, matrix, parent_dz=dz), scope))
+        tool=(model_tools[model_index] if isinstance(model_tools,(tuple,list))
+              and model_index<len(model_tools) else
+              0 if bindings is None else
+              bindings.get((item.get("material_slot") or {}).get("slot_id")))
+        if model_tools is not None and (type(tool) is not int or
+                not 0<=tool<len(display_colours)):
+            return {}
+        colour=display_colours[tool] if type(tool) is int and 0<=tool<len(display_colours) else None
+        colours.append(_rgb(colour or item.get("color") or ""))
+        model_colours.append(colours[-1])
+        # Painted patch polygons are authored in the source mesh coordinate
+        # frame. Render exact painted triangles, not whole source faces.
+        paint = item.get("colour_paint") or {}
+        if paint.get("regions"):
+            from .slicer_colour_painting import validate_colour_paint
+            paint = validate_colour_paint(paint)
+            if paint["version"] != 2 or int(paint["signature"].split(":")[0]) != len(triangles):
                 return {}
-            if type(tool) is not int or not 0 <= tool < len(display_colours):
-                return {}
-            grouped.setdefault(tool, []).append(
-                tuple((x, y, z + dz) for x, y, z in tri))
-        for tool, faces in grouped.items():
-            rows.append(faces)
-            colour = display_colours[tool]
-            colours.append(_rgb(colour or item.get("color") or ""))
-    return render_mesh_thumbnails(rows,colours)
+            for region in paint["regions"]:
+                swatch = paint["palette"][region["slot"]]
+                painted_tool = (paint_tools.get(region["slot"]) if
+                                isinstance(paint_tools,dict) else
+                                bindings.get(swatch.get("slot_id"))
+                                if bindings is not None else None)
+                if paint_tools is not None and (type(painted_tool) is not int
+                        or not 0<=painted_tool<len(display_colours)):
+                    return {}
+                painted_colour = (display_colours[painted_tool]
+                                  if type(painted_tool) is int
+                                  and 0<=painted_tool<len(display_colours) else None)
+                painted_colour = _rgb(painted_colour or swatch["color"])
+                overlays = []
+                for patch in region["patches"]:
+                    face_id = patch["face"]
+                    if face_id >= len(triangles):
+                        return {}
+                    polygon = patch["polygon"]
+                    if not _patch_lies_on_face(polygon, triangles[face_id]):
+                        return {}
+                    # A small camera-facing offset avoids z-fighting with the
+                    # underlying surface without filling empty geometry.
+                    origin = polygon[0]
+                    for i in range(1, len(polygon)-1):
+                        piece = (origin, polygon[i], polygon[i+1])
+                        overlays.append(tuple((x,y,z+dz+0.0005)
+                                              for x,y,z in (mapped(p) for p in piece)))
+                if len(overlays) + sum(len(row) for row in rows) > MAX_FACES:
+                    return {}
+                rows.append(overlays)
+                colours.append(painted_colour)
+                painted.append((overlays, model_index, painted_colour))
+        elif paint.get("faces"):
+            # Legacy whole-face painted data cannot describe split patches.
+            # Do not silently drop its paint assignments.
+            return {}
+    for volume in plate_volumes or []:
+        if volume.get("kind") != "negative" or volume.get("id") in world_ids:
+            continue
+        if volume.get("coordinate_space") != "world":
+            return {}
+        world_ids.add(volume["id"])
+        cutters.append((_negative_primitive_faces(volume, None), None))
+    if cutters:
+        from .slicer_mesh_boolean_thumbnails import render_boolean_mesh_thumbnails
+        return render_boolean_mesh_thumbnails(models, model_colours, cutters, painted)
+    return render_mesh_thumbnails(rows, colours)
