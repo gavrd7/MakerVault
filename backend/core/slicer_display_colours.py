@@ -36,7 +36,8 @@ def resolve_job_colours(objects, bindings=None, count=1, slot_colours=None,
                 index < len(model_tools) else
                 bindings.get(slot_id) if isinstance(bindings, dict) else
                 0 if count == 1 else None)
-        add(tool, item.get("colour_override") or item.get("color_override"), 0)
+        add(tool, item.get("display_color_override") or
+            item.get("colour_override") or item.get("color_override"), 0)
         add(tool, slot_colours.get(slot_id), 1)
         if tool == 0:
             add(0, spool_colour, 2)
@@ -92,7 +93,8 @@ def apply_native_display_colour(raw, colour):
     # The JSON family exposes default_filament_colour as a filament option.
     # Preserve its native scalar/vector shape; do not invent printer options.
     key = "default_filament_colour"
-    profile[key] = colour if isinstance(profile.get(key), str) else [colour]
+    if key in profile:
+        profile[key] = colour if isinstance(profile[key], str) else [colour]
     if "filament_colour" in profile:
         profile["filament_colour"] = (colour if isinstance(profile["filament_colour"], str)
                                       else [colour])
