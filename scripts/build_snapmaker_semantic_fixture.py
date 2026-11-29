@@ -63,7 +63,7 @@ def overhang_fixture_stl():
                                                  right_underside_start+1)
 
 
-def make(kind, *, preserve_native_placement=False):
+def make(kind, *, preserve_native_placement=False, full_facet=False):
     if kind not in KINDS:
         raise ValueError("Unknown native semantic paint fixture.")
     source, support_face_ids = overhang_fixture_stl() if kind == "support" else (cube_fixture_stl(), (4, 5))
@@ -95,7 +95,7 @@ def make(kind, *, preserve_native_placement=False):
             vertices = local[index]
             center = [sum(p[a] for p in vertices) / 3 for a in range(3)]
             polygon = [
-                [center[a] + 0.94 * (point[a] - center[a]) for a in range(3)]
+                [center[a] + (1.0 if full_facet else 0.94) * (point[a] - center[a]) for a in range(3)]
                 for point in vertices]
             patches.append({"face": index, "polygon": polygon})
         item[KINDS[kind]] = {
@@ -117,6 +117,8 @@ def make(kind, *, preserve_native_placement=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kind", choices=tuple(KINDS), required=True)
+    parser.add_argument("--full-facet", action="store_true",
+                        help="Research native seam selection from fully painted wall triangles")
     parser.add_argument("--production-placement", action="store_true",
                         help="Require exact identity object manifest with no per-object process edits")
     parser.add_argument("--output", type=Path, required=True)
@@ -124,7 +126,8 @@ def main():
     if args.output.exists() or args.output.is_symlink():
         parser.error("Native fixture path must not exist.")
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_bytes(make(args.kind, preserve_native_placement=args.production_placement))
+    args.output.write_bytes(make(args.kind, preserve_native_placement=args.production_placement,
+                                 full_facet=args.full_facet))
     print(f"Generated Snapmaker source-fingerprinted {args.kind} facet fixture.")
 
 
