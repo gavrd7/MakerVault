@@ -1,14 +1,15 @@
-# Slicer changes merged after MakerVault v1.7.2
+# MakerVault v1.7.3 — slicer release and upgrade guide
 
-This release-transition note records user-facing work merged into `main` **after**
-the [v1.7.2 release](https://github.com/gavrd7/MakerVault/releases/tag/v1.7.2)
-on **24 November 2026**. The fixes are **not in the v1.7.2 published image**;
-install a subsequently published application/slicer pair containing those
-commits before following their updated instructions. Native binaries, existing
+MakerVault **v1.7.3** includes the slicer improvements merged after
+[v1.7.2](https://github.com/gavrd7/MakerVault/releases/tag/v1.7.2)
+(24 November 2026), together with the native PrusaSlicer integration from
+[PR #213](https://github.com/gavrd7/MakerVault/pull/213).
+Use the matching v1.7.3 application and slicer GHCR images to run these
+features; older v1.7.2 installations do not include them. Native binaries, existing
 G-code files and physical printer connections are not silently changed by a
 documentation update.
 
-## Changes merged into main
+## Changes included in v1.7.3
 
 | PR | Changes visible to users | Boundaries / operator notes |
 | --- | --- | --- |
@@ -25,16 +26,19 @@ documentation update.
 work and do not introduce separate user-facing settings. The early
 [#199](https://github.com/gavrd7/MakerVault/pull/199) PrusaSlicer merge was
 intentionally undone by [#212](https://github.com/gavrd7/MakerVault/pull/212).
-**PrusaSlicer is not a shipped v1.7.2 engine.** The fully qualified native
-integration, shared workbench mappings and MMU/XL/INDX guidance are in
-[PR #213](https://github.com/gavrd7/MakerVault/pull/213), pending that PR's
-release.
+**PrusaSlicer 2.9.7 is the fourth native engine in v1.7.3**, using the
+same desktop/mobile preparation tools, installed-version-matched profiles,
+MMU and independent XL/INDX topology, multi-swatch painting, native modifiers,
+and verified colour/support/seam/fuzzy combinations. Native PrusaSlicer 2.9.7
+cannot generate valid MMU multi-material G-code with object-local variable
+layer heights; MakerVault rejects that combination. Offline validation does
+not prove actual PrusaLink print start or tool pickup.
 
 ## Safe upgrade and acceptance
 
 1. Back up database, media, keys, configuration and persistent slicer engine
    storage. Identify the current published image tags first.
-2. For an eligible **published** release, keep the matching application and
+2. For v1.7.3, keep the matching application and
    combined slicer image and use `docker compose pull`, then
    `docker compose up -d`. Do not use `docker compose down -v` or replace
    the installed native engine store to fix permissions.
