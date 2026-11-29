@@ -259,7 +259,7 @@ jobs:
           PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --semantic-motion-fixture seam --verify-seam-front --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-seam-full.3mf
       - name: Test official U1 full-facet seam enforcer with random native preference
         id: semantic_seam_random
-        continue-on-error: true
+
         shell: bash
         run: |
           set -euo pipefail
@@ -304,6 +304,11 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-semantic support --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-production-support.3mf
+      - name: Require native U1 single front seam exact source spatial audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-semantic seam --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-seam-full.3mf
       - name: Require actual U1 painted-only fuzzy moving outer-wall paths
         shell: bash
         run: |
