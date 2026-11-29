@@ -136,8 +136,8 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                 bare_config=SafeET.fromstring(ET.tostring(settings))
                 printable=bare_config.find("./object/volume")
                 plain_volumes=bare_config.find("object").findall("volume")
-                if (printable is None or len(plain_volumes) not in (1,2)
-                        or (len(plain_volumes)==2 and tower is not None)):
+                if (printable is None or len(plain_volumes) not in (1,2,3)
+                        or (len(plain_volumes)>1 and tower is not None)):
                     raise ValueError("Plain mixed Prusa volumes need a qualified independent head.")
                 extruders=[entry for entry in printable.findall("metadata")
                            if entry.get("key")=="extruder"]
@@ -182,17 +182,19 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                 bare_project=standalone.getvalue()
                 proof=validate_prusa_native_3mf(bare_project)
                 if (proof["objects"]!=1 or proof["paint_channels"] or
-                        (len(plain_volumes)==2 and proof["regions"]!=1)):
+                        (len(plain_volumes)>1 and proof["regions"]!=len(plain_volumes)-1)):
                     raise ValueError("Plain mixed Prusa source lost its typed volume.")
                 # Reuse the existing native positive-E volume verifier on
                 # the actual source geometry after slicing. Never infer
                 # subtraction from the mere 3MF NegativeVolume annotation.
-                if len(plain_volumes)==2:
+                if len(plain_volumes)>1:
                     from .modifier_gcode_audit import modifier_bounds
                     bounds,kinds=modifier_bounds(
                         bare_project,"prusaslicer",include_kinds=True)
-                    if len(bounds)!=1 or kinds[0] not in (
-                            "modifier_part","negative_part"):
+                    if (len(bounds)!=len(plain_volumes)-1 or
+                            kinds not in (
+                                ["modifier_part"], ["negative_part"],
+                                ["modifier_part","negative_part"])):
                         raise ValueError("Plain native regional source is unsupported.")
                 vertices=resources[index].findall(
                     "./"+NS+"mesh/"+NS+"vertices/"+NS+"vertex")
@@ -218,7 +220,7 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                 receipt.append({"tool":native_tool-1,"plain_model":True,
                                 "bounds":bounds,"layer_bands":layer_bands,
                                 **({"volume_project":bare_project}
-                                   if len(plain_volumes)==2 else {})})
+                                   if len(plain_volumes)>1 else {})})
                 continue
             child_volumes=objects[index].findall("./volume")
             compound=len(child_volumes)==3
