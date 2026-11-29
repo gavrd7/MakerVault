@@ -710,7 +710,8 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
             for channel in source["semantic_channels"]:
                 if channel=="support":
                     from .prusa_colour_support import audit_prusa_colour_support_gcode
-                    audit_prusa_colour_support_gcode(data,signed,model_local=True)
+                    audit_prusa_colour_support_gcode(
+                        data,signed,model_local=True,allowed_tools=active_tools)
                 elif channel=="fuzzy":
                     from .prusa_colour_fuzzy import audit_prusa_colour_fuzzy_gcode
                     audit_prusa_colour_fuzzy_gcode(data,signed,model_local=True)
