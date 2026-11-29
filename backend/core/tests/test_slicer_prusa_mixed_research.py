@@ -100,6 +100,17 @@ class PrusaMixedPlateResearchTests(TestCase):
             compound_signed[1]["volume_project"],"prusaslicer",
             include_kinds=True)
         self.assertEqual(roles,["modifier_part","negative_part"])
+        overlapping={**plain,"modifier_volumes":[
+            primitive("modifier",35),primitive("negative",35)]}
+        overlapping_project=build_prusa_multi_colour_candidate(
+            [(painted,source),(overlapping,source)],printer_ini=xl,
+            colour_tool_indices={1:1},bed_width=360,
+            bed_depth=360,model_tools=[1,3])
+        from slicer_worker.runner import WorkerError
+        with self.assertRaisesRegex(WorkerError,
+                                    "independently painted|signed|invalid|source"):
+            inspect_prusa_multi_colour(
+                overlapping_project,printer_ini=xl,tower=None)
         layered_compound={**paired,"variable_layer_profile":{
             "version":1,"bands":[{"from_mm":4,"to_mm":16,"layer_mm":.12}]}}
         layered_project=build_prusa_multi_colour_candidate(
