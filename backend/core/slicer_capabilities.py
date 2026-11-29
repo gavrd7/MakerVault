@@ -113,6 +113,21 @@ def native_capabilities(engine, version):
                            "printer submission are not approved for this mode."),
             }
     if engine == "snapmakerorca" and version == "2.4.1":
+        result["support_paint"] = {
+            "status": "test_only",
+            "reason": ("Official unchanged Snapmaker Orca 2.4.1 U1 produced "
+                       "1,079 source-region support-E paths below the painted "
+                       "overhang and zero on the identical plain control. "
+                       "One upright single-filament enforcer-painted model "
+                       "offline, using native manual support settings only."),
+        }
+        result["fuzzy_skin_paint"] = {
+            "status": "test_only",
+            "reason": ("Official U1 produced 3,283 short native outer-wall "
+                       "paths on the painted face and zero on its opposite face. "
+                       "One upright unscaled single-filament model, "
+                       "native painted-only fuzzy mode, offline only."),
+        }
         result["colour_paint"] = {
             "status": "test_only",
             "reason": ("Official unchanged Snapmaker Orca 2.4.1 U1 sliced one "
