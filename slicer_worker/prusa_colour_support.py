@@ -102,7 +102,7 @@ def qualified_prusa_colour_support(project):
         raise WorkerError("Unqualified signed Prusa colour/support source.") from None
 
 
-def audit_prusa_colour_support_gcode(data,project):
+def audit_prusa_colour_support_gcode(data,project,*,model_local=False):
     from .prusa_semantic_view import semantic_view
     project=semantic_view(project,"support")
     """Require actual moving support E in the signed downward 3MF footprint."""
@@ -131,7 +131,7 @@ def audit_prusa_colour_support_gcode(data,project):
         op=cmd.split(None,1)[0].upper()
         if op.startswith("T") and op[1:].isdigit():
             tool=int(op[1:])
-            if tool not in (0,1):
+            if tool not in (0,1) and not model_local:
                 raise WorkerError("Unexpected Prusa support material tool.")
             continue
         if op not in ("M82","M83","G90","G91","G92",
@@ -166,7 +166,7 @@ def audit_prusa_colour_support_gcode(data,project):
                 continue
             delta=values["E"] if relative_e else values["E"]-e
             e=e+values["E"] if relative_e else values["E"]
-            if (op not in ("G1","G01") or delta<=1e-6 or tool not in (0,1)
+            if (op not in ("G1","G01") or delta<=1e-6
                     or role not in ("support material","support material interface")
                     or None in (x,y,z,old_x,old_y)
                     or math.hypot(x-old_x,y-old_y)<=1e-6):
@@ -175,6 +175,8 @@ def audit_prusa_colour_support_gcode(data,project):
             midy=(y+old_y)/2
             if (box[0]<=midx<=box[1] and box[2]<=midy<=box[3]
                     and .3<z<=box[4]):
+                if tool not in (0,1):
+                    raise WorkerError("Prusa neighbour tool deposited support inside selected ModelPart.")
                 hits+=1
                 layers.add(round(z,2))
     if hits<25 or len(layers)<3:
