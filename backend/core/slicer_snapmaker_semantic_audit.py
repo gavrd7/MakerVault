@@ -5,6 +5,7 @@ binary A/B checks their localized effects. Every server job must additionally
 contain actual native positive-E semantic paths within its independently
 positioned source model. No synthesized G-code or printer actions occur here.
 """
+import io
 import math
 import re
 
@@ -33,10 +34,12 @@ def audit_snapmaker_semantic_output(gcode, source, *, bed_width, bed_depth, kind
     qualified=0
     outer_moves=0
     try:
-        for index,raw in enumerate(gcode.decode("utf-8").splitlines()):
-            if index>=2_000_000 or len(raw)>16384:
-                raise MaterialGcodeAuditError("Native U1 semantic path budget exceeded.")
-            code, _, comment=raw.partition(";")
+        # Keep the same transport byte cap as the worker but no arbitrary
+        # G-code line-count restriction for densely painted build plates.
+        for raw_line in io.BytesIO(gcode):
+            if len(raw_line)>16384:
+                raise MaterialGcodeAuditError("Native U1 G-code line exceeds source limits.")
+            code, _, comment=raw_line.decode("utf-8").partition(";")
             note=comment.strip().lower()
             if note.startswith(("feature:","type:")):
                 feature=note.partition(":")[2].strip()
