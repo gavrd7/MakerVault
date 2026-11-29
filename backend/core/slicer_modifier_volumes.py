@@ -113,6 +113,7 @@ VERIFIED_NATIVE_COMPOSITE_VERSIONS = {
     "bambustudio": "02.09.01.70",
 }
 VERIFIED_NATIVE_NEGATIVE_VERSIONS = {
+    "snapmakerorca": "2.4.1",
     "orcaslicer": "2.5.0",
     "crealityprint": "7.3.1",
     "bambustudio": "02.09.01.70",
@@ -170,19 +171,39 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
     if VERIFIED_NATIVE_MODIFIER_VERSIONS.get(engine) != version:
         raise ValueError("Native modifier engine/version has not passed pinned real-binary acceptance.")
     if engine == "snapmakerorca":
-        # Real U1 proof is restricted to one printable object and bounded
-        # simple box sparse-density modifiers. Do not extrapolate to the
-        # upstream fork's arbitrary primitives, negatives or combined edits.
+        # The official U1 2.4.1 runner now proves a true subtractive
+        # interior: the identical uncut control has 1140 positive-E
+        # cutter-core crossings and the world-space box cutter has zero.
+        # Keep one homogeneous native region category per plate: arbitrary
+        # shapes, multiple/cross-model negatives and positive+negative
+        # combinations still need their own real-binary acceptance.
         if len(plate) != 1:
-            raise ValueError("Snapmaker single-model positive modifier fixture is the only approved native variant.")
-        for volume in plate[0].get("modifier_volumes") or []:
-            if (volume.get("kind", "modifier") != "modifier"
-                    or volume.get("shape") != "box"
-                    or set(volume.get("settings") or {}) != {"sparse_infill_density"}
-                    or volume.get("coordinate_space") == "world"):
+            raise ValueError("Snapmaker single-model region fixture is the only approved native variant.")
+        volumes = validate_modifier_volumes(plate[0].get("modifier_volumes"))
+        kinds = {volume["kind"] for volume in volumes}
+        if kinds == {"negative"}:
+            if len(volumes) != 1 or any(
+                    volume["shape"] != "box" or
+                    volume.get("coordinate_space") != "world" or
+                    volume.get("settings") or
+                    any(abs(float(angle)) > 0.000001 for angle in
+                        volume.get("rotation_xyz_deg", [0, 0, 0])) or
+                    any(abs(float(scale) - 100) > 0.000001 for scale in
+                        volume.get("scale_xyz_percent", [100, 100, 100]))
+                    for volume in volumes):
+                raise ValueError(
+                    "Snapmaker negative-volume slicing currently verifies one "
+                    "axis-aligned independent box only.")
+        elif kinds == {"modifier"}:
+            if any(volume.get("shape") != "box" or
+                   set(volume.get("settings") or {}) != {"sparse_infill_density"} or
+                   volume.get("coordinate_space") == "world"
+                   for volume in volumes):
                 raise ValueError(
                     "Snapmaker native modifier acceptance currently covers model-local "
                     "box sparse-infill modifiers only; save other geometry in a draft.")
+        else:
+            raise ValueError("Mixed Snapmaker native modifier and negative volumes require additional qualification.")
 
     if len(plate) > 1 and VERIFIED_NATIVE_COMPOSITE_VERSIONS.get(engine) != version:
         raise ValueError("Composite native modifier slicing requires real-binary multi-model acceptance for this engine/version.")
