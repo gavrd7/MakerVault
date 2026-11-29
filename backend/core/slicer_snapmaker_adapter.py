@@ -93,10 +93,19 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
                     "The selected Snapmaker " + kind + " preset is not compatible with this native printer."
                 )
     for item in plate_objects:
-        if any(item.get(key) for key in (
-            "colour_paint", "support_paint", "seam_paint",
-            "fuzzy_skin_paint", "variable_layer_profile", "modifier_volumes"
-        )):
+        # A draft may contain empty annotation containers after a user
+        # opens and closes a standard MakerVault tool. Only actual native
+        # edits should block a slice; never drop populated paint/band/volume
+        # geometry without an exact official-binary acceptance fixture.
+        actual_paint = any(
+            isinstance(item.get(key), dict) and (
+                item[key].get("faces") or item[key].get("regions"))
+            for key in ("colour_paint", "support_paint", "seam_paint",
+                        "fuzzy_skin_paint")
+        )
+        actual_layers = isinstance(item.get("variable_layer_profile"), dict) and (
+            item["variable_layer_profile"].get("bands"))
+        if actual_paint or actual_layers or item.get("modifier_volumes"):
             raise SnapmakerMappingError(
                 "Snapmaker Orca native painting/modifier export requires a verified fixture."
             )
