@@ -183,7 +183,7 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
         kinds = {volume["kind"] for volume in volumes}
         if kinds == {"negative"}:
             if len(volumes) != 1 or any(
-                    volume["shape"] != "box" or
+                    volume["shape"] not in {"box", "cylinder"} or
                     volume.get("coordinate_space") != "world" or
                     volume.get("settings") or
                     any(abs(float(angle)) > 0.000001 for angle in
@@ -193,15 +193,15 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
                     for volume in volumes):
                 raise ValueError(
                     "Snapmaker negative-volume slicing currently verifies one "
-                    "axis-aligned independent box only.")
+                    "axis-aligned independent box or cylinder.")
         elif kinds == {"modifier"}:
-            if any(volume.get("shape") != "box" or
+            if any(volume.get("shape") not in {"box", "cylinder"} or
                    set(volume.get("settings") or {}) != {"sparse_infill_density"} or
                    volume.get("coordinate_space") == "world"
                    for volume in volumes):
                 raise ValueError(
                     "Snapmaker native modifier acceptance currently covers model-local "
-                    "box sparse-infill modifiers only; save other geometry in a draft.")
+                    "box sparse-infill or cylindrical sparse-infill modifiers only; save other geometry in a draft.")
         else:
             raise ValueError("Mixed Snapmaker native modifier and negative volumes require additional qualification.")
 

@@ -106,6 +106,7 @@ def main():
                         help="Prove native U1 prime-tower X/Y relocation with actual positive-E paths")
     parser.add_argument("--negative-fixtures", action="store_true",
                         help="Offline actual native negative-volume CSG subtraction G-code test")
+    parser.add_argument("--modifier-shape", choices=("box", "cylinder"), default="box")
     parser.add_argument("--modifier-production-validator", action="store_true",
                         help="Exercise exact worker-native modifier marker and G-code audit")
     parser.add_argument("--modifier-fixtures", action="store_true",
@@ -443,7 +444,7 @@ def main():
             from scripts.build_native_modifier_fixture import build
             from slicer_worker.modifier_acceptance_probe import probe
             fixture_dir = workdir / "modifiers"
-            build(fixture_dir)
+            build(fixture_dir, shape=args.modifier_shape)
             for kind in ("printer", "filament", "process"):
                 shutil.copyfile(workdir / (kind + ".json"),
                                 fixture_dir / (kind + ".json"))
@@ -460,7 +461,7 @@ def main():
             evidence = probe_negative_volume(
                 runtime_path, (workdir / "printer.json").read_bytes(),
                 (workdir / "filament.json").read_bytes(),
-                (workdir / "process.json").read_bytes())
+                (workdir / "process.json").read_bytes(), shape=args.modifier_shape)
             print(json.dumps(evidence, sort_keys=True))
             return
         if args.native_project_paint_tools:

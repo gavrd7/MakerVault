@@ -196,7 +196,6 @@ jobs:
           echo "- Native regional modifier G-code A/B: ${{ steps.modifiers.outcome }} (diagnostic only; production admission separately gated)" >> "$GITHUB_STEP_SUMMARY"
       - name: Qualify real native modifier worker structural marker and post-slice geometry audit
         id: modifier_production
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -211,6 +210,13 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --negative-fixtures --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model slicer_worker/fixtures/tetrahedron.stl
+      - name: Verify cylindrical density modifiers and cylindrical subtraction
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe=(python3 scripts/probe_snapmaker_native.py --modifier-shape cylinder --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model slicer_worker/fixtures/tetrahedron.stl)
+          PYTHONPATH=. timeout 300s "${probe[@]}" --modifier-fixtures --modifier-production-validator
+          PYTHONPATH=. timeout 300s "${probe[@]}" --negative-fixtures
       - name: Report actual native negative volume independently
         if: always() && steps.negative.outcome != 'skipped'
         run: |

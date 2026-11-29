@@ -99,7 +99,7 @@ def fixture_core_positive_e_paths(gcode, diagnostics=None):
     return matches
 
 
-def probe_negative_volume(binary, printer, filament, process):
+def probe_negative_volume(binary, printer, filament, process, *, shape="box"):
     # This is a CI-only fixture module: backend is an application package,
     # not part of the isolated worker's import roots. Mirror the existing
     # scripts/build_native_modifier_fixture.py test bootstrap.
@@ -130,7 +130,7 @@ def probe_negative_volume(binary, printer, filament, process):
               "scale_xyz_percent": [100, 100, 100],
               "process_overrides": {"wall_loops": 2}}
     cutter = {"id": str(uuid.uuid5(uuid.NAMESPACE_DNS, "makervault-snapmaker-u1-negative")),
-              "shape": "box", "kind": "negative", "width_mm": 16,
+              "shape": shape, "kind": "negative", "width_mm": 16,
               "depth_mm": 16, "height_mm": 12, "x_mm": 0, "y_mm": 0,
               "z_mm": 15, "settings": {}, "coordinate_space": "world",
               "rotation_xyz_deg": [0, 0, 0], "scale_xyz_percent": [100, 100, 100]}
