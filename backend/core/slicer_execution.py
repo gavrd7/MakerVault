@@ -964,7 +964,8 @@ def process_queued_job(job_id):
                         job, plan, source_models)
                     mesh_pngs = prepared_plate_thumbnails(
                         source_models, colours,
-                        model_tools=[tool - 1 for tool in plan["tools"]])
+                        model_tools=[tool - 1 for tool in plan["tools"]],
+                        paint_tools=plan.get("colour_tool_indices"))
             except Exception:
                 logger.warning("Prusa solid thumbnail unavailable for %s",
                                job.pk, exc_info=True)
