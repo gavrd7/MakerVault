@@ -473,7 +473,7 @@ def _draft_plate_settings(user, input_asset, settings):
         required = {"instance_id", "asset_id", "x_mm", "y_mm", "rotation_deg",
                     "scale_percent", "color"}
         if (not isinstance(item, dict) or not required.issubset(item)
-                or set(item) - required - {"scale_xyz_percent", "process_overrides", "rotation_xyz_deg", "assembly_id", "z_mm", "text_model", "material_slot", "colour_paint", "support_paint", "seam_paint", "fuzzy_skin_paint", "variable_layer_profile", "paint_asset_id", "modifier_volumes"}):
+                or set(item) - required - {"scale_xyz_percent", "process_overrides", "rotation_xyz_deg", "assembly_id", "z_mm", "text_model", "material_slot", "colour_paint", "support_paint", "seam_paint", "fuzzy_skin_paint", "variable_layer_profile", "paint_asset_id", "modifier_volumes", "display_color_override"}):
             raise ValueError("Invalid plate model instance.")
         instance_id = str(_uuid(item["instance_id"]))
         asset_id = _uuid(item["asset_id"])
@@ -513,6 +513,10 @@ def _draft_plate_settings(user, input_asset, settings):
         color = item["color"]
         if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
             raise ValueError("Choose a six-digit colour for each model.")
+        override = item.get("display_color_override")
+        if override is not None and (not isinstance(override, str)
+                or not re.fullmatch(r"#[0-9a-fA-F]{6}", override)):
+            raise ValueError("A manual thumbnail colour override must be six-digit hex.")
         # Advisory mapping to a printer-loaded filament slot. This is stored
         # with the draft but must NOT be interpreted as a native slicer tool,
         # extruder assignment, or a trusted physical spool identity.
@@ -584,7 +588,8 @@ def _draft_plate_settings(user, input_asset, settings):
             paint_fields = {"paint_asset_id": str(_uuid(original_item["paint_asset_id"]))}
         saved.append({"instance_id": instance_id, "asset_id": str(asset_id),
                       **({"assembly_id": assembly_id} if assembly_id is not None else {}),
-                      **values, "color": color.lower(), **text_fields, **material_fields, **paint_fields,
+                      **values, "color": color.lower(),
+                       **({"display_color_override": override.upper()} if override is not None else {}), **text_fields, **material_fields, **paint_fields,
                       **({"process_overrides": instance_overrides} if instance_overrides else {}),
                       **({"modifier_volumes": native_modifiers} if native_modifiers else {})})
     if sum(len(row.get("modifier_volumes", ())) for row in saved) > MAX_TOTAL_MODIFIERS:
