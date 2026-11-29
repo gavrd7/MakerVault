@@ -115,6 +115,35 @@ def _patch_lies_on_face(polygon, face):
     return True
 
 
+def _negative_primitive_faces(volume, transform, *, parent_dz=0.0):
+    """Use the exact source primitive and placement convention of native 3MF."""
+    from .slicer_modifier_3mf import _primitive_geometry
+    from .slicer_plate_3mf import _transform
+    verts, faces = _primitive_geometry(volume)
+    if volume.get("coordinate_space") == "world":
+        pose = {
+            "x_mm": volume["x_mm"], "y_mm": volume["y_mm"],
+            "z_mm": volume["z_mm"],
+            "rotation_deg": volume["rotation_xyz_deg"][2],
+            "rotation_xyz_deg": volume["rotation_xyz_deg"][:2],
+            "scale_xyz_percent": volume["scale_xyz_percent"],
+        }
+        matrix = [float(x) for x in _transform(pose, 0, 0).split()]
+        offset = (0, 0, 0)
+        dz = 0.0
+    else:
+        matrix = transform
+        offset = (volume["x_mm"], volume["y_mm"], volume["z_mm"])
+        dz = parent_dz
+    result = []
+    for p in verts:
+        local = [p[i] + offset[i] for i in range(3)]
+        result.append(tuple(sum(matrix[axis+3*i]*local[i] for i in range(3))
+                            + matrix[9+axis] + (dz if axis == 2 else 0)
+                            for axis in range(3)))
+    return [tuple(result[v] for v in face) for face in faces]
+
+
 def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *, plate_volumes=None):
     """Use the same validated STL placement adapter as native preparation.
 
@@ -124,18 +153,15 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *, 
     from .slicer_plate_3mf import _triangles, _transform
     from .slicer_mesh import inspect_stl
     from .slicer_gcode_thumbnails import _rgb
-    if any(isinstance(volume, dict) and volume.get("kind") == "negative"
-           for volume in plate_volumes or []):
-        return {}
-    rows=[]
-    colours=[]
-    total=0
+    rows = []
+    colours = []
+    models = []
+    model_colours = []
+    painted = []
+    cutters = []
+    world_ids = set()
+    total = 0
     for item, raw in source_models:
-        # Negative volumes must be rendered from an evaluated mesh, not an
-        # uncut STL. Ordinary parameter modifiers do not change geometry.
-        if any(v.get("kind") == "negative"
-               for v in item.get("modifier_volumes") or []):
-            return {}
         info=inspect_stl(raw)
         total+=info["triangles"]
         if total>MAX_FACES:
@@ -152,10 +178,25 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *, 
             return tuple(matrix[i]*x+matrix[i+3]*y+matrix[i+6]*z+matrix[i+9] for i in range(3))
         placed=[tuple(mapped(p) for p in tri) for tri in triangles]
         dz=float(item.get("z_mm",0))-min(p[2] for tri in placed for p in tri)
-        rows.append([tuple((x,y,z+dz) for x,y,z in tri) for tri in placed])
+        model_triangles = [tuple((x,y,z+dz) for x,y,z in tri) for tri in placed]
+        rows.append(model_triangles)
+        models.append(model_triangles)
+        model_index = len(models)-1
+        for volume in item.get("modifier_volumes") or []:
+            if volume.get("kind") != "negative":
+                continue
+            if volume.get("coordinate_space") == "world":
+                if volume["id"] in world_ids:
+                    continue
+                world_ids.add(volume["id"])
+                scope = None
+            else:
+                scope = model_index
+            cutters.append((_negative_primitive_faces(volume, matrix, parent_dz=dz), scope))
         tool=0 if bindings is None else bindings.get((item.get("material_slot") or {}).get("slot_id"))
         colour=display_colours[tool] if type(tool) is int and 0<=tool<len(display_colours) else None
         colours.append(_rgb(colour or item.get("color") or ""))
+        model_colours.append(colours[-1])
         # Painted patch polygons are authored in the source mesh coordinate
         # frame. Render exact painted triangles, not whole source faces.
         paint = item.get("colour_paint") or {}
@@ -191,8 +232,19 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *, 
                     return {}
                 rows.append(overlays)
                 colours.append(painted_colour)
+                painted.append((overlays, model_index, painted_colour))
         elif paint.get("faces"):
             # Legacy whole-face painted data cannot describe split patches.
             # Do not silently drop its paint assignments.
             return {}
-    return render_mesh_thumbnails(rows,colours)
+    for volume in plate_volumes or []:
+        if volume.get("kind") != "negative" or volume.get("id") in world_ids:
+            continue
+        if volume.get("coordinate_space") != "world":
+            return {}
+        world_ids.add(volume["id"])
+        cutters.append((_negative_primitive_faces(volume, None), None))
+    if cutters:
+        from .slicer_mesh_boolean_thumbnails import render_boolean_mesh_thumbnails
+        return render_boolean_mesh_thumbnails(models, model_colours, cutters, painted)
+    return render_mesh_thumbnails(rows, colours)
