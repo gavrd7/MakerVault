@@ -41,7 +41,11 @@ def mark_official_snapmaker_project(data):
                 marker = ET.Element("{" + NS + "}metadata",
                                     {"name": "Snapmaker_Orca:3mfVersion"})
                 marker.text = "2"
-                root.insert(0, marker)
+                application = ET.Element("{" + NS + "}metadata",
+                                         {"name": "Application"})
+                application.text = "Snapmaker_Orca-2.4.1"
+                root.insert(0, application)
+                root.insert(1, marker)
                 raw = ET.tostring(root, encoding="utf-8", xml_declaration=True)
             target.writestr(name, raw)
     return result.getvalue()
