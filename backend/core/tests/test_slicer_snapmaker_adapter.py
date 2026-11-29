@@ -17,9 +17,10 @@ class SnapmakerMappingTests(SimpleTestCase):
     def test_contract_keeps_unverified_native_features_closed(self):
         contract = mapping_contract("snapmakerorca", "2.4.1")
         self.assertEqual(contract["profile_family"], "orca-json")
-        self.assertFalse(contract["native_execution_verified"])
+        self.assertTrue(contract["native_execution_verified"])
         self.assertFalse(contract["printer_submission_verified"])
-        self.assertIn("multi_tool", contract["pending_binary_fixtures"])
+        self.assertIn("four_tool_deposition", contract["verified_offline_fixtures"])
+        self.assertIn("physical_tool_change", contract["pending_binary_fixtures"])
         self.assertIn("process_controls", contract["shared_routes"])
 
     def test_no_fallback_to_stock_orca_version(self):
