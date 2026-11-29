@@ -8,3 +8,10 @@ test("user can override and clear thumbnail-only colour", () => {
   assert.match(scene, /Use loaded filament colour/);
   assert.match(scene, /type="color"/);
 });
+
+test("live colour is shown unless a deliberate manual colour exists", () => {
+  assert.match(scene, /const effectivePreviewColour = model =>/);
+  assert.match(scene, /if \(model\.display_color_override\) return model\.display_color_override/);
+  assert.match(scene, /validSlotColor\(live\)/);
+  assert.match(scene, /value=\{effectivePreviewColour\(object\)\}/);
+});
