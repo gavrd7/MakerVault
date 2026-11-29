@@ -52,13 +52,13 @@ def validate_prusa_material_candidate(data, *, printer_ini, tools=None, colour=F
     if (type(compound_colour) is not bool or type(fuzzy_colour) is not bool or
             type(support_colour) is not bool or
             (support_colour and (not colour or tower is None or independent_colour or
-                                 compound_colour or fuzzy_colour or seam_colour)) or
+                                 compound_colour)) or
             type(painted_layers) is not bool or type(seam_colour) is not bool or
-            (seam_colour and (not colour or compound_colour or fuzzy_colour or
+            (seam_colour and (not colour or compound_colour or
                               independent_colour or tower is None)) or
             (painted_layers and (not colour or not independent_colour)) or
             ((compound_colour or fuzzy_colour) and not colour) or
-            (compound_colour and fuzzy_colour) or
+            (compound_colour and (fuzzy_colour or seam_colour or support_colour)) or
             (fuzzy_colour and (tower is None or independent_colour))):
         _refuse()
     if not isinstance(data, bytes) or not 0 < len(data) <= 32*1024*1024:
