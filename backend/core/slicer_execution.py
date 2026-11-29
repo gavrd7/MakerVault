@@ -1030,7 +1030,7 @@ def process_queued_job(job_id):
                 profiles[2], profiles[1] = prepare_job_profiles(
                     engine=job.engine, version=job.engine_version,
                     process=profiles[2], filament=profiles[1],
-                    plate=job.plate,
+                    printer=profiles[0], plate=job.plate,
                     plate_objects=(job.settings or {}).get("plate_objects") or [],
                     process_overrides=(job.settings or {}).get("process_overrides") or {},
                     printer_profile=job.printer_profile,
