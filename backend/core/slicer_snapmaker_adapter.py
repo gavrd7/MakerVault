@@ -222,9 +222,12 @@ def prepare_native_multitool_palette(printer, process, filament_profiles):
     """
     import json
     if (not isinstance(filament_profiles, (list, tuple))
-            or not 2 <= len(filament_profiles) <= 4):
-        raise SnapmakerMappingError("Snapmaker native palette requires two to four tools.")
+            or not 2 <= len(filament_profiles) <= 16):
+        raise SnapmakerMappingError("Snapmaker native palette requires two to sixteen selected tools.")
     native = native_tool_topology(printer)
+    # The selected preset, not a hardcoded U1 four-nozzle assumption, limits
+    # palette preparation. Slice admission still independently gates unverified
+    # topologies to the 2-4 tool native G-code acceptance evidence.
     if native["topology"] != "independent_toolheads" or len(filament_profiles) > native["native_tool_count"]:
         raise SnapmakerMappingError("Native material palette exceeds the machine's independent nozzle topology.")
     try:
