@@ -10,7 +10,7 @@ from .runner import WorkerError
 from .material_gcode_audit import TOOL, MOVE, E_AXIS
 
 
-_COORD = re.compile(r"(?:^|\\s)([XY])([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))(?=\\s|$)")
+_COORD = re.compile(r"(?:^|\s)([XY])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=\s|$)")
 
 
 def verify_native_painted_cube(raw_gcode, tool_count):
