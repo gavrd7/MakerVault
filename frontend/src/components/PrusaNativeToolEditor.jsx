@@ -219,12 +219,10 @@ export default function PrusaNativeToolEditor({
           painted horizontal top face and a genuinely curved T1 brush
           across source-signed nonplanar triangles, with both paint
           extrusion and T0/T1 wipe-tower purging independently audited.
-          XL5 independently supports both split
-          vertical walls and partially painted horizontal top faces,
-          plus a T1 brush region on a planar angled face and genuine
-          curved/nonplanar facets. Independent eight-head INDX also
-          qualifies a T1 curved brush on a signed native 3D source. Those
-          independent T1 paths are spatially audited without MMU purging.
+          Independent XL and INDX profiles use their assigned native heads
+          for split vertical walls, horizontal top faces, angled and curved
+          surface masks. Each selected tool's actual deposited paths must
+          pass source-derived spatial validation without MMU purging.
           Complete opposing-wall colours and
           profile-qualified T1–T7 INDX/XL tools remain supported. On the
           eight-head INDX profile, two independently partial painted
@@ -247,7 +245,7 @@ export default function PrusaNativeToolEditor({
           unpainted neighbour can instead retain its independently selected
           native tool; the worker audits its actual deposited material. On
           MMU, mixed-plate plain neighbours remain T0 until separately
-          qualified. Split multi-model masks on vertical walls use the same source-plane audit; curved surfaces with other MMU/INDX/XL tools,
+          qualified. Split multi-model masks on vertical walls use the same source-plane audit; curved surfaces with other MMU tools,
           alternate head combinations and overlapping mixed edits
           still require native toolpath qualification.</p>
         {paintedSlots.map(slot=><label key={slot} style={{display:"block",marginBottom:8}}>
