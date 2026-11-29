@@ -523,6 +523,7 @@ def _validate_plate_execution(job):
         # explicitly offline, single upright model experiment only. Real
         # G-code and firmware checks are still needed for print approval.
         if not ((job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
+                (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
                 (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
                 (job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
                 (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
