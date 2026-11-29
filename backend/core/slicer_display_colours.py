@@ -16,15 +16,22 @@ def resolve_job_colours(objects, bindings=None, count=1, slot_colours=None):
         if (type(tool) is int and 0 <= tool < count
                 and isinstance(value, str) and HEX.fullmatch(value)):
             colours[tool].add(value.upper())
+    def selected(item, slot_id):
+        # Explicit preview-only override is intentional, and must not be
+        # overwritten by later printer telemetry or a profile default.
+        override = item.get("display_color_override")
+        if isinstance(override, str) and HEX.fullmatch(override):
+            return override
+        return slot_colours.get(slot_id) or item.get("color")
     for item in objects or []:
         if not isinstance(item, dict):
             continue
         if bindings is None:
             if count == 1:
-                add(0, slot_colours.get((item.get("material_slot") or {}).get("slot_id")) or item.get("color"))
+                add(0, selected(item, (item.get("material_slot") or {}).get("slot_id")))
             continue
         slot = item.get("material_slot") or {}
-        add(bindings.get(slot.get("slot_id")), slot_colours.get(slot.get("slot_id")) or item.get("color"))
+        add(bindings.get(slot.get("slot_id")), selected(item, slot.get("slot_id")))
         paint = item.get("colour_paint") or {}
         palette = paint.get("palette") or []
         for region in paint.get("regions") or []:
