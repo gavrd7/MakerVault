@@ -227,6 +227,27 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-fuzzy.3mf
+      - name: Compare genuine U1 support-painted motion vs identical unpainted geometry
+        id: semantic_support_effect
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --semantic-motion-fixture support --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-support.3mf
+      - name: Compare genuine U1 seam-painted motion vs identical unpainted geometry
+        id: semantic_seam_effect
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --semantic-motion-fixture seam --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-seam.3mf
+      - name: Compare genuine U1 fuzzy-painted motion vs identical unpainted geometry
+        id: semantic_fuzzy_effect
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --semantic-motion-fixture fuzzy --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-fuzzy.3mf
       - name: Record Snapmaker U1 semantic native-3MF compatibility only
         if: always()
         shell: bash
@@ -235,6 +256,9 @@ jobs:
             echo "- Support facet 3MF native import: ${{ steps.semantic_support.outcome }} (G-code effect unqualified)"
             echo "- Seam facet 3MF native import: ${{ steps.semantic_seam.outcome }} (G-code effect unqualified)"
             echo "- Fuzzy facet 3MF native import: ${{ steps.semantic_fuzzy.outcome }} (G-code effect unqualified)"
+            echo "- Support facets alter native motion with fixed geometry: ${{ steps.semantic_support_effect.outcome }} (localized effect unqualified)"
+            echo "- Seam facets alter native motion with fixed geometry: ${{ steps.semantic_seam_effect.outcome }} (localized effect unqualified)"
+            echo "- Fuzzy facets alter native motion with fixed geometry: ${{ steps.semantic_fuzzy_effect.outcome }} (localized effect unqualified)"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Generate genuine one-model native U1 two/four-colour painted 3MF projects
         shell: bash
