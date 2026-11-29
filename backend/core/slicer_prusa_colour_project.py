@@ -226,7 +226,9 @@ def build_prusa_multi_colour_candidate(rows, *, printer_ini,
         volumes=validate_modifier_volumes(item.get("modifier_volumes"))
         painted=bool((item.get("colour_paint") or {}).get("regions"))
         if not painted:
-            if (volumes or item.get("variable_layer_profile") or
+            if (volumes or
+                    (item.get("variable_layer_profile") and
+                     topology["kind"]=="single_nozzle_changer") or
                     any(item.get(channel) for channel in
                         ("support_paint","seam_paint","fuzzy_skin_paint"))):
                 raise SlicerProfileError(
