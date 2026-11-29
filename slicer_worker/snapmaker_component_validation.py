@@ -14,6 +14,7 @@ from xml.etree import ElementTree as ET
 
 from .three_mf_validation import validate_worker_3mf
 from .runner import WorkerError
+from .resource_budget import model_input_budget, operation_memory_budget
 
 _NS = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
 _PARTS = {"3D/3dmodel.model", "Metadata/model_settings.config",
@@ -24,17 +25,21 @@ _IDENTITY = "1 0 0 0 1 0 0 0 1 0 0 0"
 
 
 def validate_snapmaker_painted_components(project, *, printer, process, filaments):
-    if (not isinstance(project, bytes) or not 0<len(project)<=32*1024*1024
+    if (not isinstance(project, bytes) or not 0<len(project)<=model_input_budget()
             or not isinstance(filaments,(list,tuple)) or not 2<=len(filaments)<=4):
         raise WorkerError("Invalid native Snapmaker painted project request.")
     try:
         with zipfile.ZipFile(io.BytesIO(project)) as archive:
             parts_info=archive.infolist()
             names=[entry.filename for entry in parts_info]
+            expansion_limit=operation_memory_budget(
+                reserve_bytes=256*1024*1024,expansion_factor=4)
+            if expansion_limit is None:
+                expansion_limit=model_input_budget()*4
             if (len(names)!=5 or set(names)!=_PARTS or
-                    any(entry.file_size>32*1024*1024 or entry.file_size==0
+                    any(entry.file_size>expansion_limit or entry.file_size==0
                         or entry.is_dir() for entry in parts_info) or
-                    sum(entry.file_size for entry in parts_info)>40*1024*1024):
+                    sum(entry.file_size for entry in parts_info)>expansion_limit):
                 raise WorkerError("Unsupported Snapmaker painted 3MF members.")
             parts={name:archive.read(name) for name in names}
         if len(parts["Metadata/project_settings.config"])>16384:
