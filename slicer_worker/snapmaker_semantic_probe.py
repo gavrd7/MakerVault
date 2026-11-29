@@ -198,7 +198,8 @@ def native_semantic_spatial_evidence(raw):
             "sampled_outer_layers": len(captured)}
 
 
-def probe_semantic_effect(binary, model, printer, filament, process, kind):
+def probe_semantic_effect(binary, model, printer, filament, process, kind,
+                          *, seam_random=False):
     reference, annotated = remove_semantic_attribute(model, kind)
     if not all(isinstance(value, bytes)
                for value in (printer, filament, process)):
@@ -210,6 +211,8 @@ def probe_semantic_effect(binary, model, printer, filament, process, kind):
         original.update({"fuzzy_skin": "none",
                          "fuzzy_skin_point_distance": "0.5",
                          "fuzzy_skin_thickness": "0.25"})
+    elif kind == "seam" and seam_random:
+        original["seam_position"] = "random"
     elif kind == "support":
         original.update({"enable_support": "1",
                          "support_type": "normal(manual)"})
@@ -236,6 +239,7 @@ def probe_semantic_effect(binary, model, printer, filament, process, kind):
         raise WorkerError("Native U1 did not change motion commands in response to " +
                           kind + " facet painting.")
     return {"engine": "snapmakerorca", "native_semantic_mode": kind,
+            "native_seam_random": bool(seam_random),
             "annotated_facets": annotated, "source_geometry_controlled": True,
             "reference_moving_commands": summaries[0]["moves"],
             "painted_moving_commands": summaries[1]["moves"],
