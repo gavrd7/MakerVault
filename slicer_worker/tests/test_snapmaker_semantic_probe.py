@@ -26,7 +26,7 @@ class SnapmakerSemanticMotionTests(unittest.TestCase):
         lines = ["G90", "M82", "G92 E0", ";FEATURE: Support", "G0 X120 Y110 Z10"]
         for index in range(1, 31):
             lines.append(f"G1 X{120 + index*.2:.2f} Y110 Z10 E{index*.15:.3f}")
-        report = native_support_spatial_evidence(("\\n".join(lines)+"\\n").encode())
+        report = native_support_spatial_evidence(("\n".join(lines)+"\n").encode())
         self.assertGreaterEqual(report["painted_right_support_e_moves"], 25)
         self.assertEqual(report["plain_left_support_e_moves"], 0)
 
@@ -35,7 +35,7 @@ class SnapmakerSemanticMotionTests(unittest.TestCase):
                  "G0 X100 Y100 Z10"]
         for index in range(1, 31):
             lines.append(f"G1 X{100+index*.25:.2f} Y100 Z10 E{index*.15:.3f}")
-        report = native_semantic_spatial_evidence(("\\n".join(lines)+"\\n").encode())
+        report = native_semantic_spatial_evidence(("\n".join(lines)+"\n").encode())
         self.assertGreaterEqual(report["front_short_outer_e"], 25)
         self.assertEqual(report["back_short_outer_e"], 0)
         self.assertEqual(report["sampled_outer_layers"], 1)
