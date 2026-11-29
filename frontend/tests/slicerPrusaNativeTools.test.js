@@ -308,7 +308,9 @@ test("Single painted XL or INDX model accepts signed native variable layer bands
 });
 
 test("Independent painted XL5 reuses the signed modifier/cavity ModelPart",()=>{
-  assert.match(prepare,/object\.modifier_volumes\.length===2 &&\s+\(prusaNativeTools\?\.mode==="mmu" \|\|/);
+  assert.match(prepare,/object\.modifier_volumes\.length===2 &&\s+\(!object\.colour_paint\?\.regions\?\.length/);
+  assert.match(prepare,/\["xl","indx"\]\.includes\(prusaNativeTools\?\.mode\)/);
+  assert.match(prepare,/prusaNativeTools\?\.mode==="mmu" \|\|/);
   assert.match(prepare,/prusaNativeTools\?\.mode==="xl" &&\s+prusaNativeTools\?\.tool_count===5/);
   assert.match(prepare,/object\.modifier_volumes\[1\]\?\.kind==="negative"/);
 });
