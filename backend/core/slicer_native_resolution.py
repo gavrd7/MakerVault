@@ -20,8 +20,8 @@ def resolved_native_profile(profile, *, depth=0, seen=None):
     if profile.engine == "bambustudio":
         from .slicer_bambu_native_resolution import resolved_bambu_profile
         return resolved_bambu_profile(profile)
-    if profile.engine not in {"orcaslicer", "crealityprint"}:
-        raise SlicerProfileError("Profile resolution currently supports Orca and Creality JSON.")
+    if profile.engine not in {"orcaslicer", "crealityprint", "snapmakerorca"}:
+        raise SlicerProfileError("Profile resolution supports only the reviewed Orca-family and Creality JSON dialects.")
     seen = set() if seen is None else seen
     if depth >= MAX_PARENT_DEPTH or profile.pk in seen:
         raise SlicerProfileError("Native profile inheritance is circular or too deep.")
