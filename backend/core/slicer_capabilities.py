@@ -113,6 +113,16 @@ def native_capabilities(engine, version):
                            "printer submission are not approved for this mode."),
             }
     if engine == "snapmakerorca" and version == "2.4.1":
+        result["seam_paint"] = {
+            "status": "test_only",
+            "reason": ("Unmodified Snapmaker Orca 2.4.1 U1 with random native "
+                       "seam preference put 79 of 80 sampled first outer-wall "
+                       "starts on the fingerprinted front seam enforcer. "
+                       "One upright, unscaled single-material model and one "
+                       "front vertical source patch only; all saved output "
+                       "must pass a per-layer spatial G-code audit. Other "
+                       "seam faces and physical submission remain unqualified."),
+        }
         result["support_paint"] = {
             "status": "test_only",
             "reason": ("Official unchanged Snapmaker Orca 2.4.1 U1 produced "
