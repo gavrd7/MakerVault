@@ -78,6 +78,11 @@ def make(kind):
         "x_mm": 0, "y_mm": 0, "z_mm": 0, "rotation_deg": 0,
         "rotation_xyz_deg": [0, 0],
         "scale_percent": 100, "scale_xyz_percent": [100, 100, 100],
+        # Keep native placement identical for the painted and unpainted
+        # fixtures. An ordinary verified object wall setting creates the
+        # native 3MF object manifest; Orca then uses --arrange 0 instead
+        # of silently relocating this single model before the spatial audit.
+        "process_overrides": {"wall_loops": 3},
     }
     if KINDS[kind] is not None:
         patches = []
