@@ -115,7 +115,7 @@ def _patch_lies_on_face(polygon, face):
     return True
 
 
-def prepared_plate_thumbnails(source_models, display_colours, bindings=None):
+def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *, plate_volumes=None):
     """Use the same validated STL placement adapter as native preparation.
 
     Unsupported geometry-changing features return no image; a caller must
@@ -124,9 +124,7 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None):
     from .slicer_plate_3mf import _triangles, _transform
     from .slicer_mesh import inspect_stl
     from .slicer_gcode_thumbnails import _rgb
-    rows=[]
-    colours=[]
-    total=0
+    if any(isinstance(volume, dict) and volume.get("kind") == "negative"\n           for volume in plate_volumes or []):\n        return {}\n    rows=[]\n    colours=[]\n    total=0
     for item, raw in source_models:
         # Negative volumes must be rendered from an evaluated mesh, not an
         # uncut STL. Ordinary parameter modifiers do not change geometry.
