@@ -1867,6 +1867,16 @@ export default function SlicerPrepareWorkspace({
       {paintError&&<small role="alert" style={{color:"#fca5a5"}}>{paintError}</small>}
     </section>
   );
+  // Pinned upstream PrusaSlicer 2.9.7 emits no qualified G-code
+  // for a multi-material MMU project containing object-local Z bands.
+  // Keep this restriction specific to the native MMU configuration:
+  // XL/INDX and other installed slicer engines remain fully editable.
+  const prusaMmuVariableLayersUnsupported =
+    activeEngine==="prusaslicer" && prusaNativeTools?.mode==="mmu";
+  const prusaMmuVariableLayersReason =
+    "Unavailable for Prusa MMU: PrusaSlicer 2.9.7 does not generate usable " +
+    "multi-material G-code with object-local variable layer heights. " +
+    "Use XL/INDX or another slicer engine for this operation.";
   const variableLayersSelected=objects.find(row=>row.instance_id===selectedId);
   const variableLayerBands=variableLayersSelected?.variable_layer_profile?.bands || [];
   const variableLayerPanel=toolMode==="variable_layers" && (
@@ -1881,6 +1891,9 @@ export default function SlicerPrepareWorkspace({
         <strong>Variable layer height</strong>
         <button type="button" onClick={finishPainting}>Done</button>
       </div>
+      {prusaMmuVariableLayersUnsupported && <small role="alert">
+        {prusaMmuVariableLayersReason}
+      </small>}
       <label className="slicerVariableLayerRange">
         <span>Band thickness <strong>{(Math.max(.5,Number(variableBandDraft.to_mm)-Number(variableBandDraft.from_mm))).toFixed(1)} mm</strong></span>
         <input type="range" min="0.5" max="50" step="0.5"
@@ -1920,7 +1933,7 @@ export default function SlicerPrepareWorkspace({
         </label>)}
       </div>
       <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-      <button type="button" disabled={!variableLayersSelected} onClick={()=>{
+      <button type="button" disabled={!variableLayersSelected || prusaMmuVariableLayersUnsupported} onClick={()=>{
         try{
           const bands=addVariableLayerBand(variableLayerBands,
             variableBandDraft.from_mm,variableBandDraft.to_mm,variableBandDraft.layer_mm);
@@ -2023,6 +2036,8 @@ export default function SlicerPrepareWorkspace({
       {TOOLS.map((tool,index) => <div className={"slicerToolTooltip" + (index>0&&TOOLS[index-1].group!==tool.group?" slicerToolGroupStart":"") + (((tool.target === "auto_orient" && autoOrientMenuOpen) || (tool.target === "import" && addModelMenuOpen)) ? " slicerToolOptionsOpen" : "")} key={tool.name}
         onMouseEnter={() => setToolDescriptor(NATIVE_TOOL_FEATURES[tool.target] ?
           tool.name + " · " + (engineCapabilities[NATIVE_TOOL_FEATURES[tool.target]]?.reason || "Native export has not been verified.") :
+          tool.target === "variable_layers" && prusaMmuVariableLayersUnsupported ?
+          prusaMmuVariableLayersReason :
           tool.pending ? tool.name + " · Not yet available: " + tool.pending : tool.name)}
         onMouseLeave={() => setToolDescriptor("")}
         onFocus={() => setToolDescriptor(tool.pending ? tool.name + " · Not yet available: " + tool.pending : tool.name)}
@@ -2030,6 +2045,8 @@ export default function SlicerPrepareWorkspace({
         data-tooltip={NATIVE_TOOL_FEATURES[tool.target] ?
           tool.name + " · " + (engineCapabilities[NATIVE_TOOL_FEATURES[tool.target]]?.reason || "Not verified for this engine/version. Try OrcaSlicer for draft editing.") :
           tool.pending ? tool.name + " · Not yet available: " + tool.pending
+          : tool.target==="variable_layers" && prusaMmuVariableLayersUnsupported ?
+            prusaMmuVariableLayersReason
           : tool.expandable ? tool.name + " · Options in the Measure panel" : tool.name}>
         <button type="button"
           className={((tool.target === "x_mm" && toolMode === "move") ||
@@ -2054,6 +2071,7 @@ export default function SlicerPrepareWorkspace({
           aria-expanded={tool.target === "import" ? addModelMenuOpen : tool.target === "auto_orient" ? autoOrientMenuOpen : undefined}
           aria-controls={tool.target === "import" ? "slicer-add-model-toolbar-options" : tool.target === "auto_orient" ? "slicer-auto-orient-toolbar-options" : undefined}
           disabled={!!tool.pending || !canEdit || busy ||
+            (tool.target==="variable_layers" && prusaMmuVariableLayersUnsupported) ||
             (activeModifier && !["import","add_plate","duplicate","remove","center","focus","x_mm","rotation_deg","scale_percent"].includes(tool.target)) ||
             (NATIVE_TOOL_FEATURES[tool.target] && !["draft_only","test_only","verified"].includes(
               engineCapabilities[NATIVE_TOOL_FEATURES[tool.target]]?.status)) ||
