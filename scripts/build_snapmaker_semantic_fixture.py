@@ -63,7 +63,7 @@ def overhang_fixture_stl():
                                                  right_underside_start+1)
 
 
-def make(kind, *, preserve_native_placement=False, full_facet=False):
+def make(kind, *, preserve_native_placement=False, full_facet=False, return_source=False):
     if kind not in KINDS:
         raise ValueError("Unknown native semantic paint fixture.")
     source, support_face_ids = overhang_fixture_stl() if kind == "support" else (cube_fixture_stl(), (4, 5))
@@ -111,7 +111,7 @@ def make(kind, *, preserve_native_placement=False, full_facet=False):
     if kind != "baseline" and not any(
             ATTRIBUTES[kind] in facet.attrib for facet in facets):
         raise ValueError("MakerVault dropped a semantic paint attribute.")
-    return archive
+    return (archive, (item, source)) if return_source else archive
 
 
 def main():
