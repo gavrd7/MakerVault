@@ -113,10 +113,14 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
         # exact official U1 binary through the production worker and its
         # regional positive-E audit. Admission above still rejects negatives,
         # world-space objects and all unqualified modifier variants.
-        if actual_paint or actual_layers:
+        if actual_paint:
             raise SnapmakerMappingError(
-                "Snapmaker Orca native painting and variable-layer export requires a verified fixture."
+                "Snapmaker Orca native painting requires a verified fixture."
             )
+        # The exact official v2.4.1 U1 CLI applied two independent
+        # layer_config_ranges.xml bands (0.12/0.24mm). Shared execution
+        # admission still restricts this to one upright/unscaled model;
+        # the existing post-slice G-code audit checks both actual heights.
     try:
         derived_process, derived_filament = apply_orca_job_overrides(
             process, filament, plate, plate_objects, printer_profile=printer_profile
@@ -126,6 +130,13 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
         )
     except (ValueError, TypeError, UnicodeDecodeError) as exc:
         raise SnapmakerMappingError(str(exc)) from exc
+    if any(isinstance(item.get("variable_layer_profile"), dict) and
+           item["variable_layer_profile"].get("bands") for item in plate_objects):
+        from .slicer_variable_layers import validate_orca_variable_support_compatibility
+        try:
+            validate_orca_variable_support_compatibility(derived_process, True)
+        except ValueError as exc:
+            raise SnapmakerMappingError(str(exc)) from exc
     # The official 2.4.1 CLI calls normalize_fdm() for each preset before
     # combining machine and process. Its wipe_tower_filament branch dereferences
     # nozzle_diameter unconditionally (PrintConfig.cpp:7892-7897), which
