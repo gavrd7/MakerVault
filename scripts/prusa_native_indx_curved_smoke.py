@@ -52,30 +52,32 @@ def main(binary,vendor):
         {"layer_height":.16,"wall_loops":3})
     mesh=cylinder_stl()
     paint=mask_for(mesh)
-    project=build_prusa_colour_candidate(
-        {"asset_id":"indx8-curved-brush","x_mm":0,"y_mm":0,
-         "z_mm":0,"rotation_deg":0,"scale_percent":100,
-         "colour_paint":paint},
-        mesh,printer_ini=printer,colour_tool_indices={1:1},
-        bed_width=360,bed_depth=360)
-    signed=inspect_prusa_curved_surface(project,1)
-    assert signed["painted_facets"]>20 and signed["unpainted_facets"]>100
-    with TemporaryDirectory(prefix="prusa-indx-curved-") as directory:
-        work=Path(directory)
-        for name,data in (("input.3mf",project),("printer.ini",printer),
-                          ("filament.ini",filament),("process.ini",process)):
-            (work/name).write_bytes(data)
-        (work/"prusa-offline-xl-colour.marker").write_text("v1")
-        run_prusa(Path(binary),work,timeout_seconds=300)
-        gcode=(work/"output.gcode").read_bytes()
-        audit_prusa_positive_e(gcode)
-        angular=deposited_sectors(gcode)
-        proof=audit_prusa_curved_surface_gcode(
-            gcode,project,tool=1)
-        assert not proof["wipe_tower"]
-        print("PASS: native independent INDX 8T signed T1 curved "
-              "source-surface G-code",angular,proof,
-              hashlib.sha256(gcode).hexdigest(),flush=True)
+    from slicer_worker.prusa_offline_contract import validate_prusa_offline_xl_colour_inputs
+    for tool in (1,7):
+        project=build_prusa_colour_candidate(
+            {"asset_id":"indx8-curved-brush","x_mm":0,"y_mm":0,
+             "z_mm":0,"rotation_deg":0,"scale_percent":100,
+             "colour_paint":paint},
+            mesh,printer_ini=printer,colour_tool_indices={1:tool},
+            bed_width=360,bed_depth=360)
+        signed=inspect_prusa_curved_surface(project,tool)
+        assert signed["painted_facets"]>20 and signed["unpainted_facets"]>100
+        receipt=validate_prusa_offline_xl_colour_inputs(
+            project=project,printer=printer,filament=filament,process=process,tool=tool)
+        assert receipt["partial_curved"],receipt
+        with TemporaryDirectory(prefix="prusa-indx-curved-") as directory:
+            work=Path(directory)
+            for name,data in (("input.3mf",project),("printer.ini",printer),
+                              ("filament.ini",filament),("process.ini",process)):
+                (work/name).write_bytes(data)
+            (work/"prusa-offline-xl-colour.marker").write_text("v1")
+            run_prusa(Path(binary),work,timeout_seconds=300)
+            gcode=(work/"output.gcode").read_bytes()
+            audit_prusa_positive_e(gcode)
+            proof=audit_prusa_curved_surface_gcode(gcode,project,tool=tool)
+            assert not proof["wipe_tower"]
+            print("PASS: native INDX8 curved source-surface G-code",tool,proof,
+                  hashlib.sha256(gcode).hexdigest(),flush=True)
 
 
 if __name__=="__main__":
