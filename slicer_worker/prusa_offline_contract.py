@@ -151,11 +151,11 @@ def validate_prusa_offline_colour_inputs(*, project, printer, filament, process,
     fuzzy = qualified_prusa_colour_fuzzy(project)
     seam = qualified_prusa_colour_seam(project)
     support = qualified_prusa_colour_support(project)
-    if seam and (dual or compound or fuzzy or tuple(selected)!=(1,)):
+    if seam and (dual or compound or tuple(selected)!=(1,)):
         raise WorkerError("Native colour/seam requires T1 paint and opposite T0 seam.")
     if seam and settings.get("seam_position")!="random":
         raise WorkerError("Native colour/seam requires qualified random seam placement.")
-    if support and (dual or compound or fuzzy or seam or tuple(selected)!=(1,) or
+    if support and (dual or compound or tuple(selected)!=(1,) or
                     settings.get("support_material")!="1" or
                     settings.get("support_material_auto")!="0"):
         raise WorkerError("Prusa MMU colour/support requires signed T1 and manual enforcers only.")
