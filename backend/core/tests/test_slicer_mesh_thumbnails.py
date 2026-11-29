@@ -92,3 +92,23 @@ class SolidThumbnailTests(TestCase):
         with Image.open(BytesIO(images[300])) as img:
             self.assertEqual(img.getpixel((150,150))[3],0)
             self.assertGreater(img.getchannel("A").getextrema()[1],0)
+
+    def test_native_thumbnail_is_preserved_and_path_art_is_not_substituted(self):
+        commands=b"G90\\nM83\\nG1 X0 Y0 E1\\nG1 X5 Y0 E1\\n"
+        unchanged,sizes=add_gcode_thumbnails(
+            commands, allow_path_fallback=False)
+        self.assertEqual((unchanged,sizes),(commands,()))
+        native=(b"; thumbnail begin 96x96 4\\n; dGVz\\n; thumbnail end\\n"
+                +commands)
+        self.assertEqual(add_gcode_thumbnails(
+            native, allow_path_fallback=False),(native,()))
+        # Supplying genuinely evaluated triangles still embeds geometry.
+        geometry=render_mesh_thumbnails([
+            [((0.,0.,0.),(4.,0.,0.),(0.,4.,0.))]],[(250,221,77)])
+        out, embedded=add_gcode_thumbnails(
+            commands, mesh_pngs=geometry, allow_path_fallback=False)
+        self.assertEqual(embedded,(96,300))
+        self.assertTrue(out.endswith(commands))
+        self.assertEqual(
+            [line for line in out.splitlines() if line.startswith(b"G")],
+            [line for line in commands.splitlines() if line.startswith(b"G")])
