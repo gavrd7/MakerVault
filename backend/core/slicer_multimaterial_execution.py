@@ -46,7 +46,23 @@ def plan_native_multimaterial(job, *, settings=None):
     connections = PrinterConnection.objects.filter(
         printer_id=job.printer_id, enabled=True,
     )
-    topology = offline_material_system(connections, printer=getattr(job, "printer", None))
+    if job.engine == "snapmakerorca":
+        # The official native machine profile is authoritative for the
+        # *offline slicer* tool architecture. Hardware discovery and
+        # physical printer submission are independent gates. In particular,
+        # U1's four extruders cannot be inferred from a feeder/AMS model or
+        # from a hard-coded material slot count.
+        from .slicer_snapmaker_adapter import native_tool_topology
+        from .slicer_native_resolution import resolved_native_profile
+        try:
+            topology = native_tool_topology(
+                resolved_native_profile(job.printer_profile))["topology"]
+        except (ValueError, TypeError, OSError) as exc:
+            raise MaterialRoutingError(
+                "The selected Snapmaker native printer has no verifiable logical tool topology."
+            ) from exc
+    else:
+        topology = offline_material_system(connections, printer=getattr(job, "printer", None))
     profile_rows = settings.get("slot_filament_profiles") or []
     primary_slots = {
         row.get("slot_id") for row in profile_rows
