@@ -149,7 +149,8 @@ class SnapmakerU1NativeSubmissionTests(SimpleTestCase):
 
     def test_not_a_general_native_engine_or_stale_version_override(self):
         ready,conn,asset=self._fixture(engine="prusaslicer")
-        self.assertFalse(ready(conn,asset,{"snapmaker_unverified_acknowledged":True}))
+        with self.assertRaisesRegex(GcodeSubmissionError,"flags disagree"):
+            ready(conn,asset,{"snapmaker_unverified_acknowledged":True})
         asset.metadata["engine"]="snapmakerorca"
         asset.metadata["engine_version"]="2.4.0"
         with self.assertRaisesRegex(GcodeSubmissionError,"exact-version"):
