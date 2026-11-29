@@ -41,5 +41,25 @@ class SnapmakerSemanticMotionTests(unittest.TestCase):
         self.assertEqual(report["sampled_outer_layers"], 1)
 
 
+    def test_other_native_seam_face_classifier_requires_real_first_external_e(self):
+        from slicer_worker.snapmaker_semantic_probe import _native_cube_seam_starts
+        for direction, (x,y) in {
+            "front":(110,100.2),"back":(110,119.8),
+            "left":(100.2,110),"right":(119.8,110),
+        }.items():
+            with self.subTest(direction=direction):
+                rows=["G90","M82","G92 E0",";FEATURE: Outer wall"]
+                for n in range(45):
+                    rows.extend((
+                        f"G0 X{x:.2f} Y{y:.2f} Z{2+n*.2:.3f}",
+                        f"G1 X{x+.05:.2f} Y{y+.05:.2f} E{(n+1)*.2:.3f}",
+                    ))
+                audit=_native_cube_seam_starts(("\n".join(rows)+"\n").encode())
+                self.assertEqual(audit["layers"],45)
+                self.assertEqual(audit[direction],45)
+                travel=("\n".join(rows)+"\n").replace("G1 X","G0 X").encode()
+                self.assertEqual(_native_cube_seam_starts(travel)["layers"],0)
+
+
 if __name__ == "__main__":
     unittest.main()
