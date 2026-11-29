@@ -72,7 +72,7 @@ def native_semantic_spatial_evidence(raw):
     changes, tower paths, comments and retractions cannot qualify a feature.
     """
     import math
-    words = re.compile(rb"(?:^|\\s)([XYZE])([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))(?=\\s|$)")
+    words = re.compile(rb"(?:^|\s)([XYZE])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=\s|$)")
     xyz = {"X": None, "Y": None, "Z": None}
     e, xyz_absolute, e_absolute = 0.0, True, True
     role = ""
