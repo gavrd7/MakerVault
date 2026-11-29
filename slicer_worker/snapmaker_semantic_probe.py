@@ -64,6 +64,81 @@ def motion_summary(raw):
             "motion_sha256": hashlib.sha256(b"\n".join(moves)).hexdigest()}
 
 
+def native_semantic_spatial_evidence(raw):
+    """Diagnostic only: localized moving-E outer walls on an unchanged U1 cube.
+
+    Source cube has centre at X/Y=110, dimensions 20 mm, with painted
+    source faces 4/5 facing bed Y=100. Only actual deposition counts; tool
+    changes, tower paths, comments and retractions cannot qualify a feature.
+    """
+    import math
+    words = re.compile(rb"(?:^|\\s)([XYZE])([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))(?=\\s|$)")
+    xyz = {"X": None, "Y": None, "Z": None}
+    e, xyz_absolute, e_absolute = 0.0, True, True
+    role = ""
+    short = [0, 0]
+    starts = [0, 0]
+    captured = set()
+    for line in raw.splitlines():
+        code, _, note = line.partition(b";")
+        note = note.strip().lower()
+        if note.startswith((b"feature:", b"type:")):
+            role = note.split(b":", 1)[1].decode("ascii", "replace").strip()
+        op = code.strip().upper().split(None, 1)
+        if not op:
+            continue
+        command = op[0]
+        if command in (b"G90", b"G91"):
+            xyz_absolute = command == b"G90"
+            continue
+        if command in (b"M82", b"M83"):
+            e_absolute = command == b"M82"
+            continue
+        if command not in (b"G0", b"G00", b"G1", b"G01", b"G92"):
+            continue
+        values = {k.decode(): float(v) for k, v in words.findall(code.upper())}
+        if any(not math.isfinite(v) for v in values.values()):
+            raise WorkerError("Invalid native U1 painted path coordinates.")
+        if command == b"G92":
+            for axis in xyz:
+                if axis in values:
+                    xyz[axis] = values[axis]
+            e = values.get("E", e)
+            continue
+        old = xyz.copy()
+        for axis in xyz:
+            if axis in values:
+                xyz[axis] = (values[axis] if xyz_absolute or old[axis] is None
+                             else old[axis] + values[axis])
+        if "E" not in values:
+            continue
+        delta = values["E"] - e if e_absolute else values["E"]
+        e = values["E"] if e_absolute else e + values["E"]
+        if (delta <= 1e-6 or command not in (b"G1", b"G01") or
+                role not in ("outer wall", "external perimeter") or
+                any(old[k] is None or xyz[k] is None for k in xyz)):
+            continue
+        if (not 2 < xyz["Z"] < 18 or
+                not 99 <= xyz["X"] <= 121 or not 99 <= xyz["Y"] <= 121):
+            continue
+        length = math.hypot(xyz["X"] - old["X"], xyz["Y"] - old["Y"])
+        if length <= 1e-6:
+            continue
+        ymid = (xyz["Y"] + old["Y"]) / 2
+        side = 0 if 99 <= ymid < 101.5 else 1 if 118.5 < ymid <= 121 else None
+        if side is None:
+            continue
+        if .01 <= length <= 1.25:
+            short[side] += 1
+        z = round(xyz["Z"], 3)
+        if z not in captured:
+            captured.add(z)
+            starts[side] += 1
+    return {"front_short_outer_e": short[0], "back_short_outer_e": short[1],
+            "front_first_outer_layers": starts[0], "back_first_outer_layers": starts[1],
+            "sampled_outer_layers": len(captured)}
+
+
 def probe_semantic_effect(binary, model, printer, filament, process, kind):
     reference, annotated = remove_semantic_attribute(model, kind)
     if not all(isinstance(value, bytes)
@@ -80,6 +155,7 @@ def probe_semantic_effect(binary, model, printer, filament, process, kind):
         original.update({"enable_support": "1",
                          "support_type": "normal(auto)"})
     summaries = []
+    spatial = []
     for blob in (reference, model):
         with tempfile.TemporaryDirectory(prefix="snapmaker-u1-semantic-") as tmp:
             directory = Path(tmp)
@@ -89,8 +165,12 @@ def probe_semantic_effect(binary, model, printer, filament, process, kind):
             (directory / "process.json").write_bytes(
                 json.dumps(original, separators=(",", ":")).encode())
             result = run_orca(Path(binary), directory, timeout_seconds=180)
-            summaries.append(motion_summary(
-                Path(result["gcode_path"]).read_bytes()))
+            output = Path(result["gcode_path"]).read_bytes()
+            summaries.append(motion_summary(output))
+            spatial.append(native_semantic_spatial_evidence(output))
+    print(json.dumps({"snapmaker_semantic_spatial_reference": spatial[0],
+                      "snapmaker_semantic_spatial_painted": spatial[1],
+                      "native_semantic_mode": kind}, sort_keys=True), flush=True)
     changed = summaries[0]["motion_sha256"] != summaries[1]["motion_sha256"]
     if not changed:
         raise WorkerError("Native U1 did not change motion commands in response to " +
@@ -100,5 +180,7 @@ def probe_semantic_effect(binary, model, printer, filament, process, kind):
             "reference_moving_commands": summaries[0]["moves"],
             "painted_moving_commands": summaries[1]["moves"],
             "native_motion_changed": True,
+            "reference_spatial_evidence": spatial[0],
+            "painted_spatial_evidence": spatial[1],
             "localized_effect_verified": False,
             "printer_submission_verified": False}
