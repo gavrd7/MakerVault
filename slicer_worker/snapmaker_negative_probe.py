@@ -37,7 +37,7 @@ def _crosses_core(x, y, nx, ny):
     return hi - lo > 1e-9
 
 
-def fixture_core_positive_e_paths(gcode):
+def fixture_core_positive_e_paths(gcode, diagnostics=None):
     """Count actual native extrusion deep within the fixed cutter interior.
 
     This independent acceptance check does not reuse the 3MF section mesh,
@@ -49,6 +49,8 @@ def fixture_core_positive_e_paths(gcode):
     x = y = z = e = 0.0
     relative_xyz = relative_e = False
     matches = 0
+    planar = band = 0
+    bounds = [float('inf'), float('inf'), float('-inf'), float('-inf')]
     for raw in gcode.decode("utf-8").splitlines():
         code = raw.partition(";")[0].strip().upper()
         cmd = _COMMAND.match(code)
@@ -75,11 +77,25 @@ def fixture_core_positive_e_paths(gcode):
             if not relative_e:
                 e = words["E"]
         if (op in ("G1", "G01") and extruded > 0 and
-                (nx != x or ny != y) and
-                abs(nz - z) < 1e-6 and 12 < nz < 18 and
-                _crosses_core(x, y, nx, ny)):
-            matches += 1
+                (nx != x or ny != y) and abs(nz - z) < 1e-6):
+            planar += 1
+            bounds[0] = min(bounds[0], x, nx)
+            bounds[1] = min(bounds[1], y, ny)
+            bounds[2] = max(bounds[2], x, nx)
+            bounds[3] = max(bounds[3], y, ny)
+            if 12 < nz < 18:
+                band += 1
+                if _crosses_core(x, y, nx, ny):
+                    matches += 1
         x, y, z = nx, ny, nz
+    if diagnostics is not None:
+        diagnostics.update({
+            "all_planar_moves": planar,
+            "z_12_18_planar_moves": band,
+            "xy_deposition_bounds_mm": (
+                [round(v, 2) for v in bounds] if planar else None),
+            "core_crossing_moves": matches,
+        })
     return matches
 
 
@@ -147,10 +163,11 @@ def probe_negative_volume(binary, printer, filament, process):
     # Compare known fixed-core actual extrusion, not total regional infill:
     # a cavity adds legitimate walls and may increase its enclosing Z band's
     # overall filament use. Native 3MF metadata alone cannot satisfy this.
-    baseline_core = fixture_core_positive_e_paths(baseline_gcode)
-    negative_core = fixture_core_positive_e_paths(negative_gcode)
-    print(json.dumps({"u1_negative_baseline_core_positive_e_moves": baseline_core,
-                      "u1_negative_cut_core_positive_e_moves": negative_core}),
+    baseline_diagnostics, negative_diagnostics = {}, {}
+    baseline_core = fixture_core_positive_e_paths(baseline_gcode, baseline_diagnostics)
+    negative_core = fixture_core_positive_e_paths(negative_gcode, negative_diagnostics)
+    print(json.dumps({"u1_negative_baseline": baseline_diagnostics,
+                      "u1_negative_cut": negative_diagnostics}),
           flush=True)
     if baseline_core < 20 or negative_core > 0:
         raise WorkerError(
