@@ -522,6 +522,7 @@ def _validate_plate_execution(job):
         # disabled_fuzzy value turns the effect off entirely.
         if not ((job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
                 (job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
+                (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
                 (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
                 (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
                  settings.get("multi_material_test") is True)):
@@ -588,6 +589,40 @@ def _validate_plate_execution(job):
         if any(item.get("process_overrides") for item in objects):
             raise SlicerExecutionError(
                 "Combine variable layer height with Object settings after the native test fixture.")
+    if job.engine == "snapmakerorca" and objects:
+        # Reuse the original MakerVault native facet exporter. U1 source-native
+        # A/B fixtures show 1,079 support-E paths only beneath a painted
+        # overhang and 3,283 fuzzy short outer-wall paths on the painted face.
+        # Seam paint altered motion but has no verified localized seam result.
+        kinds = tuple(key for key in ("support_paint", "fuzzy_skin_paint")
+                      if any((row.get(key) or {}).get("regions")
+                             for row in objects if isinstance(row, dict)))
+        if kinds:
+            if (job.engine_version != "2.4.1" or len(objects) != 1 or
+                    len(kinds) != 1 or
+                    settings.get("multi_material_test") or
+                    settings.get("flush_settings") is not None or
+                    settings.get("prime_tower") is not None or
+                    objects[0].get("modifier_volumes") or
+                    (objects[0].get("seam_paint") or {}).get("regions") or
+                    (objects[0].get("colour_paint") or {}).get("regions") or
+                    (objects[0].get("variable_layer_profile") or {}).get("bands")):
+                raise SlicerExecutionError(
+                    "Native Snapmaker support and fuzzy painting currently require "
+                    "one single-material model and one independently verified mode.")
+            from .slicer_support_painting import validate_support_paint
+            from .slicer_semantic_painting import validate_semantic_paint
+            try:
+                payload = objects[0][kinds[0]]
+                validated = (validate_support_paint(payload) if kinds[0] == "support_paint"
+                             else validate_semantic_paint(payload, "fuzzy"))
+                if (validated.get("version") != 2 or
+                        not validated.get("regions") or
+                        any(row["slot"] != 0 for row in validated["regions"])):
+                    raise ValueError("Only native painted enforcers are qualified.")
+            except (ValueError, TypeError, KeyError) as exc:
+                raise SlicerExecutionError(
+                    "Snapmaker semantic native paint requires validated V2 enforcer patches.") from exc
     if job.engine == "snapmakerorca" and settings.get("multi_material_test") is True:
         # Official Snapmaker Orca 2.4.1 passed actual two- and four-tool
         # spatial deposition tests with the existing MakerVault 3MF builder.
@@ -922,6 +957,12 @@ def process_queued_job(job_id):
         orca_streamed_plate = False
         is_multi_test = (job.settings or {}).get("multi_material_test") is True
         plate = (job.settings or {}).get("plate_objects")
+        snapmaker_semantic = (
+            next((kind for kind in ("support_paint", "fuzzy_skin_paint")
+                  if job.engine=="snapmakerorca" and not is_multi_test and
+                  isinstance(plate,list) and len(plate)==1 and
+                  isinstance(plate[0],dict) and
+                  bool((plate[0].get(kind) or {}).get("regions"))),None))
         snapmaker_painted = (job.engine=="snapmakerorca" and is_multi_test
                              and isinstance(plate,list) and len(plate)==1
                              and isinstance(plate[0],dict) and
@@ -1047,8 +1088,13 @@ def process_queued_job(job_id):
                         source_models, bed_width=width, bed_depth=depth)
                     orca_streamed_plate = True
                 else:
-                    model = _plate_builder(source_models)(
-                        source_models, bed_width=width, bed_depth=depth)
+                    if snapmaker_semantic:
+                        model = build_plate_3mf(
+                            source_models, bed_width=width, bed_depth=depth,
+                            preserve_native_object_placement=True)
+                    else:
+                        model = _plate_builder(source_models)(
+                            source_models, bed_width=width, bed_depth=depth)
                 model_format = "3mf"
         if job.engine == "prusaslicer" and is_multi_test:
             stage = "executing qualified offline Prusa MMU/XL material job"
@@ -1140,6 +1186,7 @@ def process_queued_job(job_id):
                     process_overrides=(job.settings or {}).get("process_overrides") or {},
                     printer_profile=job.printer_profile,
                     native_painted=snapmaker_painted,
+                    native_semantic=snapmaker_semantic,
                 )
             except (ValueError, SnapmakerMappingError) as exc:
                 raise SlicerExecutionError(str(exc)) from exc
