@@ -87,7 +87,7 @@ class SnapmakerNativeSemanticMappingTests(SimpleTestCase):
                 validate_worker_3mf(raw)
                 with zipfile.ZipFile(io.BytesIO(raw)) as archive:
                     model=SafeET.fromstring(archive.read("3D/3dmodel.model"))
-                    conf=ET.fromstring(archive.read("Metadata/model_settings.config"))
+                    conf=SafeET.fromstring(archive.read("Metadata/model_settings.config"))
                 self.assertEqual(len(conf.findall("object")),1)
                 self.assertFalse(conf.findall("object")[0].findall("metadata"))
                 self.assertEqual(len(model.findall(".//{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}item")),1)
