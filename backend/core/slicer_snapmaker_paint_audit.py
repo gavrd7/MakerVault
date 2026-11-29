@@ -1,0 +1,94 @@
+"""Spatially prove each native U1 paint tool deposits on the physical model.
+
+Tool selections and prime-tower extrusion alone are insufficient. This
+engine-neutral G-code observation is attached only to Snapmaker's source-
+verified component colour path, after the ordinary multi-tool audit.
+"""
+import math
+import re
+from .slicer_material_gcode_audit import MaterialGcodeAuditError
+from .slicer_prusa_spatial_layers import _bounds
+
+_WORD = re.compile(r"(?:^|\s)([XYZE])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?)", re.I)
+_TOOL = re.compile(r"T(\d{1,2})\Z",re.I)
+
+
+def audit_snapmaker_painted_model(gcode, source, *, bed_width, bed_depth, expected_tools):
+    if (not isinstance(gcode,bytes) or not 0<len(gcode)<=90*1024*1024
+            or not isinstance(expected_tools,(set,list,tuple))
+            or not 2<=len(expected_tools)<=4
+            or sorted(expected_tools)!=list(range(len(expected_tools)))):
+        raise MaterialGcodeAuditError("Invalid U1 painted material-deposition request.")
+    try:
+        xmin,xmax,ymin,ymax,zmin,zmax=_bounds(source,bed_width,bed_depth)
+    except (ValueError,TypeError,OverflowError) as exc:
+        raise MaterialGcodeAuditError("Cannot locate the native painted source geometry.") from exc
+    if (not all(math.isfinite(v) for v in (xmin,xmax,ymin,ymax,zmin,zmax))
+            or xmax-xmin<0.1 or ymax-ymin<0.1):
+        raise MaterialGcodeAuditError("Painted source footprint is invalid.")
+    tool = None
+    absolute_e = True
+    absolute_xyz = True
+    xyz={"X":None,"Y":None,"Z":None}
+    e_by_tool={}
+    count={v:0 for v in expected_tools}
+    try:
+        for index,raw in enumerate(gcode.decode("utf-8").splitlines()):
+            if index>2_000_000 or len(raw)>16384:
+                raise MaterialGcodeAuditError("U1 painted model audit exceeds source limits.")
+            line=raw.partition(";")[0].strip().upper()
+            if not line:
+                continue
+            matched=_TOOL.fullmatch(line)
+            if matched:
+                tool=int(matched.group(1))
+                if tool>15:
+                    raise MaterialGcodeAuditError("Invalid native tool ID.")
+                continue
+            command=line.split(None,1)[0]
+            if command in ("G90","G91"):
+                absolute_xyz=command=="G90"
+                continue
+            if command in ("M82","M83"):
+                absolute_e=command=="M82"
+                continue
+            if command not in ("G0","G00","G1","G01","G92"):
+                continue
+            values={k.upper():float(v) for k,v in _WORD.findall(line)}
+            if any(not math.isfinite(v) for v in values.values()):
+                raise MaterialGcodeAuditError("Nonfinite native deposited position.")
+            if command=="G92":
+                xyz.update({k:v for k,v in values.items() if k in xyz})
+                if tool is not None and "E" in values:
+                    e_by_tool[tool]=values["E"]
+                continue
+            prev=xyz.copy()
+            for axis in xyz:
+                if axis in values:
+                    xyz[axis]=(values[axis] if absolute_xyz or prev[axis] is None
+                               else prev[axis]+values[axis])
+            if "E" not in values or tool is None:
+                continue
+            old_e=e_by_tool.get(tool,0.0)
+            amount=values["E"]-old_e if absolute_e else values["E"]
+            e_by_tool[tool]=values["E"] if absolute_e else old_e+values["E"]
+            if (command not in ("G1","G01") or amount<=1e-6
+                    or tool not in count or
+                    any(xyz[axis] is None or prev[axis] is None for axis in ("X","Y","Z"))):
+                continue
+            # Both segment endpoints must lie in the actual deposited model
+            # bounding region. This excludes far-away prime tower paths.
+            if (xmin-.25<=prev["X"]<=xmax+.25 and
+                    xmin-.25<=xyz["X"]<=xmax+.25 and
+                    ymin-.25<=prev["Y"]<=ymax+.25 and
+                    ymin-.25<=xyz["Y"]<=ymax+.25 and
+                    zmin<=xyz["Z"]<=zmax+.5 and
+                    (prev["X"]!=xyz["X"] or prev["Y"]!=xyz["Y"])):
+                count[tool]+=1
+    except UnicodeDecodeError:
+        raise MaterialGcodeAuditError("Invalid native U1 painted G-code text.") from None
+    if any(count[t]<20 for t in expected_tools):
+        raise MaterialGcodeAuditError(
+            "Native U1 painted G-code lacks model-region positive extrusion on every selected tool.")
+    return {"model_region_painted_tools":tuple(sorted(expected_tools)),
+            "model_positive_e_moves_by_tool":count}
