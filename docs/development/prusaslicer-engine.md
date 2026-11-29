@@ -1,3 +1,7 @@
+# PrusaSlicer implementation research log — historical development notes
+
+**Release status:** Native PrusaSlicer 2.9.7 support is included in **MakerVault v1.7.3** through [PR #213](https://github.com/gavrd7/MakerVault/pull/213), with current capabilities in the [Prusa acceptance matrix](prusa-makervault-parity.md) and [slicer guide](../guide/3d-printing/slicer.md). The chronological pre-merge notes below contain obsolete draft restrictions and should not be used as the current engine compatibility matrix.
+
 ### 27 November — opposing XY walls, rotated native paint and larger support plates
 
 This merge-hardening pass stays within the existing MakerVault workbench,
