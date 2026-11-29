@@ -79,6 +79,16 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-compound.3mf
+      - name: Build genuine six-object heterogeneous native U1 plate
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_mixed_plate_fixture.py --output /tmp/snapmaker-u1-heterogeneous.3mf
+      - name: Require native U1 positive-E deposition in all heterogeneous source footprints
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-mixed-bed --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-heterogeneous.3mf
       - name: Prove independent wall/infill native effects with spatial G-code audit
         shell: bash
         run: |
