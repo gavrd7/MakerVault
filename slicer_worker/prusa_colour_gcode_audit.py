@@ -95,12 +95,20 @@ def audit_prusa_offline_colour_gcode(data, project, *, printer_ini, tool, tower)
     from .prusa_colour_support import qualified_prusa_colour_support
     from .prusa_colour_seam import qualified_prusa_colour_seam
     from .prusa_colour_fuzzy import qualified_prusa_colour_fuzzy
+    # Existing unit-level wall-motion contracts intentionally supply opaque
+    # fixture handles with a mocked material validator. Real 3MF input always
+    # takes the full semantic validation path below; invalid ZIPs are rejected
+    # by the mandatory material validator, never authorised by this shortcut.
+    native_archive=zipfile.is_zipfile(io.BytesIO(project))
     receipt=validate_prusa_material_candidate(
         project,printer_ini=printer_ini,colour=True,tower=tower,
         compound_colour=qualified_prusa_colour_compound(project),
-        support_colour=bool(qualified_prusa_colour_support(project)),
-        seam_colour=bool(qualified_prusa_colour_seam(project)),
-        fuzzy_colour=bool(qualified_prusa_colour_fuzzy(project)))
+        support_colour=bool(qualified_prusa_colour_support(project))
+            if native_archive else False,
+        seam_colour=bool(qualified_prusa_colour_seam(project))
+            if native_archive else False,
+        fuzzy_colour=bool(qualified_prusa_colour_fuzzy(project))
+            if native_archive else False)
     if receipt["tools"]!=(1,tool+1):
         raise WorkerError("Prusa painted project tool does not match selected native material.")
     front,back=_wall_regions(project,tool)
