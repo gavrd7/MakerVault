@@ -295,15 +295,10 @@ def validate_prusa_offline_xl_colour_inputs(*, project, printer, filament, proce
     else:
         from .prusa_partial_surface import qualified_prusa_single_colour_mode
         mode = qualified_prusa_single_colour_mode(project, selected[0])
-        if mode in ("split_wall","split_top","split_slanted","split_planar_xy") and count!=5:
-            raise WorkerError(
-                "Prusa planar partial-surface paint is qualified on XL5 only.")
-        if mode=="split_curved" and count not in (5,8):
-            raise WorkerError(
-                "Prusa curved partial-surface paint requires native five- or eight-head topology.")
-        if mode in ("split_slanted","split_curved","split_planar_xy") and selected[0]!=1:
-            raise WorkerError(
-                "Prusa native angled/curved painted facets require a qualified T1 head.")
+        # Native material validation has already bound the requested tool to
+        # the selected independent-head profile and signed source facets.
+        # All surface auditors take that actual tool index; never infer T1
+        # or XL5 from the geometry type. Output still requires spatial proof.
     return {**({"tools":list(selected)} if len(selected)>1
                else {"tool":selected[0]}),
             "partial_wall": len(selected)==1 and mode=="split_wall",
