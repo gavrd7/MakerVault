@@ -1,6 +1,6 @@
 # Snapmaker Orca — native MakerVault engine integration
 
-Status: **draft PR #218 — native STL, 3MF, independent U1 tools, mixed object/material settings, variable layers, negative box and single-model 2/4-colour surface painting have exact official 2.4.1 offline G-code evidence. The new painted worker production route and regression checks must pass before merge; physical printer submission remains blocked.**
+Status: **draft PR #218 — native STL, 3MF, independent U1 tools, mixed object/material settings, variable layers, negative box and single-model 2/4-colour surface painting have exact official 2.4.1 offline G-code evidence. The new painted worker production route and regression checks must pass before merge; U1 submission is now an explicit owner-acknowledged test workflow through the existing printer adapter; physical results remain unverified.**
 
 ## Integration architecture
 
@@ -14,7 +14,7 @@ process settings; 3MF encoding; native colour/material palette preparation;
 process/bed configuration; thumbnails/G-code preview; isolated slicer worker;
 engine installation/rollback; desktop and mobile workspaces.
 
-**Safety:** Native G-code generated using this fork remains offline-only.
+**Submission policy:** The owner can explicitly acknowledge unverified U1 hardware and submit a completed native G-code file through the selected printer’s existing authenticated Snapmaker/Moonraker connection. This is **not** physical validation: the printer must be registered as a U1, the artifact must belong to that exact printer and pinned engine version, and the existing current-idle, status, model-match, upload confirmation, and uncertainty safeguards still apply. No automatic dispatch, retries or fictional hardware verification.
 `printer_gcode_submission` rejects both upload and print. Passing a CLI
 acceptance fixture never authorizes physical U1 toolchange commands.
 
@@ -204,7 +204,7 @@ it reuses the existing ordinary 3MF validator on a reconstructed original
 3MF to reject other metadata/geometry. The backend additionally checks
 that every selected native tool deposits moving positive E in the source
 model footprint. Both desktop and mobile reuse the existing colour painting
-editor. This scope is **offline only** and is **awaiting the newly mandatory
+editor. This native output scope has **software-only qualification**, with optional acknowledged submission handled separately, and is **awaiting the newly mandatory
 production worker smoke and backend regressions**. Do not confuse previous
 direct CLI proof with a completed end-to-end release qualification.
 
@@ -252,8 +252,7 @@ requested effect, not merely that a 3MF was accepted.
   per-layer positive-E outer-wall auditor rejects wrong-face G-code.
   Original aligned seam preference did **not** qualify and is never
   substituted. The full-facet native A/B and worker G-code tests are now
-  mandatory, with final branch CI still required. Back/left/right,
-  blockers, mixed masks and physical printer submission remain blocked.
+  mandatory, with final branch CI still required. Back/left/right and blockers remain unqualified; physical U1 submission is optional with an explicit owner acknowledgement, but physical results remain unverified.
 - **User-positioned prime tower now mapped for offline U1 2.4.1 multi-tool jobs:**
   the unchanged binary's exact two-run positive-E centroid comparison
   showed **+30.0 mm X / +10.0 mm Y** displacement for those native
@@ -282,9 +281,13 @@ requested effect, not merely that a 3MF was accepted.
   matrix to U1 just to light up a control: map source-native independent
   head changeover/wiping only once its semantics and resulting deposition
   are verified.
-- **Physical submission:** remains explicitly forbidden for experimental
-  Snapmaker G-code until official printer communication and genuine U1
-  hardware toolchange workflows are separately qualified.
+- **Printer submission:** explicitly available at the owner’s request using
+  the existing Snapmaker or Moonraker connection, and only for an exact
+  2.4.1, completed MakerVault-owned U1 slice matching the target printer.
+  The UI requires an explicit acknowledgement of unverified hardware and
+  tool mapping; ordinary printer readiness and upload/start checks remain.
+  This is not a hardware pass, and the untouched physical-validation
+  checklist remains open in [issue #37](https://github.com/gavrd7/MakerVault/issues/37).
 
 ### Next parity implementation
 
