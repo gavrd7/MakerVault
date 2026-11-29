@@ -240,6 +240,59 @@ def main(binary,vendor):
         print("PASS: native multi-swatch and typed volume coexist",
               proof,flush=True)
 
+    # A separately painted MMU ModelPart must retain support, seam and fuzzy
+    # material semantics while its neighbour prints a different colour.
+    from scripts.prusa_generate_support_overhang import cantilever,support_mask
+    from scripts.prusa_native_mmu_colour_support_research import paint_front
+    from scripts.prusa_native_semantic_composition_smoke import opposite_wall
+    from core.slicer_prusa_process_settings import (
+        enable_prusa_painted_support,qualify_prusa_seam_process)
+    cantilever_mesh=cantilever()
+    painted_semantic={
+        "asset_id":"mmu-local-semantic","x_mm":-35,"y_mm":-25,
+        "z_mm":0,"rotation_deg":0,"scale_percent":100,
+        "colour_paint":paint_front(cantilever_mesh),
+        "support_paint":support_mask(cantilever_mesh),
+        "seam_paint":opposite_wall(cantilever_mesh),
+        "fuzzy_skin_paint":opposite_wall(cantilever_mesh)}
+    neighbour={**rows[1][0],"y_mm":25}
+    native_semantic=build_prusa_multi_colour_candidate(
+        [(painted_semantic,cantilever_mesh),(neighbour,stl)],
+        printer_ini=printer,colour_tool_indices={1:1,2:2},
+        bed_width=250,bed_depth=210)
+    native_semantic=add_prusa_native_wipe_tower(
+        native_semantic,x_mm=55,y_mm=150,rotation_deg=0,
+        bed_width=250,bed_depth=210)
+    signed_semantic=inspect_prusa_multi_colour(
+        native_semantic,printer_ini=printer,tower=multi_tower)
+    assert signed_semantic[0]["semantic_channels"]==("fuzzy","seam","support")
+    assert "semantic_project" not in signed_semantic[1]
+    combined_process=qualify_prusa_seam_process(
+        enable_prusa_painted_support(process,enforcers_only=True),"random")
+    from slicer_worker.prusa_offline_contract import validate_prusa_offline_multi_colour_inputs
+    signed_process=validate_prusa_offline_multi_colour_inputs(
+        project=native_semantic,printer=printer,filament=palette,
+        process=combined_process,tools=[1,2],tower=list(multi_tower))
+    assert signed_process["tools"]==[1,2]
+    with TemporaryDirectory(prefix="prusa-semantic-multi-plate-") as folder:
+        work=Path(folder)
+        for filename,raw in (
+                ("input.3mf",native_semantic),("printer.ini",printer),
+                ("filament.ini",palette),("process.ini",combined_process)):
+            (work/filename).write_bytes(raw)
+        (work/"prusa-offline-colour.marker").write_text("v1")
+        _,gcode=run_prusa_mmu_with_numeric_recheck(
+            run_prusa,Path(binary),work,timeout_seconds=300,
+            max_bytes=64*1024*1024,
+            output_audit=lambda candidate:audit_prusa_multi_colour_gcode(
+                candidate,native_semantic,printer_ini=printer,
+                tower=multi_tower,process_ini=combined_process))
+        signed_gcode=audit_prusa_multi_colour_gcode(
+            gcode,native_semantic,printer_ini=printer,tower=multi_tower,
+            process_ini=combined_process)
+        print("PASS: native MMU multi-model semantic paint and independent swatches",
+              signed_gcode,hashlib.sha256(gcode).hexdigest(),flush=True)
+
     # Verify independent MakerVault Object controls survive the same painted
     # 3MF route, rather than silently reverting to global print settings.
     altered=[({**item,"process_overrides":{"wall_loops":3+i*2,
