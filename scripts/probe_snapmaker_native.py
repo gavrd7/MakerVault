@@ -106,7 +106,7 @@ def main():
                         help="Exercise exact worker-native modifier marker and G-code audit")
     parser.add_argument("--modifier-fixtures", action="store_true",
                         help="Offline native modifier A/B G-code regression, no printer")
-    parser.add_argument("--worker-snapmaker-semantic", choices=("support", "seam", "fuzzy"),
+    parser.add_argument("--worker-snapmaker-semantic", choices=("support", "seam", "fuzzy", "support-fuzzy"),
                         help="Require real U1 model-local native semantic G-code via existing worker")
     parser.add_argument("--worker-snapmaker-painted", type=int, choices=(2,4),
                         help="Run pinned native component 3MF through strict MakerVault worker and spatial paint audit")
@@ -187,11 +187,11 @@ def main():
                     (workdir / ("filament-" + str(index) + ".json")).write_bytes(native)
             if args.worker_snapmaker_semantic:
                 prepared = json.loads((workdir / "process.json").read_bytes())
-                if args.worker_snapmaker_semantic == "support":
+                if args.worker_snapmaker_semantic in ("support","support-fuzzy"):
                     prepared.update({"enable_support":"1", "support_type":"normal(manual)"})
-                elif args.worker_snapmaker_semantic == "seam":
+                if args.worker_snapmaker_semantic == "seam":
                     prepared["seam_position"] = "random"
-                else:
+                if args.worker_snapmaker_semantic in ("fuzzy","support-fuzzy"):
                     prepared.update({"fuzzy_skin":"none",
                                      "fuzzy_skin_point_distance":"0.5",
                                      "fuzzy_skin_thickness":"0.25"})
@@ -270,7 +270,25 @@ def main():
                            "rotation_deg":0,"rotation_xyz_deg":[0,0],
                            "scale_percent":100,
                            "scale_xyz_percent":[100,100,100]},raw_model)
-                if args.worker_snapmaker_semantic == "seam":
+                if args.worker_snapmaker_semantic == "support-fuzzy":
+                    from scripts.build_snapmaker_semantic_fixture import make
+                    import io, zipfile
+                    expected, combo_source = make(
+                        "support-fuzzy", preserve_native_placement=True,
+                        return_source=True)
+                    with zipfile.ZipFile(io.BytesIO(expected)) as reference, \
+                            zipfile.ZipFile(model_path) as submitted:
+                        names=reference.namelist()
+                        if (len(names)!=len(set(names)) or
+                                names != submitted.namelist() or
+                                any(reference.read(name)!=submitted.read(name)
+                                    for name in names)):
+                            raise RuntimeError("Native combined semantic 3MF differs from trusted fixture.")
+                    from core.slicer_snapmaker_combined_audit import audit_snapmaker_support_fuzzy
+                    proof.update(audit_snapmaker_support_fuzzy(
+                        Path(result["gcode_path"]).read_bytes(), combo_source,
+                        bed_width=220,bed_depth=220))
+                elif args.worker_snapmaker_semantic == "seam":
                     # Rebuild the same bounded fixture from its source STL,
                     # exact fingerprint and entire front-wall facet masks.
                     # This production audit never counts seam metadata alone.
