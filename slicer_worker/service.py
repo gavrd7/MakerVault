@@ -98,7 +98,7 @@ def _decode_payload(payload):
         uuid.UUID(str(payload["job_id"]))
     except (TypeError, ValueError):
         raise WorkerError("Invalid job identifier.") from None
-    if payload["engine"] not in {"orcaslicer", "crealityprint", "prusaslicer", "bambustudio"}:
+    if payload["engine"] not in {"orcaslicer", "crealityprint", "prusaslicer", "bambustudio", "snapmakerorca"}:
         raise WorkerError("Unsupported isolated worker engine.")
     model_format = payload.get("model_format", "stl")
     if model_format not in {"stl", "3mf"}:
@@ -514,7 +514,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise WorkerError("Unverified streamed Orca request envelope.")
             with tempfile.TemporaryDirectory(prefix="makervault-slice-") as tmp:
                 workdir = Path(tmp)
-                extension = ".json" if current["engine"] in {"orcaslicer", "crealityprint", "bambustudio"} else ".ini"
+                extension = ".json" if current["engine"] in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"} else ".ini"
                 for field, name in (
                     ("model", "input." + files["model_format"]), ("printer_profile", "printer" + extension),
                     ("filament_profile", "filament" + extension),
@@ -554,6 +554,7 @@ class Handler(BaseHTTPRequestHandler):
                                     "tool_ids": files["creality_tool_ids"]}))
                 stage = "running slicer engine"
                 runner = {"orcaslicer": run_orca,
+                          "snapmakerorca": run_orca,
                           "crealityprint": run_creality,
                           "prusaslicer": run_prusa,
                           "bambustudio": run_bambu}[current["engine"]]
