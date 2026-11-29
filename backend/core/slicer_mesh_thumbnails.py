@@ -91,6 +91,30 @@ def render_mesh_thumbnails(rows, colours, *, sizes=(96, 300)):
     return result
 
 
+def _patch_lies_on_face(polygon, face):
+    """Do not let malformed paint polygons cover holes or adjacent faces."""
+    a, b, c = face
+    u = tuple(b[i] - a[i] for i in range(3))
+    v = tuple(c[i] - a[i] for i in range(3))
+    uu = sum(x*x for x in u)
+    uv = sum(x*y for x, y in zip(u, v))
+    vv = sum(x*x for x in v)
+    denominator = uu*vv - uv*uv
+    if denominator <= 1e-18:
+        return False
+    for point in polygon:
+        w = tuple(point[i]-a[i] for i in range(3))
+        wu = sum(x*y for x, y in zip(w,u))
+        wv = sum(x*y for x, y in zip(w,v))
+        beta = (wu*vv - wv*uv)/denominator
+        gamma = (wv*uu - wu*uv)/denominator
+        projected = tuple(a[i]+beta*u[i]+gamma*v[i] for i in range(3))
+        if (min(beta, gamma, 1-beta-gamma) < -0.002
+                or math.dist(projected, point) > 0.02):
+            return False
+    return True
+
+
 def prepared_plate_thumbnails(source_models, display_colours, bindings=None):
     """Use the same validated STL placement adapter as native preparation.
 
@@ -151,6 +175,8 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None):
                     if face_id >= len(triangles):
                         return {}
                     polygon = patch["polygon"]
+                    if not _patch_lies_on_face(polygon, triangles[face_id]):
+                        return {}
                     # A small camera-facing offset avoids z-fighting with the
                     # underlying surface without filling empty geometry.
                     origin = polygon[0]
