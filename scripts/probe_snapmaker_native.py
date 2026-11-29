@@ -95,6 +95,8 @@ def main():
                         help="Run the actual MakerVault isolated Orca runner offline")
     parser.add_argument("--verify-painted-tools", type=int, choices=(2, 4),
                         help="Prove native two/four-tool extrusion inside ONE painted MakerVault cube")
+    parser.add_argument("--verify-variable-layers", action="store_true",
+                        help="Audit actual native U1 layer heights from shared 3MF band export")
     parser.add_argument("--verify-four-tools", action="store_true",
                         help="Verify the official U1 four-nozzle separate extrusion fixture")
     parser.add_argument("--verify-two-tools", action="store_true",
@@ -183,6 +185,18 @@ def main():
                 }, sort_keys=True), flush=True)
                 verify_multi_material_output(raw, expected)
                 proof.update(verify_native_painted_cube(raw, args.verify_painted_tools))
+            if args.verify_variable_layers:
+                if model_path.suffix.lower() != ".3mf":
+                    parser.error("Native U1 variable-height fixture requires a validated 3MF.")
+                import sys
+                backend = Path(__file__).resolve().parents[1] / "backend"
+                if str(backend) not in sys.path:
+                    sys.path.insert(0, str(backend))
+                from core.slicer_variable_layers import audit_orca_variable_layers
+                from scripts.build_snapmaker_u1_fixture import VARIABLE_LAYER_BANDS
+                proof.update(audit_orca_variable_layers(
+                    Path(result["gcode_path"]).read_text(encoding="utf-8"),
+                    VARIABLE_LAYER_BANDS))
             if args.verify_object_effects:
                 from slicer_worker.probe import _verify_two_native_object_effects
                 effects = _verify_two_native_object_effects(
