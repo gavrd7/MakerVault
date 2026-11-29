@@ -73,7 +73,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/build_slicer_multimodel_fixture.py --output /tmp/snapmaker-u1-plate.3mf --compound-output /tmp/snapmaker-u1-compound.3mf --object-output /tmp/snapmaker-u1-overrides.3mf --object-reverse-output /tmp/snapmaker-u1-overrides-reverse.3mf
+          python3 scripts/build_slicer_multimodel_fixture.py --output /tmp/snapmaker-u1-plate.3mf --compound-output /tmp/snapmaker-u1-compound.3mf --object-output /tmp/snapmaker-u1-overrides.3mf --object-reverse-output /tmp/snapmaker-u1-overrides-reverse.3mf --material-output /tmp/snapmaker-u1-two-tools.3mf
       - name: Require actual U1 native single-material multi-object plate G-code
         shell: bash
         run: |
@@ -85,6 +85,17 @@ jobs:
           set -euo pipefail
           PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-object-effects --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-overrides.3mf
           PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-object-effects --reverse-object-effects --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-overrides-reverse.3mf
+      - name: Probe genuine native U1 dual-head material deposition (offline)
+        id: two_head
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-two-tools --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-two-tools.3mf
+      - name: Record U1 independent-head evidence without approving printer submission
+        if: always() && steps.two_head.outcome != 'skipped'
+        run: |
+          echo "- Exact U1 two-head material deposition fixture: ${{ steps.two_head.outcome }} (offline only, distinct physical U1 printheads and firmware command sequences still require verification)" >> "$GITHUB_STEP_SUMMARY"
       - name: Report what the fixture proves
         if: always()
         run: |
