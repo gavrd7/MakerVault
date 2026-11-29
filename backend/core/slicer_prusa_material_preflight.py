@@ -262,7 +262,7 @@ def prepare_prusa_offline_colour_candidate(
     seam=bool((row.get("seam_paint") or {}).get("regions"))
     support=bool((row.get("support_paint") or {}).get("regions"))
     if support:
-        if (volumes or fuzzy or seam or row.get("variable_layer_profile") or
+        if (volumes or row.get("variable_layer_profile") or
                 len(colour_tool_indices)!=1 or
                 next(iter(colour_tool_indices.values()))!=1):
             raise SlicerProfileError(
@@ -282,7 +282,7 @@ def prepare_prusa_offline_colour_candidate(
         from .slicer_prusa_process_settings import enable_prusa_painted_support
         native_process=enable_prusa_painted_support(native_process,enforcers_only=True)
     if seam:
-        if (volumes or fuzzy or row.get("support_paint") or
+        if (volumes or
                 row.get("variable_layer_profile") or len(colour_tool_indices)!=1 or
                 next(iter(colour_tool_indices.values()))!=1):
             raise SlicerProfileError("Prusa colour plus seam requires T1 and no other mixed edits.")
@@ -295,7 +295,6 @@ def prepare_prusa_offline_colour_candidate(
             "The native Prusa painted primitive combination is qualified on T1.")
     if fuzzy and (volumes or len(colour_tool_indices)!=1 or
                   next(iter(colour_tool_indices.values()))!=1 or
-                  row.get("support_paint") or row.get("seam_paint") or
                   row.get("variable_layer_profile")):
         raise SlicerProfileError(
             "Prusa MMU coloured fuzzy paint needs one T1 wall and no other combined edits.")
