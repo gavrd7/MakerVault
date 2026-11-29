@@ -23,6 +23,7 @@ class SnapmakerTowerPlacementAuditTests(unittest.TestCase):
     def test_only_native_positive_extrusion_tower_bounds_are_counted(self):
         report = tower_extrusion_bounds(self.fixture())
         self.assertEqual(report["count"], 24)
+        self.assertAlmostEqual(report["positive_e_mm"], 2.88, places=2)
         self.assertGreater(report["bounds_mm"][0], 14)
         self.assertLess(report["bounds_mm"][2], 20)
         self.assertLess(report["bounds_mm"][3], 24)
