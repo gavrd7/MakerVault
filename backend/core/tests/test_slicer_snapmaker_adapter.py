@@ -440,7 +440,11 @@ class SnapmakerMappingTests(SimpleTestCase):
         model["modifier_volumes"][0]["settings"] = {}
         # The official v2.4.1 U1 CLI now proves genuine subtraction of
         # an independent world-space box, without authorising printer upload.
-        model["modifier_volumes"][0]["coordinate_space"] = "world"
+        model["modifier_volumes"][0].update({
+            "coordinate_space": "world",
+            "rotation_xyz_deg": [0, 0, 0],
+            "scale_xyz_percent": [100, 100, 100],
+        })
         self.assertTrue(_validate_plate_execution(job))
         model["modifier_volumes"][0]["shape"] = "sphere"
         with self.assertRaisesRegex(SlicerExecutionError, "negative-volume|box"):
