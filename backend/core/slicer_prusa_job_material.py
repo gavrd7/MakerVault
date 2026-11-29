@@ -85,10 +85,9 @@ def _virtual_native_tools(job, settings, objects, kind, count, *, single_colour=
                         "Prusa plain models cannot carry unbound paint metadata.")
                 continue
             if (any(not isinstance(region,dict) or
-                    type(region.get("slot")) is not int for region in regions) or
-                    len({region["slot"] for region in regions})!=1):
+                    type(region.get("slot")) is not int for region in regions)):
                 raise SlicerProfileError(
-                    "Prusa independently painted sources require one swatch per painted model.")
+                    "Prusa independently painted sources require valid signed swatches.")
             slots.extend(region["slot"] for region in regions)
         if (len(colour_rows)!=len(set(slots)) or
                 {row["slot"] for row in colour_rows}!=set(slots) or
