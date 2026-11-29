@@ -1446,3 +1446,41 @@ class SliceJobApiTests(TestCase):
         self.client.force_login(self.owner)
         self.assertEqual(self.client.delete(f"{self.url}{job_id}/").status_code, 200)
         self.assertFalse(SliceJob.objects.filter(pk=job_id).exists())
+
+    def test_external_creality_3mf_uses_safe_geometry_fallback_without_restoring_settings(self):
+        # A genuine external Creality .3mf has a 3D/3dmodel.model and
+        # Metadata/project_settings.config, not makervault-project.json.
+        import io
+        import zipfile
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        self.client.force_login(self.owner)
+        archive_bytes = io.BytesIO()
+        with zipfile.ZipFile(archive_bytes, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("3D/3dmodel.model", "<model/>")
+            archive.writestr("Metadata/creality.config",
+                             '<config><metadata key="Application" value="Creality_Print"/></config>')
+            archive.writestr("Metadata/project_settings.config",
+                             '{"post_process": ["unsafe native settings are not imported"]}')
+        result = self.client.post("/api/printing/slicer/projects/import/", {
+            "file": SimpleUploadedFile("Knurled+Container+50x40mm.3mf",
+                                       archive_bytes.getvalue(), content_type="model/3mf"),
+        })
+        self.assertEqual(result.status_code, 422, result.content)
+        self.assertEqual(result.json()["code"], "external_3mf_project")
+        self.assertEqual(FileAsset.objects.filter(
+            owner=self.owner, metadata__uploaded_from="slicer-project").count(), 0)
+
+    def test_missing_3mf_model_is_not_offered_as_external_geometry(self):
+        import io
+        import zipfile
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        self.client.force_login(self.owner)
+        archive_bytes = io.BytesIO()
+        with zipfile.ZipFile(archive_bytes, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("Metadata/project_settings.config", '{"invalid": true}')
+        result = self.client.post("/api/printing/slicer/projects/import/", {
+            "file": SimpleUploadedFile("no-model.3mf", archive_bytes.getvalue()),
+        })
+        self.assertEqual(result.status_code, 422, result.content)
+        self.assertNotIn("code", result.json())
+        self.assertIn("No supported 3MF printable model", result.json()["error"])
