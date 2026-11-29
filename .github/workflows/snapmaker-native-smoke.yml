@@ -150,7 +150,7 @@ jobs:
       - name: Report Snapmaker native variable-height evidence
         if: always() && steps.native_variable_layers.outcome != 'skipped'
         run: |
-          echo "- MakerVault two-band U1 native variable layer height G-code: ${{ steps.native_variable_layers.outcome }} (offline only, production gate unchanged)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- MakerVault two-band U1 native variable layer height G-code: ${{ steps.native_variable_layers.outcome }} (offline native variable-height evidence; required regression)" >> "$GITHUB_STEP_SUMMARY"
       - name: Probe Snapmaker native positive modifier A/B G-code impact
         id: modifiers
         continue-on-error: true
@@ -175,7 +175,6 @@ jobs:
           echo "- Native modifier production worker structural + G-code audit: ${{ steps.modifier_production.outcome }} (offline only; negative and mixed regions unqualified)" >> "$GITHUB_STEP_SUMMARY"
       - name: Probe official U1 negative-volume real CSG subtraction (offline)
         id: negative
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -183,7 +182,7 @@ jobs:
       - name: Report actual native negative volume independently
         if: always() && steps.negative.outcome != 'skipped'
         run: |
-          echo "- Native single-model negative-volume real G-code audit: ${{ steps.negative.outcome }} (offline research only; production gate unchanged)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Native single-model negative-volume real G-code audit: ${{ steps.negative.outcome }} (offline native subtraction evidence; required regression)" >> "$GITHUB_STEP_SUMMARY"
       - name: Generate genuine one-model native U1 two/four-colour painted 3MF projects
         shell: bash
         run: |
