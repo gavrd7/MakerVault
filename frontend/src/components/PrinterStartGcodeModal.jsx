@@ -29,6 +29,8 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
   const [cfsAssignments, setCfsAssignments] = useState({});
   const [mappingMode, setMappingMode] = useState("mapped");
   const [supervisedConfirmed, setSupervisedConfirmed] = useState(false);
+  const [snapmakerNative, setSnapmakerNative] = useState(false);
+  const [snapmakerAcknowledged, setSnapmakerAcknowledged] = useState(false);
 
 
   // Do not treat a transport acknowledgement or uncertain CFS dispatch as
@@ -171,11 +173,13 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
     setSlicedPrintSetup(null);
     setCfsAssignments({});
     setSupervisedConfirmed(false);
+    setSnapmakerNative(false);
+    setSnapmakerAcknowledged(false);
 
     if (source !== "makervault" || !assetId) return () => { active = false; };
     setChecking(true);
     apiFetch("/api/files/" + assetId + "/gcode/inspect/?printer_id=" + encodeURIComponent(printer.id))
-      .then(data => { if (active) { setVerdict(data.compatibility); setFilamentAnalysis(data.analysis?.filaments || null); setSlicedPrintSetup(data.analysis?.print_setup || null); } })
+      .then(data => { if (active) { setVerdict(data.compatibility); setFilamentAnalysis(data.analysis?.filaments || null); setSlicedPrintSetup(data.analysis?.print_setup || null); setSnapmakerNative(data.snapmaker_native === true); } })
       .catch(err => { if (active) setError(err.message); })
       .finally(() => { if (active) setChecking(false); });
     return () => { active = false; };
@@ -260,6 +264,9 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
     if (supervisedTest && !supervisedConfirmed) {
       setError("Confirm that this is a supervised K2 two-colour hardware test."); return;
     }
+    if (snapmakerNative && !snapmakerAcknowledged) {
+      setError("Confirm the Snapmaker U1 hardware and toolhead compatibility warning before uploading or printing."); return;
+    }
     if (!name) { setError("Select a G-code file."); return; }
     if (operation === "print" && !capabilities?.can_start && !slicedCfs && !mappedCfs) { setError("Choose a supported print mode first."); return; }
 
@@ -273,6 +280,7 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
       (mappedCfs ? "\n\nK2 native start has no command acknowledgement. Check the selected filament on the printer." : "") +
 
       (supervisedTest ? "\n\nSUPERVISED TEST: This will upload the G-code and start the physical printer. Stay with the K2 and verify both spools." : "") +
+      (snapmakerNative ? "\n\nUNVERIFIED SNAPMAKER U1: Native firmware and independent toolhead mapping have not been tested on physical hardware. Review the G-code and verify the selected printer before proceeding." : "") +
       "\n\nContinue?")) return;
     if (supervisedTest && window.prompt(
       "Supervised Creality K2 test: type START K2 TEST to authorise a single physical print-start."
@@ -302,6 +310,7 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
           creality_supervised_test: supervisedTest,
           creality_test_confirmed: supervisedTest && supervisedConfirmed,
           creality_test_sha256: supervisedTest ? current.creality_test_sha256 : null,
+          snapmaker_unverified_acknowledged: snapmakerNative && snapmakerAcknowledged,
         },
       });
       setReceipt(result.submission);
@@ -502,6 +511,13 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
             Refresh K1 readiness (read-only)
           </button>
         </div>}
+        {source === "makervault" && snapmakerNative && <div className="settingsCallout">
+          <strong>Snapmaker U1 native submission — hardware not yet verified</strong>
+          <p>MakerVault can use the selected printer's existing Snapmaker/Moonraker upload and print-start connection. Offline slicer tests do not confirm real U1 firmware or T0–T3 toolhead behaviour. A printer mismatch, busy/offline state or unsupported connection still blocks dispatch.</p>
+          <label><input type="checkbox" checked={snapmakerAcknowledged}
+            onChange={e => setSnapmakerAcknowledged(e.target.checked)} />
+            I have checked the selected U1, G-code and tool mapping and choose to submit despite the missing physical hardware validation.</label>
+        </div>}
         {source === "makervault" && <label>Operation<select value={action} onChange={e => setAction(e.target.value)}>
           <option value="upload">Upload only — do not print</option>
           <option value="print" disabled={cfs?.applicable && !capabilities?.can_start && !cfsSlicedAvailable && !cfsMappedAvailable}>Upload and start print{cfsMappedAvailable ? " — review CFS slots" : cfsSlicedAvailable ? " — original sliced CFS mapping" : cfs?.applicable && !capabilities?.can_start ? " — CFS mode unavailable" : ""}</option>
@@ -517,6 +533,7 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
           <button type="button" onClick={onClose}>Cancel</button>
           <button type="button" className="primary" onClick={submit}
             disabled={busy || checking || printerInspecting || !canEdit || !capabilities?.supported ||
+              (snapmakerNative && !snapmakerAcknowledged) ||
               (source === "printer" ? !remotePath || !(capabilities.can_start || cfsSlicedAvailable || (cfsMappedAvailable && requirements.length > 0 && !!printerInspection)) : !assetId || !capabilities.can_upload ||
                 (action === "print" && !(capabilities.can_start || cfsSlicedAvailable || cfsMappedAvailable))) || verdict?.status === "mismatch"}>
             {busy ? "Submitting…" : source === "printer" || action === "print" ? "Review & start print" : "Review & upload only"}
