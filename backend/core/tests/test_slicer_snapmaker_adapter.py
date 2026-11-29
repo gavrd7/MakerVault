@@ -75,6 +75,31 @@ class SnapmakerMappingTests(SimpleTestCase):
             )
         orca.assert_not_called()
 
+    @patch("core.slicer_snapmaker_adapter.apply_process_overrides",
+           side_effect=lambda raw, overrides: raw)
+    @patch("core.slicer_snapmaker_adapter.apply_orca_job_overrides",
+           side_effect=lambda process, filament, *args, **kwargs: (process, filament))
+    def test_native_front_seam_maps_to_random_offline_without_changing_stored_preset(
+            self, _orca, _process):
+        original = b'{"name":"U1 process","seam_position":"aligned"}'
+        filament = b'{"name":"U1 PLA"}'
+        item = {"seam_paint":{"regions":[{"slot":0,"patches":[{"face":4}]}]}}
+        derived, selected = prepare_job_profiles(
+            engine="snapmakerorca", version="2.4.1",
+            process=original, filament=filament, plate="default",
+            plate_objects=[item], process_overrides={},
+            native_semantic="seam_paint",
+        )
+        self.assertEqual(json.loads(derived)["seam_position"], "random")
+        self.assertEqual(selected, filament)
+        self.assertEqual(json.loads(original)["seam_position"], "aligned")
+        with self.assertRaisesRegex(SnapmakerMappingError, "verified fixture"):
+            prepare_job_profiles(
+                engine="snapmakerorca", version="2.4.1",
+                process=original, filament=filament, plate="default",
+                plate_objects=[item], process_overrides={},
+            )
+
     @patch("core.slicer_native_resolution.SlicerProfile.objects")
     def test_snapmaker_inheritance_never_uses_orca_or_other_owner(self, objects):
         import hashlib
