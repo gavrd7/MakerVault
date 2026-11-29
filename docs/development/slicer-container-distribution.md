@@ -1,6 +1,8 @@
-# Reviewed OrcaSlicer Docker distribution plan (development)
+# Historical OrcaSlicer Docker distribution plan (development record)
 
-## Current status (16 November 2026)
+**v1.7.3 status:** The four-container slicer installer and native engine support are released; this file preserves the earlier Orca 2.5.0 staging research and must not be used as current deployment instructions. See the [current slicer guide](../guide/3d-printing/slicer.md).
+
+## Historical status (16 November 2026)
 
 The source-corrected OrcaSlicer 2.5.0 AppImage passed the K1, K2, and
 two-tool K2 CI slicing fixtures in workflow #43789319270 and was installed
