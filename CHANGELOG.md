@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased — slicer improvements merged after v1.7.2 (24 November 2026)
+## v1.7.3 — Native PrusaSlicer and shared slicer improvements
 
-These changes are merged on `main` but **not included in the published v1.7.2 image**. See [post-v1.7.2 slicer changes](docs/POST_V1_7_2_SLICER_CHANGES.md) for operating notes, PR references and release boundaries.
+- Integrated **PrusaSlicer 2.9.7** as the fourth self-hosted native slicing engine through MakerVault's existing desktop/mobile workbench and installer. Includes official native printer/process/filament profiles, MMU and independent XL/INDX tool mappings, model-local multi-swatch painting, signed modifiers/negative volumes, and validated combinations of colour/support/seam/fuzzy painting. Verified native G-code is required; the upstream 2.9.7 MMU multi-material object-local variable-layer incompatibility remains rejected. Offline acceptance does **not** prove physical printer start or tool pickup. ([#213](https://github.com/gavrd7/MakerVault/pull/213))
+- Includes the shared engine and preview fixes merged after v1.7.2. See [v1.7.3 slicer release and upgrade guidance](docs/POST_V1_7_2_SLICER_CHANGES.md) for the compatibility matrix, safe migration and exact capability boundaries.
 
 - Improved admission for up to 200 positioned plate models under explicit geometry, archive and memory budgets; added rotated-model clearance checks and bounded, adaptive slicing preparation. This does **not** guarantee every full bed can be sliced. ([#202](https://github.com/gavrd7/MakerVault/pull/202), [#205](https://github.com/gavrd7/MakerVault/pull/205), [#208](https://github.com/gavrd7/MakerVault/pull/208))
 - Fixed ordinary single-material Creality Print multi-model jobs using validated placed STL; painted, modifier and CFS jobs retain their native-specific routes. ([#206](https://github.com/gavrd7/MakerVault/pull/206))
@@ -10,7 +11,7 @@ These changes are merged on `main` but **not included in the published v1.7.2 im
 - Repaired combined slicer engine-store initialisation and added installed-version-matched, digest-verified Creality/Bambu runtime and official-profile management, preserving the four-container setup and retained engines. ([#214](https://github.com/gavrd7/MakerVault/pull/214))
 - Added a safe geometry-only fallback when **Open project (.3mf)** receives a valid external slicer archive without MakerVault's own project manifest. Vendor settings, paints and multi-part editability are **not** reconstructed; MakerVault native project round-trips remain unchanged. ([#215](https://github.com/gavrd7/MakerVault/pull/215))
 - Improved transparent anti-aliased, geometry-based thumbnails, including genuine cavities/negative cuts and face paint; uses physical filament slot colour ahead of linked spool and saved/native swatches. Explicit visual overrides affect previews only, not actual printing. ([#201](https://github.com/gavrd7/MakerVault/pull/201), [#216](https://github.com/gavrd7/MakerVault/pull/216))
-- The premature PrusaSlicer merge [#199](https://github.com/gavrd7/MakerVault/pull/199) was reverted by [#212](https://github.com/gavrd7/MakerVault/pull/212). The separately verified full MakerVault-feature adapter is in **open PR #213**, not part of v1.7.2. Other reconciliation PRs are integration-only.
+- The premature PrusaSlicer merge [#199](https://github.com/gavrd7/MakerVault/pull/199) was reverted by [#212](https://github.com/gavrd7/MakerVault/pull/212). The complete native PrusaSlicer integration follows in **v1.7.3 via PR #213**; it was deliberately excluded from the v1.7.2 release. Other reconciliation PRs are integration-only.
 
 ## v1.6.0 — G-code Library, explicit printer submission and native Creality camera improvements
 
