@@ -61,6 +61,29 @@ class NativePrusaColourSupportTests(TestCase):
             audit_prusa_colour_support_gcode(
                 b";TYPE:Support material\nG1 X12 Y12 E10\n",combined)
 
+    def test_multi_model_support_ignores_other_tools_off_model_but_not_inside(self):
+        source=project()
+        left,right,bottom,top,height=qualified_prusa_colour_support(source)
+        x=(left+right)/2
+        y=(bottom+top)/2
+        commands=["G90","M83","T0",";TYPE:Support material"]
+        for layer in (1.,2.,3.):
+            commands.append(f"G0 X{x-1:.3f} Y{y:.3f} Z{layer}")
+            for index in range(10):
+                commands.append(
+                    f"G1 X{x-1+(index+1)*.2:.3f} Y{y:.3f} E.02")
+        data=("\\n".join(commands)+"\\n").encode()
+        audit_prusa_colour_support_gcode(data,source)
+        neighbour=data+b"T2\\n;TYPE:Support material\\nG0 X190 Y190 Z3\\nG1 X190.2 Y190 E.02\\n"
+        audit_prusa_colour_support_gcode(neighbour,source,model_local=True)
+        with self.assertRaises(WorkerError):
+            audit_prusa_colour_support_gcode(neighbour,source)
+        leak=data+(
+            f"T2\\n;TYPE:Support material\\nG0 X{x:.3f} Y{y:.3f} Z3\\n"
+            f"G1 X{x+.2:.3f} Y{y:.3f} E.02\\n").encode()
+        with self.assertRaises(WorkerError):
+            audit_prusa_colour_support_gcode(leak,source,model_local=True)
+
     def test_mutated_support_header_and_overlapping_colour_are_refused(self):
         valid=project()
         def broken_header(root):
