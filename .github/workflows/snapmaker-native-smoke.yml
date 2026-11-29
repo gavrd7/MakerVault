@@ -123,6 +123,17 @@ jobs:
         if: always() && steps.modifiers.outcome != 'skipped'
         run: |
           echo "- Native regional modifier G-code A/B: ${{ steps.modifiers.outcome }} (diagnostic only; production admission separately gated)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Qualify real native modifier worker structural marker and post-slice geometry audit
+        id: modifier_production
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --modifier-fixtures --modifier-production-validator --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model slicer_worker/fixtures/tetrahedron.stl
+      - name: Report production native modifier contract evidence
+        if: always() && steps.modifier_production.outcome != 'skipped'
+        run: |
+          echo "- Native modifier production worker structural + G-code audit: ${{ steps.modifier_production.outcome }} (offline only; negative and mixed regions unqualified)" >> "$GITHUB_STEP_SUMMARY"
       - name: Report what the fixture proves
         if: always()
         run: |
