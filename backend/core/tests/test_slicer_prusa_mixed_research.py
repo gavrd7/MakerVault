@@ -107,6 +107,15 @@ class PrusaMixedPlateResearchTests(TestCase):
         self.assertEqual(signed_layers[1]["tool"],2)
         self.assertEqual(signed_layers[1]["layer_bands"],[(4.,16.,.12)])
         self.assertEqual(signed_layers[0]["layer_bands"],[])
+        indx=ini(",".join(["0.4"]*8),"0")
+        eight=build_prusa_multi_colour_candidate(
+            [(left,raw),(layered,raw)],printer_ini=indx,
+            colour_tool_indices={1:1},bed_width=360,bed_depth=360,
+            model_tools=[1,8])
+        signed_eight=inspect_prusa_multi_colour(
+            eight,printer_ini=indx,tower=None)
+        self.assertEqual([row["tool"] for row in signed_eight],[1,7])
+        self.assertEqual(signed_eight[1]["layer_bands"],[(4.,16.,.12)])
         # The worker never infers a painted swatch from the plain T2.
         self.assertFalse(signed[1].get("painted"))
         mmu=ini("0.4,0.4,0.4,0.4,0.4","1")
