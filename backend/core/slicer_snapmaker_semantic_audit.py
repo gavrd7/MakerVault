@@ -31,6 +31,8 @@ def audit_snapmaker_semantic_output(gcode, source, *, bed_width, bed_depth, kind
     absolute_e=True
     absolute_xyz=True
     feature=""
+    regions = (source[0].get("support_paint") or {}).get("regions", [])
+    blocker = kind == "support_paint" and regions and all(r["slot"] == 1 for r in regions)
     qualified=0
     outer_moves=0
     try:
@@ -85,7 +87,10 @@ def audit_snapmaker_semantic_output(gcode, source, *, bed_width, bed_depth, kind
             xy_distance=math.hypot(xyz["X"]-previous["X"],xyz["Y"]-previous["Y"])
             if xy_distance<.001:
                 continue
-            if kind=="support_paint":
+            if blocker:
+                if feature in ("outer wall", "external perimeter"):
+                    outer_moves += 1
+            elif kind=="support_paint":
                 if "support" in feature:
                     qualified+=1
             elif feature in ("outer wall","external perimeter"):
@@ -94,6 +99,13 @@ def audit_snapmaker_semantic_output(gcode, source, *, bed_width, bed_depth, kind
                     qualified+=1
     except UnicodeDecodeError:
         raise MaterialGcodeAuditError("Invalid Snapmaker semantic G-code encoding.") from None
+    if blocker:
+        # A blocker covering the only overhang can legitimately remove every
+        # support path. Still require real model extrusion in the source footprint.
+        if outer_moves < 1:
+            raise MaterialGcodeAuditError("No model walls in native U1 support-blocker output.")
+        return {"native_semantic": "support_blocker", "sampled_outer_moves": outer_moves,
+                "printer_submission_verified": False}
     if (qualified<20 or
             (kind=="fuzzy_skin_paint" and (outer_moves<40 or
              qualified<outer_moves*.03))):

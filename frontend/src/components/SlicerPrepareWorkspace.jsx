@@ -2805,14 +2805,14 @@ export default function SlicerPrepareWorkspace({
           engineCapabilities.seam_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
             {activeEngine==="snapmakerorca"
-              ? "Snapmaker Orca 2.4.1 verifies one fully painted front vertical seam enforcer on an upright, unscaled single-material model. The original native U1 binary moves first outer-wall extrusion starts to the front with a temporary random seam preference; each offline slice must pass a spatial audit. Other seam faces and untested combinations remain under research. Registered U1 submission is an explicit hardware-unverified user choice."
+              ? "Paint a vertical front, back, left or right face on one upright, unscaled model. MakerVault checks the layer starts on the selected face after slicing."
               : "Seam painting is an experimental offline native test. For Creality 7.3.x use one upright, unscaled colour-painted CFS model with two assigned filaments. Verify extrusion starts follow painted enforcer/blocker regions; generated G-code is not print-approved."}
           </p>}
         {objects.some(item => (item.support_paint?.regions || []).length > 0) &&
           engineCapabilities.support_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
             {activeEngine==="snapmakerorca"
-              ? "Snapmaker Orca 2.4.1 supports one single-material model with native manual support enforcer painting. The unchanged U1 slicer generated support extrusion beneath the painted overhang, with none beneath the identical unpainted overhang. The slicer audits actual support deposition; physical U1 printing is not yet approved."
+              ? "Use enforcers to generate manual supports, or blockers to suppress automatic supports on one single-material model."
               : "Support painting is an experimental offline native test. Creality 7.3.x requires one upright, unscaled colour-painted CFS model and two assigned filaments. Enable supports in the process profile and inspect the generated supports; experimental G-code is not print-approved."}
           </p>}
         {objects.some(item => (item.variable_layer_profile?.bands || []).length > 0) &&

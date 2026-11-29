@@ -2,7 +2,7 @@
 from unittest import TestCase
 from unittest.mock import patch
 
-from core.slicer_snapmaker_seam_audit import audit_snapmaker_front_seam
+from core.slicer_snapmaker_seam_audit import audit_snapmaker_seam
 from core.slicer_material_gcode_audit import MaterialGcodeAuditError
 from scripts.build_snapmaker_semantic_fixture import make
 from core.slicer_prusa_seam_audit import prusa_qualified_seam_direction
@@ -37,12 +37,12 @@ class SnapmakerU1FrontSeamAuditTests(TestCase):
     def test_actual_first_outer_wall_deposition_required_at_front(
             self, _paint, _bounds):
         source=({"seam_paint":{}} ,b"source")
-        result=audit_snapmaker_front_seam(
+        result=audit_snapmaker_seam(
             self._toolpath(front=True),source,bed_width=220,bed_depth=220)
         self.assertEqual(result["front_external_wall_starts"],48)
         self.assertFalse(result["printer_submission_verified"])
         with self.assertRaisesRegex(MaterialGcodeAuditError,"front seam"):
-            audit_snapmaker_front_seam(
+            audit_snapmaker_seam(
                 self._toolpath(front=False),source,bed_width=220,bed_depth=220)
 
     @patch("core.slicer_snapmaker_seam_audit._bounds",
@@ -51,8 +51,8 @@ class SnapmakerU1FrontSeamAuditTests(TestCase):
            return_value=({"regions":[{"slot":0}]},"back"))
     def test_back_wall_rejected_even_if_extrusion_happens_at_front(
             self, _paint, _bounds):
-        with self.assertRaisesRegex(MaterialGcodeAuditError,"front wall"):
-            audit_snapmaker_front_seam(self._toolpath(),({},b"source"),
+        with self.assertRaisesRegex(MaterialGcodeAuditError,"back seam"):
+            audit_snapmaker_seam(self._toolpath(),({},b"source"),
                                        bed_width=220,bed_depth=220)
 
     @patch("core.slicer_snapmaker_seam_audit._bounds",
@@ -63,5 +63,5 @@ class SnapmakerU1FrontSeamAuditTests(TestCase):
             self, _paint, _bounds):
         raw=self._toolpath().replace(b"G1 X105",b"G0 X105")
         with self.assertRaisesRegex(MaterialGcodeAuditError,"front seam"):
-            audit_snapmaker_front_seam(raw,({},b"source"),
+            audit_snapmaker_seam(raw,({},b"source"),
                                        bed_width=220,bed_depth=220)

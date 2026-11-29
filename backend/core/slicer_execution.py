@@ -623,12 +623,14 @@ def _validate_plate_execution(job):
                                      payload, "seam" if kind == "seam_paint" else "fuzzy"))
                     if kind == "seam_paint":
                         from .slicer_prusa_seam_audit import prusa_qualified_seam_direction
-                        seam_paint, direction = prusa_qualified_seam_direction(objects[0])
-                        if direction != "front" or seam_paint != validated:
-                            raise ValueError("Only the front native U1 seam enforcer is qualified.")
+                        seam_paint, _ = prusa_qualified_seam_direction(objects[0])
+                        if seam_paint != validated:
+                            raise ValueError("Invalid native U1 seam enforcer.")
                     if (validated.get("version") != 2 or
                             not validated.get("regions") or
-                            any(row["slot"] != 0 for row in validated["regions"])):
+                            ({row["slot"] for row in validated["regions"]} != {0} and
+                             not (kinds == ("support_paint",) and
+                                  {row["slot"] for row in validated["regions"]} == {1}))):
                         raise ValueError("Only native painted enforcers are qualified.")
             except (ValueError, TypeError, KeyError, OverflowError) as exc:
                 raise SlicerExecutionError(
@@ -1519,8 +1521,8 @@ def process_queued_job(job_id):
                     audit_snapmaker_support_fuzzy(
                         output, source_models[0], bed_width=width, bed_depth=depth)
                 elif snapmaker_semantic == "seam_paint":
-                    from .slicer_snapmaker_seam_audit import audit_snapmaker_front_seam
-                    audit_snapmaker_front_seam(
+                    from .slicer_snapmaker_seam_audit import audit_snapmaker_seam
+                    audit_snapmaker_seam(
                         output, source_models[0], bed_width=width, bed_depth=depth)
                 else:
                     from .slicer_snapmaker_semantic_audit import audit_snapmaker_semantic_output

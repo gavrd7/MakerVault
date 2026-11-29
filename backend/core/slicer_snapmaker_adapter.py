@@ -34,12 +34,13 @@ VERIFIED_OFFLINE_FIXTURES = frozenset({
     "native_independent_toolhead_prime_volume",
     "single_model_native_component_colour_two_four",
     "single_model_native_support_enforcer", "single_model_native_fuzzy_paint",
-    "single_model_native_front_seam_enforcer",
+    "single_model_native_front_seam_enforcer", "single_model_native_vertical_seam_enforcer",
+    "single_model_native_support_blocker",
 })
 PENDING_NATIVE_FIXTURES = frozenset({
     "physical_tool_change", "mixed_multimodel_colour_paint",
-    "other_seam_faces_and_blockers",
-    "unqualified_support_blockers", "unqualified_semantic_combinations", "unqualified_modifier_combinations",
+    "seam_blockers",
+    "mixed_support_enforcer_and_blocker", "unqualified_semantic_combinations", "unqualified_modifier_combinations",
     "custom_prime_tower_settings", "custom_flushing", "physical_submission",
 })
 
@@ -171,7 +172,9 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
                 raise ValueError("Invalid native process object.")
             if native_semantic in ("support_paint", "support_fuzzy"):
                 mapped["enable_support"] = "1"
-                mapped["support_type"] = "normal(manual)"
+                regions = plate_objects[0]["support_paint"]["regions"]
+                blocker = all(region["slot"] == 1 for region in regions)
+                mapped["support_type"] = "normal(auto)" if blocker else "normal(manual)"
             if native_semantic == "seam_paint":
                 mapped["seam_position"] = "random"
             if native_semantic in ("fuzzy_skin_paint", "support_fuzzy"):

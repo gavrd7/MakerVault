@@ -269,7 +269,6 @@ jobs:
           PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --semantic-motion-fixture seam --verify-seam-front --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-seam-full.3mf
       - name: Investigate native U1 back, left and right seam enforcers
         id: native_other_seam_faces
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -277,7 +276,7 @@ jobs:
       - name: Record native back/left/right seam spatial evidence
         if: always() && steps.native_other_seam_faces.outcome != 'skipped'
         run: |
-          echo "- Official U1 back/left/right seam enforcers (separate real G-code A/B): ${{ steps.native_other_seam_faces.outcome }} (research; unverified modes remain gated)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Official U1 back/left/right seam enforcers (separate real G-code A/B): ${{ steps.native_other_seam_faces.outcome }} (native directional enforcers)" >> "$GITHUB_STEP_SUMMARY"
       - name: Test official U1 full-facet seam enforcer with random native preference
         id: semantic_seam_random
 
@@ -322,7 +321,6 @@ jobs:
           done
       - name: Explore native U1 support blocker on left overhang under automatic supports
         id: support_blocker_native
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -330,7 +328,7 @@ jobs:
       - name: Report actual native U1 support-blocker deposition result
         if: always() && steps.support_blocker_native.outcome != 'skipped'
         run: |
-          echo "- Source-identical U1 left support blocker retains right-side support: ${{ steps.support_blocker_native.outcome }} (research; no production admission)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Source-identical U1 left support blocker retains right-side support: ${{ steps.support_blocker_native.outcome }} (native automatic supports)" >> "$GITHUB_STEP_SUMMARY"
       - name: Research native U1 combined support enforcer and selective fuzzy
         id: native_support_fuzzy_combo
         continue-on-error: true

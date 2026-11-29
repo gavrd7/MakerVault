@@ -70,6 +70,12 @@ class SnapmakerNativeSemanticMappingTests(SimpleTestCase):
                 if kind=="support_paint":
                     self.assertEqual(result["enable_support"],"1")
                     self.assertEqual(result["support_type"],"normal(manual)")
+                    plate[0][kind]["regions"][0]["slot"] = 1
+                    blocked, _ = prepare_job_profiles(
+                        engine="snapmakerorca", version="2.4.1", process=b"{}",
+                        filament=b"{}", plate="default", plate_objects=plate,
+                        process_overrides={}, native_semantic=kind)
+                    self.assertEqual(json.loads(blocked)["support_type"], "normal(auto)")
                 else:
                     self.assertEqual(result["fuzzy_skin"],"none")
                     self.assertEqual(result["fuzzy_skin_point_distance"],"0.5")

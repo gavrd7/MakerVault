@@ -372,8 +372,8 @@ def probe_native_seam_faces(binary, printer, filament, process, *, directions=("
     native["seam_position"]="random"
     outcome={}
     for face in directions:
-        painted=make("seam",preserve_native_placement=True,
-                     full_facet=True,seam_face=face)
+        painted, source = make("seam", preserve_native_placement=True,
+                               full_facet=True, seam_face=face, return_source=True)
         control,_=remove_semantic_attribute(painted,"seam")
         sides=[]
         for blob in (control,painted):
@@ -386,6 +386,9 @@ def probe_native_seam_faces(binary, printer, filament, process, *, directions=("
                     json.dumps(native,separators=(",",":")),encoding="utf-8")
                 result=run_orca(Path(binary),directory,timeout_seconds=180)
                 gcode=Path(result["gcode_path"]).read_bytes()
+                if blob is painted:
+                    from core.slicer_snapmaker_seam_audit import audit_snapmaker_seam
+                    audit_snapmaker_seam(gcode, source, bed_width=220, bed_depth=220)
                 sides.append(_native_cube_seam_starts(gcode))
         initial,final=sides
         outcome[face]={"reference":initial,"painted":final,

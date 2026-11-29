@@ -16,14 +16,14 @@ from .slicer_prusa_spatial_layers import _bounds
 _WORD = re.compile(r"(?:^|\s)([XYZE])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?)", re.I)
 
 
-def audit_snapmaker_front_seam(gcode, source, *, bed_width, bed_depth):
+def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth):
     """Require genuine first positive-E outer-wall moves on front source Y."""
     if not isinstance(source, tuple) or len(source) != 2:
         raise MaterialGcodeAuditError("Invalid Snapmaker seam source model.")
     item, _mesh = source
     try:
         paint, direction = prusa_qualified_seam_direction(item)
-        if direction != "front" or len(paint["regions"]) != 1 or (
+        if len(paint["regions"]) != 1 or (
                 paint["regions"][0]["slot"] != 0):
             raise ValueError("Only one fingerprinted front native seam enforcer is qualified.")
         xmin, xmax, ymin, ymax, zmin, zmax = _bounds(
@@ -35,7 +35,7 @@ def audit_snapmaker_front_seam(gcode, source, *, bed_width, bed_depth):
     if (not isinstance(gcode, bytes) or not 0 < len(gcode) <= 90*1024*1024
             or not all(math.isfinite(v) for v in
                        (xmin,xmax,ymin,ymax,zmin,zmax))
-            or ymax-ymin < 4 or zmax-zmin < 8):
+            or (xmax-xmin if direction in ("left", "right") else ymax-ymin) < 4 or zmax-zmin < 8):
         raise MaterialGcodeAuditError("Invalid native U1 seam source bounds.")
     xyz = {"X":None, "Y":None, "Z":None}
     prev_e = 0.
@@ -90,15 +90,17 @@ def audit_snapmaker_front_seam(gcode, source, *, bed_width, bed_depth):
                 continue
             layer = round(xyz["Z"], 3)
             if layer not in first_by_layer:
-                first_by_layer[layer] = (previous["Y"]+xyz["Y"])/2
+                axis = "Y" if direction in ("front", "back") else "X"
+                first_by_layer[layer] = (previous[axis] + xyz[axis]) / 2
     except UnicodeDecodeError:
         raise MaterialGcodeAuditError("Invalid native U1 seam G-code text.") from None
     sampled = len(first_by_layer)
-    front = sum(ymin-.5 <= y <= ymin+1.5 for y in first_by_layer.values())
-    if sampled < 35 or front < math.ceil(sampled*.80):
+    edge = {"front": ymin, "back": ymax, "left": xmin, "right": xmax}[direction]
+    matches = sum(abs(value - edge) <= 1.5 for value in first_by_layer.values())
+    if sampled < 35 or matches < math.ceil(sampled*.80):
         raise MaterialGcodeAuditError(
-            "Native U1 front seam enforcer did not move external-wall starts "
+            f"Native U1 {direction} seam enforcer did not move external-wall starts "
             "onto the painted model face.")
-    return {"native_seam":"front", "sampled_layers":sampled,
-            "front_external_wall_starts":front,
+    return {"native_seam":direction, "sampled_layers":sampled,
+            f"{direction}_external_wall_starts":matches,
             "printer_submission_verified":False}

@@ -314,8 +314,8 @@ def main():
                                     for name in names)):
                             raise RuntimeError(
                                 "Native front seam model members differ from the trusted fixture.")
-                    from core.slicer_snapmaker_seam_audit import audit_snapmaker_front_seam
-                    proof.update(audit_snapmaker_front_seam(
+                    from core.slicer_snapmaker_seam_audit import audit_snapmaker_seam
+                    proof.update(audit_snapmaker_seam(
                         Path(result["gcode_path"]).read_bytes(), seam_source,
                         bed_width=220, bed_depth=220))
                 else:
