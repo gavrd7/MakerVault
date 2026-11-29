@@ -83,6 +83,7 @@ def main():
     parser.add_argument("--apprun", type=Path, required=True)
     parser.add_argument("--appimage-extract-and-run", action="store_true")
     parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument("--gdb", action="store_true", help="CI-only crash backtrace")
     args = parser.parse_args()
     if not args.apprun.is_file() or not args.model.is_file():
         parser.error("Native runtime or model is missing.")
@@ -114,22 +115,25 @@ def main():
         ]
         env = {**os.environ, "HOME": str(workdir), "TMPDIR": str(workdir),
                "QT_QPA_PLATFORM": "offscreen", "LIBGL_ALWAYS_SOFTWARE": "1"}
+        if args.gdb:
+            cmd = ["gdb", "--batch", "-q", "-ex", "set pagination off",
+                   "-ex", "run", "-ex", "thread apply all bt 10", "--args", *cmd]
         result = subprocess.run(cmd, cwd=workdir, env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 timeout=240, check=False)
-        if result.returncode != 0:
+        if result.returncode != 0 or (args.gdb and b"Program received signal" in result.stdout):
             # Do not print native preset contents or commands. Only a bounded
             # exit code is reported to prevent accidentally logging scripts.
             import re
             # CI uses only public, unmodified manufacturer presets. Keep a
             # bounded, scrubbed diagnostic to distinguish firmware/profile
             # parsing from machine-independent runtime failure.
-            tail = (result.stderr + b"\n" + result.stdout)[-2400:].decode(
+            tail = (result.stderr + b"\n" + result.stdout)[-18000 if args.gdb else -2400:].decode(
                 "utf-8", errors="replace")
             tail = re.sub(r"/(?:[^\\s]+/)*[^\\s]+", "<path>", tail)
             raise RuntimeError(
                 f"Snapmaker official native CLI failed: exit={result.returncode}; "
-                + tail[-1200:])
+                + tail[-12500 if args.gdb else -1200:])
         print(json.dumps({"engine": "snapmakerorca", "version": VERSION,
                           "printer": CHOICES["printer"], "native_tools": len(nozzles),
                           **verify_gcode(destination)}, sort_keys=True))
