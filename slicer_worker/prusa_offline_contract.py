@@ -282,16 +282,9 @@ def validate_prusa_offline_xl_colour_inputs(*, project, printer, filament, proce
                            ("x_min","x_max","y_min","y_max")):
             raise WorkerError("Native four-wall source tool order changed.")
     elif len(selected)==2:
-        from .prusa_colour_gcode_audit import _two_painted_wall_regions
-        try:
-            _two_painted_wall_regions(project,selected)
-        except WorkerError:
-            if count!=8 or selected!=(5,7):
-                raise WorkerError(
-                    "Prusa independent partial Tn masks require qualified INDX8 T5/T7.")
-            from .prusa_dual_partial import inspect_prusa_dual_partial
-            inspect_prusa_dual_partial(project,selected)
-            dual_partial=True
+        from .prusa_dual_partial import qualified_prusa_dual_colour_mode
+        dual_partial=(qualified_prusa_dual_colour_mode(project,selected)
+                      == "split_opposite")
     else:
         from .prusa_partial_surface import qualified_prusa_single_colour_mode
         mode = qualified_prusa_single_colour_mode(project, selected[0])
