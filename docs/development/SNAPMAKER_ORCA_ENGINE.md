@@ -1,127 +1,115 @@
-# Snapmaker Orca engine integration — development gate
+# Snapmaker Orca — native MakerVault engine integration
 
-Status: **native single-model CLI + existing-worker qualification passed; draft PR remains incomplete**.
+Status: **draft PR #218 — real U1 native STL, 3MF, independent process settings and two/four logical tools pass offline G-code tests. Feature parity and physical printer submission are not complete.**
 
-## Direction
+## Integration architecture
 
-Snapmaker Orca is its **own engine identity** (`snapmakerorca`) and keeps
-Snapmaker's own exact native profiles, release identity and U1 toolhead
-semantics. It uses the **existing MakerVault slicer UI**, server-side
-editor/plate/thumbnail/material framework and shared Orca-family JSON
-translators. Do not rebuild, patch, or independently reimplement the
-Snapmaker slicing engine. Do not change working OrcaSlicer, Creality Print,
-Bambu Studio or PrusaSlicer behaviour to make the fork fit.
+Snapmaker Orca is a distinct `snapmakerorca` engine identity using the official
+`Snapmaker/OrcaSlicer` 2.4.1 executable and its native machine/process/filament
+presets. No C++ rebuild, upstream source modification or competing slicer UI.
 
-The initial pinned upstream catalogue is
-`Snapmaker/OrcaSlicer` release `v2.4.1`. The upstream release has a Linux x86_64 AppImage. A real U1 native
-single-model headless slice and existing Orca worker route now pass; this
-is **not** evidence of verified U1 multi-tool changes or printer submission.
-The native official profile search/import already exists in MakerVault;
-this PR connects its imported Snapmaker profiles to the shared secure
-parent-chain resolver and starts connecting standard MakerVault controls.
+The shared MakerVault infrastructure owns the workflow: authenticated profile
+import and inheritance; model selection, placement, rotations and per-object
+process settings; 3MF encoding; native colour/material palette preparation;
+process/bed configuration; thumbnails/G-code preview; isolated slicer worker;
+engine installation/rollback; desktop and mobile workspaces.
 
-## Implemented foundations
+**Safety:** Native G-code generated using this fork remains offline-only.
+`printer_gcode_submission` rejects both upload and print. Passing a CLI
+acceptance fixture never authorizes physical U1 toolchange commands.
 
-- **Profile provenance:** Same owner, same `snapmakerorca` engine,
-  exact `2.4.1` version, same profile kind and exact source scope for
-  each native `inherits` link; deterministic, bounded, cycle-safe merge.
-  Neither an OrcaSlicer nor another vendor's same-named parent is allowed.
-- **MakerVault control translation:** Reuse
-  `slicer_native_overrides.apply_orca_job_overrides` for native build
-  plate and single-material display colour; reuse
-  `slicer_process_settings.apply_process_overrides` for native
-  process values. Prepare ephemeral resolved JSON only; never mutate
-  the user-imported native preset.
-- **Slice preflight:** Existing authenticated profile integrity and
-  native-process stages can resolve Snapmaker's own imported profiles.
-  Unsupported native painting/modifier mappings fail explicitly instead
-  of disappearing silently.
-- **Existing model/preview architecture:** Retain existing shared plate,
-  mesh thumbnail, layer preview and material-topology infrastructure;
-  no duplicate editor or renderer.
+## Verified real pinned native binary tests
 
-## Native acceptance gates (unverified, do not unlock prematurely)
+Exact official AppImage:
+`Snapmaker_Orca_Linux_AppImage_Ubuntu2404_V2.4.1.AppImage`
 
-1. Pin the **exact official Linux AppImage SHA-256**, inspect its installed
-   executable/runtime layout and derive a worker-only execution identity.
-   The installer must use its current download validation, activation and
-   rollback design, not user-supplied executables or dynamic URLs.
-2. Reuse the current isolated `orca_runner` only where the Snapmaker fork's
-   **real native CLI** accepts the same flags and produces a valid output.
-   Verify an STL, then a 3MF from MakerVault with native Snapmaker printer,
-   process and filament presets. Audit real G-code, bounds and extrusion.
-3. Validate U1 **four independent printheads** using reported machine
-   topology, source-native tool IDs, verified nozzle slots and explicit
-   physical-slot-to-tool mappings. Never assume four is a global limit:
-   other future printers can report their own topology. Do not confuse
-   nozzle/tool IDs with filament spool locations.
-4. Map the standard MakerVault operations through the existing engine
-   adapters, with real fork-specific 3MF/G-code evidence for
-   colour/support/seam/fuzzy painting, variable layers, modifiers and
-   negative volumes, multi-model plates, toolchanges and prime tower.
-   Reuse the shared preview/output/thumbnail and resource-budget paths.
-5. Qualify desktop/mobile editor, profile search, save/download G-code and
-   existing printer submission flows. **No physical U1 submission** without
-   native toolchange/firmware and connection-adapter qualification.
-6. Run all existing four-engine regression checks and Snapmaker-specific
-   cases. A passing unit test does not replace a genuine pinned-binary
-   acceptance run.
+SHA-256:
+`2b5117e22d04a3a27bcdfc5a873c55d28ff3b7ce9721946de1f134fa97d2cc06`
 
-## Current boundaries
+The `snapmaker-native-smoke.yml` workflow downloads this official executable,
+checks its SHA-256, extracts its AppRun and uses the official U1 0.4-mm machine,
+0.20-mm Standard process and native Snapmaker PLA Basic filament. It exercises
+the existing MakerVault worker, not an independent slicing implementation.
 
-Snapmaker's profile catalogue is candidate-only. MakerVault's isolated
-worker registry and installer do **not** currently offer a validated
-`snapmakerorca` runtime. The standard single-model native CLI and worker paths have passing
-evidence; physical U1 printing, multi-toolhead changeovers, and full
-MakerVault feature parity remain separately unverified.
+Actual passing offline acceptance evidence (29 November 2026):
 
-The integration must inherit existing MakerVault features and
-capability-driven controls, not fabricate a second slicer UI or rebuild
-Snapmaker Orca source.
+| Test | Evidence |
+| --- | --- |
+| Official native STL | 103,099 bytes G-code with extrusion |
+| Existing MakerVault Orca-family runner, STL | 101,977 bytes G-code |
+| Standard compound 3MF multi-object plate | 149,834 bytes G-code |
+| Independent per-object 2-wall/15% versus 5-wall/37% settings | Right/left extrusion ratio 1.726 |
+| Reversed independent object settings | Right/left ratio 0.579, proving the changed toolpaths follow the settings, not position |
+| Two native tools | T0 and T1 each deposited 3,707 moves in its intended separate model region |
+| All four official U1 logical tools | T0–T3 each deposited 3,707 moves in its separate model quadrant, 2,597,430 bytes G-code |
 
-## Source-backed qualification and resolved blocker (29 November 2026)
+Each generated fixture is tested with verified source geometry, bounded
+container input and the shared extrusion audit. Toolpath counts do **not**
+prove physical U1 printheads, actual installed spool mapping, firmware
+handshakes, colour-boundary quality or a successful printed part.
 
-- Pinned official Ubuntu 24.04 v2.4.1 AppImage:
-  `Snapmaker_Orca_Linux_AppImage_Ubuntu2404_V2.4.1.AppImage`,
-  SHA-256 `2b5117e22d04a3a27bcdfc5a873c55d28ff3b7ce9721946de1f134fa97d2cc06`.
-- Extracted AppRun initially exited with SIGSEGV (-11) using the **unmodified official** Snapmaker U1 (0.4 nozzle) machine, 0.20 mm Standard process, Snapmaker PLA Basic filament and tetrahedron STL.
-- GDB backtrace located the SIGSEGV in
-  `Slic3r::DynamicPrintConfig::normalize_fdm(int)`, called from
-  `Slic3r::CLI::run`'s per-preset load lambda.
-  Upstream `src/libslic3r/PrintConfig.cpp` (v2.4.1, lines 7892–7897)
-  dereferences `nozzle_diameter` whenever `wipe_tower_filament` exists,
-  without testing for a missing nozzle field. The official U1 *process*
-  preset contains the wipe-tower key; the nozzle vector is held in its
-  selected *printer* preset. Loading and normalizing the process independently
-  before merging machine settings triggers the null dereference.
-- **Resolved without rebuilding upstream:** A Snapmaker-only adapter uses
-  the exact resolved printer nozzle vector to enrich an **ephemeral CLI process
-  copy** only when the wipe-tower key requires it. Imported and stored native
-  profiles remain untouched; the real U1 four-head configuration is preserved.
-  The adapter rejects missing/invalid nozzle topology rather than guessing.
-- **True official native slice passed:** GitHub Actions downloaded and
-  SHA-256 verified the official binary and generated 103,099-byte real
-  extrusion G-code from the U1 STL and official U1 profiles.
-- **Actual MakerVault worker route passed:** The same pinned official fork
-  produced 101,977-byte extrusion G-code using the existing
-  `slicer_worker.orca_runner.run_orca` implementation, without a second
-  slicing engine or rebuilding the C++ code.
-- Installer catalogue now admits exactly the pinned v2.4.1 release.
-  This is *runtime installation approval*, not approval for physical
-  upload or print. Experimental native fork output remains offline-only,
-  enforced independently in printer submission.
-- Source guidance documents that generic Snapmaker PETG is not necessarily
-  compatible with U1 `@U1` filament profiles; the adapter validates
-  exact native `compatible_printers` for imported filaments and processes.
-- Snapmaker U1 0.4-mm child machine profile provides four nozzle diameters
-  (parent defaults may have five). Tool counts are read dynamically from
-  the selected resolved child rather than hard-coded.
+The native tool count comes from the **resolved selected child machine profile**,
+not a hard-coded UI limit. U1's 0.4 nozzle child declares four nozzle diameters
+and overrides its parent. Other printers can report different nozzle counts;
+extra unqualified tool counts are not automatically enabled.
 
-### Remaining work
+### Resolved upstream CLI crash
 
-Real 3MF, multi-object U1 plates, independent toolhead mapping, native paint,
-support/seam/fuzzy painting, variable layer heights, modifiers, prime tower,
-cross-engine and full desktop/mobile acceptance are **not** qualified by a
-single-model slice. Keep physical printer submission blocked until verified
-U1 firmware/toolchange semantics and relevant existing MakerVault adapter
-integration have passed tests.
+The official v2.4.1 binary originally SIGSEGVed in
+`DynamicPrintConfig::normalize_fdm()`. Source
+`src/libslic3r/PrintConfig.cpp`, lines 7892–7897 dereferences
+`nozzle_diameter` when `wipe_tower_filament` exists, while the native
+U1 process preset lacks the machine's nozzle vector at its independent
+normalization stage.
+
+The fork-specific MakerVault adapter now derives this exact nozzle vector
+from the selected authenticated machine profile and inserts it into **only
+ephemeral CLI JSON** when required. Stored upstream profiles and printer
+settings are unchanged. The official AppImage then passes real slicing.
+
+## Implemented MakerVault routes
+
+- Source-native, owner- and version-scoped JSON inheritance, custom profiles
+  and exact `compatible_printers` checks for U1 materials/processes
+- Existing global process settings, per-object walls/infill, build plate and
+  surface/temperature selection, default filament display colours
+- Normal STL and multi-object 3MF generation; native material palette and
+  physical-slot ID to logical tool ordering through shared MakerVault routes
+- Two-to-four *offline-qualified* independent logical toolheads for separate
+  unpainted models, using exact selected native machine topology, not physical
+  bay indices. A printer adapter need not be online merely to classify the
+  native **offline slicer** architecture
+- Existing desktop/mobile workspace controls, official profile browser,
+  native bed inspection, thumbnail and G-code paths
+- Independent physical upload and print rejection for experimental output
+
+## Remaining feature-parity gates
+
+The following tools remain editable in saved MakerVault projects but **must
+not silently disappear during slicing**. Real exact-v2.4.1 Snapmaker 3MF and
+G-code evidence is still required before enabling each native route:
+
+- Split-surface colour painting, native paint swatches and four-tool
+  combinations, including correct material-specific deposition
+- Native support, seam and fuzzy skin painting, variable Z layers
+- Positive parameter modifier/negative volumes and mixed modifier operations
+- Prime tower positioning, wipe/flush matrices and U1 changeover behaviour
+- More than four tools (only when a selected future machine and genuine
+  matching native fixture provide support)
+- Desktop/mobile and profile-workflow end-to-end tests, full cross-engine
+  regression tests, large/mixed bed and preview qualification
+- Printer-specific firmware toolhead semantics and actual printer submission
+
+The Snapmaker modifier A/B diagnostic reuses the existing MakerVault native
+modifier fixture builder and `slicer_worker.modifier_acceptance_probe`. A
+passing test is diagnostic until native structural and deposition audits meet
+the production feature gate. **Never remove the offline printer-submission
+block to make the editor report parity.**
+
+## Development strategy
+
+Reuse and translate existing MakerVault interface data to upstream-native
+Snapmaker preset fields and 3MF/G-code conventions. Prefer an exact real
+fixture for each feature; do not recreate Snapmaker Orca, hard-code a
+particular printer as a global UI limit, or alter working engine behaviour.
+Keep this PR in draft until feature parity is demonstrated.
