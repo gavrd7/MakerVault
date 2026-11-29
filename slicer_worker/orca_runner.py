@@ -226,6 +226,14 @@ def orca_command(binary: Path, workdir: Path, *,
     else:
         maximum = model_input_budget()
     model = _regular_file(workdir, "input.3mf" if is_project else "input.stl", maximum)
+    painted_marker = workdir / "snapmaker-painted-project.marker"
+    if painted_marker.is_symlink() or (painted_marker.exists() and
+            (not painted_marker.is_file() or painted_marker.read_bytes() != b"v1")):
+        raise WorkerError("Invalid native Snapmaker painted project marker.")
+    native_painted = painted_marker.exists()
+    if native_painted and (not is_project or streamed or
+                           (workdir / "native-modifier-project.marker").exists()):
+        raise WorkerError("Snapmaker native painting requires isolated 3MF palette.")
     native_object_settings = False
     streamed_triangles = None
     if not is_project:
@@ -262,12 +270,20 @@ def orca_command(binary: Path, workdir: Path, *,
         native_modifiers = (workdir / "native-modifier-project.marker").exists()
         if native_modifiers and palette:
             raise WorkerError("Modifier jobs cannot include an unverified multi-tool palette.")
+        if native_painted:
+            if not 2 <= len(palette) <= 4:
+                raise WorkerError("Snapmaker painted project needs two to four native tools.")
+            from .snapmaker_component_validation import validate_snapmaker_painted_components
+            validate_snapmaker_painted_components(
+                model_bytes, printer=profiles[0].read_bytes(),
+                process=profiles[2].read_bytes(),
+                filaments=[path.read_bytes() for path in palette])
         if streamed:
             if native_modifiers or palette:
                 raise WorkerError("Streamed Orca plates cannot contain native object controls.")
             from .streamed_orca_validation import validate_streamed_orca_3mf
             streamed_triangles = validate_streamed_orca_3mf(model_bytes)["triangles"]
-        else:
+        elif not native_painted:
             validate_worker_3mf(model_bytes,
                                 native_tool_count=len(palette) if palette else None,
                                 allow_native_modifier_fixture=native_modifiers)
