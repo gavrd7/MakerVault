@@ -135,8 +135,10 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                         bare.remove(metadata)
                 bare_config=SafeET.fromstring(ET.tostring(settings))
                 printable=bare_config.find("./object/volume")
-                if printable is None or len(bare_config.find("object").findall("volume"))!=1:
-                    raise ValueError("Plain mixed Prusa source contains unqualified volumes.")
+                plain_volumes=bare_config.find("object").findall("volume")
+                if (printable is None or len(plain_volumes) not in (1,2)
+                        or (len(plain_volumes)==2 and tower is not None)):
+                    raise ValueError("Plain mixed Prusa volumes need a qualified independent head.")
                 extruders=[entry for entry in printable.findall("metadata")
                            if entry.get("key")=="extruder"]
                 from .prusa_material_validation import _qualified_topology
@@ -177,9 +179,21 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                             payload=ET.tostring(layer_one,encoding="utf-8",
                                                 xml_declaration=True)
                         isolated.writestr(name,payload)
-                proof=validate_prusa_native_3mf(standalone.getvalue())
-                if proof["objects"]!=1 or proof["paint_channels"]:
-                    raise ValueError("Plain mixed Prusa source was not truly unpainted.")
+                bare_project=standalone.getvalue()
+                proof=validate_prusa_native_3mf(bare_project)
+                if (proof["objects"]!=1 or proof["paint_channels"] or
+                        (len(plain_volumes)==2 and proof["regions"]!=(1,))):
+                    raise ValueError("Plain mixed Prusa source lost its typed volume.")
+                # Reuse the existing native positive-E volume verifier on
+                # the actual source geometry after slicing. Never infer
+                # subtraction from the mere 3MF NegativeVolume annotation.
+                if len(plain_volumes)==2:
+                    from .modifier_gcode_audit import modifier_bounds
+                    bounds,kinds=modifier_bounds(
+                        bare_project,"prusaslicer",include_kinds=True)
+                    if len(bounds)!=1 or kinds[0] not in (
+                            "modifier_part","negative_part"):
+                        raise ValueError("Plain native regional source is unsupported.")
                 vertices=resources[index].findall(
                     "./"+NS+"mesh/"+NS+"vertices/"+NS+"vertex")
                 points=[tuple(float(node.get(axis)) for axis in ("x","y","z"))
@@ -202,7 +216,9 @@ def inspect_prusa_multi_colour(project, *, printer_ini, tower):
                             raise ValueError("Invalid plain native layer range.")
                         layer_bands.append((lo,hi,target))
                 receipt.append({"tool":native_tool-1,"plain_model":True,
-                                "bounds":bounds,"layer_bands":layer_bands})
+                                "bounds":bounds,"layer_bands":layer_bands,
+                                **({"volume_project":bare_project}
+                                   if len(plain_volumes)==2 else {})})
                 continue
             child_volumes=objects[index].findall("./volume")
             compound=len(child_volumes)==3
@@ -591,8 +607,13 @@ def audit_prusa_multi_colour_gcode(data, project, *, printer_ini, tower,
         raise WorkerError("Native Prusa multi-model colour omitted required moving wipe purging: "+repr({"selected":active_tools,"deposited":purge}))
     for source in sources:
         if "volume_project" in source:
-            from .prusa_colour_compound import audit_prusa_painted_volume_effects
-            audit_prusa_painted_volume_effects(data,source["volume_project"])
+            if source.get("plain_model"):
+                from .modifier_gcode_audit import audit_modifier_positive_e
+                audit_modifier_positive_e(
+                    data,source["volume_project"],"prusaslicer")
+            else:
+                from .prusa_colour_compound import audit_prusa_painted_volume_effects
+                audit_prusa_painted_volume_effects(data,source["volume_project"])
     if base_layer is not None:
         for index,source in enumerate(sources):
             zs=sorted(model_z[index])
