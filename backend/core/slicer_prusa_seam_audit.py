@@ -10,7 +10,7 @@ WORD = re.compile(r"(?:^|\s)([XYZE])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?
 
 
 
-def prusa_qualified_seam_direction(item):
+def prusa_qualified_seam_direction(item, *, allow_blocker=False):
     """Return (paint, face) for one fingerprinted upright Prusa seam patch.
 
     Native 2.9.7 independently measured all four vertical faces with
@@ -29,7 +29,7 @@ def prusa_qualified_seam_direction(item):
         raise ValueError("Only one fingerprinted Prusa seam region is qualified.")
     region = selected["regions"][0]
     patches = region["patches"]
-    if region["slot"] != 0 or not 1 <= len(patches) <= 2:
+    if region["slot"] not in ((0, 1) if allow_blocker else (0,)) or not 1 <= len(patches) <= 2:
         raise ValueError("Only a single vertical seam enforcer is qualified.")
     if (item.get("colour_paint") or item.get("support_paint") or
             item.get("fuzzy_skin_paint") or item.get("modifier_volumes") or

@@ -65,11 +65,13 @@ def overhang_fixture_stl():
 
 
 def make(kind, *, preserve_native_placement=False, full_facet=False,
-         return_source=False, seam_face="front", support_blocker=False):
+         return_source=False, seam_face="front", support_blocker=False, seam_blocker=False):
     if kind not in KINDS:
         raise ValueError("Unknown native semantic paint fixture.")
     if seam_face not in ("front","back","left","right") or (kind != "seam" and seam_face != "front"):
         raise ValueError("Snapmaker seam surface fixture requires an explicit native face.")
+    if seam_blocker and kind != "seam":
+        raise ValueError("Seam blockers require a seam mask.")
     if support_blocker and kind != "support":
         raise ValueError("Native support blocker fixture applies only to original support paint.")
     seam_indices = {"front":(4,5),"right":(6,7),"back":(8,9),"left":(10,11)}
@@ -120,7 +122,7 @@ def make(kind, *, preserve_native_placement=False, full_facet=False,
                 patches.append({"face": index, "polygon": polygon})
             item[semantic_key] = {
                 "version": 2, "signature": _fingerprint(local),
-                "regions": [{"slot": (1 if support_blocker else 0), "patches": patches}],
+                "regions": [{"slot": (1 if support_blocker or seam_blocker else 0), "patches": patches}],
             }
     archive = build_plate_3mf([(item, source)], bed_width=220, bed_depth=220,
                                preserve_native_object_placement=preserve_native_placement)

@@ -22,10 +22,8 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth):
         raise MaterialGcodeAuditError("Invalid Snapmaker seam source model.")
     item, _mesh = source
     try:
-        paint, direction = prusa_qualified_seam_direction(item)
-        if len(paint["regions"]) != 1 or (
-                paint["regions"][0]["slot"] != 0):
-            raise ValueError("Only one fingerprinted front native seam enforcer is qualified.")
+        paint, direction = prusa_qualified_seam_direction(item, allow_blocker=True)
+        blocker = paint["regions"][0]["slot"] == 1
         xmin, xmax, ymin, ymax, zmin, zmax = _bounds(
             source, bed_width, bed_depth)
     except (ValueError, TypeError, KeyError, OverflowError) as exc:
@@ -97,7 +95,9 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth):
     sampled = len(first_by_layer)
     edge = {"front": ymin, "back": ymax, "left": xmin, "right": xmax}[direction]
     matches = sum(abs(value - edge) <= 1.5 for value in first_by_layer.values())
-    if sampled < 35 or matches < math.ceil(sampled*.80):
+    if blocker and (sampled < 35 or matches > sampled * .20):
+        raise MaterialGcodeAuditError("Native U1 seam starts remain on the blocked face.")
+    if not blocker and (sampled < 35 or matches < math.ceil(sampled*.80)):
         raise MaterialGcodeAuditError(
             f"Native U1 {direction} seam enforcer did not move external-wall starts "
             "onto the painted model face.")

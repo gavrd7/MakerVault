@@ -623,13 +623,13 @@ def _validate_plate_execution(job):
                                      payload, "seam" if kind == "seam_paint" else "fuzzy"))
                     if kind == "seam_paint":
                         from .slicer_prusa_seam_audit import prusa_qualified_seam_direction
-                        seam_paint, _ = prusa_qualified_seam_direction(objects[0])
+                        seam_paint, _ = prusa_qualified_seam_direction(objects[0], allow_blocker=True)
                         if seam_paint != validated:
                             raise ValueError("Invalid native U1 seam enforcer.")
                     if (validated.get("version") != 2 or
                             not validated.get("regions") or
                             ({row["slot"] for row in validated["regions"]} != {0} and
-                             not (kinds == ("support_paint",) and
+                             not (kind in ("support_paint", "seam_paint") and len(kinds) == 1 and
                                   {row["slot"] for row in validated["regions"]} == {1}))):
                         raise ValueError("Only native painted enforcers are qualified.")
             except (ValueError, TypeError, KeyError, OverflowError) as exc:

@@ -279,6 +279,9 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=. timeout 360s python3 scripts/probe_snapmaker_native.py --other-seam-faces --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-seam-full.3mf
+      - name: Verify seam blockers against unpainted controls on all four faces
+        run: |
+          PYTHONPATH=. timeout 360s python3 scripts/probe_snapmaker_native.py --seam-blockers --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-seam-full.3mf
       - name: Record native back/left/right seam spatial evidence
         if: always() && steps.native_other_seam_faces.outcome != 'skipped'
         run: |

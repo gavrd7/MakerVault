@@ -115,21 +115,14 @@ def native_capabilities(engine, version):
     if engine == "snapmakerorca" and version == "2.4.1":
         result["seam_paint"] = {
             "status": "test_only",
-            "reason": ("Unmodified Snapmaker Orca 2.4.1 U1 with random native "
-                       "seam preference put 79 of 80 sampled first outer-wall "
-                       "starts on the fingerprinted front seam enforcer. "
-                       "One upright, unscaled single-material model and one "
-                       "front vertical source patch only; all saved output "
-                       "must pass a per-layer spatial G-code audit. Other "
-                       "other seam faces remain unqualified; printer submission requires an explicit hardware-unverified acknowledgement."),
+            "reason": ("Paint one vertical front, back, left or right face on an upright "
+                       "single-material model. MakerVault checks outer-wall layer starts "
+                       "against the selected face after slicing."),
         }
         result["support_paint"] = {
             "status": "test_only",
-            "reason": ("Official unchanged Snapmaker Orca 2.4.1 U1 produced "
-                       "1,079 source-region support-E paths below the painted "
-                       "overhang and zero on the identical plain control. "
-                       "One upright single-filament enforcer-painted model "
-                       "using native manual support settings; U1 printer submission is explicitly acknowledged and unverified."),
+            "reason": ("On one upright single-material model, enforcers use native manual "
+                       "supports and blockers suppress native automatic supports."),
         }
         result["fuzzy_skin_paint"] = {
             "status": "test_only",

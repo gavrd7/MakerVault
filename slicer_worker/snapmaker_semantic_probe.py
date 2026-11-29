@@ -362,7 +362,7 @@ def _native_cube_seam_starts(gcode):
             for direction in ("front","back","left","right")} | {"layers":len(layers)}
 
 
-def probe_native_seam_faces(binary, printer, filament, process, *, directions=("back","left","right")):
+def probe_native_seam_faces(binary, printer, filament, process, *, directions=("back","left","right"), blocker=False):
     """Official 2.4.1 source-identical painted vs control seam-direction tests."""
     import math
     from scripts.build_snapmaker_semantic_fixture import make
@@ -373,7 +373,7 @@ def probe_native_seam_faces(binary, printer, filament, process, *, directions=("
     outcome={}
     for face in directions:
         painted, source = make("seam", preserve_native_placement=True,
-                               full_facet=True, seam_face=face, return_source=True)
+                               full_facet=True, seam_face=face, return_source=True, seam_blocker=blocker)
         control,_=remove_semantic_attribute(painted,"seam")
         sides=[]
         for blob in (control,painted):
@@ -391,11 +391,14 @@ def probe_native_seam_faces(binary, printer, filament, process, *, directions=("
                     audit_snapmaker_seam(gcode, source, bed_width=220, bed_depth=220)
                 sides.append(_native_cube_seam_starts(gcode))
         initial,final=sides
+        if blocker:
+            candidate = (final["layers"] >= 35 and final[face] <= final["layers"] * .20
+                         and initial[face] >= final[face] + math.ceil(final["layers"] * .05))
+        else:
+            candidate = (final["layers"] >= 35 and final[face] >= math.ceil(final["layers"] * .80)
+                         and final[face] >= initial[face] + math.ceil(final["layers"] * .15))
         outcome[face]={"reference":initial,"painted":final,
-                       "localization_candidate":(
-                           final["layers"]>=35 and
-                           final[face]>=math.ceil(final["layers"]*.80) and
-                           final[face]>=initial[face]+math.ceil(final["layers"]*.15))}
+                       "localization_candidate":candidate}
     if not all(item["localization_candidate"] for item in outcome.values()):
         raise WorkerError("One or more native U1 seam directions did not pass spatial deposition research.")
     return {"engine":"snapmakerorca","version":"2.4.1",

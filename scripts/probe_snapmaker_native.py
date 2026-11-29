@@ -94,6 +94,7 @@ def main():
                         help="Require native first outer-wall seam starts on the painted front face")
     parser.add_argument("--support-blocker-research", action="store_true",
                         help="Compare U1 source-identical automatic supports with a native left-ledge blocker")
+    parser.add_argument("--seam-blockers", action="store_true")
     parser.add_argument("--other-seam-faces", action="store_true",
                         help="Research source-identical back/left/right U1 seam enforcer deposition")
     parser.add_argument("--combined-support-fuzzy", action="store_true",
@@ -371,14 +372,16 @@ def main():
                 (workdir/"process.json").read_bytes())
             print(json.dumps(outcome,sort_keys=True))
             return
-        if args.other_seam_faces:
+        if args.other_seam_faces or args.seam_blockers:
             if args.gdb or args.appimage_extract_and_run or args.worker_contract:
                 parser.error("U1 seam-face qualification requires the reviewed native AppRun.")
             from slicer_worker.snapmaker_semantic_probe import probe_native_seam_faces
             report=probe_native_seam_faces(
                 runtime_path,(workdir/"printer.json").read_bytes(),
                 (workdir/"filament.json").read_bytes(),
-                (workdir/"process.json").read_bytes())
+                (workdir/"process.json").read_bytes(),
+                directions=("front","back","left","right") if args.seam_blockers else ("back","left","right"),
+                blocker=args.seam_blockers)
             print(json.dumps(report,sort_keys=True))
             return
         if args.combined_support_fuzzy:
