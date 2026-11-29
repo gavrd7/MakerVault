@@ -79,10 +79,17 @@ class SolidThumbnailTests(TestCase):
                          [2,1])
 
     def test_painted_surface_without_verified_tools_does_not_fake_colour(self):
+        from scripts.prusa_generate_mmu_paint import fixture
         from core.slicer_mesh_thumbnails import prepared_plate_thumbnails
+        source, _painted, _attrs, paint = fixture(include_paint=True)
+        item={"asset_id":"painted","x_mm":0,"y_mm":0,"z_mm":0,
+              "rotation_deg":0,"scale_percent":100,
+              "colour_paint":paint}
+        # A real V2 source with no authenticated native paint-tool index
+        # must not display the saved RGB as an assigned physical filament.
         self.assertEqual(prepared_plate_thumbnails(
-            [({"colour_paint":{"regions":[{"slot":1}]}},b"private-stl")],
-            ("#FADD4D","#7C7D7E")), {})
+            [(item,source)],("#FADD4D","#7C7D7E"),
+            model_tools=[0],paint_tools={}), {})
 
     def test_closed_ring_has_actual_open_center_not_triangulated_fill(self):
         def quad(x0,y0,x1,y1):
