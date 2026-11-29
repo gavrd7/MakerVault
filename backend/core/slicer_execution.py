@@ -922,6 +922,10 @@ def process_queued_job(job_id):
         orca_streamed_plate = False
         is_multi_test = (job.settings or {}).get("multi_material_test") is True
         plate = (job.settings or {}).get("plate_objects")
+        snapmaker_painted = (job.engine=="snapmakerorca" and is_multi_test
+                             and isinstance(plate,list) and len(plate)==1
+                             and isinstance(plate[0],dict) and
+                             bool((plate[0].get("colour_paint") or {}).get("regions")))
         stage = "verifying independent modifier and negative-volume coverage"
         try:
             assert_native_plate_volume_coverage(plate, job.settings or {})
@@ -1135,6 +1139,7 @@ def process_queued_job(job_id):
                     plate_objects=(job.settings or {}).get("plate_objects") or [],
                     process_overrides=(job.settings or {}).get("process_overrides") or {},
                     printer_profile=job.printer_profile,
+                    native_painted=snapmaker_painted,
                 )
             except (ValueError, SnapmakerMappingError) as exc:
                 raise SlicerExecutionError(str(exc)) from exc
@@ -1395,7 +1400,23 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "Bambu multi-material project settings could not be validated: "
                     + str(exc)) from exc
-        if model_format == "stl" and not (prusa_placed_stl or creality_placed_stl) and job.input_asset.sha256 and hashlib.sha256(model).hexdigest() != job.input_asset.sha256:
+        if snapmaker_painted:
+            # Official v2.4.1 U1 source imports painted facet masks only on
+            # component volumes. Preserve all MakerVault source polygons and
+            # the selected owned native tool presets, then pin worker transport
+            # to the exact component + material-vector contract.
+            stage = "assembling source-verified Snapmaker native painted component"
+            from .slicer_snapmaker_painted_project import add_snapmaker_painted_components
+            try:
+                model = add_snapmaker_painted_components(
+                    model, printer=profiles[0], process=profiles[2],
+                    filaments=material_result["filament_profiles"],
+                    colours=display_colours)
+            except (SlicerProfileError,ValueError,TypeError) as exc:
+                raise SlicerExecutionError(
+                    "Snapmaker painted project could not map owned native components: "
+                    + str(exc)) from exc
+                if model_format == "stl" and not (prusa_placed_stl or creality_placed_stl) and job.input_asset.sha256 and hashlib.sha256(model).hexdigest() != job.input_asset.sha256:
             raise SlicerExecutionError("Model contents changed since the job was prepared.")
         stage = "executing the isolated slicer worker"
         soft, _hard = slicer_task_time_limits(
@@ -1414,6 +1435,7 @@ def process_queued_job(job_id):
             creality_native_project=(material_result is not None and
                                      job.engine == "crealityprint"),
             native_modifier_project=has_native_modifiers and job.engine != "prusaslicer",
+            snapmaker_painted_project=snapmaker_painted,
             **({"prusa_placed_stl": True} if prusa_placed_stl else {}),
         )
         if material_result is not None:
