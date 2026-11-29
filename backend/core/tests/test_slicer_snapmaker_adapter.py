@@ -331,6 +331,49 @@ class SnapmakerMappingTests(SimpleTestCase):
         self.assertTrue(all(item is filament for item in result))
         self.assertNotIn(b'nozzle_diameter', filament)
 
+    @patch("core.slicer_execution.plan_native_multimaterial")
+    @patch("core.slicer_execution.resolved_native_profile")
+    @patch("core.slicer_execution.trusted_plate_dimensions", return_value=(220,220))
+    def test_exact_single_native_u1_colour_component_is_admitted_only_offline(
+            self, _bed, native, routing):
+        from core.slicer_execution import _validate_plate_execution, SlicerExecutionError
+        native.return_value = b'{"name":"Snapmaker U1 (0.4 nozzle)","nozzle_diameter":["0.4","0.4","0.4","0.4"],"single_extruder_multi_material":"0"}'
+        item = {
+            "instance_id": "u1-cube", "asset_id": "cube-source",
+            "x_mm": 0, "y_mm": 0, "z_mm": 0,
+            "rotation_deg": 0, "rotation_xyz_deg": [0,0],
+            "scale_percent": 100, "scale_xyz_percent": [100,100,100],
+            "material_slot": {"slot_id":"head-0","slot_index":0,
+                "printer_id":"11111111-1111-4111-8111-111111111111"},
+            "colour_paint": {"version":2, "signature":"12:aabbccdd",
+                "palette":[
+                    {"label":"Head 0", "color":"#666666"},
+                    {"label":"Head 1", "color":"#FFCC00"}],
+                "regions":[{"slot":1,"patches":[{"face":4,"polygon":[
+                    [-10,-10,2],[-10,-10,12],[10,-10,12]]}]}]},
+        }
+        job = SimpleNamespace(
+            engine="snapmakerorca",engine_version="2.4.1",
+            printer_profile=SimpleNamespace(),printer_profile_id="native-u1",
+            printer_id="11111111-1111-4111-8111-111111111111",
+            filament_profile_id="native-pla",
+            settings={"plate_objects":[item],"multi_material_test":True},
+        )
+        routing.return_value = ("independent_toolheads",
+                                {"head-0":0,"head-1":1},())
+        self.assertTrue(_validate_plate_execution(job))
+        item["support_paint"]={"version":2,"regions":[{"slot":0}]}
+        with self.assertRaisesRegex(SlicerExecutionError,"unpainted independent"):
+            _validate_plate_execution(job)
+        item.pop("support_paint")
+        item["process_overrides"]={"wall_loops":3}
+        with self.assertRaisesRegex(SlicerExecutionError,"unpainted independent"):
+            _validate_plate_execution(job)
+        item.pop("process_overrides")
+        job.settings["multi_material_test"]=False
+        with self.assertRaisesRegex(SlicerExecutionError,"multi-material"):
+            _validate_plate_execution(job)
+
     def test_palette_adapter_is_profile_driven_for_future_independent_nozzles(self):
         printer = json.dumps({
             "name": "Native six-tool test fixture",
