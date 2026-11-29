@@ -2,9 +2,14 @@
 import io
 import unittest
 import zipfile
-from defusedxml import ElementTree as SafeET
-
-from slicer_worker.prusa_semantic_view import semantic_view, CORE, NATIVE, MODEL
+try:
+    from defusedxml import ElementTree as SafeET
+    from slicer_worker.prusa_semantic_view import semantic_view, CORE, NATIVE, MODEL
+    NATIVE_PRUSA_AVAILABLE=True
+except ModuleNotFoundError as exc:
+    if exc.name!="defusedxml":
+        raise
+    NATIVE_PRUSA_AVAILABLE=False
 
 
 def signed_project():
@@ -26,6 +31,7 @@ def signed_project():
     return output.getvalue()
 
 
+@unittest.skipUnless(NATIVE_PRUSA_AVAILABLE, "Prusa native XML dependency is not installed")
 class NativeSemanticViewTests(unittest.TestCase):
     def test_each_channel_retains_colour_without_rewriting_original(self):
         original=signed_project()
