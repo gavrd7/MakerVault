@@ -198,6 +198,103 @@ def native_semantic_spatial_evidence(raw):
             "sampled_outer_layers": len(captured)}
 
 
+def upper_front_fuzzy_moves(raw):
+    """Count native moving positive-E short outer walls on upper T cap front.
+
+    The exact trusted research fixture places its 40x16x5 cap at
+    X=90..130, Y=102..118, Z=15..20, with painted front at Y=102.
+    This cannot qualify arbitrary model geometry or production requests.
+    """
+    import math
+    word = re.compile(rb"(?:^|\s)([XYZE])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=\s|$)")
+    pos = {"X":None,"Y":None,"Z":None}
+    e = 0.
+    abs_e = abs_xyz = True
+    feature = ""
+    counted = 0
+    for line in raw.splitlines():
+        command, _, comment = line.partition(b";")
+        note = comment.strip().lower()
+        if note.startswith((b"feature:",b"type:")):
+            feature = note.split(b":",1)[1].decode("ascii","replace").strip()
+        command = command.strip().upper()
+        if not command:
+            continue
+        op = command.split(None,1)[0]
+        if op in (b"G90",b"G91"):
+            abs_xyz = op==b"G90"
+            continue
+        if op in (b"M82",b"M83"):
+            abs_e = op==b"M82"
+            continue
+        if op not in (b"G0",b"G00",b"G1",b"G01",b"G92"):
+            continue
+        values={k.decode():float(v) for k,v in word.findall(command)}
+        if op==b"G92":
+            pos.update({k:v for k,v in values.items() if k in pos})
+            e=values.get("E",e)
+            continue
+        prev=pos.copy()
+        for axis in pos:
+            if axis in values:
+                pos[axis]=(values[axis] if abs_xyz or prev[axis] is None
+                           else prev[axis]+values[axis])
+        if "E" not in values:
+            continue
+        amount=values["E"]-e if abs_e else values["E"]
+        e=values["E"] if abs_e else e+values["E"]
+        if (op not in (b"G1",b"G01") or amount<=1e-6 or
+                feature not in ("outer wall","external perimeter") or
+                any(pos[k] is None or prev[k] is None for k in pos)):
+            continue
+        midpoint=(pos["Y"]+prev["Y"])/2
+        travel=math.hypot(pos["X"]-prev["X"],pos["Y"]-prev["Y"])
+        if (15.5<=pos["Z"]<=19.5 and 89<=pos["X"]<=131 and
+                101<=midpoint<=103.5 and .01<=travel<=1.25):
+            counted+=1
+    return counted
+
+
+def probe_combined_support_fuzzy(binary, printer, filament, process):
+    """Research both independent source-native tools in one 3MF plate."""
+    from scripts.build_snapmaker_semantic_fixture import make
+    support = make("support",preserve_native_placement=True)
+    combined = make("support-fuzzy",preserve_native_placement=True)
+    native=json.loads(process)
+    native.update({"enable_support":"1","support_type":"normal(manual)",
+                   "fuzzy_skin":"none",
+                   "fuzzy_skin_point_distance":"0.5",
+                   "fuzzy_skin_thickness":"0.25"})
+    measures=[]
+    for project in (support,combined):
+        with tempfile.TemporaryDirectory(prefix="snapmaker-combined-") as tmp:
+            folder=Path(tmp)
+            (folder/"input.3mf").write_bytes(project)
+            (folder/"printer.json").write_bytes(printer)
+            (folder/"filament.json").write_bytes(filament)
+            (folder/"process.json").write_text(json.dumps(native,separators=(",",":")))
+            result=run_orca(Path(binary),folder,timeout_seconds=180)
+            gcode=Path(result["gcode_path"]).read_bytes()
+            regions=native_support_spatial_evidence(gcode)
+            regions["upper_front_fuzzy_short_e"]=upper_front_fuzzy_moves(gcode)
+            measures.append(regions)
+    control, painted=measures
+    if (control["painted_right_support_e_moves"]<50 or
+            painted["painted_right_support_e_moves"]<50 or
+            control["plain_left_support_e_moves"]>5 or
+            painted["plain_left_support_e_moves"]>5 or
+            painted["upper_front_fuzzy_short_e"]<100 or
+            painted["upper_front_fuzzy_short_e"]<
+                control["upper_front_fuzzy_short_e"]+80):
+        raise WorkerError(
+            "Official U1 did not independently preserve painted support "
+            "and painted fuzzy on disjoint model regions.")
+    return {"engine":"snapmakerorca","version":"2.4.1",
+            "native_combined_support_fuzzy_effects":True,
+            "reference":control,"combined":painted,
+            "printer_submission_verified":False}
+
+
 def probe_semantic_effect(binary, model, printer, filament, process, kind,
                           *, seam_random=False):
     reference, annotated = remove_semantic_attribute(model, kind)
