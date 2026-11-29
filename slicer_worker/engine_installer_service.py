@@ -48,6 +48,13 @@ SUPPORTED["bambustudio"] = "bambulab/BambuStudio"
 # Prusa is separately packaged by MakerVault from the exact tagged upstream
 # source. Only an immutable, SHA-pinned MakerVault release asset is admitted.
 SUPPORTED["prusaslicer"] = "gavrd7/MakerVault"
+SUPPORTED["snapmakerorca"] = "Snapmaker/OrcaSlicer"
+# Official Snapmaker Orca v2.4.1 Linux Ubuntu 24.04 x86_64 AppImage.
+# Immutable release digest (GitHub release asset SHA-256, not a source build).
+SNAPMAKER_VERSION = "2.4.1"
+SNAPMAKER_ASSET = "Snapmaker_Orca_Linux_AppImage_Ubuntu2404_V2.4.1.AppImage"
+SNAPMAKER_SHA256 = "2b5117e22d04a3a27bcdfc5a873c55d28ff3b7ce9721946de1f134fa97d2cc06"
+SNAPMAKER_SIZE = 137423352
 BAMBU_APPIMAGE_SHA256 = "668dabb1be53c758189ed6bc89935285dea5e0af46216546b1bafd6882e9aff0"
 BAMBU_ASSET = "BambuStudio_ubu24-v02.09.01.70-20261103183404.AppImage"
 
@@ -301,6 +308,49 @@ def release_catalogue():
                     "notes": "Bambu Studio " + version,
                     "asset_size": item["size"],
                 })
+            continue
+        if engine == "snapmakerorca":
+            # One exact reviewed release identity. Fork versions cannot be
+            # substituted for upstream OrcaSlicer or accepted on filename only.
+            tag = "v" + SNAPMAKER_VERSION
+            expected_url = (
+                f"https://github.com/{repo}/releases/download/{tag}/{SNAPMAKER_ASSET}"
+            )
+            try:
+                with _request(
+                    f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
+                ) as response:
+                    raw = response.read(2 * 1024 * 1024 + 1)
+                if len(raw) > 2 * 1024 * 1024:
+                    continue
+                release = json.loads(raw)
+            except (OSError, ValueError, urllib.error.URLError):
+                continue
+            if (not isinstance(release, dict)
+                    or release.get("tag_name") != tag
+                    or release.get("draft") is not False
+                    or release.get("prerelease") is not False):
+                continue
+            assets = [
+                asset for asset in release.get("assets", [])
+                if isinstance(asset, dict) and asset.get("name") == SNAPMAKER_ASSET
+            ]
+            if len(assets) != 1:
+                continue
+            asset = assets[0]
+            if (asset.get("digest") != "sha256:" + SNAPMAKER_SHA256
+                    or asset.get("size") != SNAPMAKER_SIZE
+                    or asset.get("browser_download_url") != expected_url):
+                continue
+            releases.append({
+                "engine": engine, "version": SNAPMAKER_VERSION,
+                "bundle_sha256": SNAPMAKER_SHA256,
+                "bundle_url": expected_url,
+                "binary_sha256": None,  # AppRun hash is learned at extraction.
+                "architecture": "linux/amd64",
+                "notes": "Official Snapmaker Orca 2.4.1 (native fork; independent installation)",
+                "asset_size": SNAPMAKER_SIZE,
+            })
             continue
         if engine == "orcaslicer":
             reviewed = _reviewed_orca_release()
