@@ -237,6 +237,41 @@ def main(binary,vendor):
             raise AssertionError("XL independent heads unexpectedly used MMU purge.")
         print("PASS: genuine independent XL5 mixed T1-painted/T0-plain native plate",
               checked,hashlib.sha256(gcode).hexdigest(),flush=True)
+    # Unlike MMU single-nozzle printing, XL/INDX independent heads can
+    # explicitly assign a *plain* neighbour to a third tool. Prove the
+    # production ModelPart builder, signed worker source, and actual T2
+    # positive-E model deposition—not merely T2 changes or slicer exit.
+    xl_other=build_prusa_multi_colour_candidate(
+        [(left,stl),(right,stl)],printer_ini=xl_printer,
+        colour_tool_indices={1:1},bed_width=360,bed_depth=360,
+        model_tools=[1,3])
+    from slicer_worker.prusa_multi_colour import inspect_prusa_multi_colour
+    source_proof=inspect_prusa_multi_colour(
+        xl_other,printer_ini=xl_printer,tower=None)
+    if [item["tool"] for item in source_proof]!=[1,2] or (
+            not source_proof[1]["plain_model"]):
+        raise AssertionError("XL native T2 plain ModelPart lost its signed tool assignment.")
+    validate_prusa_offline_multi_colour_inputs(
+        project=xl_other,printer=xl_printer,filament=xl_palette,
+        process=xl_process,tools=[1],tower=None)
+    with TemporaryDirectory(prefix="prusa-xl-other-head-research-") as tmp:
+        work=Path(tmp)
+        for name,data in (("input.3mf",xl_other),("printer.ini",xl_printer),
+                          ("filament.ini",xl_palette),("process.ini",xl_process)):
+            (work/name).write_bytes(data)
+        (work/"prusa-offline-xl-colour.marker").write_text("v1")
+        run_prusa(Path(binary),work,timeout_seconds=300)
+        gcode=(work/"output.gcode").read_bytes()
+        audit_prusa_positive_e(gcode)
+        checked=audit_prusa_multi_colour_gcode(
+            gcode,xl_other,printer_ini=xl_printer,tower=None,
+            process_ini=xl_process)
+        if (checked["per_model_wall_moves"][1][2]["plain"]<20 or
+                checked["per_model_wall_moves"][1][0]["plain"]>2 or
+                any(checked["tower_extrusion_moves"].values())):
+            raise AssertionError("XL plain neighbour did not retain isolated T2 native deposition.")
+        print("PASS: real XL5 signed painted T1 + independently selected "
+              "plain T2 model:",checked,hashlib.sha256(gcode).hexdigest(),flush=True)
 
 if __name__=="__main__":
     main(*sys.argv[1:])
