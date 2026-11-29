@@ -102,6 +102,14 @@ class PrusaNativeColourProjectTests(TestCase):
             other,project,model_local=True)["matching_layers"],7)
         with self.assertRaises(WorkerError):
             audit_prusa_colour_seam_gcode(other,project)
+        # Native MMU purging may emit stationary E after T2 while the
+        # previous external-perimeter comment is still active. That is
+        # never proof of deposited wrong-colour material on this model.
+        stationary=("\n".join(commands)+"\n").encode()+(
+            f"T2\n;TYPE:External perimeter\nG0 X{x:.3f} Y{y:.3f} Z6\n"
+            "G1 E.02\n").encode()
+        self.assertEqual(audit_prusa_colour_seam_gcode(
+            stationary,project,model_local=True)["matching_layers"],7)
         wrong=("\n".join(commands)+"\n").encode()+(
             f"T2\n;TYPE:External perimeter\nG0 X{x-1:.3f} Y{y:.3f} Z6\n"
             f"G1 X{x:.3f} Y{y:.3f} E.02\n").encode()
