@@ -286,7 +286,7 @@ def _decode_payload(payload):
         files["prusa_placed_stl"] = True
     if "filament_profiles" in payload:
         palette = payload["filament_profiles"]
-        if (not ((payload["engine"] in {"orcaslicer", "bambustudio"} and model_format == "3mf") or
+        if (not ((payload["engine"] in {"orcaslicer", "bambustudio", "snapmakerorca"} and model_format == "3mf") or
                  (payload["engine"] == "crealityprint" and (
                     (model_format == "stl" and "creality_model_stls" in payload) or
                     (model_format == "3mf" and payload.get("creality_native_project") is True))))
