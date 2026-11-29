@@ -12,6 +12,8 @@ import json
 import re
 import zipfile
 from xml.etree import ElementTree as ET
+from defusedxml.ElementTree import fromstring as safe_xml_fromstring
+from defusedxml.common import DefusedXmlException
 
 from .slicer_profiles import SlicerProfileError
 from .slicer_resource_budget import project_archive_budget
@@ -65,7 +67,7 @@ def add_snapmaker_painted_components(project, *, printer, process, filaments, co
             if len(filenames) != 4 or set(filenames) != _ALLOWED:
                 raise SlicerProfileError("Snapmaker native painted project needs an ordinary one-model 3MF.")
             parts = {name:archive.read(name) for name in filenames}
-        root = ET.fromstring(parts["3D/3dmodel.model"])
+        root = safe_xml_fromstring(parts["3D/3dmodel.model"])
         if root.tag != _C + "model" or root.find(_C + "metadata") is not None:
             raise SlicerProfileError("Snapmaker painted project must retain generic 3MF identity.")
         resources, build = root.find(_C+"resources"), root.find(_C+"build")
@@ -87,7 +89,7 @@ def add_snapmaker_painted_components(project, *, printer, process, filaments, co
         items[0].set("objectid","2")
         ET.register_namespace("",_CORE)
         parts["3D/3dmodel.model"] = ET.tostring(root,encoding="utf-8",xml_declaration=True)
-        manifest = ET.fromstring(parts["Metadata/model_settings.config"])
+        manifest = safe_xml_fromstring(parts["Metadata/model_settings.config"])
         records = manifest.findall("object")
         if len(records) != 1 or records[0].get("id") != "1":
             raise SlicerProfileError("Invalid native tool assignment for Snapmaker paint.")
@@ -105,7 +107,8 @@ def add_snapmaker_painted_components(project, *, printer, process, filaments, co
                 target.writestr(_MEMBER,json.dumps(
                     vectors,ensure_ascii=False,separators=(",",":")))
             result = output.getvalue()
-    except (zipfile.BadZipFile, ET.ParseError, OSError, ValueError) as exc:
+    except (zipfile.BadZipFile, ET.ParseError, DefusedXmlException,
+            OSError, ValueError) as exc:
         raise SlicerProfileError("Snapmaker native paint 3MF packaging failed.") from exc
     if len(result)>project_archive_budget():
         raise SlicerProfileError("Snapmaker painted 3MF exceeds the native limit.")
