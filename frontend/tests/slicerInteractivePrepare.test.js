@@ -209,7 +209,8 @@ test("icon toolbar tooltips show names and unavailable reasons on hover and focu
   const scene = read("SlicerPrepareWorkspace.jsx");
   const styles = fs.readFileSync(path.resolve(root, "../styles.css"), "utf8");
   assert.match(scene, /className="slicerToolTooltip"/);
-  assert.match(scene, /data-tooltip=\{NATIVE_TOOL_FEATURES\[tool\.target\]/);
+  assert.match(scene, /data-tooltip=\{tool\.target==="variable_layers" && prusaMmuVariableLayersUnsupported/);
+  assert.match(scene, /NATIVE_TOOL_FEATURES\[tool\.target\]/);
   assert.match(scene, /Not yet available:/);
   assert.match(scene, /aria-label=\{tool\.name\}/);
   assert.match(styles, /\.slicerToolTooltip:hover::after/);
