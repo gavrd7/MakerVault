@@ -577,7 +577,9 @@ def _draft_plate_settings(user, input_asset, settings):
             paint_fields = {"paint_asset_id": str(_uuid(original_item["paint_asset_id"]))}
         saved.append({"instance_id": instance_id, "asset_id": str(asset_id),
                       **({"assembly_id": assembly_id} if assembly_id is not None else {}),
-                      **values, "color": color.lower(),\n                       **({"display_color_override": override.upper()} if override is not None else {}),\n                       **text_fields, **material_fields, **paint_fields,
+                      **values, "color": color.lower(),
+                       **({"display_color_override": override.upper()} if override is not None else {}),
+                       **text_fields, **material_fields, **paint_fields,
                       **({"process_overrides": instance_overrides} if instance_overrides else {}),
                       **({"modifier_volumes": native_modifiers} if native_modifiers else {})})
     if sum(len(row.get("modifier_volumes", ())) for row in saved) > MAX_TOTAL_MODIFIERS:
