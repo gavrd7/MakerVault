@@ -338,10 +338,10 @@ class SnapmakerMappingTests(SimpleTestCase):
         objects[1]["process_overrides"] = {
             "wall_loops": 5, "sparse_infill_density": 37}
         self.assertTrue(_validate_plate_execution(job))
-        objects[1]["process_overrides"]["perimeter_speed"] = 80
+        objects[1]["process_overrides"]["top_shell_layers"] = 4
         with self.assertRaisesRegex(SlicerExecutionError, "wall and infill"):
             _validate_plate_execution(job)
-        objects[1]["process_overrides"].pop("perimeter_speed")
+        objects[1]["process_overrides"].pop("top_shell_layers")
         # Never map four logical heads by comparing source slot_index to 0..3.
         self.assertEqual(routing.call_count, 2)
         routing.return_value = ("independent_toolheads",
