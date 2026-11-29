@@ -75,14 +75,20 @@ class NativePrusaColourSupportTests(TestCase):
         data=("\n".join(commands)+"\n").encode()
         audit_prusa_colour_support_gcode(data,source)
         neighbour=data+b"T2\n;TYPE:Support material\nG0 X190 Y190 Z3\nG1 X190.2 Y190 E.02\n"
-        audit_prusa_colour_support_gcode(neighbour,source,model_local=True)
+        audit_prusa_colour_support_gcode(
+            neighbour,source,model_local=True,allowed_tools=(0,1,2))
         with self.assertRaises(WorkerError):
             audit_prusa_colour_support_gcode(neighbour,source)
-        leak=data+(
+        # Native support may use another authenticated MMU filament:
+        # the paint enforcer requests geometry rather than a material slot.
+        alternate=data+(
             f"T2\n;TYPE:Support material\nG0 X{x:.3f} Y{y:.3f} Z3\n"
             f"G1 X{x+.2:.3f} Y{y:.3f} E.02\n").encode()
+        audit_prusa_colour_support_gcode(
+            alternate,source,model_local=True,allowed_tools=(0,1,2))
         with self.assertRaises(WorkerError):
-            audit_prusa_colour_support_gcode(leak,source,model_local=True)
+            audit_prusa_colour_support_gcode(
+                alternate,source,model_local=True,allowed_tools=(0,1))
 
     def test_mutated_support_header_and_overlapping_colour_are_refused(self):
         valid=project()
