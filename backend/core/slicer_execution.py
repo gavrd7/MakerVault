@@ -58,9 +58,6 @@ def _apply_orca_prime_tower_position(process_bytes, tower, printer_profile):
     commands are synthesized. The engine owns the final tower geometry.
     """
     profiles = [None, None, process_bytes]
-    job = type("_TowerRequest", (), {
-        "settings": {"prime_tower": tower}, "printer_profile": printer_profile})()
-    tower = (job.settings or {}).get("prime_tower")
     if tower is not None:
         try:
             if not isinstance(tower, dict) or set(tower) != {"x", "y"}:
@@ -69,7 +66,7 @@ def _apply_orca_prime_tower_position(process_bytes, tower, printer_profile):
             if any(isinstance(v, bool) or not isinstance(v, (int, float))
                    or not math.isfinite(v) for v in (x, y)):
                 raise ValueError("Invalid coordinate")
-            width, depth = trusted_plate_dimensions(job.printer_profile)
+            width, depth = trusted_plate_dimensions(printer_profile)
             native = json.loads(profiles[2])
             raw_width = native.get("prime_tower_width", "35")
             native_width = float(raw_width[0] if isinstance(raw_width, list) else raw_width)
