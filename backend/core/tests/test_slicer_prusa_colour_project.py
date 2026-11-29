@@ -649,6 +649,16 @@ class PrusaNativeColourProjectTests(TestCase):
         example=("\n".join(commands)+"\n").encode()
         proof=audit_prusa_colour_fuzzy_gcode(example,project)
         self.assertEqual(proof["fuzzy_back_short_moves"],150)
+        neighbour=example+b"T2\n;TYPE:External perimeter\nG0 X190 Y190 Z6\nG1 X190.2 Y190 E.02\n"
+        self.assertEqual(
+            audit_prusa_colour_fuzzy_gcode(
+                neighbour,project,model_local=True)["fuzzy_back_short_moves"],150)
+        with self.assertRaises(WorkerError):
+            audit_prusa_colour_fuzzy_gcode(neighbour,project)
+        wrong_neighbour=example+b"T2\n;TYPE:External perimeter\nG0 X115 Y115 Z6\nG1 X115.2 Y115 E.02\n"
+        with self.assertRaises(WorkerError):
+            audit_prusa_colour_fuzzy_gcode(
+                wrong_neighbour,project,model_local=True)
         with self.assertRaises(WorkerError):
             audit_prusa_colour_fuzzy_gcode(b"G90\nM83\nT0\n",project)
         wrong={**fuzzy,"regions":[{"slot":0,
