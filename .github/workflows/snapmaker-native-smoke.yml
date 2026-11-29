@@ -271,6 +271,23 @@ jobs:
             echo "- Seam facets alter native motion with fixed geometry: ${{ steps.semantic_seam_effect.outcome }} (localized effect unqualified)"
             echo "- Fuzzy facets alter native motion with fixed geometry: ${{ steps.semantic_fuzzy_effect.outcome }} (localized effect unqualified)"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Generate exact worker-qualified single-model native semantic source 3MF
+        shell: bash
+        run: |
+          set -euo pipefail
+          for kind in support fuzzy; do
+            python3 scripts/build_snapmaker_semantic_fixture.py --kind "$kind" --production-placement --output "/tmp/snapmaker-semantic-production-$kind.3mf"
+          done
+      - name: Require actual U1 model-region enforcer support extrusion
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-semantic support --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-production-support.3mf
+      - name: Require actual U1 painted-only fuzzy moving outer-wall paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-semantic fuzzy --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-production-fuzzy.3mf
       - name: Generate genuine one-model native U1 two/four-colour painted 3MF projects
         shell: bash
         run: |
