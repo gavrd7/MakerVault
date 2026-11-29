@@ -1,6 +1,6 @@
 # MakerVault native slicer compatibility and translation contract
 
-Status: **foundation landed; no native paint export is approved**.
+**Status: v1.7.3 release implementation.** The native colour/semantic painting and source-authenticated G-code paths are qualified per engine and exact version in the [v1.7.3 slicer guide](../guide/3d-printing/slicer.md). The earlier foundation-only statements below are historical research notes and do not override shipped feature and safety matrices.
 
 MakerVault is the owner of the editable model, paint polygons, surface semantics,
 material source associations, plate transforms, and process/layer settings.
