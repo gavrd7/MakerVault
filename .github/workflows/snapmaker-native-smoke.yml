@@ -120,7 +120,6 @@ jobs:
           python3 scripts/build_snapmaker_u1_fixture.py --mixed-object-settings --reverse-object-settings --output /tmp/snapmaker-u1-mixed-reverse.3mf
       - name: Qualify mixed U1 tool assignment plus native wall/infill effects
         id: mixed_tool_object
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -129,7 +128,7 @@ jobs:
       - name: Report combined U1 process and tool evidence
         if: always() && steps.mixed_tool_object.outcome != 'skipped'
         run: |
-          echo "- Combined native two-tool material routing and per-object wall/infill controls: ${{ steps.mixed_tool_object.outcome }} (offline only; production gate unchanged until verified)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Combined native two-tool material routing and per-object wall/infill controls: ${{ steps.mixed_tool_object.outcome }} (offline-only, production admission requires this evidence)" >> "$GITHUB_STEP_SUMMARY"
       - name: Build and qualify exact native U1 variable layer heights
         id: native_variable_layers
         continue-on-error: true
