@@ -24,6 +24,7 @@ def tower_extrusion_bounds(raw):
     absolute_xyz = absolute_e = True
     feature = ""
     points = []
+    tower_positive_e = 0.0
     for line in raw.decode("utf-8").splitlines():
         code, _, comment = line.partition(";")
         comment = comment.strip().lower()
@@ -53,15 +54,57 @@ def tower_extrusion_bounds(raw):
         if (feature == "prime tower" and extrusion > 1e-6 and
                 (nx != x or ny != y)):
             points.append((nx, ny))
+            tower_positive_e += extrusion
         x, y = nx, ny
     if len(points) < 20:
         raise WorkerError("Native U1 generated no verifiable prime tower deposition.")
-    return {"count": len(points),
+    return {"count": len(points), "positive_e_mm": round(tower_positive_e, 3),
             "bounds_mm": [round(v, 3) for v in (
                 min(p[0] for p in points), min(p[1] for p in points),
                 max(p[0] for p in points), max(p[1] for p in points))],
             "centroid_mm": [round(sum(p[i] for p in points) / len(points), 3)
                             for i in range(2)]}
+
+
+def probe_native_prime_volume(binary, model, printer, filament, process):
+    """A/B the native process prime_volume, preserving the official U1 machine.
+
+    A volume slider must demonstrably change tower positive extrusion and
+    retain BOTH model toolheads, not only produce different G-code comments.
+    """
+    if any(not isinstance(value, bytes) for value in
+           (model, printer, filament, process)):
+        raise WorkerError("Invalid U1 tower material fixture.")
+    validate_worker_3mf(model, native_tool_count=2)
+    original = json.loads(process)
+    if not isinstance(original, dict):
+        raise WorkerError("Invalid source-native U1 process.")
+    readings = []
+    for requested_mm3 in (15, 90):
+        derived = {**original, "prime_volume": str(requested_mm3)}
+        with tempfile.TemporaryDirectory(prefix="snapmaker-prime-volume-") as tmp:
+            directory = Path(tmp)
+            (directory / "input.3mf").write_bytes(model)
+            (directory / "printer.json").write_bytes(printer)
+            (directory / "filament.json").write_bytes(filament)
+            (directory / "process.json").write_bytes(
+                json.dumps(derived, separators=(",", ":")).encode())
+            for tool in range(2):
+                (directory / f"filament-{tool}.json").write_bytes(filament)
+            result = run_orca(Path(binary), directory, timeout_seconds=180)
+            gcode = Path(result["gcode_path"]).read_bytes()
+            verify_two_object_tool_regions(gcode)
+            verify_k2_fixture_purge_tower_evidence(gcode)
+            readings.append(tower_extrusion_bounds(gcode))
+    low, high = (item["positive_e_mm"] for item in readings)
+    if not (high > low * 1.05 and high - low > 1):
+        raise WorkerError("Native U1 prime_volume did not increase real prime tower deposition.")
+    return {
+        "engine": "snapmakerorca", "native_prime_volume_input_mm3": [15, 90],
+        "native_tower_positive_e_mm": [low, high],
+        "verified_native_prime_tower_volume": True,
+        "printer_submission_verified": False,
+    }
 
 
 def probe_tower_relocation(binary, model, printer, filament, process):
