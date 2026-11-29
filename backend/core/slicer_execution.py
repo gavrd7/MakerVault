@@ -1449,6 +1449,17 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "Multi-colour test G-code did not pass the native tool/extrusion audit."
                 ) from exc
+        if snapmaker_painted:
+            stage = "auditing native U1 painted model-region material deposition"
+            from .slicer_snapmaker_paint_audit import audit_snapmaker_painted_model
+            width, depth = trusted_plate_dimensions(job.printer_profile)
+            try:
+                audit_snapmaker_painted_model(
+                    output,source_models[0],bed_width=width,bed_depth=depth,
+                    expected_tools=set(material_result["expected_tools"]))
+            except (ValueError,MaterialGcodeAuditError) as exc:
+                raise SlicerExecutionError(
+                    "Snapmaker 2.4.1 did not deposit every painted material on the source model.") from exc
         if material_result is not None and job.engine == "crealityprint" and selected_creality_multicolor:
             # An operator-selected native machine gate may be accepted only
             # when the real offline worker output contains balanced vendor
