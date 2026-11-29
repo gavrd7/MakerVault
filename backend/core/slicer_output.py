@@ -84,7 +84,7 @@ def generated_slice_name(job):
     label = label[:56].rstrip(" ._") or "Model"
     return label + ".gcode"
 
-def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None):
+def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fallback=True):
     """Called by the approved worker dispatcher after a verified slice result.
 
     Idempotence: only an owned, running job with no existing output is accepted.
@@ -124,7 +124,7 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None):
             original_raw = raw
             thumbnail_sizes = ()
             try:
-                enriched, candidate_sizes = add_gcode_thumbnails(raw, mesh_pngs=mesh_pngs) if mesh_pngs else add_gcode_thumbnails(raw)
+                enriched, candidate_sizes = add_gcode_thumbnails(raw, mesh_pngs=mesh_pngs, allow_path_fallback=allow_path_fallback)
                 if len(enriched) <= gcode_transport_budget():
                     raw, thumbnail_sizes = enriched, candidate_sizes
             except Exception:
