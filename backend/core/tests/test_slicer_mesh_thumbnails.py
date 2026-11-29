@@ -3,7 +3,7 @@ from unittest import TestCase
 
 from PIL import Image
 
-from core.slicer_mesh_thumbnails import render_mesh_thumbnails, _patch_lies_on_face
+from core.slicer_mesh_thumbnails import render_mesh_thumbnails, _patch_lies_on_face, prepared_plate_thumbnails
 from core.slicer_gcode_thumbnails import add_gcode_thumbnails
 
 
@@ -36,3 +36,12 @@ class SolidThumbnailTests(TestCase):
         self.assertTrue(_patch_lies_on_face([(0,0,0),(1,0,0),(0,1,0)],face))
         self.assertFalse(_patch_lies_on_face([(0,0,0),(2,0,0),(2,2,0)],face))
         self.assertFalse(_patch_lies_on_face([(0,0,0),(1,0,0),(0,1,1)],face))
+
+    def test_independent_negative_volume_cannot_render_uncut_mesh(self):
+        self.assertEqual(prepared_plate_thumbnails(
+            [], ("#FADD4D",), plate_volumes=[{"kind":"negative"}]), {})
+
+    def test_known_model_without_mesh_never_embeds_misleading_lines(self):
+        raw = b"G90\\nM83\\nG1 X10 Y10 E1\\nG1 X12 Y10 E1\\n"
+        self.assertEqual(add_gcode_thumbnails(raw, allow_path_fallback=False),
+                         (raw, ()))
