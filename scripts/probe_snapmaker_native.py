@@ -102,6 +102,8 @@ def main():
                         help="Offline native modifier A/B G-code regression, no printer")
     parser.add_argument("--worker-contract", action="store_true",
                         help="Run the actual MakerVault isolated Orca runner offline")
+    parser.add_argument("--official-project-version-compat", action="store_true",
+                        help="Research only: official native CLI supports a gated project version override")
     parser.add_argument("--native-project-paint-tools", type=int, choices=(2, 4),
                         help="Direct official-fork CLI test of source-native project palette; no worker bypass")
     parser.add_argument("--native-colour-mixing-process", action="store_true",
@@ -119,6 +121,8 @@ def main():
     parser.add_argument("--verify-object-effects", action="store_true")
     parser.add_argument("--reverse-object-effects", action="store_true")
     args = parser.parse_args()
+    if args.official_project_version_compat and not args.native_project_paint_tools:
+        parser.error("Official project-version research only accepts fixed local paint fixtures.")
     if args.native_project_paint_tools and args.worker_contract:
         parser.error("Native project-vector research cannot override the production worker validator.")
     if not args.apprun.is_file() or not args.model.is_file():
@@ -330,6 +334,9 @@ def main():
                               if node.get("name") == "Application"]
                 if generators not in ([], ["Snapmaker_Orca-2.4.1"]):
                     raise ValueError("Research project has an unexpected native generator identity.")
+                if (args.official_project_version_compat and
+                        generators != ["Snapmaker_Orca-2.4.1"]):
+                    raise ValueError("Official project version workaround needs exact pinned generator.")
             native = (workdir / "filament.json").read_bytes()
             for index in range(args.native_project_paint_tools):
                 (workdir / f"filament-{index}.json").write_bytes(native)
@@ -352,6 +359,14 @@ def main():
         ]
         env = {**os.environ, "HOME": str(workdir), "TMPDIR": str(workdir),
                "QT_QPA_PLATFORM": "offscreen", "LIBGL_ALWAYS_SOFTWARE": "1"}
+        if args.official_project_version_compat:
+            # Official upstream v2.4.1 source, Snapmaker_Orca.cpp:1274-1278:
+            # the CLI compares APP v2.4.1 to internal SLIC3R_VERSION v1.x
+            # (line 1432), producing exit 232 on its own project files.
+            # This upstream-provided opt-in only applies to a fixed, locally
+            # generated and checked exact-version project in this research
+            # probe. Never accept arbitrary user-authored project packages.
+            env["SNAPMAKER_ORCA_ALLOW_NEWER_FILE"] = "1"
         if args.gdb:
             # AppRun is a shell wrapper: gdb on the script follows bash,
             # not the fork's crashing native executable. Debug the real ELF
