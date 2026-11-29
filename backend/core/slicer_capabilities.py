@@ -113,6 +113,15 @@ def native_capabilities(engine, version):
                            "printer submission are not approved for this mode."),
             }
     if engine == "snapmakerorca" and version == "2.4.1":
+        result["colour_paint"] = {
+            "status": "test_only",
+            "reason": ("Official unchanged Snapmaker Orca 2.4.1 U1 sliced one "
+                       "MakerVault 3MF component-colour model with actual T0–T3 "
+                       "model-region deposition. Only fingerprinted V2 polygon "
+                       "masks, one base model, two to four independently selected "
+                       "native head profiles and offline output are qualified. "
+                       "Other edits and physical printer submission remain blocked."),
+        }
         result["variable_layer_profile"] = {
             "status": "verified",
             "reason": ("Official unchanged Snapmaker Orca 2.4.1 U1 native binary "
