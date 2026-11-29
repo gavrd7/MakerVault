@@ -400,6 +400,45 @@ def probe_native_seam_faces(binary, printer, filament, process, *, directions=("
             "printer_submission_hardware_verified":False}
 
 
+def probe_native_support_blocker(binary, printer, filament, process):
+    """Native 2.4.1 left-overhang blocking vs identical automatic supports."""
+    from scripts.build_snapmaker_semantic_fixture import make
+    painted=make("support",preserve_native_placement=True,
+                 support_blocker=True,full_facet=True)
+    control,_=remove_semantic_attribute(painted,"support")
+    native=json.loads(process)
+    native.update({"enable_support":"1","support_type":"normal(auto)"})
+    outputs=[]
+    for project in (control,painted):
+        with tempfile.TemporaryDirectory(prefix="snapmaker-support-blocker-") as tmp:
+            folder=Path(tmp)
+            (folder/"input.3mf").write_bytes(project)
+            (folder/"printer.json").write_bytes(printer)
+            (folder/"filament.json").write_bytes(filament)
+            (folder/"process.json").write_text(
+                json.dumps(native,separators=(",",":")),encoding="utf-8")
+            result=run_orca(Path(binary),folder,timeout_seconds=180)
+            raw=Path(result["gcode_path"]).read_bytes()
+            outputs.append(native_support_spatial_evidence(raw))
+    baseline,blocked=outputs
+    left0=baseline["plain_left_support_e_moves"]
+    left1=blocked["plain_left_support_e_moves"]
+    right0=baseline["painted_right_support_e_moves"]
+    right1=blocked["painted_right_support_e_moves"]
+    if not (left0>=40 and right0>=40 and right1>=30 and
+            left1<=left0*.2 and
+            abs(right1-right0)<=max(30,right0*.25)):
+        raise WorkerError(
+            "Official native U1 support blocker did not selectively suppress "
+            "left underside extrusion while retaining right-side supports.")
+    return {
+        "native_support_blocker_effect":True,
+        "reference":baseline,"blocked":blocked,
+        "official_snapmaker_version":"2.4.1",
+        "printer_hardware_verified":False,
+    }
+
+
 def probe_semantic_effect(binary, model, printer, filament, process, kind,
                           *, seam_random=False):
     reference, annotated = remove_semantic_attribute(model, kind)
