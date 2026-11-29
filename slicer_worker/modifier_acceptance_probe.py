@@ -148,6 +148,10 @@ def probe(fixtures, binary, *, engine="orcaslicer", creality_native_project=Fals
                     kwargs.pop("allow_bambu_combined_paint", None)
                     kwargs.pop("allow_bambu_layer_ranges", None)
                 if label != "baseline":
+                    # The production Orca runner already supplies this exact
+                    # validation flag when the native modifier marker exists.
+                    # Do not pass the keyword twice in the test-only adapter.
+                    kwargs.pop("allow_native_modifier_fixture", None)
                     return strict_worker_3mf(
                         data, allow_native_modifier_fixture=True, **kwargs)
                 return strict_worker_3mf(data, **kwargs)
