@@ -110,6 +110,8 @@ def main():
                         help="Require real U1 model-local native semantic G-code via existing worker")
     parser.add_argument("--worker-snapmaker-painted", type=int, choices=(2,4),
                         help="Run pinned native component 3MF through strict MakerVault worker and spatial paint audit")
+    parser.add_argument("--verify-mixed-bed", action="store_true",
+                        help="Check every source object in a heterogeneous 6-STL native U1 plate")
     parser.add_argument("--worker-contract", action="store_true",
                         help="Run the actual MakerVault isolated Orca runner offline")
     parser.add_argument("--official-project-version-compat", action="store_true",
@@ -170,6 +172,8 @@ def main():
         for kind, payload in profiles.items():
             (workdir / (kind + ".json")).write_text(
                 json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        if args.verify_mixed_bed and not args.worker_contract:
+            parser.error("Mixed native U1 plate acceptance must use the isolated worker.")
         if args.worker_contract:
             if args.appimage_extract_and_run or args.gdb:
                 parser.error("Worker contract requires an extracted, verified AppRun.")
@@ -213,6 +217,12 @@ def main():
                 proof.update(verify_four_u1_object_tool_regions(raw) if args.verify_four_tools
                              else verify_two_object_tool_regions(raw))
                 proof["native_tool_deposition_verified"] = sorted(expected)
+            if args.verify_mixed_bed:
+                if model_path.suffix.lower() != ".3mf":
+                    parser.error("U1 mixed-bed fixture must be a reviewed 3MF.")
+                from slicer_worker.snapmaker_mixed_bed_probe import verify_native_mixed_bed
+                proof.update(verify_native_mixed_bed(
+                    Path(result["gcode_path"]).read_bytes()))
             if args.worker_snapmaker_painted:
                 from slicer_worker.snapmaker_paint_probe import verify_native_painted_cube
                 from slicer_worker.material_gcode_audit import verify_multi_material_output
