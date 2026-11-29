@@ -127,7 +127,8 @@ def probe_negative_volume(binary, printer, filament, process):
     parent = {"instance_id": "snapmaker-negative-fixture",
               "x_mm": 0, "y_mm": 0, "z_mm": 0, "rotation_deg": 0,
               "scale_percent": 100, "rotation_xyz_deg": [0, 0],
-              "scale_xyz_percent": [100, 100, 100]}
+              "scale_xyz_percent": [100, 100, 100],
+              "process_overrides": {"wall_loops": 2}}
     cutter = {"id": str(uuid.uuid5(uuid.NAMESPACE_DNS, "makervault-snapmaker-u1-negative")),
               "shape": "box", "kind": "negative", "width_mm": 16,
               "depth_mm": 16, "height_mm": 12, "x_mm": 0, "y_mm": 0,
