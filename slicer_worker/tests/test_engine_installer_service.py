@@ -57,9 +57,10 @@ class InstallerTests(unittest.TestCase):
              patch.object(installer, "_request",
                           return_value=io.BytesIO(json.dumps(release()).encode())) as request:
             self.assertEqual(installer.release_catalogue(), installer.release_catalogue())
-            # Every installed release provider is polled once (including the
-            # source-pinned Snapmaker fork); repeated requests reuse cache.
-            self.assertEqual(request.call_count, len(installer.SUPPORTED))
+            # Only native-qualified release providers are polled; the
+            # Snapmaker fork remains gated after its real CLI crash.
+            qualified = len(installer.SUPPORTED) - int(not installer.SNAPMAKER_NATIVE_VERIFIED)
+            self.assertEqual(request.call_count, qualified)
 
     def test_bambu_is_listed_normally_with_verified_upstream_digest(self):
         from io import BytesIO
