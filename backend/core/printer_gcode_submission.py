@@ -1119,6 +1119,9 @@ def submit(connection, user, payload):
         asset = FileAsset.objects.filter(owner=user, pk=aid, superseded_by__isnull=True).first()
         if not asset or (asset.metadata or {}).get("extension") != ".gcode":
             raise GcodeSubmissionError("Select an owned, current plain-text G-code file.", 404)
+        if (asset.metadata or {}).get("snapmaker_offline_native") is True or (asset.metadata or {}).get("engine") == "snapmakerorca":
+            raise GcodeSubmissionError(
+                "Snapmaker Orca native G-code is offline-only until U1 firmware and toolhead submission are verified.", 409)
         if (asset.metadata or {}).get("prusa_offline_native") is True:
             raise GcodeSubmissionError(
                 "Prusa offline native toolchange G-code has no approved physical "
