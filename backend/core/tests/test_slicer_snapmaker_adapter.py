@@ -6,7 +6,7 @@ from unittest.mock import patch
 from django.test import SimpleTestCase
 
 from core.slicer_snapmaker_adapter import (
-    SnapmakerMappingError, mapping_contract, prepare_job_profiles,
+    SnapmakerMappingError, mapping_contract, prepare_job_profiles, native_tool_topology,
 )
 from core.slicer_native_resolution import resolved_native_profile
 from core.slicer_execution import _check_profile_integrity
@@ -100,3 +100,35 @@ class SnapmakerMappingTests(SimpleTestCase):
             engine_version="2.4.1", filament_preset="Snapmaker PLA")
         _check_profile_integrity(profile, job, "filament")
         resolve.assert_called_once_with(profile)
+
+    def test_native_u1_four_toolheads_derive_from_exact_child_profile(self):
+        # Official Snapmaker 2.4.1 U1 0.4 nozzle child overrides the
+        # fdm_U1 parent's five-entry machine defaults.
+        child = {"printer_model": "Snapmaker U1",
+                 "nozzle_diameter": ["0.4"] * 4,
+                 "single_extruder_multi_material": "0"}
+        result = native_tool_topology(json.dumps(child).encode())
+        self.assertEqual(result["native_tool_count"], 4)
+        self.assertEqual(result["topology"], "independent_toolheads")
+        self.assertFalse(result["physical_tool_mapping_verified"])
+        self.assertFalse(result["printer_submission_verified"])
+
+    def test_toolhead_count_is_preset_driven_not_hardcoded_to_four(self):
+        for count in (1, 2, 5, 8):
+            with self.subTest(count=count):
+                result = native_tool_topology(json.dumps({
+                    "nozzle_diameter": ["0.4"] * count,
+                    "single_extruder_multi_material": "0",
+                }))
+                self.assertEqual(result["native_tool_count"], count)
+        self.assertEqual(native_tool_topology(json.dumps({
+            "nozzle_diameter": ["0.4"] * 5,
+            "single_extruder_multi_material": "1",
+        }))["topology"], "single_nozzle_changer")
+
+    def test_invalid_nozzle_topology_fails_closed(self):
+        for nozzles in ([], ["nan"], ["0"], ["0.4", None], [True],
+                        ["0.4"] * 65, "0.4"):
+            with self.subTest(nozzles=nozzles):
+                with self.assertRaises(SnapmakerMappingError):
+                    native_tool_topology(json.dumps({"nozzle_diameter": nozzles}))
