@@ -122,6 +122,16 @@ class PrusaMixedPlateResearchTests(TestCase):
         self.assertEqual(layered_proof[1]["tool"],2)
         self.assertEqual(layered_proof[1]["layer_bands"],[(4.,16.,.12)])
         self.assertIn("volume_project",layered_proof[1])
+        indx=ini(",".join(["0.4"]*8),"0")
+        indx_project=build_prusa_multi_colour_candidate(
+            [(painted,source),(layered_compound,source)],
+            printer_ini=indx,colour_tool_indices={1:1},
+            bed_width=360,bed_depth=360,model_tools=[1,8])
+        indx_proof=inspect_prusa_multi_colour(
+            indx_project,printer_ini=indx,tower=None)
+        self.assertEqual(indx_proof[1]["tool"],7)
+        self.assertEqual(indx_proof[1]["layer_bands"],[(4.,16.,.12)])
+        self.assertIn("volume_project",indx_proof[1])
         with self.assertRaises(SlicerProfileError):
             build_prusa_multi_colour_candidate(
                 [(painted,source),(paired,source)],printer_ini=mmu,
