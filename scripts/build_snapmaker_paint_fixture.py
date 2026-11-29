@@ -13,7 +13,6 @@ sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT))
 
 from core.slicer_plate_3mf import _triangles, build_plate_3mf
-from core.slicer_native_material_palette import native_colour_tool_maps
 from core.slicer_native_support_paint import _fingerprint
 from scripts.build_slicer_multimodel_fixture import cube_fixture_stl
 from slicer_worker.three_mf_validation import validate_worker_3mf
@@ -62,9 +61,11 @@ def build(colours):
             "palette": palette, "regions": regions,
         },
     }
-    mapping = native_colour_tool_maps(
-        [item], printer_id=PRINTER_ID,
-        tool_bindings={f"head-{i}": i for i in range(colours)})
+    # This disposable CI fixture already has deterministic and explicit
+    # palette/tool bindings. The production material router is tested by the
+    # backend suite but imports Django; native-binary smoke runners deliberately
+    # do not install the backend stack.
+    mapping = ({i: i for i in range(1, colours)},)
     project = build_plate_3mf(
         [(item, raw)], bed_width=220, bed_depth=220,
         native_tool_indices=[0], native_colour_tools=mapping)
