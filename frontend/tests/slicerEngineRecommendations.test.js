@@ -44,7 +44,7 @@ test("recommendation is an unobtrusive advisory on existing engine cards", () =>
   const css = fs.readFileSync(path.join(frontend, "src/styles.css"), "utf8");
   assert.match(widget, /recommendedSlicerEngines\(printer\)/);
   assert.match(widget, /slicerEngineRecommended/);
-  assert.match(widget, /Recommended for selected printer/);
+  assert.match(widget, /Recommended for your printer/);
   assert.match(css, /\.slicerEngineChoiceText \.slicerEngineRecommended\{[^}]*font-style:italic/);
   assert.match(workbench, /printer=\{selectedPrinter \|\|/);
   assert.match(widget, /onChange=\{\(\) => onSelect\?\.\(engine\.key\)\}/);
