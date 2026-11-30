@@ -75,7 +75,7 @@ def health():
         if not isinstance(payload, dict):
             raise SlicerWorkerError("Worker returned invalid health information.")
         supported = {"orcaslicer", "crealityprint", "prusaslicer",
-                     "bambustudio", "snapmakerorca"}
+                     "bambustudio", "snapmakerorca", "elegooslicer"}
         engines = {}
         if isinstance(payload.get("engines"), dict) and len(payload["engines"]) <= len(supported):
             for key, entry in payload["engines"].items():
@@ -131,7 +131,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                 creality_native_project, native_modifier_project))):
         raise SlicerWorkerError("Invalid streamed Orca plate transport contract.")
     supported = {"orcaslicer", "crealityprint", "prusaslicer"}
-    supported.update({"bambustudio", "snapmakerorca"})
+    supported.update({"bambustudio", "snapmakerorca", "elegooslicer"})
     if (engine not in supported or not isinstance(version, str)
             or not version or len(version) > 80
             or (engine == "bambustudio" and not re.fullmatch(r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}", version))):
@@ -292,7 +292,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
             raise SlicerWorkerError("Unverified native modifier execution contract.")
         payload["native_modifier_project"] = True
     if filament_profiles is not None:
-        if (not ((engine in {"orcaslicer", "bambustudio", "snapmakerorca"} and model_format == "3mf") or
+        if (not ((engine in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer"} and model_format == "3mf") or
                  (engine == "crealityprint" and
                   ((model_format == "stl" and creality_model_stls is not None) or
                    (model_format == "3mf" and creality_native_project is True))))
