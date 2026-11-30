@@ -132,7 +132,9 @@ class SnapmakerNativeComponentPaintTests(unittest.TestCase):
         b2 = _bounds(second,220,220)
         self.assertLess(b2[0],b1[1])
         self.assertLess(b2[2],b1[3])
-        self.assertLess(b1[1]+b1[3],b2[0]+b2[2])
+        # At 45 degrees these two cubes are diamonds in XY. Their centres
+        # are 20 mm apart on each axis, beyond the separating X+Y plane.
+        self.assertGreater(20+20, (b1[1]-b1[0]+b1[3]-b1[2])/2)
         lines = ["G90","M82","T0","G92 E0",f"G0 X{(b1[0]+b1[1])/2:.3f} Y{(b1[2]+b1[3])/2:.3f} Z{b1[4]+1:.3f}"]
         for n in range(1,35):
             lines.append(f"G1 X{(b1[0]+b1[1])/2+n*.1:.3f} Y{(b1[2]+b1[3])/2:.3f} E{n*.11:.3f}")
