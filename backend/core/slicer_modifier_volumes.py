@@ -111,12 +111,14 @@ VERIFIED_NATIVE_MODIFIER_VERSIONS = {
 VERIFIED_NATIVE_COMPOSITE_VERSIONS = {
     "snapmakerorca": "2.4.1",
     "orcaslicer": "2.5.0",
+    "elegooslicer": "1.5.3.5",
     "crealityprint": "7.3.1",
     "bambustudio": "02.09.01.70",
 }
 VERIFIED_NATIVE_NEGATIVE_VERSIONS = {
     "snapmakerorca": "2.4.1",
     "orcaslicer": "2.5.0",
+    "elegooslicer": "1.5.3.5",
     "crealityprint": "7.3.1",
     "bambustudio": "02.09.01.70",
 }
