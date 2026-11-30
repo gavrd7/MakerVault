@@ -111,7 +111,7 @@ def bambu_output_placement_shift(sliced_project):
 
 
 def probe(fixtures,binary,engine,creality_native=False):
-    runners={"orcaslicer":run_orca,"snapmakerorca":run_orca,"bambustudio":run_bambu,"crealityprint":run_creality}
+    runners={"orcaslicer":run_orca,"snapmakerorca":run_orca,"elegooslicer":run_orca,"bambustudio":run_bambu,"crealityprint":run_creality}
     if engine not in runners:
         raise WorkerError("Unknown native region engine.")
     if (engine=="crealityprint")!=creality_native:
@@ -156,7 +156,7 @@ def probe(fixtures,binary,engine,creality_native=False):
                 audit_modifier_positive_e(
                     gcode_path.read_bytes(), project, engine,
                     translation_xy=verified_shift)
-            if engine == "snapmakerorca":
+            if engine in {"snapmakerorca", "elegooslicer"}:
                 from .modifier_gcode_audit import audit_modifier_positive_e
                 audit_modifier_positive_e(gcode_path.read_bytes(), project, engine)
             results[name]=two_model_region_extrusion(
@@ -202,7 +202,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixtures",type=Path,required=True)
     parser.add_argument("--binary",type=Path,required=True)
-    parser.add_argument("--engine",choices=("orcaslicer","bambustudio","crealityprint"),required=True)
+    parser.add_argument("--engine",choices=("orcaslicer","bambustudio","crealityprint","elegooslicer"),required=True)
     parser.add_argument("--creality-native-project",action="store_true")
     args=parser.parse_args()
     try:
