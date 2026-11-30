@@ -18,6 +18,7 @@ class FlushAdapterCapabilityTests(SimpleTestCase):
     def test_same_slicer_supports_verified_single_nozzle_changers_independent_of_brand(self):
         for engine, multiplier in (("orca", "per_nozzle_vector"),
                                    ("bambustudio", "per_nozzle_vector"),
+                                   ("elegooslicer", "per_nozzle_vector"),
                                    ("crealityprint", "scalar")):
             for model in ("generic-mmu-1", "unknown-brand-cfs-2"):
                 with self.subTest(engine=engine, model=model):
@@ -40,7 +41,7 @@ class FlushAdapterCapabilityTests(SimpleTestCase):
             ("unknown", 1, 2),
             ("single_nozzle_changer", 2, 2),
         ):
-            for engine in ("orcaslicer", "bambustudio", "crealityprint"):
+            for engine in ("orcaslicer", "bambustudio", "crealityprint", "elegooslicer"):
                 with self.subTest(engine=engine, topology=topology):
                     cap = resolve_flush_capability(
                         engine, topology, nozzle_count=nozzles,
