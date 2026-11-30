@@ -79,7 +79,8 @@ def add_snapmaker_painted_components(project, *, printer, process, filaments, co
         # or parameter volume inside the assembly. Preserve the part identities.
         if len(objects) >= 3 and objects[0].find(_C + "components") is not None:
             if not any(
-                    "paint_color" in tri.attrib for tri in objects[1].iter(_C + "triangle")):
+                    "paint_color" in tri.attrib for obj in objects
+                    for tri in obj.iter(_C + "triangle")):
                 raise SlicerProfileError("Painted Snapmaker regions need painted material facets.")
         else:
             count = len(objects)

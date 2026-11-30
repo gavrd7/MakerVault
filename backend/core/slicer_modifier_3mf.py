@@ -346,7 +346,7 @@ def export_modifier_3mf_fixture(objects_with_stl, *, bed_width, bed_depth,
     """Produce native-looking nested volume fixture, never bypass runtime gates."""
     if not isinstance(objects_with_stl, list):
         raise SlicerProfileError("Invalid modifier plate.")
-    if len(objects_with_stl) > 1:
+    if len(objects_with_stl) > 1 and native_tool_indices is None:
         return _export_composite_volume_plate(
             objects_with_stl, bed_width=bed_width, bed_depth=bed_depth)
     count = sum(len(validate_modifier_volumes(item.get("modifier_volumes")))
@@ -371,11 +371,25 @@ def export_modifier_3mf_fixture(objects_with_stl, *, bed_width, bed_depth,
             for key, value in (("object_id", str(index)),
                                ("instance_id", "0"), ("identify_id", str(index))):
                 ET.SubElement(instance, "metadata", {"key": key, "value": value})
+    # A multi-tool plate needs one native printable object/tool identity per
+    # model. The single-parent composite route would erase those assignments.
+    # Share independent world-space regions across every mesh they actually
+    # intersect; never silently drop their effect on a neighbouring model.
+    if native_tool_indices is not None and len(objects_with_stl) > 1:
+        if len(objects_with_stl) > 12:
+            raise SlicerProfileError("Native painted modifier plate exceeds the bounded composite budget.")
+        all_world = [v for item, _ in objects_with_stl
+                     for v in validate_modifier_volumes(item.get("modifier_volumes"))]
+        if any(v.get("coordinate_space") != "world" for v in all_world):
+            raise SlicerProfileError("Multi-tool native regions require world-space coordinates.")
+    else:
+        all_world = None
+    matched_world = set()
     next_id = len(parent_objects) + 1
     identity = "1 0 0 0 1 0 0 0 1 0 0 0"
     identity4 = "1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"
     for index, ((item, _), parent) in enumerate(zip(objects_with_stl, parent_objects), start=1):
-        modifiers = validate_modifier_volumes(item.get("modifier_volumes"))
+        modifiers = all_world if all_world is not None else validate_modifier_volumes(item.get("modifier_volumes"))
         if not modifiers:
             continue
         mesh = parent.find(f"{{{NS}}}mesh")
@@ -411,8 +425,15 @@ def export_modifier_3mf_fixture(objects_with_stl, *, bed_width, bed_depth,
         for number, modifier in enumerate(modifiers, start=1):
             modifier_id = next_id
             next_id += 1
-            _add_child_mesh(resources, modifier_id, modifier, parent_bounds,
-                            parent_transform, parent_bed_z, bed_width, bed_depth)
+            try:
+                _add_child_mesh(resources, modifier_id, modifier, parent_bounds,
+                                parent_transform, parent_bed_z, bed_width, bed_depth)
+            except SlicerProfileError as exc:
+                if all_world is not None and "does not intersect its parent" in str(exc):
+                    continue
+                raise
+            if all_world is not None:
+                matched_world.add(modifier["id"])
             ET.SubElement(components, f"{{{NS}}}component", {
                 "objectid": str(modifier_id), "transform": identity,
             })
@@ -426,6 +447,12 @@ def export_modifier_3mf_fixture(objects_with_stl, *, bed_width, bed_depth,
             for key, value in sorted(modifier["settings"].items()):
                 suffix = "%" if PROCESS_FIELDS[key][2] == "%" else ""
                 ET.SubElement(part, "metadata", {"key": key, "value": f"{value}{suffix}"})
+    if all_world is not None:
+        if matched_world != {v["id"] for v in all_world}:
+            raise SlicerProfileError("A painted independent volume intersects no printable model.")
+        if sum(len(obj.findall(f"{{{NS}}}components/{{{NS}}}component"))
+               for obj in parent_objects) > 200:
+            raise SlicerProfileError("Native painted component expansion exceeds the shared plate budget.")
     ET.register_namespace("", NS)
     members["3D/3dmodel.model"] = ET.tostring(root, encoding="utf-8", xml_declaration=True)
     members["Metadata/model_settings.config"] = ET.tostring(

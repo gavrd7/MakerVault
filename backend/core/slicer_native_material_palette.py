@@ -208,7 +208,7 @@ def prepare_multimaterial_plate(
     colour_tools = native_colour_tool_maps(
         objects, printer_id=printer_id, tool_bindings=tool_bindings)
     builder = build_plate_3mf
-    if engine == "snapmakerorca" and len(objects) == 1 and objects[0].get("modifier_volumes"):
+    if engine == "snapmakerorca" and any(obj.get("modifier_volumes") for obj in objects):
         from .slicer_modifier_3mf import export_modifier_3mf_fixture
         builder = export_modifier_3mf_fixture
     project = builder(
