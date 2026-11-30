@@ -13,6 +13,7 @@ _ENGINE_VENDORS = {
     "bambustudio": "slicer_bambu_official_profiles",
     "prusaslicer": "slicer_prusa_official_profiles",
     "snapmakerorca": "slicer_snapmaker_official_profiles",
+    "elegooslicer": "slicer_elegoo_official_profiles",
 }
 
 
@@ -28,11 +29,13 @@ def native_filament_manufacturers(engine, version):
     from .slicer_bambu_official_profiles import VENDORS as BAMBU
     from .slicer_prusa_official_profiles import VENDORS as PRUSA
     from .slicer_snapmaker_official_profiles import VENDORS as SNAPMAKER
+    from .slicer_elegoo_official_profiles import VENDORS as ELEGOO
     return sorted({
         "crealityprint": CREALITY,
         "bambustudio": BAMBU,
         "prusaslicer": PRUSA,
         "snapmakerorca": SNAPMAKER,
+        "elegooslicer": ELEGOO,
     }[engine], key=str.casefold)
 
 
@@ -60,6 +63,8 @@ def search_native_filaments(engine, query="", *, brand="", version, offset=0,
         from .slicer_prusa_official_profiles import search_prusa_profiles as search
     elif engine == "snapmakerorca":
         from .slicer_snapmaker_official_profiles import search_snapmaker_profiles as search
+    elif engine == "elegooslicer":
+        from .slicer_elegoo_official_profiles import search_elegoo_profiles as search
     else:
         raise OfficialProfileError("Unsupported native filament engine.")
 
