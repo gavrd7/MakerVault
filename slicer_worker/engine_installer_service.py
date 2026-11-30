@@ -114,6 +114,7 @@ def _reviewed_orca_release():
 MAX_BYTES = 650 * 1024 * 1024
 VERSION = re.compile(r"^v?(\d+\.\d+\.\d+)$")
 BAMBU_RELEASE_VERSION = re.compile(r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}")
+ELEGOO_RELEASE_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+")
 HEX = re.compile(r"^[a-f0-9]{64}$")
 OPERATIONS = {}
 LOCK = Lock()
