@@ -416,13 +416,17 @@ class SnapmakerMappingTests(SimpleTestCase):
         item = {"instance_id":"u1-support", "asset_id":"source", "x_mm":0,"y_mm":0,
                 "z_mm":0,"rotation_deg":0,"rotation_xyz_deg":[0,0],
                 "scale_percent":100,"scale_xyz_percent":[100,100,100],
-                "process_overrides":{"enable_support":0}}
+                "process_overrides":{"enable_support":"0"}}
         job = SimpleNamespace(engine="snapmakerorca",engine_version="2.4.1",
             printer_profile=SimpleNamespace(),printer_profile_id="profile",
             printer_id="printer",filament_profile_id="filament",
             settings={"plate_objects":[item]})
         with patch("core.slicer_execution.trusted_plate_dimensions",return_value=(220,220)):
             self.assertTrue(_validate_plate_execution(job))
+        item["process_overrides"]["enable_support"] = 0
+        with self.assertRaisesRegex(SlicerExecutionError,"Invalid native per-object"):
+            _validate_plate_execution(job)
+        item["process_overrides"]["enable_support"] = "0"
         item["support_paint"] = {"version":2,"regions":[{"slot":0}]}
         with self.assertRaisesRegex(SlicerExecutionError,"cannot be disabled"):
             _validate_plate_execution(job)

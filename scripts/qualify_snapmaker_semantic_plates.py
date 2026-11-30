@@ -378,7 +378,7 @@ def qualify(binary, presets):
                                 preserve_native_placement=True,return_source=True)
             item.pop("support_paint",None)
             item.update(x_mm=x,instance_id=f"support-{index}",
-                        process_overrides={"enable_support":int(bool(index)==reversed_support)})
+                        process_overrides={"enable_support":"1" if bool(index)==reversed_support else "0"})
             source_models.append((item,mesh))
         support_presets=deepcopy(presets)
         support_presets["process"].update(enable_support="1",support_type="normal(auto)")

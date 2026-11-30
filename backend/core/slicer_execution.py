@@ -808,6 +808,12 @@ def _validate_plate_execution(job):
         allowed_object_keys = (VERIFIED_OBJECT_PROCESS_KEYS | {"enable_support"}
                                if job.engine == "snapmakerorca" and job.engine_version == "2.4.1"
                                else VERIFIED_OBJECT_PROCESS_KEYS)
+        if job.engine == "snapmakerorca":
+            from .slicer_process_settings import validate_process_overrides
+            try:
+                validate_process_overrides(overrides)
+            except ValueError as exc:
+                raise SlicerExecutionError("Invalid native per-object process setting.") from exc
         if set(overrides) - allowed_object_keys:
             raise SlicerExecutionError(
                 "This draft uses per-object settings that have not passed real Orca "
