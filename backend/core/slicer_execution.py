@@ -1578,7 +1578,9 @@ def process_queued_job(job_id):
             try:
                 audit_elegoo_canvas_plate(
                     output, source_models, material_result["native_tool_indices"],
-                    bed_width=width, bed_depth=depth)
+                    bed_width=width, bed_depth=depth,
+                    tool_bindings=material_result["tool_bindings"],
+                    printer_id=job.printer_id)
             except (ValueError, MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError(
                     "Native Elegoo CANVAS G-code does not deposit each assigned "
