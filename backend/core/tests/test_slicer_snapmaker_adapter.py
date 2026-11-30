@@ -418,7 +418,8 @@ class SnapmakerMappingTests(SimpleTestCase):
                 "scale_percent":100,"scale_xyz_percent":[100,100,100],
                 "process_overrides":{"enable_support":0}}
         job = SimpleNamespace(engine="snapmakerorca",engine_version="2.4.1",
-            printer_profile_id="profile",printer_id="printer",filament_profile_id="filament",
+            printer_profile=SimpleNamespace(),printer_profile_id="profile",
+            printer_id="printer",filament_profile_id="filament",
             settings={"plate_objects":[item]})
         with patch("core.slicer_execution.trusted_plate_dimensions",return_value=(220,220)):
             self.assertTrue(_validate_plate_execution(job))

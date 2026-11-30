@@ -1605,7 +1605,9 @@ export default function SlicerPrepareWorkspace({
           <small>Object overrides inherit Global values unless changed.
             {String(engine || "").split(" ")[0] === "prusaslicer"
               ? "PrusaSlicer supports per-object wall loops, top/bottom shell layers and infill density. Other print settings remain available at Global scope."
-              : "Wall loops and sparse infill density are verified per-object controls. Other Object settings can be saved in drafts but remain unavailable for slicing until verified."}</small>
+              : String(engine || "").split(" ")[0] === "snapmakerorca"
+                ? "Snapmaker Orca maps per-object walls, infill density and support enablement. Painted support cannot be disabled on the same model. Other controls remain available globally."
+                : "Wall loops and sparse infill density are verified per-object controls. Other Object settings can be saved in drafts but remain unavailable for slicing until verified."}</small>
 
           <div className="slicerModifierDrafts" aria-label="Regional volume settings">
             <strong>Regional slicing settings</strong>

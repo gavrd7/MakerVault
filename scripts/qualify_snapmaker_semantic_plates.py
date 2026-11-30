@@ -366,7 +366,8 @@ def qualify(binary, presets):
                 if "E" in values:
                     delta=values["E"] if relative else values["E"]-e
                     e=e+values["E"] if relative else values["E"]
-                    if ("support" in role and delta>1e-6 and x is not None
+                    if (instruction.startswith(("G1 ","G01 ")) and "support" in role
+                            and delta>1e-6 and x is not None
                             and y is not None and xmin<=x<=xmax and ymin<=y<=ymax):
                         count+=1
         return count
