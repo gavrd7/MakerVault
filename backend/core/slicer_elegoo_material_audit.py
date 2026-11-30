@@ -16,6 +16,10 @@ def audit_elegoo_canvas_plate(output, source_models, native_tool_indices, *,
             not isinstance(native_tool_indices, (list, tuple)) or
             not 1 <= len(source_models) == len(native_tool_indices) <= 12):
         raise MaterialGcodeAuditError("Invalid Elegoo CANVAS source/material mapping.")
+    if any(not isinstance(source, tuple) or len(source) != 2
+           or not isinstance(source[0], dict) or not isinstance(source[1], bytes)
+           for source in source_models):
+        raise MaterialGcodeAuditError("Invalid Elegoo source-model identity.")
     paintings = [bool((item.get("colour_paint") or {}).get("regions"))
                  for item, _ in source_models]
     if len(source_models) == 1 and not paintings[0]:
