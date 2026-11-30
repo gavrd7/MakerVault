@@ -166,6 +166,8 @@ def main():
                         help="Validate the actual isolated worker job envelope")
     parser.add_argument("--vendor", default="Elegoo", help="Native upstream catalogue name")
     parser.add_argument("--printer", default="cc", help="Exact native machine profile name (or cc/cc2 for Elegoo)")
+    parser.add_argument("--two-tool-plate", action="store_true",
+                        help="Qualify actual CC2 MMS two-tool G-code from MakerVault native 3MF")
     parser.add_argument("--variable-layers", action="store_true",
                         help="Qualify single-model variable Z layer bands")
     parser.add_argument("--multi-object", action="store_true",
@@ -177,8 +179,8 @@ def main():
     args = parser.parse_args()
     if args.reverse_object_settings and not args.multi_object:
         parser.error("Reverse settings require the native two-object project")
-    if args.variable_layers and args.multi_object:
-        parser.error("Variable layer fixture is separate from the two-object test")
+    if sum(bool(v) for v in (args.variable_layers, args.multi_object, args.two_tool_plate)) > 1:
+        parser.error("Select only one specialised native 3MF acceptance fixture")
     from slicer_worker.orca_runner import run_orca
     from scripts.probe_snapmaker_native import verify_gcode
     runtime = args.apprun.resolve(strict=True)
@@ -206,6 +208,22 @@ def main():
         input_blob = build_plate_3mf(objects, bed_width=220, bed_depth=220)
         validate_worker_3mf(input_blob)
         model_format = "3mf"
+    if args.two_tool_plate:
+        from core.slicer_plate_3mf import build_plate_3mf
+        from slicer_worker.three_mf_validation import validate_worker_3mf
+        from scripts.build_slicer_multimodel_fixture import cube_fixture_stl
+        cubes = cube_fixture_stl(20)
+        rows = [
+            ({"instance_id": f"elegoo-mms-tool-{i}", "x_mm": x, "y_mm": 0,
+              "z_mm": 0, "rotation_deg": 0, "scale_percent": 100,
+              "rotation_xyz_deg": [0, 0],
+              "scale_xyz_percent": [100, 100, 100]}, cubes)
+            for i, x in enumerate((-35, 35))
+        ]
+        input_blob = build_plate_3mf(
+            rows, bed_width=220, bed_depth=220, native_tool_indices=[0, 1])
+        validate_worker_3mf(input_blob, native_tool_count=2)
+        model_format = "3mf"
     if args.variable_layers:
         from core.slicer_plate_3mf import build_plate_3mf
         from slicer_worker.three_mf_validation import validate_worker_3mf
@@ -222,6 +240,12 @@ def main():
         validate_worker_3mf(input_blob)
         model_format = "3mf"
     profiles = native_profiles(args.profiles, args.printer, args.vendor)
+    if args.two_tool_plate and (
+        args.vendor != "Elegoo" or args.printer != "cc2"
+        or str(profiles["printer"].get("support_mms")) != "1"
+        or "M6211" not in str(profiles["printer"].get("change_filament_gcode", ""))
+    ):
+        raise ValueError("Two-tool acceptance requires original native CC2 MMS machine capability")
     if args.validate_worker_envelope:
         # Exercise the production worker's request validation, not a
         # duplicate imitation of the transport contract.
@@ -237,6 +261,9 @@ def main():
             "printer_profile": packed(json.dumps(profiles["printer"]).encode()),
             "filament_profile": packed(json.dumps(profiles["filament"]).encode()),
             "process_profile": packed(json.dumps(profiles["process"]).encode()),
+            **({"filament_profiles": [
+                packed(json.dumps(profiles["filament"]).encode()) for _ in range(2)
+            ]} if args.two_tool_plate else {}),
         }
         decoded = _decode_payload(payload)
         if decoded["model"] != input_blob or any(
@@ -249,8 +276,28 @@ def main():
         (workdir / ("input." + model_format)).write_bytes(input_blob)
         for kind, profile in profiles.items():
             (workdir / (kind + ".json")).write_text(json.dumps(profile), encoding="utf-8")
+        if args.two_tool_plate:
+            # The official machine is unchanged. Reusing a single native
+            # filament preset isolates native logical tool behavior without
+            # claiming that two different physical materials were validated.
+            filament = (workdir / "filament.json").read_bytes()
+            for i in range(2):
+                (workdir / f"filament-{i}.json").write_bytes(filament)
         result = run_orca(runtime, workdir, timeout_seconds=180)
         proof = verify_gcode(Path(result["gcode_path"]).parent)
+        if args.two_tool_plate:
+            from slicer_worker.material_gcode_audit import (
+                expected_native_tools, verify_multi_material_output,
+                verify_two_object_tool_regions)
+            raw = Path(result["gcode_path"]).read_bytes()
+            if expected_native_tools(input_blob) != {0, 1}:
+                raise ValueError("Elegoo MMS 3MF lost the independent material mappings")
+            verify_multi_material_output(raw, {0, 1})
+            proof["native_cc2_material_regions"] = verify_two_object_tool_regions(
+                raw, left_tool=0, right_tool=1)
+            proof["native_cc2_m6211_present"] = b"M6211 T" in raw
+            if not proof["native_cc2_m6211_present"]:
+                raise ValueError("Official native CC2 MMS change macro was lost")
         if args.variable_layers:
             proof["variable_layer_proof"] = verify_native_layer_bands(
                 Path(result["gcode_path"]).read_bytes())
