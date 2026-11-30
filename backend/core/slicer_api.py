@@ -1438,7 +1438,7 @@ def official_profiles(request):
             return JsonResponse({
                 "engine": selected,
                 "vendors": (provider[0](version) if selected in {"orcaslicer", "crealityprint", "bambustudio"} or
-                            (selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION) else provider[0]()) if provider else [],
+                            (selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION) or selected == "snapmakerorca" else provider[0]()) if provider else [],
                 "versions": approved_catalogue_versions(selected),
                 "selected_version": version,
                 "source_engine_version": selected_release.version,
@@ -1526,14 +1526,14 @@ def official_profiles(request):
                                     if (selected == "crealityprint" and version != OFFICIAL_CRE_VERSION) or
                                        (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) else
                                     model_catalogues[selected](request.GET.get(
-                                         "vendor", "PrusaResearch" if selected == "prusaslicer" else "Creality")))
+                                         "vendor", "PrusaResearch" if selected == "prusaslicer" else "Snapmaker" if selected == "snapmakerorca" else "Creality")))
                 if chosen_model not in catalogue_models:
                     return _error("Choose a printer model listed in the official catalogue.")
                 printer_model = chosen_model
             args = (
                 request.GET.get("q", ""),
                 request.GET.get("kind", "printer"),
-                request.GET.get("vendor", "PrusaResearch" if selected == "prusaslicer" else "Creality"),
+                request.GET.get("vendor", "PrusaResearch" if selected == "prusaslicer" else "Snapmaker" if selected == "snapmakerorca" else "Creality"),
             )
             slot_discovery = request.GET.get("slot_discovery") == "1"
             if slot_discovery and (selected != "orcaslicer" or not printer_id):
@@ -1594,7 +1594,7 @@ def official_profiles(request):
             raise ValueError("Official provider configuration differs from the reviewed release.")
         version, source, ref = release.version, release.source, release.ref
         kind = selection.get("kind")
-        vendor = selection.get("vendor", "PrusaResearch" if engine == "prusaslicer" else "Creality")
+        vendor = selection.get("vendor", "PrusaResearch" if engine == "prusaslicer" else "Snapmaker" if engine == "snapmakerorca" else "Creality")
         name = selection.get("name")
         subpath = selection.get("sub_path")
         if not isinstance(name, str) or len(name) > 200:
