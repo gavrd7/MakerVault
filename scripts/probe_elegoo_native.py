@@ -52,6 +52,55 @@ def native_profiles(root, model, vendor="Elegoo"):
 
 
 
+def verify_native_layer_bands(raw):
+    """Require real positive-E layers with both requested native Z schedules."""
+    z = e = 0.0
+    relative_z = relative_e = False
+    layers = set()
+    cmd = re.compile(r"^\\s*(G0?0|G0?1|G90|G91|G92|M82|M83)(?=\\s|$)", re.I)
+    words_rx = re.compile(r"(?:^|\\s)([ZE])([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))(?=\\s|$)", re.I)
+    for line in raw.decode("utf-8", "strict").splitlines():
+        code = line.partition(";")[0].strip().upper()
+        found = cmd.match(code)
+        if not found:
+            continue
+        op = found.group(1)
+        if op in {"G90", "G91"}:
+            relative_z = op == "G91"
+            continue
+        if op in {"M82", "M83"}:
+            relative_e = op == "M83"
+            continue
+        words = {k: float(v) for k, v in words_rx.findall(code)}
+        if op == "G92":
+            z, e = words.get("Z", z), words.get("E", e)
+            continue
+        next_z = z + words["Z"] if relative_z and "Z" in words else words.get("Z", z)
+        next_e = words.get("E")
+        delta = next_e if relative_e else next_e - e if next_e is not None else 0.0
+        if next_e is not None:
+            e = e + next_e if relative_e else next_e
+        if op in {"G1", "G01"} and next_e is not None and delta > 1e-6:
+            if not math.isfinite(next_z):
+                raise ValueError("Nonfinite native Elegoo layer height")
+            layers.add(round(next_z, 4))
+        z = next_z
+        if len(layers) > 10000:
+            raise ValueError("Native Elegoo variable layer fixture exceeds layer count")
+    heights = sorted(layers)
+    schedules = []
+    for low, high, expected in ((2, 8, .12), (11, 17, .24)):
+        steps = [
+            round(b-a, 4) for a,b in zip(heights, heights[1:])
+            if low + .5 < a < b < high - .5
+        ]
+        count = sum(abs(step-expected) < .015 for step in steps)
+        if count < 4:
+            raise ValueError(f"Native Elegoo ignored variable-layer height {expected}")
+        schedules.append({"requested_mm": expected, "matching_positive_e_steps": count})
+    return {"native_variable_layers": schedules, "deposited_layer_count": len(layers)}
+
+
 def verify_independent_object_extrusion(raw):
     """Require separated positive-E paths from both native 3MF objects."""
     positions = []
@@ -203,8 +252,7 @@ def main():
         result = run_orca(runtime, workdir, timeout_seconds=180)
         proof = verify_gcode(Path(result["gcode_path"]).parent)
         if args.variable_layers:
-            from slicer_worker.prusa_gcode_audit import audit_variable_layers
-            proof["variable_layer_proof"] = audit_variable_layers(
+            proof["variable_layer_proof"] = verify_native_layer_bands(
                 Path(result["gcode_path"]).read_bytes())
         if args.multi_object:
             proof.update(verify_independent_object_extrusion(
