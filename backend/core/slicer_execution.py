@@ -270,7 +270,7 @@ def _check_profile_integrity(profile, job, kind):
         inspection = inspect_native_profile(profile.file_asset, profile.engine)
         if inspection["sha256"] != profile.content_sha256:
             raise SlicerExecutionError("Native profile contents changed after import.")
-        if profile.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"}:
+        if profile.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"}:
             resolved_native_profile(profile)
     except (SlicerProfileError, ValueError, OSError) as exc:
         raise SlicerExecutionError("Native profile is invalid or its parent presets are incomplete: " +
@@ -772,7 +772,7 @@ def _validate_plate_execution(job):
         if objects and not 1 <= len(objects) <= 200:
             raise SlicerExecutionError("Prusa plate model count is invalid.")
         return True
-    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"}:
+    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"}:
         raise SlicerExecutionError("This engine does not yet support native build-plate slicing.")
     # Bambu and Orca both import 3MF per-object extruder settings and native
     # paint_color facets. Other object-specific channels follow the same
@@ -1255,7 +1255,7 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "The selected Snapmaker U1 native tool presets or plate temperatures are incompatible: "
                     + str(exc)) from exc
-        if job.engine == "orcaslicer":
+        if job.engine in {"orcaslicer", "elegooslicer"}:
             stage = "checking native printer/process compatibility"
             profiles[0] = _execution_printer_profile(
                 job.printer_profile, profiles[0], profiles[2]
