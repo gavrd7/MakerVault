@@ -122,6 +122,19 @@ jobs:
           timeout 300s python3 -m slicer_worker.modifier_acceptance_probe \
             --engine elegooslicer --fixtures /tmp/elegoo-modifiers \
             --binary /tmp/elegoo-extract/squashfs-root/AppRun --production-validator
+      - name: Qualify Elegoo composite modifiers and negative-volume subtraction
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH=.:backend
+          python3 scripts/build_native_composite_fixture.py --output-dir /tmp/elegoo-composite
+          cp /tmp/elegoo-modifiers/printer.json /tmp/elegoo-composite/printer.json
+          cp /tmp/elegoo-modifiers/filament.json /tmp/elegoo-composite/filament.json
+          cp /tmp/elegoo-modifiers/process.json /tmp/elegoo-composite/process.json
+          timeout 300s python3 -m slicer_worker.composite_acceptance_probe \
+            --fixtures /tmp/elegoo-composite \
+            --binary /tmp/elegoo-extract/squashfs-root/AppRun \
+            --engine elegooslicer
       - name: Record native qualification boundary
         if: always()
         run: |
