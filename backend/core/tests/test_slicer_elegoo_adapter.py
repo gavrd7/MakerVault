@@ -62,6 +62,15 @@ class NativeElegooCanvasAdapterTests(SimpleTestCase):
             with self.subTest(changed=changed), self.assertRaises(SlicerProfileError):
                 self.prepare(machine={**self.machine, **changed})
 
+    def test_missing_colour_is_not_silently_replaced_with_generic_orange(self):
+        with self.assertRaisesRegex(SlicerProfileError, "filament colour"):
+            self.prepare(colours=["#123456", None])
+        result = json.loads(self.prepare(
+            materials=[self.materials[0],
+                       {**self.materials[1], "default_filament_colour": ["#FADD4D"]}],
+            colours=["#123456", None]))
+        self.assertEqual(result["filament_colour"], ["#123456", "#FADD4D"])
+
     def test_bad_filament_vectors_and_ownership_fail_closed(self):
         for changed in (
             {"filament_diameter": ["NaN"]},
