@@ -69,12 +69,15 @@ def _audit_seam_regions(starts, paint, item, width, depth):
     hits = [0, 0]
     if len(starts)*sum(map(len, masks)) > 8_000_000:
         raise MaterialGcodeAuditError("U1 painted seam verification exceeds the geometry budget.")
-    for z, start in starts.items():
+    for z, (start, wall_width) in starts.items():
         for slot, triangles in enumerate(masks):
             edges = _cavity_edges(triangles, z)
             if edges:
                 samples[slot] += 1
-                hits[slot] += _near_section(start, edges, tolerance=1.5)
+                # A blocker excludes the painted patch. Nearby allowed surface
+                # must not count as blocked unless the deposited bead touches it.
+                tolerance = wall_width/2 + .05 if slot else 1.5
+                hits[slot] += _near_section(start, edges, tolerance=tolerance)
     for slot in (0, 1):
         if masks[slot] and (samples[slot] < 3 or
                 (hits[slot] < .8*samples[slot] if slot == 0 else hits[slot] > .2*samples[slot])):
@@ -114,6 +117,8 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None)
     prev_e = 0.
     abs_e, abs_xyz = True, True
     role = ""
+    wall_width = None
+    needs_width = direction is None and any(region["slot"] == 1 for region in paint["regions"])
     first_by_layer = {}
     try:
         for idx, raw in enumerate(io.BytesIO(gcode)):
@@ -123,6 +128,10 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None)
             note = annotation.strip().lower()
             if note.startswith(("feature:", "type:")):
                 role = note.partition(":")[2].strip()
+            if needs_width and note.startswith("width:"):
+                wall_width = float(note.partition(":")[2])
+                if not math.isfinite(wall_width) or not 0 < wall_width <= 5:
+                    raise MaterialGcodeAuditError("Invalid native U1 extrusion width.")
             instruction = instruction.strip().upper()
             if not instruction:
                 continue
@@ -178,7 +187,9 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None)
                        for point in (previous, xyz)):
                     continue
             if direction is None:
-                first_by_layer[layer] = (previous["X"], previous["Y"])
+                if needs_width and wall_width is None:
+                    raise MaterialGcodeAuditError("Native U1 seam-blocker output lacks extrusion width.")
+                first_by_layer[layer] = ((previous["X"], previous["Y"]), wall_width)
                 continue
             axis = "Y" if direction in ("front", "back") else "X"
             first_by_layer[layer] = (previous[axis] + xyz[axis]) / 2

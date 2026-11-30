@@ -70,12 +70,12 @@ def qualify(binary, presets):
     from core.slicer_snapmaker_semantic_audit import audit_snapmaker_semantic_output
 
     # Bed rotation makes the painted front/back patches oblique in machine coordinates.
-    for mode in ("partial", "blocker", "opposed"):
+    for mode in ("partial", "blocker", "partial-blocker", "opposed"):
         _, (obj, mesh) = make("seam", full_facet=True, preserve_native_placement=True,
-                              return_source=True, seam_blocker=mode == "blocker")
+                              return_source=True, seam_blocker=mode in ("blocker", "partial-blocker"))
         obj["rotation_deg"] = 31
         masks = obj["seam_paint"]["regions"]
-        if mode == "partial":
+        if mode in ("partial", "partial-blocker"):
             for patch in masks[0]["patches"]:
                 points = patch["polygon"]
                 centre = [sum(p[k] for p in points)/len(points) for k in range(3)]
@@ -88,7 +88,7 @@ def qualify(binary, presets):
         source = (obj, mesh)
         output, _ = slice_plate(binary, presets, [source], colour=False)
         audit_snapmaker_seam(output, source, **bed)
-        if mode == "blocker":
+        if mode in ("blocker", "partial-blocker"):
             enforced = deepcopy(obj)
             enforced["seam_paint"]["regions"][0]["slot"] = 0
             control, _ = slice_plate(binary, presets, [(enforced, mesh)], colour=False)

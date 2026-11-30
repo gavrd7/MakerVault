@@ -5,9 +5,12 @@
 The native acceptance suite checks the following combinations against the emitted U1 G-code.
 
 - One upright model can carry seam, support and fuzzy-skin enforcers on distinct faces. The tests measure wall starts, support extrusion beneath a ledge and texture on a separate wall.
+- Rotated models can carry partial seam enforcers, blockers or opposing masks. For these cases the audit compares native outer-wall starts with the original painted polygons at each sampled layer.
+- Wall-loop and density overrides reuse MakerVault’s native modifier volumes. One-wall and five-wall test slices differ in deposition inside the selected region, including on a colour-painted model.
+- A four-head model with a cutter can carry seam or support and fuzzy painting. Prime tower relocation on a two-colour seam-painted model moves the generated tower by the requested XY displacement.
 - Opposing support masks on two separate horizontal ledges switch native support generation to automatic. Swapping the masks switches which ledge receives support.
 - Seam enforcers can coexist with variable layer bands or with plate-space negative volumes. All six cutter primitives and a two-cutter plate are covered in single-material and two-material runs.
-- Separated models can use independent layer schedules. This includes a colour-painted model alongside an unpainted neighbour. For multi-tool plates with differing schedules, disable the prime tower in process settings. The official 2.4.1 CLI rejected the corresponding tower-enabled fixture with exit 205.
+- Separated models can use independent layer schedules. This includes a colour-painted model alongside an unpainted neighbour. For multi-tool plates with differing schedules, disable the prime tower in process settings. The official 2.4.1 CLI rejected the tower-enabled fixture with exit 205 and reported that all objects must use the same variable layer height when using a prime tower.
 
 The reproducible cases are in `scripts/qualify_snapmaker_semantic_plates.py`. Physical U1 print validation remains tracked in issue #37.
 
