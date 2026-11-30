@@ -640,7 +640,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
 
 
   useEffect(() => {
-    if (!materialHint || !["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"].includes(form.engine)) {
+    if (!materialHint || !["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"].includes(form.engine)) {
       setMaterialProfileMatches(null);
       return undefined;
     }
@@ -648,7 +648,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setMaterialProfileMatches({ material: materialHint, loading: true });
     const params = new URLSearchParams({
       engine: form.engine, kind: "filament",
-      vendor: form.engine === "orcaslicer" ? "OrcaFilamentLibrary" : form.engine === "bambustudio" ? "BBL" : form.engine === "snapmakerorca" ? "Snapmaker" : "Creality",
+      vendor: form.engine === "orcaslicer" ? "OrcaFilamentLibrary" : form.engine === "bambustudio" ? "BBL" : form.engine === "snapmakerorca" ? "Snapmaker" : form.engine === "elegooslicer" ? "Elegoo" : "Creality",
       version: form.engine_version, q: materialHint,
     });
     apiFetch("/api/printing/slicer/official-profiles/?" + params)
@@ -675,7 +675,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   }
 
   useEffect(() => {
-    const id = ["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"].includes(form.engine) ? form.printer_profile_id : "";
+    const id = ["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"].includes(form.engine) ? form.printer_profile_id : "";
     if (!id) {
       setNativePlate(null);
       return undefined;
@@ -700,7 +700,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setForm(current => ({...current, plate: "default"}));
   }, [form.engine, form.printer_profile_id, bedTypes, form.plate]);
   useEffect(() => {
-    if(!["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"].includes(form.engine) || !bedTypes?.default ||
+    if(!["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"].includes(form.engine) || !bedTypes?.default ||
         userChosePlateRef.current) return;
     setForm(current => current.plate==="default" ?
       {...current,plate:bedTypes.default} : current);
@@ -1125,7 +1125,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
               ...(flushSettings ? {flush_settings:flushSettings} : {}),
               ...(slotFilamentProfiles.length ? {slot_filament_profiles:slotFilamentProfiles} : {}),
               ...(prusaNativeOffline ? {prusa_native_tools:prusaNativeTools,multi_material_test:true} : {}),
-              ...(["orcaslicer","prusaslicer","snapmakerorca"].includes(form.engine)?{process_overrides:processOverrides}:{}),
+              ...(["orcaslicer","prusaslicer","snapmakerorca","elegooslicer"].includes(form.engine)?{process_overrides:processOverrides}:{}),
             },
           };
           // Each plate is independently checked and admitted by the server.
@@ -1176,7 +1176,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             ...(flushSettings ? { flush_settings: flushSettings } : {}),
             ...(slotFilamentProfiles.length && !prusaNativeOffline ? {slot_filament_profiles:slotFilamentProfiles} : {}),
             ...(prusaNativeOffline ? {prusa_native_tools:prusaNativeTools} : {}),
-            ...(["orcaslicer", "prusaslicer", "snapmakerorca"].includes(form.engine) ? { process_overrides: processOverrides } : {}) },
+            ...(["orcaslicer", "prusaslicer", "snapmakerorca", "elegooslicer"].includes(form.engine) ? { process_overrides: processOverrides } : {}) },
         },
       });
       savedJob = job;
@@ -1382,7 +1382,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         [imported.kind + "_preset"]: imported.name,
       }));
       setOfficialImportNotice(imported.name + " imported as a " + imported.kind + " profile for " + imported.engine_version + ". You can select another profile type or return to your selected profiles.");
-      setNotice("Official " + ({ crealityprint: "Creality Print", bambustudio: "Bambu Studio", prusaslicer: "PrusaSlicer", snapmakerorca: "Snapmaker Orca", orcaslicer: "OrcaSlicer" }[imported.engine] || imported.engine) +
+      setNotice("Official " + ({ crealityprint: "Creality Print", bambustudio: "Bambu Studio", prusaslicer: "PrusaSlicer", snapmakerorca: "Snapmaker Orca", elegooslicer: "Elegoo Slicer", orcaslicer: "OrcaSlicer" }[imported.engine] || imported.engine) +
         " profile imported" + (imported.is_default ? " and saved as your default" : "") +
         ". " + Math.max(0, (result.parent_chain_length || 1) - 1) +
         " required parent preset(s) were included. The isolated worker will validate the profiles when slicing.");
@@ -1415,7 +1415,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   }
 
   async function saveInteractiveProcessProfile(name) {
-    if (!canPrepare || busy || loading || !["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"].includes(form.engine) ||
+    if (!canPrepare || busy || loading || !["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"].includes(form.engine) ||
         !form.process_profile_id || !Object.keys(processOverrides).length) {
       throw new Error("Choose an installed engine process profile and change a supported setting first.");
     }
@@ -1918,14 +1918,14 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           <SlicerBedTypePicker value={form.plate} onChange={choosePlate}
             disabled={!canPrepare||busy} options={availablePlateOptions} compact/>
           {bedTypes?.default && <small>Printer's native default: {ORCA_PLATE_TYPES.find(([key])=>key===bedTypes.default)?.[1]||bedTypes.default}.</small>}
-          {["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"].includes(form.engine) && bedTypes && !bedTypes.default && <small>
+          {["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"].includes(form.engine) && bedTypes && !bedTypes.default && <small>
             This printer profile does not declare a reliable default plate.
             Choose the actual fitted surface manually. These generic illustrations
             do not confirm physical compatibility; the selected filament must
             declare temperatures for that surface.
           </small>}
         </div>
-      {["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"].includes(form.engine) && nativePlate?.id === form.printer_profile_id &&
+      {["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"].includes(form.engine) && nativePlate?.id === form.printer_profile_id &&
         <div className="slicerNativeVolume" aria-label="Native slicer build volume">
           <strong>Build volume</strong>
           <span>{nativePlate.loading ? "Loading…" :
@@ -1947,7 +1947,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         <strong>Filament match: {materialHint}</strong>
         <p>The selected spool is {materialHint}. Matching native filament presets are preferred; other materials won't be auto-selected.</p>
         {materialProfileMatches?.results && <p>
-          {materialProfileMatches.results.total_matches} official {materialHint} candidates found for {form.engine === "crealityprint" ? "Creality Print" : form.engine === "snapmakerorca" ? "Snapmaker Orca" : "OrcaSlicer"}.
+          {materialProfileMatches.results.total_matches} official {materialHint} candidates found for {form.engine === "crealityprint" ? "Creality Print" : form.engine === "snapmakerorca" ? "Snapmaker Orca" : form.engine === "elegooslicer" ? "Elegoo Slicer" : "OrcaSlicer"}.
         </p>}
         <button type="button" disabled={materialProfileMatches?.loading}
           onClick={() => openOfficialSearch("filament")}>
