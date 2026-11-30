@@ -575,7 +575,7 @@ def _validate_plate_execution(job):
                     job.engine == "snapmakerorca" and (len(objects) > 1 or
                     bool((objects[0].get("colour_paint") or {}).get("regions"))))):
             raise SlicerExecutionError(
-                "Variable layer slicing is unavailable for this model and material configuration.")
+                "Variable layer slicing requires one model for this engine and material configuration.")
         # Genuine Prusa binary evidence and the existing per-object G-code
         # Z-extrusion audit prove independent layer schedules across the plate.
         # All source models must
