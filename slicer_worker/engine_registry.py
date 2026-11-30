@@ -119,8 +119,8 @@ def configured_engines():
             continue
         if key == "snapmakerorca" and version != "2.4.1":
             continue  # Only the pinned official Snapmaker fork is admitted.
-        if key == "elegooslicer" and version != "1.5.3.5":
-            continue  # No unreviewed Elegoo runtime versions in this worker.
+        if key == "elegooslicer" and (stored is None or not re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+", version)):
+            continue  # Elegoo builds must originate from the verified installer store.
         if key == "bambustudio":
             if version == BAMBU_VERSION:
                 if digest != BAMBU_RUNTIME_SHA256:
