@@ -1,0 +1,70 @@
+"""Offline qualification of the unchanged official Elegoo Slicer runtime.
+
+Use the existing Orca worker, not a separate slicing implementation.
+The caller supplies a SHA-verified extracted AppRun and official profile tree.
+"""
+import argparse
+import json
+from pathlib import Path
+import shutil
+import tempfile
+
+VERSION = "1.5.3.5"
+MODELS = {
+    "cc": "Elegoo Centauri Carbon 0.4 nozzle",
+    "cc2": "Elegoo Centauri Carbon 2 0.4 nozzle",
+}
+
+
+def resolve_profile(root, manifest, kind, name, seen=()):
+    if name in seen or len(seen) >= 16:
+        raise ValueError("Circular or excessively deep native profile inheritance")
+    index = {row["name"]: row["sub_path"] for row in manifest[kind + "_list"]}
+    base = (root / "Elegoo").resolve()
+    path = (base / index[name]).resolve()
+    if not path.is_relative_to(base) or path.suffix != ".json":
+        raise ValueError("Invalid native profile path")
+    payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    if payload.get("name") != name:
+        raise ValueError("Native profile identity mismatch")
+    parent = payload.pop("inherits", None)
+    if parent:
+        inherited = resolve_profile(root, manifest, kind, parent, seen + (name,))
+        inherited.update(payload)
+        return inherited
+    return payload
+
+
+def native_profiles(root, model):
+    manifest = json.loads((root / "Elegoo.json").read_text(encoding="utf-8-sig"))
+    machine = resolve_profile(root, manifest, "machine", MODELS[model])
+    process = resolve_profile(root, manifest, "process", machine["default_print_profile"])
+    filament = resolve_profile(root, manifest, "filament", machine["default_filament_profile"][0])
+    return {"printer": machine, "process": process, "filament": filament}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apprun", type=Path, required=True)
+    parser.add_argument("--profiles", type=Path, required=True)
+    parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument("--printer", choices=MODELS, default="cc")
+    args = parser.parse_args()
+    from slicer_worker.orca_runner import run_orca
+    from scripts.probe_snapmaker_native import verify_gcode
+    runtime = args.apprun.resolve(strict=True)
+    model = args.model.resolve(strict=True)
+    if model.suffix.lower() != ".stl":
+        parser.error("Baseline qualification requires an STL fixture")
+    profiles = native_profiles(args.profiles, args.printer)
+    with tempfile.TemporaryDirectory(prefix="elegoo-native-") as tmp:
+        workdir = Path(tmp)
+        shutil.copyfile(model, workdir / "input.stl")
+        for kind, profile in profiles.items():
+            (workdir / (kind + ".json")).write_text(json.dumps(profile), encoding="utf-8")
+        result = run_orca(runtime, workdir, timeout_seconds=180)
+        print(json.dumps(verify_gcode(Path(result["gcode_path"]).parent), sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
