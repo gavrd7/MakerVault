@@ -121,7 +121,7 @@ jobs:
           PY
           timeout 300s python3 -m slicer_worker.modifier_acceptance_probe \
             --engine elegooslicer --fixtures /tmp/elegoo-modifiers \
-            --binary /tmp/elegoo-extract/squashfs-root/AppRun
+            --binary /tmp/elegoo-extract/squashfs-root/AppRun --production-validator
       - name: Record native qualification boundary
         if: always()
         run: |
