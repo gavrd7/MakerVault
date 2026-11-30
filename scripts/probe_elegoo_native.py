@@ -168,6 +168,8 @@ def main():
     parser.add_argument("--printer", default="cc", help="Exact native machine profile name (or cc/cc2 for Elegoo)")
     parser.add_argument("--two-tool-plate", action="store_true",
                         help="Qualify actual CC2 MMS two-tool G-code from MakerVault native 3MF")
+    parser.add_argument("--distinct-canvas-filaments", action="store_true",
+                        help="Test two genuinely different official ECC2 native material profiles")
     parser.add_argument("--probe-canvas-tower", action="store_true",
                         help="Observe native CANVAS tower positioning with the production material vectors")
     parser.add_argument("--probe-canvas-flush", action="store_true",
@@ -183,6 +185,8 @@ def main():
     parser.add_argument("--evidence-file", type=Path,
                         help="Write bounded offline G-code audit evidence to a JSON file")
     args = parser.parse_args()
+    if args.distinct_canvas_filaments and not (args.seed_native_vectors and args.two_tool_plate):
+        parser.error("Distinct CANVAS filament qualification requires production vector preparation")
     if (args.probe_canvas_tower or args.probe_canvas_flush) and not (args.seed_native_vectors and args.two_tool_plate):
         parser.error("Native CANVAS tower/flush research needs the production two-tool vectors")
     if args.seed_native_vectors and not args.two_tool_plate:
@@ -256,13 +260,19 @@ def main():
         or "M6211" not in str(profiles["printer"].get("change_filament_gcode", ""))
     ):
         raise ValueError("Two-tool acceptance requires original native CC2 MMS machine capability")
+    selected_canvas_filaments = [profiles["filament"], profiles["filament"]]
+    if args.distinct_canvas_filaments:
+        manifest = json.loads((args.profiles / "Elegoo.json").read_text(encoding="utf-8-sig"))
+        selected_canvas_filaments[1] = resolve_profile(
+            args.profiles, manifest, "filament", "Elegoo PLA PRO @ECC2")
     if args.seed_native_vectors:
         from core.slicer_elegoo_adapter import prepare_canvas_process
         encoded = {key: json.dumps(value).encode("utf-8")
                    for key, value in profiles.items()}
         profiles["process"] = json.loads(prepare_canvas_process(
             encoded["printer"], encoded["process"],
-            [encoded["filament"]] * 2, ["#7C7D7E", "#FADD4D"]))
+            [json.dumps(item).encode("utf-8") for item in selected_canvas_filaments],
+            ["#7C7D7E", "#FADD4D"]))
     if args.probe_canvas_tower:
         profiles["process"].update({
             "enable_prime_tower": "1",
@@ -300,7 +310,7 @@ def main():
             "filament_profile": packed(json.dumps(profiles["filament"]).encode()),
             "process_profile": packed(json.dumps(profiles["process"]).encode()),
             **({"filament_profiles": [
-                packed(json.dumps(profiles["filament"]).encode()) for _ in range(2)
+                packed(json.dumps(material).encode()) for material in selected_canvas_filaments
             ]} if args.two_tool_plate else {}),
         }
         decoded = _decode_payload(payload)
@@ -318,9 +328,8 @@ def main():
             # The official machine is unchanged. Reusing a single native
             # filament preset isolates native logical tool behavior without
             # claiming that two different physical materials were validated.
-            filament = (workdir / "filament.json").read_bytes()
-            for i in range(2):
-                (workdir / f"filament-{i}.json").write_bytes(filament)
+            for i, material in enumerate(selected_canvas_filaments):
+                (workdir / f"filament-{i}.json").write_text(json.dumps(material), encoding="utf-8")
         result = run_orca(runtime, workdir, timeout_seconds=180)
         proof = verify_gcode(Path(result["gcode_path"]).parent)
         if args.two_tool_plate:
@@ -334,6 +343,7 @@ def main():
             proof["native_cc2_material_regions"] = verify_two_object_tool_regions(
                 raw, left_tool=0, right_tool=1)
             proof["native_cc2_m6211_present"] = b"M6211 T" in raw
+            proof["distinct_native_filaments"] = args.distinct_canvas_filaments
             if not proof["native_cc2_m6211_present"]:
                 raise ValueError("Official native CC2 MMS change macro was lost")
             if args.probe_canvas_tower or args.probe_canvas_flush:
