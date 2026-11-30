@@ -82,6 +82,26 @@ jobs:
             --profiles "$ELEGOO_NATIVE_PROFILES" \
             --model slicer_worker/fixtures/tetrahedron.stl \
             --printer cc2 --multi-object --validate-worker-envelope
+      - name: Qualify native modifier regions with real Creality K1 G-code A/B
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH=.:backend
+          python3 scripts/build_native_modifier_fixture.py --output-dir /tmp/elegoo-modifiers
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from scripts.probe_elegoo_native import native_profiles
+          root = Path("/tmp/elegoo-modifiers")
+          presets = native_profiles(
+              Path("/tmp/elegoo-extract/squashfs-root/resources/profiles"),
+              "Creality K1 (0.4 nozzle)", "Creality")
+          for kind, profile in presets.items():
+              (root / (kind + ".json")).write_text(json.dumps(profile))
+          PY
+          timeout 300s python3 -m slicer_worker.modifier_acceptance_probe \
+            --engine elegooslicer --fixtures /tmp/elegoo-modifiers \
+            --binary /tmp/elegoo-extract/squashfs-root/AppRun
       - name: Record native qualification boundary
         if: always()
         run: |
