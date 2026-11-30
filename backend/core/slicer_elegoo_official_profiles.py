@@ -40,7 +40,7 @@ MAX_INDEX = 256 * 1024
 MAX_PRESET = 1024 * 1024
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=64)
 def _manifest(vendor="Elegoo"):
     if vendor not in VENDORS:
         raise OfficialProfileError("Select a manufacturer from the pinned Elegoo Slicer catalogue.")
@@ -59,7 +59,7 @@ def available_elegoo_vendors(version=ENGINE_VERSION):
     return [{"id": vendor, "label": vendor} for vendor in VENDORS]
 
 
-def _entries(kind, vendor="Snapmaker"):
+def _entries(kind, vendor="Elegoo"):
     if kind not in KINDS:
         raise OfficialProfileError("Unsupported Elegoo preset type.")
     prefix = "machine" if kind == "printer" else kind
@@ -80,12 +80,12 @@ def _entries(kind, vendor="Snapmaker"):
     return result
 
 
-def official_catalogue_models(vendor="Snapmaker", version=ENGINE_VERSION):
+def official_catalogue_models(vendor="Elegoo", version=ENGINE_VERSION):
     available_elegoo_vendors(version)
     return models_from_machines(_entries("printer", vendor))
 
 
-def search_elegoo_profiles(query, kind, vendor="Snapmaker", printer_model=None, *, offset=0, version=ENGINE_VERSION):
+def search_elegoo_profiles(query, kind, vendor="Elegoo", printer_model=None, *, offset=0, version=ENGINE_VERSION):
     available_elegoo_vendors(version)
     if not isinstance(query, str) or len(query.strip()) > 80:
         raise OfficialProfileError("Search terms must be 80 characters or fewer.")
@@ -101,7 +101,7 @@ def search_elegoo_profiles(query, kind, vendor="Snapmaker", printer_model=None, 
     }
 
 
-def fetch_elegoo_profile(kind, name, subpath, vendor="Snapmaker", *, version=ENGINE_VERSION):
+def fetch_elegoo_profile(kind, name, subpath, vendor="Elegoo", *, version=ENGINE_VERSION):
     available_elegoo_vendors(version)
     if (name, subpath) not in _entries(kind, vendor):
         raise OfficialProfileError("Native preset is not in the pinned Elegoo catalogue.")
