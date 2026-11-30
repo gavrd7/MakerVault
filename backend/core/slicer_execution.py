@@ -1030,8 +1030,14 @@ def process_queued_job(job_id):
         orca_streamed_plate = False
         is_multi_test = (job.settings or {}).get("multi_material_test") is True
         plate = (job.settings or {}).get("plate_objects")
-        elegoo_support = (job.engine == "elegooslicer" and bool(plate) and
-                          any((obj.get("support_paint") or {}).get("regions") for obj in plate))
+        elegoo_semantic_channels = set()
+        if job.engine == "elegooslicer" and plate:
+            from .slicer_snapmaker_adapter import semantic_channels
+            elegoo_semantic_channels = {
+                channel for obj in plate if isinstance(obj, dict)
+                for channel in semantic_channels(obj)
+            }
+        elegoo_support = "support_paint" in elegoo_semantic_channels
         snapmaker_semantic = None
         if job.engine == "snapmakerorca" and plate:
             from .slicer_snapmaker_adapter import semantic_channels
@@ -1162,7 +1168,7 @@ def process_queued_job(job_id):
                         source_models, bed_width=width, bed_depth=depth)
                     orca_streamed_plate = True
                 else:
-                    if elegoo_support or snapmaker_semantic or (job.engine == "snapmakerorca" and any(
+                    if elegoo_semantic_channels or snapmaker_semantic or (job.engine == "snapmakerorca" and any(
                             (item.get("variable_layer_profile") or {}).get("bands")
                             for item, _ in source_models)):
                         model = build_plate_3mf(
@@ -1315,10 +1321,10 @@ def process_queued_job(job_id):
             profiles[2] = apply_process_overrides(
                 profiles[2], (job.settings or {}).get("process_overrides") or {},
             )
-            if elegoo_support:
+            if elegoo_semantic_channels:
                 from .slicer_snapmaker_semantic_process import apply_semantic_modes
                 native = json.loads(profiles[2])
-                apply_semantic_modes(native, plate, {"support_paint"})
+                apply_semantic_modes(native, plate, elegoo_semantic_channels)
                 profiles[2] = json.dumps(native, separators=(",", ":")).encode("utf-8")
             # Orca CLI otherwise exits 205 without identifying the conflicting
             # process setting. Keep the user's preset and requested paint intact.
@@ -1611,6 +1617,23 @@ def process_queued_job(job_id):
                     bed_width=width, bed_depth=depth, kind="support_paint")
             except (ValueError, MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError("Elegoo native painted support produced no verified support paths.") from exc
+        if elegoo_semantic_channels & {"seam_paint", "fuzzy_skin_paint"}:
+            stage = "auditing native Elegoo painted seam or fuzzy source regions"
+            width, depth = trusted_plate_dimensions(job.printer_profile)
+            try:
+                if "seam_paint" in elegoo_semantic_channels:
+                    from .slicer_snapmaker_seam_audit import audit_snapmaker_seam
+                    audit_snapmaker_seam(
+                        output, source_models[0],
+                        bed_width=width, bed_depth=depth)
+                if "fuzzy_skin_paint" in elegoo_semantic_channels:
+                    from .slicer_elegoo_fuzzy_audit import audit_elegoo_fuzzy_region
+                    audit_elegoo_fuzzy_region(
+                        output, source_models[0],
+                        bed_width=width, bed_depth=depth)
+            except (ValueError, MaterialGcodeAuditError) as exc:
+                raise SlicerExecutionError(
+                    "Native Elegoo G-code failed the painted-source seam/fuzzy audit.") from exc
         if snapmaker_semantic:
             stage = "auditing native U1 localized support, seam or fuzzy deposition"
             width, depth = trusted_plate_dimensions(job.printer_profile)
