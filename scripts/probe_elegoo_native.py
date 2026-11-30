@@ -89,11 +89,12 @@ def verify_independent_object_extrusion(raw):
             e = (e + amount) if relative_e else amount
         if (op in {"G1", "G01"} and amount is not None and delta > 1e-6
                 and (nx != x or ny != y) and all(map(math.isfinite, (nx, ny, e)))):
-            positions.append(nx)
+            positions.append((nx, delta))
         x, y = nx, ny
         if len(positions) > 2_000_000:
             raise ValueError("Elegoo source extrusion audit exceeds bounded move budget")
-    xs = sorted(positions)
+    positions.sort(key=lambda entry: entry[0])
+    xs = [entry[0] for entry in positions]
     if len(xs) < 50 or xs[-1] - xs[0] < 45:
         raise ValueError("Elegoo native 3MF produced insufficient separated source extrusion")
     gaps = ((xs[i] - xs[i - 1], i) for i in range(20, len(xs) - 20))
@@ -102,6 +103,8 @@ def verify_independent_object_extrusion(raw):
         raise ValueError("Elegoo native 3MF has no two separated extrusion footprints")
     return {"independent_objects_with_positive_e": 2,
             "left_moves": index, "right_moves": len(xs) - index,
+            "positive_e_left": round(sum(row[1] for row in positions[:index]), 4),
+            "positive_e_right": round(sum(row[1] for row in positions[index:]), 4),
             "separation_mm": round(separation, 3)}
 
 
@@ -116,7 +119,13 @@ def main():
     parser.add_argument("--printer", default="cc", help="Exact native machine profile name (or cc/cc2 for Elegoo)")
     parser.add_argument("--multi-object", action="store_true",
                         help="Slice native two-object 3MF with independent settings")
+    parser.add_argument("--reverse-object-settings", action="store_true",
+                        help="Swap wall/infill assignments between unchanged models")
+    parser.add_argument("--evidence-file", type=Path,
+                        help="Write bounded offline G-code audit evidence to a JSON file")
     args = parser.parse_args()
+    if args.reverse_object_settings and not args.multi_object:
+        parser.error("Reverse settings require the native two-object project")
     from slicer_worker.orca_runner import run_orca
     from scripts.probe_snapmaker_native import verify_gcode
     runtime = args.apprun.resolve(strict=True)
@@ -135,8 +144,9 @@ def main():
             ({"instance_id": f"elegoo-two-model-{i}", "x_mm": x, "y_mm": 0,
               "z_mm": 0, "rotation_deg": 0, "scale_percent": 100,
               "rotation_xyz_deg": [0, 0], "scale_xyz_percent": [100, 100, 100],
-              "process_overrides": {"wall_loops": 2 + i,
-                                    "sparse_infill_density": 15 + 20 * i}},
+              "process_overrides": {
+                  "wall_loops": (5 if (i == 1) != args.reverse_object_settings else 2),
+                  "sparse_infill_density": (80 if (i == 1) != args.reverse_object_settings else 0)}},
              input_blob)
             for i, x in enumerate((-35, 35))
         ]
@@ -176,6 +186,10 @@ def main():
         if args.multi_object:
             proof.update(verify_independent_object_extrusion(
                 Path(result["gcode_path"]).read_bytes()))
+        if args.evidence_file:
+            if args.evidence_file.exists() or args.evidence_file.is_symlink():
+                raise ValueError("Elegoo offline evidence destination already exists")
+            args.evidence_file.write_text(json.dumps(proof, sort_keys=True), encoding="utf-8")
         print(json.dumps(proof, sort_keys=True))
 
 
