@@ -71,6 +71,6 @@ class ElegooRuntimeTests(unittest.TestCase):
             "process_profile": base64.b64encode(b'{"type":"process"}').decode(),
         }
         result = _decode_payload(payload)
-        self.assertEqual(result["engine"], "elegooslicer")
+        self.assertEqual(result["model_format"], "stl")
         with self.assertRaises(WorkerError):
             _decode_payload({**payload, "engine_version": "1.5.3.4"})
