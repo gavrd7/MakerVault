@@ -160,6 +160,16 @@ jobs:
             --profiles "$ELEGOO_NATIVE_PROFILES" \
             --model slicer_worker/fixtures/tetrahedron.stl \
             --printer cc2 --two-tool-plate --validate-worker-envelope
+      - name: Test explicit native filament vectors against CANVAS segmentation fault
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" \
+            --model slicer_worker/fixtures/tetrahedron.stl \
+            --printer cc2 --two-tool-plate --seed-native-vectors --validate-worker-envelope
       - name: Qualify official Elegoo native support painting
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         shell: bash
