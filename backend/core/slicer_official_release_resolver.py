@@ -54,6 +54,9 @@ def approved_catalogue_versions(engine):
 _DYNAMIC = {
     "crealityprint": ("CrealityOfficial/CrealityPrint", "Creality", r"[0-9]+\.[0-9]+\.[0-9]+"),
     "bambustudio": ("bambulab/BambuStudio", "BBL", r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"),
+    "orcaslicer": ("OrcaSlicer/OrcaSlicer", "Creality", r"[0-9]+\.[0-9]+\.[0-9]+"),
+    "snapmakerorca": ("Snapmaker/OrcaSlicer", "Snapmaker", r"[0-9]+\.[0-9]+\.[0-9]+"),
+    "elegooslicer": ("elegooofficial/ElegooSlicer", "Elegoo", r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"),
 }
 
 
