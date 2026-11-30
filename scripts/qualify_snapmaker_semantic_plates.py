@@ -86,6 +86,12 @@ def qualify(binary, presets):
             remaining = "support_paint" if omit == "fuzzy_skin_paint" else "fuzzy_skin_paint"
             audit_snapmaker_semantic_output(output, source, kind=remaining, **bed)
 
+    from scripts.build_snapmaker_u1_fixture import VARIABLE_LAYER_BANDS
+    banded = {**bracket, "variable_layer_profile":{"version":1, "bands":VARIABLE_LAYER_BANDS}}
+    output, _ = slice_plate(binary, presets, [(banded, mesh)], colour=False)
+    audit_orca_variable_layers(output.decode(), VARIABLE_LAYER_BANDS)
+    audit_snapmaker_support_fuzzy(output, (banded, mesh), **bed)
+
     _, (blocked, _) = make("support", support_blocker=True, full_facet=True,
                            preserve_native_placement=True, return_source=True)
     from slicer_worker.snapmaker_semantic_probe import native_support_spatial_evidence

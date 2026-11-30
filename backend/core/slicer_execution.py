@@ -612,9 +612,7 @@ def _validate_plate_execution(job):
                         (settings.get("multi_material_test") and not (colour_semantic or snapmaker_group)) or
                         settings.get("flush_settings") is not None or
                         (obj.get("modifier_volumes") and not colour_semantic and kinds != ("seam_paint",)) or
-                        ((obj.get("colour_paint") or {}).get("regions") and not colour_semantic) or
-                        ((obj.get("variable_layer_profile") or {}).get("bands") and
-                         (not colour_semantic and kinds != ("seam_paint",)))):
+                        ((obj.get("colour_paint") or {}).get("regions") and not colour_semantic)):
                     raise SlicerExecutionError(
                         "This combination of Snapmaker paint, native volumes and plate settings is unsupported.")
                 from .slicer_support_painting import validate_support_paint

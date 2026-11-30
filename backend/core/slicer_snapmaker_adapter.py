@@ -162,13 +162,6 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
         )
     except (ValueError, TypeError, UnicodeDecodeError) as exc:
         raise SnapmakerMappingError(str(exc)) from exc
-    if any(isinstance(item.get("variable_layer_profile"), dict) and
-           item["variable_layer_profile"].get("bands") for item in plate_objects):
-        from .slicer_variable_layers import validate_orca_variable_support_compatibility
-        try:
-            validate_orca_variable_support_compatibility(derived_process, True)
-        except ValueError as exc:
-            raise SnapmakerMappingError(str(exc)) from exc
     if native_semantic:
         # Source-native pinned U1 A/B compared unchanged 3MF geometry with
         # and without native annotations. Map onto existing Orca process JSON:
@@ -185,6 +178,13 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
                 mapped,ensure_ascii=False,separators=(",",":")).encode("utf-8")
         except (ValueError,TypeError,UnicodeDecodeError) as exc:
             raise SnapmakerMappingError("Invalid Snapmaker native semantic process settings.") from exc
+    if any(isinstance(item.get("variable_layer_profile"), dict) and
+           item["variable_layer_profile"].get("bands") for item in plate_objects):
+        from .slicer_variable_layers import validate_orca_variable_support_compatibility
+        try:
+            validate_orca_variable_support_compatibility(derived_process, True)
+        except ValueError as exc:
+            raise SnapmakerMappingError(str(exc)) from exc
     # The official 2.4.1 CLI calls normalize_fdm() for each preset before
     # combining machine and process. Its wipe_tower_filament branch dereferences
     # nozzle_diameter unconditionally (PrintConfig.cpp:7892-7897), which
