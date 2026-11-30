@@ -13,6 +13,7 @@ from core.slicer_snapmaker_painted_project import add_snapmaker_painted_componen
 from core.slicer_snapmaker_seam_audit import audit_snapmaker_seam
 from scripts.build_snapmaker_paint_fixture import build, build_painted_region
 from scripts.probe_snapmaker_native import native_profiles
+from scripts.build_snapmaker_semantic_fixture import make
 from slicer_worker.modifier_gcode_audit import audit_modifier_positive_e
 from slicer_worker.orca_runner import run_orca
 
@@ -73,6 +74,34 @@ def qualify(binary, presets):
             bracket = audit_snapmaker_support_fuzzy(raw, sources[0], **bed)
             cube = audit_snapmaker_seam(raw, sources[1], **bed, base_tool=1 if assigned else 0 if colour else None)
             print(json.dumps({"colour":colour,"assigned":assigned,"swap":swap,**bracket,**cube}), flush=True)
+    # Two brackets receive independent support and texture masks. Two cubes
+    # on the same plate request opposite seam faces.
+    sources = []
+    for index, (mode, side, x, y) in enumerate((
+        ("support-fuzzy","front",-40,-35), ("support-fuzzy","front",40,-35),
+        ("seam","front",-40,35), ("seam","back",40,35),
+    )):
+        _, (item, mesh) = make(mode, full_facet=True, preserve_native_placement=True,
+                               seam_face=side, return_source=True)
+        sources.append(({**item, "instance_id":f"independent-{index}", "x_mm":x, "y_mm":y}, mesh))
+    output, _ = slice_plate(binary, presets, sources, colour=False)
+    for source in sources[:2]:
+        print(json.dumps(audit_snapmaker_support_fuzzy(output, source, **bed)), flush=True)
+    for source in sources[2:]:
+        print(json.dumps(audit_snapmaker_seam(output, source, **bed)), flush=True)
+    # Removing only the second bracket's annotations must make its spatial
+    # audit fail, even though its neighbour still has active paint channels.
+    item, mesh = sources[1]
+    plain = {key:value for key,value in item.items() if key not in ("support_paint","fuzzy_skin_paint")}
+    control, _ = slice_plate(binary, presets, [sources[0], (plain, mesh), *sources[2:]], colour=False)
+    audit_snapmaker_support_fuzzy(control, sources[0], **bed)
+    try:
+        audit_snapmaker_support_fuzzy(control, sources[1], **bed)
+    except MaterialGcodeAuditError as exc:
+        if "did not retain BOTH" not in str(exc):
+            raise
+    else:
+        raise AssertionError("Painted neighbour satisfied the unpainted bracket's spatial audit.")
     for shift, angles in ((9,[0,0,0]), (0,[12,18,32]), (9,[12,18,32])):
         _, sources = build_painted_region("negative", semantic="seam", return_sources=True)
         item, mesh = sources[0]
