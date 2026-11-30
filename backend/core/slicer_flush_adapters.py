@@ -34,11 +34,13 @@ class FlushCapability:
 _ENGINE_FLUSH_FORMATS = {
     "orcaslicer": ("per_nozzle_vector", 20000),
     "bambustudio": ("per_nozzle_vector", 20000),
+    "elegooslicer": ("per_nozzle_vector", 20000),
     "crealityprint": ("scalar", 1200),
 }
 _ENGINE_ALIASES = {
     "orca": "orcaslicer", "orcaslicer": "orcaslicer",
     "bambu": "bambustudio", "bambustudio": "bambustudio",
+    "elegoo": "elegooslicer", "elegooslicer": "elegooslicer",
     "creality": "crealityprint", "crealityprint": "crealityprint",
 }
 _TOPOLOGIES = frozenset({
