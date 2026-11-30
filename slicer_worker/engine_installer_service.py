@@ -375,83 +375,66 @@ def release_catalogue():
                         "asset_size": size,
                     })
             continue
-        if engine == "snapmakerorca":
-            if not SNAPMAKER_NATIVE_VERIFIED:
-                continue  # Never offer a release without native fixture approval.
-            # One exact reviewed release identity. Fork versions cannot be
-            # substituted for upstream OrcaSlicer or accepted on filename only.
-            tag = "v" + SNAPMAKER_VERSION
-            expected_url = (
-                f"https://github.com/{repo}/releases/download/{tag}/{SNAPMAKER_ASSET}"
-            )
+        if engine in {"snapmakerorca", "orcaslicer"}:
+            # Stable publisher-signed-by-metadata asset identity, with an
+            # immutable SHA-256 bound to the exact release URL at installation.
+            # Keep the pre-reviewed MakerVault Orca build as a separate choice.
+            if engine == "orcaslicer":
+                reviewed = _reviewed_orca_release()
+                if reviewed is not None:
+                    releases.append(reviewed)
             try:
-                with _request(
-                    f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
-                ) as response:
-                    raw = response.read(2 * 1024 * 1024 + 1)
-                if len(raw) > 2 * 1024 * 1024:
+                with _request(f"https://api.github.com/repos/{repo}/releases?per_page=100") as response:
+                    raw = response.read(8 * 1024 * 1024 + 1)
+                if len(raw) > 8 * 1024 * 1024:
                     continue
-                release = json.loads(raw)
+                documents = json.loads(raw)
             except (OSError, ValueError, urllib.error.URLError):
                 continue
-            if (not isinstance(release, dict)
-                    or release.get("tag_name") != tag
-                    or release.get("draft") is not False
-                    or release.get("prerelease") is not False):
+            if not isinstance(documents, list):
                 continue
-            assets = [
-                asset for asset in release.get("assets", [])
-                if isinstance(asset, dict) and asset.get("name") == SNAPMAKER_ASSET
-            ]
-            if len(assets) != 1:
-                continue
-            asset = assets[0]
-            if (asset.get("digest") != "sha256:" + SNAPMAKER_SHA256
-                    or asset.get("size") != SNAPMAKER_SIZE
-                    or asset.get("browser_download_url") != expected_url):
-                continue
-            releases.append({
-                "engine": engine, "version": SNAPMAKER_VERSION,
-                "bundle_sha256": SNAPMAKER_SHA256,
-                "bundle_url": expected_url,
-                "binary_sha256": None,  # AppRun hash is learned at extraction.
-                "architecture": "linux/amd64",
-                "notes": "Official Snapmaker Orca 2.4.1 (native fork; independent installation)",
-                "asset_size": SNAPMAKER_SIZE,
-            })
-            continue
-        if engine == "orcaslicer":
-            reviewed = _reviewed_orca_release()
-            if reviewed is not None:
-                releases.append(reviewed)
-            for version, approved_digest in APPROVED_ORCA.items():
-                tag = "v" + version
-                asset_name = f"OrcaSlicer_Linux_AppImage_Ubuntu2404_V{version}.AppImage"
-                url = f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
-                try:
-                    with _request(url) as response:
-                        release = json.load(response)
-                except (OSError, ValueError, urllib.error.URLError):
-                    continue
+            for release in documents:
                 if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
                     continue
-                expected_url = f"https://github.com/{repo}/releases/download/{tag}/{asset_name}"
-                matches = [item for item in release.get("assets", []) if isinstance(item, dict)
-                           and item.get("name") == asset_name]
-                if len(matches) != 1:
+                tag = release.get("tag_name")
+                if (not isinstance(tag, str) or not tag.startswith(("v", "V"))
+                        or not VERSION.fullmatch(tag[1:])):
                     continue
-                item = matches[0]
-                if (item.get("digest") != "sha256:" + approved_digest
-                        or item.get("browser_download_url") != expected_url
-                        or type(item.get("size")) is not int
-                        or not 10_000_000 <= item["size"] <= MAX_BYTES):
-                    continue
-                releases.append({
-                    "engine": engine, "version": version,
-                    "bundle_sha256": approved_digest, "bundle_url": expected_url,
-                    "binary_sha256": approved_digest, "architecture": "linux/amd64",
-                    "notes": "OrcaSlicer " + version, "asset_size": item["size"],
-                })
+                version = tag[1:]
+                if engine == "snapmakerorca":
+                    expected_names = {
+                        f"Snapmaker_Orca_Linux_AppImage_Ubuntu2404_V{version}.AppImage",
+                        f"Snapmaker_Orca_Linux_ubuntu_2404_V{version}.AppImage",
+                    }
+                else:
+                    expected_names = {
+                        f"OrcaSlicer_Linux_AppImage_Ubuntu2404_V{version}.AppImage",
+                    }
+                for asset in release.get("assets", []):
+                    if not isinstance(asset, dict) or asset.get("name") not in expected_names:
+                        continue
+                    name = asset["name"]
+                    expected_url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+                    digest, size = asset.get("digest"), asset.get("size")
+                    if (not isinstance(digest, str) or not digest.startswith("sha256:")
+                            or not HEX.fullmatch(digest[7:])
+                            or asset.get("browser_download_url") != expected_url
+                            or type(size) is not int or not 10_000_000 <= size <= MAX_BYTES):
+                        continue
+                    if (engine == "snapmakerorca" and version == SNAPMAKER_VERSION and
+                            (name, digest[7:], size) !=
+                            (SNAPMAKER_ASSET, SNAPMAKER_SHA256, SNAPMAKER_SIZE)):
+                        continue
+                    # The K2-compatible MakerVault-patched 2.5.0 is offered
+                    # separately. A stock upstream build does not inherit its
+                    # K2 capability approval.
+                    releases.append({
+                        "engine": engine, "version": version,
+                        "bundle_sha256": digest[7:], "bundle_url": expected_url,
+                        "binary_sha256": None, "architecture": "linux/amd64",
+                        "notes": f"Official {('Snapmaker Orca' if engine == 'snapmakerorca' else 'OrcaSlicer')} {version}",
+                        "asset_size": size,
+                    })
             continue
         url = "https://api.github.com/repos/" + repo + "/releases?per_page=10"
         with _request(url) as response:
