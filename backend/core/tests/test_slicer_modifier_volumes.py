@@ -113,7 +113,7 @@ class ModifierDraftContractTests(SimpleTestCase):
             [{"modifier_volumes": []}], engine="orcaslicer",
             version="2.5.0", settings={}))
 
-    def test_elegoo_exact_version_admits_positive_single_modifier_only(self):
+    def test_elegoo_exact_version_native_composite_and_negative_contract(self):
         plate = [{"modifier_volumes": [box()]}]
         self.assertTrue(validate_native_modifier_execution(
             plate, engine="elegooslicer", version="1.5.3.5", settings={}))
@@ -124,11 +124,17 @@ class ModifierDraftContractTests(SimpleTestCase):
         negative = box(kind="negative", settings={},
                        coordinate_space="world", rotation_xyz_deg=[0, 0, 0],
                        scale_xyz_percent=[100, 100, 100])
-        with self.assertRaisesRegex(ValueError, "negative-volume"):
-            validate_native_modifier_execution(
-                [{"modifier_volumes": [negative]}],
-                engine="elegooslicer", version="1.5.3.5", settings={})
-        with self.assertRaisesRegex(ValueError, "multi-model"):
+        world_modifier = box(coordinate_space="world",
+                             rotation_xyz_deg=[0, 0, 0],
+                             scale_xyz_percent=[100, 100, 100])
+        self.assertTrue(validate_native_modifier_execution(
+            [{"modifier_volumes": [negative]}],
+            engine="elegooslicer", version="1.5.3.5", settings={}))
+        self.assertTrue(validate_native_modifier_execution(
+            [{"modifier_volumes": [world_modifier, negative]},
+             {"modifier_volumes": []}],
+            engine="elegooslicer", version="1.5.3.5", settings={}))
+        with self.assertRaisesRegex(ValueError, "world-space"):
             validate_native_modifier_execution(
                 [plate[0], {"modifier_volumes": []}],
                 engine="elegooslicer", version="1.5.3.5", settings={})
@@ -145,6 +151,7 @@ class ModifierDraftContractTests(SimpleTestCase):
         versions = {
             "snapmakerorca": "2.4.1",
             "orcaslicer": "2.5.0",
+            "elegooslicer": "1.5.3.5",
             "crealityprint": "7.3.1",
             "bambustudio": "02.09.01.70",
         }
