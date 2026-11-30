@@ -28,6 +28,30 @@ class ReleaseImageContractTests(unittest.TestCase):
         self.assertIn("name: Verify released application embeds the matching slicer digest", workflow)
         self.assertFalse((ROOT / ".github/workflows/publish-combined-slicer.yml").exists())
 
+    def test_compose_uses_stable_slicer_service_and_preserves_legacy_dns(self):
+        compose = (ROOT / "docker-compose.yml").read_text()
+        self.assertIn("  makervault-slicer:\n", compose)
+        self.assertNotIn("  slicer-worker:\n", compose)
+        self.assertEqual(compose.count("    container_name: makervault-slicer"), 1)
+        self.assertIn(
+            "MAKERVAULT_SLICER_WORKER_URL: http://makervault-slicer:8088",
+            compose,
+        )
+        self.assertIn(
+            "MAKERVAULT_SLICER_INSTALLER_URL: http://makervault-slicer:8091",
+            compose,
+        )
+        service = compose.split("\n  makervault-slicer:\n", 1)[1].split(
+            "\nnetworks:\n", 1
+        )[0]
+        self.assertIn("      makervault:\n        aliases:\n", service)
+        self.assertIn("          - slicer-worker\n", service)
+        self.assertIn(
+            "SLICER_ENGINE_STORAGE:-makervault_slicer_engines", service
+        )
+        self.assertIn("slicer_worker.combined_service", service)
+        self.assertIn("ghcr.io/gavrd7/makervault-slicer:latest", service)
+
     def test_backend_frontend_and_release_guidance_versions_match(self):
         backend = (ROOT / "backend/makervault/version.py").read_text()
         match = re.search(r'^VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$', backend, re.M)
