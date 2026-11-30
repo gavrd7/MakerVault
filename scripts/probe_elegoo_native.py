@@ -4,6 +4,8 @@ Use the existing Orca worker, not a separate slicing implementation.
 The caller supplies a SHA-verified extracted AppRun and official profile tree.
 """
 import argparse
+import base64
+import uuid
 import json
 from pathlib import Path
 import shutil
@@ -52,6 +54,8 @@ def main():
     parser.add_argument("--apprun", type=Path, required=True)
     parser.add_argument("--profiles", type=Path, required=True)
     parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument("--validate-worker-envelope", action="store_true",
+                        help="Validate the actual isolated worker job envelope")
     parser.add_argument("--vendor", default="Elegoo", help="Native upstream catalogue name")
     parser.add_argument("--printer", default="cc", help="Exact native machine profile name (or cc/cc2 for Elegoo)")
     args = parser.parse_args()
@@ -62,6 +66,28 @@ def main():
     if model.suffix.lower() != ".stl":
         parser.error("Baseline qualification requires an STL fixture")
     profiles = native_profiles(args.profiles, args.printer, args.vendor)
+    if args.validate_worker_envelope:
+        # Exercise the production worker's request validation, not a
+        # duplicate imitation of the transport contract.
+        from slicer_worker.service import _decode_payload
+        def packed(raw):
+            return base64.b64encode(raw).decode("ascii")
+        payload = {
+            "job_id": str(uuid.uuid4()),
+            "engine": "elegooslicer",
+            "engine_version": VERSION,
+            "model_format": "stl",
+            "model": packed(model.read_bytes()),
+            "printer_profile": packed(json.dumps(profiles["printer"]).encode()),
+            "filament_profile": packed(json.dumps(profiles["filament"]).encode()),
+            "process_profile": packed(json.dumps(profiles["process"]).encode()),
+        }
+        decoded = _decode_payload(payload)
+        if decoded["model"] != model.read_bytes() or any(
+            json.loads(decoded[field + "_profile"]) != profiles[field]
+            for field in ("printer", "filament", "process")
+        ):
+            raise ValueError("Elegoo worker job changed during native decoding")
     with tempfile.TemporaryDirectory(prefix="elegoo-native-") as tmp:
         workdir = Path(tmp)
         shutil.copyfile(model, workdir / "input.stl")
