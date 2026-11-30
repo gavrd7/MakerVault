@@ -568,18 +568,19 @@ def _validate_plate_execution(job):
             raise SlicerExecutionError(
                 "Variable layer slicing requires OrcaSlicer 2.5.0, Snapmaker Orca 2.4.1, PrusaSlicer 2.9.7, or another verified native engine and profile.")
         prusa_native = job.engine == "prusaslicer" and job.engine_version == "2.9.7"
-        if (len(objects) != 1 and (not prusa_native or len(objects) > 200)) or (
+        independent_layers = prusa_native or job.engine == "snapmakerorca"
+        if (len(objects) != 1 and (not independent_layers or len(objects) > 200)) or (
                 settings.get("multi_material_test") and
                 job.engine not in {"crealityprint", "bambustudio"} and not (
-                    job.engine == "snapmakerorca" and len(objects) == 1 and
-                    bool((objects[0].get("colour_paint") or {}).get("regions")))):
+                    job.engine == "snapmakerorca" and (len(objects) > 1 or
+                    bool((objects[0].get("colour_paint") or {}).get("regions"))))):
             raise SlicerExecutionError(
-                "Variable layer slicing requires one model (Prusa 2.9.7 admits up to 200 separately audited models).")
+                "Variable layer slicing is unavailable for this model and material configuration.")
         # Genuine Prusa binary evidence and the existing per-object G-code
         # Z-extrusion audit prove independent layer schedules across the plate.
         # All source models must
         # remain upright and Z-unscaled for that isolated acceptance.
-        for item in (objects if prusa_native else objects[:1]):
+        for item in objects:
             if any(abs(float(x)) > 0.000001 for x in
                    item.get("rotation_xyz_deg", [0, 0])) or abs(float(item.get("z_mm", 0))) > 0.000001:
                 raise SlicerExecutionError(
@@ -602,11 +603,10 @@ def _validate_plate_execution(job):
         for obj in objects:
             kinds = semantic_channels(obj)
             if kinds:
-                combined_support_fuzzy = kinds == ("support_paint", "fuzzy_skin_paint")
+                combined_support_fuzzy = "support_paint" in kinds and "fuzzy_skin_paint" in kinds
                 colour_semantic = (settings.get("multi_material_test") is True and
                                 bool((obj.get("colour_paint") or {}).get("regions")))
                 if (job.engine_version != "2.4.1" or len(objects) > 12 or
-                        (len(kinds) != 1 and not combined_support_fuzzy) or
                         (combined_support_fuzzy and
                          abs(float(obj.get("rotation_deg",0))) > .000001) or
                         (settings.get("multi_material_test") and not (colour_semantic or snapmaker_group)) or
@@ -615,7 +615,7 @@ def _validate_plate_execution(job):
                         (obj.get("modifier_volumes") and not colour_semantic and kinds != ("seam_paint",)) or
                         ((obj.get("colour_paint") or {}).get("regions") and not colour_semantic) or
                         ((obj.get("variable_layer_profile") or {}).get("bands") and
-                         (not colour_semantic or "seam_paint" in kinds))):
+                         (not colour_semantic and kinds != ("seam_paint",)))):
                     raise SlicerExecutionError(
                         "This combination of Snapmaker paint, native volumes and plate settings is unsupported.")
                 from .slicer_support_painting import validate_support_paint
@@ -667,7 +667,7 @@ def _validate_plate_execution(job):
             ((row.get("support_paint") or {}).get("regions") and not (snapmaker_group or painted_single)) or
             ((row.get("seam_paint") or {}).get("regions") and not (snapmaker_group or painted_single)) or
             ((row.get("fuzzy_skin_paint") or {}).get("regions") and not (snapmaker_group or painted_single)) or
-            ((row.get("variable_layer_profile") or {}).get("bands") and not painted_single)
+            ((row.get("variable_layer_profile") or {}).get("bands") and not (painted_single or snapmaker_group))
             for row in objects
         ):
             raise SlicerExecutionError(
@@ -981,17 +981,8 @@ def process_queued_job(job_id):
         orca_streamed_plate = False
         is_multi_test = (job.settings or {}).get("multi_material_test") is True
         plate = (job.settings or {}).get("plate_objects")
-        snapmaker_semantic = (
-            next((kind for kind in ("support_paint", "seam_paint", "fuzzy_skin_paint")
-                  if job.engine=="snapmakerorca" and
-                  isinstance(plate,list) and len(plate)==1 and
-                  isinstance(plate[0],dict) and
-                  bool((plate[0].get(kind) or {}).get("regions"))),None))
-        if (snapmaker_semantic == "support_paint" and
-                isinstance(plate,list) and len(plate)==1 and
-                (plate[0].get("fuzzy_skin_paint") or {}).get("regions")):
-            snapmaker_semantic = "support_fuzzy"
-        if job.engine == "snapmakerorca" and plate and len(plate) > 1:
+        snapmaker_semantic = None
+        if job.engine == "snapmakerorca" and plate:
             from .slicer_snapmaker_adapter import semantic_channels
             if any(semantic_channels(obj) for obj in plate):
                 snapmaker_semantic = "plate"
@@ -1120,7 +1111,9 @@ def process_queued_job(job_id):
                         source_models, bed_width=width, bed_depth=depth)
                     orca_streamed_plate = True
                 else:
-                    if snapmaker_semantic:
+                    if snapmaker_semantic or (job.engine == "snapmakerorca" and any(
+                            (item.get("variable_layer_profile") or {}).get("bands")
+                            for item, _ in source_models)):
                         model = build_plate_3mf(
                             source_models, bed_width=width, bed_depth=depth,
                             preserve_native_object_placement=True)
@@ -1544,20 +1537,21 @@ def process_queued_job(job_id):
                     channels = semantic_channels(source[0])
                     if not channels:
                         continue
-                    if channels == ("support_paint", "fuzzy_skin_paint"):
+                    texture_channels = tuple(key for key in channels if key != "seam_paint")
+                    if len(texture_channels) == 2:
                         from .slicer_snapmaker_combined_audit import audit_snapmaker_support_fuzzy
                         audit_snapmaker_support_fuzzy(
                             output, source, bed_width=width, bed_depth=depth)
-                    elif channels == ("seam_paint",):
+                    if "seam_paint" in channels:
                         from .slicer_snapmaker_seam_audit import audit_snapmaker_seam
                         audit_snapmaker_seam(
                             output, source, bed_width=width, bed_depth=depth,
                             base_tool=material_result["native_tool_indices"][index] if material_result else None)
-                    else:
+                    if len(texture_channels) == 1:
                         from .slicer_snapmaker_semantic_audit import audit_snapmaker_semantic_output
                         audit_snapmaker_semantic_output(
                             output, source, bed_width=width, bed_depth=depth,
-                            kind=channels[0])
+                            kind=texture_channels[0])
             except (ValueError, MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError(
                     "Snapmaker 2.4.1 failed the native localized semantic "
@@ -1632,6 +1626,12 @@ def process_queued_job(job_id):
             try:
                 if job.engine == "bambustudio":
                     audit_bambu_variable_layers(output.decode("utf-8"), variable_test)
+                elif job.engine == "snapmakerorca" and len(source_models) > 1:
+                    from .slicer_prusa_spatial_layers import audit_prusa_multi_object_layer_ranges
+                    width, depth = trusted_plate_dimensions(job.printer_profile)
+                    audit_prusa_multi_object_layer_ranges(
+                        output, source_models, bed_width=width, bed_depth=depth,
+                        base_layer_mm=float(json.loads(profiles[2])["layer_height"]))
                 elif job.engine == "prusaslicer":
                     if len(source_models) > 1:
                         from .slicer_prusa_spatial_layers import audit_prusa_multi_object_layer_ranges

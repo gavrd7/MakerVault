@@ -90,7 +90,7 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
         raise SnapmakerMappingError("Invalid Snapmaker plate object.")
     if native_semantic == "plate":
         modes = {key for obj in plate_objects for key in semantic_channels(obj)}
-        if not modes or not 2 <= len(plate_objects) <= 12:
+        if not modes or not 1 <= len(plate_objects) <= 12:
             raise SnapmakerMappingError("Invalid native Snapmaker semantic painting request.")
     else:
         modes = ({"support_paint", "fuzzy_skin_paint"} if native_semantic == "support_fuzzy"

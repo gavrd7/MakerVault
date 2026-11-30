@@ -109,6 +109,33 @@ def _primitive_geometry(modifier):
     return vertices, triangles
 
 
+def negative_primitive_faces(volume, transform, *, parent_dz=0.0):
+    """Use the exact source primitive and placement convention of native 3MF."""
+    verts, faces = _primitive_geometry(volume)
+    if volume.get("coordinate_space") == "world":
+        pose = {
+            "x_mm": volume["x_mm"], "y_mm": volume["y_mm"],
+            "z_mm": volume["z_mm"],
+            "rotation_deg": volume["rotation_xyz_deg"][2],
+            "rotation_xyz_deg": volume["rotation_xyz_deg"][:2],
+            "scale_xyz_percent": volume["scale_xyz_percent"],
+        }
+        matrix = [float(x) for x in _transform(pose, 0, 0).split()]
+        offset = (0, 0, 0)
+        dz = 0.0
+    else:
+        matrix = transform
+        offset = (volume["x_mm"], volume["y_mm"], volume["z_mm"])
+        dz = parent_dz
+    result = []
+    for p in verts:
+        local = [p[i] + offset[i] for i in range(3)]
+        result.append(tuple(sum(matrix[axis+3*i]*local[i] for i in range(3))
+                            + matrix[9+axis] + (dz if axis == 2 else 0)
+                            for axis in range(3)))
+    return [tuple(result[v] for v in face) for face in faces]
+
+
 def _modifier_parent_transform(item, raw, bed_width, bed_depth):
     """Match native STL centring and THREE's XYZ rotation/XYZ scaling/Z bed lift.
 

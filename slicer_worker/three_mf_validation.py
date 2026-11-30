@@ -53,9 +53,19 @@ def validate_layer_ranges(layer_ranges, object_id):
         layer_root = ET.fromstring(layer_ranges)
     except ET.ParseError:
         raise WorkerError("Malformed native variable layer configuration.") from None
-    if layer_root.tag != "objects" or layer_root.attrib or len(layer_root) != 1:
+    allowed_ids = {object_id} if isinstance(object_id, str) else set(object_id)
+    if (layer_root.tag != "objects" or layer_root.attrib or
+            not 1 <= len(layer_root) <= len(allowed_ids)):
         raise WorkerError("Unexpected native variable layer structure.")
-    layer_object = layer_root[0]
+    for layer_object in layer_root:
+        selected = layer_object.get("id")
+        if selected not in allowed_ids:
+            raise WorkerError("Variable layer object does not match native mesh.")
+        allowed_ids.remove(selected)
+        _validate_object_bands(layer_object, selected)
+
+
+def _validate_object_bands(layer_object, object_id):
     if (layer_object.tag != "object" or
             layer_object.attrib != {"id": object_id}):
         raise WorkerError("Variable layer object does not match native mesh.")
@@ -240,11 +250,11 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
         raise WorkerError("3MF build references unknown objects.")
     # Accept only simple, bounded per-object layer heights, never script keys.
     if layer_ranges is not None:
-        if len(objects) != 1 or (native_tool_count is not None and not (
+        if (len(objects) != 1 and not (snapmaker_single_material or allow_snapmaker_semantics)) or (native_tool_count is not None and not (
                 allow_creality_layer_ranges or allow_bambu_layer_ranges or
                 allow_snapmaker_semantics)):
             raise WorkerError("Native variable layer test requires an approved single object.")
-        validate_layer_ranges(layer_ranges, objects[0].attrib["id"])
+        validate_layer_ranges(layer_ranges, ids)
     count = 0
     used_native_paint_channels = set()
     painted_native_tools = set()

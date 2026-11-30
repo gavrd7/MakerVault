@@ -60,6 +60,67 @@ def slice_plate(binary, presets, sources, *, colour, volume=False, assigned=Fals
 
 def qualify(binary, presets):
     bed = {"bed_width":220, "bed_depth":220}
+    from copy import deepcopy
+    from core.slicer_plate_3mf import _triangles
+    from core.slicer_variable_layers import audit_orca_variable_layers
+    from core.slicer_prusa_spatial_layers import audit_prusa_multi_object_layer_ranges
+    from core.slicer_snapmaker_semantic_audit import audit_snapmaker_semantic_output
+
+    _, (bracket, mesh) = make("support-fuzzy", full_facet=True,
+                               preserve_native_placement=True, return_source=True)
+    seam = deepcopy(bracket["support_paint"])
+    triangles = list(_triangles(mesh))
+    seam["regions"][0]["patches"] = [
+        {"face": index, "polygon": [list(point) for point in triangles[index]]} for index in (8, 9)]
+    for omit in (None, "support_paint", "fuzzy_skin_paint"):
+        obj = {key: value for key, value in bracket.items() if key != omit}
+        source = ({**obj, "seam_paint": seam}, mesh)
+        output, _ = slice_plate(binary, presets, [source], colour=False)
+        audit_snapmaker_seam(output, source, **bed)
+        if omit is None:
+            audit_snapmaker_support_fuzzy(output, source, **bed)
+        else:
+            remaining = "support_paint" if omit == "fuzzy_skin_paint" else "fuzzy_skin_paint"
+            audit_snapmaker_semantic_output(output, source, kind=remaining, **bed)
+
+    for colour in (False, True):
+        _, sources = build_painted_region("layer_bands", semantic="seam", return_sources=True)
+        obj, mesh = sources[0]
+        if not colour:
+            obj.pop("colour_paint")
+            obj.pop("material_slot")
+        output, _ = slice_plate(binary, presets, sources, colour=colour)
+        audit_snapmaker_seam(output, sources[0], base_tool=0 if colour else None, **bed)
+        audit_orca_variable_layers(output.decode(), obj["variable_layer_profile"]["bands"])
+        for shape in ("box", "sphere", "cone", "cylinder", "disc", "torus", "pair"):
+            _, sources = build_painted_region("negative", semantic="seam",
+                shape="box" if shape == "pair" else shape, return_sources=True)
+            item = sources[0][0]
+            if not colour:
+                item.pop("colour_paint")
+                item.pop("material_slot")
+            if shape == "pair":
+                box = item["modifier_volumes"][0]
+                box.update(width_mm=6, x_mm=item["x_mm"]-5)
+                item["modifier_volumes"].append({**box, "shape":"cylinder",
+                    "id":"12345678-0000-4000-a000-112233445566", "x_mm":item["x_mm"]+5})
+            output, project = slice_plate(binary, presets, sources, colour=colour, volume=True)
+            audit_snapmaker_seam(output, sources[0], base_tool=0 if colour else None, **bed)
+            audit_modifier_positive_e(output, project, "snapmakerorca")
+
+    _, sources = build_painted_region("layer_bands", return_sources=True)
+    obj, mesh = sources[0]
+    obj.pop("colour_paint")
+    obj.pop("material_slot")
+    neighbour = {k:v for k,v in obj.items() if k != "variable_layer_profile"}
+    sources.append(({**neighbour, "instance_id":"ordinary-layers", "x_mm":35}, mesh))
+    for assigned in (False, True):
+        settings = deepcopy(presets)
+        if assigned:
+            settings["process"]["enable_prime_tower"] = "0"
+        output, _ = slice_plate(binary, settings, sources, colour=False, assigned=assigned)
+        audit_prusa_multi_object_layer_ranges(output, sources, base_layer_mm=.2, **bed)
+
     for colour, assigned in ((False,False), (False,True), (True,False)):
         for swap in (False, True):
             sources = []

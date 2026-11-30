@@ -197,7 +197,7 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
         fields = ("colour_paint", "support_paint", "seam_paint",
                   "fuzzy_skin_paint", "negative_volumes", "variable_layer_profile")
         admitted_paint = {"colour_paint", "seam_paint", "support_paint", "fuzzy_skin_paint", "variable_layer_profile"} if painted_region else set()
-        if (engine == "snapmakerorca" and len(plate) == 1 and count == 1 and
+        if (engine == "snapmakerorca" and len(plate) == 1 and
                 not settings.get("multi_material_test") and (model.get("seam_paint") or {}).get("regions")):
             admitted_paint.add("seam_paint")
         if any(model.get(field) for field in fields if field not in admitted_paint):

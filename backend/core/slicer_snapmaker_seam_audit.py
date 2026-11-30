@@ -14,43 +14,37 @@ def snapmaker_seam_direction(item, *, allow_colour=False):
     """The regional worker audits the volumes independently of the source seam."""
     from .slicer_modifier_volumes import validate_modifier_volumes
     volumes = validate_modifier_volumes(item.get("modifier_volumes"))
-    if volumes and (len(volumes) != 1 or
-                    volumes[0].get("coordinate_space") != "world" or volumes[0]["shape"] != "box"):
-        raise ValueError("Painted U1 seams with volumes require one plate-space box.")
-    seam_source = {k: v for k, v in item.items() if k != "modifier_volumes"}
+    if any(volume.get("coordinate_space") != "world" for volume in volumes):
+        raise ValueError("Painted U1 seams with volumes require plate-space volumes.")
+    # These edits have independent G-code audits. Use only seam geometry here.
+    independent = {"modifier_volumes", "variable_layer_profile", "support_paint", "fuzzy_skin_paint"}
+    seam_source = {k: v for k, v in item.items() if k not in independent}
     return prusa_qualified_seam_direction(seam_source, allow_blocker=True, allow_colour=allow_colour)
 
 
-def _cavity_frame(item, bed_width, bed_depth):
-    volumes = item.get("modifier_volumes") or []
-    if not volumes or volumes[0].get("kind") != "negative":
-        return None
-    from .slicer_plate_3mf import _transform
-    box = volumes[0]
-    rx, ry, rz = box["rotation_xyz_deg"]
-    pose = {**box, "rotation_xyz_deg": [rx, ry], "rotation_deg": rz,
-            "scale_xyz_percent": [100, 100, 100], "scale_percent": 100}
-    matrix = tuple(map(float, _transform(pose, bed_width/2, bed_depth/2).split()))
-    half = tuple(box[key] * scale / 200 for key, scale in
-                 zip(("width_mm", "depth_mm", "height_mm"), box["scale_xyz_percent"]))
-    return matrix, half
+def _cavity_edges(faces, z):
+    """Slice the same transformed cutter triangles used in the native project."""
+    edges = []
+    for triangle in faces:
+        points = []
+        for a, b in zip(triangle, (*triangle[1:], triangle[0])):
+            if min(a[2], b[2]) <= z < max(a[2], b[2]):
+                t = (z - a[2]) / (b[2] - a[2])
+                points.append((a[0] + t*(b[0]-a[0]), a[1] + t*(b[1]-a[1])))
+        if len(points) == 2:
+            edges.append(points)
+    return edges
 
 
-def _on_cavity_wall(start, end, cavity, bounds):
-    # Keep original exterior faces eligible even where the cutter opens onto them.
-    for axis, edge in zip(("X", "X", "Y", "Y"), bounds[:4]):
-        if all(abs(p[axis] - edge) <= .6 for p in (start, end)):
-            return False
-    matrix, half = cavity
-    points = []
-    for p in (start, end):
-        delta = tuple(p[k] - c for k, c in zip("XYZ", matrix[9:]))
-        points.append(tuple(sum(delta[i] * matrix[3*j+i] for i in range(3))
-                            for j in range(3)))
-    if any(abs(value) > extent + .6 for point in points for value, extent in zip(point, half)):
-        return False
-    return any(all(abs(point[j] - sign*extent) <= .6 for point in points)
-               for j, extent in enumerate(half) for sign in (-1, 1))
+def _near_section(point, edges):
+    for (x, y), (end_x, end_y) in edges:
+        dx, dy = end_x-x, end_y-y
+        length = dx*dx + dy*dy
+        if length:
+            t = max(0, min(1, ((point[0]-x)*dx + (point[1]-y)*dy) / length))
+            if math.hypot(point[0]-x-t*dx, point[1]-y-t*dy) <= .65:
+                return True
+    return False
 
 
 def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None):
@@ -63,7 +57,11 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None)
         blocker = paint["regions"][0]["slot"] == 1
         bounds = _bounds(source, bed_width, bed_depth)
         xmin, xmax, ymin, ymax, zmin, zmax = bounds
-        cavity = _cavity_frame(item, bed_width, bed_depth)
+        from .slicer_modifier_3mf import negative_primitive_faces
+        faces = [face for volume in item.get("modifier_volumes") or []
+                 if volume["kind"] == "negative"
+                 for face in negative_primitive_faces(volume, None)]
+        section_layer = None
     except (ValueError, TypeError, KeyError, OverflowError) as exc:
         raise MaterialGcodeAuditError(
             "Snapmaker native seam needs an upright, fingerprinted vertical wall."
@@ -130,11 +128,19 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None)
                                xyz["Y"]-previous["Y"]) < .001):
                 continue
             layer = round(xyz["Z"], 3)
-            if cavity and _on_cavity_wall(previous, xyz, cavity, bounds):
+            if layer in first_by_layer:
                 continue
-            if layer not in first_by_layer:
-                axis = "Y" if direction in ("front", "back") else "X"
-                first_by_layer[layer] = (previous[axis] + xyz[axis]) / 2
+            exterior = any(all(abs(point[axis]-edge) <= .6 for point in (previous, xyz))
+                           for axis, edge in zip(("X", "X", "Y", "Y"), bounds[:4]))
+            if faces and not exterior:
+                if section_layer != layer:
+                    edges = _cavity_edges(faces, layer)
+                    section_layer = layer
+                if all(_near_section((point["X"]-bed_width/2, point["Y"]-bed_depth/2), edges)
+                       for point in (previous, xyz)):
+                    continue
+            axis = "Y" if direction in ("front", "back") else "X"
+            first_by_layer[layer] = (previous[axis] + xyz[axis]) / 2
     except UnicodeDecodeError:
         raise MaterialGcodeAuditError("Invalid native U1 seam G-code text.") from None
     sampled = len(first_by_layer)
