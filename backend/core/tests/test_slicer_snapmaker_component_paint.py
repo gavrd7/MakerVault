@@ -54,6 +54,33 @@ class SnapmakerNativeComponentPaintTests(unittest.TestCase):
                     self.assertNotIn(b"Snapmaker_Orca-2.4.1",
                                      archive.read("3D/3dmodel.model"))
 
+    def test_two_painted_modifier_models_retain_independent_native_tool_and_region_parts(self):
+        from core.slicer_modifier_3mf import export_modifier_3mf_fixture
+        from scripts.build_snapmaker_paint_fixture import build_painted_region
+        _, sources = build_painted_region("pair",return_sources=True)
+        for index,(item,_mesh) in enumerate(sources):
+            item["modifier_volumes"] = [{
+                "id": f"40452d61-45ac-42c8-b5ce-93422f903ac{index}",
+                "kind":"negative", "shape":"box", "coordinate_space":"world",
+                "x_mm":item["x_mm"],"y_mm":item["y_mm"],"z_mm":10,
+                "width_mm":6,"depth_mm":6,"height_mm":8,
+                "rotation_xyz_deg":[0,0,0],"scale_xyz_percent":[100,100,100],
+                "settings":{},
+            }]
+        regional = export_modifier_3mf_fixture(
+            sources,bed_width=220,bed_depth=220,
+            native_tool_indices=[0,0],native_colour_tools=[{1:1},{1:1}])
+        packaged = add_snapmaker_painted_components(
+            regional,printer=self.machine,process=self.process,
+            filaments=self.palette[:2],colours=self.colours[:2])
+        self.assertEqual(validate_snapmaker_painted_components(
+            packaged,printer=self.machine,process=self.process,
+            filaments=self.palette[:2]),"painted_multi_region")
+        with zipfile.ZipFile(io.BytesIO(packaged)) as archive:
+            model = archive.read("3D/3dmodel.model")
+            self.assertGreaterEqual(model.count(b"<components>"),2)
+            self.assertIn(b"paint_color",model)
+
     def test_typed_regions_keep_audits_for_both_the_palette_and_cutter(self):
         from scripts.build_snapmaker_paint_fixture import build_painted_region
 

@@ -424,7 +424,6 @@ def export_modifier_3mf_fixture(objects_with_stl, *, bed_width, bed_depth,
             item, objects_with_stl[index - 1][1], bed_width, bed_depth)
         for number, modifier in enumerate(modifiers, start=1):
             modifier_id = next_id
-            next_id += 1
             try:
                 _add_child_mesh(resources, modifier_id, modifier, parent_bounds,
                                 parent_transform, parent_bed_z, bed_width, bed_depth)
@@ -432,6 +431,7 @@ def export_modifier_3mf_fixture(objects_with_stl, *, bed_width, bed_depth,
                 if all_world is not None and "does not intersect its parent" in str(exc):
                     continue
                 raise
+            next_id += 1
             if all_world is not None:
                 matched_world.add(modifier["id"])
             ET.SubElement(components, f"{{{NS}}}component", {

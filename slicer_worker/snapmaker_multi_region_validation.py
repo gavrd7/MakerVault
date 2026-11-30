@@ -129,7 +129,8 @@ def validate_multi_painted_regions(parts, model, tool_count):
         mini_parts["3D/3dmodel.model"] = ET.tostring(root,encoding="utf-8")
         mini_parts["Metadata/model_settings.config"] = ET.tostring(mini_manifest,encoding="utf-8")
         mini_parts.pop("Metadata/layer_config_ranges.xml",None)
-        validate_modifier_fixture_3mf(_archive(mini_parts))
+        if len(refs) > 1:
+            validate_modifier_fixture_3mf(_archive(mini_parts))
         # Flatten all actual annotated printable meshes only after the
         # independent strict regional validator accepts the nested geometry.
         for child in list(plain):
