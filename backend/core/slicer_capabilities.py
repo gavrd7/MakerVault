@@ -122,6 +122,16 @@ def native_capabilities(engine, version):
         }.items():
             result[key] = {"status": "verified" if key == "variable_layer_profile" else "test_only", "reason": reason}
     if engine == "elegooslicer" and version == "1.5.3.5":
+        result["colour_paint"] = {
+            "status": "test_only",
+            "reason": ("Official Elegoo CANVAS native filament vectors now map to MakerVault's "
+                       "existing V2 facet colour exporter and source-local positive-E tool "
+                       "auditor. Single- and multi-model offline paint tests require "
+                       "explicit printer-owned native filament slots; each painted model "
+                       "must deposit its base and painted tools. Arbitrary paint boundaries "
+                       "and physical CANVAS filament changes remain subject to real-binary "
+                       "and hardware qualification."),
+        }
         result["support_paint"] = {
             "status": "test_only",
             "reason": ("Native manual support enforcers passed localized official Elegoo G-code A/B. "
