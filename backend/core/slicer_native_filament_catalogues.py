@@ -43,7 +43,7 @@ def native_filament_manufacturers(engine, version):
         entries = elegoo_entries if engine == "elegooslicer" else snapmaker_entries
         if "OrcaFilamentLibrary" in vendors:
             try:
-                native = entries("filament", "OrcaFilamentLibrary")
+                native = entries("filament", "OrcaFilamentLibrary", version)
             except OfficialProfileError:
                 native = []
             vendors.update(
