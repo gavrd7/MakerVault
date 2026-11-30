@@ -2140,7 +2140,7 @@ def delete_profile(request, profile_id):
 def profile_process_settings(request, profile_id):
     """Read editable native process settings from the user's resolved preset."""
     profile = SlicerProfile.objects.filter(
-        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"], kind="process"
+        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"], kind="process"
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned native slicing process profile not found.", 404)
@@ -2213,7 +2213,7 @@ def profile_flush_defaults(request, profile_id):
 @require_http_methods(["GET"])
 def profile_plate(request, profile_id):
     profile = SlicerProfile.objects.filter(
-        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"], kind="printer"
+        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"], kind="printer"
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned Orca or Creality machine profile not found.", 404)
@@ -2236,7 +2236,6 @@ def profile_plate(request, profile_id):
             geometry["bed_types"] = {"default": None, "supported": [],
                                      "default_source": "not declared"}
     if profile.engine == "snapmakerorca":
-        from .slicer_native_resolution import resolved_native_profile
         from .slicer_snapmaker_adapter import native_tool_topology, SnapmakerMappingError
         try:
             geometry["native_tool_topology"] = native_tool_topology(
@@ -2261,7 +2260,7 @@ def profile_plate(request, profile_id):
 def profile_artwork(request, profile_id):
     """Serve only vetted same-origin artwork associated with an owned profile."""
     profile = SlicerProfile.objects.filter(
-        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"], kind="printer",
+        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"], kind="printer",
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned native printer profile not found.", 404)
@@ -2281,7 +2280,7 @@ def profile_bed_model(request, profile_id):
     """Serve a bounded, validated native STL underneath the interactive bed."""
     profile = SlicerProfile.objects.filter(
         pk=profile_id, owner=request.user,
-        engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"], kind="printer",
+        engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"], kind="printer",
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned native printer profile not found.", 404)
