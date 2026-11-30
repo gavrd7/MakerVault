@@ -128,6 +128,9 @@ def main():
     if args.multi_object:
         from core.slicer_plate_3mf import build_plate_3mf
         from slicer_worker.three_mf_validation import validate_worker_3mf
+        from scripts.build_slicer_multimodel_fixture import cube_fixture_stl
+        # Use a real 20 mm cube with measurable wall and infill regions.
+        input_blob = cube_fixture_stl(20)
         objects = [
             ({"instance_id": f"elegoo-two-model-{i}", "x_mm": x, "y_mm": 0,
               "z_mm": 0, "rotation_deg": 0, "scale_percent": 100,
