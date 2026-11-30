@@ -904,6 +904,7 @@ class Handler(BaseHTTPRequestHandler):
                 "Combining seam and support paint is not verified.": "combined-native-paint-not-supported",
                 "Creality multi-channel painting needs a single object.": "combined-native-paint-not-supported",
                 "Creality painting extensions need exactly two native tools.": "native-palette-contract-invalid",
+                "Snapmaker colour and semantic paint requires a native U1 palette.": "native-palette-contract-invalid",
                 "Native variable layer test requires an approved single object.": "native-multimaterial-variable-layers-unsupported",
                 "Invalid 3MF project geometry.": "invalid-3mf",
                 "Malformed native 3MF plate manifest.": "invalid-3mf",
