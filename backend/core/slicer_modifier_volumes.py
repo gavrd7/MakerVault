@@ -175,12 +175,11 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
         raise ValueError("Composite native modifier slicing requires real-binary multi-model acceptance for this engine/version.")
     if not isinstance(settings, dict):
         raise ValueError("Invalid native modifier slicing request settings.")
-    painted_region = (engine == "snapmakerorca" and len(plate) == 1 and count <= MAX_MODIFIERS_PER_MODEL
+    painted_region = (engine == "snapmakerorca" and len(plate) <= MAX_NATIVE_COMPOSITE_MODELS
                       and settings.get("multi_material_test") is True
-                      and bool((plate[0].get("colour_paint") or {}).get("regions"))
-                      and not plate[0].get("process_overrides")
-                      and all(volume.get("coordinate_space") == "world" for volume in
-                              validate_modifier_volumes(plate[0].get("modifier_volumes")))
+                      and any((row.get("colour_paint") or {}).get("regions") for row in plate)
+                      and all(volume.get("coordinate_space") == "world" for row in plate
+                              for volume in validate_modifier_volumes(row.get("modifier_volumes")))
                       and not settings.get("flush_settings"))
     if not painted_region and (settings.get("multi_material_test") or settings.get("flush_settings")
             or settings.get("material_tool_bindings")
@@ -200,7 +199,7 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
         volumes = validate_modifier_volumes(model.get("modifier_volumes"))
         if len(volumes) > MAX_MODIFIERS_PER_MODEL:
             raise ValueError("Too many native region volumes on one model.")
-        if len(plate) > 1 and model.get("process_overrides"):
+        if len(plate) > 1 and model.get("process_overrides") and not painted_region:
             raise ValueError("Composite native regional and per-model process settings are not verified together.")
         for volume in volumes:
             if volume["id"] in seen:

@@ -148,11 +148,12 @@ def modifier_bounds(project, engine, *, include_kinds=False, include_meshes=Fals
             raise WorkerError("Unsafe native modifier metadata declaration.")
         manifest = SafeET.fromstring(settings_source)
         native_objects = manifest.findall("object")
-        if len(native_objects) != 1:
+        if len(native_objects) != 1 and not (engine == "snapmakerorca" and
+                2 <= len(native_objects) <= 12):
             raise WorkerError("Unexpected native region metadata records.")
-        parts = native_objects[0].findall("part")
-        expected_count = len(objects) - (0 if engine == "crealityprint" else 1)
-        if not 2 <= len(parts) == expected_count <= 60:
+        parts = [part for record in native_objects for part in record.findall("part")]
+        expected_count = len(objects) - (0 if engine == "crealityprint" else len(native_objects))
+        if not 2 <= len(parts) == expected_count <= 200:
             raise WorkerError("Missing bounded native region part coordinates.")
         bounds = []
         kinds = []
@@ -250,7 +251,8 @@ def audit_modifier_positive_e(gcode, project, engine, *, translation_xy=(0.0, 0.
     the verified translation of every native region is used in this audit;
     other engines retain their original input coordinate frame.
     """
-    if not isinstance(gcode, bytes) or not 0 < len(gcode) <= 64 * 1024 * 1024:
+    max_bytes = (90 if engine == "snapmakerorca" else 64) * 1024 * 1024
+    if not isinstance(gcode, bytes) or not 0 < len(gcode) <= max_bytes:
         raise WorkerError("Invalid modifier G-code output.")
     if (not isinstance(translation_xy, tuple) or len(translation_xy) != 2
             or any(type(value) not in (int, float) or not math.isfinite(value)

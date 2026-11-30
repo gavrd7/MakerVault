@@ -437,7 +437,7 @@ def _decode_payload(payload):
             process=files["process_profile"],
             filaments=files["filament_profiles"])
         files["snapmaker_painted_project"] = True
-        if project_kind == "painted_region":
+        if project_kind in ("painted_region", "painted_multi_region"):
             files["snapmaker_painted_region"] = True
     if "creality_native_project" in payload:
         if (payload["creality_native_project"] is not True or
