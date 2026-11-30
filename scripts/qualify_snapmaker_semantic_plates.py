@@ -308,6 +308,86 @@ def qualify(binary, presets):
             raise
     else:
         raise AssertionError("Painted neighbour satisfied the unpainted bracket's spatial audit.")
+    # Two painted objects, each with a distinct native non-printing cavity.
+    # The exact worker also checks every material/region before this native
+    # slice; never accept a successful CLI exit alone as feature parity.
+    _, paired = build_painted_region("pair",return_sources=True)
+    for i, (item, _mesh) in enumerate(paired):
+        item["modifier_volumes"] = [{
+            "id":f"40452d61-45ac-42c8-b5ce-93422f903ac{i}",
+            "kind":"negative", "shape":"box", "coordinate_space":"world",
+            "x_mm":item["x_mm"],"y_mm":item["y_mm"],"z_mm":10,
+            "width_mm":6,"depth_mm":6,"height_mm":8,
+            "rotation_xyz_deg":[0,0,0],"scale_xyz_percent":[100,100,100],
+            "settings":{},
+        }]
+    output, project = slice_plate(binary, presets, paired, colour=True, volume=True)
+    audit_modifier_positive_e(output,project,"snapmakerorca")
+    audit_snapmaker_painted_plate(output,paired,[{0,1},{0,1}],**bed)
+    # An independent world-space cutter crossing two sources must have its
+    # effect retained in both native component parents, not only its owner.
+    shared = paired[0][0]["modifier_volumes"][0]
+    shared.update(x_mm=0,width_mm=96,depth_mm=6,height_mm=8)
+    paired[1][0]["modifier_volumes"] = []
+    output, project = slice_plate(binary, presets, paired, colour=True, volume=True)
+    audit_modifier_positive_e(output,project,"snapmakerorca")
+    audit_snapmaker_painted_plate(output,paired,[{0,1},{0,1}],**bed)
+
+    # Per-object native support is independent of the plate-wide support
+    # painter: identical ledge geometry, reverse the enabled object, and
+    # demand localized real support extrusion rather than a JSON switch.
+    from core.slicer_prusa_spatial_layers import _bounds
+    import re
+    def support_moves_in_region(raw, source):
+        xmin,xmax,ymin,ymax,*_ = _bounds(source,220,220)
+        x=y=None
+        e=0.
+        relative=False
+        role=""
+        count=0
+        words=re.compile(r"(?:^|\\s)([XYE])\\s*([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))",re.I)
+        for line in raw.decode("utf-8").splitlines():
+            code,_,comment=line.partition(";")
+            comment=comment.strip().lower()
+            if comment.startswith(("feature:","type:")):
+                role=comment.partition(":")[2]
+            instruction=code.strip().upper()
+            if instruction=="M83":
+                relative=True
+            elif instruction=="M82":
+                relative=False
+            elif instruction.startswith("G92"):
+                values={k:float(v) for k,v in words.findall(instruction)}
+                e=values.get("E",e)
+            elif instruction.startswith(("G0 ","G1 ","G00 ","G01 ")):
+                values={k:float(v) for k,v in words.findall(instruction)}
+                x=values.get("X",x)
+                y=values.get("Y",y)
+                if "E" in values:
+                    delta=values["E"] if relative else values["E"]-e
+                    e=e+values["E"] if relative else values["E"]
+                    if ("support" in role and delta>1e-6 and x is not None
+                            and y is not None and xmin<=x<=xmax and ymin<=y<=ymax):
+                        count+=1
+        return count
+    for reversed_support in (False,True):
+        source_models=[]
+        for index,x in enumerate((-40,40)):
+            _,(item,mesh)=make("support",full_facet=True,
+                                preserve_native_placement=True,return_source=True)
+            item.pop("support_paint",None)
+            item.update(x_mm=x,instance_id=f"support-{index}",
+                        process_overrides={"enable_support":int(bool(index)==reversed_support)})
+            source_models.append((item,mesh))
+        support_presets=deepcopy(presets)
+        support_presets["process"].update(enable_support="1",support_type="normal(auto)")
+        output,_=slice_plate(binary,support_presets,source_models,colour=False)
+        hits=[support_moves_in_region(output,source) for source in source_models]
+        enabled=hits[int(reversed_support)]
+        disabled=hits[int(not reversed_support)]
+        if enabled<20 or disabled>max(3,enabled*.03):
+            raise AssertionError(f"Native U1 object support toggles did not isolate support paths: {hits}")
+
     for shift, angles in ((9,[0,0,0]), (0,[12,18,32]), (9,[12,18,32])):
         _, sources = build_painted_region("negative", semantic="seam", return_sources=True)
         item, mesh = sources[0]
