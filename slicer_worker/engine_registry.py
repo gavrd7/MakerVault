@@ -117,8 +117,8 @@ def configured_engines():
             continue
         if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
             continue
-        if key == "snapmakerorca" and version != "2.4.1":
-            continue  # Only the pinned official Snapmaker fork is admitted.
+        if key == "snapmakerorca" and (stored is None or not re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+", version)):
+            continue  # Installed Snapmaker releases require installer-controlled provenance.
         if key == "elegooslicer" and (stored is None or not re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+", version)):
             continue  # Elegoo builds must originate from the verified installer store.
         if key == "bambustudio":
