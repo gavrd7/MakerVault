@@ -1841,7 +1841,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
                 profiles.find(profile => profile.engine === key)?.engine_version || "";
               const issues = engineCompatibilityIssues(selectedEngine,targetVersion,projectPlates);
               if (key !== form.engine && issues.length && !window.confirm(
-                "This project contains edits that cannot currently be sliced by " +
+                "This project contains native edits with unverified or limited support in " +
                 (selectedEngine?.label || key) + " " + (targetVersion || "") + ":\n\n" +
                 issues.map(item => "• " + item.label + " (" + item.status.replaceAll("_"," ") + ")").join("\n") +
                 "\n\nYour edits will be preserved. Switch engines anyway?"
@@ -1878,7 +1878,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
               const engineRecord = engines.find(item => item.key === form.engine);
               const issues = engineCompatibilityIssues(engineRecord,version,projectPlates);
               if (version !== form.engine_version && issues.length && !window.confirm(
-                "This version cannot yet slice these saved edits: " +
+                "This version has unverified or limited support for these saved edits: " +
                 issues.map(item => item.label).join(", ") +
                 ". Your edits will be preserved. Change version anyway?"
               )) return;
