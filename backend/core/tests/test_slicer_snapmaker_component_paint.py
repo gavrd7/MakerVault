@@ -119,23 +119,26 @@ class SnapmakerNativeComponentPaintTests(unittest.TestCase):
     def test_overlap_of_bounding_boxes_is_not_a_plate_wide_slice_ban(self):
         from core.slicer_snapmaker_paint_audit import audit_snapmaker_painted_plate
         mesh = cube_fixture_stl()
-        base = {"x_mm":0,"y_mm":0,"z_mm":0,"rotation_deg":0,
+        base = {"x_mm":0,"y_mm":0,"z_mm":0,"rotation_deg":45,
                 "rotation_xyz_deg":[0,0],"scale_percent":100,
                 "scale_xyz_percent":[100,100,100]}
         first = (base, mesh)
-        second = ({**base,"z_mm":35}, mesh)
-        # Both projected XY footprints overlap; the sources' positive-E
-        # regions are vertically separate and must not credit each other.
+        second = ({**base,"x_mm":20,"y_mm":20}, mesh)
+        # Rotated diamond footprints are physically disjoint along X+Y,
+        # despite intersecting axis-aligned XY bounding boxes. Both models
+        # remain on the bed; no unqualified elevated placement is needed.
         from core.slicer_prusa_spatial_layers import _bounds
         b1 = _bounds(first,220,220)
         b2 = _bounds(second,220,220)
-        self.assertLess(b1[5],b2[4])
-        lines = ["G90","M82","T0","G92 E0",f"G0 X{b1[0]+1:.3f} Y{b1[2]+1:.3f} Z{b1[4]+1:.3f}"]
+        self.assertLess(b2[0],b1[1])
+        self.assertLess(b2[2],b1[3])
+        self.assertLess(b1[1]+b1[3],b2[0]+b2[2])
+        lines = ["G90","M82","T0","G92 E0",f"G0 X{(b1[0]+b1[1])/2:.3f} Y{(b1[2]+b1[3])/2:.3f} Z{b1[4]+1:.3f}"]
         for n in range(1,35):
-            lines.append(f"G1 X{b1[0]+1+n*.1:.3f} Y{b1[2]+1:.3f} E{n*.11:.3f}")
-        lines += ["T1","G92 E0",f"G0 X{b2[0]+1:.3f} Y{b2[2]+1:.3f} Z{b2[4]+1:.3f}"]
+            lines.append(f"G1 X{(b1[0]+b1[1])/2+n*.1:.3f} Y{(b1[2]+b1[3])/2:.3f} E{n*.11:.3f}")
+        lines += ["T1","G92 E0",f"G0 X{(b2[0]+b2[1])/2:.3f} Y{(b2[2]+b2[3])/2:.3f} Z{b2[4]+1:.3f}"]
         for n in range(1,35):
-            lines.append(f"G1 X{b2[0]+1+n*.1:.3f} Y{b2[2]+1:.3f} E{n*.11:.3f}")
+            lines.append(f"G1 X{(b2[0]+b2[1])/2+n*.1:.3f} Y{(b2[2]+b2[3])/2:.3f} E{n*.11:.3f}")
         report = audit_snapmaker_painted_plate(("\n".join(lines)+"\n").encode(),
             [first,second], [{0},{1}],bed_width=220,bed_depth=220)
         self.assertGreaterEqual(report[0]["model_positive_e_moves_by_tool"][0],20)

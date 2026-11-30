@@ -345,7 +345,7 @@ def qualify(binary, presets):
         relative=False
         role=""
         count=0
-        words=re.compile(r"(?:^|\\s)([XYE])\\s*([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))",re.I)
+        words=re.compile(r"(?:^|\s)([XYE])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))",re.I)
         for line in raw.decode("utf-8").splitlines():
             code,_,comment=line.partition(";")
             comment=comment.strip().lower()
