@@ -69,6 +69,39 @@ def qualify(binary, presets):
     from core.slicer_prusa_spatial_layers import audit_prusa_multi_object_layer_ranges
     from core.slicer_snapmaker_semantic_audit import audit_snapmaker_semantic_output
 
+    # Bed rotation makes the painted front/back patches oblique in machine coordinates.
+    for mode in ("partial", "blocker", "opposed"):
+        _, (obj, mesh) = make("seam", full_facet=True, preserve_native_placement=True,
+                              return_source=True, seam_blocker=mode == "blocker")
+        obj["rotation_deg"] = 31
+        masks = obj["seam_paint"]["regions"]
+        if mode == "partial":
+            for patch in masks[0]["patches"]:
+                points = patch["polygon"]
+                centre = [sum(p[k] for p in points)/len(points) for k in range(3)]
+                patch["polygon"] = [[centre[k]+.75*(p[k]-centre[k]) for k in range(3)]
+                                    for p in points]
+        if mode == "opposed":
+            _, (opposite, _) = make("seam", full_facet=True, preserve_native_placement=True,
+                                    return_source=True, seam_face="back", seam_blocker=True)
+            masks.extend(opposite["seam_paint"]["regions"])
+        source = (obj, mesh)
+        output, _ = slice_plate(binary, presets, [source], colour=False)
+        audit_snapmaker_seam(output, source, **bed)
+        if mode == "blocker":
+            enforced = deepcopy(obj)
+            enforced["seam_paint"]["regions"][0]["slot"] = 0
+            control, _ = slice_plate(binary, presets, [(enforced, mesh)], colour=False)
+        else:
+            control, _ = slice_plate(binary, presets, [source], colour=False, omit_seam=True)
+        try:
+            audit_snapmaker_seam(control, source, **bed)
+        except MaterialGcodeAuditError as exc:
+            if "did not follow the painted seam regions" not in str(exc):
+                raise
+        else:
+            raise AssertionError("U1 negative control passed the rotated seam mask audit.")
+
     _, (bracket, mesh) = make("support-fuzzy", full_facet=True,
                                preserve_native_placement=True, return_source=True)
     seam = deepcopy(bracket["support_paint"])

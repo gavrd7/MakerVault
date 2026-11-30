@@ -2802,7 +2802,7 @@ export default function SlicerPrepareWorkspace({
           engineCapabilities.seam_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
             {activeEngine==="snapmakerorca"
-              ? "Paint a vertical front, back, left or right face on each upright, unscaled model. MakerVault checks the layer starts on the selected face after slicing."
+              ? "Paint seam enforcers or blockers on an upright, unscaled model. MakerVault checks the perimeter starts against the painted regions after slicing."
               : "Seam painting is an experimental offline native test. For Creality 7.3.x use one upright, unscaled colour-painted CFS model with two assigned filaments. Verify extrusion starts follow painted enforcer/blocker regions; generated G-code is not print-approved."}
           </p>}
         {objects.some(item => (item.support_paint?.regions || []).length > 0) &&

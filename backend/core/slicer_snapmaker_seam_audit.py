@@ -19,7 +19,14 @@ def snapmaker_seam_direction(item, *, allow_colour=False):
     # These edits have independent G-code audits. Use only seam geometry here.
     independent = {"modifier_volumes", "variable_layer_profile", "support_paint", "fuzzy_skin_paint"}
     seam_source = {k: v for k, v in item.items() if k not in independent}
-    return prusa_qualified_seam_direction(seam_source, allow_blocker=True, allow_colour=allow_colour)
+    try:
+        return prusa_qualified_seam_direction(seam_source, allow_blocker=True, allow_colour=allow_colour)
+    except ValueError:
+        from .slicer_semantic_painting import validate_semantic_paint
+        paint = validate_semantic_paint(item.get("seam_paint"), "seam")
+        if paint["version"] != 2 or not paint["regions"]:
+            raise ValueError("Native U1 seams require fingerprinted surface patches.")
+        return paint, None
 
 
 def _cavity_edges(faces, z):
@@ -36,15 +43,46 @@ def _cavity_edges(faces, z):
     return edges
 
 
-def _near_section(point, edges):
+def _near_section(point, edges, tolerance=.65):
     for (x, y), (end_x, end_y) in edges:
         dx, dy = end_x-x, end_y-y
         length = dx*dx + dy*dy
         if length:
             t = max(0, min(1, ((point[0]-x)*dx + (point[1]-y)*dy) / length))
-            if math.hypot(point[0]-x-t*dx, point[1]-y-t*dy) <= .65:
+            if math.hypot(point[0]-x-t*dx, point[1]-y-t*dy) <= tolerance:
                 return True
     return False
+
+
+def _audit_seam_regions(starts, paint, item, width, depth):
+    """Compare perimeter starts to the painted patch intersections at their own Z."""
+    from .slicer_plate_3mf import _transform
+    matrix = tuple(map(float, _transform(item, width/2, depth/2).split()))
+    masks = [[], []]
+    for region in paint["regions"]:
+        for patch in region["patches"]:
+            vertices = [tuple(matrix[9+k] + sum(matrix[3*j+k]*p[j] for j in range(3))
+                              for k in range(3)) for p in patch["polygon"]]
+            for a, b in zip(vertices[1:], vertices[2:]):
+                masks[region["slot"]].append((vertices[0], a, b))
+    samples = [0, 0]
+    hits = [0, 0]
+    if len(starts)*sum(map(len, masks)) > 8_000_000:
+        raise MaterialGcodeAuditError("U1 painted seam verification exceeds the geometry budget.")
+    for z, start in starts.items():
+        for slot, triangles in enumerate(masks):
+            edges = _cavity_edges(triangles, z)
+            if edges:
+                samples[slot] += 1
+                hits[slot] += _near_section(start, edges, tolerance=1.5)
+    for slot in (0, 1):
+        if masks[slot] and (samples[slot] < 3 or
+                (hits[slot] < .8*samples[slot] if slot == 0 else hits[slot] > .2*samples[slot])):
+            raise MaterialGcodeAuditError("U1 perimeter starts did not follow the painted seam regions.")
+    return {"native_seam":"regions", "sampled_layers":len(starts),
+            "enforcer_layers":samples[0], "enforcer_matches":hits[0],
+            "blocker_layers":samples[1], "blocker_matches":hits[1],
+            "printer_submission_verified":False}
 
 
 def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None):
@@ -69,7 +107,7 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None)
     if (not isinstance(gcode, bytes) or not 0 < len(gcode) <= 90*1024*1024
             or not all(math.isfinite(v) for v in
                        (xmin,xmax,ymin,ymax,zmin,zmax))
-            or (xmax-xmin if direction in ("left", "right") else ymax-ymin) < 4 or zmax-zmin < 8):
+            or (direction and ((xmax-xmin if direction in ("left", "right") else ymax-ymin) < 4 or zmax-zmin < 8))):
         raise MaterialGcodeAuditError("Invalid native U1 seam source bounds.")
     xyz = {"X":None, "Y":None, "Z":None}
     active_tool = None
@@ -139,10 +177,15 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None)
                 if all(_near_section((point["X"]-bed_width/2, point["Y"]-bed_depth/2), edges)
                        for point in (previous, xyz)):
                     continue
+            if direction is None:
+                first_by_layer[layer] = (previous["X"], previous["Y"])
+                continue
             axis = "Y" if direction in ("front", "back") else "X"
             first_by_layer[layer] = (previous[axis] + xyz[axis]) / 2
     except UnicodeDecodeError:
         raise MaterialGcodeAuditError("Invalid native U1 seam G-code text.") from None
+    if direction is None:
+        return _audit_seam_regions(first_by_layer, paint, item, bed_width, bed_depth)
     sampled = len(first_by_layer)
     edge = {"front": ymin, "back": ymax, "left": xmin, "right": xmax}[direction]
     matches = sum(abs(value - edge) <= 1.5 for value in first_by_layer.values())

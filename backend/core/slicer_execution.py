@@ -636,7 +636,7 @@ def _validate_plate_execution(job):
                             mixed_support_bounds(obj, bed_width=0, bed_depth=0)
                         if (validated.get("version") != 2 or
                                 not validated.get("regions") or
-                                ({row["slot"] for row in validated["regions"]} != {0} and not mixed_support and
+                                (kind != "seam_paint" and {row["slot"] for row in validated["regions"]} != {0} and not mixed_support and
                                  not (kind in ("support_paint", "seam_paint") and len(kinds) == 1 and
                                       {row["slot"] for row in validated["regions"]} == {1}))):
                             raise ValueError("Only native painted enforcers are qualified.")
