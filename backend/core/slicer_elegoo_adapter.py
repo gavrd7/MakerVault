@@ -67,8 +67,8 @@ def prepare_canvas_process(printer, process, filaments, colours):
         if not valid:
             raise SlicerProfileError("Invalid native Elegoo filament diameter.")
         variant = _one(material.get("filament_extruder_variant", ["Direct Drive Standard"]), "filament variant")
-        if variant != "Direct Drive Standard":
-            raise SlicerProfileError("Unqualified Elegoo single-nozzle filament variant.")
+        if not isinstance(variant, str) or not re.fullmatch(r"[A-Za-z0-9 -]{1,64}", variant):
+            raise SlicerProfileError("Invalid Elegoo native filament extruder variant.")
         if colour is None:
             native_colour = material.get("default_filament_colour", material.get("filament_colour"))
             colour = _one(native_colour, "filament colour") if native_colour is not None else None
