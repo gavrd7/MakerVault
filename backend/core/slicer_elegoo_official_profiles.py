@@ -4,6 +4,7 @@ from pathlib import PurePosixPath
 
 from .slicer_official_filter import narrow_catalogue, models_from_machines, fuzzy_name_match
 from .slicer_official_profiles import OfficialProfileError, _get_json
+from .slicer_official_release_resolver import resolve_official_release
 
 ENGINE = "elegooslicer"
 ENGINE_VERSION = "1.5.3.5"
@@ -78,10 +79,12 @@ MAX_PRESET = 1024 * 1024
 
 
 @lru_cache(maxsize=64)
-def _manifest(vendor="Elegoo"):
+def _manifest(vendor="Elegoo", version=ENGINE_VERSION):
     if vendor not in VENDORS:
         raise OfficialProfileError("Select a manufacturer from the pinned Elegoo Slicer catalogue.")
-    manifest, _ = _get_json(BASE + "/" + vendor + ".json", MAX_INDEX)
+    release = resolve_official_release(ENGINE, version)
+    base = f"https://raw.githubusercontent.com/{SOURCE}/{release.ref}/resources/profiles"
+    manifest, _ = _get_json(base + "/" + vendor + ".json", MAX_INDEX)
     if manifest.get("name") != vendor:
         raise OfficialProfileError("Pinned Elegoo catalogue identity changed.")
     for key in KINDS.values():
@@ -91,17 +94,16 @@ def _manifest(vendor="Elegoo"):
 
 
 def available_elegoo_vendors(version=ENGINE_VERSION):
-    if version != ENGINE_VERSION:
-        raise OfficialProfileError("Unreviewed Elegoo Slicer catalogue version.")
+    resolve_official_release(ENGINE, version)
     return [{"id": vendor, "label": vendor} for vendor in VENDORS]
 
 
-def _entries(kind, vendor="Elegoo"):
+def _entries(kind, vendor="Elegoo", version=ENGINE_VERSION):
     if kind not in KINDS:
         raise OfficialProfileError("Unsupported Elegoo preset type.")
     prefix = "machine" if kind == "printer" else kind
     result = []
-    for row in _manifest(vendor)[KINDS[kind]]:
+    for row in _manifest(vendor, version)[KINDS[kind]]:
         if not isinstance(row, dict):
             continue
         name, path = row.get("name"), row.get("sub_path")
@@ -119,20 +121,20 @@ def _entries(kind, vendor="Elegoo"):
 
 def official_catalogue_models(vendor="Elegoo", version=ENGINE_VERSION):
     available_elegoo_vendors(version)
-    return models_from_machines(_entries("printer", vendor))
+    return models_from_machines(_entries("printer", vendor, version))
 
 
 def search_elegoo_profiles(query, kind, vendor="Elegoo", printer_model=None, *, offset=0, version=ENGINE_VERSION):
     available_elegoo_vendors(version)
     if not isinstance(query, str) or len(query.strip()) > 80:
         raise OfficialProfileError("Search terms must be 80 characters or fewer.")
-    candidates = [(name, path) for name, path in _entries(kind, vendor)
+    candidates = [(name, path) for name, path in _entries(kind, vendor, version)
                   if not query.strip() or fuzzy_name_match(name, query.strip().casefold())]
     if printer_model:
         candidates = narrow_catalogue(candidates, kind, printer_model)
     return {
-        "engine": ENGINE, "engine_version": ENGINE_VERSION, "vendor": vendor,
-        "kind": kind, "source": SOURCE, "ref": REF,
+        "engine": ENGINE, "engine_version": version, "vendor": vendor,
+        "kind": kind, "source": SOURCE, "ref": resolve_official_release(ENGINE, version).ref,
         "profiles": [{"name": n, "sub_path": p} for n, p in candidates[offset:offset + 40]],
         "total_matches": len(candidates), "import_status": "candidate_only",
     }
@@ -140,9 +142,11 @@ def search_elegoo_profiles(query, kind, vendor="Elegoo", printer_model=None, *, 
 
 def fetch_elegoo_profile(kind, name, subpath, vendor="Elegoo", *, version=ENGINE_VERSION):
     available_elegoo_vendors(version)
-    if (name, subpath) not in _entries(kind, vendor):
+    if (name, subpath) not in _entries(kind, vendor, version):
         raise OfficialProfileError("Native preset is not in the pinned Elegoo catalogue.")
-    data, raw = _get_json(f"{BASE}/{vendor}/{subpath}", MAX_PRESET)
+    release = resolve_official_release(ENGINE, version)
+    base = f"https://raw.githubusercontent.com/{SOURCE}/{release.ref}/resources/profiles"
+    data, raw = _get_json(f"{base}/{vendor}/{subpath}", MAX_PRESET)
     expected = "machine" if kind == "printer" else kind
     if data.get("type") != expected:
         raise OfficialProfileError("Upstream Elegoo preset type differs from the index.")
