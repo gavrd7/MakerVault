@@ -57,7 +57,7 @@ export default function SlicerEngineChoices({
         <span className="slicerEngineChoiceText">
           <strong>{engine.label}</strong>
           <small>{status}</small>
-          {recommended.includes(engine.key) && <small className="slicerEngineRecommended">Recommended for selected printer</small>}
+          {recommended.includes(engine.key) && <small className="slicerEngineRecommended">Recommended for your printer</small>}
         </span>
       </>;
       return mode === "select"
