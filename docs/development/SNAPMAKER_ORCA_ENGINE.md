@@ -97,7 +97,9 @@ A painted model can also use variable height bands. Both the two- and four-tool 
 
 Up to twelve separately positioned painted models can use the same palette with independently painted faces. Each footprint is checked for extrusion from the materials assigned to that model. The four-tool pair deposited all four materials on each model.
 
-Remaining boundaries include combining variable layers with volumes or semantic paint and combining seam paint with a native volume. A single-nozzle flushing matrix has no established U1 independent-head mapping. Future printers with more tools require their own native profiles and qualification.
+The two-colour bracket also passed with variable layers, support, fuzzy skin and a cutout together. The worker verified both height bands, 1,431 support paths, 1,632 textured wall paths and zero deposition in the cavity.
+
+Seam paint with a native volume remains unqualified. On the back-face enforcer and negative-box fixture, the native binary retained both colours and the empty cavity, but the independent seam audit could not confirm the requested external-wall starts. A single-nozzle flushing matrix has no established U1 independent-head mapping. Future printers with more tools require their own native profiles and qualification.
 
 ## Development strategy
 

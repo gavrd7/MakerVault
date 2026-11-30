@@ -614,7 +614,8 @@ def _validate_plate_execution(job):
                     settings.get("prime_tower") is not None or
                     (objects[0].get("modifier_volumes") and not colour_semantic) or
                     ((objects[0].get("colour_paint") or {}).get("regions") and not colour_semantic) or
-                    (objects[0].get("variable_layer_profile") or {}).get("bands")):
+                    ((objects[0].get("variable_layer_profile") or {}).get("bands") and
+                     (not colour_semantic or "seam_paint" in kinds))):
                 raise SlicerExecutionError(
                     "Native Snapmaker semantic painting currently requires "
                     "one single-material model and one independently verified mode.")

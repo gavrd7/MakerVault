@@ -211,7 +211,7 @@ def build(colours, *, native_marker=False, project_palette=False, full_face=Fals
     return (project, (item, raw)) if return_source else project
 
 
-def build_painted_region(kind, *, colours=2, shape="box", semantic=None, return_sources=False):
+def build_painted_region(kind, *, colours=2, shape="box", semantic=None, with_layers=False, return_sources=False):
     from core.slicer_modifier_3mf import export_modifier_3mf_fixture
     from core.slicer_snapmaker_painted_project import add_snapmaker_painted_components
     _, (model, raw) = build(colours, semantic=semantic, return_source=True)
@@ -245,6 +245,9 @@ def build_painted_region(kind, *, colours=2, shape="box", semantic=None, return_
             model["modifier_volumes"].append({
                 **left, "id": "33ddb397-7bcc-479a-a9de-f16cb047a6b2", "kind": "negative",
                 "x_mm": -30, "settings": {}})
+    if with_layers:
+        from scripts.build_snapmaker_u1_fixture import VARIABLE_LAYER_BANDS
+        model["variable_layer_profile"] = {"version": 1, "bands": VARIABLE_LAYER_BANDS}
     project = builder(
         sources, bed_width=220, bed_depth=220,
         native_tool_indices=[0] * len(sources), native_colour_tools=[{i: i for i in range(1, colours)}] * len(sources))
@@ -270,12 +273,13 @@ def main():
     parser.add_argument("--project-palette", action="store_true",
                         help="Research project vectors with optional native marker (direct CLI only)")
     parser.add_argument("--painted-region", choices=("modifier", "negative", "layer_bands", "pair", "group", "paired_volumes"))
+    parser.add_argument("--with-layers", action="store_true")
     parser.add_argument("--shape", choices=("box","cylinder","disc","sphere","cone","torus"), default="box")
     args = parser.parse_args()
     if args.output.exists() or args.output.is_symlink():
         parser.error("Output fixture already exists.")
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_bytes(build_painted_region(args.painted_region, colours=args.colours, shape=args.shape, semantic=args.semantic) if args.painted_region else build(args.colours, native_marker=args.native_marker,
+    args.output.write_bytes(build_painted_region(args.painted_region, colours=args.colours, shape=args.shape, semantic=args.semantic, with_layers=args.with_layers) if args.painted_region else build(args.colours, native_marker=args.native_marker,
                                      project_palette=args.project_palette,
                                      full_face=args.full_face,
                                      component_wrapper=args.component_wrapper, semantic=args.semantic))

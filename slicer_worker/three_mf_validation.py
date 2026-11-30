@@ -46,6 +46,44 @@ BAMBU_VARIANT_OPTIONS = {
 
 
 
+def validate_layer_ranges(layer_ranges, object_id):
+    if len(layer_ranges) > 32768:
+        raise WorkerError("Native layer range metadata is oversized.")
+    try:
+        layer_root = ET.fromstring(layer_ranges)
+    except ET.ParseError:
+        raise WorkerError("Malformed native variable layer configuration.") from None
+    if layer_root.tag != "objects" or layer_root.attrib or len(layer_root) != 1:
+        raise WorkerError("Unexpected native variable layer structure.")
+    layer_object = layer_root[0]
+    if (layer_object.tag != "object" or
+            layer_object.attrib != {"id": object_id}):
+        raise WorkerError("Variable layer object does not match native mesh.")
+    if not 1 <= len(layer_object) <= 80:
+        raise WorkerError("Invalid native variable layer band count.")
+    previous_max = 0.0
+    for band in layer_object:
+        if (band.tag != "range" or set(band.attrib) != {"min_z", "max_z"}
+                or len(band) != 1):
+            raise WorkerError("Unsupported native layer range.")
+        option = band[0]
+        if (option.tag != "option" or option.attrib != {"opt_key": "layer_height"}
+                or len(option) or option.text is None):
+            raise WorkerError("Unsupported native layer range setting.")
+        try:
+            lower = float(band.attrib["min_z"])
+            upper = float(band.attrib["max_z"])
+            height = float(option.text)
+        except ValueError:
+            raise WorkerError("Invalid native layer range value.") from None
+        if (not all(math.isfinite(value) for value in (lower, upper, height))
+                or not 0 <= lower < upper <= 1000
+                or not .05 <= height <= .5
+                or lower < previous_max):
+            raise WorkerError("Unsafe native variable layer range.")
+        previous_max = upper
+
+
 def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined_paint=False,
                         allow_creality_layer_ranges=False, allow_bambu_project=False,
                         allow_bambu_combined_paint=False, allow_bambu_layer_ranges=False,
@@ -205,39 +243,7 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                 allow_creality_layer_ranges or allow_bambu_layer_ranges or
                 allow_snapmaker_semantics)):
             raise WorkerError("Native variable layer test requires an approved single object.")
-        try:
-            layer_root = ET.fromstring(layer_ranges)
-        except ET.ParseError:
-            raise WorkerError("Malformed native variable layer configuration.") from None
-        if layer_root.tag != "objects" or layer_root.attrib or len(layer_root) != 1:
-            raise WorkerError("Unexpected native variable layer structure.")
-        layer_object = layer_root[0]
-        if (layer_object.tag != "object" or
-                layer_object.attrib != {"id": objects[0].attrib["id"]}):
-            raise WorkerError("Variable layer object does not match native mesh.")
-        if not 1 <= len(layer_object) <= 80:
-            raise WorkerError("Invalid native variable layer band count.")
-        previous_max = 0.0
-        for band in layer_object:
-            if (band.tag != "range" or set(band.attrib) != {"min_z", "max_z"}
-                    or len(band) != 1):
-                raise WorkerError("Unsupported native layer range.")
-            option = band[0]
-            if (option.tag != "option" or option.attrib != {"opt_key": "layer_height"}
-                    or len(option) or option.text is None):
-                raise WorkerError("Unsupported native layer range setting.")
-            try:
-                lower = float(band.attrib["min_z"])
-                upper = float(band.attrib["max_z"])
-                height = float(option.text)
-            except ValueError:
-                raise WorkerError("Invalid native layer range value.") from None
-            if (not all(math.isfinite(value) for value in (lower, upper, height))
-                    or not 0 <= lower < upper <= 1000
-                    or not .05 <= height <= .5
-                    or lower < previous_max):
-                raise WorkerError("Unsafe native variable layer range.")
-            previous_max = upper
+        validate_layer_ranges(layer_ranges, objects[0].attrib["id"])
     count = 0
     used_native_paint_channels = set()
     painted_native_tools = set()

@@ -543,8 +543,8 @@ jobs:
         run: |
           for kind in modifier negative; do
             model="/tmp/u1-painted-bracket-$kind.3mf"
-            python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --semantic support-fuzzy --painted-region "$kind" --output "$model"
-            PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-painted 2 --worker-snapmaker-semantic support-fuzzy --verify-painted-region --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model "$model"
+            python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --semantic support-fuzzy --with-layers --painted-region "$kind" --output "$model"
+            PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-painted 2 --worker-snapmaker-semantic support-fuzzy --verify-variable-layers --verify-painted-region --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model "$model"
           done
 
       - name: Probe native U1 project vectors with two painted tools

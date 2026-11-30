@@ -1142,9 +1142,7 @@ export default function SlicerPrepareWorkspace({
         (!object.support_paint?.regions?.length && !object.fuzzy_skin_paint?.regions?.length)))) &&
     !(object.seam_paint?.regions?.length &&
       (object.support_paint?.regions?.length || object.fuzzy_skin_paint?.regions?.length)) &&
-    (!object.variable_layer_profile?.bands?.length || (
-      !object.modifier_volumes?.length && !object.support_paint?.regions?.length &&
-      !object.seam_paint?.regions?.length && !object.fuzzy_skin_paint?.regions?.length)) &&
+    (!object.variable_layer_profile?.bands?.length || !object.seam_paint?.regions?.length) &&
     object.colour_paint.regions.every(region=>{
       const swatch=object.colour_paint?.palette?.[region.slot];
       return swatch && String(swatch.printer_id)===String(printerId) &&
