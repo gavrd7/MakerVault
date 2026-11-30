@@ -53,6 +53,12 @@ from .slicer_creality_official_profiles import (
     ENGINE_VERSION as OFFICIAL_CRE_VERSION, SOURCE as OFFICIAL_CRE_SOURCE,
     REF as OFFICIAL_CRE_REF,
 )
+from .slicer_elegoo_official_profiles import (
+    search_elegoo_profiles, fetch_elegoo_profile, available_elegoo_vendors,
+    official_catalogue_models as elegoo_catalogue_models,
+    ENGINE_VERSION as OFFICIAL_ELEGOO_VERSION, SOURCE as OFFICIAL_ELEGOO_SOURCE,
+    REF as OFFICIAL_ELEGOO_REF,
+)
 from .slicer_snapmaker_official_profiles import (
     search_snapmaker_profiles, fetch_snapmaker_profile, available_snapmaker_vendors,
     official_catalogue_models as snapmaker_catalogue_models,
@@ -1433,12 +1439,13 @@ def official_profiles(request):
                 "bambustudio": (available_bambu_vendors, OFFICIAL_BAMBU_REF),
                 "prusaslicer": (available_prusa_vendors, OFFICIAL_PRUSA_REF),
                 "snapmakerorca": (available_snapmaker_vendors, OFFICIAL_SNAP_REF),
+                "elegooslicer": (available_elegoo_vendors, OFFICIAL_ELEGOO_REF),
             }
             provider = sources.get(selected)
             return JsonResponse({
                 "engine": selected,
                 "vendors": (provider[0](version) if selected in {"orcaslicer", "crealityprint", "bambustudio"} or
-                            (selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION) or selected == "snapmakerorca" else provider[0]()) if provider else [],
+                            (selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION) or selected in {"snapmakerorca", "elegooslicer"} else provider[0]()) if provider else [],
                 "versions": approved_catalogue_versions(selected),
                 "selected_version": version,
                 "source_engine_version": selected_release.version,
@@ -1453,7 +1460,8 @@ def official_profiles(request):
                                 "crealityprint": creality_catalogue_models,
                                 "bambustudio": bambu_catalogue_models,
                                 "prusaslicer": prusa_catalogue_models,
-                                "snapmakerorca": snapmaker_catalogue_models}
+                                "snapmakerorca": snapmaker_catalogue_models,
+                                "elegooslicer": elegoo_catalogue_models}
             provider = model_catalogues.get(selected)
             if not provider:
                 return _error("This slicer has no official printer catalogue.")
@@ -1467,7 +1475,7 @@ def official_profiles(request):
                           provider(request.GET.get("vendor", "Creality"), version)
                           if (selected == "crealityprint" and version != OFFICIAL_CRE_VERSION) or
                              (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) else
-                          provider(request.GET.get("vendor", "PrusaResearch" if selected == "prusaslicer" else "Snapmaker" if selected == "snapmakerorca" else "Creality")))
+                          provider(request.GET.get("vendor", "PrusaResearch" if selected == "prusaslicer" else "Snapmaker" if selected == "snapmakerorca" else "Elegoo" if selected == "elegooslicer" else "Creality")))
             except OfficialProfileError as exc:
                 return _error(str(exc), 400)
             return JsonResponse({"engine": selected, "models": models})
@@ -1488,6 +1496,7 @@ def official_profiles(request):
             "bambustudio": search_bambu_native_profiles,
             "prusaslicer": search_prusa_profiles,
             "snapmakerorca": search_snapmaker_profiles,
+            "elegooslicer": search_elegoo_profiles,
         }.get(selected)
         if searcher is None:
             return _error("Official profile search is not available for this engine.")
@@ -1552,7 +1561,7 @@ def official_profiles(request):
                        if selected == "orcaslicer" and
                           (slot_discovery or version != OFFICIAL_ORCA_VERSION or request.GET.get("brand")) else
                        searcher(*args, printer_model=printer_model, version=version, **page_kwargs)
-                       if selected in {"crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"} else
+                       if selected in {"crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"} else
                        searcher(*args, printer_model=printer_model, **page_kwargs) if printer_model else
                        searcher(*args, **page_kwargs))
             results["printer_model_filter"] = printer_model
@@ -1577,6 +1586,7 @@ def official_profiles(request):
             "bambustudio": (OFFICIAL_BAMBU_VERSION, OFFICIAL_BAMBU_SOURCE, OFFICIAL_BAMBU_REF, fetch_bambu_model),
             "prusaslicer": (OFFICIAL_PRUSA_VERSION, OFFICIAL_PRUSA_SOURCE, OFFICIAL_PRUSA_REF, fetch_prusa_profile),
             "snapmakerorca": (OFFICIAL_SNAP_VERSION, OFFICIAL_SNAP_SOURCE, OFFICIAL_SNAP_REF, fetch_snapmaker_profile),
+            "elegooslicer": (OFFICIAL_ELEGOO_VERSION, OFFICIAL_ELEGOO_SOURCE, OFFICIAL_ELEGOO_REF, fetch_elegoo_profile),
         }
         if engine not in providers:
             return _error("Official import is not available for this engine.")
@@ -1589,7 +1599,7 @@ def official_profiles(request):
             raise ValueError("Official provider configuration differs from the reviewed release.")
         version, source, ref = release.version, release.source, release.ref
         kind = selection.get("kind")
-        vendor = selection.get("vendor", "PrusaResearch" if engine == "prusaslicer" else "Snapmaker" if engine == "snapmakerorca" else "Creality")
+        vendor = selection.get("vendor", "PrusaResearch" if engine == "prusaslicer" else "Snapmaker" if engine == "snapmakerorca" else "Elegoo" if engine == "elegooslicer" else "Creality")
         name = selection.get("name")
         subpath = selection.get("sub_path")
         if not isinstance(name, str) or len(name) > 200:
