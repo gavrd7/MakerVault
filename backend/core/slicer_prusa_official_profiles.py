@@ -28,7 +28,10 @@ INDX_BUNDLE_URL = (f"https://raw.githubusercontent.com/{INDX_SOURCE}/"
 # Native INI bundles verified at the pinned PrusaSlicer 2.9.7 source.
 # INDX remains a separately pinned settings release.
 VENDORS = (
-    "Anker", "Anycubic", "Artillery", "BIBO", "Creality", "Elegoo", "FLSun", "Geeetech", "LulzBot", "MakerGear", "PrusaResearch", "PrusaResearchINDX", "RatRig", "Snapmaker", "Sovol", "Ultimaker", "Voron"
+    "PrusaResearch", "Anker", "Anycubic", "Artillery", "BIBO",
+    "Creality", "Elegoo", "FLSun", "Geeetech", "LulzBot",
+    "MakerGear", "PrusaResearchINDX", "RatRig", "Snapmaker", "Sovol",
+    "Ultimaker", "Voron",
 )
 def _prusa_base(version):
     if version == ENGINE_VERSION:
