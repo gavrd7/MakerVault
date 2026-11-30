@@ -309,6 +309,10 @@ def main():
             proof["native_cc2_m6211_present"] = b"M6211 T" in raw
             if not proof["native_cc2_m6211_present"]:
                 raise ValueError("Official native CC2 MMS change macro was lost")
+            if args.seed_native_vectors:
+                from core.slicer_elegoo_material_audit import audit_elegoo_canvas_plate
+                proof["production_canvas_model_regions"] = audit_elegoo_canvas_plate(
+                    raw, rows, [0, 1], bed_width=220, bed_depth=220)
         if args.variable_layers:
             from core.slicer_variable_layers import audit_native_positive_e_variable_layers
             bands = [{"from_mm": 2, "to_mm": 8, "layer_mm": 0.12},
