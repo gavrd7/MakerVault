@@ -628,9 +628,9 @@ def _validate_plate_execution(job):
                                  else validate_semantic_paint(
                                      payload, "seam" if kind == "seam_paint" else "fuzzy"))
                     if kind == "seam_paint":
-                        from .slicer_prusa_seam_audit import prusa_qualified_seam_direction
-                        seam_paint, _ = prusa_qualified_seam_direction(
-                            objects[0], allow_blocker=True, allow_colour=colour_semantic)
+                        from .slicer_snapmaker_seam_audit import snapmaker_seam_direction
+                        seam_paint, _ = snapmaker_seam_direction(
+                            objects[0], allow_colour=colour_semantic)
                         if seam_paint != validated:
                             raise ValueError("Invalid native U1 seam enforcer.")
                     if (validated.get("version") != 2 or
@@ -694,8 +694,8 @@ def _validate_plate_execution(job):
                 "Snapmaker multi-tool slicing requires native independent toolheads "
                 "matching the selected printer material connection.")
         if (painted_single and objects[0].get("modifier_volumes") and len(bindings) != 2 and
-                any((objects[0].get(key) or {}).get("regions") for key in ("support_paint", "fuzzy_skin_paint"))):
-            raise SlicerExecutionError("Painted support or texture with a native volume requires two mapped materials.")
+                any((objects[0].get(key) or {}).get("regions") for key in ("support_paint", "seam_paint", "fuzzy_skin_paint"))):
+            raise SlicerExecutionError("Painted support, seam or texture with a native volume requires two mapped materials.")
         if (not 2 <= len(bindings) <= min(4, native["native_tool_count"])):
             raise SlicerExecutionError(
                 "Snapmaker 2.4.1 has offline deposition proof for two to four "

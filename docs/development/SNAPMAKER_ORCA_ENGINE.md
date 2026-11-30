@@ -1,6 +1,6 @@
 # Snapmaker Orca — native MakerVault engine integration
 
-Status: **Draft PR #218.** The release qualification section below records current software coverage. Earlier experiments are retained as development history. Physical U1 validation is tracked in [issue #37](https://github.com/gavrd7/MakerVault/issues/37).
+The [release qualification](#release-qualification) records the software coverage for [PR #218](https://github.com/gavrd7/MakerVault/pull/218). Earlier experiments are retained as development history. Physical U1 validation is tracked in [issue #37](https://github.com/gavrd7/MakerVault/issues/37).
 
 ## Integration architecture
 
@@ -99,7 +99,7 @@ Up to twelve separately positioned painted models can use the same palette with 
 
 The two-colour bracket also passed with variable layers, support, fuzzy skin and a cutout together. The worker verified both height bands, 1,431 support paths, 1,632 textured wall paths and zero deposition in the cavity.
 
-Seam paint with a native volume remains unqualified. On the back-face enforcer and negative-box fixture, the native binary retained both colours and the empty cavity, but the independent seam audit could not confirm the requested external-wall starts. A single-nozzle flushing matrix has no established U1 independent-head mapping. Future printers with more tools require their own native profiles and qualification.
+A two-colour seam-painted model can include a fully enclosed axis-aligned box cavity. Counting the exterior contour separately from the cavity perimeter verified 87 of 90 starts on the painted back wall, versus zero of 90 on the same model with the seam annotation removed. Rotated or open cavities with directional seam edits, and painting multiple semantic channels across separate models, are outside this qualification. A single-nozzle flushing matrix has no established U1 independent-head mapping. Future printers with more tools require their own native profiles and qualification.
 
 ## Development strategy
 
@@ -107,7 +107,7 @@ Reuse and translate existing MakerVault interface data to upstream-native
 Snapmaker preset fields and 3MF/G-code conventions. Prefer an exact real
 fixture for each feature; do not recreate Snapmaker Orca, hard-code a
 particular printer as a global UI limit, or alter working engine behaviour.
-Keep this PR in draft until feature parity is demonstrated.
+
 
 ## Historical integration notes
 

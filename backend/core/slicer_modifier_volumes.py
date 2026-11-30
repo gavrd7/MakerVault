@@ -196,7 +196,7 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
     for model in plate:
         fields = ("colour_paint", "support_paint", "seam_paint",
                   "fuzzy_skin_paint", "negative_volumes", "variable_layer_profile")
-        admitted_paint = {"colour_paint", "support_paint", "fuzzy_skin_paint", "variable_layer_profile"} if painted_region else set()
+        admitted_paint = {"colour_paint", "seam_paint", "support_paint", "fuzzy_skin_paint", "variable_layer_profile"} if painted_region else set()
         if any(model.get(field) for field in fields if field not in admitted_paint):
             raise ValueError("Native regions with other geometry extensions require separate verification.")
         volumes = validate_modifier_volumes(model.get("modifier_volumes"))

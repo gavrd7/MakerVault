@@ -296,6 +296,10 @@ def main():
                                       return_source=True)
                 if args.worker_snapmaker_painted and args.worker_snapmaker_semantic == "seam":
                     from core.slicer_snapmaker_seam_audit import audit_snapmaker_seam
+                    if args.verify_painted_region:
+                        from scripts.build_snapmaker_paint_fixture import build_painted_region
+                        _, sources = build_painted_region("negative", semantic="seam", return_sources=True)
+                        source = sources[0]
                     proof.update(audit_snapmaker_seam(raw, source, bed_width=220, bed_depth=220, base_tool=0))
                 elif args.worker_snapmaker_painted and args.worker_snapmaker_semantic == "support-fuzzy":
                     from core.slicer_snapmaker_combined_audit import audit_snapmaker_support_fuzzy

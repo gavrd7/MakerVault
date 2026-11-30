@@ -1138,7 +1138,9 @@ export default function SlicerPrepareWorkspace({
     !Object.keys(object.process_overrides||{}).length &&
     (!object.modifier_volumes?.length ||
       (object.modifier_volumes.every(volume=>volume.coordinate_space==="world") &&
-       !object.seam_paint?.regions?.length && (requiredMultiSlots.length===2 ||
+       (!object.seam_paint?.regions?.length || (requiredMultiSlots.length===2 &&
+        object.modifier_volumes.length===1 && object.modifier_volumes[0].shape==="box" &&
+        object.modifier_volumes[0].rotation_xyz_deg?.every(angle=>angle===0))) && (requiredMultiSlots.length===2 ||
         (!object.support_paint?.regions?.length && !object.fuzzy_skin_paint?.regions?.length)))) &&
     !(object.seam_paint?.regions?.length &&
       (object.support_paint?.regions?.length || object.fuzzy_skin_paint?.regions?.length)) &&
