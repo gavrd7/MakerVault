@@ -39,6 +39,9 @@ _RELEASES = {
     "snapmakerorca": {
         "2.4.1": ("Snapmaker/OrcaSlicer", "v2.4.1"),
     },
+    "elegooslicer": {
+        "1.5.3.5": ("elegooofficial/ElegooSlicer", "v1.5.3.5"),
+    },
 }
 
 
