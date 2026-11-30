@@ -71,11 +71,13 @@ def _entries(kind, vendor="Snapmaker"):
     return result
 
 
-def official_catalogue_models(vendor="Snapmaker"):
+def official_catalogue_models(vendor="Snapmaker", version=ENGINE_VERSION):
+    available_snapmaker_vendors(version)
     return models_from_machines(_entries("printer", vendor))
 
 
-def search_snapmaker_profiles(query, kind, vendor="Snapmaker", printer_model=None, *, offset=0):
+def search_snapmaker_profiles(query, kind, vendor="Snapmaker", printer_model=None, *, offset=0, version=ENGINE_VERSION):
+    available_snapmaker_vendors(version)
     if not isinstance(query, str) or len(query.strip()) > 80:
         raise OfficialProfileError("Search terms must be 80 characters or fewer.")
     candidates = [(name, path) for name, path in _entries(kind, vendor)
@@ -90,7 +92,8 @@ def search_snapmaker_profiles(query, kind, vendor="Snapmaker", printer_model=Non
     }
 
 
-def fetch_snapmaker_profile(kind, name, subpath, vendor="Snapmaker"):
+def fetch_snapmaker_profile(kind, name, subpath, vendor="Snapmaker", *, version=ENGINE_VERSION):
+    available_snapmaker_vendors(version)
     if (name, subpath) not in _entries(kind, vendor):
         raise OfficialProfileError("Native preset is not in the pinned Snapmaker catalogue.")
     data, raw = _get_json(f"{BASE}/{vendor}/{subpath}", MAX_PRESET)
