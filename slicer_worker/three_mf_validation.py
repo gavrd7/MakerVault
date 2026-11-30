@@ -49,9 +49,9 @@ BAMBU_VARIANT_OPTIONS = {
 def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined_paint=False,
                         allow_creality_layer_ranges=False, allow_bambu_project=False,
                         allow_bambu_combined_paint=False, allow_bambu_layer_ranges=False,
-                        allow_native_modifier_fixture=False, allow_snapmaker_fuzzy=False):
-    if allow_snapmaker_fuzzy and (native_tool_count not in (2, 3, 4) or allow_native_modifier_fixture):
-        raise WorkerError("Snapmaker colour and fuzzy paint requires a native U1 palette.")
+                        allow_native_modifier_fixture=False, allow_snapmaker_semantics=False):
+    if allow_snapmaker_semantics and (native_tool_count not in (2, 3, 4) or allow_native_modifier_fixture):
+        raise WorkerError("Snapmaker colour and semantic paint requires a native U1 palette.")
     if allow_native_modifier_fixture:
         if (native_tool_count is not None or allow_creality_combined_paint
                 or allow_creality_layer_ranges or allow_bambu_project
@@ -259,7 +259,7 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                                   "paint_fuzzy_skin", "paint_color"}):
                 raise WorkerError("Unsupported native 3MF triangle attributes.")
             combined = (allow_creality_combined_paint or allow_bambu_combined_paint or
-                        (allow_snapmaker_fuzzy and paint_attrs == {"paint_fuzzy_skin"}))
+                        allow_snapmaker_semantics)
             if paint_attrs:
                 # Semantic paint remains independently constrained to a
                 # single filament until joint material/tool verification.

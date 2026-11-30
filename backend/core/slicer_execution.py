@@ -455,7 +455,7 @@ def _validate_plate_execution(job):
                                job.engine_version == "2.9.7" and
                                2 <= len(objects) <= 12)
         if ((len(objects) != 1 and not prusa_multi_support) or
-                (settings.get("multi_material_test") and job.engine not in {"crealityprint", "bambustudio"})):
+                (settings.get("multi_material_test") and job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"})):
             raise SlicerExecutionError(
                 "Support painting test requires one upright model (Creality: one two-colour CFS model).")
         if prusa_multi_support:
@@ -492,7 +492,7 @@ def _validate_plate_execution(job):
                             2 <= len(objects) <= 200)
         if ((len(objects) != 1 and not prusa_multi_seam) or
                 (settings.get("multi_material_test") and
-                 job.engine not in {"crealityprint", "bambustudio"})):
+                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"})):
             raise SlicerExecutionError(
                 "Seam painting requires one model (Prusa supports independent multi-model seam audit).")
         if job.engine == "prusaslicer":
@@ -600,18 +600,18 @@ def _validate_plate_execution(job):
                              for row in objects if isinstance(row, dict)))
         if kinds:
             combined_support_fuzzy = kinds == ("support_paint", "fuzzy_skin_paint")
-            colour_fuzzy = (kinds == ("fuzzy_skin_paint",) and len(objects) == 1 and
+            colour_semantic = (len(objects) == 1 and
                             settings.get("multi_material_test") is True and
                             bool((objects[0].get("colour_paint") or {}).get("regions")))
             if (job.engine_version != "2.4.1" or len(objects) != 1 or
                     (len(kinds) != 1 and not combined_support_fuzzy) or
                     (combined_support_fuzzy and
                      abs(float(objects[0].get("rotation_deg",0))) > .000001) or
-                    (settings.get("multi_material_test") and not colour_fuzzy) or
+                    (settings.get("multi_material_test") and not colour_semantic) or
                     settings.get("flush_settings") is not None or
                     settings.get("prime_tower") is not None or
                     objects[0].get("modifier_volumes") or
-                    ((objects[0].get("colour_paint") or {}).get("regions") and not colour_fuzzy) or
+                    ((objects[0].get("colour_paint") or {}).get("regions") and not colour_semantic) or
                     (objects[0].get("variable_layer_profile") or {}).get("bands")):
                 raise SlicerExecutionError(
                     "Native Snapmaker semantic painting currently requires "
@@ -626,7 +626,8 @@ def _validate_plate_execution(job):
                                      payload, "seam" if kind == "seam_paint" else "fuzzy"))
                     if kind == "seam_paint":
                         from .slicer_prusa_seam_audit import prusa_qualified_seam_direction
-                        seam_paint, _ = prusa_qualified_seam_direction(objects[0], allow_blocker=True)
+                        seam_paint, _ = prusa_qualified_seam_direction(
+                            objects[0], allow_blocker=True, allow_colour=colour_semantic)
                         if seam_paint != validated:
                             raise ValueError("Invalid native U1 seam enforcer.")
                     if (validated.get("version") != 2 or
@@ -658,8 +659,8 @@ def _validate_plate_execution(job):
             ((row.get("colour_paint") or {}).get("regions") and not painted_single) or
             (row.get("colour_paint") or {}).get("faces") or
             (painted_single and row.get("process_overrides")) or
-            (row.get("support_paint") or {}).get("regions") or
-            (row.get("seam_paint") or {}).get("regions") or
+            ((row.get("support_paint") or {}).get("regions") and not painted_single) or
+            ((row.get("seam_paint") or {}).get("regions") and not painted_single) or
             ((row.get("fuzzy_skin_paint") or {}).get("regions") and not painted_single) or
             (row.get("variable_layer_profile") or {}).get("bands")
             for row in objects
@@ -1526,7 +1527,8 @@ def process_queued_job(job_id):
                 elif snapmaker_semantic == "seam_paint":
                     from .slicer_snapmaker_seam_audit import audit_snapmaker_seam
                     audit_snapmaker_seam(
-                        output, source_models[0], bed_width=width, bed_depth=depth)
+                        output, source_models[0], bed_width=width, bed_depth=depth,
+                        base_tool=material_result["native_tool_indices"][0] if material_result else None)
                 else:
                     from .slicer_snapmaker_semantic_audit import audit_snapmaker_semantic_output
                     audit_snapmaker_semantic_output(

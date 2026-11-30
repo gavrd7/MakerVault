@@ -65,7 +65,7 @@ export default function GcodeViewerModal({ file, canEdit = false, onClose, onSav
       const connections = (response.rows || []).filter(item => item.enabled !== false);
       // Prefer the manufacturer's native transport; Moonraker remains an optional alternative.
       const native = connections.find(item => item.adapter === "creality_local");
-      const connection = native || connections.find(item => ["moonraker", "octoprint", "prusa", "flashforge"].includes(item.adapter));
+      const connection = native || connections.find(item => ["snapmaker", "moonraker", "octoprint", "prusa", "flashforge"].includes(item.adapter));
       if (!connection) throw new Error("No enabled G-code transfer connection is configured for this printer. Configure a printer connection under 3D Printing first.");
       const printer = (report?.printers || []).find(item => String(item.id) === String(printerId));
       if (!printer) throw new Error("The selected printer is no longer available.");

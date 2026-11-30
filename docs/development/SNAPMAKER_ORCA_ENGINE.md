@@ -1,6 +1,6 @@
 # Snapmaker Orca — native MakerVault engine integration
 
-Status: **draft PR #218 — native STL, 3MF, independent U1 tools, mixed object/material settings, variable layers, negative box and single-model 2/4-colour surface painting have exact official 2.4.1 offline G-code evidence. The new painted worker production route and regression checks must pass before merge; U1 submission is now an explicit owner-acknowledged test workflow through the existing printer adapter; physical results remain unverified.**
+Status: **Draft PR #218.** The release qualification section below records current software coverage. Earlier experiments are retained as development history. Physical U1 validation is tracked in [issue #37](https://github.com/gavrd7/MakerVault/issues/37).
 
 ## Integration architecture
 
@@ -81,29 +81,19 @@ settings are unchanged. The official AppImage then passes real slicing.
   native **offline slicer** architecture
 - Existing desktop/mobile workspace controls, official profile browser,
   native bed inspection, thumbnail and G-code paths
-- Independent physical upload and print rejection for experimental output
+- Explicitly acknowledged upload and print through a registered U1 connection
 
-## Remaining feature-parity gates
+## Release qualification
 
-The following tools remain editable in saved MakerVault projects but **must
-not silently disappear during slicing**. Real exact-v2.4.1 Snapmaker 3MF and
-G-code evidence is still required before enabling each native route:
+The official 2.4.1 Linux binary runs through MakerVault’s existing isolated Orca runner.
 
-- Multi-model/mixed-edit colour combinations beyond the one qualified 2/4-tool source-painted model. The existing colour editor maps through the verified native component 3MF route; no mask is dropped.
-- Seam blockers and combinations with colour painting still need qualification. U1 maps a single vertical seam enforcer on the front, back, left or right face to the native random seam process and checks the first external-wall extrusion by layer. A blocker-only support mask selects automatic supports, while a support enforcer selects manual supports. The official binary regression compares the blocked and unblocked ledges. Disjoint support enforcer and fuzzy patches can share a single model. Variable Z layers remain independently qualified on one upright single-material model.
-- Negative volumes other than the verified single axis-aligned independent world-space box, non-box positive modifiers, composite volumes and mixed modifier operations. The narrowly verified one-model positive local box sparse-density modifier and single-model independent negative box are enabled for offline slicing
-- Custom wipe/flush transition matrices and physical U1 changeover behaviour (native tower X/Y and process prime_volume are independently verified offline)
-- More than four tools (only when a selected future machine and genuine
-  matching native fixture provide support)
-- Desktop/mobile and profile-workflow end-to-end tests, full cross-engine
-  regression tests, large/mixed bed and preview qualification
-- Printer-specific firmware toolhead semantics and actual printer submission
+- A single colour-painted model can also carry support, seam or selective fuzzy painting, including support and fuzzy masks together. The shared exporter retains the original facet masks. On a two-colour bracket, the worker measured 1,151 support moves and 1,763 short textured wall moves in the selected regions, alongside deposition by both tools.
+- Single vertical seam enforcers and blockers on front, back, left and right faces are checked against real layer starts. On multi-tool output MakerVault checks the base-material perimeter. The two-colour cube moved 90 of 90 base-tool starts to its annotated back face.
+- Native density modifiers and negative volumes use the existing box, cylinder, sphere, cone, disc and torus meshes. Tests cover moving and pairing density regions, two independent cylindrical cavities and a world-space region crossing two printable models. For curved cavities, the native layer height determines the sampling plane.
+- The heterogeneous plate test checks extrusion in 24 separately positioned footprints. The desktop and mobile preview, library-save, upload and print controls were exercised in Chromium at 1,440 and 390 pixels using simulated server and printer responses.
+- U1 upload and print start require explicit acknowledgement. Physical communication, toolhead routing and confirmation on real hardware remain in issue #37.
 
-The Snapmaker modifier A/B diagnostic reuses the existing MakerVault native
-modifier fixture builder and `slicer_worker.modifier_acceptance_probe`. A
-passing test is diagnostic until native structural and deposition audits meet
-the production feature gate. **Never remove the offline printer-submission
-block to make the editor report parity.**
+Remaining boundaries include multiple colour-painted models on the same plate, combining native modifier volumes with material painting, and variable layers together with multi-tool paint. A single-nozzle flushing matrix has no established U1 independent-head mapping. Future printers with more tools require their own native profiles and qualification.
 
 ## Development strategy
 

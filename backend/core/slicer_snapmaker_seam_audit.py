@@ -1,10 +1,4 @@
-"""Native Snapmaker Orca 2.4.1 front seam spatial G-code qualification.
-
-The unchanged official U1 binary moved first external-wall extrusion
-starts to the annotated front facet in 79 of 80 physical layers when using
-its original random seam process mode. This checks each produced job instead
-of treating a valid 3MF annotation as proof of seam placement.
-"""
+"""Audit first outer-wall extrusion by layer on a selected vertical U1 face."""
 import io
 import math
 import re
@@ -16,19 +10,19 @@ from .slicer_prusa_spatial_layers import _bounds
 _WORD = re.compile(r"(?:^|\s)([XYZE])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?)", re.I)
 
 
-def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth):
-    """Require genuine first positive-E outer-wall moves on front source Y."""
+def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None):
+    """Check the base material perimeter on multi-tool jobs. Other colours can have independent seams."""
     if not isinstance(source, tuple) or len(source) != 2:
         raise MaterialGcodeAuditError("Invalid Snapmaker seam source model.")
     item, _mesh = source
     try:
-        paint, direction = prusa_qualified_seam_direction(item, allow_blocker=True)
+        paint, direction = prusa_qualified_seam_direction(item, allow_blocker=True, allow_colour=base_tool is not None)
         blocker = paint["regions"][0]["slot"] == 1
         xmin, xmax, ymin, ymax, zmin, zmax = _bounds(
             source, bed_width, bed_depth)
     except (ValueError, TypeError, KeyError, OverflowError) as exc:
         raise MaterialGcodeAuditError(
-            "Snapmaker native seam needs an upright, fingerprinted front wall."
+            "Snapmaker native seam needs an upright, fingerprinted vertical wall."
         ) from exc
     if (not isinstance(gcode, bytes) or not 0 < len(gcode) <= 90*1024*1024
             or not all(math.isfinite(v) for v in
@@ -36,6 +30,7 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth):
             or (xmax-xmin if direction in ("left", "right") else ymax-ymin) < 4 or zmax-zmin < 8):
         raise MaterialGcodeAuditError("Invalid native U1 seam source bounds.")
     xyz = {"X":None, "Y":None, "Z":None}
+    active_tool = None
     prev_e = 0.
     abs_e, abs_xyz = True, True
     role = ""
@@ -52,6 +47,9 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth):
             if not instruction:
                 continue
             op = instruction.split(None,1)[0]
+            if op.startswith("T") and op[1:].isdigit():
+                active_tool = int(op[1:])
+                continue
             if op in ("G90","G91"):
                 abs_xyz = op=="G90"
                 continue
@@ -77,6 +75,7 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth):
             deposited = values["E"]-prev_e if abs_e else values["E"]
             prev_e = values["E"] if abs_e else prev_e+values["E"]
             if (op not in ("G1","G01") or deposited <= 1e-6 or
+                    (base_tool is not None and active_tool != base_tool) or
                     role not in ("outer wall","external perimeter") or
                     any(xyz[k] is None or previous[k] is None for k in xyz)):
                 continue

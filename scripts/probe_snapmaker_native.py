@@ -277,7 +277,17 @@ def main():
                            "rotation_deg":0,"rotation_xyz_deg":[0,0],
                            "scale_percent":100,
                            "scale_xyz_percent":[100,100,100]},raw_model)
-                if args.worker_snapmaker_semantic == "support-fuzzy":
+                if args.worker_snapmaker_painted:
+                    from scripts.build_snapmaker_paint_fixture import build
+                    _, source = build(args.worker_snapmaker_painted, semantic=args.worker_snapmaker_semantic,
+                                      return_source=True)
+                if args.worker_snapmaker_painted and args.worker_snapmaker_semantic == "seam":
+                    from core.slicer_snapmaker_seam_audit import audit_snapmaker_seam
+                    proof.update(audit_snapmaker_seam(raw, source, bed_width=220, bed_depth=220, base_tool=0))
+                elif args.worker_snapmaker_painted and args.worker_snapmaker_semantic == "support-fuzzy":
+                    from core.slicer_snapmaker_combined_audit import audit_snapmaker_support_fuzzy
+                    proof.update(audit_snapmaker_support_fuzzy(raw, source, bed_width=220, bed_depth=220))
+                elif args.worker_snapmaker_semantic == "support-fuzzy":
                     from scripts.build_snapmaker_semantic_fixture import make
                     import io, zipfile
                     expected, combo_source = make(

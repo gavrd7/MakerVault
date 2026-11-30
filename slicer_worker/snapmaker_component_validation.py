@@ -122,7 +122,7 @@ def validate_snapmaker_painted_components(project, *, printer, process, filament
                 for name in ("3D/3dmodel.model","Metadata/model_settings.config",
                              "[Content_Types].xml","_rels/.rels"):
                     archive.writestr(name,parts[name])
-            validate_worker_3mf(unwrapped.getvalue(), native_tool_count=n, allow_snapmaker_fuzzy=True)
+            validate_worker_3mf(unwrapped.getvalue(), native_tool_count=n, allow_snapmaker_semantics=True)
     except WorkerError:
         raise
     except (ValueError,TypeError,KeyError,AttributeError,ET.ParseError,

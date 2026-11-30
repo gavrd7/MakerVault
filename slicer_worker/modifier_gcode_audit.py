@@ -270,7 +270,16 @@ def audit_modifier_positive_e(gcode, project, engine, *, translation_xy=(0.0, 0.
     # native importer ignored subtraction, without leaking model coordinates.
     negative_z_bands = [[0, 0, 0] for _ in boxes]
     deposited = 0
+    layer_height = 0.0
     for raw in gcode.decode("utf-8", "replace").splitlines():
+        # Snapmaker reports nozzle Z at the top of the deposited layer.
+        # Its curved perimeter contours are sampled at the layer midpoint.
+        if engine == "snapmakerorca" and raw.startswith(";HEIGHT:"):
+            try:
+                height = float(raw.partition(":")[2])
+            except ValueError:
+                height = 0.0
+            layer_height = height if 0 < height <= 1.0 else 0.0
         command = raw.partition(";")[0].strip().upper()
         matched = CMD.match(command)
         if not matched:
@@ -321,7 +330,7 @@ def audit_modifier_positive_e(gcode, project, engine, *, translation_xy=(0.0, 0.
                     inside = (all(low + inset < value < high - inset
                                   for (low, high), value in zip(box, midpoint))
                               and _inside_section(midpoint[0], midpoint[1],
-                                                  section(i, nz),
+                                                  section(i, nz - layer_height / 2),
                                                   tolerance=inset))
                 else:
                     inside = all(low - 0.05 <= value <= high + 0.05

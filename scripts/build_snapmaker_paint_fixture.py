@@ -136,10 +136,17 @@ def wrap_native_components(data):
 
 
 def build(colours, *, native_marker=False, project_palette=False, full_face=False,
-          component_wrapper=False, fuzzy=False):
+          component_wrapper=False, semantic=None, return_source=False):
     if colours not in (2, 4):
         raise ValueError("Only exact two/four native U1 face fixture variants exist.")
-    raw = cube_fixture_stl()
+    semantic_item = {}
+    if semantic:
+        from scripts.build_snapmaker_semantic_fixture import make
+        _, (semantic_item, raw) = make(semantic, preserve_native_placement=True,
+                                       full_facet=True, return_source=True,
+                                       seam_face="back" if semantic == "seam" else "front")
+    else:
+        raw = cube_fixture_stl()
     triangles = list(_triangles(raw))
     bounds_low = [min(v[i] for triangle in triangles for v in triangle) for i in range(3)]
     bounds_high = [max(v[i] for triangle in triangles for v in triangle) for i in range(3)]
@@ -181,17 +188,16 @@ def build(colours, *, native_marker=False, project_palette=False, full_face=Fals
     # palette/tool bindings. The production material router is tested by the
     # backend suite but imports Django; native-binary smoke runners deliberately
     # do not install the backend stack.
-    if fuzzy:
-        from scripts.build_snapmaker_semantic_fixture import make
-        _, (semantic_item, _) = make("fuzzy", return_source=True, full_facet=True)
-        item["fuzzy_skin_paint"] = semantic_item["fuzzy_skin_paint"]
+    for channel in ("support_paint", "seam_paint", "fuzzy_skin_paint"):
+        if channel in semantic_item:
+            item[channel] = semantic_item[channel]
     mapping = ({i: i for i in range(1, colours)},)
     project = build_plate_3mf(
         [(item, raw)], bed_width=220, bed_depth=220,
         native_tool_indices=[0], native_colour_tools=mapping)
     # Validate the ordinary shared MakerVault 3MF before adding any research
     # metadata. Only the official direct CLI diagnostic receives sidecars.
-    validate_worker_3mf(project, native_tool_count=colours, allow_snapmaker_fuzzy=fuzzy)
+    validate_worker_3mf(project, native_tool_count=colours, allow_snapmaker_semantics=bool(semantic))
     # Project filament vectors and 3MF generator identity are independent
     # native mechanisms. The generic importer previously sliced geometry
     # successfully but ignored painted T1..T3. Probe the palette with and
@@ -202,14 +208,14 @@ def build(colours, *, native_marker=False, project_palette=False, full_face=Fals
         project = mark_official_snapmaker_project(project)
     if project_palette:
         project = add_native_project_palette(project, colours)
-    return project
+    return (project, (item, raw)) if return_source else project
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--colours", type=int, choices=(2, 4), required=True)
-    parser.add_argument("--fuzzy", action="store_true")
+    parser.add_argument("--semantic", choices=("fuzzy", "support", "seam", "support-fuzzy"))
     parser.add_argument("--native-marker", action="store_true",
                         help="Add official source-recognized Snapmaker 3MF version marker")
     parser.add_argument("--component-wrapper", action="store_true",
@@ -225,7 +231,7 @@ def main():
     args.output.write_bytes(build(args.colours, native_marker=args.native_marker,
                                      project_palette=args.project_palette,
                                      full_face=args.full_face,
-                                     component_wrapper=args.component_wrapper, fuzzy=args.fuzzy))
+                                     component_wrapper=args.component_wrapper, semantic=args.semantic))
     print(f"MakerVault one-model {args.colours}-tool native colour facet fixture: {args.output}")
 
 

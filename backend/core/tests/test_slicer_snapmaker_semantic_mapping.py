@@ -86,6 +86,25 @@ class SnapmakerNativeSemanticMappingTests(SimpleTestCase):
                         process=b'{}',filament=b'{}',plate="default",
                         plate_objects=plate,process_overrides={})
 
+    @patch("core.slicer_execution.plan_native_multimaterial",
+           return_value=("independent_toolheads", {"head-0": 0, "head-1": 1}, ()))
+    @patch("core.slicer_execution.resolved_native_profile",
+           return_value=b'{"nozzle_diameter":["0.4","0.4"],"single_extruder_multi_material":"0"}')
+    @patch("core.slicer_execution.trusted_plate_dimensions", return_value=(220, 220))
+    def test_painted_job_admits_each_native_semantic_combination(self, dimensions, native, routing):
+        from scripts.build_snapmaker_paint_fixture import build, PRINTER_ID
+
+        for kind in ("support", "seam", "fuzzy", "support-fuzzy"):
+            with self.subTest(kind=kind):
+                _, (item, _) = build(2, semantic=kind, return_source=True)
+                item["asset_id"] = "painted-source"
+                job = SimpleNamespace(
+                    engine="snapmakerorca", engine_version="2.4.1", owner=None,
+                    printer_profile=SimpleNamespace(), printer_profile_id="machine",
+                    printer_id=PRINTER_ID, filament_profile_id="pla",
+                    settings={"multi_material_test": True, "plate_objects": [item]})
+                self.assertTrue(_validate_plate_execution(job))
+
     def test_3mf_production_identity_preserves_model_without_process_overrides(self):
         for kind in ("support","fuzzy"):
             with self.subTest(kind=kind):
