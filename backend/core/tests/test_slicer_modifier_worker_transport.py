@@ -29,6 +29,7 @@ class NativeModifierTransportTests(SimpleTestCase):
                                 ("crealityprint", "7.3.1"),
                                 ("crealityprint", "7.3.2"),
                                 ("bambustudio", "02.09.01.70"),
+                                ("elegooslicer", "1.5.3.5"),
                                 ("bambustudio", "02.10.00.00")):
             with self.subTest(engine=engine):
                 actual = run_remote_job(
