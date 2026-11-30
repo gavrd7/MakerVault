@@ -36,7 +36,7 @@ def audit_snapmaker_painted_plate(gcode, sources, tools_by_model, *, bed_width, 
         if not all(map(math.isfinite, bounds)) or xmax-xmin < .1 or ymax-ymin < .1:
             raise MaterialGcodeAuditError("Painted source footprint is invalid.")
         for left, right, front, back, _, _ in footprints:
-            if min(right, xmax) + .5 >= max(left, xmin) and min(back, ymax) + .5 >= max(front, ymin):
+            if min(right, xmax) > max(left, xmin) and min(back, ymax) > max(front, ymin):
                 raise MaterialGcodeAuditError("Painted model footprints must be separate for independent verification.")
         footprints.append(bounds)
         counts.append(dict.fromkeys(tools, 0))
@@ -93,14 +93,17 @@ def audit_snapmaker_painted_plate(gcode, sources, tools_by_model, *, bed_width, 
                 continue
             # Both segment endpoints must lie in the actual deposited model
             # bounding region. This excludes far-away prime tower paths.
+            matches = []
             for (xmin, xmax, ymin, ymax, zmin, zmax), count in zip(footprints, counts):
-                if (tool in count and xmin-.25 <= prev["X"] <= xmax+.25 and
+                if (xmin-.25 <= prev["X"] <= xmax+.25 and
                         xmin-.25 <= xyz["X"] <= xmax+.25 and
                         ymin-.25 <= prev["Y"] <= ymax+.25 and ymin-.25 <= xyz["Y"] <= ymax+.25 and
                         zmin <= xyz["Z"] <= zmax+.5 and
                         (prev["X"] != xyz["X"] or prev["Y"] != xyz["Y"])):
-                    count[tool] += 1
-                    break
+                    matches.append(count)
+            # Do not credit ambiguous paths between adjacent footprints.
+            if len(matches) == 1 and tool in matches[0]:
+                matches[0][tool] += 1
     except UnicodeDecodeError:
         raise MaterialGcodeAuditError("Invalid native U1 painted G-code text.") from None
     if any(hits < 20 for count in counts for hits in count.values()):

@@ -1483,6 +1483,7 @@ export default function SlicerPrepareWorkspace({
     nativeEditReason ||
     (!activePlateReady ? "Select a plate containing models to slice." : "") ||
     (conflictsBlockSlice ? "Resolve build-plate conflicts or wait for models to finish loading before slicing." : "") ||
+    (activeEngine === "snapmakerorca" && flushSettings != null ? "Clear the shared-nozzle flushing settings for Snapmaker independent toolheads." : "") ||
     (flushSettings != null && !(multiMaterialReadyForExport || crealityTwoStlReady || crealityPaintReady) ? "Custom flushing requires at least two assigned filaments with matching native profiles. Configure the loaded slot profiles before slicing." : "") ||
     (prusaMaterialRoutingPending ? (missingToolProfile
       ? "An assigned model uses a CFS slot without a matching native filament preset. Set its Profile before slicing."
@@ -2640,10 +2641,10 @@ export default function SlicerPrepareWorkspace({
           </div>,document.body)}
           <p role="status">{materialMessage}</p>
           {slotOfficialError && <p role="alert">{slotOfficialError}</p>}
-          <SlicerFlushVolumes slots={liveMaterials} value={flushSettings}
+          {activeEngine === "snapmakerorca" ? <div><p>Independent toolheads use native Prime volume and Enable prime tower in Process settings, not a shared-nozzle flushing matrix.</p>{flushSettings && <button type="button" disabled={!canEdit || busy} onClick={()=>onFlushSettingsChange?.(null)}>Clear incompatible flushing settings</button>}</div> : <SlicerFlushVolumes slots={liveMaterials} value={flushSettings}
             processProfileId={selectedProfiles?.process_id} engine={activeEngine}
             assignedSlotIds={requiredMultiSlots}
-            onChange={onFlushSettingsChange} disabled={!canEdit || busy} />
+            onChange={onFlushSettingsChange} disabled={!canEdit || busy} />}
           {activeEngine==="prusaslicer" && <PrusaNativeToolEditor
             value={prusaNativeTools} onChange={onPrusaNativeToolsChange}
             printerTopology={prusaProfileTopology}

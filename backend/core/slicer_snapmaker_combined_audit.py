@@ -98,8 +98,8 @@ def audit_snapmaker_support_fuzzy(gcode, source, *, bed_width, bed_depth):
     feature=""
     support_moves=fuzzy_moves=0
     try:
-        for idx,line in enumerate(io.BytesIO(gcode)):
-            if idx>2_000_000 or len(line)>16384:
+        for line in io.BytesIO(gcode):
+            if len(line)>16384:
                 raise MaterialGcodeAuditError("U1 combined native G-code exceeds bounds.")
             instruction,_,comment=line.decode("utf-8").partition(";")
             comment=comment.strip().lower()
