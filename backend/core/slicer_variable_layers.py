@@ -214,8 +214,8 @@ def audit_bambu_variable_layers(gcode, bands):
     return {"verified_bands": results, "layer_markers": len(positions)}
 
 
-_NATIVE_MOTION = re.compile(r"^\\s*(G0?0|G0?1|G90|G91|G92|M82|M83)(?=\\s|$)", re.I)
-_NATIVE_AXIS = re.compile(r"(?:^|\\s)([XYZE])([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))(?=\\s|$)", re.I)
+_NATIVE_MOTION = re.compile(r"^\s*(G0?0|G0?1|G90|G91|G92|M82|M83)(?=\s|$)", re.I)
+_NATIVE_AXIS = re.compile(r"(?:^|\s)([XYZE])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=\s|$)", re.I)
 
 
 def audit_native_positive_e_variable_layers(gcode, bands):
