@@ -53,6 +53,8 @@ class NativeModifierTransportTests(SimpleTestCase):
             ("crealityprint", "7.3.0", {"model_format": "3mf"}),
             ("bambustudio", "../02.09.01.71", {"model_format": "3mf"}),
             ("prusaslicer", "2.9.7", {"model_format": "3mf"}),
+            ("elegooslicer", "1.5.3.4", {"model_format": "3mf"}),
+            ("elegooslicer", "1.5.3.6", {"model_format": "3mf"}),
             ("orcaslicer", "2.5.0", {"model_format": "stl"}),
             ("orcaslicer", "2.5.0", {
                 "model_format": "3mf",
