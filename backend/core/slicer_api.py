@@ -1422,8 +1422,10 @@ def official_profiles(request):
             try:
                 unified = request.GET.get("unified_filaments") == "1"
                 return JsonResponse({
-                    "brands": (native_filament_manufacturers(selected, version)
-                               if unified or selected != "orcaslicer"
+                    "brands": (all_official_filament_manufacturers(version)
+                               if unified and selected == "orcaslicer"
+                               else native_filament_manufacturers(selected, version)
+                               if selected != "orcaslicer"
                                else official_filament_brands(version)),
                     "engine_version": version,
                 })
@@ -1553,17 +1555,29 @@ def official_profiles(request):
             material_query = request.GET.get("material", "")[:32]
             manufacturer_query = request.GET.get("manufacturer", "")[:80]
             page_kwargs = {"offset": offset} if offset else {}
-            results = (search_native_filaments(
+            results = (search_all_official_filaments(
+                           args[0], brand=request.GET.get("brand", ""),
+                           version=version, printer_model=printer_model, offset=offset)
+                       if selected == "orcaslicer" and args[1] == "filament"
+                           and request.GET.get("unified_filaments") == "1" else
+                       search_native_filaments(
                            selected, args[0], brand=request.GET.get("brand", ""),
                            version=version, printer_model=printer_model, offset=offset)
-                       if args[1] == "filament" and request.GET.get("unified_filaments") == "1" else
+                       if selected != "orcaslicer" and args[1] == "filament"
+                           and request.GET.get("unified_filaments") == "1" else
                        search_official_profiles(*args, printer_model=printer_model, version=version,
                            brand=request.GET.get("brand", ""),
                            slot_discovery=slot_discovery, material=material_query,
                            manufacturer=manufacturer_query, **page_kwargs)
                        if selected == "orcaslicer" and
                           (slot_discovery or version != OFFICIAL_ORCA_VERSION or request.GET.get("brand")) else
-                       searcher(*args, printer_model=printer_model, version=version, **page_kwargs)
+                       searcher(*args, printer_model=printer_model, **(
+                           {"version": version} if
+                           (selected == "crealityprint" and version != OFFICIAL_CRE_VERSION)
+                           or (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION)
+                           or (selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION)
+                           or selected in {"snapmakerorca", "elegooslicer"} else {}
+                       ), **page_kwargs)
                        if selected in {"crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"} else
                        searcher(*args, printer_model=printer_model, **page_kwargs) if printer_model else
                        searcher(*args, **page_kwargs))
