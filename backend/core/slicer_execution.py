@@ -1533,12 +1533,9 @@ def process_queued_job(job_id):
             try:
                 from .slicer_snapmaker_adapter import semantic_channels
                 if len(source_models) > 1:
-                    from .slicer_prusa_spatial_layers import _bounds
-                    footprints = [_bounds(source, width, depth) for source in source_models]
-                    for index, (left, right, front, back, _, _) in enumerate(footprints):
-                        if any(min(right, b) + 1 >= max(left, a) and min(back, d) + 1 >= max(front, c)
-                               for a, b, c, d, _, _ in footprints[:index]):
-                            raise ValueError("Separate semantic model footprints for independent verification.")
+                    from .slicer_snapmaker_semantic_exclusivity import validate_separate_semantic_targets
+                    validate_separate_semantic_targets(
+                        source_models, bed_width=width, bed_depth=depth)
                 for index, source in enumerate(source_models):
                     channels = semantic_channels(source[0])
                     if not channels:

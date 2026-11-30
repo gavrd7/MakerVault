@@ -59,6 +59,21 @@ class NativeU1CombinedSemanticTests(TestCase):
         with self.assertRaisesRegex(MaterialGcodeAuditError,"BOTH"):
             audit_snapmaker_support_fuzzy(self.gcode(),rotated,bed_width=220,bed_depth=220)
 
+    def test_semantic_masks_not_entire_source_boxes_define_independent_evidence(self):
+        from core.slicer_snapmaker_semantic_exclusivity import validate_separate_semantic_targets
+        first, mesh = make("seam", full_facet=True, preserve_native_placement=True,
+                           seam_face="front", return_source=True)[1]
+        opposite, _ = make("seam", full_facet=True, preserve_native_placement=True,
+                           seam_face="back", return_source=True)[1]
+        # These actual 20 mm source AABBs overlap by 15 mm in X.
+        shifted = {**opposite, "x_mm":first.get("x_mm",0)+5}
+        self.assertTrue(validate_separate_semantic_targets(
+            [(first,mesh),(shifted,mesh)],bed_width=220,bed_depth=220))
+        overlapping = {**first,"x_mm":first.get("x_mm",0)+5}
+        with self.assertRaisesRegex(ValueError,"masks overlap"):
+            validate_separate_semantic_targets(
+                [(first,mesh),(overlapping,mesh)],bed_width=220,bed_depth=220)
+
     def test_nonextruding_role_comments_do_not_prove_combined_native_effect(self):
         raw=self.gcode().replace(b"G1 X",b"G0 X")
         with self.assertRaisesRegex(MaterialGcodeAuditError,"BOTH"):
