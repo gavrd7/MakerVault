@@ -652,8 +652,7 @@ def _validate_plate_execution(job):
             isinstance(objects[0],dict) and
             bool((objects[0].get("colour_paint") or {}).get("regions")))
         painted_group = (isinstance(objects, list) and 2 <= len(objects) <= 200 and
-                        any((row.get("colour_paint") or {}).get("regions") for row in objects) and
-                        all(not row.get("process_overrides") for row in objects))
+                        any((row.get("colour_paint") or {}).get("regions") for row in objects))
         if (not isinstance(objects, list) or
                 not (painted_single or 2 <= len(objects) <= 200)
                 or any(not isinstance(row, dict) for row in objects)):
@@ -662,7 +661,6 @@ def _validate_plate_execution(job):
             (row.get("modifier_volumes") and not painted_single) or
             ((row.get("colour_paint") or {}).get("regions") and not (painted_single or painted_group)) or
             (row.get("colour_paint") or {}).get("faces") or
-            (painted_single and row.get("process_overrides")) or
             ((row.get("support_paint") or {}).get("regions") and not (snapmaker_group or painted_single)) or
             ((row.get("seam_paint") or {}).get("regions") and not (snapmaker_group or painted_single)) or
             ((row.get("fuzzy_skin_paint") or {}).get("regions") and not (snapmaker_group or painted_single)) or

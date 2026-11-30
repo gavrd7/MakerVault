@@ -200,6 +200,21 @@ def qualify(binary, presets):
     else:
         raise AssertionError("The unpainted neighbour unexpectedly contained the second material.")
 
+    # Exercise the same painted meshes with reversed native Object settings.
+    from slicer_worker.probe import _verify_two_native_object_effects
+    _, sources = build_painted_region("pair", return_sources=True)
+    for reverse in (False, True):
+        for index, (item, _) in enumerate(sources):
+            high = bool(index) != reverse
+            item["process_overrides"] = {"wall_loops":5 if high else 2,
+                                         "sparse_infill_density":37 if high else 15}
+        output, _ = slice_plate(binary, presets, sources, colour=True)
+        audit_snapmaker_painted_plate(output, sources, [{0,1},{0,1}], **bed)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/"painted-object-effects.gcode"
+            path.write_bytes(output)
+            _verify_two_native_object_effects(path, reverse=reverse)
+
     for colour in (False, True):
         _, sources = build_painted_region("modifier", return_sources=True)
         item = sources[0][0]

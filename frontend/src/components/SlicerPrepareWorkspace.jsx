@@ -1134,7 +1134,7 @@ export default function SlicerPrepareWorkspace({
       const volumeReady = !volumes.length || (objects.length === 1 &&
         volumes.every(volume => volume.coordinate_space === "world"));
       return volumeReady && !Object.keys(object.colour_paint?.faces || {}).length &&
-        !Object.keys(object.process_overrides || {}).length &&
+        Object.keys(object.process_overrides || {}).every(key => ["wall_loops", "sparse_infill_density"].includes(key)) &&
         (object.colour_paint?.regions || []).every(region => {
           const swatch = object.colour_paint.palette?.[region.slot];
           return swatch && String(swatch.printer_id) === String(printerId) &&

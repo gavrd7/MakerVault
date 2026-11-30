@@ -400,7 +400,9 @@ class SnapmakerMappingTests(SimpleTestCase):
         with self.assertRaises(SlicerExecutionError):
             _validate_plate_execution(job)
         item.pop("support_paint")
-        item["process_overrides"]={"wall_loops":3}
+        item["process_overrides"]={"wall_loops":3, "sparse_infill_density":37}
+        self.assertTrue(_validate_plate_execution(job))
+        item["process_overrides"]["top_shell_layers"] = 4
         with self.assertRaises(SlicerExecutionError):
             _validate_plate_execution(job)
         item.pop("process_overrides")
