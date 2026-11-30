@@ -105,7 +105,7 @@ def _execution_printer_profile(printer_profile, resolved_printer, resolved_proce
     No stored profiles, process compatibility lists, or printer hardware
     are modified. Unknown or changed machine geometry fails closed.
     """
-    if printer_profile.engine not in {"orcaslicer", "snapmakerorca"}:
+    if printer_profile.engine not in {"orcaslicer", "snapmakerorca", "elegooslicer"}:
         return resolved_printer
     try:
         current = json.loads(resolved_printer)
