@@ -105,7 +105,8 @@ def search_native_filaments(engine, query="", *, brand="", version, offset=0,
     from .slicer_elegoo_official_profiles import VENDORS as ELEGOO
     from .slicer_snapmaker_official_profiles import VENDORS as SNAPMAKER
     native_sources = {"elegooslicer": ELEGOO, "snapmakerorca": SNAPMAKER}
-    source_vendors = native_sources.get(engine, vendors)
+    source_vendors = ([item for item in vendors if item in native_sources[engine]]
+                      if engine in native_sources else vendors)
     has_library = "OrcaFilamentLibrary" in source_vendors
     library_brand = bool(brand and brand not in source_vendors)
     chosen = ([("OrcaFilamentLibrary" if library_brand else brand)]
