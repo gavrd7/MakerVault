@@ -57,8 +57,8 @@ def verify_native_layer_bands(raw):
     z = e = 0.0
     relative_z = relative_e = False
     layers = set()
-    cmd = re.compile(r"^\\s*(G0?0|G0?1|G90|G91|G92|M82|M83)(?=\\s|$)", re.I)
-    words_rx = re.compile(r"(?:^|\\s)([ZE])([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))(?=\\s|$)", re.I)
+    cmd = re.compile(r"^\s*(G0?0|G0?1|G90|G91|G92|M82|M83)(?=\s|$)", re.I)
+    words_rx = re.compile(r"(?:^|\s)([ZE])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=\s|$)", re.I)
     for line in raw.decode("utf-8", "strict").splitlines():
         code = line.partition(";")[0].strip().upper()
         found = cmd.match(code)
