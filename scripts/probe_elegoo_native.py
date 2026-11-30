@@ -299,8 +299,13 @@ def main():
             if not proof["native_cc2_m6211_present"]:
                 raise ValueError("Official native CC2 MMS change macro was lost")
         if args.variable_layers:
-            proof["variable_layer_proof"] = verify_native_layer_bands(
-                Path(result["gcode_path"]).read_bytes())
+            from core.slicer_variable_layers import audit_native_positive_e_variable_layers
+            bands = [{"from_mm": 2, "to_mm": 8, "layer_mm": 0.12},
+                     {"from_mm": 11, "to_mm": 17, "layer_mm": 0.24}]
+            raw_output = Path(result["gcode_path"]).read_bytes()
+            proof["variable_layer_proof"] = verify_native_layer_bands(raw_output)
+            proof["production_variable_layer_audit"] = (
+                audit_native_positive_e_variable_layers(raw_output, bands))
         if args.multi_object:
             proof.update(verify_independent_object_extrusion(
                 Path(result["gcode_path"]).read_bytes()))
