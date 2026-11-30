@@ -46,7 +46,24 @@ def plan_native_multimaterial(job, *, settings=None):
     connections = PrinterConnection.objects.filter(
         printer_id=job.printer_id, enabled=True,
     )
-    if job.engine == "snapmakerorca":
+    if job.engine == "elegooslicer":
+        # CANVAS is an offline native logical-material system. The official
+        # resolved machine profile, not a required LAN connection, determines
+        # whether multiple filament tools can be prepared. No physical slot
+        # mapping or printer submission is inferred from support_mms.
+        from .slicer_elegoo_adapter import native_canvas_topology
+        from .slicer_native_resolution import resolved_native_profile
+        if job.engine_version != "1.5.3.5":
+            raise MaterialRoutingError(
+                "This Elegoo version has not passed native CANVAS slicing qualification.")
+        try:
+            topology = native_canvas_topology(
+                resolved_native_profile(job.printer_profile))
+        except (ValueError, TypeError, OSError) as exc:
+            raise MaterialRoutingError(
+                "The selected native Elegoo printer does not declare CANVAS MMS support."
+            ) from exc
+    elif job.engine == "snapmakerorca":
         # The official native machine profile is authoritative for the
         # *offline slicer* tool architecture. Hardware discovery and
         # physical printer submission are independent gates. In particular,
