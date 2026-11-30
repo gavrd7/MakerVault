@@ -1,0 +1,79 @@
+name: Elegoo Slicer native CLI research (not production approval)
+
+on:
+  pull_request:
+    paths:
+      - "backend/core/slicer_elegoo*.py"
+      - "backend/core/slicer_native_filament_catalogues.py"
+      - "scripts/probe_elegoo_native.py"
+      - "slicer_worker/orca_runner.py"
+      - ".github/workflows/elegoo-native-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  official-elegoo-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Obtain the exact official upstream v1.5.3.5 Linux runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://github.com/elegooofficial/ElegooSlicer/releases/download/v1.5.3.5/ElegooSlicer_Linux_V1.5.3.5.AppImage"
+          curl --fail --location --retry 3 --max-time 300 -o /tmp/elegoo-official.AppImage "$url"
+          test "$(stat -c %s /tmp/elegoo-official.AppImage)" -gt 50000000
+          sha256sum /tmp/elegoo-official.AppImage | tee /tmp/elegoo-native-release-sha256.txt
+          echo "Unreviewed official AppImage SHA-256 (NOT YET PINNED):" >> "$GITHUB_STEP_SUMMARY"
+          cat /tmp/elegoo-native-release-sha256.txt >> "$GITHUB_STEP_SUMMARY"
+          chmod 0500 /tmp/elegoo-official.AppImage
+          mkdir -p /tmp/elegoo-extract
+          cd /tmp/elegoo-extract
+          timeout 120s /tmp/elegoo-official.AppImage --appimage-extract >/dev/null
+          test -x squashfs-root/AppRun
+      - name: Install headless runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libopengl0 libglu1-mesa libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 libgstreamer-plugins-base1.0-0 python3-defusedxml
+      - name: Locate extracted official native vendor presets
+        shell: bash
+        run: |
+          set -euo pipefail
+          profile_index="$(find /tmp/elegoo-extract/squashfs-root -type f -name Elegoo.json -path '*/profiles/Elegoo.json' -print -quit)"
+          test -n "$profile_index"
+          root="$(dirname "$profile_index")"
+          test -f "$root/Creality.json"
+          test -d "$root/Elegoo"
+          echo "ELEGOO_NATIVE_PROFILES=$root" >> "$GITHUB_ENV"
+      - name: Probe native Centauri Carbon default source profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" \
+            --model slicer_worker/fixtures/tetrahedron.stl --printer cc
+      - name: Probe native Centauri Carbon 2 source profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" \
+            --model slicer_worker/fixtures/tetrahedron.stl --printer cc2
+      - name: Probe third-party Creality K1 native source profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" \
+            --model slicer_worker/fixtures/tetrahedron.stl \
+            --vendor Creality --printer 'Creality K1 (0.4 nozzle)'
+      - name: Record research-only qualification boundary
+        if: always()
+        run: |
+          echo "Research-only native CLI fixture. This does not approve the binary digest, installer, CANVAS/AMS/CFS mappings, or real printer upload/start." >> "$GITHUB_STEP_SUMMARY"
