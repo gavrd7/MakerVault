@@ -171,11 +171,6 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
         raise ValueError("Native region slicing exceeds the bounded model or volume limit.")
     if VERIFIED_NATIVE_MODIFIER_VERSIONS.get(engine) != version:
         raise ValueError("Native modifier engine/version has not passed pinned real-binary acceptance.")
-    if engine == "snapmakerorca":
-        for model in plate:
-            for volume in validate_modifier_volumes(model.get("modifier_volumes")):
-                if volume["kind"] == "modifier" and set(volume["settings"]) != {"sparse_infill_density"}:
-                    raise ValueError("Snapmaker native modifiers support sparse infill density.")
     if len(plate) > 1 and VERIFIED_NATIVE_COMPOSITE_VERSIONS.get(engine) != version:
         raise ValueError("Composite native modifier slicing requires real-binary multi-model acceptance for this engine/version.")
     if not isinstance(settings, dict):

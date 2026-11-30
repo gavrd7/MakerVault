@@ -697,9 +697,6 @@ def _validate_plate_execution(job):
             raise SlicerExecutionError(
                 "Snapmaker multi-tool slicing requires native independent toolheads "
                 "matching the selected printer material connection.")
-        if (painted_single and objects[0].get("modifier_volumes") and len(bindings) != 2 and
-                any((objects[0].get(key) or {}).get("regions") for key in ("support_paint", "seam_paint", "fuzzy_skin_paint"))):
-            raise SlicerExecutionError("Painted support, seam or texture with a native volume requires two mapped materials.")
         if (not 2 <= len(bindings) <= min(4, native["native_tool_count"])):
             raise SlicerExecutionError(
                 "Snapmaker 2.4.1 has offline deposition proof for two to four "

@@ -47,7 +47,7 @@ def _validate_painted_region(parts, model, objects, tool_count):
     colours = {states[int(base) - 1]}
     for face in objects[1].iter(_NS + "triangle"):
         for key, values in (("paint_supports", ("4", "8")), ("paint_seam", ("4", "8")), ("paint_fuzzy_skin", ("4",))):
-            if key in face.attrib and (tool_count != 2 or face.attrib.pop(key) not in values):
+            if key in face.attrib and face.attrib.pop(key) not in values:
                 raise WorkerError("Unsupported painted region facet annotation.")
         colour = face.attrib.pop("paint_color", None)
         if colour is not None:

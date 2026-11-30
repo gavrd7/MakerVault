@@ -27,7 +27,8 @@ def slice_plate(binary, presets, sources, *, colour, volume=False, assigned=Fals
     apply_semantic_modes(mapped, objects, modes)
     mapped["nozzle_diameter"] = presets["printer"]["nozzle_diameter"]
     process = json.dumps(mapped).encode()
-    options = ({"native_tool_indices": [0]*len(sources), "native_colour_tools": [{1:1} if (obj.get("colour_paint") or {}).get("regions") else {}
+    palette_size = max((len((obj.get("colour_paint") or {}).get("palette", [])) for obj in objects), default=0)
+    options = ({"native_tool_indices": [0]*len(sources), "native_colour_tools": [{r["slot"]:r["slot"] for r in (obj.get("colour_paint") or {}).get("regions", [])}
                                                                                     for obj in objects]}
                if colour else {"preserve_native_object_placement": True})
     if volume and not colour:
@@ -42,9 +43,10 @@ def slice_plate(binary, presets, sources, *, colour, volume=False, assigned=Fals
         work = Path(directory)
         if colour:
             project = add_snapmaker_painted_components(
-                project, printer=printer, process=process, filaments=[filament]*2, colours=["#757575","#FFCC00"])
+                project, printer=printer, process=process, filaments=[filament]*palette_size,
+                colours=["#757575","#FFCC00","#00AACC","#EE44AA"][:palette_size])
             (work/"snapmaker-painted-project.marker").write_bytes(b"v1")
-            for i in range(2):
+            for i in range(palette_size):
                 (work/f"filament-{i}.json").write_bytes(filament)
         else:
             (work/"snapmaker-runtime.marker").write_bytes(b"v1")
@@ -153,6 +155,44 @@ def qualify(binary, presets):
         pass
     else:
         raise AssertionError("The unpainted neighbour unexpectedly contained the second material.")
+
+    for colour in (False, True):
+        _, sources = build_painted_region("modifier", return_sources=True)
+        item = sources[0][0]
+        if not colour:
+            item.pop("colour_paint")
+            item.pop("material_slot")
+        volume = item["modifier_volumes"][0]
+        volume.update(x_mm=item["x_mm"]+7, width_mm=12)
+        regional_paths = []
+        for wall_count in (1, 5):
+            volume["settings"] = {"wall_loops":wall_count}
+            output, project = slice_plate(binary, presets, sources, colour=colour, volume=True)
+            evidence = audit_modifier_positive_e(output, project, "snapmakerorca")
+            regional_paths.append(evidence["modifier_region_paths"][0])
+        if regional_paths[1] < regional_paths[0]*1.3:
+            raise AssertionError("Requested extra walls did not change deposition inside the modifier.")
+
+    for mode in ("seam", "support-fuzzy"):
+        _, sources = build_painted_region("negative", colours=4, semantic=mode, return_sources=True)
+        obj, mesh = sources[0]
+        if mode == "seam":
+            # Leave the back seam on the base material. Paint bottom, top and front.
+            triangles = list(_triangles(mesh))
+            low = [min(p[k] for tri in triangles for p in tri) for k in range(3)]
+            high = [max(p[k] for tri in triangles for p in tri) for k in range(3)]
+            origin = [(low[0]+high[0])/2, (low[1]+high[1])/2, low[2]]
+            for region, indices in zip(obj["colour_paint"]["regions"], ((0,1), (2,3), (4,5))):
+                region["patches"] = [
+                    {"face":i, "polygon":[[v[k]-origin[k] for k in range(3)] for v in triangles[i]]}
+                    for i in indices]
+        output, project = slice_plate(binary, presets, sources, colour=True, volume=True)
+        audit_modifier_positive_e(output, project, "snapmakerorca")
+        audit_snapmaker_painted_plate(output, sources, [{0, 1, 2, 3}], **bed)
+        if mode == "seam":
+            audit_snapmaker_seam(output, sources[0], base_tool=0, **bed)
+        else:
+            audit_snapmaker_support_fuzzy(output, sources[0], **bed)
 
     from slicer_worker.snapmaker_tower_probe import tower_extrusion_bounds
     _, sources = build_painted_region("negative", semantic="seam", return_sources=True)

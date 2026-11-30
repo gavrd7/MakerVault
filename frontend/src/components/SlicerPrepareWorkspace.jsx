@@ -1128,11 +1128,8 @@ export default function SlicerPrepareWorkspace({
     !flushSettings && objects.some(object => object.colour_paint?.regions?.length) &&
     objects.every(object => {
       const volumes = object.modifier_volumes || [];
-      const semanticPaint = [object.seam_paint, object.support_paint, object.fuzzy_skin_paint]
-        .some(paint => paint?.regions?.length);
       const volumeReady = !volumes.length || (objects.length === 1 &&
-        volumes.every(volume => volume.coordinate_space === "world") &&
-        (!semanticPaint || requiredMultiSlots.length === 2));
+        volumes.every(volume => volume.coordinate_space === "world"));
       return volumeReady && !Object.keys(object.colour_paint?.faces || {}).length &&
         !Object.keys(object.process_overrides || {}).length &&
         (object.colour_paint?.regions || []).every(region => {
