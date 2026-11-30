@@ -153,6 +153,15 @@ jobs:
             --profiles "$ELEGOO_NATIVE_PROFILES" \
             --model slicer_worker/fixtures/tetrahedron.stl \
             --printer cc2 --two-tool-plate --validate-worker-envelope
+      - name: Qualify official Elegoo native semantic facet import against unchanged control geometry
+        shell: bash
+        run: |
+          set -euo pipefail
+          for kind in support seam fuzzy; do
+            PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_semantic_native.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --kind "$kind"
+          done
       - name: Record native qualification boundary
         if: always()
         run: |
