@@ -2255,8 +2255,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         {officialError && <p className="integrationError" role="alert">{officialError}</p>}
         {officialImportNotice && <p role="status" className="slicerProfileImportNotice">{officialImportNotice}</p>}
         {importKind==="filament" &&
-          <p className="slicerPlateHint">Native filament presets from every available official Orca manufacturer catalogue are imported
-            from the selected OrcaSlicer release. Preset dependencies are checked automatically.</p>}
+          <p className="slicerPlateHint">Native filament presets from the available manufacturer catalogues are imported
+            from the selected engine's native release. Preset dependencies are checked automatically.</p>}
         {officialResults && <div className="printingStack" role="region" aria-label="Official profile search results">
           {officialResults.partial_catalogues > 0 &&
             <p role="status">Some upstream manufacturer catalogues could not be retrieved. Results may be incomplete; retry the search later.</p>}
