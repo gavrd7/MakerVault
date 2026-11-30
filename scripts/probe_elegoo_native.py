@@ -251,19 +251,12 @@ def main():
     ):
         raise ValueError("Two-tool acceptance requires original native CC2 MMS machine capability")
     if args.seed_native_vectors:
-        # Official v1.5.3.5 CLI indexes variant vectors before merging
-        # individual filaments (ElegooSlicer.cpp 3110-3199).
-        filament = profiles["filament"]
-        variant = filament.get("filament_extruder_variant", ["Direct Drive Standard"])
-        diameter = filament.get("filament_diameter")
-        if variant != ["Direct Drive Standard"] or not isinstance(diameter, list) or len(diameter) != 1:
-            raise ValueError("Unexpected official single-nozzle material vector")
-        profiles["process"].update({
-            "filament_self_index": ["1", "2"],
-            "filament_extruder_variant": variant * 2,
-            "filament_diameter": diameter * 2,
-            "filament_colour": ["#7C7D7E", "#FADD4D"],
-        })
+        from core.slicer_elegoo_adapter import prepare_canvas_process
+        encoded = {key: json.dumps(value).encode("utf-8")
+                   for key, value in profiles.items()}
+        profiles["process"] = json.loads(prepare_canvas_process(
+            encoded["printer"], encoded["process"],
+            [encoded["filament"]] * 2, ["#7C7D7E", "#FADD4D"]))
     if args.validate_worker_envelope:
         # Exercise the production worker's request validation, not a
         # duplicate imitation of the transport contract.
