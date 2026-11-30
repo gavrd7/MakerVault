@@ -65,6 +65,16 @@ The single `docker-compose.yml` uses the `SLICER_ENGINE_STORAGE` variable. The d
 
 The published image supports installer-owned stores with no group/world write access, and root-owned stores with write access restricted to installer GID `10002`. A standard root-owned host folder is prepared automatically. Unsafe or incompatible filesystems fail closed with a diagnostic. **Changing the setting does not migrate an existing engine installation.** Back up and copy installed engine data before switching storage, then verify the engine registry and permissions. See [the storage guide](../getting-started/storage.md#slicer-engine-store-permissions-important-for-custom-mounts).
 
+### Elegoo Slicer / CANVAS development branch
+
+This section describes **draft integration PR #220** and is **not a v1.7.3 released feature**. Elegoo Slicer runs through the shared MakerVault slicer worker and native JSON profile hierarchy; MakerVault does **not** rebuild the upstream slicer. On the official **1.5.3.5** Centauri Carbon 2 / CANVAS CLI, a two-filament 3MF originally caused native SIGSEGV. MakerVault's job-local adapter now supplies native material indices, per-filament diameters, extruder variants and colour vectors before loading the ordered original filament profiles. The same adapter is used by the production execution route and native acceptance fixture.
+
+Multi-material jobs select the native printer/process profiles, explicit material-slot-to-tool bindings and matching native filament profiles. A correct toolchange or visible purge tower alone is insufficient: MakerVault also audits actual positive-extrusion paths inside each assigned source model, failing the slice if a tool is missing or prints in the wrong model. Paint masks are exported using the existing fingerprinted V2 facet exporter. Colour, fuzzy and seam experiments have independent native G-code checks; support blockers, prime-tower positioning and flushing have source-identical official CLI A/B research. **Experimental controls are not fully qualified or a guarantee of physical CANVAS material handling.**
+
+**Version handling:** 1.5.3.5 identifies the native acceptance version, *not* a hardcoded installation constraint. Administrators can install, switch, update, roll back and remove published approved Elegoo releases through the same engine manager; another installed version cannot automatically inherit 1.5.3.5's native feature qualification.
+
+**Printing:** A finished Elegoo G-code file uses the same explicit upload/start confirmation and live-connection checks as other MakerVault jobs. Offline slicing cannot verify which physical CANVAS feeder slot is loaded, the M6211 toolchange macro on printer firmware, real purge quality or printer start acknowledgement. Physical qualification remains tracked in [hardware-validation issue #37](https://github.com/gavrd7/MakerVault/issues/37). Do not infer hardware compatibility from an engine recommendation label.
+
 ## 2. Install an engine
 
 Open **MakerVault Slicer** and select **View engine installations** (or its equivalent engine-management action). Administrators can review installed and available versions, choose an engine and request an explicit **Install**, **Update**, **Switch** to an approved installed version, or **Uninstall**.
