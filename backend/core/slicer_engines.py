@@ -67,13 +67,12 @@ ENGINES = (
         profile_format="snapmaker-orca-json",
         cli_reference="https://github.com/Snapmaker/OrcaSlicer",
     ),
-    # Planned candidates only: these records do not enable execution or imply
-    # binary, platform, profile, or headless-CLI compatibility.
+    # Catalogue inspection alone does not enable slicing or approve the runtime.
     SlicerEngine(
         key="elegooslicer",
         label="ElegooSlicer",
         upstream="https://github.com/elegooofficial/ElegooSlicer",
-        profile_format="elegoo-native-unverified",
+        profile_format="elegoo-json",
         cli_reference="https://github.com/elegooofficial/ElegooSlicer",
     ),
     SlicerEngine(
