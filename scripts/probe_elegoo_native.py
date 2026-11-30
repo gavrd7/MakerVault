@@ -117,6 +117,8 @@ def main():
                         help="Validate the actual isolated worker job envelope")
     parser.add_argument("--vendor", default="Elegoo", help="Native upstream catalogue name")
     parser.add_argument("--printer", default="cc", help="Exact native machine profile name (or cc/cc2 for Elegoo)")
+    parser.add_argument("--variable-layers", action="store_true",
+                        help="Qualify single-model variable Z layer bands")
     parser.add_argument("--multi-object", action="store_true",
                         help="Slice native two-object 3MF with independent settings")
     parser.add_argument("--reverse-object-settings", action="store_true",
@@ -126,6 +128,8 @@ def main():
     args = parser.parse_args()
     if args.reverse_object_settings and not args.multi_object:
         parser.error("Reverse settings require the native two-object project")
+    if args.variable_layers and args.multi_object:
+        parser.error("Variable layer fixture is separate from the two-object test")
     from slicer_worker.orca_runner import run_orca
     from scripts.probe_snapmaker_native import verify_gcode
     runtime = args.apprun.resolve(strict=True)
@@ -151,6 +155,21 @@ def main():
             for i, x in enumerate((-35, 35))
         ]
         input_blob = build_plate_3mf(objects, bed_width=220, bed_depth=220)
+        validate_worker_3mf(input_blob)
+        model_format = "3mf"
+    if args.variable_layers:
+        from core.slicer_plate_3mf import build_plate_3mf
+        from slicer_worker.three_mf_validation import validate_worker_3mf
+        from scripts.build_slicer_multimodel_fixture import cube_fixture_stl
+        input_blob = build_plate_3mf(
+            [({"instance_id": "elegoo-variable-1", "x_mm": 0, "y_mm": 0,
+               "z_mm": 0, "rotation_deg": 0, "scale_percent": 100,
+               "rotation_xyz_deg": [0, 0], "scale_xyz_percent": [100, 100, 100],
+               "variable_layer_profile": {"version": 1, "bands": [
+                   {"from_mm": 2, "to_mm": 8, "layer_mm": 0.12},
+                   {"from_mm": 11, "to_mm": 17, "layer_mm": 0.24},
+               ]}}, cube_fixture_stl(20))],
+            bed_width=220, bed_depth=220)
         validate_worker_3mf(input_blob)
         model_format = "3mf"
     profiles = native_profiles(args.profiles, args.printer, args.vendor)
@@ -183,6 +202,10 @@ def main():
             (workdir / (kind + ".json")).write_text(json.dumps(profile), encoding="utf-8")
         result = run_orca(runtime, workdir, timeout_seconds=180)
         proof = verify_gcode(Path(result["gcode_path"]).parent)
+        if args.variable_layers:
+            from slicer_worker.prusa_gcode_audit import audit_variable_layers
+            proof["variable_layer_proof"] = audit_variable_layers(
+                Path(result["gcode_path"]).read_bytes())
         if args.multi_object:
             proof.update(verify_independent_object_extrusion(
                 Path(result["gcode_path"]).read_bytes()))
