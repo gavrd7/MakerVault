@@ -56,6 +56,14 @@ class NativeElegooCanvasAdapterTests(SimpleTestCase):
         self.assertEqual(result["filament_colour"],
                          ["#111111", "#222222", "#333333"])
 
+    def test_valid_official_extruder_variants_are_not_hardcoded_to_one_name(self):
+        materials = [self.materials[0],
+                     {**self.materials[1],
+                      "filament_extruder_variant": ["Direct Drive Hardened"]}]
+        result = json.loads(self.prepare(materials=materials))
+        self.assertEqual(result["filament_extruder_variant"],
+                         ["Direct Drive Standard", "Direct Drive Hardened"])
+
     def test_incompatible_machine_does_not_synthesize_mms(self):
         for changed in ({"support_mms": "0"}, {"nozzle_diameter": ["0.4", "0.4"]},
                         {"nozzle_diameter": ["NaN"]}):
@@ -75,7 +83,7 @@ class NativeElegooCanvasAdapterTests(SimpleTestCase):
         for changed in (
             {"filament_diameter": ["NaN"]},
             {"filament_diameter": []},
-            {"filament_extruder_variant": ["Other Drive"]},
+            {"filament_extruder_variant": ["Other\nDrive"]},
             {"compatible_printers": ["Another printer"]},
         ):
             materials = [self.materials[0], {**self.materials[1], **changed}]
