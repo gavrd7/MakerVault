@@ -1211,7 +1211,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         awaitingSlicePreviewRef.current = job.id;
         setPreviewJobId(null);
         setNotice(offlineMultiMaterial
-          ? "Multi-colour slice queued automatically. G-code will be audited and retained for inspection only; printer upload and start are blocked."
+          ? "Multi-colour slice queued automatically. Native tool deposition will be checked before the G-code is available. Any printer upload or start still requires a supported connection and separate confirmation; physical material changes remain unverified."
           : saveOutput
             ? "Slicing queued. Generated G-code will be saved to your G-code library after completion."
             : "Slicing queued. Generated G-code will remain private unless you add it to the library.");
