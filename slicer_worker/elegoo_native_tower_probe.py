@@ -7,7 +7,7 @@ measure its actual XY movement. Hardware clearance is not asserted here.
 import math
 
 from .material_gcode_audit import summarize_bambu_flush_signal
-from .errors import WorkerError
+from .runner import WorkerError
 
 
 def verify_native_tower_translation(control_gcode, moved_gcode, *, delta_x, delta_y=0):
