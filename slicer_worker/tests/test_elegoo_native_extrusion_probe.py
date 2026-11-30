@@ -41,7 +41,7 @@ class ElegooVariableLayerAuditTests(unittest.TestCase):
             for layer in range(count):
                 code.append(f"G0 Z{start + increment * layer:.4f}")
                 code.append("G1 X12 E0.25")
-        result = verify_native_layer_bands(("\\n".join(code) + "\\n").encode())
+        result = verify_native_layer_bands(("\n".join(code) + "\n").encode())
         self.assertEqual([x["requested_mm"] for x in result["native_variable_layers"]], [.12, .24])
 
     def test_does_not_approve_constant_02mm_layer_schedule(self):
@@ -50,4 +50,4 @@ class ElegooVariableLayerAuditTests(unittest.TestCase):
             code.append(f"G0 Z{.2 * (layer + 1):.3f}")
             code.append("G1 X12 E0.25")
         with self.assertRaisesRegex(ValueError, "variable-layer"):
-            verify_native_layer_bands(("\\n".join(code) + "\\n").encode())
+            verify_native_layer_bands(("\n".join(code) + "\n").encode())
