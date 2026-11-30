@@ -168,6 +168,10 @@ def main():
     parser.add_argument("--printer", default="cc", help="Exact native machine profile name (or cc/cc2 for Elegoo)")
     parser.add_argument("--two-tool-plate", action="store_true",
                         help="Qualify actual CC2 MMS two-tool G-code from MakerVault native 3MF")
+    parser.add_argument("--probe-canvas-tower", action="store_true",
+                        help="Observe native CANVAS tower positioning with the production material vectors")
+    parser.add_argument("--probe-canvas-flush", action="store_true",
+                        help="Observe explicit native directional flush settings in CANVAS output")
     parser.add_argument("--seed-native-vectors", action="store_true",
                         help="Test explicit native material vectors in the ephemeral process preset")
     parser.add_argument("--variable-layers", action="store_true",
@@ -179,6 +183,8 @@ def main():
     parser.add_argument("--evidence-file", type=Path,
                         help="Write bounded offline G-code audit evidence to a JSON file")
     args = parser.parse_args()
+    if (args.probe_canvas_tower or args.probe_canvas_flush) and not (args.seed_native_vectors and args.two_tool_plate):
+        parser.error("Native CANVAS tower/flush research needs the production two-tool vectors")
     if args.seed_native_vectors and not args.two_tool_plate:
         parser.error("Native material vector experiment requires a two-tool plate")
     if args.reverse_object_settings and not args.multi_object:
@@ -257,6 +263,27 @@ def main():
         profiles["process"] = json.loads(prepare_canvas_process(
             encoded["printer"], encoded["process"],
             [encoded["filament"]] * 2, ["#7C7D7E", "#FADD4D"]))
+    if args.probe_canvas_tower:
+        profiles["process"].update({
+            "enable_prime_tower": "1",
+            "wipe_tower_x": ["105"],
+            "wipe_tower_y": ["160"],
+        })
+    if args.probe_canvas_flush:
+        from core.slicer_flush_settings import apply_orca_flush_settings
+        from types import SimpleNamespace
+        transition = {"multiplier": 1.0, "prime_tower": "enabled",
+                      "transitions": [
+                          {"from_slot_id": "slot-0", "to_slot_id": "slot-1",
+                           "volume_mm3": 120.0},
+                          {"from_slot_id": "slot-1", "to_slot_id": "slot-0",
+                           "volume_mm3": 180.0},
+                      ]}
+        profiles["process"] = json.loads(apply_orca_flush_settings(
+            json.dumps(profiles["process"]).encode("utf-8"),
+            transition, routes=[SimpleNamespace(slot_id=f"slot-{i}", tool_index=i)
+                                for i in range(2)], tool_count=2,
+            topology="single_nozzle_changer"))
     if args.validate_worker_envelope:
         # Exercise the production worker's request validation, not a
         # duplicate imitation of the transport contract.
@@ -309,6 +336,11 @@ def main():
             proof["native_cc2_m6211_present"] = b"M6211 T" in raw
             if not proof["native_cc2_m6211_present"]:
                 raise ValueError("Official native CC2 MMS change macro was lost")
+            if args.probe_canvas_tower or args.probe_canvas_flush:
+                from slicer_worker.material_gcode_audit import summarize_bambu_flush_signal
+                proof["canvas_native_purge_diagnostics"] = summarize_bambu_flush_signal(raw)
+                proof["requested_tower_xy"] = [105, 160] if args.probe_canvas_tower else None
+                proof["flush_requested_mm3"] = [120, 180] if args.probe_canvas_flush else None
             if args.seed_native_vectors:
                 from core.slicer_elegoo_material_audit import audit_elegoo_canvas_plate
                 proof["production_canvas_model_regions"] = audit_elegoo_canvas_plate(
