@@ -130,6 +130,44 @@ class NativeMaterialPaletteTests(SimpleTestCase):
             if meta.attrib["key"] == "extruder"
         ], ["2", "1"])
 
+    def test_elegoo_uses_shared_material_preset_order_and_native_3mf(self):
+        # The engine-specific upstream preset stays Elegoo-owned; the
+        # material-slot semantics are the common MakerVault routing contract.
+        profiles = [
+            SimpleNamespace(**{**vars(profile),
+                               "engine": "elegooslicer",
+                               "engine_version": "1.5.3.5"})
+            for profile in self.profiles
+        ]
+        settings = {**self.payload, "engine": "elegooslicer",
+                    "engine_version": "1.5.3.5",
+                    "native_filament_profiles": profiles}
+        pairs = [
+            ({**self.objects[0], "x_mm": -30, "y_mm": 0,
+              "rotation_deg": 0, "scale_percent": 100}, fixture_stl()),
+            ({**self.objects[1], "x_mm": 30, "y_mm": 0,
+              "rotation_deg": 0, "scale_percent": 100}, fixture_stl()),
+        ]
+        result = prepare_multimaterial_plate(
+            pairs, bed_width=220, bed_depth=220,
+            **settings, resolver=self.resolve)
+        self.assertEqual(result["native_tool_indices"], (1, 0))
+        self.assertEqual(result["expected_tools"], (0, 1))
+        self.assertFalse(result["printer_submission_verified"])
+        with zipfile.ZipFile(io.BytesIO(result["model_3mf"])) as archive:
+            manifest = ET.fromstring(archive.read("Metadata/model_settings.config"))
+        self.assertEqual([
+            metadata.get("value") for obj in manifest.findall("object")
+            for metadata in obj.findall("metadata")
+            if metadata.get("key") == "extruder"
+        ], ["2", "1"])
+        wrong = SimpleNamespace(**{**vars(profiles[1]), "engine": "orcaslicer"})
+        with self.assertRaises(MaterialRoutingError):
+            resolve_native_material_palette(
+                self.objects, **{**settings,
+                                 "native_filament_profiles": [profiles[0], wrong]},
+                resolver=self.resolve)
+
     def test_offline_multimaterial_preflight_requires_explicit_route(self):
         rows = [
             ({**self.objects[0], "x_mm": -30, "y_mm": 0,
