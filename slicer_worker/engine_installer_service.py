@@ -49,6 +49,14 @@ SUPPORTED["bambustudio"] = "bambulab/BambuStudio"
 # source. Only an immutable, SHA-pinned MakerVault release asset is admitted.
 SUPPORTED["prusaslicer"] = "gavrd7/MakerVault"
 SUPPORTED["snapmakerorca"] = "Snapmaker/OrcaSlicer"
+SUPPORTED["elegooslicer"] = "elegooofficial/ElegooSlicer"
+# Exact official Elegoo Linux v1.5.3.5 release identity: verified from
+# the publisher's GitHub release metadata. Native slicing qualification
+# remains a separate gate, not implied by the asset's published checksum.
+ELEGOO_VERSION = "1.5.3.5"
+ELEGOO_ASSET = "ElegooSlicer_Linux_V1.5.3.5.AppImage"
+ELEGOO_SHA256 = "7b3b3f08e0d0d51bb472c85865d1be9b0c28385423daba1cb0c3b225d0101afc"
+ELEGOO_SIZE = 153942520
 # Official Snapmaker Orca v2.4.1 Linux Ubuntu 24.04 x86_64 AppImage.
 # Immutable release digest (GitHub release asset SHA-256, not a source build).
 SNAPMAKER_VERSION = "2.4.1"
@@ -314,6 +322,41 @@ def release_catalogue():
                     "notes": "Bambu Studio " + version,
                     "asset_size": item["size"],
                 })
+            continue
+        if engine == "elegooslicer":
+            # The official publisher's pinned AppImage is independently
+            # installable. Never accept a same-name asset or adjacent version.
+            tag = "v" + ELEGOO_VERSION
+            expected_url = f"https://github.com/{repo}/releases/download/{tag}/{ELEGOO_ASSET}"
+            try:
+                with _request(f"https://api.github.com/repos/{repo}/releases/tags/{tag}") as response:
+                    raw = response.read(2 * 1024 * 1024 + 1)
+                if len(raw) > 2 * 1024 * 1024:
+                    continue
+                release = json.loads(raw)
+            except (OSError, ValueError, urllib.error.URLError):
+                continue
+            if (not isinstance(release, dict) or release.get("tag_name") != tag
+                    or release.get("draft") is not False
+                    or release.get("prerelease") is not False):
+                continue
+            matches = [asset for asset in release.get("assets", [])
+                       if isinstance(asset, dict) and asset.get("name") == ELEGOO_ASSET]
+            if len(matches) != 1:
+                continue
+            asset = matches[0]
+            if (asset.get("digest") != "sha256:" + ELEGOO_SHA256
+                    or asset.get("size") != ELEGOO_SIZE
+                    or asset.get("browser_download_url") != expected_url):
+                continue
+            releases.append({
+                "engine": engine, "version": ELEGOO_VERSION,
+                "bundle_sha256": ELEGOO_SHA256, "bundle_url": expected_url,
+                "binary_sha256": None,
+                "architecture": "linux/amd64",
+                "notes": "Official Elegoo Slicer 1.5.3.5 (native fork)",
+                "asset_size": ELEGOO_SIZE,
+            })
             continue
         if engine == "snapmakerorca":
             if not SNAPMAKER_NATIVE_VERIFIED:
