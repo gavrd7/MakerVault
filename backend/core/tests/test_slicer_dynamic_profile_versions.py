@@ -1,4 +1,4 @@
-"""Exact-version official profile-source discovery for native slicer releases."""
+"""Exact-version native profile-source discovery; stock Orca remains reviewed-only."""
 from unittest.mock import patch
 
 from django.test import SimpleTestCase
@@ -18,7 +18,6 @@ class DynamicUpstreamProfileVersionTests(SimpleTestCase):
     def test_release_source_uses_immutable_commit_not_other_version(self):
         sha = "b" * 40
         cases = [
-            ("orcaslicer", "2.5.3", "OrcaSlicer/OrcaSlicer", "Creality"),
             ("snapmakerorca", "2.4.2", "Snapmaker/OrcaSlicer", "Snapmaker"),
             ("elegooslicer", "1.5.3.4", "elegooofficial/ElegooSlicer", "Elegoo"),
         ]
@@ -48,6 +47,10 @@ class DynamicUpstreamProfileVersionTests(SimpleTestCase):
                 self.assertEqual(resolved.ref, sha)
                 self.assertTrue(any("/" + sha + "/resources/profiles/" in url
                                     for url in visited))
+
+    def test_stock_orca_unreviewed_profile_version_is_rejected(self):
+        with self.assertRaises(OfficialProfileError):
+            releases.resolve_official_release("orcaslicer", "2.5.3")
 
     def test_rejects_draft_version_not_pinned_to_stable_source(self):
         releases._discover_release.cache_clear()
