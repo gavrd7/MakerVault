@@ -23,9 +23,10 @@ BASE = f"https://raw.githubusercontent.com/{SOURCE}/{REF}/resources/profiles"
 FILAMENT_LIBRARY = "OrcaFilamentLibrary"
 
 def _ref(version):
-    if version not in APPROVED_VERSIONS:
-        raise OfficialProfileError("Only pinned OrcaSlicer 2.4.2 or 2.5.0 profiles can be imported.")
-    return "v" + version
+    # Resolve a release to its exact upstream tag/commit; do not silently
+    # fetch presets from a different native executable version.
+    from .slicer_official_release_resolver import resolve_official_release
+    return resolve_official_release(ENGINE, version).ref
 
 def _base(version):
     return f"https://raw.githubusercontent.com/{SOURCE}/{_ref(version)}/resources/profiles"
