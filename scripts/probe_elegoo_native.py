@@ -350,6 +350,24 @@ def main():
                 from slicer_worker.material_gcode_audit import summarize_bambu_flush_signal
                 proof["canvas_native_purge_diagnostics"] = summarize_bambu_flush_signal(raw)
                 proof["requested_tower_xy"] = [105, 160] if args.probe_canvas_tower else None
+                if args.probe_canvas_tower:
+                    from slicer_worker.elegoo_native_tower_probe import verify_native_tower_translation
+                    # Compare the same model, materials and native process
+                    # with ONLY the tower X position changed. The source
+                    # fixture is identical and has physically separated cubes.
+                    with tempfile.TemporaryDirectory(prefix="elegoo-tower-control-") as control_tmp:
+                        control_dir = Path(control_tmp)
+                        for name in ("input.3mf", "printer.json", "filament.json",
+                                     "process.json", "filament-0.json", "filament-1.json"):
+                            shutil.copyfile(workdir / name, control_dir / name)
+                        control = json.loads((control_dir / "process.json").read_text())
+                        control["wipe_tower_x"] = ["45"]
+                        (control_dir / "process.json").write_text(
+                            json.dumps(control, separators=(",", ":")), encoding="utf-8")
+                        native_control = run_orca(runtime, control_dir, timeout_seconds=180)
+                        control_gcode = Path(native_control["gcode_path"]).read_bytes()
+                    proof["native_tower_translation"] = verify_native_tower_translation(
+                        control_gcode, raw, delta_x=60, delta_y=0)
                 proof["flush_requested_mm3"] = [120, 180] if args.probe_canvas_flush else None
             if args.seed_native_vectors:
                 from core.slicer_elegoo_material_audit import audit_elegoo_canvas_plate
