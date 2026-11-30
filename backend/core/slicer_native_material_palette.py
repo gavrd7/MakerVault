@@ -191,7 +191,7 @@ def prepare_multimaterial_plate(
 
     if not isinstance(objects_with_stl, (list, tuple)) or not objects_with_stl:
         raise MaterialRoutingError("A multi-material plate needs models.")
-    if len(objects_with_stl) > 12 or any(
+    if len(objects_with_stl) > (200 if engine == "snapmakerorca" else 12) or any(
         not isinstance(pair, tuple) or len(pair) != 2
         or not isinstance(pair[0], dict) or not isinstance(pair[1], bytes)
         for pair in objects_with_stl

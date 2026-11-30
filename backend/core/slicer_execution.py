@@ -439,7 +439,7 @@ def _validate_plate_execution(job):
             "Slice; one model with two mapped filaments is supported. "
             "Painted colours cannot be discarded by the single-material engine."
         )
-    snapmaker_group = job.engine == "snapmakerorca" and job.engine_version == "2.4.1" and 2 <= len(objects) <= 12
+    snapmaker_group = job.engine == "snapmakerorca" and job.engine_version == "2.4.1" and 2 <= len(objects) <= 200
     if any(isinstance(item, dict) and isinstance(item.get("support_paint"), dict)
            and item["support_paint"].get("regions") for item in objects):
         # Native geometry splitting and paint_supports attributes are
@@ -606,7 +606,7 @@ def _validate_plate_execution(job):
                 combined_support_fuzzy = "support_paint" in kinds and "fuzzy_skin_paint" in kinds
                 colour_semantic = (settings.get("multi_material_test") is True and
                                 bool((obj.get("colour_paint") or {}).get("regions")))
-                if (job.engine_version != "2.4.1" or len(objects) > 12 or
+                if (job.engine_version != "2.4.1" or len(objects) > 200 or
                         (combined_support_fuzzy and
                          abs(float(obj.get("rotation_deg",0))) > .000001) or
                         (settings.get("multi_material_test") and not (colour_semantic or snapmaker_group)) or
@@ -654,13 +654,13 @@ def _validate_plate_execution(job):
             isinstance(objects,list) and len(objects)==1 and
             isinstance(objects[0],dict) and
             bool((objects[0].get("colour_paint") or {}).get("regions")))
-        painted_group = (isinstance(objects, list) and 2 <= len(objects) <= 12 and
+        painted_group = (isinstance(objects, list) and 2 <= len(objects) <= 200 and
                         any((row.get("colour_paint") or {}).get("regions") for row in objects) and
                         all(not row.get("process_overrides") for row in objects))
         if (not isinstance(objects, list) or
-                not (painted_single or 2 <= len(objects) <= 12)
+                not (painted_single or 2 <= len(objects) <= 200)
                 or any(not isinstance(row, dict) for row in objects)):
-            raise SlicerExecutionError("Snapmaker native multi-tool test needs two to twelve objects.")
+            raise SlicerExecutionError("Snapmaker native multi-tool test needs two to 200 objects or one painted object.")
         if any(
             (row.get("modifier_volumes") and not painted_single) or
             ((row.get("colour_paint") or {}).get("regions") and not (painted_single or painted_group)) or
@@ -987,7 +987,7 @@ def process_queued_job(job_id):
             if any(semantic_channels(obj) for obj in plate):
                 snapmaker_semantic = "plate"
         snapmaker_painted = (job.engine=="snapmakerorca" and is_multi_test
-                             and isinstance(plate,list) and 1 <= len(plate) <= 12
+                             and isinstance(plate,list) and 1 <= len(plate) <= 200
                              and any(isinstance(row, dict) and (row.get("colour_paint") or {}).get("regions")
                                      for row in plate))
         stage = "verifying independent modifier and negative-volume coverage"

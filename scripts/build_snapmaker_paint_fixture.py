@@ -217,7 +217,7 @@ def build_painted_region(kind, *, colours=2, shape="box", semantic=None, with_la
     _, (model, raw) = build(colours, semantic=semantic, return_source=True)
     sources = [(model, raw)]
     if kind == "group":
-        for y in (0, -40, 40):
+        for y in (0, -40, 40, 80):
             for x in (-35, -75, 5, 45):
                 if (x, y) != (-35, 0):
                     sources.append(({**model, "instance_id": f"painted-{x}-{y}", "x_mm": x, "y_mm": y}, raw))

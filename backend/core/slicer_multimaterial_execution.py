@@ -19,7 +19,7 @@ from .slicer_native_material_palette import (
 def plan_native_multimaterial(job, *, settings=None):
     settings = (job.settings or {}) if settings is None else settings
     objects = settings.get("plate_objects") or []
-    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"} or not 1 <= len(objects) <= 12:
+    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"} or not 1 <= len(objects) <= (200 if job.engine == "snapmakerorca" else 12):
         raise MaterialRoutingError("Multi-colour slicing requires a compatible native 3MF engine.")
     if any(not isinstance(item, dict) for item in objects):
         raise MaterialRoutingError("Multi-colour models are invalid.")

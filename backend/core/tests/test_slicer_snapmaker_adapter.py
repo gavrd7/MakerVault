@@ -322,7 +322,7 @@ class SnapmakerMappingTests(SimpleTestCase):
                       "rotation_xyz_deg": [0, 0]}]},
         )
         job.settings["multi_material_test"] = True
-        with self.assertRaisesRegex(SlicerExecutionError, "two to twelve objects"):
+        with self.assertRaisesRegex(SlicerExecutionError, "two to 200 objects"):
             _validate_plate_execution(job)
         job.settings.pop("multi_material_test")
         job.settings["prime_tower"] = {"x": 60, "y": 60}

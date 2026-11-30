@@ -1106,7 +1106,7 @@ export default function SlicerPrepareWorkspace({
     activeEngineVersion === "2.4.1" &&
     nativeToolTopology?.topology === "independent_toolheads" &&
     Number.isInteger(nativeToolTopology?.native_tool_count) &&
-    objects.length >= 2 && objects.length <= 12 &&
+    objects.length >= 2 && objects.length <= 200 &&
     nativeMultiMaterialBaseReady &&
     requiredMultiSlots.length <= Math.min(nativeToolTopology.native_tool_count, 4) &&
     !flushSettings &&
@@ -1123,7 +1123,7 @@ export default function SlicerPrepareWorkspace({
     activeEngineVersion==="2.4.1" &&
     nativeToolTopology?.topology==="independent_toolheads" &&
     Number.isInteger(nativeToolTopology?.native_tool_count) &&
-    objects.length>=1 && objects.length<=12 && nativeMultiMaterialBaseReady &&
+    objects.length>=1 && objects.length<=200 && nativeMultiMaterialBaseReady &&
     requiredMultiSlots.length<=Math.min(nativeToolTopology.native_tool_count,4) &&
     !flushSettings && objects.some(object => object.colour_paint?.regions?.length) &&
     objects.every(object => {

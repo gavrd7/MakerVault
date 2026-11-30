@@ -282,7 +282,7 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                 # Semantic paint remains independently constrained to a
                 # single filament until joint material/tool verification.
                 group_semantics = (allow_snapmaker_semantics or (snapmaker_single_material and native_tool_count is None))
-                if ((len(objects) != 1 and not (group_semantics and len(objects) <= 12))
+                if ((len(objects) != 1 and not (group_semantics and len(objects) <= 200))
                         or (native_tool_count is not None and not combined)):
                     raise WorkerError("Unsupported native painted facet annotation.")
                 for channel in paint_attrs:
@@ -341,7 +341,7 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                     raise WorkerError("Invalid per-object 3MF settings identity.")
                 object_ids.add(obj_id)
                 if len(node) > MAX_OBJECT_SETTINGS or (
-                        not len(node) and ((len(items) != 1 and not (snapmaker_single_material and len(items) <= 12)) or
+                        not len(node) and ((len(items) != 1 and not (snapmaker_single_material and len(items) <= 200)) or
                                            native_tool_count is not None)):
                     # A single, non-multimaterial native object may have an
                     # inert identity-only record to preserve verified 3MF

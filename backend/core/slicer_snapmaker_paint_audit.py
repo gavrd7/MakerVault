@@ -21,7 +21,7 @@ def audit_snapmaker_painted_model(gcode, source, *, bed_width, bed_depth, expect
 
 def audit_snapmaker_painted_plate(gcode, sources, tools_by_model, *, bed_width, bed_depth):
     if (not isinstance(gcode, bytes) or not 0 < len(gcode) <= 90*1024*1024 or
-            not 1 <= len(sources) == len(tools_by_model) <= 12):
+            not 1 <= len(sources) == len(tools_by_model) <= 200):
         raise MaterialGcodeAuditError("Invalid U1 painted material-deposition request.")
     footprints, counts = [], []
     for source, tools in zip(sources, tools_by_model):

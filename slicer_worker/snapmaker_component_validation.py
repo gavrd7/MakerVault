@@ -144,7 +144,7 @@ def validate_snapmaker_painted_components(project, *, printer, process, filament
         count = len(items)
         manifest = ET.fromstring(parts["Metadata/model_settings.config"])
         records = manifest.findall("object")
-        if (not 1 <= count <= 12 or len(objects) != count * 2 or len(records) != count or
+        if (not 1 <= count <= 200 or len(objects) != count * 2 or len(records) != count or
                 not any("paint_color" in tri.attrib for obj in objects[:count] for tri in obj.iter(_NS + "triangle"))):
             raise WorkerError("Invalid Snapmaker painted component wrapper count.")
         ids = {}

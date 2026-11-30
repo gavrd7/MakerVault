@@ -92,7 +92,7 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
         raise SnapmakerMappingError("Invalid Snapmaker plate object.")
     if native_semantic == "plate":
         modes = {key for obj in plate_objects for key in semantic_channels(obj)}
-        if not modes or not 1 <= len(plate_objects) <= 12:
+        if not modes or not 1 <= len(plate_objects) <= 200:
             raise SnapmakerMappingError("Invalid native Snapmaker semantic painting request.")
     else:
         modes = ({"support_paint", "fuzzy_skin_paint"} if native_semantic == "support_fuzzy"
@@ -141,7 +141,7 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
         # corresponding regional deposition audits. The dedicated modifier
         # validator still rejects unqualified volumes and combinations.
         if native_painted and (
-                not 1 <= len(plate_objects) <= 12 or
+                not 1 <= len(plate_objects) <= 200 or
                 not any((obj.get("colour_paint") or {}).get("regions") for obj in plate_objects) or
                 (item.get("colour_paint") or {}).get("faces")):
             raise SnapmakerMappingError("Unqualified Snapmaker native painted project.")

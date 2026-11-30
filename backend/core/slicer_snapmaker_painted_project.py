@@ -28,7 +28,7 @@ _HEX = re.compile(r"#[0-9a-fA-F]{6}\Z")
 
 
 def add_snapmaker_painted_components(project, *, printer, process, filaments, colours):
-    """Return a strict one-model 2–4-tool native component project."""
+    """Return a strict native component project within the shared plate budget."""
     if (not isinstance(project, bytes) or not 0 < len(project) <= project_archive_budget()
             or not isinstance(filaments, (list, tuple)) or not 2 <= len(filaments) <= 4
             or not isinstance(colours, (list, tuple))
@@ -85,7 +85,7 @@ def add_snapmaker_painted_components(project, *, printer, process, filaments, co
             count = len(objects)
             manifest = safe_xml_fromstring(parts["Metadata/model_settings.config"])
             records = manifest.findall("object")
-            if (not 1 <= count <= 12 or len(items) != count or len(records) != count or
+            if (not 1 <= count <= 200 or len(items) != count or len(records) != count or
                     not any("paint_color" in tri.attrib for obj in objects for tri in obj.iter(_C + "triangle"))):
                 raise SlicerProfileError("Invalid painted Snapmaker model and material count.")
             ids = {}
