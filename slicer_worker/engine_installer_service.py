@@ -401,6 +401,13 @@ def release_catalogue():
                         or not VERSION.fullmatch(tag[1:])):
                     continue
                 version = tag[1:]
+                # The reviewed MakerVault 2.5.0 and stock upstream 2.5.0
+                # share the same version identifier but not executable bytes.
+                # Store versions are keyed by version, so never list two
+                # incompatible binaries under one selectable identity.
+                if (engine == "orcaslicer" and version == REVIEWED_ORCA_VERSION
+                        and reviewed is not None):
+                    continue
                 if engine == "snapmakerorca":
                     expected_names = {
                         f"Snapmaker_Orca_Linux_AppImage_Ubuntu2404_V{version}.AppImage",
