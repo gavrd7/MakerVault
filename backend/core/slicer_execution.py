@@ -1208,11 +1208,13 @@ def process_queued_job(job_id):
                     process_overrides=(job.settings or {}).get("process_overrides") or {},
                     printer_profile=job.printer_profile,
                     native_painted=snapmaker_painted,
+                    native_multitool=is_multi_test,
                     native_semantic=snapmaker_semantic,
                 )
             except (ValueError, SnapmakerMappingError) as exc:
                 raise SlicerExecutionError(str(exc)) from exc
-        if job.engine == "snapmakerorca" and (job.settings or {}).get("prime_tower") is not None:
+        if (job.engine == "snapmakerorca" and (job.settings or {}).get("prime_tower") is not None
+                and str(json.loads(profiles[2]).get("enable_prime_tower", "1")) != "0"):
             profiles[2] = _apply_orca_prime_tower_position(
                 profiles[2], job.settings["prime_tower"], job.printer_profile)
         if job.engine == "snapmakerorca" and material_result is not None:

@@ -76,9 +76,20 @@ def semantic_channels(item):
     return tuple(key for key in SEMANTIC_KEYS if (item.get(key) or {}).get("regions"))
 
 
+def independent_layer_schedules(plate_objects):
+    """Different explicit Z ranges cannot share the U1 native prime tower."""
+    from .slicer_variable_layers import validate_variable_layer_profile
+    schedules = set()
+    for item in plate_objects:
+        profile = item.get("variable_layer_profile") or {"version": 1, "bands": []}
+        bands = validate_variable_layer_profile(profile)["bands"]
+        schedules.add(tuple((b["from_mm"], b["to_mm"], b["layer_mm"]) for b in bands))
+    return len(schedules) > 1
+
+
 def prepare_job_profiles(*, engine, version, process, filament, plate,
                          plate_objects, process_overrides, printer_profile=None, printer=None,
-                         native_painted=False, native_semantic=None):
+                         native_painted=False, native_semantic=None, native_multitool=False):
     """Apply existing MakerVault editor controls to ephemeral native JSON.
 
     This is the native-setting preparation step, not an executable slicing
@@ -183,6 +194,11 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
         from .slicer_variable_layers import validate_orca_variable_support_compatibility
         try:
             validate_orca_variable_support_compatibility(derived_process, True)
+            if (native_multitool or native_painted) and independent_layer_schedules(plate_objects):
+                import json
+                mapped = json.loads(derived_process)
+                mapped["enable_prime_tower"] = "0"
+                derived_process = json.dumps(mapped, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         except ValueError as exc:
             raise SnapmakerMappingError(str(exc)) from exc
     # The official 2.4.1 CLI calls normalize_fdm() for each preset before

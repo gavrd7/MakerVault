@@ -36,6 +36,14 @@ class SnapmakerMappingTests(SimpleTestCase):
         self.assertEqual(caps["seam_paint"]["status"], "test_only")
         # The same state contract feeds desktop and mobile via the Slicer API.
 
+    def test_independent_layer_schedules_only_disable_incompatible_tower(self):
+        from core.slicer_snapmaker_adapter import independent_layer_schedules
+        a = {"variable_layer_profile": {"version": 1, "bands": [{"from_mm": 2, "to_mm": 8, "layer_mm": .12}]}}
+        self.assertFalse(independent_layer_schedules([a]))
+        self.assertFalse(independent_layer_schedules([a, a]))
+        self.assertFalse(independent_layer_schedules([{}, {}]))
+        self.assertTrue(independent_layer_schedules([a, {}]))
+
     def test_no_fallback_to_stock_orca_version(self):
         for engine, version in (
             ("orcaslicer", "2.4.1"), ("snapmakerorca", "2.5.0"),

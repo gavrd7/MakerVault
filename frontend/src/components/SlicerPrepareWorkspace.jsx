@@ -1102,6 +1102,9 @@ export default function SlicerPrepareWorkspace({
   // its real head topology; this is not a global four-filament UI ceiling.
   // Independent native per-model wall/infill controls passed combined T0/T1
   // spatial deposition and reverse-setting audits. Other mixed edits remain gated.
+  const snapmakerIndependentLayers = activeEngine === "snapmakerorca" && requiredMultiSlots.length > 1 &&
+    new Set(objects.map(item => JSON.stringify((item.variable_layer_profile?.bands || []).map(b =>
+      [b.from_mm,b.to_mm,b.layer_mm]).sort((a,b)=>a[0]-b[0])))).size > 1;
   const snapmakerMultiReady = activeEngine === "snapmakerorca" &&
     activeEngineVersion === "2.4.1" &&
     nativeToolTopology?.topology === "independent_toolheads" &&
@@ -1636,6 +1639,7 @@ export default function SlicerPrepareWorkspace({
         <section aria-label={group + " native process controls"} className="slicerNativeSettingsFields">
             {nativeProcessLoading && <p role="status">Reading native process settings…</p>}
             {nativeProcessError && <p role="alert" className="integrationError">{nativeProcessError}</p>}
+            {snapmakerIndependentLayers && group === "Multifilament" && <p role="status">Prime tower is disabled for this slice: Snapmaker Orca requires matching object layer schedules. Your saved process preference is retained.</p>}
             {nativeSections.map(section => (
               <div key={section} className="slicerNativeSettingSection">
                 <h5>{section}</h5>
@@ -1648,8 +1652,8 @@ export default function SlicerPrepareWorkspace({
                     </span>
                     {spec.kind === "toggle" ? (
                       <input type="checkbox" aria-label={spec.label}
-                        disabled={!canEdit || busy || (editingObject && !selectedObject)}
-                        checked={String(editingOverrides[key] ?? (editingObject ? inheritedValue(key, spec) : spec.current)) === "1"}
+                        disabled={!canEdit || busy || (editingObject && !selectedObject) || (snapmakerIndependentLayers && key === "enable_prime_tower")}
+                        checked={!(snapmakerIndependentLayers && key === "enable_prime_tower") && String(editingOverrides[key] ?? (editingObject ? inheritedValue(key, spec) : spec.current)) === "1"}
                         onChange={event => updateNativeChoice(key, event.target.checked ? "1" : "0")} />
                     ) : spec.options ? (
                       <select aria-label={spec.label}
@@ -2730,7 +2734,7 @@ export default function SlicerPrepareWorkspace({
             (activeEngine==="snapmakerorca" && activeEngineVersion==="2.4.1" &&
               (snapmakerMultiReady || snapmakerPaintReady))) &&
             requiredMultiSlots.length>1 &&
-            processOverrides.enable_prime_tower!=="0" && flushSettings?.prime_tower!=="disabled"}
+            !snapmakerIndependentLayers && String(processOverrides.enable_prime_tower ?? nativeProcessFields.enable_prime_tower?.current ?? "1")!=="0" && flushSettings?.prime_tower!=="disabled"}
           primeTowerWidth={Number(processOverrides.prime_tower_width ??
             nativeProcessFields.prime_tower_width?.current ?? 35) || 35}
           colourPaintOptions={{mode:paintMode,slot:paintErase?null:(isSupportPainting?supportSlot:isSeamPainting?seamSlot:isFuzzyPainting?0:paintSlot),palette:paintPalette,
