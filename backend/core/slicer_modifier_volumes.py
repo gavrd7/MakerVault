@@ -96,6 +96,7 @@ VERIFIED_NATIVE_MODIFIER_VERSIONS = {
     # Does NOT include negative, composite, mixed-material or arbitrary shape.
     "snapmakerorca": "2.4.1",
     "orcaslicer": "2.5.0",
+    "elegooslicer": "1.5.3.5",
     "crealityprint": "7.3.1",
     "bambustudio": "02.09.01.70",
 }
