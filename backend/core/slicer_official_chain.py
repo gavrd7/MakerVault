@@ -17,6 +17,10 @@ from .slicer_creality_official_profiles import (
     fetch_creality_profile, VENDORS as CREALITY_VENDORS,
 )
 
+from .slicer_elegoo_official_profiles import (
+    _entries as elegoo_entries, fetch_elegoo_profile, VENDORS as ELEGOO_VENDORS,
+)
+
 from .slicer_snapmaker_official_profiles import (
     _entries as snapmaker_entries, fetch_snapmaker_profile,
     VENDORS as SNAPMAKER_VENDORS,
@@ -28,7 +32,7 @@ MAX_CHAIN_BYTES = 4 * 1024 * 1024
 
 def official_profile_chain(engine, kind, name, subpath, vendor="Creality", version=None):
     """Return [(native_name, pinned_subpath, bytes)] ordered parent-first."""
-    if engine not in {"orcaslicer", "crealityprint", "snapmakerorca"}:
+    if engine not in {"orcaslicer", "crealityprint", "snapmakerorca", "elegooslicer"}:
         raise OfficialProfileError("Unknown official slicer profile engine.")
     # Every dependency in this chain must be resolved from the same reviewed
     # version. Reject cross-release requests even for a known preset name.
@@ -39,14 +43,16 @@ def official_profile_chain(engine, kind, name, subpath, vendor="Creality", versi
         raise OfficialProfileError("Unsupported official profile family.")
     if ((engine == "orcaslicer" and vendor not in ORCA_VENDORS) or
         (engine == "crealityprint" and vendor not in CREALITY_VENDORS) or
-        (engine == "snapmakerorca" and vendor not in SNAPMAKER_VENDORS)):
+        (engine == "snapmakerorca" and vendor not in SNAPMAKER_VENDORS) or
+        (engine == "elegooslicer" and vendor not in ELEGOO_VENDORS)):
         raise OfficialProfileError("Unsupported official profile vendor for this engine.")
     index = (
         (dict(orca_entries(vendor, kind)) if version == "2.4.2" else
          dict(orca_entries(vendor, kind, version))) if engine == "orcaslicer"
         else (dict(creality_entries(kind, vendor)) if version == "7.3.1" else
               dict(creality_entries(kind, vendor, version))) if engine == "crealityprint"
-        else dict(snapmaker_entries(kind, vendor))
+        else dict(snapmaker_entries(kind, vendor)) if engine == "snapmakerorca"
+        else dict(elegoo_entries(kind, vendor))
     )
     if engine == "orcaslicer":
         fetch = (fetch_official_profile if version == "2.4.2" else
@@ -56,8 +62,10 @@ def official_profile_chain(engine, kind, name, subpath, vendor="Creality", versi
         fetch = (fetch_creality_profile if version == "7.3.1" else
                  lambda profile_kind, profile_name, path, source_vendor:
                  fetch_creality_profile(profile_kind, profile_name, path, source_vendor, version))
-    else:
+    elif engine == "snapmakerorca":
         fetch = fetch_snapmaker_profile
+    else:
+        fetch = fetch_elegoo_profile
     if index.get(name) != subpath:
         raise OfficialProfileError("Requested native profile is not in the pinned catalogue.")
     visiting = set()
