@@ -35,9 +35,6 @@ def audit_snapmaker_painted_plate(gcode, sources, tools_by_model, *, bed_width, 
         xmin, xmax, ymin, ymax, _, _ = bounds
         if not all(map(math.isfinite, bounds)) or xmax-xmin < .1 or ymax-ymin < .1:
             raise MaterialGcodeAuditError("Painted source footprint is invalid.")
-        for left, right, front, back, _, _ in footprints:
-            if min(right, xmax) > max(left, xmin) and min(back, ymax) > max(front, ymin):
-                raise MaterialGcodeAuditError("Painted model footprints must be separate for independent verification.")
         footprints.append(bounds)
         counts.append(dict.fromkeys(tools, 0))
     tool = None
@@ -106,6 +103,10 @@ def audit_snapmaker_painted_plate(gcode, sources, tools_by_model, *, bed_width, 
                 matches[0][tool] += 1
     except UnicodeDecodeError:
         raise MaterialGcodeAuditError("Invalid native U1 painted G-code text.") from None
+    # An axis-aligned bounding box is not the object geometry: concave,
+    # rotated and vertically separated sources can have overlapping boxes.
+    # Count only exclusive positive extrusion evidence, never an ambiguous
+    # move inside multiple boxes. Every assigned source/tool must still pass.
     if any(hits < 20 for count in counts for hits in count.values()):
         raise MaterialGcodeAuditError(
             "Native U1 painted G-code lacks model-region positive extrusion on every selected tool.")

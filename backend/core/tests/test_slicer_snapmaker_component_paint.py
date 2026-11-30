@@ -89,6 +89,34 @@ class SnapmakerNativeComponentPaintTests(unittest.TestCase):
                     "name":"Other filament", "filament_type":["PLA"],
                     "filament_diameter":["1.75"]}).encode()))
 
+    def test_overlap_of_bounding_boxes_is_not_a_plate_wide_slice_ban(self):
+        from core.slicer_snapmaker_paint_audit import audit_snapmaker_painted_plate
+        mesh = cube_fixture_stl()
+        base = {"x_mm":0,"y_mm":0,"z_mm":0,"rotation_deg":0,
+                "rotation_xyz_deg":[0,0],"scale_percent":100,
+                "scale_xyz_percent":[100,100,100]}
+        first = (base, mesh)
+        second = ({**base,"z_mm":35}, mesh)
+        # Both projected XY footprints overlap; the sources' positive-E
+        # regions are vertically separate and must not credit each other.
+        from core.slicer_prusa_spatial_layers import _bounds
+        b1 = _bounds(first,220,220)
+        b2 = _bounds(second,220,220)
+        self.assertLess(b1[5],b2[4])
+        lines = ["G90","M82","T0","G92 E0",f"G0 X{b1[0]+1:.3f} Y{b1[2]+1:.3f} Z{b1[4]+1:.3f}"]
+        for n in range(1,35):
+            lines.append(f"G1 X{b1[0]+1+n*.1:.3f} Y{b1[2]+1:.3f} E{n*.11:.3f}")
+        lines += ["T1","G92 E0",f"G0 X{b2[0]+1:.3f} Y{b2[2]+1:.3f} Z{b2[4]+1:.3f}"]
+        for n in range(1,35):
+            lines.append(f"G1 X{b2[0]+1+n*.1:.3f} Y{b2[2]+1:.3f} E{n*.11:.3f}")
+        report = audit_snapmaker_painted_plate(("\n".join(lines)+"\n").encode(),
+            [first,second], [{0},{1}],bed_width=220,bed_depth=220)
+        self.assertGreaterEqual(report[0]["model_positive_e_moves_by_tool"][0],20)
+        self.assertGreaterEqual(report[1]["model_positive_e_moves_by_tool"][1],20)
+        with self.assertRaisesRegex(MaterialGcodeAuditError,"model-region"):
+            audit_snapmaker_painted_plate(("\n".join(lines)+"\n").encode(),
+                [first,second], [{1},{0}],bed_width=220,bed_depth=220)
+
     def test_native_paint_must_extrude_inside_source_not_only_prime_tower(self):
         model = ({
             "x_mm":0,"y_mm":0,"z_mm":0,"rotation_deg":0,
@@ -103,7 +131,7 @@ class SnapmakerNativeComponentPaintTests(unittest.TestCase):
             bed_width=220,bed_depth=220,expected_tools={0,1})
         self.assertGreater(result["model_positive_e_moves_by_tool"][1],20)
         from core.slicer_snapmaker_paint_audit import audit_snapmaker_painted_plate
-        for second, reason in ((model, "separate"), (({**model[0], "x_mm": 35}, model[1]), "model-region")):
+        for second, reason in ((model, "model-region"), (({**model[0], "x_mm": 35}, model[1]), "model-region")):
             with self.subTest(reason=reason), self.assertRaisesRegex(MaterialGcodeAuditError, reason):
                 audit_snapmaker_painted_plate(
                     "\n".join(code).encode(), [model, second], [{0, 1}, {0, 1}],
