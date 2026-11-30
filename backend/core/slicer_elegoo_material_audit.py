@@ -28,4 +28,5 @@ def audit_elegoo_canvas_plate(output, source_models, native_tool_indices, *,
     # source footprint, never just material changes or a separate wipe tower.
     return audit_snapmaker_painted_plate(
         output, source_models, expected,
-        bed_width=bed_width, bed_depth=bed_depth)
+        bed_width=bed_width, bed_depth=bed_depth,
+        max_native_tools=16, require_exclusive_tools=True)
