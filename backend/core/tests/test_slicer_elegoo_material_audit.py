@@ -14,7 +14,7 @@ def fixture(omit_right=False, foreign=False):
          "rotation_xyz_deg": [0, 0], "scale_xyz_percent": [100, 100, 100]},
         mesh,
     ) for i, x in enumerate((-35, 35))]
-    lines = ["G90", "M83", "T0", "G0 X74 Y109 Z1"]
+    lines = ["G90", "M83", "T0", "G0 X75 Y109 Z1"]
     for i in range(32):
         lines.append("G1 X" + ("76" if i % 2 else "74") + " Y109 E0.04")
     lines.extend(["T1", "G0 X145 Y109 Z1"])
