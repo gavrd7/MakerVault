@@ -24,18 +24,17 @@ test("recommends the native vendor engine for known registered printers", () => 
   }
 });
 
-test("does not invent recommendations from unknown or ambiguous printer identities", () => {
+test("does not invent recommendations from unknown or contradictory identities", () => {
   for (const printer of [null, {}, { name: "Workshop Printer" },
-    { model: "U1" }, { model: "K2" }, { manufacturer: "Creality", model: "U1" },
-    { manufacturer: "Snapmaker", model: "K2" },
-    { manufacturer: "Elegoo", model: "Neptune" , name: "test"}]) {
-    // A recognized Elegoo Neptune is intentionally included in the native catalogue.
-    if (printer?.manufacturer === "Elegoo") {
-      assert.deepEqual(recommendedSlicerEngines(printer), ["elegooslicer"]);
-    } else {
-      assert.deepEqual(recommendedSlicerEngines(printer), []);
-    }
+    { model: "U1" }, { model: "K2" },
+    { manufacturer: "Creality", model: "U1" },
+    { manufacturer: "Snapmaker", model: "K2" }]) {
+    assert.deepEqual(recommendedSlicerEngines(printer), []);
   }
+  assert.deepEqual(
+    recommendedSlicerEngines({ manufacturer: "Elegoo", model: "Neptune 4" }),
+    ["elegooslicer"]
+  );
 });
 
 test("recommendation is an unobtrusive advisory on existing engine cards", () => {
