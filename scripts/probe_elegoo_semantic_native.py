@@ -16,11 +16,49 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apprun", required=True, type=Path)
     p.add_argument("--profiles", required=True, type=Path)
-    p.add_argument("--kind", choices=("support", "support-blocker", "seam", "seam-faces", "fuzzy"), required=True)
+    p.add_argument("--kind", choices=("support", "support-blocker", "seam", "seam-faces", "fuzzy", "fuzzy-local"), required=True)
     args = p.parse_args()
     originals = native_profiles(args.profiles, "cc2")
     if str(originals["printer"].get("support_mms")) != "1":
         p.error("Expected original CC2 native machine profile")
+    if args.kind == "fuzzy-local":
+        import tempfile
+        from slicer_worker.orca_runner import run_orca
+        from slicer_worker.snapmaker_semantic_probe import (
+            remove_semantic_attribute, motion_summary)
+        from core.slicer_elegoo_fuzzy_audit import audit_elegoo_fuzzy_region
+        from core.slicer_snapmaker_semantic_process import apply_semantic_modes
+        model, source = make("fuzzy", preserve_native_placement=True,
+                             full_facet=True, return_source=True)
+        control, _ = remove_semantic_attribute(model, "fuzzy")
+        process = dict(originals["process"])
+        apply_semantic_modes(process, [source[0]], {"fuzzy_skin_paint"})
+        summaries = []
+        evidence = None
+        for project in (control, model):
+            with tempfile.TemporaryDirectory(prefix="elegoo-fuzzy-local-") as tmp:
+                folder = Path(tmp)
+                (folder / "input.3mf").write_bytes(project)
+                for kind, native in originals.items():
+                    (folder / (kind + ".json")).write_text(
+                        json.dumps(process if kind == "process" else native),
+                        encoding="utf-8")
+                output = run_orca(args.apprun.resolve(strict=True), folder,
+                                  timeout_seconds=180)
+                raw = Path(output["gcode_path"]).read_bytes()
+                summaries.append(motion_summary(raw))
+                if project is model:
+                    evidence = audit_elegoo_fuzzy_region(
+                        raw, source, bed_width=220, bed_depth=220)
+        if summaries[0]["motion_sha256"] == summaries[1]["motion_sha256"]:
+            raise ValueError("Official Elegoo fuzzy face annotations did not alter motion.")
+        print(json.dumps({
+            "engine": "elegooslicer",
+            "native_fuzzy_localized": True,
+            "native_fuzzy_evidence": evidence,
+            "printer_submission_verified": False,
+        }, sort_keys=True))
+        return
     if args.kind == "seam-faces":
         from slicer_worker.snapmaker_semantic_probe import probe_native_seam_faces
         raw = {name: json.dumps(originals[name]).encode("utf-8")
