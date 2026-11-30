@@ -57,7 +57,7 @@ def _settings(metadata, *, allow_names=False):
             raise WorkerError("Regional infill percentage out of range.")
 
 
-def _mesh(obj):
+def _mesh(obj, *, allow_seam=False):
     if obj.attrib.get("type") != "model" or set(obj.attrib) != {"id", "type"}:
         raise WorkerError("Unexpected modifier mesh type.")
     if len(obj) != 1 or obj[0].tag != NS + "mesh":
@@ -78,7 +78,10 @@ def _mesh(obj):
         if any(not math.isfinite(v) or abs(v) > 20000 for v in numbers):
             raise WorkerError("Unsafe modifier vertex coordinates.")
     for face in faces:
-        if face.tag != NS + "triangle" or set(face.attrib) != {"v1", "v2", "v3"} or len(face):
+        attributes = set(face.attrib)
+        if allow_seam and face.get("paint_seam") in {"4", "8"}:
+            attributes.discard("paint_seam")
+        if face.tag != NS + "triangle" or attributes != {"v1", "v2", "v3"} or len(face):
             raise WorkerError("Unsafe modifier triangle.")
         for name in ("v1", "v2", "v3"):
             value = face.attrib[name]
@@ -87,7 +90,7 @@ def _mesh(obj):
     return len(faces)
 
 
-def validate_modifier_fixture_3mf(data):
+def validate_modifier_fixture_3mf(data, *, allow_base_seam=False):
     """Validate one composed build object with printable and non-printing siblings."""
     if not isinstance(data, bytes) or not 0 < len(data) <= model_input_budget():
         raise WorkerError("Native modifier fixture exceeds upload limits.")
@@ -134,7 +137,7 @@ def validate_modifier_fixture_3mf(data):
         "objectid": "1", "transform": IDENTITY
     } or len(build[0]):
         raise WorkerError("Non-printing volumes cannot enter the native build.")
-    triangles = sum(_mesh(obj) for obj in objs[1:])
+    triangles = sum(_mesh(obj, allow_seam=allow_base_seam and i == 0) for i, obj in enumerate(objs[1:]))
     if triangles > 500000:
         raise WorkerError("Native region triangle budget exceeded.")
     if manifest.tag != "config" or manifest.attrib or len(manifest) != 2:

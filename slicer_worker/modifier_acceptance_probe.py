@@ -74,7 +74,7 @@ def regional_extrusion(gcode):
 
 def probe(fixtures, binary, *, engine="orcaslicer", creality_native_project=False,
           production_validator=False):
-    if engine not in {"orcaslicer", "bambustudio", "crealityprint"}:
+    if engine not in {"orcaslicer", "bambustudio", "crealityprint", "snapmakerorca"}:
         raise WorkerError("Unsupported modifier acceptance engine.")
     if creality_native_project and engine != "crealityprint":
         raise WorkerError("Creality-native fixture mode requires its exact CLI.")
@@ -148,16 +148,22 @@ def probe(fixtures, binary, *, engine="orcaslicer", creality_native_project=Fals
                     kwargs.pop("allow_bambu_combined_paint", None)
                     kwargs.pop("allow_bambu_layer_ranges", None)
                 if label != "baseline":
+                    # The production Orca runner already supplies this exact
+                    # validation flag when the native modifier marker exists.
+                    # Do not pass the keyword twice in the test-only adapter.
+                    kwargs.pop("allow_native_modifier_fixture", None)
                     return strict_worker_3mf(
                         data, allow_native_modifier_fixture=True, **kwargs)
                 return strict_worker_3mf(data, **kwargs)
             module = {
                 "orcaslicer": "slicer_worker.orca_runner.validate_worker_3mf",
+                "snapmakerorca": "slicer_worker.orca_runner.validate_worker_3mf",
                 "bambustudio": "slicer_worker.bambu_runner.validate_worker_3mf",
                 "crealityprint": "slicer_worker.creality_runner.validate_worker_3mf",
             }[engine]
             runner = {
-                "orcaslicer": run_orca, "bambustudio": run_bambu,
+                "orcaslicer": run_orca, "snapmakerorca": run_orca,
+                "bambustudio": run_bambu,
                 "crealityprint": run_creality,
             }[engine]
             with ExitStack() as checks:
@@ -227,7 +233,7 @@ def probe(fixtures, binary, *, engine="orcaslicer", creality_native_project=Fals
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixtures", type=Path, required=True)
-    parser.add_argument("--engine", choices=("orcaslicer", "bambustudio", "crealityprint"), default="orcaslicer")
+    parser.add_argument("--engine", choices=("orcaslicer", "bambustudio", "crealityprint", "snapmakerorca"), default="orcaslicer")
     parser.add_argument("--creality-native-project", action="store_true",
                         help="Test-only exact Creality native project loader path")
     parser.add_argument("--binary", type=Path, required=True)

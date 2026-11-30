@@ -9,6 +9,63 @@ from core.slicer_worker_client import SlicerWorkerError, run_remote_job, worker_
 class SlicerWorkerClientTests(SimpleTestCase):
     @patch("core.slicer_worker_client._session")
     @patch("core.slicer_worker_client.worker_settings",
+           return_value=("http://slicer-worker:8088", "x"*40))
+    def test_all_five_engines_survive_shared_worker_health(self, _settings, session):
+        from core.slicer_worker_client import health
+        rows = {}
+        for key, version in (
+                ("orcaslicer","2.5.0"),("crealityprint","7.3.1"),
+                ("prusaslicer","2.9.7"),("bambustudio","02.09.01.70"),
+                ("snapmakerorca","2.4.1")):
+            rows[key]={"ready":True,"version":version,"binary_sha256":"a"*64}
+        response = Mock()
+        response.status_code = 200
+        response.content = b"ok"
+        response.json.return_value = {"ready":True,"engines":rows}
+        session.return_value.get.return_value=response
+        actual=health()
+        self.assertEqual(set(actual["engines"]),set(rows))
+        self.assertEqual(actual["engines"]["snapmakerorca"]["version"],"2.4.1")
+
+    @patch("core.slicer_worker_client._session")
+    @patch("core.slicer_worker_client.worker_settings",
+           return_value=("http://slicer-worker:8088", "x"*40))
+    def test_snapmaker_paint_transport_requires_exact_native_four_head_contract(
+            self, _settings, session):
+        import json
+        response=Mock()
+        output=b"; native source-verified paint\\nG1 X110 Y110 E1\\n"
+        response.status_code=200
+        response.headers={"Content-Length":"500"}
+        response.iter_content.return_value=[json.dumps({
+            "status":"completed","gcode":base64.b64encode(output).decode(),
+            "bytes":len(output),"sha256":hashlib.sha256(output).hexdigest()
+        }).encode()]
+        session.return_value.post.return_value=response
+        job=uuid.uuid4()
+        self.assertEqual(run_remote_job(
+            job,"snapmakerorca","2.4.1",b"painted 3mf",
+            b"machine",b"head 0",b"process",
+            model_format="3mf",filament_profiles=(b"head 0",b"head 1"),
+            snapmaker_painted_project=True),output)
+        payload=json.loads(session.return_value.post.call_args.kwargs["data"])
+        self.assertTrue(payload["snapmaker_painted_project"])
+        self.assertEqual(len(payload["filament_profiles"]),2)
+        with self.assertRaisesRegex(SlicerWorkerError,"Snapmaker"):
+            run_remote_job(
+                job,"orcaslicer","2.5.0",b"painted 3mf",
+                b"machine",b"head 0",b"process",
+                model_format="3mf",filament_profiles=(b"head 0",b"head 1"),
+                snapmaker_painted_project=True)
+        with self.assertRaisesRegex(SlicerWorkerError,"Snapmaker"):
+            run_remote_job(
+                job,"snapmakerorca","2.4.1",b"painted 3mf",
+                b"machine",b"head 0",b"process",
+                model_format="3mf",filament_profiles=(b"head 0",b"head 1"),
+                snapmaker_painted_project=True,creality_native_project=True)
+
+    @patch("core.slicer_worker_client._session")
+    @patch("core.slicer_worker_client.worker_settings",
            return_value=("http://slicer-worker:8088", "x" * 40))
     def test_engine_neutral_native_timeout_is_validated_and_transported(
             self, settings, session):

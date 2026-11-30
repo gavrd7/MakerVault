@@ -106,6 +106,130 @@ class SupervisedCrealityTestPreflightTests(SimpleTestCase):
             _supervised_creality_test_preflight(printer, user, asset, payload)
 
 
+class SnapmakerU1NativeSubmissionTests(SimpleTestCase):
+    """Allow only explicit owner-selected U1 transfer, not hardware certification."""
+
+    def _fixture(self, *, engine="snapmakerorca", model="Snapmaker U1",
+                 printer_id="registered-u1", adapter="snapmaker"):
+        from core.printer_gcode_submission import _snapmaker_native_submission_ready
+        asset = SimpleNamespace(metadata={
+            "generated_by":"makervault-slicer", "engine":engine,
+            "snapmaker_offline_native":True, "engine_version":"2.4.1",
+            "slice_job_id":"qualified-job", "printer_id":"registered-u1",
+        })
+        printer=SimpleNamespace(model=model,catalog_model=None,
+                                printer_manufacturer=SimpleNamespace(name="Snapmaker"))
+        conn=SimpleNamespace(printer_id=printer_id,printer=printer,adapter=adapter)
+        return _snapmaker_native_submission_ready,conn,asset
+
+    def test_explicit_approval_allows_matching_u1_adapter_or_moonraker(self):
+        for adapter in ("snapmaker","moonraker"):
+            with self.subTest(adapter=adapter):
+                ready,conn,asset=self._fixture(adapter=adapter)
+                self.assertTrue(ready(
+                    conn,asset,{"snapmaker_unverified_acknowledged":True}))
+
+    def test_no_acknowledgement_or_wrong_printer_and_adapter_still_rejected(self):
+        ready,conn,asset=self._fixture()
+        with self.assertRaisesRegex(GcodeSubmissionError,"Acknowledge"):
+            ready(conn,asset,{})
+        with self.assertRaisesRegex(GcodeSubmissionError,"selected printer"):
+            ready(SimpleNamespace(**{**vars(conn),"printer_id":"another-printer"}),
+                  asset,{"snapmaker_unverified_acknowledged":True})
+        for adapter in ("creality_local","prusa","bambu_local"):
+            with self.subTest(adapter=adapter):
+                wrong=SimpleNamespace(**{**vars(conn),"adapter":adapter})
+                with self.assertRaisesRegex(GcodeSubmissionError,"Snapmaker/Moonraker"):
+                    ready(wrong,asset,{"snapmaker_unverified_acknowledged":True})
+        other=SimpleNamespace(**{**vars(conn),"printer":SimpleNamespace(
+            model="Snapmaker J1",catalog_model=None,
+            printer_manufacturer=SimpleNamespace(name="Snapmaker"))})
+        with self.assertRaisesRegex(GcodeSubmissionError,"another printer model"):
+            ready(other,asset,{"snapmaker_unverified_acknowledged":True})
+
+    def test_not_a_general_native_engine_or_stale_version_override(self):
+        ready,conn,asset=self._fixture(engine="prusaslicer")
+        with self.assertRaisesRegex(GcodeSubmissionError,"flags disagree"):
+            ready(conn,asset,{"snapmaker_unverified_acknowledged":True})
+        asset.metadata["engine"]="snapmakerorca"
+        asset.metadata["engine_version"]="2.4.0"
+        with self.assertRaisesRegex(GcodeSubmissionError,"exact-version"):
+            ready(conn,asset,{"snapmaker_unverified_acknowledged":True})
+
+
+class SnapmakerNativeSubmissionIntegrationTests(SimpleTestCase):
+    """Exercise the submit path beyond old offline and paint/variable guards."""
+
+    @patch("core.printer_gcode_submission.PrinterGcodeSubmission.objects.filter")
+    @patch("core.printer_gcode_submission.transaction.atomic")
+    @patch("core.printer_gcode_submission.Printer.objects.select_for_update")
+    @patch("core.printer_gcode_submission.FileAsset.objects.filter")
+    def test_acknowledged_native_multitool_semantic_job_reaches_normal_printer_lock(
+            self, files, printers, atomic, submissions):
+        import uuid
+        from core.printer_gcode_submission import submit
+        printer_id = uuid.uuid4()
+        asset = SimpleNamespace(
+            pk=uuid.uuid4(),
+            metadata={
+                "extension":".gcode","engine":"snapmakerorca",
+                "engine_version":"2.4.1","snapmaker_offline_native":True,
+                "generated_by":"makervault-slicer",
+                "slice_job_id":str(uuid.uuid4()),
+                "printer_id":str(printer_id),
+                "multi_material_test":True,
+                "variable_layer_test":True,
+                "support_paint_test":True,
+                "seam_paint_test":True,
+                "fuzzy_skin_paint_test":True,
+            },
+            file=SimpleNamespace(size=1234),
+        )
+        files.return_value.first.return_value=asset
+        from contextlib import nullcontext
+        atomic.side_effect=lambda: nullcontext()
+        printers.return_value.get.side_effect=RuntimeError("normal printer locking reached")
+        printer=SimpleNamespace(model="Snapmaker U1",catalog_model=None,
+                                printer_manufacturer=SimpleNamespace(name="Snapmaker"))
+        conn=SimpleNamespace(adapter="snapmaker",printer_id=printer_id,
+                             printer=printer)
+        owner=SimpleNamespace(pk="owner")
+        data={"source":"makervault","action":"upload",
+              "confirmed":True,"file_asset_id":str(asset.pk),
+              "request_id":str(uuid.uuid4()),
+              "snapmaker_unverified_acknowledged":True}
+        with self.assertRaisesRegex(RuntimeError,"normal printer locking reached"):
+            submit(conn,owner,data)
+        submissions.assert_called_once()
+        printers.return_value.get.assert_called_once_with(pk=printer_id)
+
+    @patch("core.printer_gcode_submission.Printer.objects.select_for_update")
+    @patch("core.printer_gcode_submission.FileAsset.objects.filter")
+    def test_native_gcode_must_be_acknowledged_before_any_printer_dispatch(
+            self, files, printers):
+        import uuid
+        from core.printer_gcode_submission import submit
+        asset=SimpleNamespace(metadata={
+            "extension":".gcode","engine":"snapmakerorca",
+            "snapmaker_offline_native":True,"engine_version":"2.4.1",
+            "generated_by":"makervault-slicer","slice_job_id":"trusted",
+            "printer_id":"registered-u1",
+        },file=SimpleNamespace(size=1234))
+        files.return_value.first.return_value=asset
+        conn=SimpleNamespace(adapter="snapmaker",printer_id="registered-u1",
+            printer=SimpleNamespace(model="Snapmaker U1",catalog_model=None,
+                                    printer_manufacturer=SimpleNamespace(name="Snapmaker")))
+        for action in ("upload","print"):
+            with self.subTest(action=action):
+                with self.assertRaisesRegex(GcodeSubmissionError,"Acknowledge"):
+                    submit(conn,SimpleNamespace(pk="owner"),{
+                        "source":"makervault","action":action,"confirmed":True,
+                        "file_asset_id":str(uuid.uuid4()),
+                        "request_id":str(uuid.uuid4()),
+                    })
+        printers.assert_not_called()
+
+
 class UnverifiedMaterialSubmissionTests(SimpleTestCase):
     @patch("core.printer_gcode_submission.FileAsset.objects.filter")
     def test_multicolour_test_gcode_cannot_be_uploaded_or_started(self, fetch):
@@ -1426,3 +1550,33 @@ class PendingPrinterSubmissionStatusTests(SimpleTestCase):
         response = submission_status(request, printer_id, connection_id, request_id)
         self.assertEqual(json.loads(response.content)["submission"]["status"], "unknown")
         poll.assert_called_once_with(connection)
+
+
+class SnapmakerImportedSubmissionTests(SimpleTestCase):
+    """Acknowledgement does not authorize imported native G-code."""
+
+    @patch("core.printer_gcode_submission.FileAsset.objects.filter")
+    def test_imported_snapmaker_gcode_cannot_be_uploaded_or_started(self, lookup):
+        import uuid
+        from core.printer_gcode_submission import submit
+
+        for native_flag, reason in ((False, "flags disagree"), (True, "exact-version")):
+            lookup.return_value.first.return_value = SimpleNamespace(
+                metadata={
+                    "extension": ".gcode",
+                    "engine": "snapmakerorca",
+                    "snapmaker_offline_native": native_flag,
+                },
+                file=SimpleNamespace(size=4096),
+            )
+            for action in ("upload", "print"):
+                with self.subTest(native_flag=native_flag, action=action):
+                    with self.assertRaisesRegex(GcodeSubmissionError, reason):
+                        submit(SimpleNamespace(), SimpleNamespace(), {
+                            "confirmed": True,
+                            "source": "makervault",
+                            "action": action,
+                            "request_id": str(uuid.uuid4()),
+                            "file_asset_id": str(uuid.uuid4()),
+                            "snapmaker_unverified_acknowledged": True,
+                        })

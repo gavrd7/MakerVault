@@ -44,7 +44,7 @@ def resolve_native_material_palette(
     and structurally valid. Manual approval is not required. The resolved byte blobs are never persisted here.
     No assumption is made that the worker accepts more than one filament.
     """
-    if engine not in {"orcaslicer", "bambustudio"}:
+    if engine not in {"orcaslicer", "bambustudio", "snapmakerorca"}:
         raise MaterialRoutingError("Native multi-filament palette is unavailable for this engine.")
     if (not isinstance(native_filament_profiles, (list, tuple))
             or not 2 <= len(native_filament_profiles) <= MAX_NATIVE_TOOLS):
@@ -191,7 +191,7 @@ def prepare_multimaterial_plate(
 
     if not isinstance(objects_with_stl, (list, tuple)) or not objects_with_stl:
         raise MaterialRoutingError("A multi-material plate needs models.")
-    if len(objects_with_stl) > 12 or any(
+    if len(objects_with_stl) > (200 if engine == "snapmakerorca" else 12) or any(
         not isinstance(pair, tuple) or len(pair) != 2
         or not isinstance(pair[0], dict) or not isinstance(pair[1], bytes)
         for pair in objects_with_stl
@@ -207,7 +207,11 @@ def prepare_multimaterial_plate(
     )
     colour_tools = native_colour_tool_maps(
         objects, printer_id=printer_id, tool_bindings=tool_bindings)
-    project = build_plate_3mf(
+    builder = build_plate_3mf
+    if engine == "snapmakerorca" and any(obj.get("modifier_volumes") for obj in objects):
+        from .slicer_modifier_3mf import export_modifier_3mf_fixture
+        builder = export_modifier_3mf_fixture
+    project = builder(
         objects_with_stl, bed_width=bed_width, bed_depth=bed_depth,
         native_tool_indices=result["native_tool_indices"],
         native_colour_tools=colour_tools,

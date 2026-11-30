@@ -344,9 +344,10 @@ test("Prusa global MakerVault settings use one shared form with native INI mappi
 });
 
 test("Existing MakerVault support painter reaches only signed Prusa MMU T1 colour route",()=>{
-  const support=prepare.slice(
-    prepare.indexOf("(object.support_paint?.regions?.length &&"),
-    prepare.indexOf("(object.seam_paint?.regions?.length &&"));
+  const prusaGate=prepare.slice(prepare.indexOf("const prusaNativeSemanticReady=object=>"));
+  const support=prusaGate.slice(
+    prusaGate.indexOf("(object.support_paint?.regions?.length &&"),
+    prusaGate.indexOf("(object.seam_paint?.regions?.length &&"));
   assert.match(support,/prusaNativeSemanticReady\(object\)/);
   assert.match(prepare,/\(prusaSinglePaint \|\| prusaMultiPaint\) &&/);
   assert.match(prepare,/prusaNativeTools\?\.mode==="mmu"/);

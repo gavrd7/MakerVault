@@ -526,3 +526,81 @@ def verify_k2_fixture_purge_tower_evidence(raw_gcode):
             "K2 native fixture lacks verified multi-tool prime-tower deposition evidence.")
     evidence["k2_prime_tower_evidence_verified"] = True
     return evidence
+
+
+def verify_four_u1_object_tool_regions(raw_gcode):
+    """Offline-only spatial audit for the exact four-cube MakerVault U1 fixture.
+
+    The four 20 mm models are centred at X/Y=(75,75), (145,75),
+    (75,145), (145,145) and assigned tools T0..T3 respectively.
+    Requires positive extrusion in each model's region with the selected
+    native tool; purge tower extrusions never satisfy this check.
+    No printer command/hardware approval follows from this test.
+    """
+    if not isinstance(raw_gcode, bytes) or not 0 < len(raw_gcode) <= 64 * 1024 * 1024:
+        raise WorkerError("Invalid U1 four-head native G-code.")
+    try:
+        lines = raw_gcode.decode("utf-8").splitlines()
+    except UnicodeDecodeError:
+        raise WorkerError("U1 four-head G-code must be UTF-8.") from None
+    positions = ((75.0, 75.0), (145.0, 75.0), (75.0, 145.0), (145.0, 145.0))
+    hits = [0, 0, 0, 0]
+    mismatches = [0, 0, 0, 0]
+    active = None
+    x = y = 0.0
+    absolute_xyz = True
+    absolute_e = True
+    prior_e = {}
+    coord = re.compile(r"(?:^|\s)([XY])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=\s|$)")
+    for raw in lines:
+        code = raw.split(";", 1)[0].strip().upper()
+        selected = TOOL.fullmatch(code)
+        if selected:
+            active = int(selected.group(1))
+            continue
+        operation = code.split(None, 1)[0] if code else ""
+        if operation == "G90":
+            absolute_xyz = True
+        elif operation == "G91":
+            absolute_xyz = False
+        elif operation == "M82":
+            absolute_e = True
+        elif operation == "M83":
+            absolute_e = False
+        elif operation == "G92":
+            axis = dict((k, float(v)) for k, v in coord.findall(code))
+            x = axis.get("X", x)
+            y = axis.get("Y", y)
+            if active is not None:
+                reset = E_AXIS.search(code[3:])
+                if reset:
+                    prior_e[active] = float(reset.group(1))
+        elif MOVE.match(code):
+            axis = dict((k, float(v)) for k, v in coord.findall(code))
+            new_x = (axis["X"] if absolute_xyz else x + axis["X"]) if "X" in axis else x
+            new_y = (axis["Y"] if absolute_xyz else y + axis["Y"]) if "Y" in axis else y
+            x, y = new_x, new_y
+            if active is None:
+                continue
+            extruder = E_AXIS.search(code)
+            if extruder is None:
+                continue
+            current = float(extruder.group(1))
+            previous = prior_e.get(active, 0.0)
+            depositing = current > (previous + 1e-6 if absolute_e else 1e-6)
+            if absolute_e:
+                prior_e[active] = current
+            if not depositing or not axis:
+                continue
+            for index, (cx, cy) in enumerate(positions):
+                if cx - 11 <= x <= cx + 11 and cy - 11 <= y <= cy + 11:
+                    if active == index:
+                        hits[index] += 1
+                    else:
+                        mismatches[index] += 1
+                    break
+    if min(hits) < 20 or any(mismatches):
+        raise WorkerError(
+            "U1 four-tool fixture did not deposit each native tool into its own model region."
+        )
+    return {"u1_tool_region_deposition_moves": hits}

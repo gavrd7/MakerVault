@@ -1467,7 +1467,7 @@ def official_profiles(request):
                           provider(request.GET.get("vendor", "Creality"), version)
                           if (selected == "crealityprint" and version != OFFICIAL_CRE_VERSION) or
                              (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) else
-                          provider(request.GET.get("vendor", "PrusaResearch" if selected == "prusaslicer" else "Creality")))
+                          provider(request.GET.get("vendor", "PrusaResearch" if selected == "prusaslicer" else "Snapmaker" if selected == "snapmakerorca" else "Creality")))
             except OfficialProfileError as exc:
                 return _error(str(exc), 400)
             return JsonResponse({"engine": selected, "models": models})
@@ -1911,7 +1911,7 @@ def save_process_profile(request, profile_id):
     if not request.user.has_perm("core.add_fileasset"):
         return _error("You do not have permission to save custom profiles.", 403)
     profile = SlicerProfile.objects.filter(
-        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer"], kind="process"
+        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"], kind="process"
     ).select_related("file_asset").first()
     if not profile:
         return _error("An owned native slicing process profile is required.", 404)
@@ -2113,7 +2113,7 @@ def delete_profile(request, profile_id):
 def profile_process_settings(request, profile_id):
     """Read editable native process settings from the user's resolved preset."""
     profile = SlicerProfile.objects.filter(
-        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer"], kind="process"
+        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"], kind="process"
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned native slicing process profile not found.", 404)
@@ -2142,7 +2142,7 @@ def profile_flush_defaults(request, profile_id):
     """
     profile = SlicerProfile.objects.filter(
         pk=profile_id, owner=request.user,
-        engine__in=["orcaslicer", "crealityprint", "bambustudio"], kind="process"
+        engine__in=["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"], kind="process"
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned slicer process profile not found.", 404)
@@ -2190,7 +2190,7 @@ def profile_plate(request, profile_id):
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned Orca or Creality machine profile not found.", 404)
-    if profile.engine in ("orcaslicer", "crealityprint", "bambustudio"):
+    if profile.engine in ("orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"):
         try:
             geometry = (inspect_creality_plate(profile) if profile.engine == "crealityprint"
                         else inspect_bambu_plate(profile) if profile.engine == "bambustudio"
@@ -2202,12 +2202,21 @@ def profile_plate(request, profile_id):
         # The frontend may display approved artwork against the configured
         # printer dimensions, but this never changes slice-fit validation.
         geometry = {"status": "unavailable", "reason": "Use printer build dimensions."}
-    if profile.engine in ("orcaslicer", "crealityprint"):
+    if profile.engine in ("orcaslicer", "crealityprint", "snapmakerorca"):
         try:
             geometry["bed_types"] = inspect_engine_plates(profile)
         except (SlicerProfileError, ValueError, OSError, TypeError):
             geometry["bed_types"] = {"default": None, "supported": [],
                                      "default_source": "not declared"}
+    if profile.engine == "snapmakerorca":
+        from .slicer_native_resolution import resolved_native_profile
+        from .slicer_snapmaker_adapter import native_tool_topology, SnapmakerMappingError
+        try:
+            geometry["native_tool_topology"] = native_tool_topology(
+                resolved_native_profile(profile)
+            )
+        except (SnapmakerMappingError, SlicerProfileError, ValueError, OSError):
+            geometry["native_tool_topology"] = {"status": "unavailable"}
     if official_artwork_source(profile):
         geometry["artwork_url"] = reverse(
             "api-slicer-profile-artwork", kwargs={"profile_id": profile.pk}

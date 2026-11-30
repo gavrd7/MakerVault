@@ -109,6 +109,33 @@ def _primitive_geometry(modifier):
     return vertices, triangles
 
 
+def negative_primitive_faces(volume, transform, *, parent_dz=0.0):
+    """Use the exact source primitive and placement convention of native 3MF."""
+    verts, faces = _primitive_geometry(volume)
+    if volume.get("coordinate_space") == "world":
+        pose = {
+            "x_mm": volume["x_mm"], "y_mm": volume["y_mm"],
+            "z_mm": volume["z_mm"],
+            "rotation_deg": volume["rotation_xyz_deg"][2],
+            "rotation_xyz_deg": volume["rotation_xyz_deg"][:2],
+            "scale_xyz_percent": volume["scale_xyz_percent"],
+        }
+        matrix = [float(x) for x in _transform(pose, 0, 0).split()]
+        offset = (0, 0, 0)
+        dz = 0.0
+    else:
+        matrix = transform
+        offset = (volume["x_mm"], volume["y_mm"], volume["z_mm"])
+        dz = parent_dz
+    result = []
+    for p in verts:
+        local = [p[i] + offset[i] for i in range(3)]
+        result.append(tuple(sum(matrix[axis+3*i]*local[i] for i in range(3))
+                            + matrix[9+axis] + (dz if axis == 2 else 0)
+                            for axis in range(3)))
+    return [tuple(result[v] for v in face) for face in faces]
+
+
 def _modifier_parent_transform(item, raw, bed_width, bed_depth):
     """Match native STL centring and THREE's XYZ rotation/XYZ scaling/Z bed lift.
 
@@ -314,11 +341,12 @@ def _export_composite_volume_plate(objects_with_stl, *, bed_width, bed_depth):
     return data
 
 
-def export_modifier_3mf_fixture(objects_with_stl, *, bed_width, bed_depth):
+def export_modifier_3mf_fixture(objects_with_stl, *, bed_width, bed_depth,
+                                native_tool_indices=None, native_colour_tools=None):
     """Produce native-looking nested volume fixture, never bypass runtime gates."""
     if not isinstance(objects_with_stl, list):
         raise SlicerProfileError("Invalid modifier plate.")
-    if len(objects_with_stl) > 1:
+    if len(objects_with_stl) > 1 and native_tool_indices is None:
         return _export_composite_volume_plate(
             objects_with_stl, bed_width=bed_width, bed_depth=bed_depth)
     count = sum(len(validate_modifier_volumes(item.get("modifier_volumes")))
@@ -326,7 +354,8 @@ def export_modifier_3mf_fixture(objects_with_stl, *, bed_width, bed_depth):
     if not count or count > MAX_TOTAL_MODIFIERS:
         raise SlicerProfileError("No valid modifiers or too many modifier regions.")
     original = build_plate_3mf(objects_with_stl, bed_width=bed_width, bed_depth=bed_depth,
-                               allow_modifier_fixture=True);
+                               allow_modifier_fixture=True, native_tool_indices=native_tool_indices,
+                               native_colour_tools=native_colour_tools)
     with zipfile.ZipFile(io.BytesIO(original), "r") as source:
         members = {name: source.read(name) for name in source.namelist()}
     root = SafeET.fromstring(members["3D/3dmodel.model"])
@@ -342,11 +371,25 @@ def export_modifier_3mf_fixture(objects_with_stl, *, bed_width, bed_depth):
             for key, value in (("object_id", str(index)),
                                ("instance_id", "0"), ("identify_id", str(index))):
                 ET.SubElement(instance, "metadata", {"key": key, "value": value})
+    # A multi-tool plate needs one native printable object/tool identity per
+    # model. The single-parent composite route would erase those assignments.
+    # Share independent world-space regions across every mesh they actually
+    # intersect; never silently drop their effect on a neighbouring model.
+    if native_tool_indices is not None and len(objects_with_stl) > 1:
+        if len(objects_with_stl) > 200:
+            raise SlicerProfileError("Native painted modifier plate exceeds the shared plate budget.")
+        all_world = [v for item, _ in objects_with_stl
+                     for v in validate_modifier_volumes(item.get("modifier_volumes"))]
+        if any(v.get("coordinate_space") != "world" for v in all_world):
+            raise SlicerProfileError("Multi-tool native regions require world-space coordinates.")
+    else:
+        all_world = None
+    matched_world = set()
     next_id = len(parent_objects) + 1
     identity = "1 0 0 0 1 0 0 0 1 0 0 0"
     identity4 = "1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"
     for index, ((item, _), parent) in enumerate(zip(objects_with_stl, parent_objects), start=1):
-        modifiers = validate_modifier_volumes(item.get("modifier_volumes"))
+        modifiers = all_world if all_world is not None else validate_modifier_volumes(item.get("modifier_volumes"))
         if not modifiers:
             continue
         mesh = parent.find(f"{{{NS}}}mesh")
@@ -381,9 +424,16 @@ def export_modifier_3mf_fixture(objects_with_stl, *, bed_width, bed_depth):
             item, objects_with_stl[index - 1][1], bed_width, bed_depth)
         for number, modifier in enumerate(modifiers, start=1):
             modifier_id = next_id
+            try:
+                _add_child_mesh(resources, modifier_id, modifier, parent_bounds,
+                                parent_transform, parent_bed_z, bed_width, bed_depth)
+            except SlicerProfileError as exc:
+                if all_world is not None and "does not intersect its parent" in str(exc):
+                    continue
+                raise
             next_id += 1
-            _add_child_mesh(resources, modifier_id, modifier, parent_bounds,
-                            parent_transform, parent_bed_z, bed_width, bed_depth)
+            if all_world is not None:
+                matched_world.add(modifier["id"])
             ET.SubElement(components, f"{{{NS}}}component", {
                 "objectid": str(modifier_id), "transform": identity,
             })
@@ -397,6 +447,9 @@ def export_modifier_3mf_fixture(objects_with_stl, *, bed_width, bed_depth):
             for key, value in sorted(modifier["settings"].items()):
                 suffix = "%" if PROCESS_FIELDS[key][2] == "%" else ""
                 ET.SubElement(part, "metadata", {"key": key, "value": f"{value}{suffix}"})
+    if all_world is not None:
+        if matched_world != {v["id"] for v in all_world}:
+            raise SlicerProfileError("A painted independent volume intersects no printable model.")
     ET.register_namespace("", NS)
     members["3D/3dmodel.model"] = ET.tostring(root, encoding="utf-8", xml_declaration=True)
     members["Metadata/model_settings.config"] = ET.tostring(

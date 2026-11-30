@@ -34,7 +34,8 @@ def _native_modifier_version(engine, version):
     """Allow native project contracts for supported installed schema families."""
     if not isinstance(version, str):
         return False
-    return (engine == "orcaslicer" and version == "2.5.0" or
+    return (engine == "snapmakerorca" and version == "2.4.1" or
+            engine == "orcaslicer" and version == "2.5.0" or
             engine == "crealityprint" and bool(re.fullmatch(r"7\.3\.[1-9][0-9]*", version)) or
             engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", version))
             and tuple(map(int, version.split("."))) >= (2, 9, 1, 70))
@@ -92,14 +93,16 @@ def _decode_payload(payload):
     }
     if not isinstance(payload, dict) or not expected.issubset(payload) or (
             set(payload) - expected - {"model_format", "filament_profiles", "creality_model_stls", "creality_tool_ids", "creality_native_project", "native_modifier_project", "prusa_placed_stl", "creality_placed_stl", "creality_model_raw_sha256", "prusa_offline_mmu", "prusa_offline_xl", "prusa_offline_colour", "prusa_offline_xl_colour", "prusa_offline_multi_colour",
-                "orca_streamed_plate", "orca_streamed_sha256", "slice_timeout_seconds"}):
+                "orca_streamed_plate", "orca_streamed_sha256", "slice_timeout_seconds", "snapmaker_painted_project"}):
         raise WorkerError("Invalid slicing job payload.")
     try:
         uuid.UUID(str(payload["job_id"]))
     except (TypeError, ValueError):
         raise WorkerError("Invalid job identifier.") from None
-    if payload["engine"] not in {"orcaslicer", "crealityprint", "prusaslicer", "bambustudio"}:
+    if payload["engine"] not in {"orcaslicer", "crealityprint", "prusaslicer", "bambustudio", "snapmakerorca"}:
         raise WorkerError("Unsupported isolated worker engine.")
+    if payload["engine"] == "snapmakerorca" and payload["engine_version"] != "2.4.1":
+        raise WorkerError("Unsupported Snapmaker Orca native runtime version.")
     model_format = payload.get("model_format", "stl")
     if model_format not in {"stl", "3mf"}:
         raise WorkerError("Unsupported model input format.")
@@ -284,7 +287,7 @@ def _decode_payload(payload):
         files["prusa_placed_stl"] = True
     if "filament_profiles" in payload:
         palette = payload["filament_profiles"]
-        if (not ((payload["engine"] in {"orcaslicer", "bambustudio"} and model_format == "3mf") or
+        if (not ((payload["engine"] in {"orcaslicer", "bambustudio", "snapmakerorca"} and model_format == "3mf") or
                  (payload["engine"] == "crealityprint" and (
                     (model_format == "stl" and "creality_model_stls" in payload) or
                     (model_format == "3mf" and payload.get("creality_native_project") is True))))
@@ -416,8 +419,26 @@ def _decode_payload(payload):
             from .creality_modifier_validation import validate_creality_modifier_project
             validate_creality_modifier_project(files["model"])
         else:
-            validate_worker_3mf(files["model"], allow_native_modifier_fixture=True)
+            validate_worker_3mf(files["model"], allow_native_modifier_fixture=True,
+                                snapmaker_single_material=payload["engine"] == "snapmakerorca")
         files["native_modifier_project"] = True
+    if "snapmaker_painted_project" in payload:
+        if (payload["snapmaker_painted_project"] is not True or
+                payload["engine"] != "snapmakerorca" or
+                payload["engine_version"] != "2.4.1" or
+                model_format != "3mf" or not 2 <= len(files.get("filament_profiles",[])) <= 4 or
+                any(key in payload for key in (
+                    "native_modifier_project","creality_native_project",
+                    "creality_model_stls","orca_streamed_plate"))):
+            raise WorkerError("Unsupported native Snapmaker painted project.")
+        from .snapmaker_component_validation import validate_snapmaker_painted_components
+        project_kind = validate_snapmaker_painted_components(
+            files["model"],printer=files["printer_profile"],
+            process=files["process_profile"],
+            filaments=files["filament_profiles"])
+        files["snapmaker_painted_project"] = True
+        if project_kind in ("painted_region", "painted_multi_region"):
+            files["snapmaker_painted_region"] = True
     if "creality_native_project" in payload:
         if (payload["creality_native_project"] is not True or
                 payload["engine"] != "crealityprint" or model_format != "3mf" or
@@ -433,7 +454,7 @@ def _decode_payload(payload):
                 files.get("prusa_offline_multi_colour")):
             from .prusa_3mf_validation import validate_prusa_native_3mf
             validate_prusa_native_3mf(files["model"])
-    elif model_format == "3mf" and not files.get("native_modifier_project") and not streamed:
+    elif model_format == "3mf" and not files.get("native_modifier_project") and not streamed and not files.get("snapmaker_painted_project"):
         options = {"native_tool_count": len(files["filament_profiles"])
                    if "filament_profiles" in files else None}
         if payload["engine"] == "bambustudio":
@@ -441,6 +462,8 @@ def _decode_payload(payload):
             if "filament_profiles" in files:
                 options["allow_bambu_combined_paint"] = True
                 options["allow_bambu_layer_ranges"] = True
+        if payload["engine"] == "snapmakerorca":
+            options["snapmaker_single_material" if "filament_profiles" not in files else "allow_snapmaker_semantics"] = True
         validate_worker_3mf(files["model"], **options)
     return files
 
@@ -514,7 +537,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise WorkerError("Unverified streamed Orca request envelope.")
             with tempfile.TemporaryDirectory(prefix="makervault-slice-") as tmp:
                 workdir = Path(tmp)
-                extension = ".json" if current["engine"] in {"orcaslicer", "crealityprint", "bambustudio"} else ".ini"
+                extension = ".json" if current["engine"] in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"} else ".ini"
                 for field, name in (
                     ("model", "input." + files["model_format"]), ("printer_profile", "printer" + extension),
                     ("filament_profile", "filament" + extension),
@@ -528,6 +551,10 @@ class Handler(BaseHTTPRequestHandler):
                     (workdir / "creality-native-project.marker").write_text("v1")
                 if files.get("native_modifier_project"):
                     (workdir / "native-modifier-project.marker").write_text("v1")
+                if current["engine"] == "snapmakerorca":
+                    (workdir / "snapmaker-runtime.marker").write_text("v1")
+                if files.get("snapmaker_painted_project"):
+                    (workdir / "snapmaker-painted-project.marker").write_text("v1")
                 if files.get("creality_placed_stl"):
                     (workdir / "creality-placed-stl.marker").write_text("v1")
                 if files.get("orca_streamed_plate"):
@@ -554,6 +581,7 @@ class Handler(BaseHTTPRequestHandler):
                                     "tool_ids": files["creality_tool_ids"]}))
                 stage = "running slicer engine"
                 runner = {"orcaslicer": run_orca,
+                          "snapmakerorca": run_orca,
                           "crealityprint": run_creality,
                           "prusaslicer": run_prusa,
                           "bambustudio": run_bambu}[current["engine"]]
@@ -705,7 +733,7 @@ class Handler(BaseHTTPRequestHandler):
                         data, files["model"], printer_ini=files["printer_profile"],
                         tools=files["prusa_offline_xl"]["tools"],
                         process_ini=files["process_profile"])
-                if files.get("native_modifier_project"):
+                if files.get("native_modifier_project") or files.get("snapmaker_painted_region"):
                     # A successful native CLI exit is not proof that every
                     # requested region was used in the generated toolpaths.
                     from .modifier_gcode_audit import audit_modifier_positive_e
@@ -883,6 +911,7 @@ class Handler(BaseHTTPRequestHandler):
                 "Combining seam and support paint is not verified.": "combined-native-paint-not-supported",
                 "Creality multi-channel painting needs a single object.": "combined-native-paint-not-supported",
                 "Creality painting extensions need exactly two native tools.": "native-palette-contract-invalid",
+                "Snapmaker colour and semantic paint requires a native U1 palette.": "native-palette-contract-invalid",
                 "Native variable layer test requires an approved single object.": "native-multimaterial-variable-layers-unsupported",
                 "Invalid 3MF project geometry.": "invalid-3mf",
                 "Malformed native 3MF plate manifest.": "invalid-3mf",

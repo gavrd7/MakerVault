@@ -46,10 +46,61 @@ BAMBU_VARIANT_OPTIONS = {
 
 
 
+def validate_layer_ranges(layer_ranges, object_id):
+    if len(layer_ranges) > 32768:
+        raise WorkerError("Native layer range metadata is oversized.")
+    try:
+        layer_root = ET.fromstring(layer_ranges)
+    except ET.ParseError:
+        raise WorkerError("Malformed native variable layer configuration.") from None
+    allowed_ids = {object_id} if isinstance(object_id, str) else set(object_id)
+    if (layer_root.tag != "objects" or layer_root.attrib or
+            not 1 <= len(layer_root) <= len(allowed_ids)):
+        raise WorkerError("Unexpected native variable layer structure.")
+    for layer_object in layer_root:
+        selected = layer_object.get("id")
+        if selected not in allowed_ids:
+            raise WorkerError("Variable layer object does not match native mesh.")
+        allowed_ids.remove(selected)
+        _validate_object_bands(layer_object, selected)
+
+
+def _validate_object_bands(layer_object, object_id):
+    if (layer_object.tag != "object" or
+            layer_object.attrib != {"id": object_id}):
+        raise WorkerError("Variable layer object does not match native mesh.")
+    if not 1 <= len(layer_object) <= 80:
+        raise WorkerError("Invalid native variable layer band count.")
+    previous_max = 0.0
+    for band in layer_object:
+        if (band.tag != "range" or set(band.attrib) != {"min_z", "max_z"}
+                or len(band) != 1):
+            raise WorkerError("Unsupported native layer range.")
+        option = band[0]
+        if (option.tag != "option" or option.attrib != {"opt_key": "layer_height"}
+                or len(option) or option.text is None):
+            raise WorkerError("Unsupported native layer range setting.")
+        try:
+            lower = float(band.attrib["min_z"])
+            upper = float(band.attrib["max_z"])
+            height = float(option.text)
+        except ValueError:
+            raise WorkerError("Invalid native layer range value.") from None
+        if (not all(math.isfinite(value) for value in (lower, upper, height))
+                or not 0 <= lower < upper <= 1000
+                or not .05 <= height <= .5
+                or lower < previous_max):
+            raise WorkerError("Unsafe native variable layer range.")
+        previous_max = upper
+
+
 def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined_paint=False,
                         allow_creality_layer_ranges=False, allow_bambu_project=False,
                         allow_bambu_combined_paint=False, allow_bambu_layer_ranges=False,
-                        allow_native_modifier_fixture=False):
+                        allow_native_modifier_fixture=False, allow_snapmaker_semantics=False,
+                        snapmaker_single_material=False):
+    if allow_snapmaker_semantics and (native_tool_count not in (2, 3, 4) or allow_native_modifier_fixture):
+        raise WorkerError("Snapmaker colour and semantic paint requires a native U1 palette.")
     if allow_native_modifier_fixture:
         if (native_tool_count is not None or allow_creality_combined_paint
                 or allow_creality_layer_ranges or allow_bambu_project
@@ -58,7 +109,7 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
         # Explicit offline fixture switch only. Normal untrusted /v1/slice
         # calls do not supply this flag and remain fail-closed.
         from .modifier_3mf_validation import validate_modifier_fixture_3mf
-        return validate_modifier_fixture_3mf(data)
+        return validate_modifier_fixture_3mf(data, allow_base_seam=snapmaker_single_material)
     if native_tool_count is not None and (isinstance(native_tool_count, bool) or
             not isinstance(native_tool_count, int) or not 2 <= native_tool_count <= 16):
         raise WorkerError("Invalid native filament tool count.")
@@ -199,42 +250,11 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
         raise WorkerError("3MF build references unknown objects.")
     # Accept only simple, bounded per-object layer heights, never script keys.
     if layer_ranges is not None:
-        if len(objects) != 1 or (native_tool_count is not None and not (
-                allow_creality_layer_ranges or allow_bambu_layer_ranges)):
+        if (len(objects) != 1 and not (snapmaker_single_material or allow_snapmaker_semantics)) or (native_tool_count is not None and not (
+                allow_creality_layer_ranges or allow_bambu_layer_ranges or
+                allow_snapmaker_semantics)):
             raise WorkerError("Native variable layer test requires an approved single object.")
-        try:
-            layer_root = ET.fromstring(layer_ranges)
-        except ET.ParseError:
-            raise WorkerError("Malformed native variable layer configuration.") from None
-        if layer_root.tag != "objects" or layer_root.attrib or len(layer_root) != 1:
-            raise WorkerError("Unexpected native variable layer structure.")
-        layer_object = layer_root[0]
-        if (layer_object.tag != "object" or
-                layer_object.attrib != {"id": objects[0].attrib["id"]}):
-            raise WorkerError("Variable layer object does not match native mesh.")
-        if not 1 <= len(layer_object) <= 80:
-            raise WorkerError("Invalid native variable layer band count.")
-        previous_max = 0.0
-        for band in layer_object:
-            if (band.tag != "range" or set(band.attrib) != {"min_z", "max_z"}
-                    or len(band) != 1):
-                raise WorkerError("Unsupported native layer range.")
-            option = band[0]
-            if (option.tag != "option" or option.attrib != {"opt_key": "layer_height"}
-                    or len(option) or option.text is None):
-                raise WorkerError("Unsupported native layer range setting.")
-            try:
-                lower = float(band.attrib["min_z"])
-                upper = float(band.attrib["max_z"])
-                height = float(option.text)
-            except ValueError:
-                raise WorkerError("Invalid native layer range value.") from None
-            if (not all(math.isfinite(value) for value in (lower, upper, height))
-                    or not 0 <= lower < upper <= 1000
-                    or not .05 <= height <= .5
-                    or lower < previous_max):
-                raise WorkerError("Unsafe native variable layer range.")
-            previous_max = upper
+        validate_layer_ranges(layer_ranges, ids)
     count = 0
     used_native_paint_channels = set()
     painted_native_tools = set()
@@ -256,10 +276,14 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                     attributes - {"v1", "v2", "v3", "paint_supports", "paint_seam",
                                   "paint_fuzzy_skin", "paint_color"}):
                 raise WorkerError("Unsupported native 3MF triangle attributes.")
+            combined = (allow_creality_combined_paint or allow_bambu_combined_paint or
+                        allow_snapmaker_semantics)
             if paint_attrs:
                 # Semantic paint remains independently constrained to a
                 # single filament until joint material/tool verification.
-                if len(objects) != 1 or (native_tool_count is not None and not (allow_creality_combined_paint or allow_bambu_combined_paint)):
+                group_semantics = (allow_snapmaker_semantics or (snapmaker_single_material and native_tool_count is None))
+                if ((len(objects) != 1 and not (group_semantics and len(objects) <= 200))
+                        or (native_tool_count is not None and not combined)):
                     raise WorkerError("Unsupported native painted facet annotation.")
                 for channel in paint_attrs:
                     used_native_paint_channels.add(channel)
@@ -270,7 +294,7 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                 # One unsplit TriangleSelector leaf per generated triangle.
                 # No arbitrary nibble streams or unverified colour→tool
                 # remapping are permitted. The server clips exact polygons.
-                if native_tool_count is None or (paint_attrs and not (allow_creality_combined_paint or allow_bambu_combined_paint)):
+                if native_tool_count is None or (paint_attrs and not combined):
                     raise WorkerError("Colour painting requires verified native multi-tool slicing.")
                 native_states = ("4", "8") + tuple(
                     format(tool - 2, "X") + "C" for tool in range(2, native_tool_count))
@@ -316,7 +340,14 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                 if set(node.attrib) != {"id"} or obj_id not in ids or obj_id in object_ids:
                     raise WorkerError("Invalid per-object 3MF settings identity.")
                 object_ids.add(obj_id)
-                if not 1 <= len(node) <= MAX_OBJECT_SETTINGS:
+                if len(node) > MAX_OBJECT_SETTINGS or (
+                        not len(node) and ((len(items) != 1 and not (snapmaker_single_material and len(items) <= 200)) or
+                                           native_tool_count is not None)):
+                    # A single, non-multimaterial native object may have an
+                    # inert identity-only record to preserve verified 3MF
+                    # placement without fabricating an object process value.
+                    # Multi-model and tool-routed contracts still require
+                    # actual allowlisted native metadata.
                     raise WorkerError("Invalid per-object settings count.")
                 used_keys = set()
                 for entry in node:

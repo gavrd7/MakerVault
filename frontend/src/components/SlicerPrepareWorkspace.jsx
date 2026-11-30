@@ -67,7 +67,7 @@ export default function SlicerPrepareWorkspace({
   onPlateLabelChange, onPrimaryChange, onFilesUploaded,
   defaultColor, onManualColorChange, canEdit, busy, error, notice,
   onChangeProfiles, onOpenDevice, onSaveDraft, onSaveProject, onExportProject, onImportProject, onSlice, onSliceAll, engine, printer,
-  selectedProfiles, workerConfigured, engineCapabilities = {}, printerId,
+  selectedProfiles, workerConfigured, engineCapabilities = {}, printerId, nativeToolTopology = null,
   processOverrides = {}, onProcessOverridesChange, onSaveCustomProcessProfile,
   flushSettings = null, onFlushSettingsChange,
   prusaNativeTools = null, onPrusaNativeToolsChange, onUsePrusaSingleMaterial, prusaProfileTopology = null,
@@ -207,7 +207,7 @@ export default function SlicerPrepareWorkspace({
   };
   useEffect(() => {
     const id = selectedProfiles?.process_id;
-    if (!id || !["orcaslicer", "crealityprint", "prusaslicer"].includes(String(engine || "").split(" ")[0])) {
+    if (!id || !["orcaslicer", "crealityprint", "prusaslicer", "snapmakerorca"].includes(String(engine || "").split(" ")[0])) {
       setNativeProcessFields({});
       setNativeProcessError("");
       return undefined;
@@ -1020,7 +1020,9 @@ export default function SlicerPrepareWorkspace({
          "outer_wall_speed", "inner_wall_speed",
          "sparse_infill_speed", "top_surface_speed",
          "internal_solid_infill_speed", "gap_infill_speed", "bridge_speed"]
-      : ["wall_loops", "sparse_infill_density"]);
+      : String(engine || "").split(" ")[0] === "snapmakerorca"
+        ? ["wall_loops", "sparse_infill_density", "enable_support"]
+        : ["wall_loops", "sparse_infill_density"]);
   const objectSettingsPending = objects.some(item =>
     Object.keys(item.process_overrides || {}).some(key => !verifiedObjectSettings.has(key))
   );
@@ -1097,7 +1099,52 @@ export default function SlicerPrepareWorkspace({
       return swatch && String(swatch.printer_id) === String(printerId)
         && requiredMultiSlots.includes(String(swatch.slot_id));
     });
-  const multiMaterialReadyForExport = activeEngine === "orcaslicer"
+  // Four actual U1 native tool regions passed genuine Snapmaker Orca 2.4.1
+  // offline G-code deposition audits. The selected printer profile supplies
+  // its real head topology; this is not a global four-filament UI ceiling.
+  // Independent native per-model wall/infill controls passed combined T0/T1
+  // spatial deposition and reverse-setting audits. Other mixed edits remain gated.
+  const snapmakerIndependentLayers = activeEngine === "snapmakerorca" && requiredMultiSlots.length > 1 &&
+    new Set(objects.map(item => JSON.stringify((item.variable_layer_profile?.bands || []).map(b =>
+      [b.from_mm,b.to_mm,b.layer_mm]).sort((a,b)=>a[0]-b[0])))).size > 1;
+  const snapmakerMultiReady = activeEngine === "snapmakerorca" &&
+    activeEngineVersion === "2.4.1" &&
+    nativeToolTopology?.topology === "independent_toolheads" &&
+    Number.isInteger(nativeToolTopology?.native_tool_count) &&
+    objects.length >= 2 && objects.length <= 200 &&
+    nativeMultiMaterialBaseReady &&
+    requiredMultiSlots.length <= Math.min(nativeToolTopology.native_tool_count, 4) &&
+    !flushSettings &&
+    objects.every(item =>
+      Object.keys(item.process_overrides || {}).every(key =>
+        ["wall_loops", "sparse_infill_density", "enable_support"].includes(key)) &&
+      !(item.modifier_volumes || []).length &&
+      !(item.colour_paint?.regions || []).length &&
+      !Object.keys(item.colour_paint?.faces || {}).length);
+  // Source-verified official 2.4.1 component-volume importer deposits
+  // T0..T3 on one polygon-painted model, not merely in its prime tower.
+  // Never infer physical head IDs from bay indices or colour swatches.
+  const snapmakerPaintReady = activeEngine==="snapmakerorca" &&
+    activeEngineVersion==="2.4.1" &&
+    nativeToolTopology?.topology==="independent_toolheads" &&
+    Number.isInteger(nativeToolTopology?.native_tool_count) &&
+    objects.length>=1 && objects.length<=200 && nativeMultiMaterialBaseReady &&
+    requiredMultiSlots.length<=Math.min(nativeToolTopology.native_tool_count,4) &&
+    !flushSettings && objects.some(object => object.colour_paint?.regions?.length) &&
+    objects.every(object => {
+      const volumes = object.modifier_volumes || [];
+      const volumeReady = !volumes.length || (objects.length <= 200 &&
+        volumes.every(volume => volume.coordinate_space === "world"));
+      return volumeReady && !Object.keys(object.colour_paint?.faces || {}).length &&
+        Object.keys(object.process_overrides || {}).every(key => ["wall_loops", "sparse_infill_density", "enable_support"].includes(key)) &&
+        (object.colour_paint?.regions || []).every(region => {
+          const swatch = object.colour_paint.palette?.[region.slot];
+          return swatch && String(swatch.printer_id) === String(printerId) &&
+            requiredMultiSlots.includes(String(swatch.slot_id));
+        });
+    });
+  const multiMaterialReadyForExport = snapmakerMultiReady || snapmakerPaintReady ||
+    activeEngine === "orcaslicer"
     && activeEngineVersion === "2.5.0"
     && assignedSlots.length === objects.length
     && assignedSlots.every(slot => String(slot.printer_id) === String(printerId))
@@ -1354,7 +1401,7 @@ export default function SlicerPrepareWorkspace({
   const crealityExperimentalPaintReason = crealityExperimentalPaint && !crealityPaintReady
     ? "Creality experimental painting currently requires one colour-painted model with two assigned native CFS filament profiles; single-colour and two-model projects can save these edits but cannot slice them yet."
     : "";
-  const paintedNativeReady = multiMaterialReadyForExport || crealityPaintReady ||
+  const paintedNativeReady = snapmakerPaintReady || (multiMaterialReadyForExport && activeEngine !== "snapmakerorca") || crealityPaintReady ||
     (activeEngine==="prusaslicer" &&
       (prusaSinglePaint || prusaMultiPaint) && prusaNativeReady);
   const hasPaintedColours = usedNativeFeatures([{objects}]).includes("colour_paint");
@@ -1441,6 +1488,7 @@ export default function SlicerPrepareWorkspace({
     nativeEditReason ||
     (!activePlateReady ? "Select a plate containing models to slice." : "") ||
     (conflictsBlockSlice ? "Resolve build-plate conflicts or wait for models to finish loading before slicing." : "") ||
+    (activeEngine === "snapmakerorca" && flushSettings != null ? "Clear the shared-nozzle flushing settings for Snapmaker independent toolheads." : "") ||
     (flushSettings != null && !(multiMaterialReadyForExport || crealityTwoStlReady || crealityPaintReady) ? "Custom flushing requires at least two assigned filaments with matching native profiles. Configure the loaded slot profiles before slicing." : "") ||
     (prusaMaterialRoutingPending ? (missingToolProfile
       ? "An assigned model uses a CFS slot without a matching native filament preset. Set its Profile before slicing."
@@ -1557,7 +1605,9 @@ export default function SlicerPrepareWorkspace({
           <small>Object overrides inherit Global values unless changed.
             {String(engine || "").split(" ")[0] === "prusaslicer"
               ? "PrusaSlicer supports per-object wall loops, top/bottom shell layers and infill density. Other print settings remain available at Global scope."
-              : "Wall loops and sparse infill density are verified per-object controls. Other Object settings can be saved in drafts but remain unavailable for slicing until verified."}</small>
+              : String(engine || "").split(" ")[0] === "snapmakerorca"
+                ? "Snapmaker Orca maps per-object walls, infill density and support enablement. Painted support cannot be disabled on the same model. Other controls remain available globally."
+                : "Wall loops and sparse infill density are verified per-object controls. Other Object settings can be saved in drafts but remain unavailable for slicing until verified."}</small>
 
           <div className="slicerModifierDrafts" aria-label="Regional volume settings">
             <strong>Regional slicing settings</strong>
@@ -1593,6 +1643,7 @@ export default function SlicerPrepareWorkspace({
         <section aria-label={group + " native process controls"} className="slicerNativeSettingsFields">
             {nativeProcessLoading && <p role="status">Reading native process settings…</p>}
             {nativeProcessError && <p role="alert" className="integrationError">{nativeProcessError}</p>}
+            {snapmakerIndependentLayers && group === "Multifilament" && <p role="status">Prime tower is disabled for this slice: Snapmaker Orca requires matching object layer schedules. Your saved process preference is retained.</p>}
             {nativeSections.map(section => (
               <div key={section} className="slicerNativeSettingSection">
                 <h5>{section}</h5>
@@ -1605,8 +1656,8 @@ export default function SlicerPrepareWorkspace({
                     </span>
                     {spec.kind === "toggle" ? (
                       <input type="checkbox" aria-label={spec.label}
-                        disabled={!canEdit || busy || (editingObject && !selectedObject)}
-                        checked={String(editingOverrides[key] ?? (editingObject ? inheritedValue(key, spec) : spec.current)) === "1"}
+                        disabled={!canEdit || busy || (editingObject && !selectedObject) || (snapmakerIndependentLayers && key === "enable_prime_tower")}
+                        checked={!(snapmakerIndependentLayers && key === "enable_prime_tower") && String(editingOverrides[key] ?? (editingObject ? inheritedValue(key, spec) : spec.current)) === "1"}
                         onChange={event => updateNativeChoice(key, event.target.checked ? "1" : "0")} />
                     ) : spec.options ? (
                       <select aria-label={spec.label}
@@ -2598,10 +2649,10 @@ export default function SlicerPrepareWorkspace({
           </div>,document.body)}
           <p role="status">{materialMessage}</p>
           {slotOfficialError && <p role="alert">{slotOfficialError}</p>}
-          <SlicerFlushVolumes slots={liveMaterials} value={flushSettings}
+          {activeEngine === "snapmakerorca" ? <div><p>Independent toolheads use native Prime volume and Enable prime tower in Process settings, not a shared-nozzle flushing matrix.</p>{flushSettings && <button type="button" disabled={!canEdit || busy} onClick={()=>onFlushSettingsChange?.(null)}>Clear incompatible flushing settings</button>}</div> : <SlicerFlushVolumes slots={liveMaterials} value={flushSettings}
             processProfileId={selectedProfiles?.process_id} engine={activeEngine}
             assignedSlotIds={requiredMultiSlots}
-            onChange={onFlushSettingsChange} disabled={!canEdit || busy} />
+            onChange={onFlushSettingsChange} disabled={!canEdit || busy} />}
           {activeEngine==="prusaslicer" && <PrusaNativeToolEditor
             value={prusaNativeTools} onChange={onPrusaNativeToolsChange}
             printerTopology={prusaProfileTopology}
@@ -2683,9 +2734,11 @@ export default function SlicerPrepareWorkspace({
         </section> : <SlicerPlateEditor key={activePlateId} plateIndex={Math.max(0,plates.findIndex(item=>item.id===activePlateId))} plateCount={plates.length||1} toolbar={modelToolbar} paintControls={variableLayerPanel || paintPanel} files={files} localAssets={localAssets}
           onLocalAssetsChange={onLocalAssetsChange} onPlateIssuesChange={onPlateIssuesChange} validationRefreshKey={validationRefreshKey} objects={objects} onChange={updatePlate}
           primeTower={primeTower} onPrimeTowerChange={onPrimeTowerChange}
-          primeTowerEnabled={["orcaslicer","crealityprint"].includes(activeEngine) &&
+          primeTowerEnabled={((["orcaslicer","crealityprint"].includes(activeEngine)) ||
+            (activeEngine==="snapmakerorca" && activeEngineVersion==="2.4.1" &&
+              (snapmakerMultiReady || snapmakerPaintReady))) &&
             requiredMultiSlots.length>1 &&
-            processOverrides.enable_prime_tower!=="0" && flushSettings?.prime_tower!=="disabled"}
+            !snapmakerIndependentLayers && String(processOverrides.enable_prime_tower ?? nativeProcessFields.enable_prime_tower?.current ?? "1")!=="0" && flushSettings?.prime_tower!=="disabled"}
           primeTowerWidth={Number(processOverrides.prime_tower_width ??
             nativeProcessFields.prime_tower_width?.current ?? 35) || 35}
           colourPaintOptions={{mode:paintMode,slot:paintErase?null:(isSupportPainting?supportSlot:isSeamPainting?seamSlot:isFuzzyPainting?0:paintSlot),palette:paintPalette,
@@ -2750,28 +2803,23 @@ export default function SlicerPrepareWorkspace({
         {objects.some(item => (item.fuzzy_skin_paint?.regions || []).length > 0) &&
           engineCapabilities.fuzzy_skin_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
-            Selective fuzzy skin is an experimental native painting feature.
-            Creality 7.3.x currently requires one upright, unscaled,
-            colour-painted CFS model with two assigned filaments; Orca 2.5.0
-            supports its separate offline test route. Check the process fuzzy
-            settings and actual outer-wall texture paths against an unpainted
-            baseline. Experimental G-code is not approved for printer submission.
+            {activeEngine==="snapmakerorca"
+              ? "Paint fuzzy skin on upright, unscaled models. MakerVault checks for textured wall paths inside the selected region."
+              : "Selective fuzzy skin is experimental. Creality 7.3.x requires one upright, unscaled, colour-painted CFS model with two assigned filaments; Orca 2.5.0 has a separate offline route. Inspect the generated outer-wall paths; test G-code is not approved for printer submission."}
           </p>}
         {objects.some(item => (item.seam_paint?.regions || []).length > 0) &&
           engineCapabilities.seam_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
-            Seam painting is an experimental offline native test. For Creality 7.3.x
-            use one upright, unscaled colour-painted CFS model with two assigned
-            filaments. Verify extrusion start/end positions follow the painted
-            enforcer/blocker regions. The generated G-code is not print-approved.
+            {activeEngine==="snapmakerorca"
+              ? "Paint seam enforcers or blockers on an upright, unscaled model. MakerVault checks the perimeter starts against the painted regions after slicing."
+              : "Seam painting is an experimental offline native test. For Creality 7.3.x use one upright, unscaled colour-painted CFS model with two assigned filaments. Verify extrusion starts follow painted enforcer/blocker regions; generated G-code is not print-approved."}
           </p>}
         {objects.some(item => (item.support_paint?.regions || []).length > 0) &&
           engineCapabilities.support_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
-            Support painting is an experimental offline native test. Creality 7.3.x
-            requires one upright, unscaled colour-painted CFS model and two assigned
-            filaments. Enable supports in the process profile and inspect the
-            generated supports; experimental G-code is not print-approved.
+            {activeEngine==="snapmakerorca"
+              ? "Use enforcers for manual supports. Adding a blocker selects automatic supports and excludes the marked ledge."
+              : "Support painting is an experimental offline native test. Creality 7.3.x requires one upright, unscaled colour-painted CFS model and two assigned filaments. Enable supports in the process profile and inspect the generated supports; experimental G-code is not print-approved."}
           </p>}
         {objects.some(item => (item.variable_layer_profile?.bands || []).length > 0) &&
           engineCapabilities.variable_layer_profile?.status === "test_only" &&

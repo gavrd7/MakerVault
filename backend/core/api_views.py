@@ -2703,6 +2703,9 @@ def file_gcode_inspect(request, asset_id):
     return JsonResponse({
         "file_id": str(asset.id),
         "sha256": asset.sha256,
+        # Owner-scoped native identity only, never private connection data.
+        "snapmaker_native": bool((asset.metadata or {}).get("engine") == "snapmakerorca"
+                                 and (asset.metadata or {}).get("snapmaker_offline_native") is True),
         "linked_models": linked_models,
         "printers": [{"id": str(p.pk), "name": p.name, "model": p.model or (p.catalog_model.name if p.catalog_model else "")} for p in printers],
         "compatibility": compatibility,

@@ -90,6 +90,11 @@ def validate_modifier_volumes(raw):
 # Explicit exact-version scope for the first owner-verified, single-material
 # production modifier route. A new binary must re-prove regional G-code effects.
 VERIFIED_NATIVE_MODIFIER_VERSIONS = {
+    # Official unchanged 2.4.1 AppImage: actual worker structural marker,
+    # production positive-E auditor, reversed single-box modifier at two Z
+    # positions and paired region acceptance on U1 (PR #218).
+    # Does NOT include negative, composite, mixed-material or arbitrary shape.
+    "snapmakerorca": "2.4.1",
     "orcaslicer": "2.5.0",
     "crealityprint": "7.3.1",
     "bambustudio": "02.09.01.70",
@@ -103,11 +108,13 @@ VERIFIED_NATIVE_MODIFIER_VERSIONS = {
 # Bambu: bambu-real-binary.yml (placement-aware native output sampling).
 # Keep this allowlist exact-version only: no blanket engine/version approval.
 VERIFIED_NATIVE_COMPOSITE_VERSIONS = {
+    "snapmakerorca": "2.4.1",
     "orcaslicer": "2.5.0",
     "crealityprint": "7.3.1",
     "bambustudio": "02.09.01.70",
 }
 VERIFIED_NATIVE_NEGATIVE_VERSIONS = {
+    "snapmakerorca": "2.4.1",
     "orcaslicer": "2.5.0",
     "crealityprint": "7.3.1",
     "bambustudio": "02.09.01.70",
@@ -160,7 +167,8 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
     count = sum(len(row.get("modifier_volumes") or []) for row in plate)
     if not count:
         return False
-    if not 1 <= len(plate) <= MAX_NATIVE_COMPOSITE_MODELS or count > MAX_TOTAL_MODIFIERS:
+    model_limit = 200 if engine == "snapmakerorca" else MAX_NATIVE_COMPOSITE_MODELS
+    if not 1 <= len(plate) <= model_limit or count > MAX_TOTAL_MODIFIERS:
         raise ValueError("Native region slicing exceeds the bounded model or volume limit.")
     if VERIFIED_NATIVE_MODIFIER_VERSIONS.get(engine) != version:
         raise ValueError("Native modifier engine/version has not passed pinned real-binary acceptance.")
@@ -168,7 +176,13 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
         raise ValueError("Composite native modifier slicing requires real-binary multi-model acceptance for this engine/version.")
     if not isinstance(settings, dict):
         raise ValueError("Invalid native modifier slicing request settings.")
-    if (settings.get("multi_material_test") or settings.get("flush_settings")
+    painted_region = (engine == "snapmakerorca" and len(plate) <= 200
+                      and settings.get("multi_material_test") is True
+                      and any((row.get("colour_paint") or {}).get("regions") for row in plate)
+                      and all(volume.get("coordinate_space") == "world" for row in plate
+                              for volume in validate_modifier_volumes(row.get("modifier_volumes")))
+                      and not settings.get("flush_settings"))
+    if not painted_region and (settings.get("multi_material_test") or settings.get("flush_settings")
             or settings.get("material_tool_bindings")
             or settings.get("slot_filament_profiles") or settings.get("prime_tower")):
         raise ValueError("Combining regions with native multi-material routing is unverified.")
@@ -177,12 +191,16 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
     for model in plate:
         fields = ("colour_paint", "support_paint", "seam_paint",
                   "fuzzy_skin_paint", "negative_volumes", "variable_layer_profile")
-        if any(model.get(field) for field in fields):
+        admitted_paint = {"colour_paint", "seam_paint", "support_paint", "fuzzy_skin_paint", "variable_layer_profile"} if painted_region else set()
+        if (engine == "snapmakerorca" and len(plate) == 1 and
+                not settings.get("multi_material_test") and (model.get("seam_paint") or {}).get("regions")):
+            admitted_paint.add("seam_paint")
+        if any(model.get(field) for field in fields if field not in admitted_paint):
             raise ValueError("Native regions with other geometry extensions require separate verification.")
         volumes = validate_modifier_volumes(model.get("modifier_volumes"))
         if len(volumes) > MAX_MODIFIERS_PER_MODEL:
             raise ValueError("Too many native region volumes on one model.")
-        if len(plate) > 1 and model.get("process_overrides"):
+        if len(plate) > 1 and model.get("process_overrides") and not painted_region:
             raise ValueError("Composite native regional and per-model process settings are not verified together.")
         for volume in volumes:
             if volume["id"] in seen:

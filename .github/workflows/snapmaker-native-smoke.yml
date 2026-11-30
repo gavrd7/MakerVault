@@ -1,0 +1,648 @@
+name: Snapmaker Orca official U1 native CLI acceptance
+
+on:
+  pull_request:
+    paths:
+      - "backend/core/slicer_snapmaker*.py"
+      - "backend/core/slicer_execution.py"
+      - "backend/core/slicer_modifier*.py"
+      - "scripts/qualify_snapmaker_semantic_plates.py"
+      - "slicer_worker/**"
+      - "scripts/probe_snapmaker_native.py"
+      - ".github/workflows/snapmaker-native-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  official-snapmaker-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch official SHA-256-pinned native Snapmaker executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL="https://github.com/Snapmaker/OrcaSlicer/releases/download/v2.4.1/Snapmaker_Orca_Linux_AppImage_Ubuntu2404_V2.4.1.AppImage"
+          curl --fail --location --retry 3 --max-time 240 -o /tmp/snapmakerorca.AppImage "$URL"
+          echo "2b5117e22d04a3a27bcdfc5a873c55d28ff3b7ce9721946de1f134fa97d2cc06  /tmp/snapmakerorca.AppImage" | sha256sum --check
+          chmod 0500 /tmp/snapmakerorca.AppImage
+          mkdir /tmp/snapmaker-extract
+          cd /tmp/snapmaker-extract
+          timeout 120s /tmp/snapmakerorca.AppImage --appimage-extract >/dev/null
+          test -x squashfs-root/AppRun
+      - name: Install official runtime host OpenGL dependencies
+        run: sudo apt-get update && sudo apt-get install -y libopengl0 libglu1-mesa libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 libgstreamer-plugins-base1.0-0 python3-defusedxml gdb
+      - name: Verify mixed paint, independent layer heights and native cutters
+        run: PYTHONPATH=.:backend python3 scripts/qualify_snapmaker_semantic_plates.py /tmp/snapmaker-extract/squashfs-root/AppRun
+      - name: Verify native fork's headless CLI argument compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          status=0
+          timeout 45s env QT_QPA_PLATFORM=offscreen LIBGL_ALWAYS_SOFTWARE=1 /tmp/snapmaker-extract/squashfs-root/AppRun --help >/tmp/snapmaker-help.txt 2>&1 || status=$?
+          echo "Snapmaker --help exit: $status (actual G-code acceptance follows)"
+          if [ "$status" -eq 124 ]; then exit 1; fi
+          if [ "$status" -ne 0 ]; then sed -E 's#(/[^ ]+)+#<path>#g' /tmp/snapmaker-help.txt | head -12 || true; fi
+      - name: Probe extracted AppRun U1 G-code (diagnostic)
+        id: extracted
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m compileall -q scripts/probe_snapmaker_native.py
+          timeout 300s python3 scripts/probe_snapmaker_native.py --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model slicer_worker/fixtures/tetrahedron.stl
+      - name: Capture genuine U1 AppRun crash backtrace
+        if: steps.extracted.outcome == 'failure'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/probe_snapmaker_native.py --gdb --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model slicer_worker/fixtures/tetrahedron.stl
+      - name: Require genuine U1 G-code from official AppImage if AppRun fails
+        if: steps.extracted.outcome == 'failure'
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s python3 scripts/probe_snapmaker_native.py --apprun /tmp/snapmakerorca.AppImage --appimage-extract-and-run --model slicer_worker/fixtures/tetrahedron.stl
+      - name: Require real U1 G-code through existing MakerVault isolated Orca runner
+        if: steps.extracted.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model slicer_worker/fixtures/tetrahedron.stl
+      - name: Build standard MakerVault multi-object and per-object settings 3MF fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_slicer_multimodel_fixture.py --output /tmp/snapmaker-u1-plate.3mf --compound-output /tmp/snapmaker-u1-compound.3mf --object-output /tmp/snapmaker-u1-overrides.3mf --object-reverse-output /tmp/snapmaker-u1-overrides-reverse.3mf --material-output /tmp/snapmaker-u1-two-tools.3mf
+      - name: Require actual U1 native single-material multi-object plate G-code
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-compound.3mf
+      - name: Build genuine 24-object heterogeneous native U1 plate
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_mixed_plate_fixture.py --output /tmp/snapmaker-u1-heterogeneous.3mf
+      - name: Require native U1 positive-E deposition in all heterogeneous source footprints
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/time -f "U1 mixed bed: elapsed=%e s peak RSS=%M KiB" env PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-mixed-bed --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-heterogeneous.3mf
+      - name: Prove independent wall/infill native effects with spatial G-code audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-object-effects --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-overrides.3mf
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-object-effects --reverse-object-effects --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-overrides-reverse.3mf
+      - name: Probe genuine native U1 dual-head material deposition (offline)
+        id: two_head
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-two-tools --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-two-tools.3mf
+      - name: Record U1 independent-head evidence without approving printer submission
+        if: always() && steps.two_head.outcome != 'skipped'
+        run: |
+          echo "- Exact U1 two-head material deposition fixture: ${{ steps.two_head.outcome }} (offline only, distinct physical U1 printheads and firmware command sequences still require verification)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Probe native U1 two-tool prime tower deposition
+        id: u1_prime_tower
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-two-tools --verify-prime-tower --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-two-tools.3mf
+      - name: Report actual U1 prime tower deposition separately
+        if: always() && steps.u1_prime_tower.outcome != 'skipped'
+        run: |
+          echo "- U1 official process prime tower deposition (not physical changeover verification): ${{ steps.u1_prime_tower.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Qualify U1 native tower X/Y relocation using moving positive-E toolpaths
+        id: native_tower_position
+
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --tower-shift-fixture --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-two-tools.3mf
+      - name: Report actual U1 tower position mapping
+        if: always() && steps.native_tower_position.outcome != 'skipped'
+        run: |
+          echo "- Official Snapmaker U1 changed tower X/Y positive-E deposition: ${{ steps.native_tower_position.outcome }} (offline test only, custom UI still gated)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Probe source-native U1 prime volume against moving tower extrusion
+        id: u1_tower_purge_volume
+
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --tower-volume-fixture --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-two-tools.3mf
+      - name: Record native U1 configurable tower purge-volume proof
+        if: always() && steps.u1_tower_purge_volume.outcome != 'skipped'
+        run: |
+          echo "- Official U1 prime_volume native positive-E A/B: ${{ steps.u1_tower_purge_volume.outcome }} (research; no physical toolhead validation)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Build exact U1 four-independent-head MakerVault 3MF
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_u1_fixture.py --output /tmp/snapmaker-u1-four-tools.3mf
+      - name: Verify native U1 four-head spatial toolpath deposition
+        id: four_head
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-four-tools --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-four-tools.3mf
+      - name: Report four-head native evidence separately
+        if: always() && steps.four_head.outcome != 'skipped'
+        run: |
+          echo "- Exact U1 four-head physical nozzle index deposition: ${{ steps.four_head.outcome }} (offline only; hardware toolchanges not certified)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Build combined dual-tool and independent object-setting U1 fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_u1_fixture.py --mixed-object-settings --output /tmp/snapmaker-u1-mixed.3mf
+          python3 scripts/build_snapmaker_u1_fixture.py --mixed-object-settings --reverse-object-settings --output /tmp/snapmaker-u1-mixed-reverse.3mf
+      - name: Qualify mixed U1 tool assignment plus native wall/infill effects
+        id: mixed_tool_object
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-two-tools --verify-object-effects --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-mixed.3mf
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-two-tools --verify-object-effects --reverse-object-effects --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-mixed-reverse.3mf
+      - name: Report combined U1 process and tool evidence
+        if: always() && steps.mixed_tool_object.outcome != 'skipped'
+        run: |
+          echo "- Combined native two-tool material routing and per-object wall/infill controls: ${{ steps.mixed_tool_object.outcome }} (offline-only, production admission requires this evidence)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Build and qualify exact native U1 variable layer heights
+        id: native_variable_layers
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_u1_fixture.py --variable-layers --output /tmp/snapmaker-u1-variable.3mf
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-variable-layers --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-variable.3mf
+      - name: Report Snapmaker native variable-height evidence
+        if: always() && steps.native_variable_layers.outcome != 'skipped'
+        run: |
+          echo "- MakerVault two-band U1 native variable layer height G-code: ${{ steps.native_variable_layers.outcome }} (offline native variable-height evidence; required regression)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Probe Snapmaker native positive modifier A/B G-code impact
+        id: modifiers
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --modifier-fixtures --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model slicer_worker/fixtures/tetrahedron.stl
+      - name: Report actual native fork modifier support independently
+        if: always() && steps.modifiers.outcome != 'skipped'
+        run: |
+          echo "- Native regional modifier G-code A/B: ${{ steps.modifiers.outcome }} (diagnostic only; production admission separately gated)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Qualify real native modifier worker structural marker and post-slice geometry audit
+        id: modifier_production
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --modifier-fixtures --modifier-production-validator --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model slicer_worker/fixtures/tetrahedron.stl
+      - name: Report production native modifier contract evidence
+        if: always() && steps.modifier_production.outcome != 'skipped'
+        run: |
+          echo "- Native modifier production worker structural + G-code audit: ${{ steps.modifier_production.outcome }} (offline only; negative and mixed regions unqualified)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Probe official U1 negative-volume real CSG subtraction (offline)
+        id: negative
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --negative-fixtures --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model slicer_worker/fixtures/tetrahedron.stl
+      - name: Verify density and subtraction for the remaining MakerVault primitive shapes
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe=(python3 scripts/probe_snapmaker_native.py --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model slicer_worker/fixtures/tetrahedron.stl)
+          for shape in cylinder sphere disc cone torus; do
+            PYTHONPATH=. timeout 300s "${probe[@]}" --modifier-shape "$shape" --modifier-fixtures --modifier-production-validator
+            PYTHONPATH=. timeout 300s "${probe[@]}" --modifier-shape "$shape" --negative-fixtures
+          done
+          PYTHONPATH=. timeout 300s "${probe[@]}" --composite-fixtures
+      - name: Report actual native negative volume independently
+        if: always() && steps.negative.outcome != 'skipped'
+        run: |
+          echo "- Native single-model negative-volume real G-code audit: ${{ steps.negative.outcome }} (offline native subtraction evidence; required regression)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Build exact U1 native semantic mask fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          for kind in baseline support seam fuzzy; do
+            python3 scripts/build_snapmaker_semantic_fixture.py --kind "$kind" --output "/tmp/snapmaker-semantic-$kind.3mf"
+          done
+      - name: Require native U1 baseline semantic-mesh G-code
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-baseline.3mf
+      - name: Probe native U1 support enforcer facet import
+        id: semantic_support
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-support.3mf
+      - name: Probe native U1 seam enforcer facet import
+        id: semantic_seam
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-seam.3mf
+      - name: Probe native U1 painted-only fuzzy skin facet import
+        id: semantic_fuzzy
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-fuzzy.3mf
+      - name: Compare genuine U1 support-painted motion vs identical unpainted geometry
+        id: semantic_support_effect
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --semantic-motion-fixture support --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-support.3mf
+      - name: Build U1 native complete-facet seam enforcer control
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_semantic_fixture.py --kind seam --production-placement --full-facet --output /tmp/snapmaker-seam-full.3mf
+      - name: Test official U1 full-facet seam enforcement at native aligned preference
+        id: semantic_seam_full
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --semantic-motion-fixture seam --verify-seam-front --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-seam-full.3mf
+      - name: Investigate native U1 back, left and right seam enforcers
+        id: native_other_seam_faces
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 360s python3 scripts/probe_snapmaker_native.py --other-seam-faces --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-seam-full.3mf
+      - name: Verify seam blockers against unpainted controls on all four faces
+        run: |
+          PYTHONPATH=. timeout 360s python3 scripts/probe_snapmaker_native.py --seam-blockers --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-seam-full.3mf
+      - name: Record native back/left/right seam spatial evidence
+        if: always() && steps.native_other_seam_faces.outcome != 'skipped'
+        run: |
+          echo "- Official U1 back/left/right seam enforcers (separate real G-code A/B): ${{ steps.native_other_seam_faces.outcome }} (native directional enforcers)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Test official U1 full-facet seam enforcer with random native preference
+        id: semantic_seam_random
+
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --semantic-motion-fixture seam --native-seam-random --verify-seam-front --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-seam-full.3mf
+      - name: Compare genuine U1 seam-painted motion vs identical unpainted geometry
+        id: semantic_seam_effect
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --semantic-motion-fixture seam --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-seam.3mf
+      - name: Compare genuine U1 fuzzy-painted motion vs identical unpainted geometry
+        id: semantic_fuzzy_effect
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --semantic-motion-fixture fuzzy --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-fuzzy.3mf
+      - name: Record Snapmaker U1 semantic native-3MF compatibility only
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "- Support facet 3MF native import: ${{ steps.semantic_support.outcome }} (G-code effect unqualified)"
+            echo "- Seam facet 3MF native import: ${{ steps.semantic_seam.outcome }} (G-code effect unqualified)"
+            echo "- Fuzzy facet 3MF native import: ${{ steps.semantic_fuzzy.outcome }} (G-code effect unqualified)"
+            echo "- Support facets alter native motion with fixed geometry: ${{ steps.semantic_support_effect.outcome }} (localized effect unqualified)"
+            echo "- Seam facets alter native motion with fixed geometry: ${{ steps.semantic_seam_effect.outcome }} (localized effect unqualified)"
+            echo "- Full-facet seam enforcer moves actual layer starts to front: ${{ steps.semantic_seam_full.outcome }} (research)"
+            echo "- Random native seam + full-facet enforcer moves starts to front: ${{ steps.semantic_seam_random.outcome }} (research)"
+            echo "- Fuzzy facets alter native motion with fixed geometry: ${{ steps.semantic_fuzzy_effect.outcome }} (localized effect unqualified)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Generate exact worker-qualified single-model native semantic source 3MF
+        shell: bash
+        run: |
+          set -euo pipefail
+          for kind in support fuzzy; do
+            python3 scripts/build_snapmaker_semantic_fixture.py --kind "$kind" --production-placement --output "/tmp/snapmaker-semantic-production-$kind.3mf"
+          done
+      - name: Explore native U1 support blocker on left overhang under automatic supports
+        id: support_blocker_native
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --support-blocker-research --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-production-support.3mf
+      - name: Report actual native U1 support-blocker deposition result
+        if: always() && steps.support_blocker_native.outcome != 'skipped'
+        run: |
+          echo "- Source-identical U1 left support blocker retains right-side support: ${{ steps.support_blocker_native.outcome }} (native automatic supports)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Research native U1 combined support enforcer and selective fuzzy
+        id: native_support_fuzzy_combo
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --combined-support-fuzzy --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-production-support.3mf
+      - name: Record independent localized native support/fuzzy combination proof
+        if: always() && steps.native_support_fuzzy_combo.outcome != 'skipped'
+        run: |
+          echo "- Official U1 painted support + selective fuzzy on disjoint source regions: ${{ steps.native_support_fuzzy_combo.outcome }} (offline research; production gate unchanged)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Generate production-qualified combined native semantic 3MF
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_semantic_fixture.py --kind support-fuzzy --production-placement --output /tmp/snapmaker-semantic-production-support-fuzzy.3mf
+      - name: Require original U1 worker to retain both localized support and fuzzy effects
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-semantic support-fuzzy --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-production-support-fuzzy.3mf
+      - name: Require actual U1 model-region enforcer support extrusion
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-semantic support --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-production-support.3mf
+      - name: Require native U1 single front seam exact source spatial audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-semantic seam --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-seam-full.3mf
+      - name: Require actual U1 painted-only fuzzy moving outer-wall paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-semantic fuzzy --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-semantic-production-fuzzy.3mf
+      - name: Generate genuine one-model native U1 two/four-colour painted 3MF projects
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --output /tmp/snapmaker-u1-paint-2.3mf
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 4 --output /tmp/snapmaker-u1-paint-4.3mf
+      - name: Verify two native U1 tools deposit in the painted model
+        id: painted_two
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-painted-tools 2 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-paint-2.3mf
+      - name: Verify all four native U1 tools deposit in the painted model
+        id: painted_four
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-painted-tools 4 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-paint-4.3mf
+      - name: Build full-facet U1 painting control fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --full-face --output /tmp/snapmaker-u1-paint-full-2.3mf
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 4 --full-face --output /tmp/snapmaker-u1-paint-full-4.3mf
+      - name: Check whether U1 fork supports entire-face native two-colour painting
+        id: painted_full_two
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-painted-tools 2 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-paint-full-2.3mf
+      - name: Check whether U1 fork supports entire-face native four-colour painting
+        id: painted_full_four
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-painted-tools 4 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-paint-full-4.3mf
+      - name: Probe official U1 Color Mixing process on native painted model
+        id: u1_colour_mixing_profile
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --native-colour-mixing-process --verify-painted-tools 2 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-paint-2.3mf
+      - name: Report source-native U1 Color Mixing process evidence
+        if: always() && steps.u1_colour_mixing_profile.outcome != 'skipped'
+        run: |
+          echo "- Official U1 Color Mixing process with real two-colour paint facets: ${{ steps.u1_colour_mixing_profile.outcome }} (research only)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Build Snapmaker-source-labelled native project paint variants
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --native-marker --output /tmp/snapmaker-u1-native-paint-2.3mf
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 4 --native-marker --output /tmp/snapmaker-u1-native-paint-4.3mf
+      - name: Probe official Snapmaker 3MF-version marker two-colour import
+        id: painted_native_two
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-painted-tools 2 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-native-paint-2.3mf
+      - name: Probe official Snapmaker 3MF-version marker four-colour import
+        id: painted_native_four
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --verify-painted-tools 4 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-native-paint-4.3mf
+      - name: Build exact Snapmaker source-native 3MF project filament vectors
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --native-marker --project-palette --output /tmp/snapmaker-u1-vectors-paint-2.3mf
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 4 --native-marker --project-palette --output /tmp/snapmaker-u1-vectors-paint-4.3mf
+      - name: Build generic-3MF painted U1 with native material vector sidecars
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --project-palette --output /tmp/snapmaker-u1-generic-vectors-2.3mf
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 4 --project-palette --output /tmp/snapmaker-u1-generic-vectors-4.3mf
+      - name: Probe generic U1 3MF plus official project palette, two colours
+        id: painted_generic_vectors_two
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --native-project-paint-tools 2 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-generic-vectors-2.3mf
+      - name: Probe generic U1 3MF plus official project palette, four colours
+        id: painted_generic_vectors_four
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --native-project-paint-tools 4 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-generic-vectors-4.3mf
+      - name: Generate source-identical component-wrapper U1 paint projects
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --component-wrapper --project-palette --output /tmp/snapmaker-u1-component-paint-2.3mf
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 4 --component-wrapper --project-palette --output /tmp/snapmaker-u1-component-paint-4.3mf
+      - name: Test direct versus component native 3MF paint facet import (T0/T1)
+        id: native_component_paint_two
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --native-project-paint-tools 2 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-component-paint-2.3mf
+      - name: Test direct versus component native 3MF paint facet import (T0-T3)
+        id: native_component_paint_four
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --native-project-paint-tools 4 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-component-paint-4.3mf
+      - name: Report native component-object paint facet route
+        if: always() && steps.native_component_paint_two.outcome != 'skipped'
+        run: |
+          echo "- Native component-object 3MF painted T0/T1 deposition: ${{ steps.native_component_paint_two.outcome }} (research only)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Native component-object 3MF painted T0-T3 deposition: ${{ steps.native_component_paint_four.outcome }} (research only)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Require native 2-tool painted component through exact isolated worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-painted 2 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-component-paint-2.3mf
+      - name: Require native 4-tool painted component through exact isolated worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-painted 4 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-component-paint-4.3mf
+      - name: Verify colour and semantic paint together on the original U1 worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          for mode in fuzzy seam support support-fuzzy; do
+            model="/tmp/u1-colour-$mode.3mf"
+            python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --semantic "$mode" --component-wrapper --project-palette --output "$model"
+            PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-painted 2 --worker-snapmaker-semantic "$mode" --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model "$model"
+          done
+      - name: Verify painted material, native volumes and height bands in the same output
+        run: |
+          check_case() {
+            local count=$1 kind=$2 shape=$3 check=$4
+            local model="/tmp/u1-painted-${count}-${kind}-${shape}.3mf"
+            python3 scripts/build_snapmaker_paint_fixture.py --colours "$count" --painted-region "$kind" --shape "$shape" --output "$model"
+            PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-painted "$count" "$check" --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model "$model"
+          }
+          for count in 2 4; do
+            check_case "$count" pair box --verify-painted-pair
+            check_case "$count" layer_bands box --verify-variable-layers
+            check_case "$count" modifier box --verify-painted-region
+            check_case "$count" negative box --verify-painted-region
+          done
+          check_case 4 group box --verify-painted-group
+          check_case 4 paired_volumes box --verify-painted-region
+          for shape in cylinder disc sphere cone torus; do
+            check_case 4 modifier "$shape" --verify-painted-region
+            check_case 4 negative "$shape" --verify-painted-region
+          done
+
+      - name: Verify colour, support, fuzzy skin and native volumes together
+        run: |
+          for kind in modifier negative; do
+            model="/tmp/u1-painted-bracket-$kind.3mf"
+            python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --semantic support-fuzzy --with-layers --painted-region "$kind" --output "$model"
+            PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-painted 2 --worker-snapmaker-semantic support-fuzzy --verify-variable-layers --verify-painted-region --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model "$model"
+          done
+
+      - name: Verify painted exterior seam starts with a separate cavity perimeter
+        run: |
+          model=/tmp/u1-painted-seam-cavity.3mf
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --semantic seam --painted-region negative --output "$model"
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-painted 2 --worker-snapmaker-semantic seam --verify-painted-region --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model "$model"
+
+      - name: Probe native U1 project vectors with two painted tools
+        id: painted_vectors_two
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --native-project-paint-tools 2 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-vectors-paint-2.3mf
+      - name: Diagnose exact official U1 native 3MF marker exit 232 in GDB
+        id: native_paint_gdb
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 150s python3 scripts/probe_snapmaker_native.py --gdb --native-project-paint-tools 2 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-vectors-paint-2.3mf
+      - name: Qualify official native 2-colour 3MF with upstream project-version option
+        id: native_paint_version_two
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --native-project-paint-tools 2 --official-project-version-compat --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-vectors-paint-2.3mf
+      - name: Qualify official native 4-colour 3MF with upstream project-version option
+        id: native_paint_version_four
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --native-project-paint-tools 4 --official-project-version-compat --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-vectors-paint-4.3mf
+      - name: Record official CLI project version compatibility results
+        if: always() && steps.native_paint_version_two.outcome != 'skipped'
+        run: |
+          echo "- Original U1 native 3MF + upstream version option, T0/T1 painted model: ${{ steps.native_paint_version_two.outcome }} (research only)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Original U1 native 3MF + upstream version option, T0–T3 painted model: ${{ steps.native_paint_version_four.outcome }} (research only)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Generate exact native-labelled component 3MF painted fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --component-wrapper --native-marker --project-palette --output /tmp/snapmaker-u1-native-component-2.3mf
+          python3 scripts/build_snapmaker_paint_fixture.py --colours 4 --component-wrapper --native-marker --project-palette --output /tmp/snapmaker-u1-native-component-4.3mf
+      - name: Probe native U1 component paint T0/T1 with official project version compatibility
+        id: native_component_version_two
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --native-project-paint-tools 2 --official-project-version-compat --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-native-component-2.3mf
+      - name: Probe native U1 component paint T0-T3 with official project version compatibility
+        id: native_component_version_four
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --native-project-paint-tools 4 --official-project-version-compat --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-native-component-4.3mf
+      - name: Record fully native-labelled component project colour evidence
+        if: always() && steps.native_component_version_two.outcome != 'skipped'
+        run: |
+          echo "- Official 3MF component and version-compat T0/T1: ${{ steps.native_component_version_two.outcome }} (research)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Official 3MF component and version-compat T0-T3: ${{ steps.native_component_version_four.outcome }} (research)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Probe native U1 project vectors with all four painted tools
+        id: painted_vectors_four
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --native-project-paint-tools 4 --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model /tmp/snapmaker-u1-vectors-paint-4.3mf
+      - name: Report native split-surface colour evidence separately
+        if: always()
+        run: |
+          echo "- Exact native U1 two-colour painted model-region extrusion: ${{ steps.painted_two.outcome }} (offline research only)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Exact native U1 four-colour painted model-region extrusion: ${{ steps.painted_four.outcome }} (offline research only)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Native full-facet T0/T1 painting (independent of tiny slivers): ${{ steps.painted_full_two.outcome }} (research)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Native full-facet T0–T3 painting: ${{ steps.painted_full_four.outcome }} (research)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Source-labelled Snapmaker 3MF two-colour import: ${{ steps.painted_native_two.outcome }} (diagnostic)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Source-labelled Snapmaker 3MF four-colour import: ${{ steps.painted_native_four.outcome }} (diagnostic)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Official Snapmaker 3MF with bounded two-tool project vectors: ${{ steps.painted_vectors_two.outcome }} (direct native CLI research)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Official Snapmaker 3MF with bounded four-tool project vectors: ${{ steps.painted_vectors_four.outcome }} (direct native CLI research)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Generic 3MF plus official two-tool palette: ${{ steps.painted_generic_vectors_two.outcome }} (isolated paint import research)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Generic 3MF plus official four-tool palette: ${{ steps.painted_generic_vectors_four.outcome }} (isolated paint import research)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Report what the fixture proves
+        if: always()
+        run: |
+          {
+            echo "### Snapmaker Orca v2.4.1 real native CLI"
+            echo "- Official exact Linux x86_64 AppImage hash pinned to release v2.4.1"
+            echo "- U1 native 0.4-nozzle machine/filament/process presets fetched from the fork"
+            echo "- Real headless single-model G-code extrusion acceptance: ${{ job.status }}"
+            echo "- Native two-object printer plate and independent process setting effects checked against distinct spatial extrusion regions"
+            echo "- No U1 hardware contacted; multi-tool changeovers, painting and physical submission remain separately gated"
+          } >> "$GITHUB_STEP_SUMMARY"

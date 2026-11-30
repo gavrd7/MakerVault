@@ -119,6 +119,7 @@ class ModifierDraftContractTests(SimpleTestCase):
             VERIFIED_NATIVE_NEGATIVE_VERSIONS,
         )
         versions = {
+            "snapmakerorca": "2.4.1",
             "orcaslicer": "2.5.0",
             "crealityprint": "7.3.1",
             "bambustudio": "02.09.01.70",

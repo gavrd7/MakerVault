@@ -252,12 +252,15 @@ def _validated_mesh_placement(obj, item, bed_width, bed_depth, index):
 
 
 def build_plate_3mf(objects_with_stl, *, bed_width, bed_depth, native_tool_indices=None,
-                    native_colour_tools=None, allow_modifier_fixture=False):
+                    native_colour_tools=None, allow_modifier_fixture=False,
+                    preserve_native_object_placement=False):
     """Render [(validated_plate_item_dict, owned_STL_bytes)] as one core 3MF.
 
     Preview coordinates are centred around the bed. Shift all instances by the
     explicitly validated bed half-extent to place them in its positive quadrant.
     """
+    if type(preserve_native_object_placement) is not bool:
+        raise SlicerProfileError("Invalid native object placement option.")
     if not isinstance(objects_with_stl, list) or not 1 <= len(objects_with_stl) <= 200:
         raise SlicerProfileError("A plate needs one to 200 STL models.")
     if (not allow_modifier_fixture and any(
@@ -295,7 +298,7 @@ def build_plate_3mf(objects_with_stl, *, bed_width, bed_depth, native_tool_indic
     resource_xml_bytes = 0
     # Only native per-object projects use baked individual placements. Existing
     # generic 3MF exports and their transform semantics remain unchanged.
-    bake_native_positions = native_tool_indices is not None or any(
+    bake_native_positions = preserve_native_object_placement or native_tool_indices is not None or any(
         isinstance(entry, tuple) and len(entry) == 2 and
         isinstance(entry[0], dict) and (
             bool(entry[0].get("modifier_volumes")) or
@@ -406,10 +409,11 @@ def build_plate_3mf(objects_with_stl, *, bed_width, bed_depth, native_tool_indic
     except (ValueError, TypeError, OverflowError) as exc:
         raise SlicerProfileError(str(exc)) from exc
     plate_xml = None
-    if len(objects_with_stl) > 1 or any(per_object) or native_tool_indices is not None or layer_ranges_xml is not None:
+    if (len(objects_with_stl) > 1 or any(per_object) or native_tool_indices is not None
+            or layer_ranges_xml is not None or preserve_native_object_placement):
         manifest = ET.Element("config")
         for index, overrides in enumerate(per_object, start=1):
-            if not overrides and native_tool_indices is None:
+            if not overrides and native_tool_indices is None and not preserve_native_object_placement:
                 continue
             obj_settings = ET.SubElement(manifest, "object", {"id": str(index)})
             if native_tool_indices is not None:

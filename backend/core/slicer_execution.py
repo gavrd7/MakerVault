@@ -51,6 +51,41 @@ class SlicerExecutionError(ValueError):
     pass
 
 
+def _apply_orca_prime_tower_position(process_bytes, tower, printer_profile):
+    """Reuse the verified per-plate Orca X/Y process mapping for native forks.
+
+    Only job-local process bytes are changed; no uploaded G-code or firmware
+    commands are synthesized. The engine owns the final tower geometry.
+    """
+    profiles = [None, None, process_bytes]
+    if tower is not None:
+        try:
+            if not isinstance(tower, dict) or set(tower) != {"x", "y"}:
+                raise ValueError("Invalid position")
+            x, y = (tower[axis] for axis in ("x", "y"))
+            if any(isinstance(v, bool) or not isinstance(v, (int, float))
+                   or not math.isfinite(v) for v in (x, y)):
+                raise ValueError("Invalid coordinate")
+            width, depth = trusted_plate_dimensions(printer_profile)
+            native = json.loads(profiles[2])
+            raw_width = native.get("prime_tower_width", "35")
+            native_width = float(raw_width[0] if isinstance(raw_width, list) else raw_width)
+            if not math.isfinite(native_width) or native_width <= 0:
+                raise ValueError("Invalid native tower width")
+            # The tower's exact depth is engine-computed after slice.
+            # The preview is explicitly approximate; use conservative
+            # border bounds here and retain Orca's own final checks.
+            if not (0 <= x <= width - native_width and 0 <= y < depth):
+                raise ValueError("Tower lies beyond the printable bed")
+            native["wipe_tower_x"] = [str(round(x, 3))]
+            native["wipe_tower_y"] = [str(round(y, 3))]
+            profiles[2] = json.dumps(native, ensure_ascii=False,
+                                      separators=(",", ":")).encode("utf-8")
+        except (ValueError, TypeError, KeyError, UnicodeDecodeError) as exc:
+            raise SlicerExecutionError("Invalid prime tower position for this printer.") from exc
+    return profiles[2]
+
+
 _MACHINE_IDENTITY_FIELDS = (
     "printer_model", "printer_variant", "nozzle_diameter",
     "printable_area", "printable_height", "bed_exclude_area",
@@ -70,7 +105,7 @@ def _execution_printer_profile(printer_profile, resolved_printer, resolved_proce
     No stored profiles, process compatibility lists, or printer hardware
     are modified. Unknown or changed machine geometry fails closed.
     """
-    if printer_profile.engine != "orcaslicer":
+    if printer_profile.engine not in {"orcaslicer", "snapmakerorca"}:
         return resolved_printer
     try:
         current = json.loads(resolved_printer)
@@ -235,7 +270,7 @@ def _check_profile_integrity(profile, job, kind):
         inspection = inspect_native_profile(profile.file_asset, profile.engine)
         if inspection["sha256"] != profile.content_sha256:
             raise SlicerExecutionError("Native profile contents changed after import.")
-        if profile.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer"}:
+        if profile.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"}:
             resolved_native_profile(profile)
     except (SlicerProfileError, ValueError, OSError) as exc:
         raise SlicerExecutionError("Native profile is invalid or its parent presets are incomplete: " +
@@ -404,12 +439,14 @@ def _validate_plate_execution(job):
             "Slice; one model with two mapped filaments is supported. "
             "Painted colours cannot be discarded by the single-material engine."
         )
+    snapmaker_group = job.engine == "snapmakerorca" and job.engine_version == "2.4.1" and 2 <= len(objects) <= 200
     if any(isinstance(item, dict) and isinstance(item.get("support_paint"), dict)
            and item["support_paint"].get("regions") for item in objects):
         # Native geometry splitting and paint_supports attributes are
         # experimental until compared with real Orca-generated toolpaths.
         if not ((job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
                 (job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
+                (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
                 (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
                 (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
                  settings.get("multi_material_test") is True)):
@@ -418,8 +455,8 @@ def _validate_plate_execution(job):
         prusa_multi_support = (job.engine == "prusaslicer" and
                                job.engine_version == "2.9.7" and
                                2 <= len(objects) <= 12)
-        if ((len(objects) != 1 and not prusa_multi_support) or
-                (settings.get("multi_material_test") and job.engine not in {"crealityprint", "bambustudio"})):
+        if ((len(objects) != 1 and not (prusa_multi_support or snapmaker_group)) or
+                (settings.get("multi_material_test") and job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"})):
             raise SlicerExecutionError(
                 "Support painting test requires one upright model (Creality: one two-colour CFS model).")
         if prusa_multi_support:
@@ -428,10 +465,16 @@ def _validate_plate_execution(job):
                 validate_prusa_multi_support_plate(objects)
             except (ValueError, TypeError) as exc:
                 raise SlicerExecutionError(str(exc)) from exc
-        for item in (objects if prusa_multi_support else objects[:1]):
-            if item.get("process_overrides"):
+        for item in (objects if prusa_multi_support or snapmaker_group else objects[:1]):
+            overrides = item.get("process_overrides") or {}
+            if overrides and job.engine != "snapmakerorca":
                 raise SlicerExecutionError(
                     "Support painting with per-object overrides is not verified.")
+            if (job.engine == "snapmakerorca" and
+                    (item.get("support_paint") or {}).get("regions") and
+                    str(overrides.get("enable_support", "1")) in ("0", "False")):
+                raise SlicerExecutionError(
+                    "Per-object support cannot be disabled on a model with painted support regions.")
             if (any(abs(float(value)) > 0.000001 for value in
                     item.get("rotation_xyz_deg", [0, 0]))
                     or abs(float(item.get("z_mm", 0))) > 0.000001):
@@ -446,6 +489,7 @@ def _validate_plate_execution(job):
            and item["seam_paint"].get("regions") for item in objects):
         if not ((job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
                 (job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
+                (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
                 (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
                 (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
                  settings.get("multi_material_test") is True)):
@@ -453,14 +497,14 @@ def _validate_plate_execution(job):
         prusa_multi_seam = (job.engine == "prusaslicer" and
                             job.engine_version == "2.9.7" and
                             2 <= len(objects) <= 200)
-        if ((len(objects) != 1 and not prusa_multi_seam) or
+        if ((len(objects) != 1 and not (prusa_multi_seam or snapmaker_group)) or
                 (settings.get("multi_material_test") and
-                 job.engine not in {"crealityprint", "bambustudio"})):
+                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"})):
             raise SlicerExecutionError(
                 "Seam painting requires one model (Prusa supports independent multi-model seam audit).")
         if job.engine == "prusaslicer":
             from .slicer_prusa_seam_audit import prusa_qualified_seam_direction
-        for item in (objects if prusa_multi_seam else objects[:1]):
+        for item in (objects if prusa_multi_seam or snapmaker_group else objects[:1]):
             if not (item.get("seam_paint") or {}).get("regions"):
                 continue
             if job.engine == "prusaslicer":
@@ -468,7 +512,7 @@ def _validate_plate_execution(job):
                     prusa_qualified_seam_direction(item)
                 except ValueError as exc:
                     raise SlicerExecutionError(str(exc)) from exc
-            if item.get("process_overrides"):
+            if item.get("process_overrides") and job.engine != "snapmakerorca":
                 raise SlicerExecutionError("Seam painting with per-object overrides is not yet verified.")
             if (any(abs(float(value)) > 0.000001 for value in
                     item.get("rotation_xyz_deg", [0, 0]))
@@ -485,6 +529,7 @@ def _validate_plate_execution(job):
         # disabled_fuzzy value turns the effect off entirely.
         if not ((job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
                 (job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
+                (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
                 (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
                 (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
                  settings.get("multi_material_test") is True)):
@@ -492,17 +537,17 @@ def _validate_plate_execution(job):
                 "Native fuzzy skin painting test requires OrcaSlicer 2.5.0 or Creality Print 7.3.x CFS test mode.")
         prusa_multi_fuzzy = (job.engine == "prusaslicer" and
                             job.engine_version == "2.9.7" and 2 <= len(objects) <= 200)
-        if ((len(objects) != 1 and not prusa_multi_fuzzy) or
+        if ((len(objects) != 1 and not (prusa_multi_fuzzy or snapmaker_group)) or
                 (settings.get("multi_material_test") and
-                 job.engine not in {"crealityprint", "bambustudio"})):
+                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"})):
             raise SlicerExecutionError(
                 "Selective fuzzy skin requires one model (Prusa 2.9.7 allows up to 200 independently audited models).")
         if prusa_multi_fuzzy and not any((row.get("fuzzy_skin_paint") or {}).get("regions")
                                      for row in objects):
             raise SlicerExecutionError(
                 "Prusa 2.9.7 multi-model fuzzy skin requires at least one painted model.")
-        for item in (objects if prusa_multi_fuzzy else objects[:1]):
-            if item.get("process_overrides"):
+        for item in (objects if prusa_multi_fuzzy or snapmaker_group else objects[:1]):
+            if item.get("process_overrides") and job.engine != "snapmakerorca":
                 raise SlicerExecutionError(
                     "Fuzzy skin painting with per-object overrides is not verified.")
             if (any(abs(float(value)) > 0.000001 for value in
@@ -521,23 +566,27 @@ def _validate_plate_execution(job):
         # explicitly offline, single upright model experiment only. Real
         # G-code and firmware checks are still needed for print approval.
         if not ((job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
+                (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
                 (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
                 (job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
                 (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
                  settings.get("multi_material_test") is True)):
             raise SlicerExecutionError(
-                "Variable layer slicing requires OrcaSlicer 2.5.0, PrusaSlicer 2.9.7, or another verified native engine and profile.")
+                "Variable layer slicing requires OrcaSlicer 2.5.0, Snapmaker Orca 2.4.1, PrusaSlicer 2.9.7, or another verified native engine and profile.")
         prusa_native = job.engine == "prusaslicer" and job.engine_version == "2.9.7"
-        if (len(objects) != 1 and (not prusa_native or len(objects) > 200)) or (
+        independent_layers = prusa_native or job.engine == "snapmakerorca"
+        if (len(objects) != 1 and (not independent_layers or len(objects) > 200)) or (
                 settings.get("multi_material_test") and
-                job.engine not in {"crealityprint", "bambustudio"}):
+                job.engine not in {"crealityprint", "bambustudio"} and not (
+                    job.engine == "snapmakerorca" and (len(objects) > 1 or
+                    bool((objects[0].get("colour_paint") or {}).get("regions"))))):
             raise SlicerExecutionError(
-                "Variable layer slicing requires one model (Prusa 2.9.7 admits up to 200 separately audited models).")
+                "Variable layer slicing requires one model for this engine and material configuration.")
         # Genuine Prusa binary evidence and the existing per-object G-code
         # Z-extrusion audit prove independent layer schedules across the plate.
         # All source models must
         # remain upright and Z-unscaled for that isolated acceptance.
-        for item in (objects if prusa_native else objects[:1]):
+        for item in objects:
             if any(abs(float(x)) > 0.000001 for x in
                    item.get("rotation_xyz_deg", [0, 0])) or abs(float(item.get("z_mm", 0))) > 0.000001:
                 raise SlicerExecutionError(
@@ -550,6 +599,118 @@ def _validate_plate_execution(job):
         if any(item.get("process_overrides") for item in objects):
             raise SlicerExecutionError(
                 "Combine variable layer height with Object settings after the native test fixture.")
+    if job.engine == "snapmakerorca" and objects:
+        # Reuse the original MakerVault native facet exporter. U1 source-native
+        # A/B fixtures show 1,079 support-E paths only beneath a painted
+        # overhang and 3,283 fuzzy short outer-wall paths on the painted face.
+        # The exact full-front-face U1 test with random seam preference
+        # relocated 79/80 first outer walls onto the annotated face.
+        from .slicer_snapmaker_adapter import semantic_channels
+        for obj in objects:
+            kinds = semantic_channels(obj)
+            if kinds:
+                colour_semantic = (settings.get("multi_material_test") is True and
+                                bool((obj.get("colour_paint") or {}).get("regions")))
+                if (job.engine_version != "2.4.1" or len(objects) > 200 or
+                        (settings.get("multi_material_test") and not (colour_semantic or snapmaker_group)) or
+                        settings.get("flush_settings") is not None or
+                        (obj.get("modifier_volumes") and not colour_semantic and kinds != ("seam_paint",)) or
+                        ((obj.get("colour_paint") or {}).get("regions") and not colour_semantic)):
+                    raise SlicerExecutionError(
+                        "This combination of Snapmaker paint, native volumes and plate settings is unsupported.")
+                from .slicer_support_painting import validate_support_paint
+                from .slicer_semantic_painting import validate_semantic_paint
+                try:
+                    for kind in kinds:
+                        payload = obj[kind]
+                        validated = (validate_support_paint(payload) if kind == "support_paint"
+                                     else validate_semantic_paint(
+                                         payload, "seam" if kind == "seam_paint" else "fuzzy"))
+                        if kind == "seam_paint":
+                            from .slicer_snapmaker_seam_audit import snapmaker_seam_direction
+                            seam_paint, _ = snapmaker_seam_direction(
+                                obj, allow_colour=colour_semantic)
+                            if seam_paint != validated:
+                                raise ValueError("Invalid native U1 seam enforcer.")
+                        mixed_support = (kind == "support_paint" and len(kinds) == 1 and
+                                         {r["slot"] for r in validated["regions"]} == {0, 1})
+                        if mixed_support:
+                            from .slicer_snapmaker_semantic_audit import mixed_support_bounds
+                            mixed_support_bounds(obj, bed_width=0, bed_depth=0)
+                        if (validated.get("version") != 2 or
+                                not validated.get("regions") or
+                                (kind != "seam_paint" and {row["slot"] for row in validated["regions"]} != {0} and not mixed_support and
+                                 not (kind in ("support_paint", "seam_paint") and len(kinds) == 1 and
+                                      {row["slot"] for row in validated["regions"]} == {1}))):
+                            raise ValueError("Only native painted enforcers are qualified.")
+                except (ValueError, TypeError, KeyError, OverflowError) as exc:
+                    raise SlicerExecutionError(
+                        "Snapmaker semantic native paint requires validated V2 enforcer patches.") from exc
+    if job.engine == "snapmakerorca" and settings.get("multi_material_test") is True:
+        # Official Snapmaker Orca 2.4.1 passed actual two- and four-tool
+        # spatial deposition tests with the existing MakerVault 3MF builder.
+        # Combined native two-tool deposition and independent per-object
+        # wall/infill effects also passed the exact U1 official binary A/B
+        # fixture (including reversed settings). Painted models, modifiers
+        # and physical submission retain their separate qualification gates.
+        painted_single = (
+            isinstance(objects,list) and len(objects)==1 and
+            isinstance(objects[0],dict) and
+            bool((objects[0].get("colour_paint") or {}).get("regions")))
+        painted_group = (isinstance(objects, list) and 2 <= len(objects) <= 200 and
+                        any((row.get("colour_paint") or {}).get("regions") for row in objects))
+        if (not isinstance(objects, list) or
+                not (painted_single or 2 <= len(objects) <= 200)
+                or any(not isinstance(row, dict) for row in objects)):
+            raise SlicerExecutionError("Snapmaker native multi-tool test needs two to 200 objects or one painted object.")
+        if any(
+            (row.get("modifier_volumes") and not (painted_single or (painted_group and len(objects) <= 200))) or
+            ((row.get("colour_paint") or {}).get("regions") and not (painted_single or painted_group)) or
+            (row.get("colour_paint") or {}).get("faces") or
+            ((row.get("support_paint") or {}).get("regions") and not (snapmaker_group or painted_single)) or
+            ((row.get("seam_paint") or {}).get("regions") and not (snapmaker_group or painted_single)) or
+            ((row.get("fuzzy_skin_paint") or {}).get("regions") and not (snapmaker_group or painted_single)) or
+            ((row.get("variable_layer_profile") or {}).get("bands") and not (painted_single or snapmaker_group))
+            for row in objects
+        ):
+            raise SlicerExecutionError(
+                "Snapmaker native multi-tool tests cover unpainted independent "
+                "models and per-object wall/infill only; save other mixed edits in the draft.")
+        if painted_single or painted_group:
+            from .slicer_colour_painting import validate_colour_paint
+            try:
+                paints = [validate_colour_paint(row["colour_paint"]) for row in objects
+                          if (row.get("colour_paint") or {}).get("regions")]
+                if any(paint["version"] != 2 or not paint["regions"] for paint in paints):
+                    raise ValueError("Snapmaker native painting requires fingerprinted surface regions.")
+            except (ValueError,TypeError) as exc:
+                raise SlicerExecutionError("Snapmaker native painting needs validated source-facet regions.") from exc
+        from .slicer_snapmaker_adapter import native_tool_topology, SnapmakerMappingError
+        try:
+            native = native_tool_topology(resolved_native_profile(job.printer_profile))
+            topology, bindings, _palette = plan_native_multimaterial(
+                job, settings=settings)
+        except (MaterialRoutingError, SnapmakerMappingError, ValueError, OSError) as exc:
+            raise SlicerExecutionError(str(exc)) from exc
+        if topology != native["topology"] or topology != "independent_toolheads":
+            raise SlicerExecutionError(
+                "Snapmaker multi-tool slicing requires native independent toolheads "
+                "matching the selected printer material connection.")
+        if (not 2 <= len(bindings) <= min(4, native["native_tool_count"])):
+            raise SlicerExecutionError(
+                "Snapmaker 2.4.1 has offline deposition proof for two to four "
+                "native independent tools; additional tools need a pinned fixture.")
+    if job.engine == "snapmakerorca":
+        if settings.get("flush_settings") is not None:
+            raise SlicerExecutionError(
+                "Snapmaker U1 independent-head custom flushing has no verified "
+                "native mapping; retain the selected original U1 process.")
+        if settings.get("prime_tower") is not None and (
+                job.engine_version != "2.4.1" or
+                settings.get("multi_material_test") is not True):
+            raise SlicerExecutionError(
+                "Snapmaker user-positioned native tower is verified only for "
+                "offline 2.4.1 independent multi-tool slicing.")
     if settings.get("multi_material_test") is True:
         if job.engine == "crealityprint":
             single_painted = (len(objects) == 1 and isinstance(objects[0], dict)
@@ -611,7 +772,7 @@ def _validate_plate_execution(job):
         if objects and not 1 <= len(objects) <= 200:
             raise SlicerExecutionError("Prusa plate model count is invalid.")
         return True
-    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio"}:
+    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"}:
         raise SlicerExecutionError("This engine does not yet support native build-plate slicing.")
     # Bambu and Orca both import 3MF per-object extruder settings and native
     # paint_color facets. Other object-specific channels follow the same
@@ -644,7 +805,16 @@ def _validate_plate_execution(job):
         overrides = item.get("process_overrides") or {}
         if not isinstance(overrides, dict):
             raise SlicerExecutionError("Invalid per-object process settings.")
-        if set(overrides) - VERIFIED_OBJECT_PROCESS_KEYS:
+        allowed_object_keys = (VERIFIED_OBJECT_PROCESS_KEYS | {"enable_support"}
+                               if job.engine == "snapmakerorca" and job.engine_version == "2.4.1"
+                               else VERIFIED_OBJECT_PROCESS_KEYS)
+        if job.engine == "snapmakerorca":
+            from .slicer_process_settings import validate_process_overrides
+            try:
+                validate_process_overrides(overrides)
+            except ValueError as exc:
+                raise SlicerExecutionError("Invalid native per-object process setting.") from exc
+        if set(overrides) - allowed_object_keys:
             raise SlicerExecutionError(
                 "This draft uses per-object settings that have not passed real Orca "
                 "G-code verification. Wall loops and sparse infill density are "
@@ -821,6 +991,15 @@ def process_queued_job(job_id):
         orca_streamed_plate = False
         is_multi_test = (job.settings or {}).get("multi_material_test") is True
         plate = (job.settings or {}).get("plate_objects")
+        snapmaker_semantic = None
+        if job.engine == "snapmakerorca" and plate:
+            from .slicer_snapmaker_adapter import semantic_channels
+            if any(semantic_channels(obj) for obj in plate):
+                snapmaker_semantic = "plate"
+        snapmaker_painted = (job.engine=="snapmakerorca" and is_multi_test
+                             and isinstance(plate,list) and 1 <= len(plate) <= 200
+                             and any(isinstance(row, dict) and (row.get("colour_paint") or {}).get("regions")
+                                     for row in plate))
         stage = "verifying independent modifier and negative-volume coverage"
         try:
             assert_native_plate_volume_coverage(plate, job.settings or {})
@@ -864,7 +1043,7 @@ def process_queued_job(job_id):
                 width, depth = trusted_plate_dimensions(job.printer_profile)
                 model = build_prusa_native_3mf(source_models, bed_width=width, bed_depth=depth)
                 model_format = "3mf"
-            elif has_native_modifiers:
+            elif has_native_modifiers and not snapmaker_painted:
                 if is_multi_test:
                     raise SlicerExecutionError(
                         "Native modifier and multi-material combinations require separate real-binary acceptance.")
@@ -942,8 +1121,15 @@ def process_queued_job(job_id):
                         source_models, bed_width=width, bed_depth=depth)
                     orca_streamed_plate = True
                 else:
-                    model = _plate_builder(source_models)(
-                        source_models, bed_width=width, bed_depth=depth)
+                    if snapmaker_semantic or (job.engine == "snapmakerorca" and any(
+                            (item.get("variable_layer_profile") or {}).get("bands")
+                            for item, _ in source_models)):
+                        model = build_plate_3mf(
+                            source_models, bed_width=width, bed_depth=depth,
+                            preserve_native_object_placement=True)
+                    else:
+                        model = _plate_builder(source_models)(
+                            source_models, bed_width=width, bed_depth=depth)
                 model_format = "3mf"
         if job.engine == "prusaslicer" and is_multi_test:
             stage = "executing qualified offline Prusa MMU/XL material job"
@@ -994,7 +1180,7 @@ def process_queued_job(job_id):
             if hashlib.sha256(data).hexdigest() != profile.content_sha256:
                 raise SlicerExecutionError("Native profile contents changed since verification.")
             profiles.append(resolved_native_profile(profile)
-                            if job.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer"} else data)
+                            if job.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"} else data)
         if job.engine == "prusaslicer":
             from .slicer_prusa_process_settings import apply_prusa_process_overrides
             stage = "applying verified native Prusa process settings"
@@ -1015,6 +1201,60 @@ def process_queued_job(job_id):
                     for row in plate if (row.get("seam_paint") or {}).get("regions")]
                 if len(plate)>1 or any(direction!="front" for direction in directions):
                     profiles[2] = qualify_prusa_seam_process(profiles[2], "random")
+        if job.engine == "snapmakerorca":
+            # Reuse the MakerVault Orca-family editor-to-native adapters.
+            # The isolated worker must still independently approve a pinned
+            # Snapmaker binary and its exact CLI/3MF/toolchange fixtures.
+            from .slicer_snapmaker_adapter import (
+                prepare_job_profiles, SnapmakerMappingError,
+            )
+            stage = "mapping Snapmaker native settings"
+            try:
+                profiles[0] = _execution_printer_profile(
+                    job.printer_profile, profiles[0], profiles[2]
+                )
+                profiles[2], profiles[1] = prepare_job_profiles(
+                    engine=job.engine, version=job.engine_version,
+                    process=profiles[2], filament=profiles[1],
+                    printer=profiles[0], plate=job.plate,
+                    plate_objects=(job.settings or {}).get("plate_objects") or [],
+                    process_overrides=(job.settings or {}).get("process_overrides") or {},
+                    printer_profile=job.printer_profile,
+                    native_painted=snapmaker_painted,
+                    native_multitool=is_multi_test,
+                    native_semantic=snapmaker_semantic,
+                )
+            except (ValueError, SnapmakerMappingError) as exc:
+                raise SlicerExecutionError(str(exc)) from exc
+        if (job.engine == "snapmakerorca" and (job.settings or {}).get("prime_tower") is not None
+                and str(json.loads(profiles[2]).get("enable_prime_tower", "1")) != "0"):
+            profiles[2] = _apply_orca_prime_tower_position(
+                profiles[2], job.settings["prime_tower"], job.printer_profile)
+        if job.engine == "snapmakerorca" and material_result is not None:
+            # Reuse the existing ordered MakerVault Orca multi-tool palette.
+            # The official U1 fork passed 2- and 4-head *offline* spatial
+            # deposition tests. Each user-owned filament still needs an exact
+            # native machine compatibility and selected-plate temperature
+            # check; T0 must agree with the legacy first-preset payload.
+            from .slicer_snapmaker_adapter import prepare_native_multitool_palette
+            stage = "mapping verified Snapmaker native tool palette"
+            try:
+                palette = prepare_native_multitool_palette(
+                    profiles[0], profiles[2], material_result["filament_profiles"])
+                derived = [
+                    apply_orca_job_overrides(
+                        profiles[2], item, job.plate,
+                        (job.settings or {}).get("plate_objects") or [],
+                        printer_profile=job.printer_profile,
+                    )[1]
+                    for item in palette
+                ]
+                derived[0] = profiles[1]
+                material_result["filament_profiles"] = tuple(derived)
+            except (ValueError, TypeError, UnicodeDecodeError, SnapmakerMappingError) as exc:
+                raise SlicerExecutionError(
+                    "The selected Snapmaker U1 native tool presets or plate temperatures are incompatible: "
+                    + str(exc)) from exc
         if job.engine == "orcaslicer":
             stage = "checking native printer/process compatibility"
             profiles[0] = _execution_printer_profile(
@@ -1064,34 +1304,9 @@ def process_queued_job(job_id):
                     )
                 except (MaterialRoutingError, ValueError) as exc:
                     raise SlicerExecutionError(str(exc)) from exc
-            # Orca 2.5 accepts one X/Y value per plate. Apply the user's
-            # placement after native process and flushing overrides.
-            tower = (job.settings or {}).get("prime_tower")
-            if tower is not None:
-                try:
-                    if not isinstance(tower, dict) or set(tower) != {"x", "y"}:
-                        raise ValueError("Invalid position")
-                    x, y = (tower[axis] for axis in ("x", "y"))
-                    if any(isinstance(v, bool) or not isinstance(v, (int, float))
-                           or not math.isfinite(v) for v in (x, y)):
-                        raise ValueError("Invalid coordinate")
-                    width, depth = trusted_plate_dimensions(job.printer_profile)
-                    native = json.loads(profiles[2])
-                    raw_width = native.get("prime_tower_width", "35")
-                    native_width = float(raw_width[0] if isinstance(raw_width, list) else raw_width)
-                    if not math.isfinite(native_width) or native_width <= 0:
-                        raise ValueError("Invalid native tower width")
-                    # The tower's exact depth is engine-computed after slice.
-                    # The preview is explicitly approximate; use conservative
-                    # border bounds here and retain Orca's own final checks.
-                    if not (0 <= x <= width - native_width and 0 <= y < depth):
-                        raise ValueError("Tower lies beyond the printable bed")
-                    native["wipe_tower_x"] = [str(round(x, 3))]
-                    native["wipe_tower_y"] = [str(round(y, 3))]
-                    profiles[2] = json.dumps(native, ensure_ascii=False,
-                                              separators=(",", ":")).encode("utf-8")
-                except (ValueError, TypeError, KeyError, UnicodeDecodeError) as exc:
-                    raise SlicerExecutionError("Invalid prime tower position for this printer.") from exc
+            # Preserve the existing Orca process mapping exactly.
+            profiles[2] = _apply_orca_prime_tower_position(
+                profiles[2], (job.settings or {}).get("prime_tower"), job.printer_profile)
             if material_result is not None:
                 # The worker protocol checks byte equality between the legacy
                 # first preset and the first member of the ordered palette.
@@ -1269,6 +1484,22 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "Bambu multi-material project settings could not be validated: "
                     + str(exc)) from exc
+        if snapmaker_painted:
+            # Official v2.4.1 U1 source imports painted facet masks only on
+            # component volumes. Preserve all MakerVault source polygons and
+            # the selected owned native tool presets, then pin worker transport
+            # to the exact component + material-vector contract.
+            stage = "assembling source-verified Snapmaker native painted component"
+            from .slicer_snapmaker_painted_project import add_snapmaker_painted_components
+            try:
+                model = add_snapmaker_painted_components(
+                    model, printer=profiles[0], process=profiles[2],
+                    filaments=material_result["filament_profiles"],
+                    colours=display_colours)
+            except (SlicerProfileError,ValueError,TypeError) as exc:
+                raise SlicerExecutionError(
+                    "Snapmaker painted project could not map owned native components: "
+                    + str(exc)) from exc
         if model_format == "stl" and not (prusa_placed_stl or creality_placed_stl) and job.input_asset.sha256 and hashlib.sha256(model).hexdigest() != job.input_asset.sha256:
             raise SlicerExecutionError("Model contents changed since the job was prepared.")
         stage = "executing the isolated slicer worker"
@@ -1287,7 +1518,8 @@ def process_queued_job(job_id):
                                if material_result is not None else None),
             creality_native_project=(material_result is not None and
                                      job.engine == "crealityprint"),
-            native_modifier_project=has_native_modifiers and job.engine != "prusaslicer",
+            native_modifier_project=has_native_modifiers and not snapmaker_painted and job.engine != "prusaslicer",
+            snapmaker_painted_project=snapmaker_painted,
             **({"prusa_placed_stl": True} if prusa_placed_stl else {}),
         )
         if material_result is not None:
@@ -1301,6 +1533,53 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "Multi-colour test G-code did not pass the native tool/extrusion audit."
                 ) from exc
+        if snapmaker_semantic:
+            stage = "auditing native U1 localized support, seam or fuzzy deposition"
+            width, depth = trusted_plate_dimensions(job.printer_profile)
+            try:
+                from .slicer_snapmaker_adapter import semantic_channels
+                if len(source_models) > 1:
+                    from .slicer_snapmaker_semantic_exclusivity import validate_separate_semantic_targets
+                    validate_separate_semantic_targets(
+                        source_models, bed_width=width, bed_depth=depth)
+                for index, source in enumerate(source_models):
+                    channels = semantic_channels(source[0])
+                    if not channels:
+                        continue
+                    texture_channels = tuple(key for key in channels if key != "seam_paint")
+                    if len(texture_channels) == 2:
+                        from .slicer_snapmaker_combined_audit import audit_snapmaker_support_fuzzy
+                        audit_snapmaker_support_fuzzy(
+                            output, source, bed_width=width, bed_depth=depth)
+                    if "seam_paint" in channels:
+                        from .slicer_snapmaker_seam_audit import audit_snapmaker_seam
+                        audit_snapmaker_seam(
+                            output, source, bed_width=width, bed_depth=depth,
+                            base_tool=material_result["native_tool_indices"][index] if material_result else None)
+                    if len(texture_channels) == 1:
+                        from .slicer_snapmaker_semantic_audit import audit_snapmaker_semantic_output
+                        audit_snapmaker_semantic_output(
+                            output, source, bed_width=width, bed_depth=depth,
+                            kind=texture_channels[0])
+            except (ValueError, MaterialGcodeAuditError) as exc:
+                raise SlicerExecutionError(
+                    "Snapmaker 2.4.1 failed the native localized semantic "
+                    "model-region deposition audit.") from exc
+        if snapmaker_painted:
+            stage = "auditing native U1 painted model-region material deposition"
+            from .slicer_snapmaker_paint_audit import audit_snapmaker_painted_plate
+            width, depth = trusted_plate_dimensions(job.printer_profile)
+            try:
+                from .slicer_native_material_palette import native_colour_tool_maps
+                colour_tools = native_colour_tool_maps(
+                    plate, printer_id=job.printer_id, tool_bindings=material_result["tool_bindings"])
+                expected = [{base_tool, *colours.values()} for base_tool, colours in
+                            zip(material_result["native_tool_indices"], colour_tools)]
+                audit_snapmaker_painted_plate(output, source_models, expected,
+                                              bed_width=width, bed_depth=depth)
+            except (ValueError,MaterialGcodeAuditError) as exc:
+                raise SlicerExecutionError(
+                    "Snapmaker 2.4.1 did not deposit every painted material on the source model.") from exc
         if material_result is not None and job.engine == "crealityprint" and selected_creality_multicolor:
             # An operator-selected native machine gate may be accepted only
             # when the real offline worker output contains balanced vendor
@@ -1356,6 +1635,12 @@ def process_queued_job(job_id):
             try:
                 if job.engine == "bambustudio":
                     audit_bambu_variable_layers(output.decode("utf-8"), variable_test)
+                elif job.engine == "snapmakerorca" and len(source_models) > 1:
+                    from .slicer_prusa_spatial_layers import audit_prusa_multi_object_layer_ranges
+                    width, depth = trusted_plate_dimensions(job.printer_profile)
+                    audit_prusa_multi_object_layer_ranges(
+                        output, source_models, bed_width=width, bed_depth=depth,
+                        base_layer_mm=float(json.loads(profiles[2])["layer_height"]))
                 elif job.engine == "prusaslicer":
                     if len(source_models) > 1:
                         from .slicer_prusa_spatial_layers import audit_prusa_multi_object_layer_ranges

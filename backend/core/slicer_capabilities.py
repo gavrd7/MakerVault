@@ -112,6 +112,15 @@ def native_capabilities(engine, version):
                            "ordinary single-filament Creality slicing and "
                            "printer submission are not approved for this mode."),
             }
+    if engine == "snapmakerorca" and version == "2.4.1":
+        for key, reason in {
+            "seam_paint": "Paint seam enforcers and blockers on upright models, including models rotated on the bed. Seam enforcers can share a model with support and texture painting, height bands or plate-space cutters. MakerVault checks outer-wall starts on the base material.",
+            "support_paint": "Paint upright models independently. Use enforcers for manual supports or blockers for automatic supports. Separate horizontal ledges on one upright model can carry opposing masks. Support and fuzzy enforcers can share a two-colour model with native volumes.",
+            "fuzzy_skin_paint": "Paint texture on upright, unscaled models. MakerVault checks the texture paths in the selected region after slicing.",
+            "colour_paint": "Assign two to four native head profiles. Painted and unpainted models can share a plate of up to twelve separately placed models. Each model is checked for its assigned materials.",
+            "variable_layer_profile": "Apply height bands to upright, unscaled models. MakerVault checks extrusion heights separately on each footprint. For multi-tool plates with different layer schedules, disable the prime tower.",
+        }.items():
+            result[key] = {"status": "verified" if key == "variable_layer_profile" else "test_only", "reason": reason}
     if engine == "orcaslicer" and version == "2.5.0":
         result["fuzzy_skin_paint"] = {
             "status": "test_only",

@@ -10,6 +10,8 @@ import math
 
 from PIL import Image
 
+from .slicer_modifier_3mf import negative_primitive_faces
+
 MAX_FACES = 600_000
 MAX_PIXEL_TESTS = 30_000_000
 
@@ -115,35 +117,6 @@ def _patch_lies_on_face(polygon, face):
     return True
 
 
-def _negative_primitive_faces(volume, transform, *, parent_dz=0.0):
-    """Use the exact source primitive and placement convention of native 3MF."""
-    from .slicer_modifier_3mf import _primitive_geometry
-    from .slicer_plate_3mf import _transform
-    verts, faces = _primitive_geometry(volume)
-    if volume.get("coordinate_space") == "world":
-        pose = {
-            "x_mm": volume["x_mm"], "y_mm": volume["y_mm"],
-            "z_mm": volume["z_mm"],
-            "rotation_deg": volume["rotation_xyz_deg"][2],
-            "rotation_xyz_deg": volume["rotation_xyz_deg"][:2],
-            "scale_xyz_percent": volume["scale_xyz_percent"],
-        }
-        matrix = [float(x) for x in _transform(pose, 0, 0).split()]
-        offset = (0, 0, 0)
-        dz = 0.0
-    else:
-        matrix = transform
-        offset = (volume["x_mm"], volume["y_mm"], volume["z_mm"])
-        dz = parent_dz
-    result = []
-    for p in verts:
-        local = [p[i] + offset[i] for i in range(3)]
-        result.append(tuple(sum(matrix[axis+3*i]*local[i] for i in range(3))
-                            + matrix[9+axis] + (dz if axis == 2 else 0)
-                            for axis in range(3)))
-    return [tuple(result[v] for v in face) for face in faces]
-
-
 def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *,
                               plate_volumes=None, model_tools=None, paint_tools=None):
     """Use the same validated STL placement adapter as native preparation.
@@ -193,7 +166,7 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *,
                 scope = None
             else:
                 scope = model_index
-            cutters.append((_negative_primitive_faces(volume, matrix, parent_dz=dz), scope))
+            cutters.append((negative_primitive_faces(volume, matrix, parent_dz=dz), scope))
         tool=(model_tools[model_index] if isinstance(model_tools,(tuple,list))
               and model_index<len(model_tools) else
               0 if bindings is None else
@@ -255,7 +228,7 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *,
         if volume.get("coordinate_space") != "world":
             return {}
         world_ids.add(volume["id"])
-        cutters.append((_negative_primitive_faces(volume, None), None))
+        cutters.append((negative_primitive_faces(volume, None), None))
     if cutters:
         from .slicer_mesh_boolean_thumbnails import render_boolean_mesh_thumbnails
         return render_boolean_mesh_thumbnails(models, model_colours, cutters, painted)

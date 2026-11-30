@@ -1082,6 +1082,48 @@ def _receipt(row):
     }
 
 
+def _snapmaker_native_submission_ready(connection, asset, payload):
+    """Opt in to *transport* of owner-native U1 G-code, not hardware approval.
+
+    Reuse existing Moonraker/Snapmaker adapter, freshness, idle, identity and
+    printer-model compatibility checks. Only exact pinned engine outputs for
+    the printer that was sliced may pass this additional permission gate.
+    """
+    metadata = getattr(asset, "metadata", None) or {}
+    if (metadata.get("engine") != "snapmakerorca" or
+            metadata.get("snapmaker_offline_native") is not True):
+        raise GcodeSubmissionError(
+            "Snapmaker native flags disagree with the selected slicer output; "
+            "transfer is disabled.", 409)
+    if payload.get("snapmaker_unverified_acknowledged") is not True:
+        raise GcodeSubmissionError(
+            "Acknowledge unverified Snapmaker U1 hardware and toolhead behaviour "
+            "before explicitly uploading or starting native G-code.", 409)
+    if (metadata.get("generated_by") != "makervault-slicer" or
+            metadata.get("engine_version") != "2.4.1" or
+            not metadata.get("slice_job_id") or
+            str(metadata.get("printer_id")) != str(connection.printer_id)):
+        raise GcodeSubmissionError(
+            "Snapmaker G-code must belong to a completed exact-version native "
+            "slice for the selected printer.", 409)
+    if connection.adapter not in {"snapmaker", "moonraker"}:
+        raise GcodeSubmissionError(
+            "Snapmaker native G-code requires the selected printer's "
+            "Snapmaker/Moonraker storage and start connection.", 409)
+    printer = getattr(connection, "printer", None)
+    model = " ".join((
+        str(getattr(printer,"model","") or ""),
+        str(getattr(getattr(printer,"catalog_model",None),"name","") or ""),
+    )).casefold()
+    maker = str(getattr(getattr(printer,"printer_manufacturer",None),"name","") or "").casefold()
+    if not (re.search(r"(?<![a-z0-9])u1(?![a-z0-9])", model) and
+            ("snapmaker" in model or "snapmaker" in maker)):
+        raise GcodeSubmissionError(
+            "Snapmaker U1 native G-code cannot be transferred to another "
+            "printer model; verify the selected printer's identity.", 409)
+    return True
+
+
 def submit(connection, user, payload):
     if not isinstance(payload, dict):
         raise GcodeSubmissionError("Submission must be a JSON object.", 400)
@@ -1119,13 +1161,17 @@ def submit(connection, user, payload):
         asset = FileAsset.objects.filter(owner=user, pk=aid, superseded_by__isnull=True).first()
         if not asset or (asset.metadata or {}).get("extension") != ".gcode":
             raise GcodeSubmissionError("Select an owned, current plain-text G-code file.", 404)
+        snapmaker_native_submission = _snapmaker_native_submission_ready(
+            connection, asset, payload) if (
+                (asset.metadata or {}).get("snapmaker_offline_native") is True or
+                (asset.metadata or {}).get("engine") == "snapmakerorca") else False
         if (asset.metadata or {}).get("prusa_offline_native") is True:
             raise GcodeSubmissionError(
                 "Prusa offline native toolchange G-code has no approved physical "
                 "printer compatibility; upload and print start are disabled.", 409)
         # Experimental multicolour slices are offline evidence only.
         # No opt-in, adapter flag or CFS acknowledgement bypasses this guard.
-        if (asset.metadata or {}).get("multi_material_test") is True:
+        if (asset.metadata or {}).get("multi_material_test") is True and not snapmaker_native_submission:
             # The sole exception is a deliberately small, explicitly
             # confirmed K2 hardware validation. It is revalidated against
             # the owned saved job, exact G-code and fresh slots before start.
@@ -1140,22 +1186,22 @@ def submit(connection, user, payload):
                     "Complete manufacturer-specific toolchange verification first.", 409
                 )
             _supervised_creality_test_preflight(connection, user, asset, payload)
-        if (asset.metadata or {}).get("variable_layer_test") is True:
+        if (asset.metadata or {}).get("variable_layer_test") is True and not snapmaker_native_submission:
             raise GcodeSubmissionError(
                 "Variable layer-height test G-code is not approved for printer upload "
                 "or print start. Verify the native Orca layer transitions first.", 409
             )
-        if (asset.metadata or {}).get("support_paint_test") is True:
+        if (asset.metadata or {}).get("support_paint_test") is True and not snapmaker_native_submission:
             raise GcodeSubmissionError(
                 "Painted-support test G-code is not approved for printer upload "
                 "or print start. Verify native support paths first.", 409
             )
-        if (asset.metadata or {}).get("seam_paint_test") is True:
+        if (asset.metadata or {}).get("seam_paint_test") is True and not snapmaker_native_submission:
             raise GcodeSubmissionError(
                 "Painted-seam test G-code is not approved for printer upload "
                 "or print start. Verify native seam placement first.", 409
             )
-        if (asset.metadata or {}).get("fuzzy_skin_paint_test") is True:
+        if (asset.metadata or {}).get("fuzzy_skin_paint_test") is True and not snapmaker_native_submission:
             raise GcodeSubmissionError(
                 "Selective fuzzy skin test G-code is not approved for printer upload "
                 "or print start. Verify painted-only surface texture first.", 409

@@ -19,7 +19,7 @@ from .slicer_native_material_palette import (
 def plan_native_multimaterial(job, *, settings=None):
     settings = (job.settings or {}) if settings is None else settings
     objects = settings.get("plate_objects") or []
-    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio"} or not 1 <= len(objects) <= 12:
+    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"} or not 1 <= len(objects) <= (200 if job.engine == "snapmakerorca" else 12):
         raise MaterialRoutingError("Multi-colour slicing requires a compatible native 3MF engine.")
     if any(not isinstance(item, dict) for item in objects):
         raise MaterialRoutingError("Multi-colour models are invalid.")
@@ -46,7 +46,23 @@ def plan_native_multimaterial(job, *, settings=None):
     connections = PrinterConnection.objects.filter(
         printer_id=job.printer_id, enabled=True,
     )
-    topology = offline_material_system(connections, printer=getattr(job, "printer", None))
+    if job.engine == "snapmakerorca":
+        # The official native machine profile is authoritative for the
+        # *offline slicer* tool architecture. Hardware discovery and
+        # physical printer submission are independent gates. In particular,
+        # U1's four extruders cannot be inferred from a feeder/AMS model or
+        # from a hard-coded material slot count.
+        from .slicer_snapmaker_adapter import native_tool_topology
+        from .slicer_native_resolution import resolved_native_profile
+        try:
+            topology = native_tool_topology(
+                resolved_native_profile(job.printer_profile))["topology"]
+        except (ValueError, TypeError, OSError) as exc:
+            raise MaterialRoutingError(
+                "The selected Snapmaker native printer has no verifiable logical tool topology."
+            ) from exc
+    else:
+        topology = offline_material_system(connections, printer=getattr(job, "printer", None))
     profile_rows = settings.get("slot_filament_profiles") or []
     primary_slots = {
         row.get("slot_id") for row in profile_rows
@@ -129,7 +145,7 @@ def plan_native_multimaterial(job, *, settings=None):
 
 
 def prepare_job_multimaterial(job, source_models, *, bed_width, bed_depth):
-    if job.engine not in {"orcaslicer", "bambustudio"}:
+    if job.engine not in {"orcaslicer", "bambustudio", "snapmakerorca"}:
         raise MaterialRoutingError("Native 3MF palette preparation requires Orca or Bambu Studio.")
     topology, bindings, profiles = plan_native_multimaterial(job)
     result = prepare_multimaterial_plate(
