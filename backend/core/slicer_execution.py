@@ -458,8 +458,10 @@ def _validate_plate_execution(job):
                 kind = channels[0]
                 if kind == "support_paint":
                     paint = validate_support_paint(item[kind])
-                    if paint["version"] != 2 or any(r["slot"] != 0 for r in paint["regions"]):
-                        raise ValueError("Only native manual support enforcers have spatial qualification.")
+                    if paint["version"] != 2 or not paint["regions"] or {
+                            r["slot"] for r in paint["regions"]} not in ({0}, {1}):
+                        raise ValueError(
+                            "Native Elegoo supports one enforcer or blocker mode per source model.")
                 elif kind == "seam_paint":
                     from .slicer_snapmaker_seam_audit import snapmaker_seam_direction
                     paint, face = snapmaker_seam_direction(item)
@@ -1609,14 +1611,23 @@ def process_queued_job(job_id):
                     "Native Elegoo CANVAS G-code does not deposit each assigned "
                     "filament inside its intended model.") from exc
         if elegoo_support:
-            stage = "auditing native Elegoo painted support deposition"
-            from .slicer_snapmaker_semantic_audit import audit_snapmaker_semantic_output
+            stage = "auditing native Elegoo support paint source regions"
             width, depth = trusted_plate_dimensions(job.printer_profile)
             try:
-                audit_snapmaker_semantic_output(output, source_models[0],
-                    bed_width=width, bed_depth=depth, kind="support_paint")
+                blocked = {region["slot"] for region in
+                           (source_models[0][0].get("support_paint") or {}).get("regions", [])} == {1}
+                if blocked:
+                    from .slicer_elegoo_support_blocker_audit import audit_elegoo_support_blocker
+                    audit_elegoo_support_blocker(
+                        output, source_models[0], bed_width=width, bed_depth=depth)
+                else:
+                    from .slicer_snapmaker_semantic_audit import audit_snapmaker_semantic_output
+                    audit_snapmaker_semantic_output(
+                        output, source_models[0], bed_width=width, bed_depth=depth,
+                        kind="support_paint")
             except (ValueError, MaterialGcodeAuditError) as exc:
-                raise SlicerExecutionError("Elegoo native painted support produced no verified support paths.") from exc
+                raise SlicerExecutionError(
+                    "Elegoo native support painting failed source-local G-code verification.") from exc
         if elegoo_semantic_channels & {"seam_paint", "fuzzy_skin_paint"}:
             stage = "auditing native Elegoo painted seam or fuzzy source regions"
             width, depth = trusted_plate_dimensions(job.printer_profile)
