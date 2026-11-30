@@ -16,11 +16,26 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apprun", required=True, type=Path)
     p.add_argument("--profiles", required=True, type=Path)
-    p.add_argument("--kind", choices=("support", "support-blocker", "seam", "fuzzy"), required=True)
+    p.add_argument("--kind", choices=("support", "support-blocker", "seam", "seam-faces", "fuzzy"), required=True)
     args = p.parse_args()
     originals = native_profiles(args.profiles, "cc2")
     if str(originals["printer"].get("support_mms")) != "1":
         p.error("Expected original CC2 native machine profile")
+    if args.kind == "seam-faces":
+        from slicer_worker.snapmaker_semantic_probe import probe_native_seam_faces
+        raw = {name: json.dumps(originals[name]).encode("utf-8")
+               for name in ("printer", "filament", "process")}
+        evidence = probe_native_seam_faces(
+            args.apprun.resolve(strict=True), raw["printer"],
+            raw["filament"], raw["process"],
+            directions=("back", "left", "right"))
+        print(json.dumps({
+            "engine": "elegooslicer",
+            "official_profile": "Elegoo Centauri Carbon 2 0.4 nozzle",
+            "native_seam_face_research": evidence["native_seam_face_research"],
+            "printer_submission_verified": False,
+        }, sort_keys=True))
+        return
     if args.kind == "support-blocker":
         from slicer_worker.snapmaker_semantic_probe import probe_native_support_blocker
         raw = {name: json.dumps(originals[name]).encode("utf-8")
