@@ -1269,8 +1269,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   }, [profileModal, officialVendor, officialProfileVersion, form.engine, importKind,
       selectedPrinter?.id, selectedPrinter?.model, selectedPrinter?.name]);
   useEffect(() => {
-    if (profileModal !== "search" || form.engine !== "orcaslicer" ||
-        importKind !== "filament") {
+    if (profileModal !== "search" || importKind !== "filament") {
       setOfficialBrands([]);setOfficialBrand("");return undefined;
     }
     let active = true;
@@ -1293,7 +1292,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       if (q.length > 80) throw new Error("Search terms must not exceed 80 characters.");
       const params = new URLSearchParams({q, kind:importKind,vendor:officialVendor,
         engine:form.engine,version:officialProfileVersion});
-      if (form.engine==="orcaslicer" && importKind==="filament") {
+      if (importKind==="filament") {
         params.set("unified_filaments","1");
         if (officialBrand) params.set("brand",officialBrand);
       }
@@ -2205,21 +2204,12 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           </label>
           {importKind === "filament" ? (
             <label>Filament manufacturer
-              {form.engine === "orcaslicer" ? (
-                <select aria-label="Filament manufacturer" value={officialBrand}
-                  disabled={officialBusy || !officialVendors.length}
-                  onChange={e=>{setOfficialBrand(e.target.value);setOfficialResults(null);}}>
-                  <option value="">All manufacturers</option>
-                  {officialBrands.map(brand=><option key={brand} value={brand}>{brand}</option>)}
-                </select>
-              ) : (
-                <select aria-label="Filament manufacturer" value={officialVendor}
-                  disabled={officialBusy || !officialVendors.length}
-                  onChange={e=>{setOfficialVendor(e.target.value);setOfficialResults(null);}}>
-                  {officialVendors.map(vendor=><option key={vendor.id} value={vendor.id}>{vendor.label}</option>)}
-                  {!officialVendors.length && <option value="">No manufacturers loaded</option>}
-                </select>
-              )}
+              <select aria-label="Filament manufacturer" value={officialBrand}
+                disabled={officialBusy || !officialVendors.length}
+                onChange={e=>{setOfficialBrand(e.target.value);setOfficialResults(null);}}>
+                <option value="">All manufacturers</option>
+                {officialBrands.map(brand=><option key={brand} value={brand}>{brand}</option>)}
+              </select>
             </label>
           ) : (
             <>
@@ -2256,8 +2246,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           </label>
           <div className="full settingsActions">
             <button type="submit" disabled={officialBusy || !officialVendors.length ||
-                (form.engine==="orcaslicer" && importKind==="filament"
-                  ? !officialSourceInfo : !officialVendor)}>
+                (importKind==="filament" ? !officialSourceInfo : !officialVendor)}>
               {officialBusy ? "Searching…" : "Search official profiles"}
             </button>
           </div>
@@ -2265,7 +2254,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         <div className="full settingsActions slicerOfficialImportAlternative"><button type="button" onClick={() => { setProfileModal("import"); setOfficialError(""); }}>Import native profile file instead</button></div>
         {officialError && <p className="integrationError" role="alert">{officialError}</p>}
         {officialImportNotice && <p role="status" className="slicerProfileImportNotice">{officialImportNotice}</p>}
-        {form.engine==="orcaslicer" && importKind==="filament" &&
+        {importKind==="filament" &&
           <p className="slicerPlateHint">Native filament presets from every available official Orca manufacturer catalogue are imported
             from the selected OrcaSlicer release. Preset dependencies are checked automatically.</p>}
         {officialResults && <div className="printingStack" role="region" aria-label="Official profile search results">
