@@ -76,7 +76,8 @@ def validate_snapmaker_painted_components(project, *, printer, process, filament
                 reserve_bytes=256*1024*1024,expansion_factor=4)
             if expansion_limit is None:
                 expansion_limit=model_input_budget()*4
-            if (len(names)!=5 or set(names)!=_PARTS or
+            optional_ranges = {"Metadata/layer_config_ranges.xml"} if len(filaments) == 2 else set()
+            if (len(set(names)) != len(names) or set(names) not in (_PARTS, _PARTS | optional_ranges) or
                     any(entry.file_size>expansion_limit or entry.file_size==0
                         or entry.is_dir() for entry in parts_info) or
                     sum(entry.file_size for entry in parts_info)>expansion_limit):
@@ -129,7 +130,7 @@ def validate_snapmaker_painted_components(project, *, printer, process, filament
         if resources is None or build is None:
             raise WorkerError("Snapmaker painted 3MF has no native mesh and build.")
         objects=resources.findall(_NS+"object")
-        if len(objects) == 3:
+        if len(objects) == 3 and "Metadata/layer_config_ranges.xml" not in parts:
             _validate_painted_region(parts, model, objects, n)
             return "painted_region"
         items=build.findall(_NS+"item")
@@ -162,9 +163,9 @@ def validate_snapmaker_painted_components(project, *, printer, process, filament
         parts["Metadata/model_settings.config"]=ET.tostring(manifest,encoding="utf-8")
         with io.BytesIO() as unwrapped:
             with zipfile.ZipFile(unwrapped,"w",compression=zipfile.ZIP_DEFLATED) as archive:
-                for name in ("3D/3dmodel.model","Metadata/model_settings.config",
-                             "[Content_Types].xml","_rels/.rels"):
-                    archive.writestr(name,parts[name])
+                for name, data in parts.items():
+                    if name != "Metadata/project_settings.config":
+                        archive.writestr(name, data)
             validate_worker_3mf(unwrapped.getvalue(), native_tool_count=n, allow_snapmaker_semantics=True)
     except WorkerError:
         raise

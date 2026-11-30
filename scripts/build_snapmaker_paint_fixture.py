@@ -215,14 +215,20 @@ def build_painted_region(kind):
     from core.slicer_modifier_3mf import export_modifier_3mf_fixture
     from core.slicer_snapmaker_painted_project import add_snapmaker_painted_components
     _, (model, raw) = build(2, return_source=True)
-    model["modifier_volumes"] = [{
-        "id": "40452d61-45ac-42c8-b5ce-93422f903acf", "shape": "box", "kind": kind,
-        "coordinate_space": "world", "x_mm": -35, "y_mm": 0, "z_mm": 10,
-        "width_mm": 10, "depth_mm": 10, "height_mm": 10,
-        "rotation_xyz_deg": [0, 0, 0], "scale_xyz_percent": [100, 100, 100],
-        "settings": {"sparse_infill_density": 80} if kind == "modifier" else {},
-    }]
-    project = export_modifier_3mf_fixture(
+    if kind == "layer_bands":
+        from scripts.build_snapmaker_u1_fixture import VARIABLE_LAYER_BANDS
+        model["variable_layer_profile"] = {"version": 1, "bands": VARIABLE_LAYER_BANDS}
+        builder = build_plate_3mf
+    else:
+        builder = export_modifier_3mf_fixture
+        model["modifier_volumes"] = [{
+            "id": "40452d61-45ac-42c8-b5ce-93422f903acf", "shape": "box", "kind": kind,
+            "coordinate_space": "world", "x_mm": -35, "y_mm": 0, "z_mm": 10,
+            "width_mm": 10, "depth_mm": 10, "height_mm": 10,
+            "rotation_xyz_deg": [0, 0, 0], "scale_xyz_percent": [100, 100, 100],
+            "settings": {"sparse_infill_density": 80} if kind == "modifier" else {},
+        }]
+    project = builder(
         [(model, raw)], bed_width=220, bed_depth=220,
         native_tool_indices=[0], native_colour_tools=[{1: 1}])
     filament = b'{"name":"Snapmaker PLA Basic @U1","filament_type":["PLA"],"filament_diameter":["1.75"]}'
@@ -245,7 +251,7 @@ def main():
                         help="Native capability isolation: exact full face rather than partial inset polygon")
     parser.add_argument("--project-palette", action="store_true",
                         help="Research project vectors with optional native marker (direct CLI only)")
-    parser.add_argument("--painted-region", choices=("modifier", "negative"))
+    parser.add_argument("--painted-region", choices=("modifier", "negative", "layer_bands"))
     args = parser.parse_args()
     if args.output.exists() or args.output.is_symlink():
         parser.error("Output fixture already exists.")

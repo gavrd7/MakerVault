@@ -520,10 +520,12 @@ jobs:
           done
       - name: Verify two painted tools with a native density region or cutout
         run: |
-          for kind in modifier negative; do
+          for kind in modifier negative layer_bands; do
+            check=--verify-painted-region
+            if [ "$kind" = layer_bands ]; then check=--verify-variable-layers; fi
             model="/tmp/u1-painted-region-${kind}.3mf"
             python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --painted-region "$kind" --output "$model"
-            PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-painted 2 --verify-painted-region --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model "$model"
+            PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-painted 2 "$check" --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model "$model"
           done
 
       - name: Probe native U1 project vectors with two painted tools

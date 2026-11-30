@@ -64,7 +64,8 @@ def add_snapmaker_painted_components(project, *, printer, process, filaments, co
     try:
         with zipfile.ZipFile(io.BytesIO(project)) as archive:
             filenames = archive.namelist()
-            if len(filenames) != 4 or set(filenames) != _ALLOWED:
+            optional_ranges = {"Metadata/layer_config_ranges.xml"} if len(filaments) == 2 else set()
+            if len(set(filenames)) != len(filenames) or set(filenames) not in (_ALLOWED, _ALLOWED | optional_ranges):
                 raise SlicerProfileError("Snapmaker native painted project needs an ordinary one-model 3MF.")
             parts = {name:archive.read(name) for name in filenames}
         root = safe_xml_fromstring(parts["3D/3dmodel.model"])

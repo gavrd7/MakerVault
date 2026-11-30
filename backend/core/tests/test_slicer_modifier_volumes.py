@@ -119,12 +119,13 @@ class ModifierDraftContractTests(SimpleTestCase):
             VERIFIED_NATIVE_NEGATIVE_VERSIONS,
         )
         versions = {
+            "snapmakerorca": "2.4.1",
             "orcaslicer": "2.5.0",
             "crealityprint": "7.3.1",
             "bambustudio": "02.09.01.70",
         }
         self.assertEqual(VERIFIED_NATIVE_COMPOSITE_VERSIONS, versions)
-        self.assertEqual(VERIFIED_NATIVE_NEGATIVE_VERSIONS, {**versions, "snapmakerorca": "2.4.1"})
+        self.assertEqual(VERIFIED_NATIVE_NEGATIVE_VERSIONS, versions)
         for engine, version in versions.items():
             negative = box(kind="negative", settings={}, coordinate_space="world",
                            rotation_xyz_deg=[0, 0, 0],

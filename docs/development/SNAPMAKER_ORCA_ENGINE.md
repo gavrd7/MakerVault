@@ -93,7 +93,9 @@ The official 2.4.1 Linux binary runs through MakerVault’s existing isolated Or
 
 One two-colour painted model can also carry an independent box density modifier or negative box. The official worker deposited both materials and measured 3,415 paths in the density region and zero inside the cutout. Per-job checks cover both tool deposition and the requested volume.
 
-Remaining boundaries include multiple colour-painted models on one plate, other painted-volume combinations, and variable layers together with multi-tool paint. A single-nozzle flushing matrix has no established U1 independent-head mapping. Future printers with more tools require their own native profiles and qualification.
+A two-colour model also supports independent height bands. The worker measured 0.12 mm layers from Z 2–8 mm and 0.24 mm from Z 11–17 mm with both tools depositing on the model.
+
+Remaining boundaries include multiple colour-painted models on one plate, additional combinations of paint with volumes, and layer bands with three or four tools. A single-nozzle flushing matrix has no established U1 independent-head mapping. Future printers with more tools require their own native profiles and qualification.
 
 ## Development strategy
 

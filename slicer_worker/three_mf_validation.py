@@ -202,7 +202,8 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
     # Accept only simple, bounded per-object layer heights, never script keys.
     if layer_ranges is not None:
         if len(objects) != 1 or (native_tool_count is not None and not (
-                allow_creality_layer_ranges or allow_bambu_layer_ranges)):
+                allow_creality_layer_ranges or allow_bambu_layer_ranges or
+                (allow_snapmaker_semantics and native_tool_count == 2))):
             raise WorkerError("Native variable layer test requires an approved single object.")
         try:
             layer_root = ET.fromstring(layer_ranges)

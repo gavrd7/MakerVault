@@ -569,7 +569,9 @@ def _validate_plate_execution(job):
         prusa_native = job.engine == "prusaslicer" and job.engine_version == "2.9.7"
         if (len(objects) != 1 and (not prusa_native or len(objects) > 200)) or (
                 settings.get("multi_material_test") and
-                job.engine not in {"crealityprint", "bambustudio"}):
+                job.engine not in {"crealityprint", "bambustudio"} and not (
+                    job.engine == "snapmakerorca" and len(objects) == 1 and
+                    bool((objects[0].get("colour_paint") or {}).get("regions")))):
             raise SlicerExecutionError(
                 "Variable layer slicing requires one model (Prusa 2.9.7 admits up to 200 separately audited models).")
         # Genuine Prusa binary evidence and the existing per-object G-code
@@ -662,7 +664,7 @@ def _validate_plate_execution(job):
             ((row.get("support_paint") or {}).get("regions") and not painted_single) or
             ((row.get("seam_paint") or {}).get("regions") and not painted_single) or
             ((row.get("fuzzy_skin_paint") or {}).get("regions") and not painted_single) or
-            (row.get("variable_layer_profile") or {}).get("bands")
+            ((row.get("variable_layer_profile") or {}).get("bands") and not painted_single)
             for row in objects
         ):
             raise SlicerExecutionError(
@@ -687,8 +689,9 @@ def _validate_plate_execution(job):
             raise SlicerExecutionError(
                 "Snapmaker multi-tool slicing requires native independent toolheads "
                 "matching the selected printer material connection.")
-        if painted_single and objects[0].get("modifier_volumes") and len(bindings) != 2:
-            raise SlicerExecutionError("A painted Snapmaker region requires two mapped materials.")
+        if (painted_single and len(bindings) != 2 and
+                (objects[0].get("modifier_volumes") or (objects[0].get("variable_layer_profile") or {}).get("bands"))):
+            raise SlicerExecutionError("Snapmaker painted volumes and layer bands require two mapped materials.")
         if (not 2 <= len(bindings) <= min(4, native["native_tool_count"])):
             raise SlicerExecutionError(
                 "Snapmaker 2.4.1 has offline deposition proof for two to four "
