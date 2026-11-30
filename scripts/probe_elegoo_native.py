@@ -20,7 +20,7 @@ def resolve_profile(root, manifest, kind, name, seen=()):
     if name in seen or len(seen) >= 16:
         raise ValueError("Circular or excessively deep native profile inheritance")
     index = {row["name"]: row["sub_path"] for row in manifest[kind + "_list"]}
-    base = (root / "Elegoo").resolve()
+    base = (root / manifest["name"]).resolve()
     path = (base / index[name]).resolve()
     if not path.is_relative_to(base) or path.suffix != ".json":
         raise ValueError("Invalid native profile path")
@@ -35,9 +35,13 @@ def resolve_profile(root, manifest, kind, name, seen=()):
     return payload
 
 
-def native_profiles(root, model):
-    manifest = json.loads((root / "Elegoo.json").read_text(encoding="utf-8-sig"))
-    machine = resolve_profile(root, manifest, "machine", MODELS[model])
+def native_profiles(root, model, vendor="Elegoo"):
+    if not vendor or Path(vendor).name != vendor or vendor in {".", ".."}:
+        raise ValueError("Invalid vendor catalogue name")
+    manifest = json.loads((root / (vendor + ".json")).read_text(encoding="utf-8-sig"))
+    if manifest.get("name") != vendor:
+        raise ValueError("Native catalogue identity mismatch")
+    machine = resolve_profile(root, manifest, "machine", MODELS.get(model, model) if vendor == "Elegoo" else model)
     process = resolve_profile(root, manifest, "process", machine["default_print_profile"])
     filament = resolve_profile(root, manifest, "filament", machine["default_filament_profile"][0])
     return {"printer": machine, "process": process, "filament": filament}
@@ -48,7 +52,8 @@ def main():
     parser.add_argument("--apprun", type=Path, required=True)
     parser.add_argument("--profiles", type=Path, required=True)
     parser.add_argument("--model", type=Path, required=True)
-    parser.add_argument("--printer", choices=MODELS, default="cc")
+    parser.add_argument("--vendor", default="Elegoo", help="Native upstream catalogue name")
+    parser.add_argument("--printer", default="cc", help="Exact native machine profile name (or cc/cc2 for Elegoo)")
     args = parser.parse_args()
     from slicer_worker.orca_runner import run_orca
     from scripts.probe_snapmaker_native import verify_gcode
@@ -56,7 +61,7 @@ def main():
     model = args.model.resolve(strict=True)
     if model.suffix.lower() != ".stl":
         parser.error("Baseline qualification requires an STL fixture")
-    profiles = native_profiles(args.profiles, args.printer)
+    profiles = native_profiles(args.profiles, args.printer, args.vendor)
     with tempfile.TemporaryDirectory(prefix="elegoo-native-") as tmp:
         workdir = Path(tmp)
         shutil.copyfile(model, workdir / "input.stl")
