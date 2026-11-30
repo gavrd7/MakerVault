@@ -1,4 +1,4 @@
-name: Elegoo Slicer native CLI research (not production approval)
+name: Elegoo Slicer official native CLI acceptance
 
 on:
   pull_request:
@@ -6,7 +6,9 @@ on:
       - "backend/core/slicer_elegoo*.py"
       - "backend/core/slicer_native_filament_catalogues.py"
       - "scripts/probe_elegoo_native.py"
-      - "slicer_worker/orca_runner.py"
+      - "slicer_worker/**"
+      - "backend/core/slicer_execution.py"
+      - "backend/core/slicer_official_chain.py"
       - ".github/workflows/elegoo-native-smoke.yml"
   workflow_dispatch:
 
@@ -25,10 +27,8 @@ jobs:
           set -euo pipefail
           url="https://github.com/elegooofficial/ElegooSlicer/releases/download/v1.5.3.5/ElegooSlicer_Linux_V1.5.3.5.AppImage"
           curl --fail --location --retry 3 --max-time 300 -o /tmp/elegoo-official.AppImage "$url"
-          test "$(stat -c %s /tmp/elegoo-official.AppImage)" -gt 50000000
-          sha256sum /tmp/elegoo-official.AppImage | tee /tmp/elegoo-native-release-sha256.txt
-          echo "Unreviewed official AppImage SHA-256 (NOT YET PINNED):" >> "$GITHUB_STEP_SUMMARY"
-          cat /tmp/elegoo-native-release-sha256.txt >> "$GITHUB_STEP_SUMMARY"
+          test "$(stat -c %s /tmp/elegoo-official.AppImage)" -eq 153942520
+          echo "7b3b3f08e0d0d51bb472c85865d1be9b0c28385423daba1cb0c3b225d0101afc  /tmp/elegoo-official.AppImage" | sha256sum --check
           chmod 0500 /tmp/elegoo-official.AppImage
           mkdir -p /tmp/elegoo-extract
           cd /tmp/elegoo-extract
@@ -73,7 +73,7 @@ jobs:
             --profiles "$ELEGOO_NATIVE_PROFILES" \
             --model slicer_worker/fixtures/tetrahedron.stl \
             --vendor Creality --printer 'Creality K1 (0.4 nozzle)'
-      - name: Record research-only qualification boundary
+      - name: Record native qualification boundary
         if: always()
         run: |
-          echo "Research-only native CLI fixture. This does not approve the binary digest, installer, CANVAS/AMS/CFS mappings, or real printer upload/start." >> "$GITHUB_STEP_SUMMARY"
+          echo "Pinned-binary native CLI regression. Real printer CANVAS/AMS/CFS mappings, firmware delivery and full shared-editor parity require separate qualification." >> "$GITHUB_STEP_SUMMARY"
