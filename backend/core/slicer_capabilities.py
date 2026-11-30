@@ -132,6 +132,22 @@ def native_capabilities(engine, version):
                        "and physical CANVAS filament changes remain subject to real-binary "
                        "and hardware qualification."),
         }
+        result["seam_paint"] = {
+            "status": "test_only",
+            "reason": ("Single upright native 1.5.3.5 Elegoo model with one painted "
+                       "vertical seam enforcer. The original 3MF facet mask is "
+                       "preserved and native exterior-wall starts must pass "
+                       "a per-face G-code audit before storage. Seam blockers "
+                       "and overlapping paint channels remain unqualified."),
+        }
+        result["fuzzy_skin_paint"] = {
+            "status": "test_only",
+            "reason": ("Single upright, unscaled native 1.5.3.5 Elegoo model "
+                       "with one vertical fuzzy-skin patch region. Source-local "
+                       "short outer-wall segments must exceed smooth exterior "
+                       "controls in native G-code. Mixed channels and physical "
+                       "printer qualification remain outstanding."),
+        }
         result["support_paint"] = {
             "status": "test_only",
             "reason": ("Native manual support enforcers passed localized official Elegoo G-code A/B. "
