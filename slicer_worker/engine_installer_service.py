@@ -338,6 +338,7 @@ def release_catalogue():
                 continue
             if not isinstance(documents, list):
                 continue
+            seen_versions = set()
             for release in documents:
                 if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
                     continue
@@ -345,6 +346,8 @@ def release_catalogue():
                 if not isinstance(tag, str) or not tag.startswith("v") or not ELEGOO_RELEASE_VERSION.fullmatch(tag[1:]):
                     continue
                 version = tag[1:]
+                if version in seen_versions:
+                    continue
                 expected_names = {
                     f"ElegooSlicer_Linux_V{version}.AppImage",
                     f"ElegooSlicer_Linux_Ubuntu2404_V{version}.AppImage",
@@ -374,6 +377,8 @@ def release_catalogue():
                         "notes": f"Official Elegoo Slicer {version} (native fork)",
                         "asset_size": size,
                     })
+                    seen_versions.add(version)
+                    break
             continue
         if engine in {"snapmakerorca", "orcaslicer"}:
             # Stable publisher-signed-by-metadata asset identity, with an
@@ -393,6 +398,7 @@ def release_catalogue():
                 continue
             if not isinstance(documents, list):
                 continue
+            seen_versions = set()
             for release in documents:
                 if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
                     continue
@@ -401,6 +407,8 @@ def release_catalogue():
                         or not VERSION.fullmatch(tag[1:])):
                     continue
                 version = tag[1:]
+                if version in seen_versions:
+                    continue
                 # The reviewed MakerVault 2.5.0 and stock upstream 2.5.0
                 # share the same version identifier but not executable bytes.
                 # Store versions are keyed by version, so never list two
@@ -442,6 +450,8 @@ def release_catalogue():
                         "notes": f"Official {('Snapmaker Orca' if engine == 'snapmakerorca' else 'OrcaSlicer')} {version}",
                         "asset_size": size,
                     })
+                    seen_versions.add(version)
+                    break
             continue
         url = "https://api.github.com/repos/" + repo + "/releases?per_page=10"
         with _request(url) as response:
