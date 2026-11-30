@@ -58,6 +58,8 @@ def main():
                         help="Validate the actual isolated worker job envelope")
     parser.add_argument("--vendor", default="Elegoo", help="Native upstream catalogue name")
     parser.add_argument("--printer", default="cc", help="Exact native machine profile name (or cc/cc2 for Elegoo)")
+    parser.add_argument("--multi-object", action="store_true",
+                        help="Slice native two-object 3MF with independent settings")
     args = parser.parse_args()
     from slicer_worker.orca_runner import run_orca
     from scripts.probe_snapmaker_native import verify_gcode
@@ -65,6 +67,23 @@ def main():
     model = args.model.resolve(strict=True)
     if model.suffix.lower() != ".stl":
         parser.error("Baseline qualification requires an STL fixture")
+    input_blob = model.read_bytes()
+    model_format = "stl"
+    if args.multi_object:
+        from core.slicer_plate_3mf import build_plate_3mf
+        from slicer_worker.three_mf_validation import validate_worker_3mf
+        objects = [
+            ({"instance_id": f"elegoo-two-model-{i}", "x_mm": x, "y_mm": 0,
+              "z_mm": 0, "rotation_deg": 0, "scale_percent": 100,
+              "rotation_xyz_deg": [0, 0], "scale_xyz_percent": [100, 100, 100],
+              "process_overrides": {"wall_loops": 2 + i,
+                                    "sparse_infill_density": 15 + 20 * i}},
+             input_blob)
+            for i, x in enumerate((-35, 35))
+        ]
+        input_blob = build_plate_3mf(objects, bed_width=220, bed_depth=220)
+        validate_worker_3mf(input_blob)
+        model_format = "3mf"
     profiles = native_profiles(args.profiles, args.printer, args.vendor)
     if args.validate_worker_envelope:
         # Exercise the production worker's request validation, not a
@@ -76,21 +95,21 @@ def main():
             "job_id": str(uuid.uuid4()),
             "engine": "elegooslicer",
             "engine_version": VERSION,
-            "model_format": "stl",
-            "model": packed(model.read_bytes()),
+            "model_format": model_format,
+            "model": packed(input_blob),
             "printer_profile": packed(json.dumps(profiles["printer"]).encode()),
             "filament_profile": packed(json.dumps(profiles["filament"]).encode()),
             "process_profile": packed(json.dumps(profiles["process"]).encode()),
         }
         decoded = _decode_payload(payload)
-        if decoded["model"] != model.read_bytes() or any(
+        if decoded["model"] != input_blob or any(
             json.loads(decoded[field + "_profile"]) != profiles[field]
             for field in ("printer", "filament", "process")
         ):
             raise ValueError("Elegoo worker job changed during native decoding")
     with tempfile.TemporaryDirectory(prefix="elegoo-native-") as tmp:
         workdir = Path(tmp)
-        shutil.copyfile(model, workdir / "input.stl")
+        (workdir / ("input." + model_format)).write_bytes(input_blob)
         for kind, profile in profiles.items():
             (workdir / (kind + ".json")).write_text(json.dumps(profile), encoding="utf-8")
         result = run_orca(runtime, workdir, timeout_seconds=180)
