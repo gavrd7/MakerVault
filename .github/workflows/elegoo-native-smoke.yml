@@ -63,7 +63,7 @@ jobs:
           PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" \
-            --model slicer_worker/fixtures/tetrahedron.stl --printer cc --validate-worker-envelope2
+            --model slicer_worker/fixtures/tetrahedron.stl --printer cc2 --validate-worker-envelope
       - name: Probe third-party Creality K1 native source profiles
         shell: bash
         run: |
