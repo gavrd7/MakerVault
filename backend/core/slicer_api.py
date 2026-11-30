@@ -1524,7 +1524,7 @@ def official_profiles(request):
                                     "crealityprint": creality_catalogue_models,
                                 "bambustudio": bambu_catalogue_models,
                                 "prusaslicer": prusa_catalogue_models,
-                                "snapmakerorca": snapmaker_catalogue_models}
+                                "snapmakerorca": snapmaker_catalogue_models, "elegooslicer": elegoo_catalogue_models}
                 catalogue_models = (orca_catalogue_models(request.GET.get("vendor", "Creality"))
                                     if selected == "orcaslicer" and version == OFFICIAL_ORCA_VERSION else
                                     orca_catalogue_models(request.GET.get("vendor", "Creality"), version)
@@ -1535,14 +1535,14 @@ def official_profiles(request):
                                     if (selected == "crealityprint" and version != OFFICIAL_CRE_VERSION) or
                                        (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) else
                                     model_catalogues[selected](request.GET.get(
-                                         "vendor", "PrusaResearch" if selected == "prusaslicer" else "Snapmaker" if selected == "snapmakerorca" else "Creality")))
+                                         "vendor", "PrusaResearch" if selected == "prusaslicer" else "Snapmaker" if selected == "snapmakerorca" else "Elegoo" if selected == "elegooslicer" else "Creality")))
                 if chosen_model not in catalogue_models:
                     return _error("Choose a printer model listed in the official catalogue.")
                 printer_model = chosen_model
             args = (
                 request.GET.get("q", ""),
                 request.GET.get("kind", "printer"),
-                request.GET.get("vendor", "PrusaResearch" if selected == "prusaslicer" else "Snapmaker" if selected == "snapmakerorca" else "Creality"),
+                request.GET.get("vendor", "PrusaResearch" if selected == "prusaslicer" else "Snapmaker" if selected == "snapmakerorca" else "Elegoo" if selected == "elegooslicer" else "Creality"),
             )
             slot_discovery = request.GET.get("slot_discovery") == "1"
             if slot_discovery and (selected != "orcaslicer" or not printer_id):
