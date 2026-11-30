@@ -520,8 +520,9 @@ jobs:
           done
       - name: Verify two painted tools with a native density region or cutout
         run: |
-          for kind in modifier negative layer_bands; do
+          for kind in modifier negative layer_bands pair; do
             check=--verify-painted-region
+            if [ "$kind" = pair ]; then check=--verify-painted-pair; fi
             if [ "$kind" = layer_bands ]; then check=--verify-variable-layers; fi
             model="/tmp/u1-painted-region-${kind}.3mf"
             python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --painted-region "$kind" --output "$model"

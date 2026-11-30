@@ -95,7 +95,9 @@ One two-colour painted model can also carry an independent box density modifier 
 
 A two-colour model also supports independent height bands. The worker measured 0.12 mm layers from Z 2–8 mm and 0.24 mm from Z 11–17 mm with both tools depositing on the model.
 
-Remaining boundaries include multiple colour-painted models on one plate, additional combinations of paint with volumes, and layer bands with three or four tools. A single-nozzle flushing matrix has no established U1 independent-head mapping. Future printers with more tools require their own native profiles and qualification.
+Two separately positioned models may share a two-colour palette and have their own painted faces. Each footprint must independently contain model extrusion from both tools.
+
+Remaining boundaries include larger painted groups, additional combinations of paint with volumes, and layer bands with three or four tools. A single-nozzle flushing matrix has no established U1 independent-head mapping. Future printers with more tools require their own native profiles and qualification.
 
 ## Development strategy
 

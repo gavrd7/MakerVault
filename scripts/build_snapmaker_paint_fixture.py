@@ -211,11 +211,16 @@ def build(colours, *, native_marker=False, project_palette=False, full_face=Fals
     return (project, (item, raw)) if return_source else project
 
 
-def build_painted_region(kind):
+def build_painted_region(kind, *, return_sources=False):
     from core.slicer_modifier_3mf import export_modifier_3mf_fixture
     from core.slicer_snapmaker_painted_project import add_snapmaker_painted_components
     _, (model, raw) = build(2, return_source=True)
-    if kind == "layer_bands":
+    sources = [(model, raw)]
+    if kind == "pair":
+        second = {**model, "instance_id": "second-painted-cube", "x_mm": 35}
+        sources.append((second, raw))
+        builder = build_plate_3mf
+    elif kind == "layer_bands":
         from scripts.build_snapmaker_u1_fixture import VARIABLE_LAYER_BANDS
         model["variable_layer_profile"] = {"version": 1, "bands": VARIABLE_LAYER_BANDS}
         builder = build_plate_3mf
@@ -229,13 +234,14 @@ def build_painted_region(kind):
             "settings": {"sparse_infill_density": 80} if kind == "modifier" else {},
         }]
     project = builder(
-        [(model, raw)], bed_width=220, bed_depth=220,
-        native_tool_indices=[0], native_colour_tools=[{1: 1}])
+        sources, bed_width=220, bed_depth=220,
+        native_tool_indices=[0] * len(sources), native_colour_tools=[{1: 1}] * len(sources))
     filament = b'{"name":"Snapmaker PLA Basic @U1","filament_type":["PLA"],"filament_diameter":["1.75"]}'
-    return add_snapmaker_painted_components(
+    packaged = add_snapmaker_painted_components(
         project, printer=b'{"name":"Snapmaker U1 (0.4 nozzle)","nozzle_diameter":["0.4","0.4","0.4","0.4"]}',
         process=b'{"name":"0.20mm Standard @Snapmaker U1 (0.4 nozzle)"}',
         filaments=[filament, filament], colours=["#666666", "#FFCC00"])
+    return (packaged, sources) if return_sources else packaged
 
 
 def main():
@@ -251,7 +257,7 @@ def main():
                         help="Native capability isolation: exact full face rather than partial inset polygon")
     parser.add_argument("--project-palette", action="store_true",
                         help="Research project vectors with optional native marker (direct CLI only)")
-    parser.add_argument("--painted-region", choices=("modifier", "negative", "layer_bands"))
+    parser.add_argument("--painted-region", choices=("modifier", "negative", "layer_bands", "pair"))
     args = parser.parse_args()
     if args.output.exists() or args.output.is_symlink():
         parser.error("Output fixture already exists.")

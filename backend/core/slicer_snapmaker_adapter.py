@@ -132,7 +132,7 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
         # corresponding regional deposition audits. The dedicated modifier
         # validator still rejects unqualified volumes and combinations.
         if native_painted and (
-                len(plate_objects) != 1 or
+                len(plate_objects) not in (1, 2) or
                 not (item.get("colour_paint") or {}).get("regions") or
                 (item.get("colour_paint") or {}).get("faces")):
             raise SnapmakerMappingError("Unqualified Snapmaker native painted project.")

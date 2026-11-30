@@ -134,31 +134,32 @@ def validate_snapmaker_painted_components(project, *, printer, process, filament
             _validate_painted_region(parts, model, objects, n)
             return "painted_region"
         items=build.findall(_NS+"item")
-        if (len(objects)!=2 or len(items)!=1 or
-                [obj.get("id") for obj in objects]!=["1","2"] or
-                items[0].get("objectid")!="2" or objects[0].find(_NS+"mesh") is None
-                or objects[1].find(_NS+"mesh") is not None):
-            raise WorkerError("Snapmaker painted 3MF must have one fixed component wrapper.")
-        children=objects[1].find(_NS+"components")
-        if (children is None or len(children)!=1 or
-                children[0].tag!=_NS+"component" or
-                children[0].attrib!={"objectid":"1","transform":_IDENTITY}):
-            raise WorkerError("Unverified Snapmaker native component placement.")
-        if len(objects[1])!=1 or len(objects[0])!=1:
-            raise WorkerError("Unexpected Snapmaker native component geometry.")
-        mesh_triangles=objects[0].findall(".//"+_NS+"triangle")
-        if not any("paint_color" in tri.attrib for tri in mesh_triangles):
-            raise WorkerError("Snapmaker native component contains no painted material.")
-        manifest=ET.fromstring(parts["Metadata/model_settings.config"])
-        object_settings=manifest.findall("object")
-        if len(object_settings)!=1 or object_settings[0].get("id")!="2":
-            raise WorkerError("Incorrect Snapmaker component material ID.")
+        count = len(items)
+        manifest = ET.fromstring(parts["Metadata/model_settings.config"])
+        records = manifest.findall("object")
+        if (count not in (1, 2) or len(objects) != count * 2 or len(records) != count or
+                (count == 2 and (n != 2 or "Metadata/layer_config_ranges.xml" in parts))):
+            raise WorkerError("Invalid Snapmaker painted component wrapper count.")
+        ids = {}
+        for index, (mesh, parent, item, record) in enumerate(
+                zip(objects[:count], objects[count:], items, records), 1):
+            source_id, parent_id = str(index), str(index + count)
+            if (mesh.get("id") != source_id or len(mesh) != 1 or mesh[0].tag != _NS + "mesh" or
+                    parent.attrib != {"id": parent_id, "type": "model"} or
+                    len(parent) != 1 or parent[0].tag != _NS + "components" or len(parent[0]) != 1 or
+                    parent[0][0].tag != _NS + "component" or len(parent[0][0]) or
+                    parent[0][0].attrib != {"objectid": source_id, "transform": _IDENTITY} or
+                    item.get("objectid") != parent_id or record.get("id") != parent_id):
+                raise WorkerError("Unverified Snapmaker native component placement.")
+            if not any("paint_color" in tri.attrib for tri in mesh.iter(_NS + "triangle")):
+                raise WorkerError("Snapmaker native component contains no painted material.")
+            record.set("id", source_id)
+            item.set("objectid", source_id)
+            resources.remove(parent)
+            ids[parent_id] = source_id
         for prop in manifest.iter("metadata"):
-            if prop.get("key")=="object_id" and prop.get("value")=="2":
-                prop.set("value","1")
-        object_settings[0].set("id","1")
-        items[0].set("objectid","1")
-        resources.remove(objects[1])
+            if prop.get("key") == "object_id":
+                prop.set("value", ids[prop.get("value")])
         parts["3D/3dmodel.model"]=ET.tostring(model,encoding="utf-8")
         parts["Metadata/model_settings.config"]=ET.tostring(manifest,encoding="utf-8")
         with io.BytesIO() as unwrapped:

@@ -139,6 +139,7 @@ def main():
                         help="Prove two U1 printheads deposit in separate model regions")
     parser.add_argument("--verify-object-effects", action="store_true")
     parser.add_argument("--reverse-object-effects", action="store_true")
+    parser.add_argument("--verify-painted-pair", action="store_true")
     parser.add_argument("--verify-painted-region", action="store_true")
     args = parser.parse_args()
     if args.official_project_version_compat and not args.native_project_paint_tools:
@@ -239,6 +240,13 @@ def main():
                 verify_multi_material_output(raw, expected)
                 proof.update(verify_native_painted_cube(raw, args.worker_snapmaker_painted))
                 proof["native_component_worker_validated"] = True
+                if args.verify_painted_pair:
+                    from scripts.build_snapmaker_paint_fixture import build_painted_region
+                    from core.slicer_snapmaker_paint_audit import audit_snapmaker_painted_model
+                    _, sources = build_painted_region("pair", return_sources=True)
+                    proof["painted_objects"] = [audit_snapmaker_painted_model(
+                        raw, source, bed_width=220, bed_depth=220, expected_tools=expected)
+                        for source in sources]
                 if args.verify_painted_region:
                     from slicer_worker.modifier_gcode_audit import audit_modifier_positive_e
                     proof.update(audit_modifier_positive_e(raw, model_path.read_bytes(), "snapmakerorca"))

@@ -1127,27 +1127,31 @@ export default function SlicerPrepareWorkspace({
     activeEngineVersion==="2.4.1" &&
     nativeToolTopology?.topology==="independent_toolheads" &&
     Number.isInteger(nativeToolTopology?.native_tool_count) &&
-    objects.length===1 && nativeMultiMaterialBaseReady &&
+    objects.length>=1 && objects.length<=2 && nativeMultiMaterialBaseReady &&
     requiredMultiSlots.length<=Math.min(nativeToolTopology.native_tool_count,4) &&
-    !flushSettings && !!objects[0].colour_paint?.regions?.length &&
-    !Object.keys(objects[0].colour_paint?.faces||{}).length &&
-    !Object.keys(objects[0].process_overrides||{}).length &&
-    (!objects[0].modifier_volumes?.length ||
-      (requiredMultiSlots.length===2 && objects[0].modifier_volumes.length===1 &&
-       objects[0].modifier_volumes[0].shape==="box" &&
-       objects[0].modifier_volumes[0].coordinate_space==="world" &&
-       !objects[0].support_paint?.regions?.length && !objects[0].seam_paint?.regions?.length &&
-       !objects[0].fuzzy_skin_paint?.regions?.length)) &&
-    !(objects[0].seam_paint?.regions?.length &&
-      (objects[0].support_paint?.regions?.length || objects[0].fuzzy_skin_paint?.regions?.length)) &&
-    (!objects[0].variable_layer_profile?.bands?.length || (requiredMultiSlots.length===2 &&
-      !objects[0].modifier_volumes?.length && !objects[0].support_paint?.regions?.length &&
-      !objects[0].seam_paint?.regions?.length && !objects[0].fuzzy_skin_paint?.regions?.length)) &&
-    objects[0].colour_paint.regions.every(region=>{
-      const swatch=objects[0].colour_paint?.palette?.[region.slot];
+    !flushSettings && objects.every(object =>
+    !!object.colour_paint?.regions?.length &&
+    (objects.length===1 || (requiredMultiSlots.length===2 && !object.modifier_volumes?.length &&
+      !object.support_paint?.regions?.length && !object.seam_paint?.regions?.length &&
+      !object.fuzzy_skin_paint?.regions?.length && !object.variable_layer_profile?.bands?.length)) &&
+    !Object.keys(object.colour_paint?.faces||{}).length &&
+    !Object.keys(object.process_overrides||{}).length &&
+    (!object.modifier_volumes?.length ||
+      (requiredMultiSlots.length===2 && object.modifier_volumes.length===1 &&
+       object.modifier_volumes[0].shape==="box" &&
+       object.modifier_volumes[0].coordinate_space==="world" &&
+       !object.support_paint?.regions?.length && !object.seam_paint?.regions?.length &&
+       !object.fuzzy_skin_paint?.regions?.length)) &&
+    !(object.seam_paint?.regions?.length &&
+      (object.support_paint?.regions?.length || object.fuzzy_skin_paint?.regions?.length)) &&
+    (!object.variable_layer_profile?.bands?.length || (requiredMultiSlots.length===2 &&
+      !object.modifier_volumes?.length && !object.support_paint?.regions?.length &&
+      !object.seam_paint?.regions?.length && !object.fuzzy_skin_paint?.regions?.length)) &&
+    object.colour_paint.regions.every(region=>{
+      const swatch=object.colour_paint?.palette?.[region.slot];
       return swatch && String(swatch.printer_id)===String(printerId) &&
         requiredMultiSlots.includes(String(swatch.slot_id));
-    });
+    }));
   const multiMaterialReadyForExport = snapmakerMultiReady || snapmakerPaintReady ||
     activeEngine === "orcaslicer"
     && activeEngineVersion === "2.5.0"
