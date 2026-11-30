@@ -1127,7 +1127,7 @@ export default function SlicerPrepareWorkspace({
     activeEngineVersion==="2.4.1" &&
     nativeToolTopology?.topology==="independent_toolheads" &&
     Number.isInteger(nativeToolTopology?.native_tool_count) &&
-    objects.length>=1 && objects.length<=2 && nativeMultiMaterialBaseReady &&
+    objects.length>=1 && objects.length<=12 && nativeMultiMaterialBaseReady &&
     requiredMultiSlots.length<=Math.min(nativeToolTopology.native_tool_count,4) &&
     !flushSettings && objects.every(object =>
     !!object.colour_paint?.regions?.length &&
@@ -1137,8 +1137,7 @@ export default function SlicerPrepareWorkspace({
     !Object.keys(object.colour_paint?.faces||{}).length &&
     !Object.keys(object.process_overrides||{}).length &&
     (!object.modifier_volumes?.length ||
-      (object.modifier_volumes.length===1 &&
-       object.modifier_volumes[0].coordinate_space==="world" &&
+      (object.modifier_volumes.every(volume=>volume.coordinate_space==="world") &&
        !object.seam_paint?.regions?.length && (requiredMultiSlots.length===2 ||
         (!object.support_paint?.regions?.length && !object.fuzzy_skin_paint?.regions?.length)))) &&
     !(object.seam_paint?.regions?.length &&
@@ -2808,7 +2807,7 @@ export default function SlicerPrepareWorkspace({
           engineCapabilities.fuzzy_skin_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
             {activeEngine==="snapmakerorca"
-              ? "Snapmaker Orca 2.4.1 selectively paints fuzzy skin on one upright, unscaled single-material model. The original U1 native binary and spatial output audit verify texture is deposited on painted faces only. Native slicing is available. U1 submission requires an explicit hardware-unverified acknowledgement and review of the real toolhead mapping."
+              ? "Paint fuzzy skin on one upright, unscaled model. MakerVault checks for textured wall paths inside the selected region."
               : "Selective fuzzy skin is experimental. Creality 7.3.x requires one upright, unscaled, colour-painted CFS model with two assigned filaments; Orca 2.5.0 has a separate offline route. Inspect the generated outer-wall paths; test G-code is not approved for printer submission."}
           </p>}
         {objects.some(item => (item.seam_paint?.regions || []).length > 0) &&
@@ -2822,7 +2821,7 @@ export default function SlicerPrepareWorkspace({
           engineCapabilities.support_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
             {activeEngine==="snapmakerorca"
-              ? "Use enforcers to generate manual supports, or blockers to suppress automatic supports on one single-material model."
+              ? "Use enforcers to generate manual supports or blockers to suppress automatic supports on one upright model."
               : "Support painting is an experimental offline native test. Creality 7.3.x requires one upright, unscaled colour-painted CFS model and two assigned filaments. Enable supports in the process profile and inspect the generated supports; experimental G-code is not print-approved."}
           </p>}
         {objects.some(item => (item.variable_layer_profile?.bands || []).length > 0) &&

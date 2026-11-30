@@ -139,6 +139,7 @@ def main():
                         help="Prove two U1 printheads deposit in separate model regions")
     parser.add_argument("--verify-object-effects", action="store_true")
     parser.add_argument("--reverse-object-effects", action="store_true")
+    parser.add_argument("--verify-painted-group", action="store_true")
     parser.add_argument("--verify-painted-pair", action="store_true")
     parser.add_argument("--verify-painted-region", action="store_true")
     args = parser.parse_args()
@@ -240,13 +241,13 @@ def main():
                 verify_multi_material_output(raw, expected)
                 proof.update(verify_native_painted_cube(raw, args.worker_snapmaker_painted))
                 proof["native_component_worker_validated"] = True
-                if args.verify_painted_pair:
+                if args.verify_painted_pair or args.verify_painted_group:
                     from scripts.build_snapmaker_paint_fixture import build_painted_region
-                    from core.slicer_snapmaker_paint_audit import audit_snapmaker_painted_model
-                    _, sources = build_painted_region("pair", colours=args.worker_snapmaker_painted, return_sources=True)
-                    proof["painted_objects"] = [audit_snapmaker_painted_model(
-                        raw, source, bed_width=220, bed_depth=220, expected_tools=expected)
-                        for source in sources]
+                    from core.slicer_snapmaker_paint_audit import audit_snapmaker_painted_plate
+                    _, sources = build_painted_region("group" if args.verify_painted_group else "pair",
+                                                      colours=args.worker_snapmaker_painted, return_sources=True)
+                    proof["painted_objects"] = audit_snapmaker_painted_plate(
+                        raw, sources, [expected] * len(sources), bed_width=220, bed_depth=220)
                 if args.verify_painted_region:
                     from slicer_worker.modifier_gcode_audit import audit_modifier_positive_e
                     proof.update(audit_modifier_positive_e(raw, model_path.read_bytes(), "snapmakerorca"))

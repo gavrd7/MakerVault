@@ -27,15 +27,15 @@ _IDENTITY = "1 0 0 0 1 0 0 0 1 0 0 0"
 def _validate_painted_region(parts, model, objects, tool_count):
     from .modifier_3mf_validation import validate_modifier_fixture_3mf
 
-    if not 2 <= tool_count <= 4 or [obj.get("id") for obj in objects] != ["1", "2", "3"]:
+    if not 2 <= tool_count <= 4 or not 3 <= len(objects) <= 14:
         raise WorkerError("Snapmaker painted regions require one model and a native material palette.")
     manifest = ET.fromstring(parts["Metadata/model_settings.config"])
     assembly = manifest.find("object")
     if assembly is None:
         raise WorkerError("Missing painted native assembly.")
     records = assembly.findall("part")
-    if (len(records) != 2 or records[0].get("subtype") != "normal_part" or
-            records[1].get("subtype") not in {"modifier_part", "negative_part"}):
+    if (len(records) != len(objects)-1 or records[0].get("subtype") != "normal_part" or
+            any(record.get("subtype") not in {"modifier_part", "negative_part"} for record in records[1:])):
         raise WorkerError("Invalid painted native region parts.")
     assignments = assembly.findall("metadata")
     states = ("4", "8", "0C", "1C")[:tool_count]
@@ -134,15 +134,16 @@ def validate_snapmaker_painted_components(project, *, printer, process, filament
         if resources is None or build is None:
             raise WorkerError("Snapmaker painted 3MF has no native mesh and build.")
         objects=resources.findall(_NS+"object")
-        if len(objects) == 3 and "Metadata/layer_config_ranges.xml" not in parts:
+        if (len(objects) >= 3 and objects[0].find(_NS + "components") is not None and
+                "Metadata/layer_config_ranges.xml" not in parts):
             _validate_painted_region(parts, model, objects, n)
             return "painted_region"
         items=build.findall(_NS+"item")
         count = len(items)
         manifest = ET.fromstring(parts["Metadata/model_settings.config"])
         records = manifest.findall("object")
-        if (count not in (1, 2) or len(objects) != count * 2 or len(records) != count or
-                (count == 2 and "Metadata/layer_config_ranges.xml" in parts)):
+        if (not 1 <= count <= 12 or len(objects) != count * 2 or len(records) != count or
+                (count > 1 and "Metadata/layer_config_ranges.xml" in parts)):
             raise WorkerError("Invalid Snapmaker painted component wrapper count.")
         ids = {}
         for index, (mesh, parent, item, record) in enumerate(

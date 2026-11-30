@@ -216,7 +216,13 @@ def build_painted_region(kind, *, colours=2, shape="box", semantic=None, return_
     from core.slicer_snapmaker_painted_project import add_snapmaker_painted_components
     _, (model, raw) = build(colours, semantic=semantic, return_source=True)
     sources = [(model, raw)]
-    if kind == "pair":
+    if kind == "group":
+        for y in (0, -40, 40):
+            for x in (-35, -75, 5, 45):
+                if (x, y) != (-35, 0):
+                    sources.append(({**model, "instance_id": f"painted-{x}-{y}", "x_mm": x, "y_mm": y}, raw))
+        builder = build_plate_3mf
+    elif kind == "pair":
         second = {**model, "instance_id": "second-painted-cube", "x_mm": 35}
         sources.append((second, raw))
         builder = build_plate_3mf
@@ -233,6 +239,12 @@ def build_painted_region(kind, *, colours=2, shape="box", semantic=None, return_
             "rotation_xyz_deg": [0, 0, 0], "scale_xyz_percent": [100, 100, 100],
             "settings": {"sparse_infill_density": 80} if kind == "modifier" else {},
         }]
+        if kind == "paired_volumes":
+            left = model["modifier_volumes"][0]
+            left.update(kind="modifier", width_mm=6, x_mm=-40, settings={"sparse_infill_density": 80})
+            model["modifier_volumes"].append({
+                **left, "id": "33ddb397-7bcc-479a-a9de-f16cb047a6b2", "kind": "negative",
+                "x_mm": -30, "settings": {}})
     project = builder(
         sources, bed_width=220, bed_depth=220,
         native_tool_indices=[0] * len(sources), native_colour_tools=[{i: i for i in range(1, colours)}] * len(sources))
@@ -257,7 +269,7 @@ def main():
                         help="Native capability isolation: exact full face rather than partial inset polygon")
     parser.add_argument("--project-palette", action="store_true",
                         help="Research project vectors with optional native marker (direct CLI only)")
-    parser.add_argument("--painted-region", choices=("modifier", "negative", "layer_bands", "pair"))
+    parser.add_argument("--painted-region", choices=("modifier", "negative", "layer_bands", "pair", "group", "paired_volumes"))
     parser.add_argument("--shape", choices=("box","cylinder","disc","sphere","cone","torus"), default="box")
     args = parser.parse_args()
     if args.output.exists() or args.output.is_symlink():

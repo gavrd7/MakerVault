@@ -180,14 +180,12 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
         raise ValueError("Composite native modifier slicing requires real-binary multi-model acceptance for this engine/version.")
     if not isinstance(settings, dict):
         raise ValueError("Invalid native modifier slicing request settings.")
-    painted_region = (engine == "snapmakerorca" and len(plate) == 1 and count == 1
+    painted_region = (engine == "snapmakerorca" and len(plate) == 1 and count <= MAX_MODIFIERS_PER_MODEL
                       and settings.get("multi_material_test") is True
                       and bool((plate[0].get("colour_paint") or {}).get("regions"))
                       and not plate[0].get("process_overrides")
-                      and isinstance(plate[0]["modifier_volumes"], list)
-                      and isinstance(plate[0]["modifier_volumes"][0], dict)
-                      and plate[0]["modifier_volumes"][0].get("shape") in PRIMITIVE_SHAPES
-                      and plate[0]["modifier_volumes"][0].get("coordinate_space") == "world"
+                      and all(volume.get("coordinate_space") == "world" for volume in
+                              validate_modifier_volumes(plate[0].get("modifier_volumes")))
                       and not settings.get("flush_settings") and not settings.get("prime_tower"))
     if not painted_region and (settings.get("multi_material_test") or settings.get("flush_settings")
             or settings.get("material_tool_bindings")

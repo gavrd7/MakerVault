@@ -102,6 +102,12 @@ class SnapmakerNativeComponentPaintTests(unittest.TestCase):
             ("\n".join(code)+"\n").encode(),model,
             bed_width=220,bed_depth=220,expected_tools={0,1})
         self.assertGreater(result["model_positive_e_moves_by_tool"][1],20)
+        from core.slicer_snapmaker_paint_audit import audit_snapmaker_painted_plate
+        for second, reason in ((model, "separate"), (({**model[0], "x_mm": 35}, model[1]), "model-region")):
+            with self.subTest(reason=reason), self.assertRaisesRegex(MaterialGcodeAuditError, reason):
+                audit_snapmaker_painted_plate(
+                    "\n".join(code).encode(), [model, second], [{0, 1}, {0, 1}],
+                    bed_width=220, bed_depth=220)
         tower=["G90","M82","T0","G92 E0","G0 X110 Y110 Z2"]
         tower += [f"G1 X{110+n*.1:.2f} Y110 E{n*.15:.3f}" for n in range(1,31)]
         tower += ["T1","G92 E0","G0 X40 Y40 Z2"]

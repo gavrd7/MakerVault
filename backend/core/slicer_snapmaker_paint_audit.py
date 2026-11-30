@@ -15,25 +15,36 @@ _TOOL = re.compile(r"T(\d{1,2})\Z",re.I)
 
 
 def audit_snapmaker_painted_model(gcode, source, *, bed_width, bed_depth, expected_tools):
-    if (not isinstance(gcode,bytes) or not 0<len(gcode)<=90*1024*1024
-            or not isinstance(expected_tools,(set,list,tuple))
-            or not 2<=len(expected_tools)<=4
-            or any(type(tool) is not int or not 0 <= tool < 4 for tool in expected_tools)
-            or len(set(expected_tools)) != len(expected_tools)):
+    return audit_snapmaker_painted_plate(
+        gcode, [source], [expected_tools], bed_width=bed_width, bed_depth=bed_depth)[0]
+
+
+def audit_snapmaker_painted_plate(gcode, sources, tools_by_model, *, bed_width, bed_depth):
+    if (not isinstance(gcode, bytes) or not 0 < len(gcode) <= 90*1024*1024 or
+            not 1 <= len(sources) == len(tools_by_model) <= 12):
         raise MaterialGcodeAuditError("Invalid U1 painted material-deposition request.")
-    try:
-        xmin,xmax,ymin,ymax,zmin,zmax=_bounds(source,bed_width,bed_depth)
-    except (ValueError,TypeError,OverflowError) as exc:
-        raise MaterialGcodeAuditError("Cannot locate the native painted source geometry.") from exc
-    if (not all(math.isfinite(v) for v in (xmin,xmax,ymin,ymax,zmin,zmax))
-            or xmax-xmin<0.1 or ymax-ymin<0.1):
-        raise MaterialGcodeAuditError("Painted source footprint is invalid.")
+    footprints, counts = [], []
+    for source, tools in zip(sources, tools_by_model):
+        if (not isinstance(tools, (set, list, tuple)) or not 2 <= len(tools) <= 4 or
+                any(type(tool) is not int or not 0 <= tool < 4 for tool in tools)):
+            raise MaterialGcodeAuditError("Invalid U1 painted native tools.")
+        try:
+            bounds = _bounds(source, bed_width, bed_depth)
+        except (ValueError, TypeError, OverflowError) as exc:
+            raise MaterialGcodeAuditError("Cannot locate the native painted source geometry.") from exc
+        xmin, xmax, ymin, ymax, _, _ = bounds
+        if not all(map(math.isfinite, bounds)) or xmax-xmin < .1 or ymax-ymin < .1:
+            raise MaterialGcodeAuditError("Painted source footprint is invalid.")
+        for left, right, front, back, _, _ in footprints:
+            if min(right, xmax) + .5 >= max(left, xmin) and min(back, ymax) + .5 >= max(front, ymin):
+                raise MaterialGcodeAuditError("Painted model footprints must be separate for independent verification.")
+        footprints.append(bounds)
+        counts.append(dict.fromkeys(tools, 0))
     tool = None
     absolute_e = True
     absolute_xyz = True
     xyz={"X":None,"Y":None,"Z":None}
     e_by_tool={}
-    count={v:0 for v in expected_tools}
     try:
         # Stream the byte-limited G-code without materialising millions of
         # decoded lines. Plate complexity must follow native budgeted output
@@ -78,22 +89,22 @@ def audit_snapmaker_painted_model(gcode, source, *, bed_width, bed_depth, expect
             amount=values["E"]-old_e if absolute_e else values["E"]
             e_by_tool[tool]=values["E"] if absolute_e else old_e+values["E"]
             if (command not in ("G1","G01") or amount<=1e-6
-                    or tool not in count or
-                    any(xyz[axis] is None or prev[axis] is None for axis in ("X","Y","Z"))):
+                    or any(xyz[axis] is None or prev[axis] is None for axis in ("X","Y","Z"))):
                 continue
             # Both segment endpoints must lie in the actual deposited model
             # bounding region. This excludes far-away prime tower paths.
-            if (xmin-.25<=prev["X"]<=xmax+.25 and
-                    xmin-.25<=xyz["X"]<=xmax+.25 and
-                    ymin-.25<=prev["Y"]<=ymax+.25 and
-                    ymin-.25<=xyz["Y"]<=ymax+.25 and
-                    zmin<=xyz["Z"]<=zmax+.5 and
-                    (prev["X"]!=xyz["X"] or prev["Y"]!=xyz["Y"])):
-                count[tool]+=1
+            for (xmin, xmax, ymin, ymax, zmin, zmax), count in zip(footprints, counts):
+                if (tool in count and xmin-.25 <= prev["X"] <= xmax+.25 and
+                        xmin-.25 <= xyz["X"] <= xmax+.25 and
+                        ymin-.25 <= prev["Y"] <= ymax+.25 and ymin-.25 <= xyz["Y"] <= ymax+.25 and
+                        zmin <= xyz["Z"] <= zmax+.5 and
+                        (prev["X"] != xyz["X"] or prev["Y"] != xyz["Y"])):
+                    count[tool] += 1
+                    break
     except UnicodeDecodeError:
         raise MaterialGcodeAuditError("Invalid native U1 painted G-code text.") from None
-    if any(count[t]<20 for t in expected_tools):
+    if any(hits < 20 for count in counts for hits in count.values()):
         raise MaterialGcodeAuditError(
             "Native U1 painted G-code lacks model-region positive extrusion on every selected tool.")
-    return {"model_region_painted_tools":tuple(sorted(expected_tools)),
-            "model_positive_e_moves_by_tool":count}
+    return [{"model_region_painted_tools": tuple(sorted(count)),
+             "model_positive_e_moves_by_tool": count} for count in counts]

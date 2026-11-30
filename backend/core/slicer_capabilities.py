@@ -113,42 +113,14 @@ def native_capabilities(engine, version):
                            "printer submission are not approved for this mode."),
             }
     if engine == "snapmakerorca" and version == "2.4.1":
-        result["seam_paint"] = {
-            "status": "test_only",
-            "reason": ("Paint one vertical front, back, left or right face on an upright "
-                       "single-material model. MakerVault checks outer-wall layer starts "
-                       "against the selected face after slicing."),
-        }
-        result["support_paint"] = {
-            "status": "test_only",
-            "reason": ("On one upright single-material model, enforcers use native manual "
-                       "supports and blockers suppress native automatic supports."),
-        }
-        result["fuzzy_skin_paint"] = {
-            "status": "test_only",
-            "reason": ("Official U1 produced 3,283 short native outer-wall "
-                       "paths on the painted face and zero on its opposite face. "
-                       "One upright unscaled single-filament model, "
-                       "native painted-only fuzzy mode; owner-acknowledged U1 printer submission is optional and not hardware-validated."),
-        }
-        result["colour_paint"] = {
-            "status": "test_only",
-            "reason": ("Official unchanged Snapmaker Orca 2.4.1 U1 sliced one "
-                       "MakerVault 3MF component-colour model with actual T0–T3 "
-                       "model-region deposition. Only fingerprinted V2 polygon "
-                       "masks, one base model, two to four independently selected "
-                       "native head profiles and offline output are qualified. "
-                       "Other edit combinations remain gated; the selected U1 may receive output only after explicit acknowledgement of missing hardware validation."),
-        }
-        result["variable_layer_profile"] = {
-            "status": "verified",
-            "reason": ("Official unchanged Snapmaker Orca 2.4.1 U1 native binary "
-                       "deposited exact 0.12 mm and 0.24 mm Z increments from "
-                       "MakerVault's shared 3MF layer ranges. One upright "
-                       "unscaled single-material model only, with required "
-                       "post-slice layer-height audit; physical printer "
-                       "submission is available with explicit owner acknowledgement, but physical behaviour remains unverified."),
-        }
+        for key, reason in {
+            "seam_paint": "Paint one vertical face of an upright model to attract or exclude the seam. MakerVault checks outer-wall starts on the base material.",
+            "support_paint": "Use enforcers for manual supports or blockers for automatic supports on one upright model. Support and fuzzy enforcers can share a two-colour model with native volumes.",
+            "fuzzy_skin_paint": "Paint texture on one upright, unscaled model. MakerVault checks the texture paths in the selected region after slicing.",
+            "colour_paint": "Assign two to four native head profiles. Up to twelve separately placed painted models can share a plate. Each model is checked for its assigned materials.",
+            "variable_layer_profile": "Apply height bands to one upright, unscaled model, including a colour-painted model. MakerVault checks the actual layer heights in the generated G-code.",
+        }.items():
+            result[key] = {"status": "verified" if key == "variable_layer_profile" else "test_only", "reason": reason}
     if engine == "orcaslicer" and version == "2.5.0":
         result["fuzzy_skin_paint"] = {
             "status": "test_only",

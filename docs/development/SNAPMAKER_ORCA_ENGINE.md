@@ -91,13 +91,13 @@ The official 2.4.1 Linux binary runs through MakerVault’s existing isolated Or
 - The heterogeneous plate test checks extrusion in 24 separately positioned footprints. The desktop and mobile preview, library-save, upload and print controls were exercised in Chromium at 1,440 and 390 pixels using simulated server and printer responses.
 - U1 upload and print start require explicit acknowledgement. Physical communication, toolhead routing and confirmation on real hardware remain in issue #37.
 
-A painted model with two to four materials can carry one independent density region or cutout in any of the six primitive shapes. Four-tool tests measured extrusion from every tool on the source and zero paths inside every cutout. The two-colour bracket also combined support paint, fuzzy skin and a cutout in one slice, with 1,151 support paths, 1,731 textured wall paths and zero paths through the cavity.
+A painted model with two to four materials can carry independent density regions and cutouts in any of the six primitive shapes. Four-tool tests measured extrusion from every tool on the source and zero paths inside every cutout. The two-colour bracket also combined support paint, fuzzy skin and a cutout in one slice, with 1,151 support paths, 1,731 textured wall paths and zero paths through the cavity.
 
 A painted model can also use variable height bands. Both the two- and four-tool cases measured 0.12 mm layers from Z 2–8 mm and 0.24 mm from Z 11–17 mm.
 
-Two separately positioned models can use the same palette with independently painted faces. Each footprint is checked for extrusion from the materials assigned to that model. The four-tool pair deposited all four materials on each model.
+Up to twelve separately positioned painted models can use the same palette with independently painted faces. Each footprint is checked for extrusion from the materials assigned to that model. The four-tool pair deposited all four materials on each model.
 
-Remaining boundaries include plates with more than two painted models, multiple volumes on a colour-painted model, and combining variable layers with volumes or semantic paint. A single-nozzle flushing matrix has no established U1 independent-head mapping. Future printers with more tools require their own native profiles and qualification.
+Remaining boundaries include combining variable layers with volumes or semantic paint and combining seam paint with a native volume. A single-nozzle flushing matrix has no established U1 independent-head mapping. Future printers with more tools require their own native profiles and qualification.
 
 ## Development strategy
 

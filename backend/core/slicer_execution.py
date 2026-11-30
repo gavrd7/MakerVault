@@ -652,7 +652,7 @@ def _validate_plate_execution(job):
             isinstance(objects,list) and len(objects)==1 and
             isinstance(objects[0],dict) and
             bool((objects[0].get("colour_paint") or {}).get("regions")))
-        painted_pair = (isinstance(objects, list) and len(objects) == 2 and
+        painted_group = (isinstance(objects, list) and 2 <= len(objects) <= 12 and
                         all(isinstance(row, dict) and (row.get("colour_paint") or {}).get("regions")
                             and not row.get("process_overrides") for row in objects))
         if (not isinstance(objects, list) or
@@ -661,7 +661,7 @@ def _validate_plate_execution(job):
             raise SlicerExecutionError("Snapmaker native multi-tool test needs two to twelve objects.")
         if any(
             (row.get("modifier_volumes") and not painted_single) or
-            ((row.get("colour_paint") or {}).get("regions") and not (painted_single or painted_pair)) or
+            ((row.get("colour_paint") or {}).get("regions") and not (painted_single or painted_group)) or
             (row.get("colour_paint") or {}).get("faces") or
             (painted_single and row.get("process_overrides")) or
             ((row.get("support_paint") or {}).get("regions") and not painted_single) or
@@ -673,7 +673,7 @@ def _validate_plate_execution(job):
             raise SlicerExecutionError(
                 "Snapmaker native multi-tool tests cover unpainted independent "
                 "models and per-object wall/infill only; save other mixed edits in the draft.")
-        if painted_single or painted_pair:
+        if painted_single or painted_group:
             from .slicer_colour_painting import validate_colour_paint
             try:
                 paints = [validate_colour_paint(row["colour_paint"]) for row in objects]
@@ -992,7 +992,7 @@ def process_queued_job(job_id):
                 (plate[0].get("fuzzy_skin_paint") or {}).get("regions")):
             snapmaker_semantic = "support_fuzzy"
         snapmaker_painted = (job.engine=="snapmakerorca" and is_multi_test
-                             and isinstance(plate,list) and len(plate) in (1, 2)
+                             and isinstance(plate,list) and 1 <= len(plate) <= 12
                              and all(isinstance(row, dict) and (row.get("colour_paint") or {}).get("regions")
                                      for row in plate))
         stage = "verifying independent modifier and negative-volume coverage"
@@ -1548,21 +1548,16 @@ def process_queued_job(job_id):
                     "model-region deposition audit.") from exc
         if snapmaker_painted:
             stage = "auditing native U1 painted model-region material deposition"
-            from .slicer_snapmaker_paint_audit import audit_snapmaker_painted_model
+            from .slicer_snapmaker_paint_audit import audit_snapmaker_painted_plate
             width, depth = trusted_plate_dimensions(job.printer_profile)
             try:
-                if len(source_models) == 2:
-                    from .slicer_prusa_spatial_layers import _bounds
-                    a, b = [_bounds(source, width, depth) for source in source_models]
-                    if min(a[1], b[1]) >= max(a[0], b[0]) and min(a[3], b[3]) >= max(a[2], b[2]):
-                        raise ValueError("Overlapping painted model footprints cannot be audited independently.")
                 from .slicer_native_material_palette import native_colour_tool_maps
                 colour_tools = native_colour_tool_maps(
                     plate, printer_id=job.printer_id, tool_bindings=material_result["tool_bindings"])
-                for source, base_tool, colours in zip(source_models, material_result["native_tool_indices"], colour_tools):
-                    audit_snapmaker_painted_model(
-                        output, source, bed_width=width, bed_depth=depth,
-                        expected_tools={base_tool, *colours.values()})
+                expected = [{base_tool, *colours.values()} for base_tool, colours in
+                            zip(material_result["native_tool_indices"], colour_tools)]
+                audit_snapmaker_painted_plate(output, source_models, expected,
+                                              bed_width=width, bed_depth=depth)
             except (ValueError,MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError(
                     "Snapmaker 2.4.1 did not deposit every painted material on the source model.") from exc

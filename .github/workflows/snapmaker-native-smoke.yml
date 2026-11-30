@@ -532,6 +532,8 @@ jobs:
             check_case "$count" modifier box --verify-painted-region
             check_case "$count" negative box --verify-painted-region
           done
+          check_case 4 group box --verify-painted-group
+          check_case 4 paired_volumes box --verify-painted-region
           for shape in cylinder disc sphere cone torus; do
             check_case 4 modifier "$shape" --verify-painted-region
             check_case 4 negative "$shape" --verify-painted-region

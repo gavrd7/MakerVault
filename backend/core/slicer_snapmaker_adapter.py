@@ -36,7 +36,7 @@ VERIFIED_OFFLINE_FIXTURES = frozenset({
     "single_model_native_support_enforcer", "single_model_native_fuzzy_paint",
     "single_model_native_front_seam_enforcer", "single_model_native_vertical_seam_enforcer",
     "single_model_native_support_blocker", "vertical_seam_blockers",
-    "painted_model_pair", "painted_primitive_regions", "painted_variable_layers",
+    "painted_model_groups", "painted_primitive_regions", "painted_variable_layers",
     "colour_support_fuzzy_native_region", "single_model_colour_support_fuzzy", "native_primitive_regions", "composite_negative_volumes",
 })
 PENDING_NATIVE_FIXTURES = frozenset({
@@ -133,7 +133,7 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
         # corresponding regional deposition audits. The dedicated modifier
         # validator still rejects unqualified volumes and combinations.
         if native_painted and (
-                len(plate_objects) not in (1, 2) or
+                not 1 <= len(plate_objects) <= 12 or
                 not (item.get("colour_paint") or {}).get("regions") or
                 (item.get("colour_paint") or {}).get("faces")):
             raise SnapmakerMappingError("Unqualified Snapmaker native painted project.")
