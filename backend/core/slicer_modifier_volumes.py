@@ -167,7 +167,8 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
     count = sum(len(row.get("modifier_volumes") or []) for row in plate)
     if not count:
         return False
-    if not 1 <= len(plate) <= MAX_NATIVE_COMPOSITE_MODELS or count > MAX_TOTAL_MODIFIERS:
+    model_limit = 200 if engine == "snapmakerorca" else MAX_NATIVE_COMPOSITE_MODELS
+    if not 1 <= len(plate) <= model_limit or count > MAX_TOTAL_MODIFIERS:
         raise ValueError("Native region slicing exceeds the bounded model or volume limit.")
     if VERIFIED_NATIVE_MODIFIER_VERSIONS.get(engine) != version:
         raise ValueError("Native modifier engine/version has not passed pinned real-binary acceptance.")
@@ -175,7 +176,7 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
         raise ValueError("Composite native modifier slicing requires real-binary multi-model acceptance for this engine/version.")
     if not isinstance(settings, dict):
         raise ValueError("Invalid native modifier slicing request settings.")
-    painted_region = (engine == "snapmakerorca" and len(plate) <= MAX_NATIVE_COMPOSITE_MODELS
+    painted_region = (engine == "snapmakerorca" and len(plate) <= 200
                       and settings.get("multi_material_test") is True
                       and any((row.get("colour_paint") or {}).get("regions") for row in plate)
                       and all(volume.get("coordinate_space") == "world" for row in plate

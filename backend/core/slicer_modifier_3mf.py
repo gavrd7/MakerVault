@@ -376,8 +376,8 @@ def export_modifier_3mf_fixture(objects_with_stl, *, bed_width, bed_depth,
     # Share independent world-space regions across every mesh they actually
     # intersect; never silently drop their effect on a neighbouring model.
     if native_tool_indices is not None and len(objects_with_stl) > 1:
-        if len(objects_with_stl) > 12:
-            raise SlicerProfileError("Native painted modifier plate exceeds the bounded composite budget.")
+        if len(objects_with_stl) > 200:
+            raise SlicerProfileError("Native painted modifier plate exceeds the shared plate budget.")
         all_world = [v for item, _ in objects_with_stl
                      for v in validate_modifier_volumes(item.get("modifier_volumes"))]
         if any(v.get("coordinate_space") != "world" for v in all_world):
@@ -450,9 +450,6 @@ def export_modifier_3mf_fixture(objects_with_stl, *, bed_width, bed_depth,
     if all_world is not None:
         if matched_world != {v["id"] for v in all_world}:
             raise SlicerProfileError("A painted independent volume intersects no printable model.")
-        if sum(len(obj.findall(f"{{{NS}}}components/{{{NS}}}component"))
-               for obj in parent_objects) > 200:
-            raise SlicerProfileError("Native painted component expansion exceeds the shared plate budget.")
     ET.register_namespace("", NS)
     members["3D/3dmodel.model"] = ET.tostring(root, encoding="utf-8", xml_declaration=True)
     members["Metadata/model_settings.config"] = ET.tostring(

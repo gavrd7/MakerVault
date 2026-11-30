@@ -664,7 +664,7 @@ def _validate_plate_execution(job):
                 or any(not isinstance(row, dict) for row in objects)):
             raise SlicerExecutionError("Snapmaker native multi-tool test needs two to 200 objects or one painted object.")
         if any(
-            (row.get("modifier_volumes") and not (painted_single or (painted_group and len(objects) <= 12))) or
+            (row.get("modifier_volumes") and not (painted_single or (painted_group and len(objects) <= 200))) or
             ((row.get("colour_paint") or {}).get("regions") and not (painted_single or painted_group)) or
             (row.get("colour_paint") or {}).get("faces") or
             ((row.get("support_paint") or {}).get("regions") and not (snapmaker_group or painted_single)) or

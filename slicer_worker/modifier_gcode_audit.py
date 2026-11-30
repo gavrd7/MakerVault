@@ -149,11 +149,11 @@ def modifier_bounds(project, engine, *, include_kinds=False, include_meshes=Fals
         manifest = SafeET.fromstring(settings_source)
         native_objects = manifest.findall("object")
         if len(native_objects) != 1 and not (engine == "snapmakerorca" and
-                2 <= len(native_objects) <= 12):
+                2 <= len(native_objects) <= 200):
             raise WorkerError("Unexpected native region metadata records.")
         parts = [part for record in native_objects for part in record.findall("part")]
         expected_count = len(objects) - (0 if engine == "crealityprint" else len(native_objects))
-        if not 2 <= len(parts) == expected_count <= 200:
+        if not 2 <= len(parts) == expected_count <= 2600:
             raise WorkerError("Missing bounded native region part coordinates.")
         bounds = []
         kinds = []

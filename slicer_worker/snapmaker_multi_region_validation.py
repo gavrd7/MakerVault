@@ -37,12 +37,15 @@ def validate_multi_painted_regions(parts, model, tool_count):
     if resources is None or build is None:
         raise WorkerError("Missing native U1 regional build.")
     items = list(build)
-    if not 2 <= len(items) <= 12:
+    if not 2 <= len(items) <= 200:
         raise WorkerError("Native U1 regional plate exceeds the qualified component budget.")
     count = len(items)
     objects = list(resources)
     lookup = {obj.get("id"): obj for obj in objects}
-    if len(lookup) != len(objects) or len(objects) > 200:
+    # Parent count is the shared plate limit; every parent has at most one
+    # printable child and twelve validated regional children. The archive's
+    # expanded XML and geometric budgets constrain the physical allocation.
+    if len(lookup) != len(objects) or len(objects) > count*14:
         raise WorkerError("Invalid U1 regional part identities.")
     manifest = ET.fromstring(parts["Metadata/model_settings.config"])
     records = list(manifest.findall("object"))
