@@ -769,7 +769,8 @@ def _install_reviewed_prusa(op_id, release):
 
 
 def start_install(engine, version, digest):
-    version_ok = (isinstance(version, str) and bool(BAMBU_RELEASE_VERSION.fullmatch(version)) if engine == "bambustudio"
+    version_ok = (isinstance(version, str) and version == ELEGOO_VERSION if engine == "elegooslicer"
+                  else isinstance(version, str) and bool(BAMBU_RELEASE_VERSION.fullmatch(version)) if engine == "bambustudio"
                   else isinstance(version, str) and bool(VERSION.fullmatch(version)) if engine == "prusaslicer"
                   else isinstance(version, str) and bool(VERSION.fullmatch(version)))
     if engine not in SUPPORTED or not version_ok or not isinstance(digest, str) or not HEX.fullmatch(digest):
@@ -850,7 +851,8 @@ def _lifecycle_operation(op_id, engine, version, action):
 def start_lifecycle(engine, version, action):
     if action not in {"activate", "uninstall"} or engine not in INSTALLED_ENGINE_TYPES:
         raise ValueError("Unsupported engine operation.")
-    if not isinstance(version, str) or (action == "activate" and not (VERSION.fullmatch(version) or (engine == "bambustudio" and BAMBU_RELEASE_VERSION.fullmatch(version)))):
+    if not isinstance(version, str) or (action == "activate" and not (VERSION.fullmatch(version) or (engine == "bambustudio" and BAMBU_RELEASE_VERSION.fullmatch(version))
+                                                                          or (engine == "elegooslicer" and version == ELEGOO_VERSION))):
         raise ValueError("Invalid installed engine version.")
     if action == "uninstall" and version != "all":
         raise ValueError("Uninstall requires an explicit all-versions selection.")
