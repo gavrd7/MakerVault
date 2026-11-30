@@ -30,13 +30,28 @@ def native_filament_manufacturers(engine, version):
     from .slicer_prusa_official_profiles import VENDORS as PRUSA
     from .slicer_snapmaker_official_profiles import VENDORS as SNAPMAKER
     from .slicer_elegoo_official_profiles import VENDORS as ELEGOO
-    return sorted({
+    vendors = set({
         "crealityprint": CREALITY,
         "bambustudio": BAMBU,
         "prusaslicer": PRUSA,
         "snapmakerorca": SNAPMAKER,
         "elegooslicer": ELEGOO,
-    }[engine], key=str.casefold)
+    }[engine])
+    if engine in {"elegooslicer", "snapmakerorca"}:
+        from .slicer_elegoo_official_profiles import _entries as elegoo_entries
+        from .slicer_snapmaker_official_profiles import _entries as snapmaker_entries
+        entries = elegoo_entries if engine == "elegooslicer" else snapmaker_entries
+        if "OrcaFilamentLibrary" in vendors:
+            try:
+                native = entries("filament", "OrcaFilamentLibrary")
+            except OfficialProfileError:
+                native = []
+            vendors.update(
+                parts[1]
+                for _name, path in native
+                if len(parts := path.split("/")) >= 3 and parts[1] != "base"
+            )
+    return sorted(vendors, key=str.casefold)
 
 
 def search_native_filaments(engine, query="", *, brand="", version, offset=0,
@@ -87,7 +102,17 @@ def search_native_filaments(engine, query="", *, brand="", version, offset=0,
         except OfficialProfileError as exc:
             return vendor, [], str(exc)
 
-    chosen = [brand] if brand else vendors
+    from .slicer_elegoo_official_profiles import VENDORS as ELEGOO
+    from .slicer_snapmaker_official_profiles import VENDORS as SNAPMAKER
+    native_sources = {"elegooslicer": ELEGOO, "snapmakerorca": SNAPMAKER}
+    source_vendors = native_sources.get(engine, vendors)
+    has_library = "OrcaFilamentLibrary" in source_vendors
+    library_brand = bool(brand and brand not in source_vendors)
+    chosen = ([("OrcaFilamentLibrary" if library_brand else brand)]
+              if brand and (not has_library or library_brand) else
+              [brand, "OrcaFilamentLibrary"] if brand and has_library
+              and brand != "OrcaFilamentLibrary" else
+              list(source_vendors) if not brand else [brand])
     with ThreadPoolExecutor(max_workers=8) as pool:
         collected = list(pool.map(collect, chosen))
     if collected and all(error for _, _, error in collected):
@@ -95,6 +120,12 @@ def search_native_filaments(engine, query="", *, brand="", version, offset=0,
     matches = [
         {**row, "vendor": vendor}
         for vendor, rows, _ in collected for row in rows
+        if not library_brand or (
+            vendor == "OrcaFilamentLibrary" and
+            row["sub_path"].startswith("filament/" + brand + "/"))
+        if not brand or vendor != "OrcaFilamentLibrary"
+        or library_brand or brand == "OrcaFilamentLibrary"
+        or row["sub_path"].startswith("filament/" + brand + "/")
     ]
     matches.sort(key=lambda row: (
         row["name"].casefold(), row["vendor"].casefold(),
