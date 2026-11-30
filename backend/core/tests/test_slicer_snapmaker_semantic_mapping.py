@@ -30,6 +30,23 @@ class SnapmakerNativeSemanticMappingTests(SimpleTestCase):
                       [0.,0.,0.],[1.,0.,0.],[0.,1.,0.]]}]}]},
         }
 
+    @patch("core.slicer_execution.trusted_plate_dimensions", return_value=(220, 220))
+    def test_independent_masks_and_rotated_open_cut_reach_queue(self, _dimensions):
+        from scripts.build_snapmaker_paint_fixture import build_painted_region
+        _, bracket = make("support-fuzzy", preserve_native_placement=True, return_source=True)
+        _, cube = make("seam", full_facet=True, preserve_native_placement=True, return_source=True)
+        job = SimpleNamespace(engine="snapmakerorca", engine_version="2.4.1", printer_profile_id="u1",
+                              printer_profile=SimpleNamespace(), printer_id="u1", filament_profile_id="pla",
+                              settings={"plate_objects": [bracket[0], {**cube[0], "x_mm": 45}]})
+        self.assertTrue(_validate_plate_execution(job))
+        _, sources = build_painted_region("negative", semantic="seam", return_sources=True)
+        obj = sources[0][0]
+        obj.pop("colour_paint")
+        obj.pop("material_slot")
+        obj["modifier_volumes"][0].update(x_mm=obj["x_mm"]+9, rotation_xyz_deg=[12, 18, 32])
+        job.settings["plate_objects"] = [obj]
+        self.assertTrue(_validate_plate_execution(job))
+
     @patch("core.slicer_execution.trusted_plate_dimensions", return_value=(220,220))
     def test_server_keeps_one_support_or_fuzzy_mode_only(self, _bounds):
         for kind in ("support_paint", "fuzzy_skin_paint"):

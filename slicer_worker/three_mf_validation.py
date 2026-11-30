@@ -87,7 +87,8 @@ def validate_layer_ranges(layer_ranges, object_id):
 def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined_paint=False,
                         allow_creality_layer_ranges=False, allow_bambu_project=False,
                         allow_bambu_combined_paint=False, allow_bambu_layer_ranges=False,
-                        allow_native_modifier_fixture=False, allow_snapmaker_semantics=False):
+                        allow_native_modifier_fixture=False, allow_snapmaker_semantics=False,
+                        snapmaker_single_material=False):
     if allow_snapmaker_semantics and (native_tool_count not in (2, 3, 4) or allow_native_modifier_fixture):
         raise WorkerError("Snapmaker colour and semantic paint requires a native U1 palette.")
     if allow_native_modifier_fixture:
@@ -98,7 +99,7 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
         # Explicit offline fixture switch only. Normal untrusted /v1/slice
         # calls do not supply this flag and remain fail-closed.
         from .modifier_3mf_validation import validate_modifier_fixture_3mf
-        return validate_modifier_fixture_3mf(data)
+        return validate_modifier_fixture_3mf(data, allow_base_seam=snapmaker_single_material)
     if native_tool_count is not None and (isinstance(native_tool_count, bool) or
             not isinstance(native_tool_count, int) or not 2 <= native_tool_count <= 16):
         raise WorkerError("Invalid native filament tool count.")
@@ -270,7 +271,9 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
             if paint_attrs:
                 # Semantic paint remains independently constrained to a
                 # single filament until joint material/tool verification.
-                if len(objects) != 1 or (native_tool_count is not None and not combined):
+                group_semantics = (allow_snapmaker_semantics or (snapmaker_single_material and native_tool_count is None))
+                if ((len(objects) != 1 and not (group_semantics and len(objects) <= 12))
+                        or (native_tool_count is not None and not combined)):
                     raise WorkerError("Unsupported native painted facet annotation.")
                 for channel in paint_attrs:
                     used_native_paint_channels.add(channel)
@@ -328,7 +331,7 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                     raise WorkerError("Invalid per-object 3MF settings identity.")
                 object_ids.add(obj_id)
                 if len(node) > MAX_OBJECT_SETTINGS or (
-                        not len(node) and (len(items) != 1 or
+                        not len(node) and ((len(items) != 1 and not (snapmaker_single_material and len(items) <= 12)) or
                                            native_tool_count is not None)):
                     # A single, non-multimaterial native object may have an
                     # inert identity-only record to preserve verified 3MF

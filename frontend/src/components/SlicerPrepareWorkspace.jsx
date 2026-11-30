@@ -1116,9 +1116,6 @@ export default function SlicerPrepareWorkspace({
       !(item.modifier_volumes || []).length &&
       !(item.colour_paint?.regions || []).length &&
       !Object.keys(item.colour_paint?.faces || {}).length &&
-      !(item.support_paint?.regions || []).length &&
-      !(item.seam_paint?.regions || []).length &&
-      !(item.fuzzy_skin_paint?.regions || []).length &&
       !(item.variable_layer_profile?.bands || []).length);
   // Source-verified official 2.4.1 component-volume importer deposits
   // T0..T3 on one polygon-painted model, not merely in its prime tower.
@@ -1132,15 +1129,13 @@ export default function SlicerPrepareWorkspace({
     !flushSettings && objects.every(object =>
     !!object.colour_paint?.regions?.length &&
     (objects.length===1 || (!object.modifier_volumes?.length &&
-      !object.support_paint?.regions?.length && !object.seam_paint?.regions?.length &&
-      !object.fuzzy_skin_paint?.regions?.length && !object.variable_layer_profile?.bands?.length)) &&
+      !object.variable_layer_profile?.bands?.length)) &&
     !Object.keys(object.colour_paint?.faces||{}).length &&
     !Object.keys(object.process_overrides||{}).length &&
     (!object.modifier_volumes?.length ||
       (object.modifier_volumes.every(volume=>volume.coordinate_space==="world") &&
        (!object.seam_paint?.regions?.length || (requiredMultiSlots.length===2 &&
-        object.modifier_volumes.length===1 && object.modifier_volumes[0].shape==="box" &&
-        object.modifier_volumes[0].rotation_xyz_deg?.every(angle=>angle===0))) && (requiredMultiSlots.length===2 ||
+        object.modifier_volumes.length===1 && object.modifier_volumes[0].shape==="box")) && (requiredMultiSlots.length===2 ||
         (!object.support_paint?.regions?.length && !object.fuzzy_skin_paint?.regions?.length)))) &&
     !(object.seam_paint?.regions?.length &&
       (object.support_paint?.regions?.length || object.fuzzy_skin_paint?.regions?.length)) &&
@@ -2807,21 +2802,21 @@ export default function SlicerPrepareWorkspace({
           engineCapabilities.fuzzy_skin_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
             {activeEngine==="snapmakerorca"
-              ? "Paint fuzzy skin on one upright, unscaled model. MakerVault checks for textured wall paths inside the selected region."
+              ? "Paint fuzzy skin on upright, unscaled models. MakerVault checks for textured wall paths inside the selected region."
               : "Selective fuzzy skin is experimental. Creality 7.3.x requires one upright, unscaled, colour-painted CFS model with two assigned filaments; Orca 2.5.0 has a separate offline route. Inspect the generated outer-wall paths; test G-code is not approved for printer submission."}
           </p>}
         {objects.some(item => (item.seam_paint?.regions || []).length > 0) &&
           engineCapabilities.seam_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
             {activeEngine==="snapmakerorca"
-              ? "Paint a vertical front, back, left or right face on one upright, unscaled model. MakerVault checks the layer starts on the selected face after slicing."
+              ? "Paint a vertical front, back, left or right face on each upright, unscaled model. MakerVault checks the layer starts on the selected face after slicing."
               : "Seam painting is an experimental offline native test. For Creality 7.3.x use one upright, unscaled colour-painted CFS model with two assigned filaments. Verify extrusion starts follow painted enforcer/blocker regions; generated G-code is not print-approved."}
           </p>}
         {objects.some(item => (item.support_paint?.regions || []).length > 0) &&
           engineCapabilities.support_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
             {activeEngine==="snapmakerorca"
-              ? "Use enforcers to generate manual supports or blockers to suppress automatic supports on one upright model."
+              ? "Use enforcers to generate manual supports or blockers to suppress automatic supports on upright models."
               : "Support painting is an experimental offline native test. Creality 7.3.x requires one upright, unscaled colour-painted CFS model and two assigned filaments. Enable supports in the process profile and inspect the generated supports; experimental G-code is not print-approved."}
           </p>}
         {objects.some(item => (item.variable_layer_profile?.bands || []).length > 0) &&

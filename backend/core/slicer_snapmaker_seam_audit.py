@@ -14,40 +14,43 @@ def snapmaker_seam_direction(item, *, allow_colour=False):
     """The regional worker audits the volumes independently of the source seam."""
     from .slicer_modifier_volumes import validate_modifier_volumes
     volumes = validate_modifier_volumes(item.get("modifier_volumes"))
-    if volumes and (not allow_colour or len(volumes) != 1 or
-                    volumes[0].get("coordinate_space") != "world" or volumes[0]["shape"] != "box" or
-                    any(volumes[0]["rotation_xyz_deg"])):
-        raise ValueError("Painted U1 seams with volumes require one axis-aligned box.")
+    if volumes and (len(volumes) != 1 or
+                    volumes[0].get("coordinate_space") != "world" or volumes[0]["shape"] != "box"):
+        raise ValueError("Painted U1 seams with volumes require one plate-space box.")
     seam_source = {k: v for k, v in item.items() if k != "modifier_volumes"}
     return prusa_qualified_seam_direction(seam_source, allow_blocker=True, allow_colour=allow_colour)
 
 
-def _enclosed_cavity(item, bed_width, bed_depth, bounds):
+def _cavity_frame(item, bed_width, bed_depth):
     volumes = item.get("modifier_volumes") or []
     if not volumes or volumes[0].get("kind") != "negative":
         return None
-    volume = volumes[0]
-    x, y, z = volume["x_mm"] + bed_width/2, volume["y_mm"] + bed_depth/2, volume["z_mm"]
-    dx, dy, dz = [volume[key] * scale/200 for key, scale in
-                  zip(("width_mm", "depth_mm", "height_mm"), volume["scale_xyz_percent"])]
-    left, right, front, back, bottom, top = bounds
-    if not (left+2 < x-dx < x+dx < right-2 and front+2 < y-dy < y+dy < back-2 and
-            bottom < z-dz < z+dz < top):
-        raise ValueError("Cannot distinguish the cavity seam from the outer model contour.")
-    return x-dx, x+dx, y-dy, y+dy, z-dz, z+dz
+    from .slicer_plate_3mf import _transform
+    box = volumes[0]
+    rx, ry, rz = box["rotation_xyz_deg"]
+    pose = {**box, "rotation_xyz_deg": [rx, ry], "rotation_deg": rz,
+            "scale_xyz_percent": [100, 100, 100], "scale_percent": 100}
+    matrix = tuple(map(float, _transform(pose, bed_width/2, bed_depth/2).split()))
+    half = tuple(box[key] * scale / 200 for key, scale in
+                 zip(("width_mm", "depth_mm", "height_mm"), box["scale_xyz_percent"]))
+    return matrix, half
 
 
-def _on_cavity_wall(start, end, cavity):
-    left, right, front, back, bottom, top = cavity
-    if not bottom <= end["Z"] <= top+.5:
+def _on_cavity_wall(start, end, cavity, bounds):
+    # Keep original exterior faces eligible even where the cutter opens onto them.
+    for axis, edge in zip(("X", "X", "Y", "Y"), bounds[:4]):
+        if all(abs(p[axis] - edge) <= .6 for p in (start, end)):
+            return False
+    matrix, half = cavity
+    points = []
+    for p in (start, end):
+        delta = tuple(p[k] - c for k, c in zip("XYZ", matrix[9:]))
+        points.append(tuple(sum(delta[i] * matrix[3*j+i] for i in range(3))
+                            for j in range(3)))
+    if any(abs(value) > extent + .6 for point in points for value, extent in zip(point, half)):
         return False
-    # The positive-extrusion centreline is outside the empty box, offset by
-    # approximately half a line width. Both endpoints must follow the same edge.
-    def follows(axis, edge, cross_axis, low, high):
-        return all(abs(p[axis]-edge) <= .6 and low-.6 <= p[cross_axis] <= high+.6
-                   for p in (start, end))
-    return (any(follows("X", edge, "Y", front, back) for edge in (left, right)) or
-            any(follows("Y", edge, "X", left, right) for edge in (front, back)))
+    return any(all(abs(point[j] - sign*extent) <= .6 for point in points)
+               for j, extent in enumerate(half) for sign in (-1, 1))
 
 
 def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None):
@@ -60,7 +63,7 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None)
         blocker = paint["regions"][0]["slot"] == 1
         bounds = _bounds(source, bed_width, bed_depth)
         xmin, xmax, ymin, ymax, zmin, zmax = bounds
-        cavity = _enclosed_cavity(item, bed_width, bed_depth, bounds)
+        cavity = _cavity_frame(item, bed_width, bed_depth)
     except (ValueError, TypeError, KeyError, OverflowError) as exc:
         raise MaterialGcodeAuditError(
             "Snapmaker native seam needs an upright, fingerprinted vertical wall."
@@ -121,13 +124,13 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None)
                     any(xyz[k] is None or previous[k] is None for k in xyz)):
                 continue
             if (not zmin+1 < xyz["Z"] < zmax-1 or
-                    not xmin-.5 <= xyz["X"] <= xmax+.5 or
-                    not ymin-.5 <= xyz["Y"] <= ymax+.5 or
+                    any(not (xmin-.5 <= point["X"] <= xmax+.5 and ymin-.5 <= point["Y"] <= ymax+.5)
+                        for point in (previous, xyz)) or
                     math.hypot(xyz["X"]-previous["X"],
                                xyz["Y"]-previous["Y"]) < .001):
                 continue
             layer = round(xyz["Z"], 3)
-            if cavity and _on_cavity_wall(previous, xyz, cavity):
+            if cavity and _on_cavity_wall(previous, xyz, cavity, bounds):
                 continue
             if layer not in first_by_layer:
                 axis = "Y" if direction in ("front", "back") else "X"

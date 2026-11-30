@@ -286,7 +286,9 @@ def orca_command(binary: Path, workdir: Path, *,
         elif not native_painted:
             validate_worker_3mf(model_bytes,
                                 native_tool_count=len(palette) if palette else None,
-                                allow_native_modifier_fixture=native_modifiers)
+                                allow_native_modifier_fixture=native_modifiers,
+                                snapmaker_single_material=not palette and (workdir / "snapmaker-runtime.marker").is_file(),
+                                allow_snapmaker_semantics=bool(palette) and (workdir / "snapmaker-runtime.marker").is_file())
         # Inspect the manifest only after all archive bounds have been checked.
         with zipfile.ZipFile(io.BytesIO(model_bytes)) as archive:
             if "Metadata/model_settings.config" in archive.namelist():

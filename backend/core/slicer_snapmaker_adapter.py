@@ -67,6 +67,13 @@ def mapping_contract(engine, version):
     }
 
 
+SEMANTIC_KEYS = ("support_paint", "seam_paint", "fuzzy_skin_paint")
+
+
+def semantic_channels(item):
+    return tuple(key for key in SEMANTIC_KEYS if (item.get(key) or {}).get("regions"))
+
+
 def prepare_job_profiles(*, engine, version, process, filament, plate,
                          plate_objects, process_overrides, printer_profile=None, printer=None,
                          native_painted=False, native_semantic=None):
@@ -81,14 +88,15 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
         raise SnapmakerMappingError("Invalid Snapmaker plate objects.")
     if any(not isinstance(item, dict) for item in plate_objects):
         raise SnapmakerMappingError("Invalid Snapmaker plate object.")
-    if native_semantic not in (None, "support_paint", "seam_paint", "fuzzy_skin_paint", "support_fuzzy"):
-        raise SnapmakerMappingError("Unsupported native Snapmaker semantic mapping.")
-    if native_semantic and (len(plate_objects) != 1 or
-                            not (all((plate_objects[0].get(key) or {}).get("regions")
-                                     for key in ("support_paint", "fuzzy_skin_paint"))
-                                 if native_semantic == "support_fuzzy" else
-                                 (plate_objects[0].get(native_semantic) or {}).get("regions"))):
-        raise SnapmakerMappingError("Invalid native Snapmaker semantic painting request.")
+    if native_semantic == "plate":
+        modes = {key for obj in plate_objects for key in semantic_channels(obj)}
+        if not modes or not 2 <= len(plate_objects) <= 12:
+            raise SnapmakerMappingError("Invalid native Snapmaker semantic painting request.")
+    else:
+        modes = ({"support_paint", "fuzzy_skin_paint"} if native_semantic == "support_fuzzy"
+                 else {native_semantic} if native_semantic else set())
+        if modes and (len(plate_objects) != 1 or modes != set(semantic_channels(plate_objects[0]))):
+            raise SnapmakerMappingError("Invalid native Snapmaker semantic painting request.")
     # Avoid silently discarding edits until the fork's native 3MF contract is
     # qualified. Single-material appearance colour is independently allowed.
     if printer is not None:
@@ -124,9 +132,7 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
                 item[key].get("faces") or item[key].get("regions"))
             for key in ("colour_paint", "support_paint", "seam_paint", "fuzzy_skin_paint")
             if not (native_painted and key == "colour_paint") and
-               (key != native_semantic and not (
-                   native_semantic == "support_fuzzy" and
-                   key in ("support_paint", "fuzzy_skin_paint")))
+               key not in modes
         )
         # Single-material local positive box modifiers and one independent
         # negative box passed the official U1 2.4.1 native worker and
@@ -171,17 +177,8 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
             mapped = json.loads(derived_process)
             if not isinstance(mapped, dict):
                 raise ValueError("Invalid native process object.")
-            if native_semantic in ("support_paint", "support_fuzzy"):
-                mapped["enable_support"] = "1"
-                regions = plate_objects[0]["support_paint"]["regions"]
-                blocker = all(region["slot"] == 1 for region in regions)
-                mapped["support_type"] = "normal(auto)" if blocker else "normal(manual)"
-            if native_semantic == "seam_paint":
-                mapped["seam_position"] = "random"
-            if native_semantic in ("fuzzy_skin_paint", "support_fuzzy"):
-                mapped["fuzzy_skin"] = "none"
-                mapped["fuzzy_skin_point_distance"] = "0.5"
-                mapped["fuzzy_skin_thickness"] = "0.25"
+            from .slicer_snapmaker_semantic_process import apply_semantic_modes
+            apply_semantic_modes(mapped, plate_objects, modes)
             derived_process = json.dumps(
                 mapped,ensure_ascii=False,separators=(",",":")).encode("utf-8")
         except (ValueError,TypeError,UnicodeDecodeError) as exc:

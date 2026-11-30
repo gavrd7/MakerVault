@@ -99,7 +99,9 @@ Up to twelve separately positioned painted models can use the same palette with 
 
 The two-colour bracket also passed with variable layers, support, fuzzy skin and a cutout together. The worker verified both height bands, 1,431 support paths, 1,632 textured wall paths and zero deposition in the cavity.
 
-A two-colour seam-painted model can include a fully enclosed axis-aligned box cavity. Counting the exterior contour separately from the cavity perimeter verified 87 of 90 starts on the painted back wall, versus zero of 90 on the same model with the seam annotation removed. Rotated or open cavities with directional seam edits, and painting multiple semantic channels across separate models, are outside this qualification. A single-nozzle flushing matrix has no established U1 independent-head mapping. Future printers with more tools require their own native profiles and qualification.
+A two-colour seam-painted model can include a fully enclosed axis-aligned box cavity. Counting the exterior contour separately from the cavity perimeter verified 87 of 90 starts on the painted back wall, versus zero of 90 on the same model with the seam annotation removed. Single- and two-material jobs also support open box cavities and boxes rotated on all three axes. The seam audit transforms wall segments into cutter coordinates and preserves exterior faces where the cut opens onto the shell. Native tests include an open rotated cutter and an otherwise identical unpainted control.
+
+Up to twelve independently positioned models may carry support, seam and fuzzy paint. Each annotated model is audited in its own footprint. Acceptance exchanges the positions of a support-and-fuzzy bracket and a seam-painted cube to verify that the effects follow the models. Native support mode is shared across the plate. Keep model footprints separate for this audit. A single-nozzle flushing matrix has no established U1 independent-head mapping. Future printers with more tools require their own native profiles and qualification.
 
 ## Development strategy
 

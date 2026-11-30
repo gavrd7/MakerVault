@@ -419,7 +419,8 @@ def _decode_payload(payload):
             from .creality_modifier_validation import validate_creality_modifier_project
             validate_creality_modifier_project(files["model"])
         else:
-            validate_worker_3mf(files["model"], allow_native_modifier_fixture=True)
+            validate_worker_3mf(files["model"], allow_native_modifier_fixture=True,
+                                snapmaker_single_material=payload["engine"] == "snapmakerorca")
         files["native_modifier_project"] = True
     if "snapmaker_painted_project" in payload:
         if (payload["snapmaker_painted_project"] is not True or
@@ -461,6 +462,8 @@ def _decode_payload(payload):
             if "filament_profiles" in files:
                 options["allow_bambu_combined_paint"] = True
                 options["allow_bambu_layer_ranges"] = True
+        if payload["engine"] == "snapmakerorca":
+            options["snapmaker_single_material" if "filament_profiles" not in files else "allow_snapmaker_semantics"] = True
         validate_worker_3mf(files["model"], **options)
     return files
 
@@ -548,6 +551,8 @@ class Handler(BaseHTTPRequestHandler):
                     (workdir / "creality-native-project.marker").write_text("v1")
                 if files.get("native_modifier_project"):
                     (workdir / "native-modifier-project.marker").write_text("v1")
+                if current["engine"] == "snapmakerorca":
+                    (workdir / "snapmaker-runtime.marker").write_text("v1")
                 if files.get("snapmaker_painted_project"):
                     (workdir / "snapmaker-painted-project.marker").write_text("v1")
                 if files.get("creality_placed_stl"):
