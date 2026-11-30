@@ -1447,7 +1447,7 @@ def official_profiles(request):
                 "engine": selected,
                 "vendors": (provider[0](version) if selected in {"orcaslicer", "crealityprint", "bambustudio"} or
                             (selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION) or selected in {"snapmakerorca", "elegooslicer"} else provider[0]()) if provider else [],
-                "versions": approved_catalogue_versions(selected),
+                "versions": tuple(dict.fromkeys((*approved_catalogue_versions(selected), version))),
                 "selected_version": version,
                 "source_engine_version": selected_release.version,
                 "ref": selected_release.ref,
@@ -1475,7 +1475,8 @@ def official_profiles(request):
                           if selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION else
                           provider(request.GET.get("vendor", "Creality"), version)
                           if (selected == "crealityprint" and version != OFFICIAL_CRE_VERSION) or
-                             (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) else
+                             (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) or
+                             selected in {"snapmakerorca", "elegooslicer"} else
                           provider(request.GET.get("vendor", "PrusaResearch" if selected == "prusaslicer" else "Snapmaker" if selected == "snapmakerorca" else "Elegoo" if selected == "elegooslicer" else "Creality")))
             except OfficialProfileError as exc:
                 return _error(str(exc), 400)
@@ -1534,7 +1535,8 @@ def official_profiles(request):
                                     if selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION else
                                     model_catalogues[selected](request.GET.get("vendor", "Creality"), version)
                                     if (selected == "crealityprint" and version != OFFICIAL_CRE_VERSION) or
-                                       (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) else
+                                       (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) or
+                                       selected in {"snapmakerorca", "elegooslicer"} else
                                     model_catalogues[selected](request.GET.get(
                                          "vendor", "PrusaResearch" if selected == "prusaslicer" else "Snapmaker" if selected == "snapmakerorca" else "Elegoo" if selected == "elegooslicer" else "Creality")))
                 if chosen_model not in catalogue_models:
