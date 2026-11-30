@@ -759,7 +759,10 @@ def _validate_plate_execution(job):
         # This permits *offline G-code generation* only. Uploaded or started
         # printer jobs are blocked by the submission API for these artifacts.
         try:
-            plan_native_multimaterial(job, settings=settings)
+            topology, bindings, _palette = plan_native_multimaterial(job, settings=settings)
+            if job.engine == "elegooslicer":
+                if job.engine_version != "1.5.3.5" or topology != "single_nozzle_changer":
+                    raise ValueError("Native Elegoo CANVAS execution is qualified on 1.5.3.5 with a single-nozzle MMS printer.")
             trusted_plate_dimensions(job.printer_profile)
         except (MaterialRoutingError, ValueError) as exc:
             raise SlicerExecutionError(str(exc)) from exc
@@ -1455,6 +1458,15 @@ def process_queued_job(job_id):
                 material_result["tool_colours"] = display_colours
             profiles[1], material_result["filament_profiles"] = apply_job_palette(
                 profiles[1], material_result["filament_profiles"], display_colours)
+        if material_result is not None and job.engine == "elegooslicer":
+            stage = "mapping native Elegoo CANVAS material vectors"
+            from .slicer_elegoo_adapter import prepare_canvas_process
+            try:
+                profiles[2] = prepare_canvas_process(
+                    profiles[0], profiles[2], material_result["filament_profiles"],
+                    display_colours)
+            except (ValueError, TypeError, SlicerProfileError) as exc:
+                raise SlicerExecutionError(str(exc)) from exc
         if has_native_modifiers and job.engine == "crealityprint":
             # Preserve the proven native 7.3.1 external-component project
             # structure without ever treating modifier meshes as printables.
