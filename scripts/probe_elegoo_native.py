@@ -369,6 +369,24 @@ def main():
                     proof["native_tower_translation"] = verify_native_tower_translation(
                         control_gcode, raw, delta_x=60, delta_y=0)
                 proof["flush_requested_mm3"] = [120, 180] if args.probe_canvas_flush else None
+                if args.probe_canvas_flush:
+                    from slicer_worker.elegoo_native_flush_probe import verify_native_flush_effect
+                    with tempfile.TemporaryDirectory(prefix="elegoo-flush-control-") as control_tmp:
+                        control_dir = Path(control_tmp)
+                        for name in ("input.3mf", "printer.json", "filament.json",
+                                     "process.json", "filament-0.json", "filament-1.json"):
+                            shutil.copyfile(workdir / name, control_dir / name)
+                        control = json.loads((control_dir / "process.json").read_text())
+                        # Keep the same upstream machine, sliced objects,
+                        # tool bindings and palette. Change only directional
+                        # matrix amounts, never the printer's native macros.
+                        control["flush_volumes_matrix"] = ["0", "20", "30", "0"]
+                        (control_dir / "process.json").write_text(
+                            json.dumps(control, separators=(",", ":")), encoding="utf-8")
+                        native_control = run_orca(runtime, control_dir, timeout_seconds=180)
+                        control_gcode = Path(native_control["gcode_path"]).read_bytes()
+                    proof["native_flush_effect"] = verify_native_flush_effect(
+                        control_gcode, raw)
             if args.seed_native_vectors:
                 from core.slicer_elegoo_material_audit import audit_elegoo_canvas_plate
                 proof["production_canvas_model_regions"] = audit_elegoo_canvas_plate(
