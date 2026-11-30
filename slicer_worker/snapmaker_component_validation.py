@@ -135,6 +135,9 @@ def validate_snapmaker_painted_components(project, *, printer, process, filament
             raise WorkerError("Snapmaker painted 3MF has no native mesh and build.")
         objects=resources.findall(_NS+"object")
         if len(objects) >= 3 and objects[0].find(_NS + "components") is not None:
+            if len(build.findall(_NS+"item")) > 1:
+                from .snapmaker_multi_region_validation import validate_multi_painted_regions
+                return validate_multi_painted_regions(parts, model, n)
             if "Metadata/layer_config_ranges.xml" in parts:
                 from .three_mf_validation import validate_layer_ranges
                 validate_layer_ranges(parts.pop("Metadata/layer_config_ranges.xml"), "1")
