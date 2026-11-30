@@ -1061,6 +1061,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     }
     if (sliceNow && projectPlates.some(plate=>plate.objects.some(item=>item.support_paint?.regions?.length)) &&
         !((form.engine==="orcaslicer" && form.engine_version==="2.5.0") ||
+          (form.engine==="elegooslicer" && form.engine_version==="1.5.3.5" && !offlineMultiMaterial) ||
           (form.engine==="crealityprint" && form.engine_version.startsWith("7.3.") &&
            crealityMaterialTest && plateObjects.length===1 &&
            (plateObjects[0].colour_paint?.regions || []).length>0) ||
