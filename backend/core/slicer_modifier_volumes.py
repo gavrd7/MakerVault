@@ -180,7 +180,16 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
         raise ValueError("Composite native modifier slicing requires real-binary multi-model acceptance for this engine/version.")
     if not isinstance(settings, dict):
         raise ValueError("Invalid native modifier slicing request settings.")
-    if (settings.get("multi_material_test") or settings.get("flush_settings")
+    painted_region = (engine == "snapmakerorca" and len(plate) == 1 and count == 1
+                      and settings.get("multi_material_test") is True
+                      and bool((plate[0].get("colour_paint") or {}).get("regions"))
+                      and not plate[0].get("process_overrides")
+                      and isinstance(plate[0]["modifier_volumes"], list)
+                      and isinstance(plate[0]["modifier_volumes"][0], dict)
+                      and plate[0]["modifier_volumes"][0].get("shape") == "box"
+                      and plate[0]["modifier_volumes"][0].get("coordinate_space") == "world"
+                      and not settings.get("flush_settings") and not settings.get("prime_tower"))
+    if not painted_region and (settings.get("multi_material_test") or settings.get("flush_settings")
             or settings.get("material_tool_bindings")
             or settings.get("slot_filament_profiles") or settings.get("prime_tower")):
         raise ValueError("Combining regions with native multi-material routing is unverified.")
@@ -189,7 +198,7 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
     for model in plate:
         fields = ("colour_paint", "support_paint", "seam_paint",
                   "fuzzy_skin_paint", "negative_volumes", "variable_layer_profile")
-        if any(model.get(field) for field in fields):
+        if any(model.get(field) for field in fields if field != "colour_paint" or not painted_region):
             raise ValueError("Native regions with other geometry extensions require separate verification.")
         volumes = validate_modifier_volumes(model.get("modifier_volumes"))
         if len(volumes) > MAX_MODIFIERS_PER_MODEL:

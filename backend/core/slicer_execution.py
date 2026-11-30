@@ -655,7 +655,7 @@ def _validate_plate_execution(job):
                 or any(not isinstance(row, dict) for row in objects)):
             raise SlicerExecutionError("Snapmaker native multi-tool test needs two to twelve objects.")
         if any(
-            row.get("modifier_volumes") or
+            (row.get("modifier_volumes") and not painted_single) or
             ((row.get("colour_paint") or {}).get("regions") and not painted_single) or
             (row.get("colour_paint") or {}).get("faces") or
             (painted_single and row.get("process_overrides")) or
@@ -687,6 +687,8 @@ def _validate_plate_execution(job):
             raise SlicerExecutionError(
                 "Snapmaker multi-tool slicing requires native independent toolheads "
                 "matching the selected printer material connection.")
+        if painted_single and objects[0].get("modifier_volumes") and len(bindings) != 2:
+            raise SlicerExecutionError("A painted Snapmaker region requires two mapped materials.")
         if (not 2 <= len(bindings) <= min(4, native["native_tool_count"])):
             raise SlicerExecutionError(
                 "Snapmaker 2.4.1 has offline deposition proof for two to four "
@@ -1030,7 +1032,7 @@ def process_queued_job(job_id):
                 width, depth = trusted_plate_dimensions(job.printer_profile)
                 model = build_prusa_native_3mf(source_models, bed_width=width, bed_depth=depth)
                 model_format = "3mf"
-            elif has_native_modifiers:
+            elif has_native_modifiers and not snapmaker_painted:
                 if is_multi_test:
                     raise SlicerExecutionError(
                         "Native modifier and multi-material combinations require separate real-binary acceptance.")
@@ -1501,7 +1503,7 @@ def process_queued_job(job_id):
                                if material_result is not None else None),
             creality_native_project=(material_result is not None and
                                      job.engine == "crealityprint"),
-            native_modifier_project=has_native_modifiers and job.engine != "prusaslicer",
+            native_modifier_project=has_native_modifiers and not snapmaker_painted and job.engine != "prusaslicer",
             snapmaker_painted_project=snapmaker_painted,
             **({"prusa_placed_stl": True} if prusa_placed_stl else {}),
         )

@@ -15,8 +15,6 @@ process/bed configuration; thumbnails/G-code preview; isolated slicer worker;
 engine installation/rollback; desktop and mobile workspaces.
 
 **Submission policy:** The owner can explicitly acknowledge unverified U1 hardware and submit a completed native G-code file through the selected printer’s existing authenticated Snapmaker/Moonraker connection. This is **not** physical validation: the printer must be registered as a U1, the artifact must belong to that exact printer and pinned engine version, and the existing current-idle, status, model-match, upload confirmation, and uncertainty safeguards still apply. No automatic dispatch, retries or fictional hardware verification.
-`printer_gcode_submission` rejects both upload and print. Passing a CLI
-acceptance fixture never authorizes physical U1 toolchange commands.
 
 ## Verified real pinned native binary tests
 
@@ -93,7 +91,9 @@ The official 2.4.1 Linux binary runs through MakerVault’s existing isolated Or
 - The heterogeneous plate test checks extrusion in 24 separately positioned footprints. The desktop and mobile preview, library-save, upload and print controls were exercised in Chromium at 1,440 and 390 pixels using simulated server and printer responses.
 - U1 upload and print start require explicit acknowledgement. Physical communication, toolhead routing and confirmation on real hardware remain in issue #37.
 
-Remaining boundaries include multiple colour-painted models on the same plate, combining native modifier volumes with material painting, and variable layers together with multi-tool paint. A single-nozzle flushing matrix has no established U1 independent-head mapping. Future printers with more tools require their own native profiles and qualification.
+One two-colour painted model can also carry an independent box density modifier or negative box. The official worker deposited both materials and measured 3,415 paths in the density region and zero inside the cutout. Per-job checks cover both tool deposition and the requested volume.
+
+Remaining boundaries include multiple colour-painted models on one plate, other painted-volume combinations, and variable layers together with multi-tool paint. A single-nozzle flushing matrix has no established U1 independent-head mapping. Future printers with more tools require their own native profiles and qualification.
 
 ## Development strategy
 

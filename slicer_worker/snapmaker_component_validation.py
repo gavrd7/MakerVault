@@ -24,6 +24,46 @@ _HEX = re.compile(r"#[0-9A-Fa-f]{6}\Z")
 _IDENTITY = "1 0 0 0 1 0 0 0 1 0 0 0"
 
 
+def _validate_painted_region(parts, model, objects, tool_count):
+    from .modifier_3mf_validation import validate_modifier_fixture_3mf
+
+    if tool_count != 2 or [obj.get("id") for obj in objects] != ["1", "2", "3"]:
+        raise WorkerError("Snapmaker painted regions require one model and two materials.")
+    manifest = ET.fromstring(parts["Metadata/model_settings.config"])
+    assembly = manifest.find("object")
+    if assembly is None:
+        raise WorkerError("Missing painted native assembly.")
+    records = assembly.findall("part")
+    if (len(records) != 2 or records[0].get("subtype") != "normal_part" or
+            records[1].get("subtype") not in {"modifier_part", "negative_part"}):
+        raise WorkerError("Invalid painted native region parts.")
+    assignments = assembly.findall("metadata")
+    if (len(assignments) != 1 or len(assignments[0]) or assignments[0].attrib not in
+            ({"key": "extruder", "value": "1"}, {"key": "extruder", "value": "2"})):
+        raise WorkerError("Invalid painted region base material.")
+    base = assignments[0].get("value")
+    assembly.remove(assignments[0])
+    colours = set()
+    for face in objects[1].iter(_NS + "triangle"):
+        colour = face.attrib.pop("paint_color", None)
+        if colour is not None:
+            if colour not in {"4", "8"}:
+                raise WorkerError("Invalid region facet material.")
+            colours.add(colour)
+    if ("8" if base == "1" else "4") not in colours:
+        raise WorkerError("Painted native region needs a second material on its model.")
+    # Pass every remaining byte of geometry and setting through the same
+    # bounded region validator as single-material jobs, including the cutter.
+    parts["3D/3dmodel.model"] = ET.tostring(model, encoding="utf-8")
+    parts["Metadata/model_settings.config"] = ET.tostring(manifest, encoding="utf-8")
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, data in parts.items():
+            if name != "Metadata/project_settings.config":
+                archive.writestr(name, data)
+    validate_modifier_fixture_3mf(out.getvalue())
+
+
 def validate_snapmaker_painted_components(project, *, printer, process, filaments):
     if (not isinstance(project, bytes) or not 0<len(project)<=model_input_budget()
             or not isinstance(filaments,(list,tuple)) or not 2<=len(filaments)<=4):
@@ -89,6 +129,9 @@ def validate_snapmaker_painted_components(project, *, printer, process, filament
         if resources is None or build is None:
             raise WorkerError("Snapmaker painted 3MF has no native mesh and build.")
         objects=resources.findall(_NS+"object")
+        if len(objects) == 3:
+            _validate_painted_region(parts, model, objects, n)
+            return "painted_region"
         items=build.findall(_NS+"item")
         if (len(objects)!=2 or len(items)!=1 or
                 [obj.get("id") for obj in objects]!=["1","2"] or

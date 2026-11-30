@@ -207,7 +207,11 @@ def prepare_multimaterial_plate(
     )
     colour_tools = native_colour_tool_maps(
         objects, printer_id=printer_id, tool_bindings=tool_bindings)
-    project = build_plate_3mf(
+    builder = build_plate_3mf
+    if engine == "snapmakerorca" and len(objects) == 1 and objects[0].get("modifier_volumes"):
+        from .slicer_modifier_3mf import export_modifier_3mf_fixture
+        builder = export_modifier_3mf_fixture
+    project = builder(
         objects_with_stl, bed_width=bed_width, bed_depth=bed_depth,
         native_tool_indices=result["native_tool_indices"],
         native_colour_tools=colour_tools,

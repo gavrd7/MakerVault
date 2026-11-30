@@ -139,6 +139,7 @@ def main():
                         help="Prove two U1 printheads deposit in separate model regions")
     parser.add_argument("--verify-object-effects", action="store_true")
     parser.add_argument("--reverse-object-effects", action="store_true")
+    parser.add_argument("--verify-painted-region", action="store_true")
     args = parser.parse_args()
     if args.official_project_version_compat and not args.native_project_paint_tools:
         parser.error("Official project-version research only accepts fixed local paint fixtures.")
@@ -238,6 +239,9 @@ def main():
                 verify_multi_material_output(raw, expected)
                 proof.update(verify_native_painted_cube(raw, args.worker_snapmaker_painted))
                 proof["native_component_worker_validated"] = True
+                if args.verify_painted_region:
+                    from slicer_worker.modifier_gcode_audit import audit_modifier_positive_e
+                    proof.update(audit_modifier_positive_e(raw, model_path.read_bytes(), "snapmakerorca"))
             if args.verify_painted_tools:
                 if model_path.suffix.lower() != ".3mf":
                     parser.error("Native U1 painted model requires the exact 3MF fixture.")

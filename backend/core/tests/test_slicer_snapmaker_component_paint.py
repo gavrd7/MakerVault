@@ -54,6 +54,27 @@ class SnapmakerNativeComponentPaintTests(unittest.TestCase):
                     self.assertNotIn(b"Snapmaker_Orca-2.4.1",
                                      archive.read("3D/3dmodel.model"))
 
+    def test_typed_regions_keep_audits_for_both_the_palette_and_cutter(self):
+        from scripts.build_snapmaker_paint_fixture import build_painted_region
+
+        for kind in ("modifier", "negative"):
+            with self.subTest(kind=kind):
+                project = build_painted_region(kind)
+                def validate(data):
+                    return validate_snapmaker_painted_components(
+                        data, printer=self.machine, process=self.process, filaments=self.palette[:2])
+                self.assertEqual(validate(project), "painted_region")
+                output = io.BytesIO()
+                with zipfile.ZipFile(io.BytesIO(project)) as source, zipfile.ZipFile(output, "w") as target:
+                    for name in source.namelist():
+                        data = source.read(name)
+                        if name == "3D/3dmodel.model":
+                            self.assertIn(b'paint_color="8"', data)
+                            data = data.replace(b'paint_color="8"', b'paint_color="0C"')
+                        target.writestr(name, data)
+                with self.assertRaises(WorkerError):
+                    validate(output.getvalue())
+
     def test_original_preset_mismatch_fails_closed(self):
         result = self.project(2)
         with self.assertRaisesRegex(WorkerError, "identity"):

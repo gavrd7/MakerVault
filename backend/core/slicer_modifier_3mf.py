@@ -314,7 +314,8 @@ def _export_composite_volume_plate(objects_with_stl, *, bed_width, bed_depth):
     return data
 
 
-def export_modifier_3mf_fixture(objects_with_stl, *, bed_width, bed_depth):
+def export_modifier_3mf_fixture(objects_with_stl, *, bed_width, bed_depth,
+                                native_tool_indices=None, native_colour_tools=None):
     """Produce native-looking nested volume fixture, never bypass runtime gates."""
     if not isinstance(objects_with_stl, list):
         raise SlicerProfileError("Invalid modifier plate.")
@@ -326,7 +327,8 @@ def export_modifier_3mf_fixture(objects_with_stl, *, bed_width, bed_depth):
     if not count or count > MAX_TOTAL_MODIFIERS:
         raise SlicerProfileError("No valid modifiers or too many modifier regions.")
     original = build_plate_3mf(objects_with_stl, bed_width=bed_width, bed_depth=bed_depth,
-                               allow_modifier_fixture=True);
+                               allow_modifier_fixture=True, native_tool_indices=native_tool_indices,
+                               native_colour_tools=native_colour_tools)
     with zipfile.ZipFile(io.BytesIO(original), "r") as source:
         members = {name: source.read(name) for name in source.namelist()}
     root = SafeET.fromstring(members["3D/3dmodel.model"])

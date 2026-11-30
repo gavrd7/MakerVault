@@ -431,11 +431,13 @@ def _decode_payload(payload):
                     "creality_model_stls","orca_streamed_plate"))):
             raise WorkerError("Unsupported native Snapmaker painted project.")
         from .snapmaker_component_validation import validate_snapmaker_painted_components
-        validate_snapmaker_painted_components(
+        project_kind = validate_snapmaker_painted_components(
             files["model"],printer=files["printer_profile"],
             process=files["process_profile"],
             filaments=files["filament_profiles"])
         files["snapmaker_painted_project"] = True
+        if project_kind == "painted_region":
+            files["snapmaker_painted_region"] = True
     if "creality_native_project" in payload:
         if (payload["creality_native_project"] is not True or
                 payload["engine"] != "crealityprint" or model_format != "3mf" or
@@ -726,7 +728,7 @@ class Handler(BaseHTTPRequestHandler):
                         data, files["model"], printer_ini=files["printer_profile"],
                         tools=files["prusa_offline_xl"]["tools"],
                         process_ini=files["process_profile"])
-                if files.get("native_modifier_project"):
+                if files.get("native_modifier_project") or files.get("snapmaker_painted_region"):
                     # A successful native CLI exit is not proof that every
                     # requested region was used in the generated toolpaths.
                     from .modifier_gcode_audit import audit_modifier_positive_e

@@ -1132,7 +1132,12 @@ export default function SlicerPrepareWorkspace({
     !flushSettings && !!objects[0].colour_paint?.regions?.length &&
     !Object.keys(objects[0].colour_paint?.faces||{}).length &&
     !Object.keys(objects[0].process_overrides||{}).length &&
-    !(objects[0].modifier_volumes||[]).length &&
+    (!objects[0].modifier_volumes?.length ||
+      (requiredMultiSlots.length===2 && objects[0].modifier_volumes.length===1 &&
+       objects[0].modifier_volumes[0].shape==="box" &&
+       objects[0].modifier_volumes[0].coordinate_space==="world" &&
+       !objects[0].support_paint?.regions?.length && !objects[0].seam_paint?.regions?.length &&
+       !objects[0].fuzzy_skin_paint?.regions?.length)) &&
     !(objects[0].seam_paint?.regions?.length &&
       (objects[0].support_paint?.regions?.length || objects[0].fuzzy_skin_paint?.regions?.length)) &&
     !(objects[0].variable_layer_profile?.bands||[]).length &&

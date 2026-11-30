@@ -74,31 +74,38 @@ def add_snapmaker_painted_components(project, *, printer, process, filaments, co
         if resources is None or build is None:
             raise SlicerProfileError("Invalid Snapmaker 3MF resource structure.")
         objects, items = resources.findall(_C+"object"), build.findall(_C+"item")
-        if (len(objects) != 1 or len(items) != 1 or
-                objects[0].get("id") != "1" or
-                objects[0].find(_C+"mesh") is None or
-                items[0].get("objectid") != "1"):
-            raise SlicerProfileError("Snapmaker native painting accepts one printable model.")
-        if not any("paint_color" in node.attrib for node in
-                   objects[0].findall(".//"+_C+"triangle")):
-            raise SlicerProfileError("Native Snapmaker painted project has no surface facets.")
-        outer = ET.SubElement(resources, _C+"object", {"id":"2","type":"model"})
-        components = ET.SubElement(outer, _C+"components")
-        ET.SubElement(components, _C+"component",
-                      {"objectid":"1","transform":"1 0 0 0 1 0 0 0 1 0 0 0"})
-        items[0].set("objectid","2")
-        ET.register_namespace("",_CORE)
-        parts["3D/3dmodel.model"] = ET.tostring(root,encoding="utf-8",xml_declaration=True)
-        manifest = safe_xml_fromstring(parts["Metadata/model_settings.config"])
-        records = manifest.findall("object")
-        if len(records) != 1 or records[0].get("id") != "1":
-            raise SlicerProfileError("Invalid native tool assignment for Snapmaker paint.")
-        records[0].set("id","2")
-        for node in manifest.iter("metadata"):
-            if node.get("key") == "object_id" and node.get("value") == "1":
-                node.set("value","2")
-        parts["Metadata/model_settings.config"] = ET.tostring(
-            manifest,encoding="utf-8",xml_declaration=True)
+        # The typed region exporter already placed the printable mesh and cutter
+        # or parameter volume inside the assembly. Preserve the part identities.
+        if len(objects) == 3 and objects[0].find(_C + "components") is not None:
+            if len(filaments) != 2 or not any(
+                    "paint_color" in tri.attrib for tri in objects[1].iter(_C + "triangle")):
+                raise SlicerProfileError("Painted Snapmaker regions require two native materials.")
+        else:
+            if (len(objects) != 1 or len(items) != 1 or
+                    objects[0].get("id") != "1" or
+                    objects[0].find(_C+"mesh") is None or
+                    items[0].get("objectid") != "1"):
+                raise SlicerProfileError("Snapmaker native painting accepts one printable model.")
+            if not any("paint_color" in node.attrib for node in
+                       objects[0].findall(".//"+_C+"triangle")):
+                raise SlicerProfileError("Native Snapmaker painted project has no surface facets.")
+            outer = ET.SubElement(resources, _C+"object", {"id":"2","type":"model"})
+            components = ET.SubElement(outer, _C+"components")
+            ET.SubElement(components, _C+"component",
+                          {"objectid":"1","transform":"1 0 0 0 1 0 0 0 1 0 0 0"})
+            items[0].set("objectid","2")
+            ET.register_namespace("",_CORE)
+            parts["3D/3dmodel.model"] = ET.tostring(root,encoding="utf-8",xml_declaration=True)
+            manifest = safe_xml_fromstring(parts["Metadata/model_settings.config"])
+            records = manifest.findall("object")
+            if len(records) != 1 or records[0].get("id") != "1":
+                raise SlicerProfileError("Invalid native tool assignment for Snapmaker paint.")
+            records[0].set("id","2")
+            for node in manifest.iter("metadata"):
+                if node.get("key") == "object_id" and node.get("value") == "1":
+                    node.set("value","2")
+            parts["Metadata/model_settings.config"] = ET.tostring(
+                manifest,encoding="utf-8",xml_declaration=True)
         with io.BytesIO() as output:
             with zipfile.ZipFile(output,"w",compression=zipfile.ZIP_DEFLATED,
                                  allowZip64=False) as target:
