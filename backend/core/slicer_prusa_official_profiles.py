@@ -25,7 +25,10 @@ INDX_COMMIT = "058c542282d5a512dcc73fc8be9288fc253ddcfd"
 INDX_BUNDLE_VERSION = "2.5.16"
 INDX_BUNDLE_URL = (f"https://raw.githubusercontent.com/{INDX_SOURCE}/"
                    f"{INDX_COMMIT}/PrusaResearch/{INDX_BUNDLE_VERSION}.ini")
-VENDORS = ("PrusaResearch", "PrusaResearchINDX")
+# Native INI bundles verified at the pinned PrusaSlicer 2.9.7 source.
+# INDX remains a separately pinned settings release.
+VENDORS = ("Anker", "Anycubic", "Artillery", "Creality", "Elegoo",
+           "PrusaResearch", "PrusaResearchINDX", "Sovol", "Ultimaker", "Voron")
 def _prusa_base(version):
     if version == ENGINE_VERSION:
         return BASE
@@ -206,8 +209,10 @@ def fetch_prusa_profile(kind, name, subpath, vendor="PrusaResearch", *, version=
 
 def available_prusa_vendors(version=ENGINE_VERSION):
     _prusa_base(version)
-    return [{"id": "PrusaResearch", "label": "Prusa Research — 2.9.7"},
-            {"id": "PrusaResearchINDX", "label": "Prusa Research — INDX and updated profiles"}]
+    return [{"id": vendor, "label": (
+        "Prusa Research — INDX and updated profiles" if vendor == "PrusaResearchINDX"
+        else "Prusa Research" if vendor == "PrusaResearch" else vendor
+    )} for vendor in VENDORS]
 
 
 def official_catalogue_models(vendor="PrusaResearch", version=ENGINE_VERSION):
