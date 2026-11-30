@@ -104,7 +104,8 @@ def _decode_payload(payload):
     if payload["engine"] == "elegooslicer" and (not isinstance(payload["engine_version"], str) or
             not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", payload["engine_version"])):
         raise WorkerError("Unsupported Elegoo Slicer native runtime version.")
-    if payload["engine"] == "snapmakerorca" and payload["engine_version"] != "2.4.1":
+    if payload["engine"] == "snapmakerorca" and (not isinstance(payload["engine_version"], str) or
+            not re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+", payload["engine_version"])):
         raise WorkerError("Unsupported Snapmaker Orca native runtime version.")
     model_format = payload.get("model_format", "stl")
     if model_format not in {"stl", "3mf"}:
