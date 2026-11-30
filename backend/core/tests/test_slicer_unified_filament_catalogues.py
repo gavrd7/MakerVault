@@ -22,6 +22,9 @@ class SharedFilamentCatalogueTests(SimpleTestCase):
                 "core.slicer_snapmaker_official_profiles._entries", return_value=[]
             ), patch(
                 "core.slicer_elegoo_official_profiles._entries", return_value=[]
+            ), patch(
+                "core.slicer_official_profiles.all_official_filament_manufacturers",
+                return_value=["Creality"],
             ):
                 self.assertIn(expected, native_filament_manufacturers(engine, version))
 
