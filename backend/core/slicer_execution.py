@@ -566,6 +566,7 @@ def _validate_plate_execution(job):
         # explicitly offline, single upright model experiment only. Real
         # G-code and firmware checks are still needed for print approval.
         if not ((job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
+                (job.engine == "elegooslicer" and job.engine_version == "1.5.3.5") or
                 (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
                 (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
                 (job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
@@ -1633,7 +1634,10 @@ def process_queued_job(job_id):
         if variable_test:
             stage = "auditing native variable layer height"
             try:
-                if job.engine == "bambustudio":
+                if job.engine == "elegooslicer":
+                    from .slicer_variable_layers import audit_native_positive_e_variable_layers
+                    audit_native_positive_e_variable_layers(output, variable_test)
+                elif job.engine == "bambustudio":
                     audit_bambu_variable_layers(output.decode("utf-8"), variable_test)
                 elif job.engine == "snapmakerorca" and len(source_models) > 1:
                     from .slicer_prusa_spatial_layers import audit_prusa_multi_object_layer_ranges
@@ -1658,6 +1662,7 @@ def process_queued_job(job_id):
             except (UnicodeDecodeError, ValueError) as exc:
                 engine_name = ("Bambu Studio" if job.engine == "bambustudio"
                                else "PrusaSlicer" if job.engine == "prusaslicer"
+                               else "Elegoo Slicer" if job.engine == "elegooslicer"
                                else "Orca")
                 raise SlicerExecutionError(
                     engine_name + " did not produce the requested variable layer "
