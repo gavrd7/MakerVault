@@ -151,8 +151,12 @@ def native_capabilities(engine, version):
         result["support_paint"] = {
             "status": "test_only",
             "reason": ("Native manual support enforcers passed localized official Elegoo G-code A/B. "
-                       "One upright unscaled single-material model is enabled for offline slicing; "
-                       "blockers and mixed edits require further qualification."),
+                       "On a single upright model, the existing native facet painter now also maps "
+                       "automatic support blockers to the original slicer. Blocked underside regions "
+                       "must have no support extrusion in their transformed source columns, while "
+                       "model walls still deposit. Blockers remain experimental until the official "
+                       "source-identical A/B fixture passes; combined enforcer/blocker masks "
+                       "and physical support behaviour are not yet qualified."),
         }
         result["variable_layer_profile"] = {
             "status": "verified",
