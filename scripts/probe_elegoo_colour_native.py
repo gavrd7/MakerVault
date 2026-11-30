@@ -15,9 +15,12 @@ from scripts.build_slicer_multimodel_fixture import cube_fixture_stl
 from core.slicer_native_support_paint import _fingerprint
 from core.slicer_plate_3mf import _triangles, build_plate_3mf
 from core.slicer_elegoo_adapter import prepare_canvas_process
-from core.slicer_snapmaker_paint_audit import audit_snapmaker_painted_model
+from core.slicer_elegoo_material_audit import audit_elegoo_canvas_plate
 from slicer_worker.orca_runner import run_orca
 from slicer_worker.three_mf_validation import validate_worker_3mf
+
+
+PRINTER_ID = "00000000-0000-0000-0000-000000000001"
 
 
 def paint_fixture():
@@ -37,12 +40,14 @@ def paint_fixture():
         patches.append({"face": face, "polygon": polygon})
     item = {
         "instance_id": "elegoo-canvas-native-front-paint",
+        "material_slot": {"printer_id": PRINTER_ID, "slot_id": "slot-0", "slot_index": 0},
         "x_mm": -35, "y_mm": 0, "z_mm": 0, "rotation_deg": 0,
         "rotation_xyz_deg": [0, 0],
         "scale_percent": 100, "scale_xyz_percent": [100, 100, 100],
         "colour_paint": {
             "version": 2, "signature": _fingerprint(local),
-            "palette": [{"color": "#FADD4D", "label": "Native tool 1"}],
+            "palette": [{"color": "#FADD4D", "label": "Native tool 1",
+                         "printer_id": PRINTER_ID, "slot_id": "slot-1", "slot_index": 1}],
             "regions": [{"slot": 0, "patches": patches}],
         },
     }
@@ -83,9 +88,10 @@ def main():
         result = run_orca(args.apprun.resolve(strict=True), folder,
                           timeout_seconds=180)
         raw = Path(result["gcode_path"]).read_bytes()
-        proof = audit_snapmaker_painted_model(
-            raw, source, bed_width=220, bed_depth=220,
-            expected_tools={0, 1})
+        proof = audit_elegoo_canvas_plate(
+            raw, [source], [0], bed_width=220, bed_depth=220,
+            tool_bindings={"slot-0": 0, "slot-1": 1},
+            printer_id=PRINTER_ID)
         print(json.dumps({
             "engine": "elegooslicer", "official_version": "1.5.3.5",
             "native_canvas_paint_region_deposition": proof,
