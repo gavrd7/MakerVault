@@ -51,8 +51,8 @@ def official_profile_chain(engine, kind, name, subpath, vendor="Creality", versi
          dict(orca_entries(vendor, kind, version))) if engine == "orcaslicer"
         else (dict(creality_entries(kind, vendor)) if version == "7.3.1" else
               dict(creality_entries(kind, vendor, version))) if engine == "crealityprint"
-        else dict(snapmaker_entries(kind, vendor)) if engine == "snapmakerorca"
-        else dict(elegoo_entries(kind, vendor))
+        else dict(snapmaker_entries(kind, vendor, version)) if engine == "snapmakerorca"
+        else dict(elegoo_entries(kind, vendor, version))
     )
     if engine == "orcaslicer":
         fetch = (fetch_official_profile if version == "2.4.2" else
@@ -63,9 +63,11 @@ def official_profile_chain(engine, kind, name, subpath, vendor="Creality", versi
                  lambda profile_kind, profile_name, path, source_vendor:
                  fetch_creality_profile(profile_kind, profile_name, path, source_vendor, version))
     elif engine == "snapmakerorca":
-        fetch = fetch_snapmaker_profile
+        fetch = lambda profile_kind, profile_name, path, source_vendor: fetch_snapmaker_profile(
+            profile_kind, profile_name, path, source_vendor, version=version)
     else:
-        fetch = fetch_elegoo_profile
+        fetch = lambda profile_kind, profile_name, path, source_vendor: fetch_elegoo_profile(
+            profile_kind, profile_name, path, source_vendor, version=version)
     if index.get(name) != subpath:
         raise OfficialProfileError("Requested native profile is not in the pinned catalogue.")
     visiting = set()
