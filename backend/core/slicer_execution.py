@@ -445,19 +445,34 @@ def _validate_plate_execution(job):
         for item in objects:
             if not isinstance(item, dict):
                 continue
-            if "support_paint" not in semantic_channels(item):
+            channels = semantic_channels(item)
+            if not channels:
                 continue
             try:
-                paint = validate_support_paint(item["support_paint"])
                 if (job.engine_version != "1.5.3.5" or len(objects) != 1
                         or settings.get("multi_material_test") is True
-                        or semantic_channels(item) != ("support_paint",)
-                        or any(r["slot"] != 0 for r in paint["regions"])
+                        or len(channels) != 1
                         or (item.get("variable_layer_profile") or {}).get("bands")
-                        or item.get("modifier_volumes")):
-                    raise ValueError("Only independent single-material support enforcers are qualified.")
-            except (ValueError, TypeError, KeyError) as exc:
-                raise SlicerExecutionError("Elegoo native support painting: " + str(exc)) from exc
+                        or item.get("modifier_volumes") or item.get("process_overrides")):
+                    raise ValueError("Elegoo semantic paint requires one independently edited single-material model.")
+                kind = channels[0]
+                if kind == "support_paint":
+                    paint = validate_support_paint(item[kind])
+                    if paint["version"] != 2 or any(r["slot"] != 0 for r in paint["regions"]):
+                        raise ValueError("Only native manual support enforcers have spatial qualification.")
+                elif kind == "seam_paint":
+                    from .slicer_snapmaker_seam_audit import snapmaker_seam_direction
+                    paint, face = snapmaker_seam_direction(item)
+                    if paint["version"] != 2 or face is None or any(
+                            r["slot"] != 0 for r in paint["regions"]):
+                        raise ValueError("Elegoo native seam painting requires one vertical face enforcer.")
+                elif kind == "fuzzy_skin_paint":
+                    from .slicer_snapmaker_combined_audit import _polygon_bounds
+                    _polygon_bounds(item, kind, bed_width=0, bed_depth=0)
+                else:
+                    raise ValueError("Unsupported Elegoo semantic paint channel.")
+            except (ValueError, TypeError, KeyError, MaterialGcodeAuditError) as exc:
+                raise SlicerExecutionError("Elegoo native painted source: " + str(exc)) from exc
     snapmaker_group = job.engine == "snapmakerorca" and job.engine_version == "2.4.1" and 2 <= len(objects) <= 200
     if any(isinstance(item, dict) and isinstance(item.get("support_paint"), dict)
            and item["support_paint"].get("regions") for item in objects):
@@ -505,7 +520,8 @@ def _validate_plate_execution(job):
                     "Support painting test requires an unscaled model.")
     if any(isinstance(item, dict) and isinstance(item.get("seam_paint"), dict)
            and item["seam_paint"].get("regions") for item in objects):
-        if not ((job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
+        if not ((job.engine == "elegooslicer" and job.engine_version == "1.5.3.5") or
+                (job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
                 (job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
                 (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
                 (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
@@ -545,7 +561,8 @@ def _validate_plate_execution(job):
         # Orca 2.5 saves painted fuzzy regions in paint_fuzzy_skin and uses
         # fuzzy_skin=none ("Painted only") to activate them. The distinct
         # disabled_fuzzy value turns the effect off entirely.
-        if not ((job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
+        if not ((job.engine == "elegooslicer" and job.engine_version == "1.5.3.5") or
+                (job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
                 (job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
                 (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
                 (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
