@@ -1571,6 +1571,18 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "Multi-colour test G-code did not pass the native tool/extrusion audit."
                 ) from exc
+        if material_result is not None and job.engine == "elegooslicer":
+            stage = "auditing native Elegoo CANVAS per-model filament deposition"
+            from .slicer_elegoo_material_audit import audit_elegoo_canvas_plate
+            width, depth = trusted_plate_dimensions(job.printer_profile)
+            try:
+                audit_elegoo_canvas_plate(
+                    output, source_models, material_result["native_tool_indices"],
+                    bed_width=width, bed_depth=depth)
+            except (ValueError, MaterialGcodeAuditError) as exc:
+                raise SlicerExecutionError(
+                    "Native Elegoo CANVAS G-code does not deposit each assigned "
+                    "filament inside its intended model.") from exc
         if elegoo_support:
             stage = "auditing native Elegoo painted support deposition"
             from .slicer_snapmaker_semantic_audit import audit_snapmaker_semantic_output
