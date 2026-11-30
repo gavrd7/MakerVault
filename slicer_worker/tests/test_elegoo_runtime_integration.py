@@ -35,7 +35,7 @@ class ElegooRuntimeTests(unittest.TestCase):
     def test_known_official_asset_is_pinned_by_digest_name_and_size(self):
         self.assertIn("elegooslicer", SUPPORTED)
         def response(url, **kwargs):
-            body = self._catalogue() if "elegooofficial/ElegooSlicer" in url else []
+            body = [self._catalogue()] if "elegooofficial/ElegooSlicer" in url else []
             return io.BytesIO(json.dumps(body).encode())
         with patch.object(installer.platform, "machine", return_value="x86_64"), patch.object(
             installer, "_request", side_effect=response
@@ -52,7 +52,7 @@ class ElegooRuntimeTests(unittest.TestCase):
             with self.subTest(overrides=overrides):
                 installer.RELEASE_CACHE["items"] = []
                 def response(url, **kwargs):
-                    body = (self._catalogue(**overrides)
+                    body = ([self._catalogue(**overrides)]
                             if "elegooofficial/ElegooSlicer" in url else [])
                     return io.BytesIO(json.dumps(body).encode())
                 with patch.object(installer.platform, "machine", return_value="x86_64"), patch.object(
@@ -61,7 +61,7 @@ class ElegooRuntimeTests(unittest.TestCase):
                     rows = installer.release_catalogue()
                 self.assertFalse(any(row["engine"] == "elegooslicer" for row in rows))
 
-    def test_worker_admits_only_exact_elegoo_version_and_native_payload(self):
+    def test_worker_admits_installer_selected_elegoo_versions(self):
         payload = {
             "job_id": str(uuid.uuid4()),
             "engine": "elegooslicer", "engine_version": "1.5.3.5",
@@ -72,5 +72,7 @@ class ElegooRuntimeTests(unittest.TestCase):
         }
         result = _decode_payload(payload)
         self.assertEqual(result["model_format"], "stl")
-        with self.assertRaises(WorkerError):
-            _decode_payload({**payload, "engine_version": "1.5.3.4"})
+        self.assertEqual(_decode_payload({**payload, "engine_version": "1.5.3.4"})["model_format"], "stl")
+        for invalid in ("1.5.3", "v1.5.3.5", "1.5.3.5-beta", "1.5.3.5/../"):
+            with self.subTest(invalid=invalid), self.assertRaises(WorkerError):
+                _decode_payload({**payload, "engine_version": invalid})
