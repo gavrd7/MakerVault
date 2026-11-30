@@ -13,7 +13,7 @@ from .slicer_snapmaker_combined_audit import _polygon_bounds
 from .slicer_prusa_spatial_layers import _bounds
 
 _WORD = re.compile(
-    r"(?:^|\\s)([XYZE])\\s*([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[Ee][-+]?\\d+)?)", re.I)
+    r"(?:^|\s)([XYZE])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?)", re.I)
 
 
 def audit_elegoo_fuzzy_region(gcode, source, *, bed_width, bed_depth):
