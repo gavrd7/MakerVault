@@ -121,6 +121,17 @@ def native_capabilities(engine, version):
             "variable_layer_profile": "Apply height bands to upright, unscaled models. MakerVault checks extrusion heights separately on each footprint. For multi-tool plates with different layer schedules, disable the prime tower.",
         }.items():
             result[key] = {"status": "verified" if key == "variable_layer_profile" else "test_only", "reason": reason}
+    if engine == "elegooslicer" and version == "1.5.3.5":
+        result["variable_layer_profile"] = {
+            "status": "verified",
+            "reason": (
+                "Official unchanged Elegoo 1.5.3.5 native CC2 real-G-code acceptance "
+                "proved two independent 0.12 mm and 0.24 mm deposited layer bands. "
+                "MakerVault verifies the requested layer steps in native G-code before "
+                "storage. Only one upright, unscaled, non-elevated single-material "
+                "object without unqualified combined edits has this approval."
+            ),
+        }
     if engine == "orcaslicer" and version == "2.5.0":
         result["fuzzy_skin_paint"] = {
             "status": "test_only",
