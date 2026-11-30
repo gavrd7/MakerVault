@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from functools import lru_cache
 
-SUPPORTED = frozenset({"orcaslicer", "crealityprint", "prusaslicer", "bambustudio", "snapmakerorca"})
+SUPPORTED = frozenset({"orcaslicer", "crealityprint", "prusaslicer", "bambustudio", "snapmakerorca", "elegooslicer"})
 # Reviewed, exact native AppRun hash of the pinned official 02.09.01.70 build.
 # This is distinct from the upstream AppImage SHA-256.
 BAMBU_VERSION = "02.09.01.70"
@@ -119,6 +119,8 @@ def configured_engines():
             continue
         if key == "snapmakerorca" and version != "2.4.1":
             continue  # Only the pinned official Snapmaker fork is admitted.
+        if key == "elegooslicer" and version != "1.5.3.5":
+            continue  # No unreviewed Elegoo runtime versions in this worker.
         if key == "bambustudio":
             if version == BAMBU_VERSION:
                 if digest != BAMBU_RUNTIME_SHA256:
