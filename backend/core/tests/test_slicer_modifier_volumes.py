@@ -113,6 +113,30 @@ class ModifierDraftContractTests(SimpleTestCase):
             [{"modifier_volumes": []}], engine="orcaslicer",
             version="2.5.0", settings={}))
 
+    def test_elegoo_exact_version_admits_positive_single_modifier_only(self):
+        plate = [{"modifier_volumes": [box()]}]
+        self.assertTrue(validate_native_modifier_execution(
+            plate, engine="elegooslicer", version="1.5.3.5", settings={}))
+        for version in ("1.5.3.4", "1.5.3.6"):
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, "version"):
+                validate_native_modifier_execution(
+                    plate, engine="elegooslicer", version=version, settings={})
+        negative = box(kind="negative", settings={},
+                       coordinate_space="world", rotation_xyz_deg=[0, 0, 0],
+                       scale_xyz_percent=[100, 100, 100])
+        with self.assertRaisesRegex(ValueError, "negative-volume"):
+            validate_native_modifier_execution(
+                [{"modifier_volumes": [negative]}],
+                engine="elegooslicer", version="1.5.3.5", settings={})
+        with self.assertRaisesRegex(ValueError, "multi-model"):
+            validate_native_modifier_execution(
+                [plate[0], {"modifier_volumes": []}],
+                engine="elegooslicer", version="1.5.3.5", settings={})
+        with self.assertRaisesRegex(ValueError, "multi-material"):
+            validate_native_modifier_execution(
+                plate, engine="elegooslicer", version="1.5.3.5",
+                settings={"multi_material_test": True})
+
     def test_pinned_real_binary_composite_and_negative_acceptance(self):
         from core.slicer_modifier_volumes import (
             VERIFIED_NATIVE_COMPOSITE_VERSIONS,
