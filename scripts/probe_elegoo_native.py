@@ -168,6 +168,8 @@ def main():
     parser.add_argument("--printer", default="cc", help="Exact native machine profile name (or cc/cc2 for Elegoo)")
     parser.add_argument("--two-tool-plate", action="store_true",
                         help="Qualify actual CC2 MMS two-tool G-code from MakerVault native 3MF")
+    parser.add_argument("--seed-native-vectors", action="store_true",
+                        help="Test explicit native material vectors in the ephemeral process preset")
     parser.add_argument("--variable-layers", action="store_true",
                         help="Qualify single-model variable Z layer bands")
     parser.add_argument("--multi-object", action="store_true",
@@ -177,6 +179,8 @@ def main():
     parser.add_argument("--evidence-file", type=Path,
                         help="Write bounded offline G-code audit evidence to a JSON file")
     args = parser.parse_args()
+    if args.seed_native_vectors and not args.two_tool_plate:
+        parser.error("Native material vector experiment requires a two-tool plate")
     if args.reverse_object_settings and not args.multi_object:
         parser.error("Reverse settings require the native two-object project")
     if sum(bool(v) for v in (args.variable_layers, args.multi_object, args.two_tool_plate)) > 1:
@@ -246,6 +250,20 @@ def main():
         or "M6211" not in str(profiles["printer"].get("change_filament_gcode", ""))
     ):
         raise ValueError("Two-tool acceptance requires original native CC2 MMS machine capability")
+    if args.seed_native_vectors:
+        # Official v1.5.3.5 CLI indexes variant vectors before merging
+        # individual filaments (ElegooSlicer.cpp 3110-3199).
+        filament = profiles["filament"]
+        variant = filament.get("filament_extruder_variant", ["Direct Drive Standard"])
+        diameter = filament.get("filament_diameter")
+        if variant != ["Direct Drive Standard"] or not isinstance(diameter, list) or len(diameter) != 1:
+            raise ValueError("Unexpected official single-nozzle material vector")
+        profiles["process"].update({
+            "filament_self_index": ["1", "2"],
+            "filament_extruder_variant": variant * 2,
+            "filament_diameter": diameter * 2,
+            "filament_colour": ["#7C7D7E", "#FADD4D"],
+        })
     if args.validate_worker_envelope:
         # Exercise the production worker's request validation, not a
         # duplicate imitation of the transport contract.
