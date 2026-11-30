@@ -31,7 +31,7 @@ MAX_INDEX = 256 * 1024
 MAX_PRESET = 1024 * 1024
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=128)
 def _manifest(vendor="Snapmaker"):
     if vendor not in VENDORS:
         raise OfficialProfileError("Select a manufacturer from the pinned Snapmaker Orca catalogue.")
