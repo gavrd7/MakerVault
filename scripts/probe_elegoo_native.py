@@ -7,6 +7,8 @@ import argparse
 import base64
 import uuid
 import json
+import math
+import re
 from pathlib import Path
 import shutil
 import tempfile
@@ -47,6 +49,60 @@ def native_profiles(root, model, vendor="Elegoo"):
     process = resolve_profile(root, manifest, "process", machine["default_print_profile"])
     filament = resolve_profile(root, manifest, "filament", machine["default_filament_profile"][0])
     return {"printer": machine, "process": process, "filament": filament}
+
+
+
+def verify_independent_object_extrusion(raw):
+    """Require separated positive-E paths from both native 3MF objects."""
+    positions = []
+    x = y = e = 0.0
+    relative_xyz = relative_e = False
+    command = re.compile(r"^\s*(G0?0|G0?1|G90|G91|G92|M82|M83)(?=\s|$)", re.I)
+    word = re.compile(r"(?:^|\s)([XYE])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=\s|$)", re.I)
+    for line in raw.decode("utf-8", "strict").splitlines():
+        code = line.partition(";")[0].strip().upper()
+        match = command.match(code)
+        if not match:
+            continue
+        op = match.group(1)
+        if op == "G90":
+            relative_xyz = False
+            continue
+        if op == "G91":
+            relative_xyz = True
+            continue
+        if op == "M82":
+            relative_e = False
+            continue
+        if op == "M83":
+            relative_e = True
+            continue
+        words = {key: float(value) for key, value in word.findall(code)}
+        if op == "G92":
+            x, y, e = words.get("X", x), words.get("Y", y), words.get("E", e)
+            continue
+        nx = x + words["X"] if relative_xyz and "X" in words else words.get("X", x)
+        ny = y + words["Y"] if relative_xyz and "Y" in words else words.get("Y", y)
+        amount = words.get("E")
+        delta = amount if relative_e else amount - e if amount is not None else 0
+        if amount is not None:
+            e = (e + amount) if relative_e else amount
+        if (op in {"G1", "G01"} and amount is not None and delta > 1e-6
+                and (nx != x or ny != y) and all(map(math.isfinite, (nx, ny, e)))):
+            positions.append(nx)
+        x, y = nx, ny
+        if len(positions) > 2_000_000:
+            raise ValueError("Elegoo source extrusion audit exceeds bounded move budget")
+    xs = sorted(positions)
+    if len(xs) < 50 or xs[-1] - xs[0] < 45:
+        raise ValueError("Elegoo native 3MF produced insufficient separated source extrusion")
+    gaps = ((xs[i] - xs[i - 1], i) for i in range(20, len(xs) - 20))
+    separation, index = max(gaps)
+    if separation < 20:
+        raise ValueError("Elegoo native 3MF has no two separated extrusion footprints")
+    return {"independent_objects_with_positive_e": 2,
+            "left_moves": index, "right_moves": len(xs) - index,
+            "separation_mm": round(separation, 3)}
 
 
 def main():
@@ -113,7 +169,11 @@ def main():
         for kind, profile in profiles.items():
             (workdir / (kind + ".json")).write_text(json.dumps(profile), encoding="utf-8")
         result = run_orca(runtime, workdir, timeout_seconds=180)
-        print(json.dumps(verify_gcode(Path(result["gcode_path"]).parent), sort_keys=True))
+        proof = verify_gcode(Path(result["gcode_path"]).parent)
+        if args.multi_object:
+            proof.update(verify_independent_object_extrusion(
+                Path(result["gcode_path"]).read_bytes()))
+        print(json.dumps(proof, sort_keys=True))
 
 
 if __name__ == "__main__":
