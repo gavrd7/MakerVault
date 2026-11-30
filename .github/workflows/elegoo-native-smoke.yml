@@ -135,6 +135,15 @@ jobs:
             --fixtures /tmp/elegoo-composite \
             --binary /tmp/elegoo-extract/squashfs-root/AppRun \
             --engine elegooslicer
+      - name: Qualify native Elegoo variable-layer height schedules
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" \
+            --model slicer_worker/fixtures/tetrahedron.stl \
+            --printer cc2 --variable-layers --validate-worker-envelope
       - name: Record native qualification boundary
         if: always()
         run: |
