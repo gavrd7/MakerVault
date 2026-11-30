@@ -44,7 +44,7 @@ def resolve_native_material_palette(
     and structurally valid. Manual approval is not required. The resolved byte blobs are never persisted here.
     No assumption is made that the worker accepts more than one filament.
     """
-    if engine not in {"orcaslicer", "bambustudio", "snapmakerorca"}:
+    if engine not in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer"}:
         raise MaterialRoutingError("Native multi-filament palette is unavailable for this engine.")
     if (not isinstance(native_filament_profiles, (list, tuple))
             or not 2 <= len(native_filament_profiles) <= MAX_NATIVE_TOOLS):
