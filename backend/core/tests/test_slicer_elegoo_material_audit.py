@@ -46,6 +46,37 @@ class ElegooCanvasMaterialAuditTests(SimpleTestCase):
             audit_elegoo_canvas_plate(
                 output, sources, (0, 1), bed_width=220, bed_depth=220)
 
+    def test_single_model_painted_tool_requires_real_deposition(self):
+        source, output = fixture()
+        item, mesh = source[0]
+        printer = "00000000-0000-0000-0000-000000000001"
+        paint = {"version": 2, "signature": "12:1a",
+                 "palette": [{"label": "Blue", "color": "#0000FF",
+                              "printer_id": printer, "slot_id": "paint-slot",
+                              "slot_index": 1}],
+                 "regions": [{"slot": 0, "patches": [{
+                     "face": 0,
+                     "polygon": [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]],
+                 }]}]}
+        painted = ({**item, "colour_paint": paint}, mesh)
+        # Two logical materials must deposit within the SAME painted model.
+        both = (b"G90\\nM83\\nT0\\nG0 X75 Y109 Z1\\n" +
+                b"G1 X74 Y109 E0.05\\n" * 30 +
+                b"T1\\nG0 X75 Y109 Z1\\n" +
+                b"G1 X76 Y109 E0.05\\n" * 30)
+        proof = audit_elegoo_canvas_plate(
+            both, [painted], [0], bed_width=220, bed_depth=220,
+            tool_bindings={"base-slot": 0, "paint-slot": 1}, printer_id=printer)
+        self.assertGreaterEqual(
+            proof[0]["model_positive_e_moves_by_tool"][1], 20)
+        with self.assertRaises(MaterialGcodeAuditError):
+            audit_elegoo_canvas_plate(
+                b"G90\\nM83\\nT0\\nG0 X75 Y109 Z1\\n" +
+                b"G1 X74 Y109 E0.05\\n" * 30,
+                [painted], [0], bed_width=220, bed_depth=220,
+                tool_bindings={"base-slot": 0, "paint-slot": 1},
+                printer_id=printer)
+
     def test_malformed_tool_assignment_is_rejected(self):
         sources, output = fixture()
         for tools in ((0,), (0, True), (0, -1)):
