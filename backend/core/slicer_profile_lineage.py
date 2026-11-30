@@ -12,8 +12,8 @@ MAX_DEPTH = 12
 
 
 def _inspect_source(record):
-    if record.engine not in {"orcaslicer", "crealityprint"}:
-        raise SlicerProfileError("Native JSON profile inspection requires Orca or Creality Print.")
+    if record.engine not in {"orcaslicer", "crealityprint", "snapmakerorca", "elegooslicer"}:
+        raise SlicerProfileError("Native JSON profile inspection requires a supported Orca-family or Creality engine.")
     if not record.file_asset.file:
         raise SlicerProfileError("Native profile file is unavailable.")
     try:
