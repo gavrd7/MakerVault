@@ -55,7 +55,7 @@ jobs:
           PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" \
-            --model slicer_worker/fixtures/tetrahedron.stl --printer cc
+            --model slicer_worker/fixtures/tetrahedron.stl --printer cc --validate-worker-envelope
       - name: Probe native Centauri Carbon 2 source profiles
         shell: bash
         run: |
@@ -63,7 +63,7 @@ jobs:
           PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" \
-            --model slicer_worker/fixtures/tetrahedron.stl --printer cc2
+            --model slicer_worker/fixtures/tetrahedron.stl --printer cc --validate-worker-envelope2
       - name: Probe third-party Creality K1 native source profiles
         shell: bash
         run: |
@@ -72,7 +72,7 @@ jobs:
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" \
             --model slicer_worker/fixtures/tetrahedron.stl \
-            --vendor Creality --printer 'Creality K1 (0.4 nozzle)'
+            --vendor Creality --printer 'Creality K1 (0.4 nozzle)' --validate-worker-envelope
       - name: Record native qualification boundary
         if: always()
         run: |
