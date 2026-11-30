@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from slicer_worker import engine_installer_service as installer
 from slicer_worker.engine_registry import SUPPORTED
-from slicer_worker.service import _decode_payload
+from slicer_worker.service import _decode_payload, _native_modifier_version
 from slicer_worker.runner import WorkerError
 
 
@@ -76,3 +76,9 @@ class ElegooRuntimeTests(unittest.TestCase):
         for invalid in ("1.5.3", "v1.5.3.5", "1.5.3.5-beta", "1.5.3.5/../"):
             with self.subTest(invalid=invalid), self.assertRaises(WorkerError):
                 _decode_payload({**payload, "engine_version": invalid})
+
+    def test_modifier_runtime_scope_has_exact_elegoo_version(self):
+        self.assertTrue(_native_modifier_version("elegooslicer", "1.5.3.5"))
+        self.assertFalse(_native_modifier_version("elegooslicer", "1.5.3.4"))
+        self.assertFalse(_native_modifier_version("elegooslicer", "1.5.3.6"))
+        self.assertFalse(_native_modifier_version("orcaslicer", "2.5.3"))
