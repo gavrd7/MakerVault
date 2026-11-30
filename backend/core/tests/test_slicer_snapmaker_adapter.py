@@ -410,6 +410,22 @@ class SnapmakerMappingTests(SimpleTestCase):
         with self.assertRaises(SlicerExecutionError):
             _validate_plate_execution(job)
 
+    def test_native_support_object_control_preserves_explicit_support_paint(self):
+        from core.slicer_execution import _validate_plate_execution, SlicerExecutionError
+        from unittest.mock import patch
+        item = {"instance_id":"u1-support", "asset_id":"source", "x_mm":0,"y_mm":0,
+                "z_mm":0,"rotation_deg":0,"rotation_xyz_deg":[0,0],
+                "scale_percent":100,"scale_xyz_percent":[100,100,100],
+                "process_overrides":{"enable_support":0}}
+        job = SimpleNamespace(engine="snapmakerorca",engine_version="2.4.1",
+            printer_profile_id="profile",printer_id="printer",filament_profile_id="filament",
+            settings={"plate_objects":[item]})
+        with patch("core.slicer_execution.trusted_plate_dimensions",return_value=(220,220)):
+            self.assertTrue(_validate_plate_execution(job))
+        item["support_paint"] = {"version":2,"regions":[{"slot":0}]}
+        with self.assertRaisesRegex(SlicerExecutionError,"cannot be disabled"):
+            _validate_plate_execution(job)
+
     def test_palette_adapter_is_profile_driven_for_future_independent_nozzles(self):
         printer = json.dumps({
             "name": "Native six-tool test fixture",

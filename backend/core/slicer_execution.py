@@ -466,9 +466,15 @@ def _validate_plate_execution(job):
             except (ValueError, TypeError) as exc:
                 raise SlicerExecutionError(str(exc)) from exc
         for item in (objects if prusa_multi_support or snapmaker_group else objects[:1]):
-            if item.get("process_overrides"):
+            overrides = item.get("process_overrides") or {}
+            if overrides and job.engine != "snapmakerorca":
                 raise SlicerExecutionError(
                     "Support painting with per-object overrides is not verified.")
+            if (job.engine == "snapmakerorca" and
+                    (item.get("support_paint") or {}).get("regions") and
+                    str(overrides.get("enable_support", "1")) in ("0", "False")):
+                raise SlicerExecutionError(
+                    "Per-object support cannot be disabled on a model with painted support regions.")
             if (any(abs(float(value)) > 0.000001 for value in
                     item.get("rotation_xyz_deg", [0, 0]))
                     or abs(float(item.get("z_mm", 0))) > 0.000001):
@@ -506,7 +512,7 @@ def _validate_plate_execution(job):
                     prusa_qualified_seam_direction(item)
                 except ValueError as exc:
                     raise SlicerExecutionError(str(exc)) from exc
-            if item.get("process_overrides"):
+            if item.get("process_overrides") and job.engine != "snapmakerorca":
                 raise SlicerExecutionError("Seam painting with per-object overrides is not yet verified.")
             if (any(abs(float(value)) > 0.000001 for value in
                     item.get("rotation_xyz_deg", [0, 0]))
@@ -541,7 +547,7 @@ def _validate_plate_execution(job):
             raise SlicerExecutionError(
                 "Prusa 2.9.7 multi-model fuzzy skin requires at least one painted model.")
         for item in (objects if prusa_multi_fuzzy or snapmaker_group else objects[:1]):
-            if item.get("process_overrides"):
+            if item.get("process_overrides") and job.engine != "snapmakerorca":
                 raise SlicerExecutionError(
                     "Fuzzy skin painting with per-object overrides is not verified.")
             if (any(abs(float(value)) > 0.000001 for value in
@@ -799,7 +805,10 @@ def _validate_plate_execution(job):
         overrides = item.get("process_overrides") or {}
         if not isinstance(overrides, dict):
             raise SlicerExecutionError("Invalid per-object process settings.")
-        if set(overrides) - VERIFIED_OBJECT_PROCESS_KEYS:
+        allowed_object_keys = (VERIFIED_OBJECT_PROCESS_KEYS | {"enable_support"}
+                               if job.engine == "snapmakerorca" and job.engine_version == "2.4.1"
+                               else VERIFIED_OBJECT_PROCESS_KEYS)
+        if set(overrides) - allowed_object_keys:
             raise SlicerExecutionError(
                 "This draft uses per-object settings that have not passed real Orca "
                 "G-code verification. Wall loops and sparse infill density are "

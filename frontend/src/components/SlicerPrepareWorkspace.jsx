@@ -1020,7 +1020,9 @@ export default function SlicerPrepareWorkspace({
          "outer_wall_speed", "inner_wall_speed",
          "sparse_infill_speed", "top_surface_speed",
          "internal_solid_infill_speed", "gap_infill_speed", "bridge_speed"]
-      : ["wall_loops", "sparse_infill_density"]);
+      : String(engine || "").split(" ")[0] === "snapmakerorca"
+        ? ["wall_loops", "sparse_infill_density", "enable_support"]
+        : ["wall_loops", "sparse_infill_density"]);
   const objectSettingsPending = objects.some(item =>
     Object.keys(item.process_overrides || {}).some(key => !verifiedObjectSettings.has(key))
   );
@@ -1115,7 +1117,7 @@ export default function SlicerPrepareWorkspace({
     !flushSettings &&
     objects.every(item =>
       Object.keys(item.process_overrides || {}).every(key =>
-        ["wall_loops", "sparse_infill_density"].includes(key)) &&
+        ["wall_loops", "sparse_infill_density", "enable_support"].includes(key)) &&
       !(item.modifier_volumes || []).length &&
       !(item.colour_paint?.regions || []).length &&
       !Object.keys(item.colour_paint?.faces || {}).length);
@@ -1134,7 +1136,7 @@ export default function SlicerPrepareWorkspace({
       const volumeReady = !volumes.length || (objects.length === 1 &&
         volumes.every(volume => volume.coordinate_space === "world"));
       return volumeReady && !Object.keys(object.colour_paint?.faces || {}).length &&
-        Object.keys(object.process_overrides || {}).every(key => ["wall_loops", "sparse_infill_density"].includes(key)) &&
+        Object.keys(object.process_overrides || {}).every(key => ["wall_loops", "sparse_infill_density", "enable_support"].includes(key)) &&
         (object.colour_paint?.regions || []).every(region => {
           const swatch = object.colour_paint.palette?.[region.slot];
           return swatch && String(swatch.printer_id) === String(printerId) &&
