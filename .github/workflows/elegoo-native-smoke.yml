@@ -73,15 +73,35 @@ jobs:
             --profiles "$ELEGOO_NATIVE_PROFILES" \
             --model slicer_worker/fixtures/tetrahedron.stl \
             --vendor Creality --printer 'Creality K1 (0.4 nozzle)' --validate-worker-envelope
-      - name: Qualify MakerVault two-object 3MF and independent object settings
+      - name: Qualify real Elegoo two-object 3MF and reversed settings deposition
         shell: bash
         run: |
           set -euo pipefail
-          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
-            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
-            --profiles "$ELEGOO_NATIVE_PROFILES" \
-            --model slicer_worker/fixtures/tetrahedron.stl \
-            --printer cc2 --multi-object --validate-worker-envelope
+          export PYTHONPATH=.:backend
+          for direction in normal reverse; do
+            flags=()
+            if [ "$direction" = reverse ]; then flags+=(--reverse-object-settings); fi
+            timeout 300s python3 scripts/probe_elegoo_native.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" \
+              --model slicer_worker/fixtures/tetrahedron.stl \
+              --printer cc2 --multi-object --validate-worker-envelope \
+              --evidence-file "/tmp/elegoo-${direction}.json" "${flags[@]}"
+          done
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          normal = json.loads(Path("/tmp/elegoo-normal.json").read_text())
+          reverse = json.loads(Path("/tmp/elegoo-reverse.json").read_text())
+          for case in (normal, reverse):
+              assert case["independent_objects_with_positive_e"] == 2
+              assert case["left_moves"] >= 20 and case["right_moves"] >= 20
+          assert reverse["positive_e_left"] > normal["positive_e_left"] * 1.08, (
+              "Native Elegoo ignored the stronger left-object wall/infill settings")
+          assert normal["positive_e_right"] > reverse["positive_e_right"] * 1.08, (
+              "Native Elegoo ignored the stronger right-object wall/infill settings")
+          print("Verified two native Elegoo object settings independently affect deposited G-code")
+          PY
       - name: Qualify native modifier regions with real Creality K1 G-code A/B
         shell: bash
         run: |
