@@ -739,7 +739,7 @@ def _draft(user, data):
         native_labels[f"{kind}_preset"] = label
 
     plate_type = _preset(data, "plate", 80) if "plate" in data else "default"
-    if engine.key in ("orcaslicer", "crealityprint", "bambustudio"):
+    if engine.key in ("orcaslicer", "crealityprint", "bambustudio", "elegooslicer"):
         if plate_type not in ORCA_PLATES:
             raise ValueError("Choose a supported native build plate type.")
         if engine.key in ("crealityprint", "bambustudio") and plate_type != "default":
@@ -1922,7 +1922,7 @@ def save_process_profile(request, profile_id):
     if not request.user.has_perm("core.add_fileasset"):
         return _error("You do not have permission to save custom profiles.", 403)
     profile = SlicerProfile.objects.filter(
-        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"], kind="process"
+        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"], kind="process"
     ).select_related("file_asset").first()
     if not profile:
         return _error("An owned native slicing process profile is required.", 404)
@@ -2153,7 +2153,7 @@ def profile_flush_defaults(request, profile_id):
     """
     profile = SlicerProfile.objects.filter(
         pk=profile_id, owner=request.user,
-        engine__in=["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"], kind="process"
+        engine__in=["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"], kind="process"
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned slicer process profile not found.", 404)
@@ -2201,7 +2201,7 @@ def profile_plate(request, profile_id):
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned Orca or Creality machine profile not found.", 404)
-    if profile.engine in ("orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"):
+    if profile.engine in ("orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"):
         try:
             geometry = (inspect_creality_plate(profile) if profile.engine == "crealityprint"
                         else inspect_bambu_plate(profile) if profile.engine == "bambustudio"
@@ -2213,7 +2213,7 @@ def profile_plate(request, profile_id):
         # The frontend may display approved artwork against the configured
         # printer dimensions, but this never changes slice-fit validation.
         geometry = {"status": "unavailable", "reason": "Use printer build dimensions."}
-    if profile.engine in ("orcaslicer", "crealityprint", "snapmakerorca"):
+    if profile.engine in ("orcaslicer", "crealityprint", "snapmakerorca", "elegooslicer"):
         try:
             geometry["bed_types"] = inspect_engine_plates(profile)
         except (SlicerProfileError, ValueError, OSError, TypeError):
