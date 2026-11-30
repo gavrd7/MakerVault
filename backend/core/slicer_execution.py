@@ -439,12 +439,30 @@ def _validate_plate_execution(job):
             "Slice; one model with two mapped filaments is supported. "
             "Painted colours cannot be discarded by the single-material engine."
         )
+    if job.engine == "elegooslicer" and objects:
+        from .slicer_support_painting import validate_support_paint
+        from .slicer_snapmaker_adapter import semantic_channels
+        for item in objects:
+            if not isinstance(item, dict):
+                continue
+            if "support_paint" not in semantic_channels(item):
+                continue
+            try:
+                paint = validate_support_paint(item["support_paint"])
+                if (job.engine_version != "1.5.3.5" or len(objects) != 1
+                        or settings.get("multi_material_test") is True
+                        or semantic_channels(item) != ("support_paint",)
+                        or any(r["slot"] != 0 for r in paint["regions"])
+                        or (item.get("variable_layer_profile") or {}).get("bands")
+                        or item.get("modifier_volumes")):
+                    raise ValueError("Only independent single-material support enforcers are qualified.")
+            except (ValueError, TypeError, KeyError) as exc:
+                raise SlicerExecutionError("Elegoo native support painting: " + str(exc)) from exc
     snapmaker_group = job.engine == "snapmakerorca" and job.engine_version == "2.4.1" and 2 <= len(objects) <= 200
     if any(isinstance(item, dict) and isinstance(item.get("support_paint"), dict)
            and item["support_paint"].get("regions") for item in objects):
-        # Native geometry splitting and paint_supports attributes are
-        # experimental until compared with real Orca-generated toolpaths.
-        if not ((job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
+        # Native support enforcers have genuine Elegoo 1.5.3.5 spatial A/B evidence.
+        if not ((job.engine == "elegooslicer" and job.engine_version == "1.5.3.5") or (job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
                 (job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
                 (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
                 (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
@@ -992,6 +1010,8 @@ def process_queued_job(job_id):
         orca_streamed_plate = False
         is_multi_test = (job.settings or {}).get("multi_material_test") is True
         plate = (job.settings or {}).get("plate_objects")
+        elegoo_support = (job.engine == "elegooslicer" and bool(plate) and
+                          any((obj.get("support_paint") or {}).get("regions") for obj in plate))
         snapmaker_semantic = None
         if job.engine == "snapmakerorca" and plate:
             from .slicer_snapmaker_adapter import semantic_channels
@@ -1122,7 +1142,7 @@ def process_queued_job(job_id):
                         source_models, bed_width=width, bed_depth=depth)
                     orca_streamed_plate = True
                 else:
-                    if snapmaker_semantic or (job.engine == "snapmakerorca" and any(
+                    if elegoo_support or snapmaker_semantic or (job.engine == "snapmakerorca" and any(
                             (item.get("variable_layer_profile") or {}).get("bands")
                             for item, _ in source_models)):
                         model = build_plate_3mf(
@@ -1275,6 +1295,11 @@ def process_queued_job(job_id):
             profiles[2] = apply_process_overrides(
                 profiles[2], (job.settings or {}).get("process_overrides") or {},
             )
+            if elegoo_support:
+                from .slicer_snapmaker_semantic_process import apply_semantic_modes
+                native = json.loads(profiles[2])
+                apply_semantic_modes(native, plate, {"support_paint"})
+                profiles[2] = json.dumps(native, separators=(",", ":")).encode("utf-8")
             # Orca CLI otherwise exits 205 without identifying the conflicting
             # process setting. Keep the user's preset and requested paint intact.
             has_variable = any(
@@ -1534,6 +1559,15 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "Multi-colour test G-code did not pass the native tool/extrusion audit."
                 ) from exc
+        if elegoo_support:
+            stage = "auditing native Elegoo painted support deposition"
+            from .slicer_snapmaker_semantic_audit import audit_snapmaker_semantic_output
+            width, depth = trusted_plate_dimensions(job.printer_profile)
+            try:
+                audit_snapmaker_semantic_output(output, source_models[0],
+                    bed_width=width, bed_depth=depth, kind="support_paint")
+            except (ValueError, MaterialGcodeAuditError) as exc:
+                raise SlicerExecutionError("Elegoo native painted support produced no verified support paths.") from exc
         if snapmaker_semantic:
             stage = "auditing native U1 localized support, seam or fuzzy deposition"
             width, depth = trusted_plate_dimensions(job.printer_profile)
