@@ -42,7 +42,7 @@ def gcode(*, short_painted=True, short_smooth=False):
         x = (104.2 if i % 2 == 0 else 104) if short_smooth else (
             115 if i % 2 == 0 else 104)
         lines.append(f"G1 X{x} Y120 E0.05")
-    return ("\\n".join(lines) + "\\n").encode()
+    return ("\n".join(lines) + "\n").encode()
 
 
 class ElegooFuzzySourceAuditTests(SimpleTestCase):
