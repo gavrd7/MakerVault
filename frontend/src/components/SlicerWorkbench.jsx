@@ -1833,7 +1833,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           <SlicerEngineChoices engines={engines.length ? engines :
             [{ key: "orcaslicer", label: "OrcaSlicer", available: false },
              { key: "crealityprint", label: "Creality Print", available: false }]}
-            selected={form.engine} disabled={!canPrepare || busy || loading}
+            selected={form.engine} printer={selectedPrinter || (printers.length === 1 ? printers[0] : null)} disabled={!canPrepare || busy || loading}
             onSelect={key => {
               const selectedEngine = engines.find(item => item.key === key);
               const targetVersion = selectedEngine?.installed_version ||
