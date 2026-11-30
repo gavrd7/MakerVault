@@ -70,6 +70,7 @@ from .slicer_prusa_official_profiles import (
     official_catalogue_models as prusa_catalogue_models,
     ENGINE_VERSION as OFFICIAL_PRUSA_VERSION, SOURCE as OFFICIAL_PRUSA_SOURCE,
     REF as OFFICIAL_PRUSA_REF,
+    INDX_SOURCE as OFFICIAL_INDX_SOURCE, INDX_COMMIT as OFFICIAL_INDX_COMMIT,
 )
 from .slicer_bambu_official_profiles import (
     search_bambu_profiles, fetch_bambu_model, available_bambu_vendors,
@@ -1600,6 +1601,11 @@ def official_profiles(request):
         version, source, ref = release.version, release.source, release.ref
         kind = selection.get("kind")
         vendor = selection.get("vendor", "PrusaResearch" if engine == "prusaslicer" else "Snapmaker" if engine == "snapmakerorca" else "Elegoo" if engine == "elegooslicer" else "Creality")
+        # INDX is an independently pinned Prusa settings bundle. Preserve
+        # its real upstream source in the saved candidate provenance, rather
+        # than mislabelling it with the PrusaSlicer application repository.
+        if engine == "prusaslicer" and vendor == "PrusaResearchINDX":
+            source, ref = OFFICIAL_INDX_SOURCE, OFFICIAL_INDX_COMMIT
         name = selection.get("name")
         subpath = selection.get("sub_path")
         if not isinstance(name, str) or len(name) > 200:
