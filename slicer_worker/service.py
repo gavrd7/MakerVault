@@ -99,8 +99,10 @@ def _decode_payload(payload):
         uuid.UUID(str(payload["job_id"]))
     except (TypeError, ValueError):
         raise WorkerError("Invalid job identifier.") from None
-    if payload["engine"] not in {"orcaslicer", "crealityprint", "prusaslicer", "bambustudio", "snapmakerorca"}:
+    if payload["engine"] not in {"orcaslicer", "crealityprint", "prusaslicer", "bambustudio", "snapmakerorca", "elegooslicer"}:
         raise WorkerError("Unsupported isolated worker engine.")
+    if payload["engine"] == "elegooslicer" and payload["engine_version"] != "1.5.3.5":
+        raise WorkerError("Unsupported Elegoo Slicer native runtime version.")
     if payload["engine"] == "snapmakerorca" and payload["engine_version"] != "2.4.1":
         raise WorkerError("Unsupported Snapmaker Orca native runtime version.")
     model_format = payload.get("model_format", "stl")
@@ -287,7 +289,7 @@ def _decode_payload(payload):
         files["prusa_placed_stl"] = True
     if "filament_profiles" in payload:
         palette = payload["filament_profiles"]
-        if (not ((payload["engine"] in {"orcaslicer", "bambustudio", "snapmakerorca"} and model_format == "3mf") or
+        if (not ((payload["engine"] in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer"} and model_format == "3mf") or
                  (payload["engine"] == "crealityprint" and (
                     (model_format == "stl" and "creality_model_stls" in payload) or
                     (model_format == "3mf" and payload.get("creality_native_project") is True))))
@@ -537,7 +539,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise WorkerError("Unverified streamed Orca request envelope.")
             with tempfile.TemporaryDirectory(prefix="makervault-slice-") as tmp:
                 workdir = Path(tmp)
-                extension = ".json" if current["engine"] in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"} else ".ini"
+                extension = ".json" if current["engine"] in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"} else ".ini"
                 for field, name in (
                     ("model", "input." + files["model_format"]), ("printer_profile", "printer" + extension),
                     ("filament_profile", "filament" + extension),
@@ -582,6 +584,7 @@ class Handler(BaseHTTPRequestHandler):
                 stage = "running slicer engine"
                 runner = {"orcaslicer": run_orca,
                           "snapmakerorca": run_orca,
+                          "elegooslicer": run_orca,
                           "crealityprint": run_creality,
                           "prusaslicer": run_prusa,
                           "bambustudio": run_bambu}[current["engine"]]
