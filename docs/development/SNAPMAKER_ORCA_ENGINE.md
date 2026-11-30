@@ -1,5 +1,16 @@
 # Snapmaker Orca — native MakerVault engine integration
 
+## Mixed editing workflows verified with Snapmaker Orca 2.4.1
+
+The native acceptance suite checks the following combinations against the emitted U1 G-code.
+
+- One upright model can carry seam, support and fuzzy-skin enforcers on distinct faces. The tests measure wall starts, support extrusion beneath a ledge and texture on a separate wall.
+- Opposing support masks on two separate horizontal ledges switch native support generation to automatic. Swapping the masks switches which ledge receives support.
+- Seam enforcers can coexist with variable layer bands or with plate-space negative volumes. All six cutter primitives and a two-cutter plate are covered in single-material and two-material runs.
+- Separated models can use independent layer schedules. This includes a colour-painted model alongside an unpainted neighbour. For multi-tool plates with differing schedules, disable the prime tower in process settings. The official 2.4.1 CLI rejected the corresponding tower-enabled fixture with exit 205.
+
+The reproducible cases are in `scripts/qualify_snapmaker_semantic_plates.py`. Physical U1 print validation remains tracked in issue #37.
+
 The [release qualification](#release-qualification) records the software coverage for [PR #218](https://github.com/gavrd7/MakerVault/pull/218). Earlier experiments are retained as development history. Physical U1 validation is tracked in [issue #37](https://github.com/gavrd7/MakerVault/issues/37).
 
 ## Integration architecture

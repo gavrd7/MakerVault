@@ -86,14 +86,13 @@ def add_snapmaker_painted_components(project, *, printer, process, filaments, co
             manifest = safe_xml_fromstring(parts["Metadata/model_settings.config"])
             records = manifest.findall("object")
             if (not 1 <= count <= 12 or len(items) != count or len(records) != count or
-                    (count > 1 and "Metadata/layer_config_ranges.xml" in parts)):
+                    not any("paint_color" in tri.attrib for obj in objects for tri in obj.iter(_C + "triangle"))):
                 raise SlicerProfileError("Invalid painted Snapmaker model and material count.")
             ids = {}
             for index, (mesh, item, record) in enumerate(zip(objects, items, records), 1):
                 source_id, parent_id = str(index), str(count + index)
                 if (mesh.get("id") != source_id or item.get("objectid") != source_id or
-                        record.get("id") != source_id or not any("paint_color" in node.attrib
-                        for node in mesh.iter(_C + "triangle"))):
+                        record.get("id") != source_id):
                     raise SlicerProfileError("Invalid native painted source mesh or tool assignment.")
                 parent = ET.SubElement(resources, _C + "object", {"id": parent_id, "type": "model"})
                 components = ET.SubElement(parent, _C + "components")

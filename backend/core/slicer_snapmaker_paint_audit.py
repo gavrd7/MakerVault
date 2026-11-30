@@ -25,7 +25,7 @@ def audit_snapmaker_painted_plate(gcode, sources, tools_by_model, *, bed_width, 
         raise MaterialGcodeAuditError("Invalid U1 painted material-deposition request.")
     footprints, counts = [], []
     for source, tools in zip(sources, tools_by_model):
-        if (not isinstance(tools, (set, list, tuple)) or not 2 <= len(tools) <= 4 or
+        if (not isinstance(tools, (set, list, tuple)) or not (2 if (source[0].get("colour_paint") or {}).get("regions") else 1) <= len(tools) <= 4 or
                 any(type(tool) is not int or not 0 <= tool < 4 for tool in tools)):
             raise MaterialGcodeAuditError("Invalid U1 painted native tools.")
         try:

@@ -145,7 +145,7 @@ def validate_snapmaker_painted_components(project, *, printer, process, filament
         manifest = ET.fromstring(parts["Metadata/model_settings.config"])
         records = manifest.findall("object")
         if (not 1 <= count <= 12 or len(objects) != count * 2 or len(records) != count or
-                (count > 1 and "Metadata/layer_config_ranges.xml" in parts)):
+                not any("paint_color" in tri.attrib for obj in objects[:count] for tri in obj.iter(_NS + "triangle"))):
             raise WorkerError("Invalid Snapmaker painted component wrapper count.")
         ids = {}
         for index, (mesh, parent, item, record) in enumerate(
@@ -158,8 +158,6 @@ def validate_snapmaker_painted_components(project, *, printer, process, filament
                     parent[0][0].attrib != {"objectid": source_id, "transform": _IDENTITY} or
                     item.get("objectid") != parent_id or record.get("id") != parent_id):
                 raise WorkerError("Unverified Snapmaker native component placement.")
-            if not any("paint_color" in tri.attrib for tri in mesh.iter(_NS + "triangle")):
-                raise WorkerError("Snapmaker native component contains no painted material.")
             record.set("id", source_id)
             item.set("objectid", source_id)
             resources.remove(parent)

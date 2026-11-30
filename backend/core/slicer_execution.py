@@ -632,9 +632,14 @@ def _validate_plate_execution(job):
                                 obj, allow_colour=colour_semantic)
                             if seam_paint != validated:
                                 raise ValueError("Invalid native U1 seam enforcer.")
+                        mixed_support = (kind == "support_paint" and len(kinds) == 1 and
+                                         {r["slot"] for r in validated["regions"]} == {0, 1})
+                        if mixed_support:
+                            from .slicer_snapmaker_semantic_audit import mixed_support_bounds
+                            mixed_support_bounds(obj, bed_width=0, bed_depth=0)
                         if (validated.get("version") != 2 or
                                 not validated.get("regions") or
-                                ({row["slot"] for row in validated["regions"]} != {0} and
+                                ({row["slot"] for row in validated["regions"]} != {0} and not mixed_support and
                                  not (kind in ("support_paint", "seam_paint") and len(kinds) == 1 and
                                       {row["slot"] for row in validated["regions"]} == {1}))):
                             raise ValueError("Only native painted enforcers are qualified.")
@@ -653,8 +658,8 @@ def _validate_plate_execution(job):
             isinstance(objects[0],dict) and
             bool((objects[0].get("colour_paint") or {}).get("regions")))
         painted_group = (isinstance(objects, list) and 2 <= len(objects) <= 12 and
-                        all(isinstance(row, dict) and (row.get("colour_paint") or {}).get("regions")
-                            and not row.get("process_overrides") for row in objects))
+                        any((row.get("colour_paint") or {}).get("regions") for row in objects) and
+                        all(not row.get("process_overrides") for row in objects))
         if (not isinstance(objects, list) or
                 not (painted_single or 2 <= len(objects) <= 12)
                 or any(not isinstance(row, dict) for row in objects)):
@@ -676,7 +681,8 @@ def _validate_plate_execution(job):
         if painted_single or painted_group:
             from .slicer_colour_painting import validate_colour_paint
             try:
-                paints = [validate_colour_paint(row["colour_paint"]) for row in objects]
+                paints = [validate_colour_paint(row["colour_paint"]) for row in objects
+                          if (row.get("colour_paint") or {}).get("regions")]
                 if any(paint["version"] != 2 or not paint["regions"] for paint in paints):
                     raise ValueError("Snapmaker native painting requires fingerprinted surface regions.")
             except (ValueError,TypeError) as exc:
@@ -988,7 +994,7 @@ def process_queued_job(job_id):
                 snapmaker_semantic = "plate"
         snapmaker_painted = (job.engine=="snapmakerorca" and is_multi_test
                              and isinstance(plate,list) and 1 <= len(plate) <= 12
-                             and all(isinstance(row, dict) and (row.get("colour_paint") or {}).get("regions")
+                             and any(isinstance(row, dict) and (row.get("colour_paint") or {}).get("regions")
                                      for row in plate))
         stage = "verifying independent modifier and negative-volume coverage"
         try:

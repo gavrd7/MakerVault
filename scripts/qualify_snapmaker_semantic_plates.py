@@ -27,7 +27,8 @@ def slice_plate(binary, presets, sources, *, colour, volume=False, assigned=Fals
     apply_semantic_modes(mapped, objects, modes)
     mapped["nozzle_diameter"] = presets["printer"]["nozzle_diameter"]
     process = json.dumps(mapped).encode()
-    options = ({"native_tool_indices": [0]*len(sources), "native_colour_tools": [{1:1}]*len(sources)}
+    options = ({"native_tool_indices": [0]*len(sources), "native_colour_tools": [{1:1} if (obj.get("colour_paint") or {}).get("regions") else {}
+                                                                                    for obj in objects]}
                if colour else {"preserve_native_object_placement": True})
     if volume and not colour:
         options = {}
@@ -83,6 +84,21 @@ def qualify(binary, presets):
             remaining = "support_paint" if omit == "fuzzy_skin_paint" else "fuzzy_skin_paint"
             audit_snapmaker_semantic_output(output, source, kind=remaining, **bed)
 
+    _, (blocked, _) = make("support", support_blocker=True, full_facet=True,
+                           preserve_native_placement=True, return_source=True)
+    from slicer_worker.snapmaker_semantic_probe import native_support_spatial_evidence
+    for swap in (False, True):
+        masks = [{**bracket["support_paint"]["regions"][0], "slot":int(swap)},
+                 {**blocked["support_paint"]["regions"][0], "slot":int(not swap)}]
+        source = ({**blocked, "support_paint":{**blocked["support_paint"], "regions":masks}}, mesh)
+        output, _ = slice_plate(binary, presets, [source], colour=False)
+        audit_snapmaker_semantic_output(output, source, kind="support_paint", **bed)
+        evidence = native_support_spatial_evidence(output)
+        right, left = evidence["painted_right_support_e_moves"], evidence["plain_left_support_e_moves"]
+        enforced, suppressed = (left, right) if swap else (right, left)
+        if enforced < 40 or suppressed > enforced*.05:
+            raise AssertionError("Swapped U1 support masks did not swap the generated support.")
+
     for colour in (False, True):
         _, sources = build_painted_region("layer_bands", semantic="seam", return_sources=True)
         obj, mesh = sources[0]
@@ -120,6 +136,23 @@ def qualify(binary, presets):
             settings["process"]["enable_prime_tower"] = "0"
         output, _ = slice_plate(binary, settings, sources, colour=False, assigned=assigned)
         audit_prusa_multi_object_layer_ranges(output, sources, base_layer_mm=.2, **bed)
+
+    _, [(painted, mesh)] = build_painted_region("layer_bands", return_sources=True)
+    plain = {key:value for key,value in painted.items()
+             if key not in ("colour_paint", "variable_layer_profile")}
+    sources = [(painted, mesh), ({**plain, "instance_id":"unpainted", "x_mm":35}, mesh)]
+    independent_presets = deepcopy(presets)
+    independent_presets["process"]["enable_prime_tower"] = "0"
+    output, _ = slice_plate(binary, independent_presets, sources, colour=True)
+    audit_prusa_multi_object_layer_ranges(output, sources, base_layer_mm=.2, **bed)
+    from core.slicer_snapmaker_paint_audit import audit_snapmaker_painted_plate
+    audit_snapmaker_painted_plate(output, sources, [{0, 1}, {0}], **bed)
+    try:
+        audit_snapmaker_painted_plate(output, sources, [{0, 1}, {0, 1}], **bed)
+    except MaterialGcodeAuditError:
+        pass
+    else:
+        raise AssertionError("The unpainted neighbour unexpectedly contained the second material.")
 
     for colour, assigned in ((False,False), (False,True), (True,False)):
         for swap in (False, True):

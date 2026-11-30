@@ -36,12 +36,14 @@ VERIFIED_OFFLINE_FIXTURES = frozenset({
     "single_model_native_support_enforcer", "single_model_native_fuzzy_paint",
     "single_model_native_front_seam_enforcer", "single_model_native_vertical_seam_enforcer",
     "single_model_native_support_blocker", "vertical_seam_blockers",
+    "mixed_support_enforcer_and_blocker", "independent_variable_layer_schedules",
+    "seam_with_support_and_fuzzy", "seam_with_primitive_cutters",
     "painted_model_groups", "painted_primitive_regions", "painted_variable_layers",
     "colour_support_fuzzy_native_region", "single_model_colour_support_fuzzy", "native_primitive_regions", "composite_negative_volumes",
 })
 PENDING_NATIVE_FIXTURES = frozenset({
     "physical_tool_change", "larger_painted_model_groups",
-    "mixed_support_enforcer_and_blocker", "unqualified_semantic_combinations", "unqualified_modifier_combinations",
+    "unqualified_semantic_combinations", "unqualified_modifier_combinations",
     "custom_prime_tower_settings", "custom_flushing", "physical_submission",
 })
 
@@ -140,7 +142,7 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
         # validator still rejects unqualified volumes and combinations.
         if native_painted and (
                 not 1 <= len(plate_objects) <= 12 or
-                not (item.get("colour_paint") or {}).get("regions") or
+                not any((obj.get("colour_paint") or {}).get("regions") for obj in plate_objects) or
                 (item.get("colour_paint") or {}).get("faces")):
             raise SnapmakerMappingError("Unqualified Snapmaker native painted project.")
         if actual_paint:

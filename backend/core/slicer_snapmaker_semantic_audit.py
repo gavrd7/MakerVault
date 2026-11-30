@@ -15,6 +15,24 @@ from .slicer_prusa_spatial_layers import _bounds
 _WORD = re.compile(r"(?:^|\s)([XYZE])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?)",re.I)
 
 
+def mixed_support_bounds(item, *, bed_width, bed_depth):
+    """Resolve independent support columns for opposed horizontal ledge masks."""
+    from .slicer_snapmaker_combined_audit import _polygon_bounds
+    paint = item["support_paint"]
+    if len(paint["regions"]) != 2 or abs(float(item.get("rotation_deg", 0))) > 1e-6:
+        raise ValueError("Mixed U1 support verification needs two unrotated, separate ledge masks.")
+    bounds = {}
+    for region in paint["regions"]:
+        isolated = {**paint, "regions": [{**region, "slot": 0}]}
+        bounds[region["slot"]] = _polygon_bounds(
+            {**item, "support_paint": isolated}, "support_paint",
+            bed_width=bed_width, bed_depth=bed_depth)
+    a, b = bounds[0], bounds[1]
+    if min(a[1], b[1]) >= max(a[0], b[0]) and min(a[3], b[3]) >= max(a[2], b[2]):
+        raise ValueError("Overlapping mixed U1 support columns cannot be independently verified.")
+    return bounds
+
+
 def audit_snapmaker_semantic_output(gcode, source, *, bed_width, bed_depth, kind):
     if (kind not in ("support_paint", "fuzzy_skin_paint") or
             not isinstance(gcode,bytes) or not 0<len(gcode)<=90*1024*1024):
@@ -33,6 +51,9 @@ def audit_snapmaker_semantic_output(gcode, source, *, bed_width, bed_depth, kind
     feature=""
     regions = (source[0].get("support_paint") or {}).get("regions", [])
     blocker = kind == "support_paint" and regions and all(r["slot"] == 1 for r in regions)
+    columns = (mixed_support_bounds(source[0], bed_width=bed_width, bed_depth=bed_depth)
+               if kind == "support_paint" and {r["slot"] for r in regions} == {0, 1} else {})
+    support_counts = [0, 0]
     qualified=0
     outer_moves=0
     try:
@@ -93,12 +114,19 @@ def audit_snapmaker_semantic_output(gcode, source, *, bed_width, bed_depth, kind
             elif kind=="support_paint":
                 if "support" in feature:
                     qualified+=1
+                    for slot, (left, right, front, back, bottom, _) in columns.items():
+                        if (xyz["Z"] <= bottom-.3 and
+                                all(left <= p["X"] <= right and front <= p["Y"] <= back
+                                    for p in (previous, xyz))):
+                            support_counts[slot] += 1
             elif feature in ("outer wall","external perimeter"):
                 outer_moves+=1
                 if .01<=xy_distance<=1.25:
                     qualified+=1
     except UnicodeDecodeError:
         raise MaterialGcodeAuditError("Invalid Snapmaker semantic G-code encoding.") from None
+    if columns and (support_counts[0] < 20 or support_counts[1] > support_counts[0]*.05):
+        raise MaterialGcodeAuditError("U1 support extrusion did not follow the enforced and blocked regions.")
     if blocker:
         # A blocker covering the only overhang can legitimately remove every
         # support path. Still require real model extrusion in the source footprint.
