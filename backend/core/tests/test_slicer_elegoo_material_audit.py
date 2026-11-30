@@ -60,10 +60,14 @@ class ElegooCanvasMaterialAuditTests(SimpleTestCase):
                  }]}]}
         painted = ({**item, "colour_paint": paint}, mesh)
         # Two logical materials must deposit within the SAME painted model.
-        both = (b"G90\\nM83\\nT0\\nG0 X75 Y109 Z1\\n" +
-                b"G1 X74 Y109 E0.05\\n" * 30 +
-                b"T1\\nG0 X75 Y109 Z1\\n" +
-                b"G1 X76 Y109 E0.05\\n" * 30)
+        base_moves = b"".join(
+            f"G1 X{74 if i % 2 == 0 else 76} Y109 E0.05\\n".encode()
+            for i in range(32))
+        paint_moves = b"".join(
+            f"G1 X{76 if i % 2 == 0 else 74} Y109 E0.05\\n".encode()
+            for i in range(32))
+        both = (b"G90\\nM83\\nT0\\nG0 X75 Y109 Z1\\n" + base_moves +
+                b"T1\\nG0 X75 Y109 Z1\\n" + paint_moves)
         proof = audit_elegoo_canvas_plate(
             both, [painted], [0], bed_width=220, bed_depth=220,
             tool_bindings={"base-slot": 0, "paint-slot": 1}, printer_id=printer)
@@ -72,7 +76,7 @@ class ElegooCanvasMaterialAuditTests(SimpleTestCase):
         with self.assertRaises(MaterialGcodeAuditError):
             audit_elegoo_canvas_plate(
                 b"G90\\nM83\\nT0\\nG0 X75 Y109 Z1\\n" +
-                b"G1 X74 Y109 E0.05\\n" * 30,
+                base_moves,
                 [painted], [0], bed_width=220, bed_depth=220,
                 tool_bindings={"base-slot": 0, "paint-slot": 1},
                 printer_id=printer)
