@@ -122,6 +122,12 @@ def native_capabilities(engine, version):
         }.items():
             result[key] = {"status": "verified" if key == "variable_layer_profile" else "test_only", "reason": reason}
     if engine == "elegooslicer" and version == "1.5.3.5":
+        result["support_paint"] = {
+            "status": "test_only",
+            "reason": ("Native manual support enforcers passed localized official Elegoo G-code A/B. "
+                       "One upright unscaled single-material model is enabled for offline slicing; "
+                       "blockers and mixed edits require further qualification."),
+        }
         result["variable_layer_profile"] = {
             "status": "verified",
             "reason": (
