@@ -1,5 +1,7 @@
 """Real native U1 dual-semantic proof must require both separate effects."""
 from unittest import TestCase
+import math
+import re
 
 from scripts.build_snapmaker_semantic_fixture import make
 from core.slicer_snapmaker_combined_audit import audit_snapmaker_support_fuzzy
@@ -43,12 +45,19 @@ class NativeU1CombinedSemanticTests(TestCase):
                                    fuzzy=missing!="fuzzy"),
                         self.source,bed_width=220,bed_depth=220)
 
-    def test_source_geometry_not_rotation_compatible_is_rejected(self):
+    def test_bed_rotated_source_uses_rotated_deposition_not_original_coordinates(self):
         item,stl=self.source
-        forged=({**item,"rotation_deg":45},stl)
-        with self.assertRaisesRegex(MaterialGcodeAuditError,"unrotated"):
-            audit_snapmaker_support_fuzzy(
-                self.gcode(),forged,bed_width=220,bed_depth=220)
+        rotated=({**item,"rotation_deg":90},stl)
+        cx, cy = 110+item.get("x_mm",0), 110+item.get("y_mm",0)
+        def transform(match):
+            x,y=map(float,match.groups())
+            return f"X{cx-(y-cy):.4f} Y{cy+(x-cx):.4f}"
+        raw=re.sub(r"X([0-9.]+) Y([0-9.]+)",transform,self.gcode().decode()).encode()
+        report=audit_snapmaker_support_fuzzy(raw,rotated,bed_width=220,bed_depth=220)
+        self.assertGreater(report["localized_support_positive_e_moves"],20)
+        self.assertGreater(report["localized_fuzzy_short_outer_e_moves"],80)
+        with self.assertRaisesRegex(MaterialGcodeAuditError,"BOTH"):
+            audit_snapmaker_support_fuzzy(self.gcode(),rotated,bed_width=220,bed_depth=220)
 
     def test_nonextruding_role_comments_do_not_prove_combined_native_effect(self):
         raw=self.gcode().replace(b"G1 X",b"G0 X")

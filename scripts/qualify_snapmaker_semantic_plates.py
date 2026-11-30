@@ -119,6 +119,11 @@ def qualify(binary, presets):
             remaining = "support_paint" if omit == "fuzzy_skin_paint" else "fuzzy_skin_paint"
             audit_snapmaker_semantic_output(output, source, kind=remaining, **bed)
 
+    for angle in (31, 90):
+        source = ({**bracket, "rotation_deg":angle}, mesh)
+        output, _ = slice_plate(binary, presets, [source], colour=False)
+        audit_snapmaker_support_fuzzy(output, source, **bed)
+
     from scripts.build_snapmaker_u1_fixture import VARIABLE_LAYER_BANDS
     banded = {**bracket, "variable_layer_profile":{"version":1, "bands":VARIABLE_LAYER_BANDS}}
     output, _ = slice_plate(binary, presets, [(banded, mesh)], colour=False)

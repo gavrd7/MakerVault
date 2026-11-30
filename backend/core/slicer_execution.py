@@ -603,12 +603,9 @@ def _validate_plate_execution(job):
         for obj in objects:
             kinds = semantic_channels(obj)
             if kinds:
-                combined_support_fuzzy = "support_paint" in kinds and "fuzzy_skin_paint" in kinds
                 colour_semantic = (settings.get("multi_material_test") is True and
                                 bool((obj.get("colour_paint") or {}).get("regions")))
                 if (job.engine_version != "2.4.1" or len(objects) > 200 or
-                        (combined_support_fuzzy and
-                         abs(float(obj.get("rotation_deg",0))) > .000001) or
                         (settings.get("multi_material_test") and not (colour_semantic or snapmaker_group)) or
                         settings.get("flush_settings") is not None or
                         (obj.get("modifier_volumes") and not colour_semantic and kinds != ("seam_paint",)) or

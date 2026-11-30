@@ -75,7 +75,7 @@ def audit_snapmaker_support_fuzzy(gcode, source, *, bed_width, bed_depth):
     if not isinstance(item,dict):
         raise MaterialGcodeAuditError("Invalid U1 combined source.")
     try:
-        if (abs(float(item.get("rotation_deg",0)))>.000001 or
+        if (not math.isfinite(float(item.get("rotation_deg",0))) or
                 abs(float(item.get("z_mm",0)))>.000001 or
                 abs(float(item.get("scale_percent",100))-100)>.000001 or
                 any(abs(float(v))>.000001
@@ -85,8 +85,15 @@ def audit_snapmaker_support_fuzzy(gcode, source, *, bed_width, bed_depth):
             raise ValueError()
     except (ValueError,TypeError,OverflowError):
         raise MaterialGcodeAuditError(
-            "Native U1 combined semantic effect requires upright unscaled and unrotated model."
+            "Native U1 combined semantic effect requires upright unscaled model."
         ) from None
+    # Evaluate deposition in the same local XY axes as the original facet masks.
+    angle = math.radians(float(item.get("rotation_deg", 0)))
+    cx, cy = bed_width/2+float(item.get("x_mm", 0)), bed_depth/2+float(item.get("y_mm", 0))
+    cosine, sine = math.cos(angle), math.sin(angle)
+    def local(point):
+        dx, dy = point["X"]-cx, point["Y"]-cy
+        return {"X":cx+cosine*dx+sine*dy, "Y":cy-sine*dx+cosine*dy}
     support=_polygon_bounds(item,"support_paint",bed_width=bed_width,bed_depth=bed_depth)
     fuzzy=_polygon_bounds(item,"fuzzy_skin_paint",bed_width=bed_width,bed_depth=bed_depth)
     if (not all(math.isfinite(v) for v in support+fuzzy) or
@@ -142,14 +149,14 @@ def audit_snapmaker_support_fuzzy(gcode, source, *, bed_width, bed_depth):
             if "support" in feature and (
                     all(support[0]-1.5<=p["X"]<=support[1]+1.5 and
                         support[2]-1.5<=p["Y"]<=support[3]+1.5
-                        for p in (prev,xyz)) and
+                        for p in (local(prev),local(xyz))) and
                     0<=xyz["Z"]<=support[4]-.3):
                 support_moves+=1
             if (feature in ("outer wall","external perimeter") and
                     distance<=1.25 and
                     all(fuzzy[0]-1.2<=p["X"]<=fuzzy[1]+1.2 and
                         fuzzy[2]-1.2<=p["Y"]<=fuzzy[3]+1.2
-                        for p in (prev,xyz)) and
+                        for p in (local(prev),local(xyz))) and
                     fuzzy[4]+.3<=xyz["Z"]<=fuzzy[5]-.3):
                 fuzzy_moves+=1
     except UnicodeDecodeError:
