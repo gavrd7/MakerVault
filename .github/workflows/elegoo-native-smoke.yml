@@ -73,6 +73,15 @@ jobs:
             --profiles "$ELEGOO_NATIVE_PROFILES" \
             --model slicer_worker/fixtures/tetrahedron.stl \
             --vendor Creality --printer 'Creality K1 (0.4 nozzle)' --validate-worker-envelope
+      - name: Qualify MakerVault two-object 3MF and independent object settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" \
+            --model slicer_worker/fixtures/tetrahedron.stl \
+            --printer cc2 --multi-object --validate-worker-envelope
       - name: Record native qualification boundary
         if: always()
         run: |
