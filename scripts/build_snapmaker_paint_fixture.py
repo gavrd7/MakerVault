@@ -211,10 +211,10 @@ def build(colours, *, native_marker=False, project_palette=False, full_face=Fals
     return (project, (item, raw)) if return_source else project
 
 
-def build_painted_region(kind, *, return_sources=False):
+def build_painted_region(kind, *, colours=2, shape="box", semantic=None, return_sources=False):
     from core.slicer_modifier_3mf import export_modifier_3mf_fixture
     from core.slicer_snapmaker_painted_project import add_snapmaker_painted_components
-    _, (model, raw) = build(2, return_source=True)
+    _, (model, raw) = build(colours, semantic=semantic, return_source=True)
     sources = [(model, raw)]
     if kind == "pair":
         second = {**model, "instance_id": "second-painted-cube", "x_mm": 35}
@@ -227,7 +227,7 @@ def build_painted_region(kind, *, return_sources=False):
     else:
         builder = export_modifier_3mf_fixture
         model["modifier_volumes"] = [{
-            "id": "40452d61-45ac-42c8-b5ce-93422f903acf", "shape": "box", "kind": kind,
+            "id": "40452d61-45ac-42c8-b5ce-93422f903acf", "shape": shape, "kind": kind,
             "coordinate_space": "world", "x_mm": -35, "y_mm": 0, "z_mm": 10,
             "width_mm": 10, "depth_mm": 10, "height_mm": 10,
             "rotation_xyz_deg": [0, 0, 0], "scale_xyz_percent": [100, 100, 100],
@@ -235,12 +235,12 @@ def build_painted_region(kind, *, return_sources=False):
         }]
     project = builder(
         sources, bed_width=220, bed_depth=220,
-        native_tool_indices=[0] * len(sources), native_colour_tools=[{1: 1}] * len(sources))
+        native_tool_indices=[0] * len(sources), native_colour_tools=[{i: i for i in range(1, colours)}] * len(sources))
     filament = b'{"name":"Snapmaker PLA Basic @U1","filament_type":["PLA"],"filament_diameter":["1.75"]}'
     packaged = add_snapmaker_painted_components(
         project, printer=b'{"name":"Snapmaker U1 (0.4 nozzle)","nozzle_diameter":["0.4","0.4","0.4","0.4"]}',
         process=b'{"name":"0.20mm Standard @Snapmaker U1 (0.4 nozzle)"}',
-        filaments=[filament, filament], colours=["#666666", "#FFCC00"])
+        filaments=[filament] * colours, colours=["#666666", "#FFCC00", "#00AACC", "#EE44AA"][:colours])
     return (packaged, sources) if return_sources else packaged
 
 
@@ -258,11 +258,12 @@ def main():
     parser.add_argument("--project-palette", action="store_true",
                         help="Research project vectors with optional native marker (direct CLI only)")
     parser.add_argument("--painted-region", choices=("modifier", "negative", "layer_bands", "pair"))
+    parser.add_argument("--shape", choices=("box","cylinder","disc","sphere","cone","torus"), default="box")
     args = parser.parse_args()
     if args.output.exists() or args.output.is_symlink():
         parser.error("Output fixture already exists.")
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_bytes(build_painted_region(args.painted_region) if args.painted_region else build(args.colours, native_marker=args.native_marker,
+    args.output.write_bytes(build_painted_region(args.painted_region, colours=args.colours, shape=args.shape, semantic=args.semantic) if args.painted_region else build(args.colours, native_marker=args.native_marker,
                                      project_palette=args.project_palette,
                                      full_face=args.full_face,
                                      component_wrapper=args.component_wrapper, semantic=args.semantic))

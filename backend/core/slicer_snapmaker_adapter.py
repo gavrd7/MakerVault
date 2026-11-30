@@ -36,10 +36,11 @@ VERIFIED_OFFLINE_FIXTURES = frozenset({
     "single_model_native_support_enforcer", "single_model_native_fuzzy_paint",
     "single_model_native_front_seam_enforcer", "single_model_native_vertical_seam_enforcer",
     "single_model_native_support_blocker", "vertical_seam_blockers",
-    "single_model_colour_support_fuzzy", "native_primitive_regions", "composite_negative_volumes",
+    "painted_model_pair", "painted_primitive_regions", "painted_variable_layers",
+    "colour_support_fuzzy_native_region", "single_model_colour_support_fuzzy", "native_primitive_regions", "composite_negative_volumes",
 })
 PENDING_NATIVE_FIXTURES = frozenset({
-    "physical_tool_change", "mixed_multimodel_colour_paint",
+    "physical_tool_change", "larger_painted_model_groups",
     "mixed_support_enforcer_and_blocker", "unqualified_semantic_combinations", "unqualified_modifier_combinations",
     "custom_prime_tower_settings", "custom_flushing", "physical_submission",
 })

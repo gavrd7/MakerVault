@@ -186,7 +186,7 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
                       and not plate[0].get("process_overrides")
                       and isinstance(plate[0]["modifier_volumes"], list)
                       and isinstance(plate[0]["modifier_volumes"][0], dict)
-                      and plate[0]["modifier_volumes"][0].get("shape") == "box"
+                      and plate[0]["modifier_volumes"][0].get("shape") in PRIMITIVE_SHAPES
                       and plate[0]["modifier_volumes"][0].get("coordinate_space") == "world"
                       and not settings.get("flush_settings") and not settings.get("prime_tower"))
     if not painted_region and (settings.get("multi_material_test") or settings.get("flush_settings")
@@ -198,7 +198,8 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
     for model in plate:
         fields = ("colour_paint", "support_paint", "seam_paint",
                   "fuzzy_skin_paint", "negative_volumes", "variable_layer_profile")
-        if any(model.get(field) for field in fields if field != "colour_paint" or not painted_region):
+        admitted_paint = {"colour_paint", "support_paint", "fuzzy_skin_paint"} if painted_region else set()
+        if any(model.get(field) for field in fields if field not in admitted_paint):
             raise ValueError("Native regions with other geometry extensions require separate verification.")
         volumes = validate_modifier_volumes(model.get("modifier_volumes"))
         if len(volumes) > MAX_MODIFIERS_PER_MODEL:

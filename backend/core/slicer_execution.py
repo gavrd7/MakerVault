@@ -612,7 +612,7 @@ def _validate_plate_execution(job):
                     (settings.get("multi_material_test") and not colour_semantic) or
                     settings.get("flush_settings") is not None or
                     settings.get("prime_tower") is not None or
-                    objects[0].get("modifier_volumes") or
+                    (objects[0].get("modifier_volumes") and not colour_semantic) or
                     ((objects[0].get("colour_paint") or {}).get("regions") and not colour_semantic) or
                     (objects[0].get("variable_layer_profile") or {}).get("bands")):
                 raise SlicerExecutionError(
@@ -692,11 +692,9 @@ def _validate_plate_execution(job):
             raise SlicerExecutionError(
                 "Snapmaker multi-tool slicing requires native independent toolheads "
                 "matching the selected printer material connection.")
-        if painted_pair and len(bindings) != 2:
-            raise SlicerExecutionError("Two painted U1 models require two mapped materials.")
-        if (painted_single and len(bindings) != 2 and
-                (objects[0].get("modifier_volumes") or (objects[0].get("variable_layer_profile") or {}).get("bands"))):
-            raise SlicerExecutionError("Snapmaker painted volumes and layer bands require two mapped materials.")
+        if (painted_single and objects[0].get("modifier_volumes") and len(bindings) != 2 and
+                any((objects[0].get(key) or {}).get("regions") for key in ("support_paint", "fuzzy_skin_paint"))):
+            raise SlicerExecutionError("Painted support or texture with a native volume requires two mapped materials.")
         if (not 2 <= len(bindings) <= min(4, native["native_tool_count"])):
             raise SlicerExecutionError(
                 "Snapmaker 2.4.1 has offline deposition proof for two to four "
@@ -1558,10 +1556,13 @@ def process_queued_job(job_id):
                     a, b = [_bounds(source, width, depth) for source in source_models]
                     if min(a[1], b[1]) >= max(a[0], b[0]) and min(a[3], b[3]) >= max(a[2], b[2]):
                         raise ValueError("Overlapping painted model footprints cannot be audited independently.")
-                for source in source_models:
+                from .slicer_native_material_palette import native_colour_tool_maps
+                colour_tools = native_colour_tool_maps(
+                    plate, printer_id=job.printer_id, tool_bindings=material_result["tool_bindings"])
+                for source, base_tool, colours in zip(source_models, material_result["native_tool_indices"], colour_tools):
                     audit_snapmaker_painted_model(
                         output, source, bed_width=width, bed_depth=depth,
-                        expected_tools=set(material_result["expected_tools"]))
+                        expected_tools={base_tool, *colours.values()})
             except (ValueError,MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError(
                     "Snapmaker 2.4.1 did not deposit every painted material on the source model.") from exc

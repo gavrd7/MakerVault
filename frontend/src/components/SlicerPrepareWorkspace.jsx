@@ -1131,20 +1131,19 @@ export default function SlicerPrepareWorkspace({
     requiredMultiSlots.length<=Math.min(nativeToolTopology.native_tool_count,4) &&
     !flushSettings && objects.every(object =>
     !!object.colour_paint?.regions?.length &&
-    (objects.length===1 || (requiredMultiSlots.length===2 && !object.modifier_volumes?.length &&
+    (objects.length===1 || (!object.modifier_volumes?.length &&
       !object.support_paint?.regions?.length && !object.seam_paint?.regions?.length &&
       !object.fuzzy_skin_paint?.regions?.length && !object.variable_layer_profile?.bands?.length)) &&
     !Object.keys(object.colour_paint?.faces||{}).length &&
     !Object.keys(object.process_overrides||{}).length &&
     (!object.modifier_volumes?.length ||
-      (requiredMultiSlots.length===2 && object.modifier_volumes.length===1 &&
-       object.modifier_volumes[0].shape==="box" &&
+      (object.modifier_volumes.length===1 &&
        object.modifier_volumes[0].coordinate_space==="world" &&
-       !object.support_paint?.regions?.length && !object.seam_paint?.regions?.length &&
-       !object.fuzzy_skin_paint?.regions?.length)) &&
+       !object.seam_paint?.regions?.length && (requiredMultiSlots.length===2 ||
+        (!object.support_paint?.regions?.length && !object.fuzzy_skin_paint?.regions?.length)))) &&
     !(object.seam_paint?.regions?.length &&
       (object.support_paint?.regions?.length || object.fuzzy_skin_paint?.regions?.length)) &&
-    (!object.variable_layer_profile?.bands?.length || (requiredMultiSlots.length===2 &&
+    (!object.variable_layer_profile?.bands?.length || (
       !object.modifier_volumes?.length && !object.support_paint?.regions?.length &&
       !object.seam_paint?.regions?.length && !object.fuzzy_skin_paint?.regions?.length)) &&
     object.colour_paint.regions.every(region=>{

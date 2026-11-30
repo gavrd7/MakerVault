@@ -243,7 +243,7 @@ def main():
                 if args.verify_painted_pair:
                     from scripts.build_snapmaker_paint_fixture import build_painted_region
                     from core.slicer_snapmaker_paint_audit import audit_snapmaker_painted_model
-                    _, sources = build_painted_region("pair", return_sources=True)
+                    _, sources = build_painted_region("pair", colours=args.worker_snapmaker_painted, return_sources=True)
                     proof["painted_objects"] = [audit_snapmaker_painted_model(
                         raw, source, bed_width=220, bed_depth=220, expected_tools=expected)
                         for source in sources]

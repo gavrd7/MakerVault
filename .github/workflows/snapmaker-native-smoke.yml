@@ -518,15 +518,31 @@ jobs:
             python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --semantic "$mode" --component-wrapper --project-palette --output "$model"
             PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-painted 2 --worker-snapmaker-semantic "$mode" --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model "$model"
           done
-      - name: Verify two painted tools with a native density region or cutout
+      - name: Verify painted material, native volumes and height bands in the same output
         run: |
-          for kind in modifier negative layer_bands pair; do
-            check=--verify-painted-region
-            if [ "$kind" = pair ]; then check=--verify-painted-pair; fi
-            if [ "$kind" = layer_bands ]; then check=--verify-variable-layers; fi
-            model="/tmp/u1-painted-region-${kind}.3mf"
-            python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --painted-region "$kind" --output "$model"
-            PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-painted 2 "$check" --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model "$model"
+          check_case() {
+            local count=$1 kind=$2 shape=$3 check=$4
+            local model="/tmp/u1-painted-${count}-${kind}-${shape}.3mf"
+            python3 scripts/build_snapmaker_paint_fixture.py --colours "$count" --painted-region "$kind" --shape "$shape" --output "$model"
+            PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-painted "$count" "$check" --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model "$model"
+          }
+          for count in 2 4; do
+            check_case "$count" pair box --verify-painted-pair
+            check_case "$count" layer_bands box --verify-variable-layers
+            check_case "$count" modifier box --verify-painted-region
+            check_case "$count" negative box --verify-painted-region
+          done
+          for shape in cylinder disc sphere cone torus; do
+            check_case 4 modifier "$shape" --verify-painted-region
+            check_case 4 negative "$shape" --verify-painted-region
+          done
+
+      - name: Verify colour, support, fuzzy skin and native volumes together
+        run: |
+          for kind in modifier negative; do
+            model="/tmp/u1-painted-bracket-$kind.3mf"
+            python3 scripts/build_snapmaker_paint_fixture.py --colours 2 --semantic support-fuzzy --painted-region "$kind" --output "$model"
+            PYTHONPATH=. timeout 300s python3 scripts/probe_snapmaker_native.py --worker-contract --worker-snapmaker-painted 2 --worker-snapmaker-semantic support-fuzzy --verify-painted-region --apprun /tmp/snapmaker-extract/squashfs-root/AppRun --model "$model"
           done
 
       - name: Probe native U1 project vectors with two painted tools

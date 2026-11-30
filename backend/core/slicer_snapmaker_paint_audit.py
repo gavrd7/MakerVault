@@ -18,7 +18,8 @@ def audit_snapmaker_painted_model(gcode, source, *, bed_width, bed_depth, expect
     if (not isinstance(gcode,bytes) or not 0<len(gcode)<=90*1024*1024
             or not isinstance(expected_tools,(set,list,tuple))
             or not 2<=len(expected_tools)<=4
-            or sorted(expected_tools)!=list(range(len(expected_tools)))):
+            or any(type(tool) is not int or not 0 <= tool < 4 for tool in expected_tools)
+            or len(set(expected_tools)) != len(expected_tools)):
         raise MaterialGcodeAuditError("Invalid U1 painted material-deposition request.")
     try:
         xmin,xmax,ymin,ymax,zmin,zmax=_bounds(source,bed_width,bed_depth)

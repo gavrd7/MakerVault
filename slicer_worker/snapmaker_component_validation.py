@@ -27,8 +27,8 @@ _IDENTITY = "1 0 0 0 1 0 0 0 1 0 0 0"
 def _validate_painted_region(parts, model, objects, tool_count):
     from .modifier_3mf_validation import validate_modifier_fixture_3mf
 
-    if tool_count != 2 or [obj.get("id") for obj in objects] != ["1", "2", "3"]:
-        raise WorkerError("Snapmaker painted regions require one model and two materials.")
+    if not 2 <= tool_count <= 4 or [obj.get("id") for obj in objects] != ["1", "2", "3"]:
+        raise WorkerError("Snapmaker painted regions require one model and a native material palette.")
     manifest = ET.fromstring(parts["Metadata/model_settings.config"])
     assembly = manifest.find("object")
     if assembly is None:
@@ -38,20 +38,24 @@ def _validate_painted_region(parts, model, objects, tool_count):
             records[1].get("subtype") not in {"modifier_part", "negative_part"}):
         raise WorkerError("Invalid painted native region parts.")
     assignments = assembly.findall("metadata")
+    states = ("4", "8", "0C", "1C")[:tool_count]
     if (len(assignments) != 1 or len(assignments[0]) or assignments[0].attrib not in
-            ({"key": "extruder", "value": "1"}, {"key": "extruder", "value": "2"})):
+            [{"key": "extruder", "value": str(index + 1)} for index in range(tool_count)]):
         raise WorkerError("Invalid painted region base material.")
     base = assignments[0].get("value")
     assembly.remove(assignments[0])
-    colours = set()
+    colours = {states[int(base) - 1]}
     for face in objects[1].iter(_NS + "triangle"):
+        for key, values in (("paint_supports", ("4", "8")), ("paint_fuzzy_skin", ("4",))):
+            if key in face.attrib and (tool_count != 2 or face.attrib.pop(key) not in values):
+                raise WorkerError("Unsupported painted region facet annotation.")
         colour = face.attrib.pop("paint_color", None)
         if colour is not None:
-            if colour not in {"4", "8"}:
+            if colour not in states:
                 raise WorkerError("Invalid region facet material.")
             colours.add(colour)
-    if ("8" if base == "1" else "4") not in colours:
-        raise WorkerError("Painted native region needs a second material on its model.")
+    if colours != set(states):
+        raise WorkerError("Painted native region must use all mapped materials on its model.")
     # Pass every remaining byte of geometry and setting through the same
     # bounded region validator as single-material jobs, including the cutter.
     parts["3D/3dmodel.model"] = ET.tostring(model, encoding="utf-8")
@@ -76,7 +80,7 @@ def validate_snapmaker_painted_components(project, *, printer, process, filament
                 reserve_bytes=256*1024*1024,expansion_factor=4)
             if expansion_limit is None:
                 expansion_limit=model_input_budget()*4
-            optional_ranges = {"Metadata/layer_config_ranges.xml"} if len(filaments) == 2 else set()
+            optional_ranges = {"Metadata/layer_config_ranges.xml"}
             if (len(set(names)) != len(names) or set(names) not in (_PARTS, _PARTS | optional_ranges) or
                     any(entry.file_size>expansion_limit or entry.file_size==0
                         or entry.is_dir() for entry in parts_info) or
@@ -138,7 +142,7 @@ def validate_snapmaker_painted_components(project, *, printer, process, filament
         manifest = ET.fromstring(parts["Metadata/model_settings.config"])
         records = manifest.findall("object")
         if (count not in (1, 2) or len(objects) != count * 2 or len(records) != count or
-                (count == 2 and (n != 2 or "Metadata/layer_config_ranges.xml" in parts))):
+                (count == 2 and "Metadata/layer_config_ranges.xml" in parts)):
             raise WorkerError("Invalid Snapmaker painted component wrapper count.")
         ids = {}
         for index, (mesh, parent, item, record) in enumerate(

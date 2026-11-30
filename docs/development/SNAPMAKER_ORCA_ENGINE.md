@@ -91,13 +91,13 @@ The official 2.4.1 Linux binary runs through MakerVault’s existing isolated Or
 - The heterogeneous plate test checks extrusion in 24 separately positioned footprints. The desktop and mobile preview, library-save, upload and print controls were exercised in Chromium at 1,440 and 390 pixels using simulated server and printer responses.
 - U1 upload and print start require explicit acknowledgement. Physical communication, toolhead routing and confirmation on real hardware remain in issue #37.
 
-One two-colour painted model can also carry an independent box density modifier or negative box. The official worker deposited both materials and measured 3,415 paths in the density region and zero inside the cutout. Per-job checks cover both tool deposition and the requested volume.
+A painted model with two to four materials can carry one independent density region or cutout in any of the six primitive shapes. Four-tool tests measured extrusion from every tool on the source and zero paths inside every cutout. The two-colour bracket also combined support paint, fuzzy skin and a cutout in one slice, with 1,151 support paths, 1,731 textured wall paths and zero paths through the cavity.
 
-A two-colour model also supports independent height bands. The worker measured 0.12 mm layers from Z 2–8 mm and 0.24 mm from Z 11–17 mm with both tools depositing on the model.
+A painted model can also use variable height bands. Both the two- and four-tool cases measured 0.12 mm layers from Z 2–8 mm and 0.24 mm from Z 11–17 mm.
 
-Two separately positioned models may share a two-colour palette and have their own painted faces. Each footprint must independently contain model extrusion from both tools.
+Two separately positioned models can use the same palette with independently painted faces. Each footprint is checked for extrusion from the materials assigned to that model. The four-tool pair deposited all four materials on each model.
 
-Remaining boundaries include larger painted groups, additional combinations of paint with volumes, and layer bands with three or four tools. A single-nozzle flushing matrix has no established U1 independent-head mapping. Future printers with more tools require their own native profiles and qualification.
+Remaining boundaries include plates with more than two painted models, multiple volumes on a colour-painted model, and combining variable layers with volumes or semantic paint. A single-nozzle flushing matrix has no established U1 independent-head mapping. Future printers with more tools require their own native profiles and qualification.
 
 ## Development strategy
 
@@ -106,6 +106,10 @@ Snapmaker preset fields and 3MF/G-code conventions. Prefer an exact real
 fixture for each feature; do not recreate Snapmaker Orca, hard-code a
 particular printer as a global UI limit, or alter working engine behaviour.
 Keep this PR in draft until feature parity is demonstrated.
+
+## Historical integration notes
+
+The entries below record the restrictions at each earlier stage. The release qualification above supersedes those restrictions.
 
 ### Single-model positive modifier qualification (offline production path)
 
@@ -207,7 +211,7 @@ avoided: official native source compares that version to an unrelated
 internal SLIC3R_VERSION (01.10.01.50) and exits 232. The generic standards-
 compliant component route works without the upstream version workaround.
 
-### Current remaining parity investigations
+### Earlier parity investigations
 
 The official 2.4.1 binary is **not** rebuilt, patched or replaced to
 implement any of these. Everything below remains unapproved for production
@@ -283,7 +287,7 @@ requested effect, not merely that a 3MF was accepted.
   This is not a hardware pass, and the untouched physical-validation
   checklist remains open in [issue #37](https://github.com/gavrd7/MakerVault/issues/37).
 
-### Next parity implementation
+### Earlier seam qualification plan
 
 Require the final exact U1 full-front seam 3MF and per-job native seam
 audit regression to pass in GitHub CI, then verify desktop/mobile editor

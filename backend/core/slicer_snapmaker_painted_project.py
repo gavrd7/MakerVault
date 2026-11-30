@@ -64,7 +64,7 @@ def add_snapmaker_painted_components(project, *, printer, process, filaments, co
     try:
         with zipfile.ZipFile(io.BytesIO(project)) as archive:
             filenames = archive.namelist()
-            optional_ranges = {"Metadata/layer_config_ranges.xml"} if len(filaments) == 2 else set()
+            optional_ranges = {"Metadata/layer_config_ranges.xml"}
             if len(set(filenames)) != len(filenames) or set(filenames) not in (_ALLOWED, _ALLOWED | optional_ranges):
                 raise SlicerProfileError("Snapmaker native painted project needs an ordinary one-model 3MF.")
             parts = {name:archive.read(name) for name in filenames}
@@ -78,15 +78,15 @@ def add_snapmaker_painted_components(project, *, printer, process, filaments, co
         # The typed region exporter already placed the printable mesh and cutter
         # or parameter volume inside the assembly. Preserve the part identities.
         if len(objects) == 3 and objects[0].find(_C + "components") is not None:
-            if len(filaments) != 2 or not any(
+            if not any(
                     "paint_color" in tri.attrib for tri in objects[1].iter(_C + "triangle")):
-                raise SlicerProfileError("Painted Snapmaker regions require two native materials.")
+                raise SlicerProfileError("Painted Snapmaker regions need painted material facets.")
         else:
             count = len(objects)
             manifest = safe_xml_fromstring(parts["Metadata/model_settings.config"])
             records = manifest.findall("object")
             if (count not in (1, 2) or len(items) != count or len(records) != count or
-                    (count == 2 and (len(filaments) != 2 or "Metadata/layer_config_ranges.xml" in parts))):
+                    (count == 2 and "Metadata/layer_config_ranges.xml" in parts)):
                 raise SlicerProfileError("Invalid painted Snapmaker model and material count.")
             ids = {}
             for index, (mesh, item, record) in enumerate(zip(objects, items, records), 1):
