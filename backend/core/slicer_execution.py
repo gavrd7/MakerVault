@@ -611,7 +611,6 @@ def _validate_plate_execution(job):
                          abs(float(obj.get("rotation_deg",0))) > .000001) or
                         (settings.get("multi_material_test") and not (colour_semantic or snapmaker_group)) or
                         settings.get("flush_settings") is not None or
-                        settings.get("prime_tower") is not None or
                         (obj.get("modifier_volumes") and not colour_semantic and kinds != ("seam_paint",)) or
                         ((obj.get("colour_paint") or {}).get("regions") and not colour_semantic) or
                         ((obj.get("variable_layer_profile") or {}).get("bands") and

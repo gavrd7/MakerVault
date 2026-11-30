@@ -1115,8 +1115,7 @@ export default function SlicerPrepareWorkspace({
         ["wall_loops", "sparse_infill_density"].includes(key)) &&
       !(item.modifier_volumes || []).length &&
       !(item.colour_paint?.regions || []).length &&
-      !Object.keys(item.colour_paint?.faces || {}).length &&
-      !(item.variable_layer_profile?.bands || []).length);
+      !Object.keys(item.colour_paint?.faces || {}).length);
   // Source-verified official 2.4.1 component-volume importer deposits
   // T0..T3 on one polygon-painted model, not merely in its prime tower.
   // Never infer physical head IDs from bay indices or colour swatches.
@@ -1126,25 +1125,22 @@ export default function SlicerPrepareWorkspace({
     Number.isInteger(nativeToolTopology?.native_tool_count) &&
     objects.length>=1 && objects.length<=12 && nativeMultiMaterialBaseReady &&
     requiredMultiSlots.length<=Math.min(nativeToolTopology.native_tool_count,4) &&
-    !flushSettings && objects.every(object =>
-    !!object.colour_paint?.regions?.length &&
-    (objects.length===1 || (!object.modifier_volumes?.length &&
-      !object.variable_layer_profile?.bands?.length)) &&
-    !Object.keys(object.colour_paint?.faces||{}).length &&
-    !Object.keys(object.process_overrides||{}).length &&
-    (!object.modifier_volumes?.length ||
-      (object.modifier_volumes.every(volume=>volume.coordinate_space==="world") &&
-       (!object.seam_paint?.regions?.length || (requiredMultiSlots.length===2 &&
-        object.modifier_volumes.length===1 && object.modifier_volumes[0].shape==="box")) && (requiredMultiSlots.length===2 ||
-        (!object.support_paint?.regions?.length && !object.fuzzy_skin_paint?.regions?.length)))) &&
-    !(object.seam_paint?.regions?.length &&
-      (object.support_paint?.regions?.length || object.fuzzy_skin_paint?.regions?.length)) &&
-    (!object.variable_layer_profile?.bands?.length || !object.seam_paint?.regions?.length) &&
-    object.colour_paint.regions.every(region=>{
-      const swatch=object.colour_paint?.palette?.[region.slot];
-      return swatch && String(swatch.printer_id)===String(printerId) &&
-        requiredMultiSlots.includes(String(swatch.slot_id));
-    }));
+    !flushSettings && objects.some(object => object.colour_paint?.regions?.length) &&
+    objects.every(object => {
+      const volumes = object.modifier_volumes || [];
+      const semanticPaint = [object.seam_paint, object.support_paint, object.fuzzy_skin_paint]
+        .some(paint => paint?.regions?.length);
+      const volumeReady = !volumes.length || (objects.length === 1 &&
+        volumes.every(volume => volume.coordinate_space === "world") &&
+        (!semanticPaint || requiredMultiSlots.length === 2));
+      return volumeReady && !Object.keys(object.colour_paint?.faces || {}).length &&
+        !Object.keys(object.process_overrides || {}).length &&
+        (object.colour_paint?.regions || []).every(region => {
+          const swatch = object.colour_paint.palette?.[region.slot];
+          return swatch && String(swatch.printer_id) === String(printerId) &&
+            requiredMultiSlots.includes(String(swatch.slot_id));
+        });
+    });
   const multiMaterialReadyForExport = snapmakerMultiReady || snapmakerPaintReady ||
     activeEngine === "orcaslicer"
     && activeEngineVersion === "2.5.0"
@@ -2734,7 +2730,7 @@ export default function SlicerPrepareWorkspace({
           primeTower={primeTower} onPrimeTowerChange={onPrimeTowerChange}
           primeTowerEnabled={((["orcaslicer","crealityprint"].includes(activeEngine)) ||
             (activeEngine==="snapmakerorca" && activeEngineVersion==="2.4.1" &&
-              snapmakerMultiReady)) &&
+              (snapmakerMultiReady || snapmakerPaintReady))) &&
             requiredMultiSlots.length>1 &&
             processOverrides.enable_prime_tower!=="0" && flushSettings?.prime_tower!=="disabled"}
           primeTowerWidth={Number(processOverrides.prime_tower_width ??
@@ -2816,7 +2812,7 @@ export default function SlicerPrepareWorkspace({
           engineCapabilities.support_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
             {activeEngine==="snapmakerorca"
-              ? "Use enforcers to generate manual supports or blockers to suppress automatic supports on upright models."
+              ? "Use enforcers for manual supports. Adding a blocker selects automatic supports and excludes the marked ledge."
               : "Support painting is an experimental offline native test. Creality 7.3.x requires one upright, unscaled colour-painted CFS model and two assigned filaments. Enable supports in the process profile and inspect the generated supports; experimental G-code is not print-approved."}
           </p>}
         {objects.some(item => (item.variable_layer_profile?.bands || []).length > 0) &&

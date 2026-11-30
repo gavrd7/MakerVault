@@ -154,6 +154,19 @@ def qualify(binary, presets):
     else:
         raise AssertionError("The unpainted neighbour unexpectedly contained the second material.")
 
+    from slicer_worker.snapmaker_tower_probe import tower_extrusion_bounds
+    _, sources = build_painted_region("negative", semantic="seam", return_sources=True)
+    centres = []
+    for x, y in ((15, 15), (45, 25)):
+        shifted = deepcopy(presets)
+        shifted["process"].update(wipe_tower_x=[str(x)], wipe_tower_y=[str(y)])
+        output, project = slice_plate(binary, shifted, sources, colour=True, volume=True)
+        audit_snapmaker_seam(output, sources[0], base_tool=0, **bed)
+        audit_modifier_positive_e(output, project, "snapmakerorca")
+        centres.append(tower_extrusion_bounds(output)["centroid_mm"])
+    if any(abs(b-a-delta) > 2 for a, b, delta in zip(*centres, (30, 10))):
+        raise AssertionError("Painted U1 job did not preserve prime tower positioning.")
+
     for colour, assigned in ((False,False), (False,True), (True,False)):
         for swap in (False, True):
             sources = []

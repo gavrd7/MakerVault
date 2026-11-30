@@ -36,7 +36,7 @@ test("Creality Print exposes the existing draggable tower with native X/Y persis
   const workbench=readFileSync(new URL("../src/components/SlicerWorkbench.jsx",import.meta.url),"utf8");
   assert.match(workspace,/primeTowerEnabled=\{\(\(\["orcaslicer","crealityprint"\]\.includes\(activeEngine\)\) \|\|/);
   assert.match(workspace,/activeEngine==="snapmakerorca" && activeEngineVersion==="2.4.1" &&/);
-  assert.match(workspace,/snapmakerMultiReady\)\) &&/);
+  assert.match(workspace,/snapmakerMultiReady \|\| snapmakerPaintReady\)\)\) &&/);
   assert.match(workspace,/assignedSlotIds=\{requiredMultiSlots\}/);
   assert.match(workspace,/engine=\{activeEngine\}/);
   assert.match(workbench,/primeTower=\{primeTower\} onPrimeTowerChange=\{setPrimeTower\}/);

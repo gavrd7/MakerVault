@@ -186,7 +186,7 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
                       and not plate[0].get("process_overrides")
                       and all(volume.get("coordinate_space") == "world" for volume in
                               validate_modifier_volumes(plate[0].get("modifier_volumes")))
-                      and not settings.get("flush_settings") and not settings.get("prime_tower"))
+                      and not settings.get("flush_settings"))
     if not painted_region and (settings.get("multi_material_test") or settings.get("flush_settings")
             or settings.get("material_tool_bindings")
             or settings.get("slot_filament_profiles") or settings.get("prime_tower")):
