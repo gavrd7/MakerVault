@@ -16,11 +16,26 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apprun", required=True, type=Path)
     p.add_argument("--profiles", required=True, type=Path)
-    p.add_argument("--kind", choices=("support", "support-blocker", "seam", "seam-faces", "fuzzy", "fuzzy-local"), required=True)
+    p.add_argument("--kind", choices=("support", "support-blocker", "seam", "seam-faces", "fuzzy", "fuzzy-local", "support-fuzzy"), required=True)
     args = p.parse_args()
     originals = native_profiles(args.profiles, "cc2")
     if str(originals["printer"].get("support_mms")) != "1":
         p.error("Expected original CC2 native machine profile")
+    if args.kind == "support-fuzzy":
+        from slicer_worker.snapmaker_semantic_probe import probe_combined_support_fuzzy
+        raw = {name: json.dumps(originals[name]).encode("utf-8")
+               for name in ("printer", "filament", "process")}
+        proof = probe_combined_support_fuzzy(
+            args.apprun.resolve(strict=True), raw["printer"],
+            raw["filament"], raw["process"])
+        print(json.dumps({
+            "engine": "elegooslicer",
+            "official_profile": "Elegoo Centauri Carbon 2 0.4 nozzle",
+            "native_combined_support_fuzzy_effects": proof["native_combined_support_fuzzy_effects"],
+            "reference": proof["reference"], "combined": proof["combined"],
+            "printer_submission_verified": False,
+        }, sort_keys=True))
+        return
     if args.kind == "fuzzy-local":
         import tempfile
         from slicer_worker.orca_runner import run_orca
