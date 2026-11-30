@@ -10,7 +10,11 @@ ENGINE_VERSION = "2.4.1"
 SOURCE = "Snapmaker/OrcaSlicer"
 REF = "v2.4.1"
 BASE = f"https://raw.githubusercontent.com/{SOURCE}/{REF}/resources/profiles"
-VENDORS = ("Snapmaker",)
+# Verified in the pinned official Snapmaker/OrcaSlicer v2.4.1 source tree.
+# These are source catalogues, not approved printer or firmware combinations.
+VENDORS = ("Anker", "Anycubic", "Artillery", "BBL", "BIQU", "Creality",
+           "Elegoo", "Flashforge", "Prusa", "Qidi", "Snapmaker", "Sovol",
+           "Voron", "Voxelab")
 KINDS = {"printer": "machine_list", "filament": "filament_list", "process": "process_list"}
 MAX_INDEX = 256 * 1024
 MAX_PRESET = 1024 * 1024
@@ -19,16 +23,20 @@ MAX_PRESET = 1024 * 1024
 @lru_cache(maxsize=4)
 def _manifest(vendor="Snapmaker"):
     if vendor not in VENDORS:
-        raise OfficialProfileError("Unsupported Snapmaker Orca vendor.")
+        raise OfficialProfileError("Select a manufacturer from the pinned Snapmaker Orca catalogue.")
     manifest, _ = _get_json(BASE + "/" + vendor + ".json", MAX_INDEX)
+    if manifest.get("name") != vendor:
+        raise OfficialProfileError("Pinned Snapmaker catalogue identity changed.")
     for key in KINDS.values():
         if not isinstance(manifest.get(key), list) or len(manifest[key]) > 6000:
             raise OfficialProfileError("Snapmaker native preset catalogue is invalid.")
     return manifest
 
 
-def available_snapmaker_vendors():
-    return [{"id": "Snapmaker", "label": "Snapmaker"}]
+def available_snapmaker_vendors(version=ENGINE_VERSION):
+    if version != ENGINE_VERSION:
+        raise OfficialProfileError("Unreviewed Snapmaker Orca catalogue version.")
+    return [{"id": vendor, "label": vendor} for vendor in VENDORS]
 
 
 def _entries(kind, vendor="Snapmaker"):
@@ -43,7 +51,7 @@ def _entries(kind, vendor="Snapmaker"):
         if not isinstance(name, str) or not 1 <= len(name) <= 200 or not isinstance(path, str):
             continue
         parts = PurePosixPath(path)
-        if (len(parts.parts) != 2 or parts.parts[0] != prefix or
+        if (not 2 <= len(parts.parts) <= 4 or parts.parts[0] != prefix or
                 parts.suffix.lower() != ".json" or
                 any(char in path for char in "\\\\?%#") or
                 any(item in {".", ".."} for item in parts.parts)):
