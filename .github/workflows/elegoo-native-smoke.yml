@@ -6,6 +6,11 @@ on:
       - "backend/core/slicer_elegoo*.py"
       - "backend/core/slicer_native_filament_catalogues.py"
       - "scripts/probe_elegoo_native.py"
+      - "scripts/probe_elegoo_semantic_native.py"
+      - "backend/core/slicer_variable_layers.py"
+      - "backend/core/slicer_capabilities.py"
+      - "backend/core/slicer_multimaterial_execution.py"
+      - "backend/core/slicer_native_material_palette.py"
       - "slicer_worker/**"
       - "backend/core/slicer_execution.py"
       - "backend/core/slicer_official_chain.py"
@@ -136,6 +141,7 @@ jobs:
             --binary /tmp/elegoo-extract/squashfs-root/AppRun \
             --engine elegooslicer
       - name: Qualify native Elegoo variable-layer height schedules
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -145,6 +151,7 @@ jobs:
             --model slicer_worker/fixtures/tetrahedron.stl \
             --printer cc2 --variable-layers --validate-worker-envelope
       - name: Qualify official CC2 MMS two native tools without synthetic machine presets
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -153,15 +160,30 @@ jobs:
             --profiles "$ELEGOO_NATIVE_PROFILES" \
             --model slicer_worker/fixtures/tetrahedron.stl \
             --printer cc2 --two-tool-plate --validate-worker-envelope
-      - name: Qualify official Elegoo native semantic facet import against unchanged control geometry
+      - name: Qualify official Elegoo native support painting
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         shell: bash
         run: |
           set -euo pipefail
-          for kind in support seam fuzzy; do
-            PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_semantic_native.py \
-              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
-              --profiles "$ELEGOO_NATIVE_PROFILES" --kind "$kind"
-          done
+          PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind support
+      - name: Qualify official Elegoo native seam painting
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam
+      - name: Qualify official Elegoo native fuzzy painting
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind fuzzy
       - name: Record native qualification boundary
         if: always()
         run: |
