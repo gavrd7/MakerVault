@@ -1336,7 +1336,13 @@ def process_queued_job(job_id):
             if elegoo_semantic_channels:
                 from .slicer_snapmaker_semantic_process import apply_semantic_modes
                 native = json.loads(profiles[2])
-                apply_semantic_modes(native, plate, elegoo_semantic_channels)
+                # Elegoo's upstream SeamPlacer gives central enforcers explicit
+                # priority in aligned mode; generic Snapmaker research keeps
+                # its existing random mode. Source-specific spatial G-code
+                # audits remain mandatory, including the unresolved left face.
+                apply_semantic_modes(
+                    native, plate, elegoo_semantic_channels,
+                    seam_preference="aligned")
                 profiles[2] = json.dumps(native, separators=(",", ":")).encode("utf-8")
             # Orca CLI otherwise exits 205 without identifying the conflicting
             # process setting. Keep the user's preset and requested paint intact.
