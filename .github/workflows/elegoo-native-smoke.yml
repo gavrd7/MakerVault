@@ -647,6 +647,24 @@ jobs:
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES"
 
+      - name: Research native Elegoo 2-tool CANVAS colour with variable layer heights
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_canvas_layers.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --tools 2
+      - name: Research native Elegoo 4-tool CANVAS colour with variable layer heights
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_canvas_layers.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --tools 4
       - name: Record native qualification boundary
         if: always()
         run: |
