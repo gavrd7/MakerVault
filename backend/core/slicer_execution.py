@@ -1704,7 +1704,8 @@ def process_queued_job(job_id):
                     from .slicer_snapmaker_seam_audit import audit_snapmaker_seam
                     audit_snapmaker_seam(
                         output, source_models[0],
-                        bed_width=width, bed_depth=depth)
+                        bed_width=width, bed_depth=depth,
+                        first_extrusion_start=True)
                 if "fuzzy_skin_paint" in elegoo_semantic_channels:
                     from .slicer_elegoo_fuzzy_audit import audit_elegoo_fuzzy_region
                     audit_elegoo_fuzzy_region(
