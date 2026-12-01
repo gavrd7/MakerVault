@@ -42,6 +42,26 @@ def eligible_canvas_colour_support(objects, *, version, multimaterial):
     return True
 
 
+def _elegoo_native_identity_placement(obj):
+    """Reject nonfinite, malformed or transformed independent support sources."""
+    import math
+
+    def close(value, target):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+        return math.isfinite(value) and abs(value - target) <= 1e-6
+
+    tilt = obj.get("rotation_xyz_deg", [0, 0])
+    scales = obj.get("scale_xyz_percent", [100, 100, 100])
+    return (close(obj.get("rotation_deg", 0), 0)
+            and close(obj.get("z_mm", 0), 0)
+            and close(obj.get("scale_percent", 100), 100)
+            and isinstance(tilt, (list, tuple)) and len(tilt) == 2
+            and all(close(v, 0) for v in tilt)
+            and isinstance(scales, (list, tuple)) and len(scales) == 3
+            and all(close(v, 100) for v in scales))
+
+
 def eligible_elegoo_multi_support(objects, *, version, multimaterial):
     """Only the two independent native 1.5.3.5 manual-support source masks.
 
@@ -67,12 +87,6 @@ def eligible_elegoo_multi_support(objects, *, version, multimaterial):
                     "colour_paint", "seam_paint", "fuzzy_skin_paint",
                     "modifier_volumes", "variable_layer_profile",
                     "process_overrides"))
-                or abs(float(obj.get("rotation_deg", 0))) > 1e-6
-                or abs(float(obj.get("z_mm", 0))) > 1e-6
-                or any(abs(float(v)) > 1e-6
-                       for v in obj.get("rotation_xyz_deg", [0, 0]))
-                or abs(float(obj.get("scale_percent", 100)) - 100) > 1e-6
-                or any(abs(float(v) - 100) > 1e-6
-                       for v in obj.get("scale_xyz_percent", [100, 100, 100]))):
+                or not _elegoo_native_identity_placement(obj)):
             return False
     return True
