@@ -42,7 +42,7 @@ def main():
     apply_semantic_modes(process, [item], {CHANNELS[args.kind]})
     with TemporaryDirectory(prefix="elegoo-semantic-layers-") as tmp:
         folder = Path(tmp)
-        (folder / "elegoo-semantic-layer-research.marker").touch()
+        (folder / "elegoo-semantic-layer-research.marker").write_bytes(b"v1")
         (folder / "input.3mf").write_bytes(archive)
         for kind in ("printer", "process", "filament"):
             value = process if kind == "process" else profiles[kind]

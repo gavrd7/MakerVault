@@ -250,6 +250,18 @@ def orca_command(binary: Path, workdir: Path, *,
             (workdir / "native-modifier-project.marker").exists() or
             (workdir / "elegoo-colour-support-research.marker").exists()):
         raise WorkerError("Conflicting native Elegoo multi-support research modes.")
+    # An offline-only experiment may inspect semantic paint plus layer ranges.
+    # The normal authenticated worker protocol has no flag that creates this
+    # marker; reject malformed, symlinked or conflicting research state.
+    semantic_layer_marker = workdir / "elegoo-semantic-layer-research.marker"
+    if (semantic_layer_marker.is_symlink() or
+            (semantic_layer_marker.exists() and (
+                not is_project or streamed or native_painted or elegoo_multi_support
+                or not semantic_layer_marker.is_file()
+                or semantic_layer_marker.read_bytes() != b"v1"
+                or (workdir / "native-modifier-project.marker").exists()
+                or (workdir / "snapmaker-runtime.marker").exists()))):
+        raise WorkerError("Invalid isolated Elegoo semantic-layer research marker.")
     native_object_settings = False
     streamed_triangles = None
     if not is_project:
