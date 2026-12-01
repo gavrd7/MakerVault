@@ -12,7 +12,12 @@ from slicer_worker.three_mf_validation import validate_worker_3mf
 class NativeElegooCombinedPaintProjectTests(SimpleTestCase):
     def test_original_native_support_and_colour_facets_share_one_project(self):
         archive, source = combined_project()
-        validate_worker_3mf(archive, native_tool_count=2)
+        from slicer_worker.runner import WorkerError
+        with self.assertRaises(WorkerError):
+            validate_worker_3mf(archive, native_tool_count=2)
+        validate_worker_3mf(
+            archive, native_tool_count=2,
+            allow_elegoo_research_colour_support=True)
         self.assertEqual(len(source), 2)
         self.assertTrue((source[0]["support_paint"] or {}).get("regions"))
         self.assertTrue((source[0]["colour_paint"] or {}).get("regions"))
