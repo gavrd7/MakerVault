@@ -297,6 +297,16 @@ jobs:
           PYTHONPATH=.:backend timeout 480s python3 scripts/probe_elegoo_semantic_native.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam-faces
+      - name: Research native Elegoo left-face seam with four upstream algorithms
+        id: research_seam_left_modes
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam-left-modes
       - name: Qualify official Elegoo native fuzzy painting
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         shell: bash
@@ -365,6 +375,7 @@ jobs:
             echo "| Research combined CC2 CANVAS colour painting and manual support | ${{ steps.research_colour_support.outcome }} |"
             echo "| Research native Elegoo support blocker with source-identical A/B | ${{ steps.research_blocker.outcome }} |"
             echo "| Research native Elegoo seam enforcers on back, left and right walls | ${{ steps.research_seam_faces.outcome }} |"
+            echo "| Research native Elegoo left-face seam with four upstream algorithms | ${{ steps.research_seam_left_modes.outcome }} |"
             echo "| Research source-local native Elegoo fuzzy painting A/B | ${{ steps.research_fuzzy_local.outcome }} |"
             echo "| Research painted-only versus external native fuzzy engine modes | ${{ steps.research_fuzzy_modes.outcome }} |"
             echo "| Research original Elegoo object-local painted-only fuzzy override | ${{ steps.research_fuzzy_object_option.outcome }} |"
