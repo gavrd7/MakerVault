@@ -412,6 +412,18 @@ def _decode_payload(payload):
         files["creality_tool_ids"] = tools
     elif "creality_tool_ids" in payload:
         raise WorkerError("Creality tool assignments require native STL models.")
+    elegoo_seam_negative = payload.get("elegoo_seam_negative_project") is True
+    if "elegoo_seam_negative_project" in payload and (
+            not elegoo_seam_negative or payload["engine"] != "elegooslicer"
+            or payload["engine_version"] != "1.5.3.5"
+            or payload.get("native_modifier_project") is not True
+            or model_format != "3mf"
+            or any(key in payload for key in (
+                "filament_profiles", "elegoo_seam_modifier_project",
+                "elegoo_colour_layer_project", "elegoo_colour_support_project",
+                "elegoo_colour_semantic_project", "elegoo_multi_support_project",
+                "snapmaker_painted_project", "creality_native_project"))):
+        raise WorkerError("Unverified Elegoo seam/negative-volume worker contract.")
     elegoo_seam_modifier = payload.get("elegoo_seam_modifier_project") is True
     if "elegoo_seam_modifier_project" in payload and (
             not elegoo_seam_modifier or payload["engine"] != "elegooslicer"
@@ -420,7 +432,8 @@ def _decode_payload(payload):
             or model_format != "3mf"
             or any(key in payload for key in ("filament_profiles",
                 "elegoo_colour_support_project", "elegoo_colour_semantic_project",
-                "elegoo_multi_support_project", "snapmaker_painted_project"))):
+                "elegoo_multi_support_project", "snapmaker_painted_project",
+                "elegoo_seam_negative_project"))):
         raise WorkerError("Unverified Elegoo seam/positive-modifier worker contract.")
     if "native_modifier_project" in payload:
         # This is a distinct single-material contract. Neither a 2+ tool
@@ -439,13 +452,18 @@ def _decode_payload(payload):
         else:
             validate_worker_3mf(files["model"], allow_native_modifier_fixture=True,
                                 snapmaker_single_material=(payload["engine"] == "snapmakerorca"
-                                    or elegoo_seam_modifier))
+                                    or elegoo_seam_modifier or elegoo_seam_negative))
             if elegoo_seam_modifier:
                 from .modifier_3mf_validation import validate_elegoo_seam_modifier_3mf
                 validate_elegoo_seam_modifier_3mf(files["model"])
+            if elegoo_seam_negative:
+                from .modifier_3mf_validation import validate_elegoo_seam_negative_3mf
+                validate_elegoo_seam_negative_3mf(files["model"])
         files["native_modifier_project"] = True
         if elegoo_seam_modifier:
             files["elegoo_seam_modifier_project"] = True
+        if elegoo_seam_negative:
+            files["elegoo_seam_negative_project"] = True
     if "snapmaker_painted_project" in payload:
         if (payload["snapmaker_painted_project"] is not True or
                 payload["engine"] != "snapmakerorca" or
@@ -646,6 +664,8 @@ class Handler(BaseHTTPRequestHandler):
                     (workdir / "native-modifier-project.marker").write_text("v1")
                 if files.get("elegoo_seam_modifier_project"):
                     (workdir / "elegoo-seam-modifier.marker").write_bytes(b"v1")
+                if files.get("elegoo_seam_negative_project"):
+                    (workdir / "elegoo-seam-negative.marker").write_bytes(b"v1")
                 if current["engine"] == "snapmakerorca":
                     (workdir / "snapmaker-runtime.marker").write_text("v1")
                 if files.get("snapmaker_painted_project"):
