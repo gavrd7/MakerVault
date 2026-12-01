@@ -449,7 +449,7 @@ def _decode_payload(payload):
                 or payload["engine"] != "elegooslicer"
                 or payload["engine_version"] != "1.5.3.5"
                 or model_format != "3mf"
-                or len(files.get("filament_profiles", [])) != 2
+                or len(files.get("filament_profiles", [])) not in (2, 4)
                 or any(key in payload for key in (
                     "native_modifier_project", "snapmaker_painted_project",
                     "creality_native_project", "orca_streamed_plate",
