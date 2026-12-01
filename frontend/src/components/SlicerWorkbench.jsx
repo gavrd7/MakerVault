@@ -1064,7 +1064,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       plateObjects.length===1 && (() => {
         const item=plateObjects[0];
         return item.colour_paint?.version===2 &&
-          item.colour_paint?.palette?.length===1 &&
+          [1,3].includes(item.colour_paint?.palette?.length) &&
           item.colour_paint?.regions?.length>0 &&
           item.colour_paint.regions.every(region=>region.slot===0) &&
           !Object.keys(item.colour_paint?.faces||{}).length &&
@@ -1085,7 +1085,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
            crealityMaterialTest && plateObjects.length===1 &&
            (plateObjects[0].colour_paint?.regions || []).length>0) ||
           (form.engine==="prusaslicer" && prusaNativeOffline))) {
-      setError("Native painted-support slicing requires a qualified engine and supported material configuration. Elegoo Slicer 1.5.3.5 supports isolated support enforcers/blockers and the qualified two-colour, one-model manual-support combination; other mixed paint configurations remain unqualified.");
+      setError("Native painted-support slicing requires a qualified engine and supported material configuration. Elegoo Slicer 1.5.3.5 supports isolated support enforcers/blockers and the qualified two-/four-colour, one-model manual-support combination; other mixed paint configurations remain unqualified.");
       return;
     }
     if (sliceNow && !offlineMultiMaterial && projectPlates.some(plate=>plate.objects.some(item=>
