@@ -58,7 +58,7 @@ class NativeElegooSupportEnforcerTests(SimpleTestCase):
                 line = line[:-5] + f" E{current_e:.4f}"
             result.append(line)
         proof = audit_elegoo_support_enforcer(
-            ("\\n".join(result) + "\\n").encode(),
+            ("\n".join(result) + "\n").encode(),
             source, bed_width=220, bed_depth=220)
         self.assertGreaterEqual(proof["painted_underside_support_e_moves"], 20)
         self.assertGreaterEqual(proof["source_model_outer_wall_moves"], 20)
