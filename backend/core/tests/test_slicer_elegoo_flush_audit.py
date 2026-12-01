@@ -50,9 +50,11 @@ class NativeElegooFlushAuditTests(SimpleTestCase):
                     tool_bindings={"left": 0, "right": 1})
 
     def test_non_owned_slots_and_bad_process_vectors_fail(self):
-        with self.assertRaises(MaterialRoutingError):
-            audit_elegoo_native_flush_commands(
-                gcode(), config(), settings(), tool_bindings={"left": 0})
+        for invalid in ({"left": 0}, {"left": [], "right": 1},
+                        {"left": True, "right": 1}, {"left": 1, "right": 1}):
+            with self.subTest(bindings=invalid), self.assertRaises(MaterialRoutingError):
+                audit_elegoo_native_flush_commands(
+                    gcode(), config(), settings(), tool_bindings=invalid)
         with self.assertRaises(MaterialRoutingError):
             audit_elegoo_native_flush_commands(
                 gcode(), b'{"filament_diameter":["NaN","1.75"]}',
