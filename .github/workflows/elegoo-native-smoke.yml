@@ -151,6 +151,7 @@ jobs:
             --model slicer_worker/fixtures/tetrahedron.stl \
             --printer cc2 --variable-layers --validate-worker-envelope
       - name: Document original CC2 MMS crash without required CANVAS vectors
+        id: research_baseline_crash
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         continue-on-error: true
         shell: bash
@@ -172,6 +173,7 @@ jobs:
             --model slicer_worker/fixtures/tetrahedron.stl \
             --printer cc2 --two-tool-plate --seed-native-vectors --validate-worker-envelope
       - name: Qualify two different original ECC2 filament presets on native CANVAS
+        id: research_distinct_filaments
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         continue-on-error: true
         shell: bash
@@ -184,6 +186,7 @@ jobs:
             --printer cc2 --two-tool-plate --seed-native-vectors \
             --distinct-canvas-filaments --validate-worker-envelope
       - name: Research native CC2 CANVAS tower positioning
+        id: research_tower
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         continue-on-error: true
         shell: bash
@@ -196,6 +199,7 @@ jobs:
             --printer cc2 --two-tool-plate --seed-native-vectors \
             --probe-canvas-tower --validate-worker-envelope
       - name: Research native CC2 CANVAS directional flushing
+        id: research_flush
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         continue-on-error: true
         shell: bash
@@ -208,6 +212,7 @@ jobs:
             --printer cc2 --two-tool-plate --seed-native-vectors \
             --probe-canvas-flush --validate-worker-envelope
       - name: Research native CC2 CANVAS surface colour deposition
+        id: research_colour
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         continue-on-error: true
         shell: bash
@@ -225,6 +230,7 @@ jobs:
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --kind support
       - name: Research native Elegoo support blocker with source-identical A/B
+        id: research_blocker
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         continue-on-error: true
         shell: bash
@@ -242,6 +248,7 @@ jobs:
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam
       - name: Research native Elegoo seam enforcers on back, left and right walls
+        id: research_seam_faces
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         continue-on-error: true
         shell: bash
@@ -259,6 +266,7 @@ jobs:
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --kind fuzzy
       - name: Research source-local native Elegoo fuzzy painting A/B
+        id: research_fuzzy_local
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         continue-on-error: true
         shell: bash
@@ -268,6 +276,7 @@ jobs:
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --kind fuzzy-local
       - name: Research native Elegoo combined support and fuzzy source effects
+        id: research_mixed_support_fuzzy
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         continue-on-error: true
         shell: bash
@@ -280,3 +289,22 @@ jobs:
         if: always()
         run: |
           echo "Pinned-binary native CLI regression. Real printer CANVAS/AMS/CFS mappings, firmware delivery and full shared-editor parity require separate qualification." >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Official Elegoo 1.5.3.5 native CLI acceptance"
+            echo "Mandatory native slicing steps gate this workflow. Experimental A/B steps use continue-on-error and do **not** count as passing even when the workflow is green."
+            echo ""
+            echo "| Experimental acceptance case | Raw outcome |"
+            echo "|---|---|"
+            echo "| Document original CC2 MMS crash without required CANVAS vectors | \${{ steps.research_baseline_crash.outcome }} |"
+            echo "| Qualify two different original ECC2 filament presets on native CANVAS | \${{ steps.research_distinct_filaments.outcome }} |"
+            echo "| Research native CC2 CANVAS tower positioning | \${{ steps.research_tower.outcome }} |"
+            echo "| Research native CC2 CANVAS directional flushing | \${{ steps.research_flush.outcome }} |"
+            echo "| Research native CC2 CANVAS surface colour deposition | \${{ steps.research_colour.outcome }} |"
+            echo "| Research native Elegoo support blocker with source-identical A/B | \${{ steps.research_blocker.outcome }} |"
+            echo "| Research native Elegoo seam enforcers on back, left and right walls | \${{ steps.research_seam_faces.outcome }} |"
+            echo "| Research source-local native Elegoo fuzzy painting A/B | \${{ steps.research_fuzzy_local.outcome }} |"
+            echo "| Research native Elegoo combined support and fuzzy source effects | \${{ steps.research_mixed_support_fuzzy.outcome }} |"
+            echo ""
+            echo "The baseline crash is intentionally expected to fail before vector initialization. A failure in any other research case is an outstanding feature gap, not a release approval."
+            echo "Physical CANVAS slot/toolchange, flush and print-start verification remains tracked in hardware issue #37."
+          } >> "$GITHUB_STEP_SUMMARY"
