@@ -73,6 +73,8 @@ Multi-material jobs select the native printer/process profiles, explicit materia
 
 **Version handling:** 1.5.3.5 identifies the native acceptance version, *not* a hardcoded installation constraint. Administrators can install, switch, update, roll back and remove published approved Elegoo releases through the same engine manager; another installed version cannot automatically inherit 1.5.3.5's native feature qualification.
 
+**Native CANVAS flushing:** On the official CC2 1.5.3.5 CLI, user-selected directional flushing volumes and the nozzle multiplier change the emitted `M6211 T<n> L<length>` requests, even when positive extrusion inside the purge tower remains unchanged. The `L` field is the firmware-requested filament length, approximately `volume_mm³ × multiplier ÷ (π × (filament_diameter_mm / 2)²)`. MakerVault now checks explicit directional requests against these native commands using the imported filament diameter and validated slot→tool bindings. This confirms **native G-code command generation, not physical printer purge volume, colour purity or actual feeder movement**. Keep the printer firmware's original change macros; do not insert new M-codes into a slicer job.
+
 **Printing:** A finished Elegoo G-code file uses the same explicit upload/start confirmation and live-connection checks as other MakerVault jobs. Offline slicing cannot verify which physical CANVAS feeder slot is loaded, the M6211 toolchange macro on printer firmware, real purge quality or printer start acknowledgement. Physical qualification remains tracked in [hardware-validation issue #37](https://github.com/gavrd7/MakerVault/issues/37). Do not infer hardware compatibility from an engine recommendation label.
 
 ## 2. Install an engine
