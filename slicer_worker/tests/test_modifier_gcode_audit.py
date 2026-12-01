@@ -138,8 +138,8 @@ class ModifierGcodeCoverageTests(unittest.TestCase):
         # The modifier auditor subtracts its argument to return to model XY.
         program = [b"G90", b"M83", b"G1 Z5 F900"]
         for i in range(20):
-            program.append(("G1 X%d Y%.1f E0.8" % (
-                2 + i % 4, 1.5 + i % 4)).encode())
+            program.append(("G1 X%d Y%d E0.8" % (
+                2 + i % 4, 3 + i % 4)).encode())
         code = b"\\n".join(program)
         result = audit_modifier_positive_e(
             code, self.project, "elegooslicer", translation_xy=(0.0, -1.5))
