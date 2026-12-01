@@ -778,10 +778,19 @@ def _validate_plate_execution(job):
         # This permits *offline G-code generation* only. Uploaded or started
         # printer jobs are blocked by the submission API for these artifacts.
         try:
-            topology, bindings, _palette = plan_native_multimaterial(job, settings=settings)
             if job.engine == "elegooslicer":
+                topology, _bindings, _palette = plan_native_multimaterial(
+                    job, settings=settings)
                 if job.engine_version != "1.5.3.5" or topology != "single_nozzle_changer":
-                    raise ValueError("Native Elegoo CANVAS execution is qualified on 1.5.3.5 with a single-nozzle MMS printer.")
+                    raise ValueError(
+                        "Native Elegoo CANVAS execution is qualified on 1.5.3.5 "
+                        "with a single-nozzle MMS printer.")
+            else:
+                # Preserve the existing planner call contract for the other
+                # engines; their admission tests may use independently mocked
+                # material planners and must never rely on Elegoo's return
+                # shape.
+                plan_native_multimaterial(job, settings=settings)
             trusted_plate_dimensions(job.printer_profile)
         except (MaterialRoutingError, ValueError) as exc:
             raise SlicerExecutionError(str(exc)) from exc
