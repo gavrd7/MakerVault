@@ -296,6 +296,16 @@ jobs:
           PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_semantic_native.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --kind fuzzy-local
+      - name: Research painted-only versus external native fuzzy engine modes
+        id: research_fuzzy_modes
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind fuzzy-modes
       - name: Research native Elegoo combined support and fuzzy source effects
         id: research_mixed_support_fuzzy
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
@@ -325,6 +335,7 @@ jobs:
             echo "| Research native Elegoo support blocker with source-identical A/B | ${{ steps.research_blocker.outcome }} |"
             echo "| Research native Elegoo seam enforcers on back, left and right walls | ${{ steps.research_seam_faces.outcome }} |"
             echo "| Research source-local native Elegoo fuzzy painting A/B | ${{ steps.research_fuzzy_local.outcome }} |"
+            echo "| Research painted-only versus external native fuzzy engine modes | ${{ steps.research_fuzzy_modes.outcome }} |"
             echo "| Research native Elegoo combined support and fuzzy source effects | ${{ steps.research_mixed_support_fuzzy.outcome }} |"
             echo ""
             echo "The baseline crash is intentionally expected to fail before vector initialization. A failure in any other research case is an outstanding feature gap, not a release approval."
