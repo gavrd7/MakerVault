@@ -9,6 +9,7 @@ on:
     branches: [feature/slicer-prusa-engine, feature/prusa-makervault-parity]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
 
 permissions:
   contents: read
@@ -16,7 +17,7 @@ permissions:
 
 jobs:
   native-install-and-slice:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && (github.head_ref == 'feature/slicer-prusa-engine' || github.head_ref == 'feature/prusa-makervault-parity')) || contains(github.event.head_commit.message, '[prusa-package-smoke]') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && (github.head_ref == 'feature/slicer-prusa-engine' || github.head_ref == 'feature/prusa-makervault-parity' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-native-ci'))) || contains(github.event.head_commit.message, '[prusa-package-smoke]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:

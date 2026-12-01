@@ -23,7 +23,11 @@ def main():
     parser.add_argument("--apprun", type=Path, required=True)
     parser.add_argument("--profiles", type=Path, required=True)
     parser.add_argument("--printer", choices=tuple(PRINTERS), required=True)
+    parser.add_argument("--single-material-cut-diagnostic", action="store_true",
+                        help="Research only: disable long cut retraction and use native default")
     args = parser.parse_args()
+    if args.single_material_cut_diagnostic and args.printer != "k2":
+        parser.error("Cut diagnostic is scoped to the verified K2 range conflict.")
     name, width, depth = PRINTERS[args.printer]
     profiles = native_profiles(args.profiles, name, "Creality")
     area = {tuple(map(float, point.split("x")))
@@ -31,6 +35,15 @@ def main():
     if area != {(0, 0), (width, 0), (width, depth), (0, depth)}:
         raise ValueError("Official native bed differs from acceptance fixture.")
     offset = elegoo_seam_tool_offset(profiles["printer"])
+    if args.single_material_cut_diagnostic:
+        # Official v1.5.3.5 PrintConfig.cpp accepts 10–18 mm, but K2
+        # ships 30 mm. Never change the saved profile or enable this for
+        # multi-material jobs. This isolated experiment is not production approval.
+        machine = profiles["printer"]
+        if machine.get("retraction_distances_when_cut") not in ("30", ["30"]):
+            raise ValueError("Unexpected native K2 cut distance.")
+        machine["long_retractions_when_cut"] = ["0"]
+        machine["retraction_distances_when_cut"] = ["18"]
     runtime = args.apprun.resolve(strict=True)
     failures = []
     for face in ("front", "back", "left", "right"):
@@ -56,13 +69,15 @@ def main():
                 gcode, source, bed_width=width, bed_depth=depth,
                 first_extrusion_start=True, nozzle_xy_offset=offset,
                 research_diagnostics=True)
-            print(json.dumps({"printer": name, "face": face, "proof": proof},
+            print(json.dumps({"printer": name, "face": face, "proof": proof,
+                              "cut_diagnostic_only": args.single_material_cut_diagnostic},
                              sort_keys=True), flush=True)
             if not proof["native_seam_qualified"]:
                 failures.append(face)
         except Exception as exc:
             print(json.dumps({"printer": name, "face": face,
-                              "error": type(exc).__name__}), flush=True)
+                              "error": type(exc).__name__,
+                              "option_keys": list(getattr(exc, "option_keys", ())) }), flush=True)
             failures.append(face)
     if failures:
         raise ValueError("Native seam qualification failed: " + ", ".join(failures))

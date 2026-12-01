@@ -2,6 +2,7 @@ name: Bambu Studio pinned Linux AppImage candidate
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - 'scripts/prepare_bambu_staging.py'
       - 'scripts/prepare_bambu_native_fixtures.py'
@@ -27,6 +28,9 @@ permissions:
 
 jobs:
   verify-pinned-bambu-asset:
+    # Shared modifier regressions run before review/merge; during draft development
+    # the full pinned asset suite is opt-in unless working on Bambu itself.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft || contains(github.head_ref, 'bambu') || contains(github.event.pull_request.labels.*.name, 'full-native-ci') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
