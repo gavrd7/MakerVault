@@ -372,6 +372,16 @@ jobs:
           PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_semantic_native.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --kind fuzzy-modes
+      - name: Research native painted-only fuzzy with Arachne and upstream generators
+        id: research_fuzzy_arachne
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 900s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind fuzzy-arachne
       - name: Research original Elegoo object-local painted-only fuzzy override
         id: research_fuzzy_object_option
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
