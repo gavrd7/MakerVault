@@ -34,6 +34,8 @@ def main():
     parser.add_argument("--apprun", type=Path, required=True)
     parser.add_argument("--profiles", type=Path, required=True)
     parser.add_argument("--tools", type=int, choices=(2, 4), required=True)
+    parser.add_argument("--without-prime-tower", action="store_true",
+                        help="Research explicit user-disabled prime tower with variable layers.")
     args = parser.parse_args()
     native = native_profiles(args.profiles, "cc2")
     encoded = {key: json.dumps(doc).encode("utf-8")
@@ -41,6 +43,10 @@ def main():
     filaments = [encoded["filament"]] * args.tools
     process = prepare_canvas_process(
         encoded["printer"], encoded["process"], filaments, COLOURS[:args.tools])
+    if args.without_prime_tower:
+        settings = json.loads(process)
+        settings["enable_prime_tower"] = "0"
+        process = json.dumps(settings).encode("utf-8")
     _, (original, mesh) = paint_fixture("front", four_colours=args.tools == 4)
     item = copy.deepcopy(original)
     item["variable_layer_profile"] = {"version": 1, "bands": copy.deepcopy(BANDS)}
@@ -88,6 +94,7 @@ def main():
     print(json.dumps({
         "engine": "elegooslicer", "native_version": "1.5.3.5",
         "tools": args.tools, "material": material,
+        "prime_tower_disabled": args.without_prime_tower,
         "native_layer_ranges": layer_proof,
         "native_colour_faces": native_faces,
         "hardware_verified": False, "production_gate_changed": False,
