@@ -1,7 +1,7 @@
 """Combined native CANVAS mask exporter uses MakerVault's shared 3MF dialect."""
 import io
 import zipfile
-from xml.etree import ElementTree as ET
+from defusedxml import ElementTree as ET
 
 from django.test import SimpleTestCase
 
