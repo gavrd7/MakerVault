@@ -442,7 +442,8 @@ def _validate_plate_execution(job):
     from .slicer_elegoo_combined import (
         eligible_canvas_colour_support, eligible_elegoo_multi_support,
         eligible_elegoo_combined_semantics, eligible_canvas_colour_semantic,
-        eligible_elegoo_paint_layers, eligible_elegoo_paint_infill)
+        eligible_elegoo_paint_layers, eligible_elegoo_paint_infill,
+        eligible_elegoo_seam_modifier)
     elegoo_canvas_semantic = (eligible_canvas_colour_semantic(
         objects, version=job.engine_version, multimaterial=settings.get("multi_material_test"))
         if job.engine == "elegooslicer" else None)
@@ -475,7 +476,9 @@ def _validate_plate_execution(job):
                             and not eligible_elegoo_paint_layers(
                                 objects, version=job.engine_version,
                                 multimaterial=settings.get("multi_material_test")))
-                        or item.get("modifier_volumes")
+                        or (item.get("modifier_volumes") and not eligible_elegoo_seam_modifier(
+                            objects, version=job.engine_version,
+                            multimaterial=settings.get("multi_material_test")))
                         or (item.get("process_overrides") and not eligible_elegoo_paint_infill(
                             objects, version=job.engine_version,
                             multimaterial=settings.get("multi_material_test")))):

@@ -166,3 +166,30 @@ class ElegooSeamPositiveModifierEligibilityTests(SimpleTestCase):
         self.assertFalse(ok([row], version="1.5.3.4"))
         self.assertFalse(ok([row], multi=True))
         self.assertFalse(ok([row, row]))
+
+
+class ElegooSeamModifierFirstAdmissionGuardTests(SimpleTestCase):
+    def test_exclusive_approved_positive_volume_gate(self):
+        """The exact worker-qualified mask must also pass initial semantic admission."""
+        from core.slicer_elegoo_combined import eligible_elegoo_seam_modifier
+        from core.slicer_modifier_volumes import validate_native_modifier_execution
+        import uuid
+        volume = {
+            "id": str(uuid.uuid4()), "shape": "box", "kind": "modifier",
+            "width_mm": 16, "depth_mm": 16, "height_mm": 8,
+            "x_mm": 0, "y_mm": 0, "z_mm": 14, "coordinate_space": "world",
+            "rotation_xyz_deg": [0, 0, 0], "scale_xyz_percent": [100, 100, 100],
+            "settings": {"sparse_infill_density": 50},
+        }
+        row = {"modifier_volumes": [volume],
+               "seam_paint": {"version": 2, "regions": [{"slot": 0}]}}
+        self.assertTrue(eligible_elegoo_seam_modifier(
+            [row], version="1.5.3.5", multimaterial=False))
+        self.assertTrue(validate_native_modifier_execution(
+            [row], engine="elegooslicer", version="1.5.3.5", settings={}))
+        negative = {**row, "modifier_volumes": [{**volume, "kind": "negative", "settings": {}}]}
+        self.assertFalse(eligible_elegoo_seam_modifier(
+            [negative], version="1.5.3.5", multimaterial=False))
+        with self.assertRaises(ValueError):
+            validate_native_modifier_execution(
+                [negative], engine="elegooslicer", version="1.5.3.5", settings={})
