@@ -64,7 +64,7 @@ def main():
                           ("object_painted_only", object_override)):
         with tempfile.TemporaryDirectory(prefix="elegoo-fuzzy-obj-") as tmp:
             folder = Path(tmp)
-        (folder / "elegoo-fuzzy-object-research.marker").touch()
+            (folder / "elegoo-fuzzy-object-research.marker").touch()
             (folder / "input.3mf").write_bytes(payload)
             for kind in ("printer", "filament", "process"):
                 native = native_process if kind == "process" else upstream[kind]
