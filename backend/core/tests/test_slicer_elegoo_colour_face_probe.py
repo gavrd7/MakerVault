@@ -9,7 +9,7 @@ from slicer_worker.runner import WorkerError
 def gcode(face):
     y = 100.7 if face == "front" else 119.3
     lines = ["G90", "M83", "T0", "G0 X70 Y110 Z1", "T1",
-             f"G0 X70 Y{y:.1f} Z1"]
+             f"G0 X69 Y{y:.1f} Z1"]
     for i in range(40):
         lines.append(f"G1 X{70 + (i % 2)} Y{y:.1f} E0.05")
     return ("\n".join(lines) + "\n").encode()
