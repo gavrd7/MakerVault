@@ -57,6 +57,30 @@ class NativeElegooCombinedPaintProjectTests(SimpleTestCase):
                              and "paint_color" in node.attrib
                              for node in triangles))
 
+    def test_four_colour_native_3mf_is_accepted_by_signed_production_contract(self):
+        archive, source = combined_project(four_colours=True)
+        from core.slicer_elegoo_combined import eligible_canvas_colour_support
+        self.assertTrue(eligible_canvas_colour_support(
+            [source[0]], version="1.5.3.5", multimaterial=True))
+        encode = lambda raw: base64.b64encode(raw).decode("ascii")
+        filament = encode(b'{"filament_diameter":["1.75"]}')
+        request = {
+            "job_id": str(uuid.uuid4()),
+            "engine": "elegooslicer", "engine_version": "1.5.3.5",
+            "model_format": "3mf", "model": encode(archive),
+            "printer_profile": encode(b'{"support_mms":"1"}'),
+            "filament_profile": filament,
+            "process_profile": encode(b'{"enable_support":"1"}'),
+            "filament_profiles": [filament] * 4,
+            "elegoo_colour_support_project": True,
+        }
+        decoded = _decode_payload(request)
+        self.assertTrue(decoded["elegoo_colour_support_project"])
+        self.assertEqual(len(decoded["filament_profiles"]), 4)
+        from slicer_worker.runner import WorkerError
+        with self.assertRaises(WorkerError):
+            _decode_payload({**request, "filament_profiles": [filament] * 3})
+
     def test_production_worker_envelope_accepts_real_combined_source_3mf(self):
         """A signed production request must validate the real shared source export."""
         archive, _source = combined_project()
