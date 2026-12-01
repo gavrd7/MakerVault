@@ -89,10 +89,16 @@ def _audit_seam_regions(starts, paint, item, width, depth):
 
 
 def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None,
-                         first_extrusion_start=False, research_diagnostics=False):
+                         first_extrusion_start=False, research_diagnostics=False,
+                         nozzle_xy_offset=(0.0, 0.0)):
     """Check the base material perimeter on multi-tool jobs. Other colours can have independent seams."""
     if not isinstance(source, tuple) or len(source) != 2:
         raise MaterialGcodeAuditError("Invalid Snapmaker seam source model.")
+    if (not isinstance(nozzle_xy_offset, tuple) or len(nozzle_xy_offset) != 2
+            or any(type(value) not in (int, float)
+                   or not math.isfinite(value) or abs(value) > 25
+                   for value in nozzle_xy_offset)):
+        raise MaterialGcodeAuditError("Invalid native seam nozzle offset.")
     item, _mesh = source
     try:
         paint, direction = snapmaker_seam_direction(item, allow_colour=base_tool is not None)
@@ -172,7 +178,8 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None,
                     any(xyz[k] is None or previous[k] is None for k in xyz)):
                 continue
             if (not zmin+1 < xyz["Z"] < zmax-1 or
-                    any(not (xmin-.5 <= point["X"] <= xmax+.5 and ymin-.5 <= point["Y"] <= ymax+.5)
+                    any(not (xmin-.5 <= point["X"] + nozzle_xy_offset[0] <= xmax+.5
+                             and ymin-.5 <= point["Y"] + nozzle_xy_offset[1] <= ymax+.5)
                         for point in (previous, xyz)) or
                     math.hypot(xyz["X"]-previous["X"],
                                xyz["Y"]-previous["Y"]) < .001):
@@ -191,13 +198,16 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None,
                 if section_layer != layer:
                     edges = _cavity_edges(faces, layer)
                     section_layer = layer
-                if all(_near_section((point["X"]-bed_width/2, point["Y"]-bed_depth/2), edges)
+                if all(_near_section((point["X"]+nozzle_xy_offset[0]-bed_width/2,
+                                      point["Y"]+nozzle_xy_offset[1]-bed_depth/2), edges)
                        for point in (previous, xyz)):
                     continue
             if direction is None:
                 if needs_width and wall_width is None:
                     raise MaterialGcodeAuditError("Native U1 seam-blocker output lacks extrusion width.")
-                first_by_layer[layer] = ((previous["X"], previous["Y"]), wall_width)
+                first_by_layer[layer] = ((
+                    previous["X"] + nozzle_xy_offset[0],
+                    previous["Y"] + nozzle_xy_offset[1]), wall_width)
                 continue
             axis = "Y" if direction in ("front", "back") else "X"
             if research_diagnostics:
@@ -207,8 +217,10 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None,
             # not its midpoint. Keep the historical U1 audit unchanged until
             # separately reviewed; Elegoo's native source-local acceptance
             # can explicitly request the true starting position.
-            first_by_layer[layer] = (previous[axis] if first_extrusion_start
-                                     else (previous[axis] + xyz[axis]) / 2)
+            value = (previous[axis] if first_extrusion_start
+                     else (previous[axis] + xyz[axis]) / 2)
+            first_by_layer[layer] = value + nozzle_xy_offset[
+                1 if axis == "Y" else 0]
     except UnicodeDecodeError:
         raise MaterialGcodeAuditError("Invalid native U1 seam G-code text.") from None
     if direction is None:
@@ -244,6 +256,7 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None,
             "source_bounds_xy": [
                 round(xmin, 3), round(xmax, 3),
                 round(ymin, 3), round(ymax, 3)],
+            "trusted_nozzle_xy_offset": list(nozzle_xy_offset),
             "native_outer_wall_extent_xy": [
                 round(value, 3) if math.isfinite(value) else None
                 for value in research_extent],
