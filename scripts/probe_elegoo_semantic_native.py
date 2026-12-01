@@ -130,6 +130,7 @@ def main():
             remove_semantic_attribute, _native_cube_seam_starts)
         from slicer_worker.orca_runner import run_orca
         from core.slicer_snapmaker_seam_audit import audit_snapmaker_seam
+        from core.slicer_material_gcode_audit import MaterialGcodeAuditError
         model, source = make_semantic(
             "seam", preserve_native_placement=True, full_facet=True,
             seam_face="left", return_source=True)
@@ -157,7 +158,7 @@ def main():
                         try:
                             localized = audit_snapmaker_seam(
                                 gc, source, bed_width=220, bed_depth=220)
-                        except (ValueError, Exception) as exc:
+                        except (ValueError, MaterialGcodeAuditError) as exc:
                             localized = {"passed": False, "reason": str(exc)[:250]}
             baseline_counts, painted_counts = comparisons
             evidence[mode] = {
