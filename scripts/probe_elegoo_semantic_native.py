@@ -16,7 +16,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apprun", required=True, type=Path)
     p.add_argument("--profiles", required=True, type=Path)
-    p.add_argument("--kind", choices=("support", "support-blocker", "seam", "seam-faces", "seam-left-modes", "fuzzy", "fuzzy-local", "fuzzy-modes", "fuzzy-arachne", "support-fuzzy"), required=True)
+    p.add_argument("--kind", choices=("support", "support-blocker", "seam", "seam-faces", "seam-aligned-faces", "seam-left-modes", "fuzzy", "fuzzy-local", "fuzzy-modes", "fuzzy-arachne", "support-fuzzy"), required=True)
     args = p.parse_args()
     originals = native_profiles(args.profiles, "cc2")
     if str(originals["printer"].get("support_mms")) != "1":
@@ -235,6 +235,57 @@ def main():
             raise ValueError(
                 "Official native Elegoo left-face seam painting remains unqualified "
                 "under the examined native algorithms; see per-mode G-code evidence.")
+        return
+    if args.kind == "seam-aligned-faces":
+        # The current production adapter selects aligned to prioritize native
+        # enforcers. Qualify that exact process setting on source-identical
+        # upright back/right masks; left remains a separate research blocker.
+        import tempfile
+        from scripts.build_snapmaker_semantic_fixture import make as make_semantic
+        from slicer_worker.orca_runner import run_orca
+        from slicer_worker.snapmaker_semantic_probe import (
+            remove_semantic_attribute, _native_cube_seam_starts)
+        from core.slicer_snapmaker_seam_audit import audit_snapmaker_seam
+        evidence = {}
+        process = dict(originals["process"])
+        process["seam_position"] = "aligned"
+        for face in ("back", "right"):
+            painted, source = make_semantic(
+                "seam", preserve_native_placement=True,
+                full_facet=True, seam_face=face, return_source=True)
+            baseline, _ = remove_semantic_attribute(painted, "seam")
+            comparisons = []
+            localized = None
+            for project in (baseline, painted):
+                with tempfile.TemporaryDirectory(prefix="elegoo-aligned-seam-") as tmp:
+                    folder = Path(tmp)
+                    (folder / "input.3mf").write_bytes(project)
+                    for kind in ("printer", "filament", "process"):
+                        preset = process if kind == "process" else originals[kind]
+                        (folder / (kind + ".json")).write_text(
+                            json.dumps(preset, separators=(",", ":")), encoding="utf-8")
+                    output = run_orca(
+                        args.apprun.resolve(strict=True), folder, timeout_seconds=180)
+                    gcode = Path(output["gcode_path"]).read_bytes()
+                    comparisons.append(_native_cube_seam_starts(gcode))
+                    if project is painted:
+                        localized = audit_snapmaker_seam(
+                            gcode, source, bed_width=220, bed_depth=220)
+            before, after = comparisons
+            evidence[face] = {
+                "baseline": before, "painted": after, "source_local": localized,
+                "face_80_percent": (
+                    after["layers"] >= 35 and after[face] >= after["layers"] * .80),
+            }
+        print(json.dumps({
+            "engine": "elegooslicer", "official_version": "1.5.3.5",
+            "production_seam_mode": "aligned",
+            "source_local_native_face_evidence": evidence,
+            "printer_submission_verified": False,
+        }, sort_keys=True), flush=True)
+        if not all(row["face_80_percent"] for row in evidence.values()):
+            raise ValueError(
+                "Native Elegoo production aligned seam did not preserve back/right face assignment.")
         return
     if args.kind == "seam-faces":
         import tempfile
