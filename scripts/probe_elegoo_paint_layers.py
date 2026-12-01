@@ -31,8 +31,9 @@ def main():
     p.add_argument("--kind", required=True, choices=tuple(CHANNELS))
     args = p.parse_args()
     profiles = native_profiles(args.profiles, "cc2")
-    _, (item, mesh) = make(args.kind, preserve_native_placement=True,
-                           full_facet=True, seam_face="back", return_source=True)
+    _, (item, mesh) = make(
+        args.kind, preserve_native_placement=True, full_facet=True,
+        return_source=True, **({"seam_face": "back"} if args.kind == "seam" else {}))
     item = copy.deepcopy(item)
     item["variable_layer_profile"] = dict(version=1, bands=BANDS)
     source = (item, mesh)
