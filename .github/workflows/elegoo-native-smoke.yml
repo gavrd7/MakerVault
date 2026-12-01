@@ -324,6 +324,16 @@ jobs:
           PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_semantic_native.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam
+      - name: Research production aligned seam mode on CC2 back/right painted faces
+        id: research_seam_aligned_production
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam-aligned-faces
       - name: Research native Elegoo seam enforcers on back, left and right walls
         id: research_seam_faces
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
@@ -421,6 +431,7 @@ jobs:
             echo "| Research source-local CANVAS painted front/back wall assignment | ${{ steps.research_colour_faces.outcome }} |"
             echo "| Research combined CC2 CANVAS colour painting and manual support | ${{ steps.research_colour_support.outcome }} |"
             echo "| Research native Elegoo support blocker with source-identical A/B | ${{ steps.research_blocker.outcome }} |"
+            echo "| Research production aligned seam mode on back/right faces | ${{ steps.research_seam_aligned_production.outcome }} |"
             echo "| Research native Elegoo seam enforcers on back, left and right walls | ${{ steps.research_seam_faces.outcome }} |"
             echo "| Research native Elegoo left-face seam with four upstream algorithms | ${{ steps.research_seam_left_modes.outcome }} |"
             echo "| Research source-local native Elegoo fuzzy painting A/B | ${{ steps.research_fuzzy_local.outcome }} |"
