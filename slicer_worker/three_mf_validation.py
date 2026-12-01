@@ -105,7 +105,7 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
         if (native_tool_count not in (2, 4) or allow_snapmaker_semantics
                 or allow_creality_combined_paint or allow_bambu_combined_paint
                 or allow_native_modifier_fixture or allow_elegoo_research_fuzzy_object):
-            raise WorkerError("Elegoo colour/support research is restricted to two independent native materials.")
+            raise WorkerError("Elegoo colour/support research requires two or four independent native materials.")
     if allow_elegoo_research_fuzzy_object:
         if (native_tool_count is not None or allow_snapmaker_semantics
                 or allow_native_modifier_fixture or allow_bambu_project
