@@ -78,3 +78,21 @@ class ElegooCombinedCanvasEligibilityTests(SimpleTestCase):
                 self.assertFalse(eligible([obj]))
         self.assertFalse(eligible(source() * 2))
         self.assertFalse(eligible([]))
+
+
+class ElegooCombinedSemanticEligibilityTests(SimpleTestCase):
+    def test_native_verified_pairs_only(self):
+        from core.slicer_elegoo_combined import eligible_elegoo_combined_semantics
+        paint = {"version": 2, "regions": [{"slot": 0}]}
+        for key in ("support_paint", "seam_paint"):
+            obj = {key: paint, "fuzzy_skin_paint": paint}
+            self.assertTrue(eligible_elegoo_combined_semantics(
+                obj, version="1.5.3.5", multimaterial=False))
+            self.assertFalse(eligible_elegoo_combined_semantics(
+                obj, version="1.5.3.5", multimaterial=True))
+            self.assertFalse(eligible_elegoo_combined_semantics(
+                {**obj, key: {"version": 2, "regions": [{"slot": 1}]}},
+                version="1.5.3.5", multimaterial=False))
+        self.assertFalse(eligible_elegoo_combined_semantics(
+            {"support_paint": paint, "seam_paint": paint, "fuzzy_skin_paint": paint},
+            version="1.5.3.5", multimaterial=False))

@@ -169,7 +169,9 @@ def native_capabilities(engine, version):
                        "300 long smooth exterior segments. Classic displacement "
                        "and Arachne displacement, extrusion and combined passed. "
                        "Every slice must pass source-local verification; broader "
-                       "combined edits and physical texture remain unqualified."),
+                       "combined edits and physical texture remain unqualified. Native A/B "
+                       "also verifies single-material support/fuzzy and seam/fuzzy "
+                       "enforcer pairs, with independent production audits."),
         }
         result["support_paint"] = {
             "status": "verified",

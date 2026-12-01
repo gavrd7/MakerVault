@@ -440,7 +440,8 @@ def _validate_plate_execution(job):
             "Painted colours cannot be discarded by the single-material engine."
         )
     from .slicer_elegoo_combined import (
-        eligible_canvas_colour_support, eligible_elegoo_multi_support)
+        eligible_canvas_colour_support, eligible_elegoo_multi_support,
+        eligible_elegoo_combined_semantics)
     elegoo_combined_colour_support = (job.engine == "elegooslicer" and
         eligible_canvas_colour_support(
             objects, version=job.engine_version,
@@ -463,32 +464,34 @@ def _validate_plate_execution(job):
                         (len(objects) != 1 and not elegoo_multi_support)
                         or (settings.get("multi_material_test") is True
                             and not elegoo_combined_colour_support)
-                        or len(channels) != 1
+                        or (len(channels) != 1 and not eligible_elegoo_combined_semantics(
+                            item, version=job.engine_version,
+                            multimaterial=settings.get("multi_material_test")))
                         or (item.get("variable_layer_profile") or {}).get("bands")
                         or item.get("modifier_volumes") or item.get("process_overrides")):
                     raise ValueError("Elegoo semantic paint requires one independently edited single-material model.")
-                kind = channels[0]
-                if kind == "support_paint":
-                    paint = validate_support_paint(item[kind])
-                    if paint["version"] != 2 or not paint["regions"] or {
-                            r["slot"] for r in paint["regions"]} not in ({0}, {1}):
-                        raise ValueError(
-                            "Native Elegoo supports one enforcer or blocker mode per source model.")
-                elif kind == "seam_paint":
-                    from .slicer_snapmaker_seam_audit import snapmaker_seam_direction
-                    paint, face = snapmaker_seam_direction(item)
-                    if paint["version"] != 2 or face is None or any(
-                            r["slot"] not in (0, 1) for r in paint["regions"]):
-                        raise ValueError("Elegoo native seam painting requires one vertical face enforcer or blocker.")
-                    # Official unmodified 1.5.3.5 deposits left seams on
-                    # the correct wall when native CC2 carriage coordinates
-                    # are converted to nozzle/model coordinates for the
-                    # strict post-slice audit. No mesh or facet edits needed.
-                elif kind == "fuzzy_skin_paint":
-                    from .slicer_snapmaker_combined_audit import _polygon_bounds
-                    _polygon_bounds(item, kind, bed_width=0, bed_depth=0)
-                else:
-                    raise ValueError("Unsupported Elegoo semantic paint channel.")
+                for kind in channels:
+                    if kind == "support_paint":
+                        paint = validate_support_paint(item[kind])
+                        if paint["version"] != 2 or not paint["regions"] or {
+                                r["slot"] for r in paint["regions"]} not in ({0}, {1}):
+                            raise ValueError(
+                                "Native Elegoo supports one enforcer or blocker mode per source model.")
+                    elif kind == "seam_paint":
+                        from .slicer_snapmaker_seam_audit import snapmaker_seam_direction
+                        paint, face = snapmaker_seam_direction(item)
+                        if paint["version"] != 2 or face is None or any(
+                                r["slot"] not in (0, 1) for r in paint["regions"]):
+                            raise ValueError("Elegoo native seam painting requires one vertical face enforcer or blocker.")
+                        # Official unmodified 1.5.3.5 deposits left seams on
+                        # the correct wall when native CC2 carriage coordinates
+                        # are converted to nozzle/model coordinates for the
+                        # strict post-slice audit. No mesh or facet edits needed.
+                    elif kind == "fuzzy_skin_paint":
+                        from .slicer_snapmaker_combined_audit import _polygon_bounds
+                        _polygon_bounds(item, kind, bed_width=0, bed_depth=0)
+                    else:
+                        raise ValueError("Unsupported Elegoo semantic paint channel.")
             except (ValueError, TypeError, KeyError, MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError("Elegoo native painted source: " + str(exc)) from exc
     snapmaker_group = job.engine == "snapmakerorca" and job.engine_version == "2.4.1" and 2 <= len(objects) <= 200
