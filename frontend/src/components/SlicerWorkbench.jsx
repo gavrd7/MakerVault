@@ -1066,9 +1066,12 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         return item.colour_paint?.version===2 &&
           item.colour_paint?.palette?.length===1 &&
           item.colour_paint?.regions?.length>0 &&
+          item.colour_paint.regions.every(region=>region.slot===0) &&
+          !Object.keys(item.colour_paint?.faces||{}).length &&
           item.support_paint?.version===2 &&
           item.support_paint?.regions?.length>0 &&
           item.support_paint.regions.every(region=>region.slot===0) &&
+          !Object.keys(item.support_paint?.faces||{}).length &&
           !item.seam_paint?.regions?.length &&
           !item.fuzzy_skin_paint?.regions?.length &&
           !item.variable_layer_profile?.bands?.length &&
