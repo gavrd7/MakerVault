@@ -313,10 +313,9 @@ jobs:
           PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_semantic_native.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --kind support-blocker
-      - name: Research independent native support painting on two CC2 models
+      - name: Qualify two independent native support-painted CC2 models
         id: research_independent_support_models
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
