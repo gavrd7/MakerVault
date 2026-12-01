@@ -87,8 +87,11 @@ path remains available where otherwise permitted.
 
 Confirm every mandatory latest-head workflow, compare against the current
 main branch, and review the explicit outstanding compatibility boundaries.
-Deferred pinned Bambu/Prusa image tests are a separate opt-in final regression,
-not proof automatically supplied by passing Elegoo-native checks.
+The pinned Bambu Linux AppImage candidate runs for this PR in review and must
+pass independently. The Prusa reviewed-bundle workflow is scoped to Prusa-specific
+branches or an explicit `full-native-ci` request; its deleted reviewed release
+asset is tracked in issue #221. A skipped reviewed-bundle run is not native
+Prusa qualification. The ordinary Prusa worker contract remains mandatory.
 
 ## Newly qualified CANVAS colour and variable layers
 
