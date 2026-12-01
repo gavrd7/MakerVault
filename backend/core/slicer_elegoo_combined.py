@@ -29,8 +29,12 @@ def eligible_canvas_colour_support(objects, *, version, multimaterial):
             or not isinstance(support.get("regions"), list) or not support["regions"]
             or any(not isinstance(region, dict) or region.get("slot") != 0
                    for region in support["regions"])
-            or any(not isinstance(region, dict) or region.get("slot") != 0
+            or any(not isinstance(region, dict) or
+                   type(region.get("slot")) is not int or
+                   not 0 <= region["slot"] < len(colour["palette"])
                    for region in colour["regions"])
+            or {region["slot"] for region in colour["regions"]} != set(
+                range(len(colour["palette"])))
             or any(obj.get(key) for key in (
                 "seam_paint", "fuzzy_skin_paint", "modifier_volumes",
                 "variable_layer_profile", "process_overrides"))):
