@@ -1,7 +1,7 @@
 """Document the official Elegoo object-setting research boundary."""
 import io
 import zipfile
-from xml.etree import ElementTree as ET
+from defusedxml import ElementTree as ET
 
 from django.test import SimpleTestCase
 
