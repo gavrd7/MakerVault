@@ -335,7 +335,10 @@ def main():
             before, after = comparisons
             evidence[face] = {
                 "baseline": before, "painted": after, "source_local": localized,
-                "face_80_percent": (
+                # The historical nearest-face heuristic uses raw CC2 carriage
+                # coordinates; it cannot assess front/left seam placement
+                # because those may lie outside the uncorrected XY bounds.
+                "legacy_carriage_nearest_face_heuristic": (
                     after["layers"] >= 35 and after[face] >= after["layers"] * .80),
             }
         print(json.dumps({
@@ -345,11 +348,10 @@ def main():
             "source_local_native_face_evidence": evidence,
             "printer_submission_verified": False,
         }, sort_keys=True), flush=True)
-        if not all(row["face_80_percent"] and
-                   row["source_local"].get("native_seam_qualified") is True
+        if not all(row["source_local"].get("native_seam_qualified") is True
                    for row in evidence.values()):
             raise ValueError(
-                "Native Elegoo selected seam mode did not preserve back/right face assignment.")
+                "Native Elegoo selected seam mode did not pass strict original-source seam audit.")
         return
     if args.kind == "seam-faces":
         import tempfile
