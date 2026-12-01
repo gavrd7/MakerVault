@@ -23,7 +23,7 @@ from slicer_worker.three_mf_validation import validate_worker_3mf
 PRINTER_ID = "00000000-0000-0000-0000-000000000001"
 
 
-def paint_fixture():
+def paint_fixture(face="front"):
     mesh = cube_fixture_stl(20)
     triangles = list(_triangles(mesh))
     low = [min(p[k] for face in triangles for p in face) for k in range(3)]
@@ -32,12 +32,12 @@ def paint_fixture():
     local = [[tuple(p[k] - centre[k] for k in range(3)) for p in face]
              for face in triangles]
     patches = []
-    for face in (4, 5):
-        vertices = local[face]
+    for face_index in ((4, 5) if face == "front" else (8, 9)):
+        vertices = local[face_index]
         centroid = [sum(p[k] for p in vertices) / 3 for k in range(3)]
         polygon = [[centroid[k] + .94 * (point[k] - centroid[k])
                     for k in range(3)] for point in vertices]
-        patches.append({"face": face, "polygon": polygon})
+        patches.append({"face": face_index, "polygon": polygon})
     item = {
         "instance_id": "elegoo-canvas-native-front-paint",
         "material_slot": {"printer_id": PRINTER_ID, "slot_id": "slot-0", "slot_index": 0},
@@ -66,6 +66,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apprun", required=True, type=Path)
     p.add_argument("--profiles", required=True, type=Path)
+    p.add_argument("--swap-faces", action="store_true",
+                   help="Require actual T1 deposition to follow front and back source-face masks")
     args = p.parse_args()
     original = native_profiles(args.profiles, "cc2")
     if str(original["printer"].get("support_mms")) != "1":
@@ -76,27 +78,35 @@ def main():
     derived = prepare_canvas_process(
         encoded["printer"], encoded["process"], materials,
         ["#7C7D7E", "#FADD4D"])
-    project, source = paint_fixture()
-    with tempfile.TemporaryDirectory(prefix="elegoo-native-colour-") as temp:
-        folder = Path(temp)
-        (folder / "input.3mf").write_bytes(project)
-        (folder / "printer.json").write_bytes(encoded["printer"])
-        (folder / "process.json").write_bytes(derived)
-        (folder / "filament.json").write_bytes(materials[0])
-        for index, material in enumerate(materials):
-            (folder / f"filament-{index}.json").write_bytes(material)
-        result = run_orca(args.apprun.resolve(strict=True), folder,
-                          timeout_seconds=180)
-        raw = Path(result["gcode_path"]).read_bytes()
-        proof = audit_elegoo_canvas_plate(
-            raw, [source], [0], bed_width=220, bed_depth=220,
-            tool_bindings={"slot-0": 0, "slot-1": 1},
-            printer_id=PRINTER_ID)
-        print(json.dumps({
-            "engine": "elegooslicer", "official_version": "1.5.3.5",
-            "native_canvas_paint_region_deposition": proof,
-            "hardware_submission_verified": False,
-        }, sort_keys=True))
+    from slicer_worker.elegoo_native_colour_face_probe import verify_native_paint_face_swap
+    outputs = {}
+    for face in (("front", "back") if args.swap_faces else ("front",)):
+        project, source = paint_fixture(face)
+        with tempfile.TemporaryDirectory(prefix="elegoo-native-colour-") as temp:
+            folder = Path(temp)
+            (folder / "input.3mf").write_bytes(project)
+            (folder / "printer.json").write_bytes(encoded["printer"])
+            (folder / "process.json").write_bytes(derived)
+            (folder / "filament.json").write_bytes(materials[0])
+            for index, material in enumerate(materials):
+                (folder / f"filament-{index}.json").write_bytes(material)
+            result = run_orca(args.apprun.resolve(strict=True), folder,
+                              timeout_seconds=180)
+            raw = Path(result["gcode_path"]).read_bytes()
+            proof = audit_elegoo_canvas_plate(
+                raw, [source], [0], bed_width=220, bed_depth=220,
+                tool_bindings={"slot-0": 0, "slot-1": 1},
+                printer_id=PRINTER_ID)
+            outputs[face] = raw
+            print(json.dumps({
+                "engine": "elegooslicer", "official_version": "1.5.3.5",
+                "painted_face": face, "native_canvas_paint_region_deposition": proof,
+                "hardware_submission_verified": False,
+            }, sort_keys=True), flush=True)
+    if args.swap_faces:
+        evidence = verify_native_paint_face_swap(outputs["front"], outputs["back"])
+        print(json.dumps({"native_canvas_colour_face_swap": evidence},
+                         sort_keys=True), flush=True)
 
 
 if __name__ == "__main__":
