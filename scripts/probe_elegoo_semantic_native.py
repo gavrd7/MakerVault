@@ -16,7 +16,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apprun", required=True, type=Path)
     p.add_argument("--profiles", required=True, type=Path)
-    p.add_argument("--kind", choices=("support", "support-blocker", "seam", "seam-faces", "seam-left-modes", "fuzzy", "fuzzy-local", "fuzzy-modes", "support-fuzzy"), required=True)
+    p.add_argument("--kind", choices=("support", "support-blocker", "seam", "seam-faces", "seam-left-modes", "fuzzy", "fuzzy-local", "fuzzy-modes", "fuzzy-arachne", "support-fuzzy"), required=True)
     args = p.parse_args()
     originals = native_profiles(args.profiles, "cc2")
     if str(originals["printer"].get("support_mms")) != "1":
@@ -35,6 +35,59 @@ def main():
             "reference": proof["reference"], "combined": proof["combined"],
             "printer_submission_verified": False,
         }, sort_keys=True))
+        return
+    if args.kind == "fuzzy-arachne":
+        # Source: v1.5.3.5 PrintConfig defines painted-only as "none",
+        # and alternative fuzzy generators require Arachne. Check whether
+        # production defaults mask the otherwise valid source facets.
+        # Never reinterpret "external" as selective painted-only output.
+        import tempfile
+        from slicer_worker.orca_runner import run_orca
+        from core.slicer_elegoo_fuzzy_audit import audit_elegoo_fuzzy_region
+        from core.slicer_snapmaker_semantic_process import apply_semantic_modes
+        project, source = make(
+            "fuzzy", preserve_native_placement=True,
+            full_facet=True, return_source=True)
+        base = dict(originals["process"])
+        apply_semantic_modes(base, [source[0]], {"fuzzy_skin_paint"})
+        evidence = {}
+        for generator, mode in (("classic", "displacement"),
+                                ("arachne", "displacement"),
+                                ("arachne", "extrusion"),
+                                ("arachne", "combined")):
+            settings = dict(base)
+            settings["wall_generator"] = generator
+            settings["fuzzy_skin_mode"] = mode
+            with tempfile.TemporaryDirectory(prefix="elegoo-fuzzy-arachne-") as tmp:
+                folder = Path(tmp)
+                (folder / "input.3mf").write_bytes(project)
+                for kind in ("printer", "filament", "process"):
+                    payload = settings if kind == "process" else originals[kind]
+                    (folder / (kind + ".json")).write_text(
+                        json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+                try:
+                    output = run_orca(
+                        args.apprun.resolve(strict=True), folder,
+                        timeout_seconds=180)
+                    evidence[generator + ":" + mode] = audit_elegoo_fuzzy_region(
+                        Path(output["gcode_path"]).read_bytes(), source,
+                        bed_width=220, bed_depth=220, research_diagnostics=True)
+                except Exception as exc:
+                    # Report only a fixed code and exception class, never
+                    # expose native stderr, local binary paths or user presets.
+                    evidence[generator + ":" + mode] = {
+                        "localized_effect_verified": False,
+                        "native_failed": type(exc).__name__}
+        print(json.dumps({
+            "engine": "elegooslicer",
+            "official_version": "1.5.3.5",
+            "upstream_wall_generator_and_fuzzy_mode": evidence,
+            "printer_submission_verified": False,
+        }, sort_keys=True), flush=True)
+        if not any(row.get("localized_effect_verified") is True
+                   for row in evidence.values()):
+            raise ValueError(
+                "Native Elegoo painted-only fuzzy failed with upstream Arachne and displacement settings.")
         return
     if args.kind == "fuzzy-modes":
         import tempfile
