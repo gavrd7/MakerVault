@@ -1059,9 +1059,25 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         "Add at least one STL to any plate before saving.");
       return;
     }
+    const elegooCombinedSupport = offlineMultiMaterial &&
+      form.engine==="elegooslicer" && form.engine_version==="1.5.3.5" &&
+      plateObjects.length===1 && (() => {
+        const item=plateObjects[0];
+        return item.colour_paint?.version===2 &&
+          item.colour_paint?.palette?.length===1 &&
+          item.colour_paint?.regions?.length>0 &&
+          item.support_paint?.version===2 &&
+          item.support_paint?.regions?.length>0 &&
+          item.support_paint.regions.every(region=>region.slot===0) &&
+          !item.seam_paint?.regions?.length &&
+          !item.fuzzy_skin_paint?.regions?.length &&
+          !item.variable_layer_profile?.bands?.length &&
+          !item.modifier_volumes?.length &&
+          !Object.keys(item.process_overrides||{}).length;
+      })();
     if (sliceNow && projectPlates.some(plate=>plate.objects.some(item=>item.support_paint?.regions?.length)) &&
         !((form.engine==="orcaslicer" && form.engine_version==="2.5.0") ||
-          (form.engine==="elegooslicer" && form.engine_version==="1.5.3.5" && !offlineMultiMaterial) ||
+          (form.engine==="elegooslicer" && form.engine_version==="1.5.3.5" && (!offlineMultiMaterial || elegooCombinedSupport)) ||
           (form.engine==="crealityprint" && form.engine_version.startsWith("7.3.") &&
            crealityMaterialTest && plateObjects.length===1 &&
            (plateObjects[0].colour_paint?.regions || []).length>0) ||
