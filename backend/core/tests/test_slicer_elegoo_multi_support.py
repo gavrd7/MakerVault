@@ -26,5 +26,9 @@ class ElegooMultiSupportResearchTests(SimpleTestCase):
         self.assertEqual(len(objects), 2)
         self.assertGreaterEqual(len(painted), 4)
         validate_worker_3mf(project, snapmaker_single_material=True)
+        from slicer_worker.elegoo_multi_support_research import (
+            validate_elegoo_multi_support_research)
+        proof = validate_elegoo_multi_support_research(project)
+        self.assertEqual(proof["native_objects"], 2)
         with self.assertRaises(WorkerError):
             validate_worker_3mf(project)
