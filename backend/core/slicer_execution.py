@@ -1737,7 +1737,8 @@ def process_queued_job(job_id):
                     audit_elegoo_seam(
                         output, source_models[0],
                         bed_width=width, bed_depth=depth,
-                        nozzle_xy_offset=nozzle_offset)
+                        nozzle_xy_offset=nozzle_offset,
+                        **({"base_tool": material_result["native_tool_indices"][0]} if elegoo_canvas_semantic else {}))
                 if "fuzzy_skin_paint" in elegoo_semantic_channels:
                     from .slicer_elegoo_fuzzy_audit import audit_elegoo_fuzzy_region
                     from .slicer_elegoo_seam_offset import elegoo_seam_tool_offset

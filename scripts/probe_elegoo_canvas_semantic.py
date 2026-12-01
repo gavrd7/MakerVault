@@ -14,7 +14,7 @@ from core.slicer_elegoo_adapter import prepare_canvas_process
 from core.slicer_elegoo_material_audit import audit_elegoo_canvas_plate
 from core.slicer_elegoo_seam_offset import elegoo_seam_tool_offset
 from core.slicer_elegoo_fuzzy_audit import audit_elegoo_fuzzy_region
-from core.slicer_snapmaker_seam_audit import audit_snapmaker_seam
+from core.slicer_elegoo_seam_audit import audit_elegoo_seam
 from core.slicer_plate_3mf import build_plate_3mf
 from core.slicer_snapmaker_semantic_process import apply_semantic_modes
 from scripts.build_snapmaker_semantic_fixture import make
@@ -78,9 +78,9 @@ def main():
             tool_bindings={"slot-0": 0, "slot-1": 1})
         faces = count_native_painted_face_moves(raw)
         if args.kind == "seam":
-            proof = audit_snapmaker_seam(
-                raw, source, **BED, base_tool=0, first_extrusion_start=True,
-                force_region_audit=True, nozzle_xy_offset=offset, research_diagnostics=True)
+            proof = audit_elegoo_seam(
+                raw, source, **BED, base_tool=0,
+                nozzle_xy_offset=offset, research_diagnostics=True)
             passed = proof["native_seam_qualified"]
         else:
             proof = audit_elegoo_fuzzy_region(

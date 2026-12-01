@@ -160,7 +160,9 @@ def native_capabilities(engine, version):
                        "pass with at most one blocked start in 50 layers; mixed "
                        "opposing masks pass 89/89 enforced starts and zero blocked "
                        "starts. All production masks use actual-Z region auditing. "
-                       "Physical delivery remains separately unqualified."),
+                       "Two-tool CANVAS colour plus seam passed 89/89 enforced base-tool "
+                       "starts with retained painted-face deposition. Physical delivery "
+                       "remains separately unqualified."),
         }
         result["fuzzy_skin_paint"] = {
             "status": "test_only",
@@ -174,7 +176,9 @@ def native_capabilities(engine, version):
                        "Every slice must pass source-local verification; broader "
                        "combined edits and physical texture remain unqualified. Native A/B "
                        "also verifies single-material support/fuzzy and seam/fuzzy "
-                       "enforcer pairs, with independent production audits."),
+                       "enforcer pairs, with independent production audits. Two-tool "
+                        "CANVAS colour plus fuzzy also passed localized native A/B "
+                        "with 3,867 texture segments and unchanged painted-face deposition."),
         }
         result["support_paint"] = {
             "status": "verified",
