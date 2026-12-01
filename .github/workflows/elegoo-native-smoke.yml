@@ -22,7 +22,7 @@ permissions:
 jobs:
   official-elegoo-native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Obtain the exact official upstream v1.5.3.5 Linux runtime
@@ -357,6 +357,22 @@ jobs:
           PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_semantic_native.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam-front-face
+      - name: Qualify official Creality K1 four-face seam painting
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_cross_vendor_seam.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --printer k1
+      - name: Qualify official Creality K2 four-face seam painting
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_cross_vendor_seam.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --printer k2
       - name: Research production aligned seam mode on CC2 back/right painted faces
         id: research_seam_aligned_production
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
