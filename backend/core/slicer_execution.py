@@ -480,11 +480,10 @@ def _validate_plate_execution(job):
                     if paint["version"] != 2 or face is None or any(
                             r["slot"] != 0 for r in paint["regions"]):
                         raise ValueError("Elegoo native seam painting requires one vertical face enforcer.")
-                    # The unchanged official 1.5.3.5 CLI now has a
-                    # source-verified native corner-facet strategy for a left
-                    # enforcer. The temporary 3MF adaptation is guarded by
-                    # strict mesh checks below; audit remains on the ORIGINAL
-                    # requested left face, not the adaptation itself.
+                    # Official unmodified 1.5.3.5 deposits left seams on
+                    # the correct wall when native CC2 carriage coordinates
+                    # are converted to nozzle/model coordinates for the
+                    # strict post-slice audit. No mesh or facet edits needed.
                 elif kind == "fuzzy_skin_paint":
                     from .slicer_snapmaker_combined_audit import _polygon_bounds
                     _polygon_bounds(item, kind, bed_width=0, bed_depth=0)
@@ -1230,20 +1229,8 @@ def process_queued_job(job_id):
                     if elegoo_semantic_channels or snapmaker_semantic or (job.engine == "snapmakerorca" and any(
                             (item.get("variable_layer_profile") or {}).get("bands")
                             for item, _ in source_models)):
-                        native_plate_sources = source_models
-                        if (job.engine == "elegooslicer"
-                                and "seam_paint" in elegoo_semantic_channels):
-                            from .slicer_snapmaker_seam_audit import snapmaker_seam_direction
-                            _paint, face = snapmaker_seam_direction(source_models[0][0])
-                            if face == "left":
-                                from .slicer_elegoo_seam_corner import augment_elegoo_left_seam_for_native
-                                # Only the short-lived native source gains
-                                # narrow adjacent marks; the user draft and
-                                # post-slice audited source never change.
-                                native_plate_sources = [
-                                    augment_elegoo_left_seam_for_native(source_models[0])]
                         model = build_plate_3mf(
-                            native_plate_sources, bed_width=width, bed_depth=depth,
+                            source_models, bed_width=width, bed_depth=depth,
                             preserve_native_object_placement=True)
                     else:
                         model = _plate_builder(source_models)(
