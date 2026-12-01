@@ -572,6 +572,33 @@ jobs:
           PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_canvas_semantic.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --kind fuzzy
+      - name: Research native Elegoo support painting with variable layer heights
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_paint_layers.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind support
+      - name: Research native Elegoo seam painting with variable layer heights
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_paint_layers.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam
+      - name: Research native Elegoo fuzzy painting with variable layer heights
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_paint_layers.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind fuzzy
       - name: Record native qualification boundary
         if: always()
         run: |

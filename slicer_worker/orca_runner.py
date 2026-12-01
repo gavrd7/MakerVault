@@ -305,7 +305,8 @@ def orca_command(binary: Path, workdir: Path, *,
                                 allow_native_modifier_fixture=native_modifiers,
                                 snapmaker_single_material=not palette and (
                                     (workdir / "snapmaker-runtime.marker").is_file()
-                                    or elegoo_multi_support),
+                                    or elegoo_multi_support
+                                    or (workdir / "elegoo-semantic-layer-research.marker").is_file()),
                                 allow_snapmaker_semantics=bool(palette) and (workdir / "snapmaker-runtime.marker").is_file(),
                                 allow_elegoo_research_colour_support=bool(palette) and (
                                     workdir / "elegoo-colour-support-research.marker").is_file(),
