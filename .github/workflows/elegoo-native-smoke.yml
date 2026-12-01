@@ -251,6 +251,16 @@ jobs:
           PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_colour_native.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES"
+      - name: Research four native CANVAS colours on one facet-painted model
+        id: research_four_canvas_painted_faces
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_colour_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --four-colour-paint
       - name: Research source-local CANVAS painted front/back wall assignment
         id: research_colour_faces
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
