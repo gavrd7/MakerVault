@@ -237,7 +237,6 @@ jobs:
       - name: Research native CC2 CANVAS surface colour deposition
         id: research_colour
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -255,7 +254,6 @@ jobs:
       - name: Research native Elegoo support blocker with source-identical A/B
         id: research_blocker
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
