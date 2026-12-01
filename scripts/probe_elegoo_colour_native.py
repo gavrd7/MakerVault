@@ -79,6 +79,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apprun", required=True, type=Path)
     p.add_argument("--profiles", required=True, type=Path)
+    p.add_argument("--verify-four-faces", action="store_true",
+                   help="Research source-local T1/front T2/right T3/back native tool deposition")
     p.add_argument("--four-colour-paint", action="store_true",
                    help="Qualify T0/T1/T2/T3 actual deposition on one three-face painted CC2 cube")
     p.add_argument("--swap-faces", action="store_true",
@@ -86,6 +88,8 @@ def main():
     args = p.parse_args()
     if args.swap_faces and args.four_colour_paint:
         p.error("Use separate source-identical two-colour and four-colour probes")
+    if args.verify_four_faces and not args.four_colour_paint:
+        p.error("Four-face checks require a four-colour painted cube")
     original = native_profiles(args.profiles, "cc2")
     if str(original["printer"].get("support_mms")) != "1":
         p.error("Official native CC2 MMS profile missing.")
@@ -115,10 +119,16 @@ def main():
                 tool_bindings={f"slot-{index}": index for index in range(len(materials))},
                 printer_id=PRINTER_ID)
             outputs[face] = raw
+            if args.verify_four_faces:
+                from slicer_worker.elegoo_native_colour_face_probe import verify_four_canvas_face_tools
+                proof_faces = verify_four_canvas_face_tools(raw)
+            else:
+                proof_faces = None
             print(json.dumps({
                 "engine": "elegooslicer", "official_version": "1.5.3.5",
                 "painted_face": face, "native_canvas_paint_region_deposition": proof,
                 "four_colour_model_deposition_verified": args.four_colour_paint,
+                "four_colour_painted_face_proof": proof_faces,
                 "hardware_submission_verified": False,
             }, sort_keys=True), flush=True)
     if args.swap_faces:
