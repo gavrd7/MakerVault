@@ -259,10 +259,9 @@ jobs:
           PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_colour_native.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --four-colour-paint
-      - name: Research four-colour T1-front T2-right T3-back face accuracy
+      - name: Qualify four-colour T1-front T2-right T3-back source-local deposition
         id: research_four_canvas_face_accuracy
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -279,20 +278,18 @@ jobs:
           PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_colour_native.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --swap-faces
-      - name: Research combined CC2 CANVAS colour painting and manual support
+      - name: Qualify two-colour CANVAS painting with source-local manual support
         id: research_colour_support
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
           PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_combined_colour_support.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES"
-      - name: Research four-colour CANVAS material painting plus source-local support
+      - name: Qualify four-colour CANVAS painting with source-local manual support
         id: research_four_canvas_colour_support
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
