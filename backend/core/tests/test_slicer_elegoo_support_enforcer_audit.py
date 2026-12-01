@@ -44,6 +44,25 @@ class NativeElegooSupportEnforcerTests(SimpleTestCase):
         self.assertGreaterEqual(proof["painted_underside_support_e_moves"], 20)
         self.assertGreaterEqual(proof["source_model_outer_wall_moves"], 20)
 
+    def test_absolute_e_resets_per_tool_on_native_canvas_switch(self):
+        source = support_source()
+        original = paths(source).decode().splitlines()
+        result = ["G90", "M82", "T1"]
+        current_e = 0.0
+        for line in original[2:]:
+            if line == ";TYPE:Outer wall":
+                result.append("T0")
+                current_e = 0.0
+            if line.startswith("G1 ") and line.endswith(" E0.05"):
+                current_e += 0.05
+                line = line[:-5] + f" E{current_e:.4f}"
+            result.append(line)
+        proof = audit_elegoo_support_enforcer(
+            ("\\n".join(result) + "\\n").encode(),
+            source, bed_width=220, bed_depth=220)
+        self.assertGreaterEqual(proof["painted_underside_support_e_moves"], 20)
+        self.assertGreaterEqual(proof["source_model_outer_wall_moves"], 20)
+
     def test_support_elsewhere_or_purge_tower_is_not_accepted(self):
         source = support_source()
         for kwargs in ({"wrong_region": True}, {"tower_only": True},
