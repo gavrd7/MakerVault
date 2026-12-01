@@ -52,6 +52,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="elegoo-independent-support-") as tmp:
         folder = Path(tmp)
         (folder / "input.3mf").write_bytes(project)
+        # A dedicated, fixed-content marker exercises the exact multi-source
+        # research dialect; no production request can set this worker marker.
+        (folder / "elegoo-multi-support-research.marker").write_bytes(b"v1")
         for kind in ("printer", "filament", "process"):
             preset = process if kind == "process" else profiles[kind]
             (folder / (kind + ".json")).write_text(
