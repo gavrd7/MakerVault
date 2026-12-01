@@ -140,7 +140,7 @@ class ModifierGcodeCoverageTests(unittest.TestCase):
         for i in range(20):
             program.append(("G1 X%d Y%d E0.8" % (
                 2 + i % 4, 3 + i % 4)).encode())
-        code = b"\\n".join(program)
+        code = b"\n".join(program)
         result = audit_modifier_positive_e(
             code, self.project, "elegooslicer", translation_xy=(0.0, -1.5))
         self.assertGreater(result["modifier_region_paths"][0], 0)
