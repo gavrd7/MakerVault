@@ -20,7 +20,9 @@ from core.slicer_snapmaker_semantic_process import apply_semantic_modes
 from slicer_worker.orca_runner import run_orca
 
 
-def with_native_object_fuzzy_option(project):
+def with_native_object_fuzzy_option(project, *, native_mode="none"):
+    if native_mode not in ("none", "external"):
+        raise ValueError("Unsupported native research fuzzy mode.")
     if not isinstance(project, bytes) or len(project) > 90 * 1024 * 1024:
         raise ValueError("Invalid research 3MF source.")
     output = io.BytesIO()
@@ -38,7 +40,7 @@ def with_native_object_fuzzy_option(project):
                            for element in objects[0]):
                         raise ValueError("Native research fixture is already configured.")
                     ET.SubElement(objects[0], "metadata",
-                                  {"key": "fuzzy_skin", "value": "none"})
+                                  {"key": "fuzzy_skin", "value": native_mode})
                     data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
                     found = True
                 dest.writestr(info, data)
@@ -57,11 +59,13 @@ def main():
         "fuzzy", preserve_native_placement=True,
         full_facet=True, return_source=True)
     object_override = with_native_object_fuzzy_option(project)
+    object_external = with_native_object_fuzzy_option(project, native_mode="external")
     native_process = dict(upstream["process"])
     apply_semantic_modes(native_process, [source[0]], {"fuzzy_skin_paint"})
     evidence = {}
     for name, payload in (("global_only", project),
-                          ("object_painted_only", object_override)):
+                          ("object_painted_only", object_override),
+                          ("object_external_control", object_external)):
         with tempfile.TemporaryDirectory(prefix="elegoo-fuzzy-obj-") as tmp:
             folder = Path(tmp)
             (folder / "elegoo-fuzzy-object-research.marker").touch()
