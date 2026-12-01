@@ -16,7 +16,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apprun", required=True, type=Path)
     p.add_argument("--profiles", required=True, type=Path)
-    p.add_argument("--kind", choices=("support", "support-blocker", "seam", "seam-faces", "fuzzy", "fuzzy-local", "fuzzy-modes", "support-fuzzy"), required=True)
+    p.add_argument("--kind", choices=("support", "support-blocker", "seam", "seam-faces", "seam-left-modes", "fuzzy", "fuzzy-local", "fuzzy-modes", "support-fuzzy"), required=True)
     args = p.parse_args()
     originals = native_profiles(args.profiles, "cc2")
     if str(originals["printer"].get("support_mms")) != "1":
@@ -122,6 +122,61 @@ def main():
             raise ValueError(
                 "Native Elegoo fuzzy output did not pass source-local limits; "
                 "inspect painted/unpainted extrusion counts above.")
+        return
+    if args.kind == "seam-left-modes":
+        import tempfile
+        from scripts.build_snapmaker_semantic_fixture import make as make_semantic
+        from slicer_worker.snapmaker_semantic_probe import (
+            remove_semantic_attribute, _native_cube_seam_starts)
+        from slicer_worker.orca_runner import run_orca
+        from core.slicer_snapmaker_seam_audit import audit_snapmaker_seam
+        model, source = make_semantic(
+            "seam", preserve_native_placement=True, full_facet=True,
+            seam_face="left", return_source=True)
+        baseline, _ = remove_semantic_attribute(model, "seam")
+        evidence = {}
+        for mode in ("random", "aligned", "nearest", "back"):
+            comparisons = []
+            for data in (baseline, model):
+                with tempfile.TemporaryDirectory(prefix="elegoo-seam-left-") as tmp:
+                    folder = Path(tmp)
+                    (folder / "input.3mf").write_bytes(data)
+                    for key in ("printer", "filament", "process"):
+                        native = dict(originals[key])
+                        if key == "process":
+                            native["seam_position"] = mode
+                        (folder / (key + ".json")).write_text(
+                            json.dumps(native, separators=(",", ":")),
+                            encoding="utf-8")
+                    output = run_orca(
+                        args.apprun.resolve(strict=True), folder,
+                        timeout_seconds=180)
+                    gc = Path(output["gcode_path"]).read_bytes()
+                    comparisons.append(_native_cube_seam_starts(gc))
+                    if data is model:
+                        try:
+                            localized = audit_snapmaker_seam(
+                                gc, source, bed_width=220, bed_depth=220)
+                        except (ValueError, Exception) as exc:
+                            localized = {"passed": False, "reason": str(exc)[:250]}
+            baseline_counts, painted_counts = comparisons
+            evidence[mode] = {
+                "baseline": baseline_counts, "painted": painted_counts,
+                "native_spatial": localized,
+                "left_move_count": painted_counts["left"],
+                "changed_left_count": painted_counts["left"] - baseline_counts["left"],
+            }
+        print(json.dumps({"engine": "elegooslicer",
+                          "official_version": "1.5.3.5",
+                          "native_left_seam_modes": evidence,
+                          "printer_submission_verified": False},
+                         sort_keys=True), flush=True)
+        if not any(row["left_move_count"] >= row["painted"]["layers"] * .8
+                   and row["changed_left_count"] >= row["painted"]["layers"] * .15
+                   for row in evidence.values()):
+            raise ValueError(
+                "Official native Elegoo left-face seam painting remains unqualified "
+                "under the examined native algorithms; see per-mode G-code evidence.")
         return
     if args.kind == "seam-faces":
         import tempfile
