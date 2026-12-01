@@ -932,7 +932,7 @@ class Handler(BaseHTTPRequestHandler):
                 "Unsupported native 3MF triangle attributes.": "unsupported-native-facet-attributes",
                 "Unsupported native painted facet annotation.": "invalid-native-paint-facets",
                 "Combined native painting is not verified.": "combined-native-paint-not-supported",
-                "Elegoo colour/support research is restricted to two independent native materials.": "native-palette-contract-invalid",
+                "Elegoo colour/support research requires two or four independent native materials.": "native-palette-contract-invalid",
                 "Elegoo fuzzy object research requires a painted source mask.": "invalid-native-paint-facets",
                 "Elegoo fuzzy object research requires an isolated single-filament model.": "native-palette-contract-invalid",
                 "Elegoo object-fuzzy research permits one semantic channel only.": "combined-native-paint-not-supported",
