@@ -23,6 +23,7 @@ def eligible_canvas_colour_support(objects, *, version, multimaterial):
     support = obj.get("support_paint") or {}
     if (not isinstance(colour, dict) or not isinstance(support, dict)
             or colour.get("version") != 2 or support.get("version") != 2
+            or colour.get("faces") or support.get("faces")
             or not isinstance(colour.get("regions"), list) or not colour["regions"]
             or not isinstance(colour.get("palette"), list) or len(colour["palette"]) != 1
             or not isinstance(support.get("regions"), list) or not support["regions"]
