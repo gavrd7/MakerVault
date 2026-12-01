@@ -157,9 +157,13 @@ def native_capabilities(engine, version):
                        "1,808 support moves remained beneath the unblocked right "
                        "ledge. Each production job verifies source-local native "
                        "support effects before retaining G-code. Mixed enforcer/"
-                       "blocker masks, multiple models, combinations with other "
-                       "editing modes and physical support quality are not yet "
-                       "qualified."),
+                       "blocker masks, multiple models and most mixed editing "
+                       "modes remain unqualified. One isolated two-colour CANVAS "
+                       "model with a separate manual support enforcer passed "
+                       "official native G-code A/B and is admitted through a "
+                       "distinct version-scoped two-filament worker contract. "
+                       "Four-colour combined support, spatial mask generality "
+                       "and physical support quality need separate qualification."),
         }
         result["variable_layer_profile"] = {
             "status": "verified",
