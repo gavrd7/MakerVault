@@ -22,12 +22,12 @@ _GRID = 8.0
 _MAX_BUCKET_ENTRIES = 750_000
 
 
-def _blocked_columns(source, width, depth):
+def _blocked_columns(source, width, depth, *, slot=1):
     item, _raw = source
     paint = validate_support_paint(item.get("support_paint"))
     if paint["version"] != 2 or not paint["regions"] or any(
-            region["slot"] != 1 for region in paint["regions"]):
-        raise MaterialGcodeAuditError("Elegoo support-blocker output needs V2 blocker-only patches.")
+            region["slot"] != slot for region in paint["regions"]):
+        raise MaterialGcodeAuditError("Elegoo support-region audit needs one V2 paint mode.")
     values = [float(value) for value in _transform(item, width / 2, depth / 2).split()]
     if len(values) != 12 or not all(map(math.isfinite, values)):
         raise MaterialGcodeAuditError("Invalid native Elegoo painted source transform.")
