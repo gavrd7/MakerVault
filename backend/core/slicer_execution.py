@@ -1620,6 +1620,18 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "Native Elegoo CANVAS G-code does not deposit each assigned "
                     "filament inside its intended model.") from exc
+        if (material_result is not None and job.engine == "elegooslicer"
+                and (job.settings or {}).get("flush_settings") is not None):
+            stage = "auditing selected Elegoo CANVAS firmware purge-length commands"
+            from .slicer_elegoo_flush_audit import audit_elegoo_native_flush_commands
+            try:
+                audit_elegoo_native_flush_commands(
+                    output, profiles[2], job.settings["flush_settings"],
+                    tool_bindings=material_result["tool_bindings"])
+            except (MaterialRoutingError, ValueError) as exc:
+                raise SlicerExecutionError(
+                    "Elegoo native M6211 commands did not verify the requested "
+                    "directional filament flushing amounts.") from exc
         if elegoo_support:
             stage = "auditing native Elegoo support paint source regions"
             width, depth = trusted_plate_dimensions(job.printer_profile)
