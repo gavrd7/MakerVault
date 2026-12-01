@@ -57,7 +57,8 @@ def combined_project():
         [(item, mesh)], bed_width=220, bed_depth=220,
         preserve_native_object_placement=True,
         native_tool_indices=[0], native_colour_tools=[{0: 1}])
-    validate_worker_3mf(project, native_tool_count=2)
+    validate_worker_3mf(project, native_tool_count=2,
+                        allow_elegoo_research_colour_support=True)
     return project, (item, mesh)
 
 
