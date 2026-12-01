@@ -327,7 +327,8 @@ def main():
                         from core.slicer_material_gcode_audit import MaterialGcodeAuditError
                         try:
                             localized = audit_snapmaker_seam(
-                                gcode, source, bed_width=220, bed_depth=220)
+                                gcode, source, bed_width=220, bed_depth=220,
+                                first_extrusion_start=True)
                         except (MaterialGcodeAuditError, ValueError) as exc:
                             # Preserve diagnostic counts from this actual native
                             # run instead of aborting before the printed evidence.
