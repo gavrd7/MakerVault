@@ -16,7 +16,9 @@ _WORD = re.compile(
     r"(?:^|\s)([XYZE])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?)", re.I)
 
 
-def audit_elegoo_fuzzy_region(gcode, source, *, bed_width, bed_depth):
+def audit_elegoo_fuzzy_region(gcode, source, *, bed_width, bed_depth, research_diagnostics=False):
+    if type(research_diagnostics) is not bool:
+        raise MaterialGcodeAuditError("Invalid native fuzzy research mode.")
     if (not isinstance(gcode, bytes) or not 0 < len(gcode) <= 90 * 1024 * 1024
             or not isinstance(source, tuple) or len(source) != 2):
         raise MaterialGcodeAuditError("Invalid Elegoo fuzzy region audit input.")
@@ -107,11 +109,13 @@ def audit_elegoo_fuzzy_region(gcode, source, *, bed_width, bed_depth):
                 smooth_long += 1
     except UnicodeDecodeError:
         raise MaterialGcodeAuditError("Invalid Elegoo fuzzy G-code encoding.") from None
-    if (fuzzy_short < 80 or smooth_long < 20
-            or smooth_short > fuzzy_short * .35):
+    qualified = (fuzzy_short >= 80 and smooth_long >= 20
+                 and smooth_short <= fuzzy_short * .35)
+    if not qualified and not research_diagnostics:
         raise MaterialGcodeAuditError(
             "Native Elegoo fuzzy texture is not localized to the painted source faces.")
     return {"native_semantic": "fuzzy_skin_paint",
+            "localized_effect_verified": qualified,
             "painted_short_outer_e": fuzzy_short,
             "unpainted_short_outer_e": smooth_short,
             "unpainted_long_outer_e": smooth_long,
