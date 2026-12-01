@@ -60,6 +60,18 @@ class NativeElegooFlushAuditTests(SimpleTestCase):
                 gcode(), b'{"filament_diameter":["NaN","1.75"]}',
                 settings(), tool_bindings={"left": 0, "right": 1})
 
+    def test_vendor_purge_in_comment_or_wrong_tool_is_not_accepted(self):
+        fake = (
+            b"; M6211 T1 L49.8902\n"
+            b"; M6211 T0 L74.8353\n"
+            b"M6211 T1 L74.8353 M523 N523 ; copied wrong direction\n"
+            b"M6211 T0 L49.8902 M523 N523\n"
+        )
+        with self.assertRaises(MaterialRoutingError):
+            audit_elegoo_native_flush_commands(
+                fake, config(), settings(),
+                tool_bindings={"left": 0, "right": 1})
+
     def test_native_multiplier_applies_to_expected_firmware_lengths(self):
         cfg = json.dumps({"filament_diameter": ["1.75", "1.75"],
                           "flush_multiplier": ["2"]}).encode()
