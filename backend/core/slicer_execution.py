@@ -474,6 +474,15 @@ def _validate_plate_execution(job):
                     if paint["version"] != 2 or face is None or any(
                             r["slot"] != 0 for r in paint["regions"]):
                         raise ValueError("Elegoo native seam painting requires one vertical face enforcer.")
+                    if face == "left":
+                        # Official unmodified 1.5.3.5 placed 0/89 starts on
+                        # the painted left face under every five supported
+                        # native modes. Do not consume a full native slice only
+                        # to fail the required G-code source-local audit.
+                        raise ValueError(
+                            "Elegoo 1.5.3.5 cannot enforce seams on the left "
+                            "model face in the official native CLI. The painted "
+                            "draft is preserved; back/right seams remain available.")
                 elif kind == "fuzzy_skin_paint":
                     from .slicer_snapmaker_combined_audit import _polygon_bounds
                     _polygon_bounds(item, kind, bed_width=0, bed_depth=0)
