@@ -28,6 +28,10 @@ def elegoo_seam_tool_offset(printer_profile, *, tool=0):
             or tool < 0 or tool > 15):
         raise MaterialGcodeAuditError("Invalid native Elegoo extruder offset request.")
     offsets = printer_profile.get("extruder_offset")
+    # Official third-party presets (e.g. Creality K1) may use a scalar
+    # point string for a single nozzle instead of a one-element vector.
+    if isinstance(offsets, str):
+        offsets = [offsets]
     if (not isinstance(offsets, list) or tool >= len(offsets)
             or len(offsets) > 16 or not isinstance(offsets[tool], str)):
         raise MaterialGcodeAuditError("Unresolved native Elegoo nozzle offset.")

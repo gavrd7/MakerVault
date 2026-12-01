@@ -21,9 +21,22 @@ class ElegooNativeNozzleFrameTests(SimpleTestCase):
             elegoo_seam_tool_offset({"extruder_offset":["-0.2x2.5"]}),
             (-0.2, 2.5))
 
+    def test_native_third_party_scalar_and_vector_offsets(self):
+        for value, expected in (("0x0", (0.0, 0.0)),
+                                (["0x0"], (0.0, 0.0)),
+                                ("-0.2x2.5", (-0.2, 2.5))):
+            with self.subTest(value=value):
+                self.assertEqual(elegoo_seam_tool_offset(
+                    {"extruder_offset": value}), expected)
+        with self.assertRaises(MaterialGcodeAuditError):
+            elegoo_seam_tool_offset({"extruder_offset": "0x0"}, tool=1)
+        self.assertEqual(elegoo_seam_tool_offset(
+            {"extruder_offset": ["0x0", "2x-1"]}, tool=1), (2.0, -1.0))
+
     def test_offset_is_required_not_inferred_from_failed_gcode(self):
         for profile in (
-            {}, {"extruder_offset": []}, {"extruder_offset": ["NaNx1.5"]},
+            {}, {"extruder_offset": ""}, {"extruder_offset": "0x35"},
+            {"extruder_offset": "NaNx0"}, {"extruder_offset": []}, {"extruder_offset": ["NaNx1.5"]},
             {"extruder_offset": ["0xInfinity"]},
             {"extruder_offset": ["0,1.5"]},
             {"extruder_offset": ["0x35"]},
