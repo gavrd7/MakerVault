@@ -324,8 +324,15 @@ def main():
                     gcode = Path(output["gcode_path"]).read_bytes()
                     comparisons.append(_native_cube_seam_starts(gcode))
                     if project is painted:
-                        localized = audit_snapmaker_seam(
-                            gcode, source, bed_width=220, bed_depth=220)
+                        from core.slicer_material_gcode_audit import MaterialGcodeAuditError
+                        try:
+                            localized = audit_snapmaker_seam(
+                                gcode, source, bed_width=220, bed_depth=220)
+                        except (MaterialGcodeAuditError, ValueError) as exc:
+                            # Preserve diagnostic counts from this actual native
+                            # run instead of aborting before the printed evidence.
+                            localized = {"passed": False,
+                                         "error_type": type(exc).__name__}
             before, after = comparisons
             evidence[face] = {
                 "baseline": before, "painted": after, "source_local": localized,
@@ -339,7 +346,9 @@ def main():
             "source_local_native_face_evidence": evidence,
             "printer_submission_verified": False,
         }, sort_keys=True), flush=True)
-        if not all(row["face_80_percent"] for row in evidence.values()):
+        if not all(row["face_80_percent"] and
+                   row["source_local"].get("native_seam") in ("back", "right")
+                   for row in evidence.values()):
             raise ValueError(
                 "Native Elegoo selected seam mode did not preserve back/right face assignment.")
         return
