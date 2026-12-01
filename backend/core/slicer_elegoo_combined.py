@@ -40,3 +40,39 @@ def eligible_canvas_colour_support(objects, *, version, multimaterial):
                 "variable_layer_profile", "process_overrides"))):
         return False
     return True
+
+
+def eligible_elegoo_multi_support(objects, *, version, multimaterial):
+    """Only the two independent native 1.5.3.5 manual-support source masks.
+
+    Official CC2 native AppRun produced 432 source-local support moves and
+    201 model outer-wall moves under EACH model of the two-object plate.
+    This is an admission filter, not a substitution for per-source 3MF,
+    geometry, machine profile and deposited G-code verification.
+    """
+    if (version != "1.5.3.5" or multimaterial is True or
+            not isinstance(objects, (list, tuple)) or len(objects) != 2):
+        return False
+    for obj in objects:
+        if not isinstance(obj, dict):
+            return False
+        paint = obj.get("support_paint") or {}
+        if (not isinstance(paint, dict) or paint.get("version") != 2
+                or paint.get("faces")
+                or not isinstance(paint.get("regions"), list)
+                or not paint["regions"]
+                or any(not isinstance(region, dict) or region.get("slot") != 0
+                       for region in paint["regions"])
+                or any(obj.get(key) for key in (
+                    "colour_paint", "seam_paint", "fuzzy_skin_paint",
+                    "modifier_volumes", "variable_layer_profile",
+                    "process_overrides"))
+                or abs(float(obj.get("rotation_deg", 0))) > 1e-6
+                or abs(float(obj.get("z_mm", 0))) > 1e-6
+                or any(abs(float(v)) > 1e-6
+                       for v in obj.get("rotation_xyz_deg", [0, 0]))
+                or abs(float(obj.get("scale_percent", 100)) - 100) > 1e-6
+                or any(abs(float(v) - 100) > 1e-6
+                       for v in obj.get("scale_xyz_percent", [100, 100, 100]))):
+            return False
+    return True
