@@ -176,3 +176,41 @@ def eligible_elegoo_paint_layers(objects, *, version, multimaterial):
     except (TypeError, ValueError, KeyError):
         return None
     return channels[0]
+
+
+def eligible_elegoo_paint_infill(objects, *, version, multimaterial):
+    """Bounded real-CLI-qualified one-source paint + object infill setting.
+
+    Official 1.5.3.5 A/B retained support, seam or fuzzy source-local paths
+    at both 5% and 60% infill. No other per-object process key is implied.
+    """
+    if (version != "1.5.3.5" or multimaterial is True
+            or not isinstance(objects, (list, tuple)) or len(objects) != 1
+            or not isinstance(objects[0], dict)):
+        return None
+    obj = objects[0]
+    if not _elegoo_native_identity_placement(obj):
+        return None
+    from .slicer_snapmaker_adapter import semantic_channels
+    channels = semantic_channels(obj)
+    if len(channels) != 1 or channels[0] not in (
+            "support_paint", "seam_paint", "fuzzy_skin_paint"):
+        return None
+    overrides = obj.get("process_overrides")
+    if (not isinstance(overrides, dict) or set(overrides) != {"sparse_infill_density"}
+            or obj.get("colour_paint") or obj.get("modifier_volumes")
+            or obj.get("variable_layer_profile")):
+        return None
+    paint = obj[channels[0]]
+    if (not isinstance(paint, dict) or paint.get("version") != 2
+            or paint.get("faces") or not isinstance(paint.get("regions"), list)
+            or not paint["regions"] or any(
+                not isinstance(region, dict) or region.get("slot") != 0
+                for region in paint["regions"])):
+        return None
+    try:
+        from .slicer_process_settings import validate_process_overrides
+        validated = validate_process_overrides(overrides)
+    except (TypeError, ValueError, KeyError):
+        return None
+    return channels[0] if set(validated) == {"sparse_infill_density"} else None

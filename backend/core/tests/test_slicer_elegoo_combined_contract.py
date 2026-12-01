@@ -96,3 +96,37 @@ class ElegooCombinedSemanticEligibilityTests(SimpleTestCase):
         self.assertFalse(eligible_elegoo_combined_semantics(
             {"support_paint": paint, "seam_paint": paint, "fuzzy_skin_paint": paint},
             version="1.5.3.5", multimaterial=False))
+
+
+class ElegooInfillAndPaintQualificationTests(SimpleTestCase):
+    def test_exact_qualified_infill_with_each_semantic_channel(self):
+        from core.slicer_elegoo_combined import eligible_elegoo_paint_infill
+        for channel in ("support_paint", "seam_paint", "fuzzy_skin_paint"):
+            row = {
+                channel: {"version": 2, "regions": [{"slot": 0, "patches": []}]},
+                "process_overrides": {"sparse_infill_density": 60},
+            }
+            def qualified(obj, version="1.5.3.5", multi=False):
+                return eligible_elegoo_paint_infill(
+                    [obj], version=version, multimaterial=multi)
+            with self.subTest(channel=channel):
+                self.assertEqual(qualified(row), channel)
+                self.assertEqual(qualified({**row, "process_overrides": {
+                    "sparse_infill_density": 5}}), channel)
+                for mutation in (
+                    {"process_overrides": {"wall_loops": 3}},
+                    {"process_overrides": {"sparse_infill_density": 60, "wall_loops": 3}},
+                    {"process_overrides": {"sparse_infill_density": -5}},
+                    {channel: {"version": 2, "regions": [{"slot": 1}]}},
+                    {"modifier_volumes": [{"kind": "negative"}]},
+                    {"variable_layer_profile": {"bands": [{"from_mm": 2}]}},
+                    {"colour_paint": {"version": 2, "regions": [{"slot": 0}]}},
+                    {("support_paint" if channel != "support_paint" else "seam_paint"):
+                        {"version": 2, "regions": [{"slot": 0}]}},
+                ):
+                    with self.subTest(mutation=mutation):
+                        self.assertIsNone(qualified({**row, **mutation}))
+                self.assertIsNone(qualified(row, version="1.5.3.4"))
+                self.assertIsNone(qualified(row, multi=True))
+                self.assertIsNone(eligible_elegoo_paint_infill(
+                    [row, row], version="1.5.3.5", multimaterial=False))
