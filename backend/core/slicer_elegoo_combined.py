@@ -248,3 +248,39 @@ def eligible_elegoo_seam_modifier(objects, *, version, multimaterial):
             and volumes[0].get("rotation_xyz_deg") == [0.0, 0.0, 0.0]
             and volumes[0].get("scale_xyz_percent") == [100.0, 100.0, 100.0]
             and set(volumes[0]["settings"]) == {"sparse_infill_density"})
+
+
+def eligible_elegoo_colour_layers(objects, *, version, multimaterial):
+    """Native-qualified two-tool CANVAS colour with actual deposited variable Z.
+
+    Four-tool colour with layer bands exits 154 on official 1.5.3.5 and is
+    intentionally not covered. Independent material and layer audits still run.
+    """
+    if (version != "1.5.3.5" or multimaterial is not True
+            or not isinstance(objects, (list, tuple)) or len(objects) != 1
+            or not isinstance(objects[0], dict)):
+        return False
+    obj = objects[0]
+    if (not _elegoo_native_identity_placement(obj)
+            or any(obj.get(k) for k in (
+                "support_paint", "seam_paint", "fuzzy_skin_paint",
+                "modifier_volumes", "process_overrides"))):
+        return False
+    colour = obj.get("colour_paint") or {}
+    variable = obj.get("variable_layer_profile") or {}
+    if (not isinstance(colour, dict) or colour.get("version") != 2
+            or colour.get("faces") or not isinstance(colour.get("palette"), list)
+            or len(colour["palette"]) != 1
+            or not isinstance(colour.get("regions"), list)
+            or not colour["regions"]
+            or any(not isinstance(r, dict) or type(r.get("slot")) is not int
+                   or r["slot"] != 0 for r in colour["regions"])
+            or not isinstance(variable, dict) or variable.get("version") != 1
+            or not isinstance(variable.get("bands"), list) or not variable["bands"]):
+        return False
+    try:
+        from .slicer_variable_layers import validate_variable_layer_profile
+        validate_variable_layer_profile(variable)
+    except (TypeError, ValueError, KeyError):
+        return False
+    return True

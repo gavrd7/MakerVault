@@ -193,3 +193,33 @@ class ElegooSeamModifierFirstAdmissionGuardTests(SimpleTestCase):
         with self.assertRaises(ValueError):
             validate_native_modifier_execution(
                 [negative], engine="elegooslicer", version="1.5.3.5", settings={})
+
+
+class NativeElegooColourVariableLayerEligibilityTests(SimpleTestCase):
+    def test_two_tool_colour_layers_never_authorize_four_tools_or_other_edits(self):
+        from core.slicer_elegoo_combined import eligible_elegoo_colour_layers
+        bands = [{"from_mm": 2, "to_mm": 8, "layer_mm": .12},
+                 {"from_mm": 11, "to_mm": 17, "layer_mm": .24}]
+        row = {"colour_paint": {
+                    "version": 2, "palette": [{"color": "#FADD4D"}],
+                    "regions": [{"slot": 0, "patches": []}]},
+               "variable_layer_profile": {"version": 1, "bands": bands}}
+        def check(value, version="1.5.3.5", multi=True):
+            return eligible_elegoo_colour_layers([value],
+                version=version, multimaterial=multi)
+        self.assertTrue(check(row))
+        for change in (
+            {"colour_paint": {**row["colour_paint"], "palette": [
+                {"color": "#FADD4D"}, {"color": "#2B83C5"}, {"color": "#DF4E66"}]}},
+            {"colour_paint": {**row["colour_paint"], "regions": [{"slot": 1}]}},
+            {"variable_layer_profile": {"version": 1, "bands": []}},
+            {"fuzzy_skin_paint": {"version": 2, "regions": [{"slot": 0}]}},
+            {"modifier_volumes": [{"kind": "negative"}]},
+            {"process_overrides": {"wall_loops": 3}},
+        ):
+            with self.subTest(change=change):
+                self.assertFalse(check({**row, **change}))
+        self.assertFalse(check(row, multi=False))
+        self.assertFalse(check(row, version="1.5.3.4"))
+        self.assertFalse(eligible_elegoo_colour_layers(
+            [row, row], version="1.5.3.5", multimaterial=True))

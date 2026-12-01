@@ -64,6 +64,7 @@ evidence. This does **not** establish every possible mixed plate:
   scaled/rotated parts and nested mixed features need separate qualification.
 - arbitrary multiple printed models, arbitrary transforms or multi-material
   mixed settings are not approved by the narrower source-local fixtures.
+- native 1.5.3.5 four-tool CANVAS colour with variable layers is not qualified: the original CLI exits 154. Two-tool colour + variable layers is independently accepted.
 
 The selected official Creality K2 0.4-mm preset reports cut-retraction
 distance 30, outside the native 1.5.3.5 declared accepted 10–18 range; its
@@ -82,3 +83,7 @@ Confirm every mandatory latest-head workflow, compare against the current
 main branch, and review the explicit outstanding compatibility boundaries.
 Deferred pinned Bambu/Prusa image tests are a separate opt-in final regression,
 not proof automatically supplied by passing Elegoo-native checks.
+
+## Newly qualified CANVAS colour and variable layers
+
+Native 1.5.3.5 A/B verified two-tool colour-facet deposition and 0.12/0.24 mm deposited layer bands. The signed worker strictly admits one untransformed, two-tool painted source, with original bounded layer-range XML and separate material and layer G-code audits. The four-tool variant exited code 154; do not infer it is supported.

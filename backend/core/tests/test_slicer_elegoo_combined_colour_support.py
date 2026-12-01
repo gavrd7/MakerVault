@@ -103,3 +103,35 @@ class NativeElegooCombinedPaintProjectTests(SimpleTestCase):
         with self.assertRaises(WorkerError):
             _decode_payload({key: value for key, value in request.items()
                              if key != "elegoo_colour_support_project"})
+
+
+class NativeElegooTwoColourLayer3MFTests(SimpleTestCase):
+    def test_original_colour_facet_and_variable_range_are_both_required(self):
+        from scripts.probe_elegoo_colour_native import paint_fixture
+        from core.slicer_plate_3mf import build_plate_3mf
+        from slicer_worker.runner import WorkerError
+        from slicer_worker.three_mf_validation import validate_worker_3mf
+        import copy
+        item, mesh = paint_fixture("front")[1]
+        item = copy.deepcopy(item)
+        item["variable_layer_profile"] = {"version": 1, "bands": [
+            {"from_mm": 2, "to_mm": 8, "layer_mm": .12},
+            {"from_mm": 11, "to_mm": 17, "layer_mm": .24}]}
+        def archive(row):
+            return build_plate_3mf(
+                [(row, mesh)], bed_width=220, bed_depth=220,
+                preserve_native_object_placement=True,
+                native_tool_indices=[0], native_colour_tools=[{0: 1}])
+        real = archive(item)
+        with self.assertRaises(WorkerError):
+            validate_worker_3mf(real, native_tool_count=2)
+        self.assertTrue(validate_worker_3mf(
+            real, native_tool_count=2, allow_elegoo_colour_layer_ranges=True))
+        with self.assertRaises(WorkerError):
+            validate_worker_3mf(
+                real, native_tool_count=4, allow_elegoo_colour_layer_ranges=True)
+        without_layers = copy.deepcopy(item)
+        without_layers.pop("variable_layer_profile")
+        with self.assertRaises(WorkerError):
+            validate_worker_3mf(archive(without_layers),
+                native_tool_count=2, allow_elegoo_colour_layer_ranges=True)

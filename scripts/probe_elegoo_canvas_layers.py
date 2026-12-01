@@ -52,8 +52,10 @@ def main():
     # The existing native Snapmaker test dialect understands both reviewed
     # palette/colour and native layer-range metadata; research-only patch.
     # The public worker does not enable this extension for Elegoo.
-    validate_worker_3mf(archive, native_tool_count=args.tools,
-                        allow_snapmaker_semantics=True)
+    validate_worker_3mf(
+        archive, native_tool_count=args.tools,
+        **({"allow_elegoo_colour_layer_ranges": True} if args.tools == 2
+           else {"allow_snapmaker_semantics": True}))
     with TemporaryDirectory(prefix="elegoo-native-canvas-layers-") as temp:
         folder = Path(temp)
         (folder / "input.3mf").write_bytes(archive)
@@ -62,12 +64,20 @@ def main():
         (folder / "filament.json").write_bytes(filaments[0])
         for idx, raw in enumerate(filaments):
             (folder / f"filament-{idx}.json").write_bytes(raw)
-        with patch("slicer_worker.orca_runner.validate_worker_3mf",
-                   side_effect=lambda data, **kwargs: validate_worker_3mf(
-                       data, native_tool_count=args.tools,
-                       allow_snapmaker_semantics=True)):
+        if args.tools == 2:
+            # Exercise the actual authenticated-worker marker and native
+            # structural contract, rather than a patched research validator.
+            (folder / "elegoo-colour-layers.marker").write_bytes(b"v1")
             result = run_orca(args.apprun.resolve(strict=True), folder,
                               timeout_seconds=180)
+        else:
+            # Four tools are still research-only: upstream currently exits 154.
+            with patch("slicer_worker.orca_runner.validate_worker_3mf",
+                       side_effect=lambda data, **kwargs: validate_worker_3mf(
+                           data, native_tool_count=args.tools,
+                           allow_snapmaker_semantics=True)):
+                result = run_orca(args.apprun.resolve(strict=True), folder,
+                                  timeout_seconds=180)
         gcode = Path(result["gcode_path"]).read_bytes()
     material = audit_elegoo_canvas_plate(
         gcode, [source], [0], **BED, printer_id=PRINTER_ID,

@@ -111,3 +111,28 @@ class ElegooSeamModifierSignedWorkerTests(TestCase):
         ):
             with self.subTest(mutation=mutation), self.assertRaises(WorkerError):
                 _decode_payload({**request, **mutation})
+
+
+class ElegooColourVariableLayerWorkerTests(TestCase):
+    def test_only_two_colour_native_palette_may_enable_original_layer_ranges(self):
+        request = payload()
+        request.pop("elegoo_colour_support_project")
+        request["elegoo_colour_layer_project"] = True
+        with patch("slicer_worker.service.validate_worker_3mf") as validate:
+            decoded = _decode_payload(request)
+        self.assertTrue(decoded["elegoo_colour_layer_project"])
+        validate.assert_called_once_with(
+            decoded["model"], native_tool_count=2,
+            allow_elegoo_colour_layer_ranges=True)
+        for change in (
+            {"engine": "orcaslicer"},
+            {"engine_version": "1.5.3.4"},
+            {"elegoo_colour_layer_project": False},
+            {"elegoo_colour_layer_project": 1},
+            {"filament_profiles": request["filament_profiles"] * 2},
+            {"native_modifier_project": True},
+            {"elegoo_colour_support_project": True},
+            {"elegoo_colour_semantic_project": "seam"},
+        ):
+            with self.subTest(change=change), self.assertRaises(WorkerError):
+                _decode_payload({**request, **change})

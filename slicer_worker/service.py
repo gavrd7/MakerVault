@@ -96,7 +96,7 @@ def _decode_payload(payload):
             set(payload) - expected - {"model_format", "filament_profiles", "creality_model_stls", "creality_tool_ids", "creality_native_project", "native_modifier_project", "prusa_placed_stl", "creality_placed_stl", "creality_model_raw_sha256", "prusa_offline_mmu", "prusa_offline_xl", "prusa_offline_colour", "prusa_offline_xl_colour", "prusa_offline_multi_colour",
                 "orca_streamed_plate", "orca_streamed_sha256", "slice_timeout_seconds", "snapmaker_painted_project", "elegoo_colour_support_project",
                 "elegoo_multi_support_project", "elegoo_colour_semantic_project",
-                "elegoo_seam_modifier_project"}):
+                "elegoo_seam_modifier_project", "elegoo_colour_layer_project"}):
         raise WorkerError("Invalid slicing job payload.")
     try:
         uuid.UUID(str(payload["job_id"]))
@@ -494,6 +494,20 @@ def _decode_payload(payload):
                     "orca_streamed_plate", "creality_model_stls", "creality_tool_ids"))):
             raise WorkerError("Unsupported native Elegoo CANVAS semantic contract.")
         files["elegoo_colour_semantic_project"] = mode
+    if "elegoo_colour_layer_project" in payload:
+        if (payload["elegoo_colour_layer_project"] is not True
+                or payload["engine"] != "elegooslicer"
+                or payload["engine_version"] != "1.5.3.5"
+                or model_format != "3mf"
+                or len(files.get("filament_profiles", [])) != 2
+                or any(key in payload for key in (
+                    "native_modifier_project", "snapmaker_painted_project",
+                    "elegoo_colour_support_project", "elegoo_colour_semantic_project",
+                    "elegoo_multi_support_project", "elegoo_seam_modifier_project",
+                    "creality_native_project", "orca_streamed_plate",
+                    "creality_model_stls", "creality_tool_ids"))):
+            raise WorkerError("Unsupported Elegoo two-colour variable-layer contract.")
+        files["elegoo_colour_layer_project"] = True
     if "elegoo_colour_support_project" in payload:
         if (payload["elegoo_colour_support_project"] is not True
                 or payload["engine"] != "elegooslicer"
@@ -535,6 +549,8 @@ def _decode_payload(payload):
             options["elegoo_research_colour_semantic"] = ("paint_seam" if files["elegoo_colour_semantic_project"] == "seam" else "paint_fuzzy_skin")
         if files.get("elegoo_colour_support_project"):
             options["allow_elegoo_research_colour_support"] = True
+        if files.get("elegoo_colour_layer_project"):
+            options["allow_elegoo_colour_layer_ranges"] = True
         if files.get("elegoo_multi_support_project"):
             options["snapmaker_single_material"] = True
         validate_worker_3mf(files["model"], **options)
@@ -639,6 +655,8 @@ class Handler(BaseHTTPRequestHandler):
                     (workdir / "elegoo-multi-support-research.marker").write_bytes(b"v1")
                 if files.get("elegoo_colour_semantic_project"):
                     (workdir / ("elegoo-colour-" + files["elegoo_colour_semantic_project"] + "-research.marker")).write_text("v1")
+                if files.get("elegoo_colour_layer_project"):
+                    (workdir / "elegoo-colour-layers.marker").write_bytes(b"v1")
                 if files.get("elegoo_colour_support_project"):
                     # Only the authenticated, independently validated worker
                     # contract may activate the existing strict native marker.

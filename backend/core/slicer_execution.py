@@ -443,7 +443,7 @@ def _validate_plate_execution(job):
         eligible_canvas_colour_support, eligible_elegoo_multi_support,
         eligible_elegoo_combined_semantics, eligible_canvas_colour_semantic,
         eligible_elegoo_paint_layers, eligible_elegoo_paint_infill,
-        eligible_elegoo_seam_modifier)
+        eligible_elegoo_seam_modifier, eligible_elegoo_colour_layers)
     elegoo_canvas_semantic = (eligible_canvas_colour_semantic(
         objects, version=job.engine_version, multimaterial=settings.get("multi_material_test"))
         if job.engine == "elegooslicer" else None)
@@ -659,6 +659,9 @@ def _validate_plate_execution(job):
         if (len(objects) != 1 and (not independent_layers or len(objects) > 200)) or (
                 settings.get("multi_material_test") and
                 job.engine not in {"crealityprint", "bambustudio"} and not (
+                    job.engine == "elegooslicer" and eligible_elegoo_colour_layers(
+                        objects, version=job.engine_version,
+                        multimaterial=settings.get("multi_material_test"))) and not (
                     job.engine == "snapmakerorca" and (len(objects) > 1 or
                     bool((objects[0].get("colour_paint") or {}).get("regions"))))):
             raise SlicerExecutionError(
@@ -1680,6 +1683,9 @@ def process_queued_job(job_id):
             snapmaker_painted_project=snapmaker_painted,
             **({"elegoo_colour_semantic_project": elegoo_canvas_semantic} if elegoo_canvas_semantic else {}),
             **({"elegoo_colour_support_project": True} if elegoo_combined_colour_support else {}),
+            **({"elegoo_colour_layer_project": True} if (
+                job.engine == "elegooslicer" and eligible_elegoo_colour_layers(
+                    plate, version=job.engine_version, multimaterial=is_multi_test)) else {}),
             **({"elegoo_multi_support_project": True} if elegoo_multi_support else {}),
             **({"prusa_placed_stl": True} if prusa_placed_stl else {}),
         )

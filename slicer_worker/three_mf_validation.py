@@ -101,7 +101,18 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                         snapmaker_single_material=False,
                         allow_elegoo_research_colour_support=False,
                         allow_elegoo_research_fuzzy_object=False,
+                        allow_elegoo_colour_layer_ranges=False,
                          elegoo_research_colour_semantic=None):
+    if allow_elegoo_colour_layer_ranges and (
+            native_tool_count != 2 or allow_native_modifier_fixture
+            or allow_snapmaker_semantics or snapmaker_single_material
+            or allow_elegoo_research_colour_support
+            or allow_elegoo_research_fuzzy_object
+            or elegoo_research_colour_semantic is not None
+            or allow_bambu_project or allow_bambu_combined_paint
+            or allow_bambu_layer_ranges or allow_creality_layer_ranges
+            or allow_creality_combined_paint):
+        raise WorkerError("Unverified Elegoo two-colour variable-layer project.")
     if elegoo_research_colour_semantic is not None:
         if (elegoo_research_colour_semantic not in ("paint_seam", "paint_fuzzy_skin")
                 or native_tool_count not in (2, 4) or allow_elegoo_research_colour_support
@@ -272,7 +283,7 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
     if layer_ranges is not None:
         if (len(objects) != 1 and not (snapmaker_single_material or allow_snapmaker_semantics)) or (native_tool_count is not None and not (
                 allow_creality_layer_ranges or allow_bambu_layer_ranges or
-                allow_snapmaker_semantics)):
+                allow_snapmaker_semantics or allow_elegoo_colour_layer_ranges)):
             raise WorkerError("Native variable layer test requires an approved single object.")
         validate_layer_ranges(layer_ranges, ids)
     count = 0
@@ -351,6 +362,10 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                 raise WorkerError("3MF vertex coordinates are invalid.") from None
             if any(not math.isfinite(value) or abs(value) > 10000 for value in values):
                 raise WorkerError("3MF contains unsafe geometry.")
+    if allow_elegoo_colour_layer_ranges and (
+            layer_ranges is None or len(objects) != 1
+            or used_native_paint_channels != {"paint_color"}):
+        raise WorkerError("Elegoo two-colour layers require original colour paint and layer bands.")
     if elegoo_research_colour_semantic is not None and (
             used_native_paint_channels != {"paint_color", elegoo_research_colour_semantic}):
         raise WorkerError("Elegoo CANVAS research requires both selected paint channels.")
