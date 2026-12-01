@@ -457,6 +457,15 @@ def _decode_payload(payload):
                     "orca_streamed_plate", "creality_model_stls",
                     "creality_tool_ids"))):
             raise WorkerError("Unsupported native Elegoo two-model support contract.")
+        try:
+            native_process = json.loads(files["process_profile"])
+        except (ValueError, UnicodeError):
+            raise WorkerError("Invalid Elegoo painted-support native process.") from None
+        if (not isinstance(native_process, dict)
+                or str(native_process.get("enable_support")) != "1"
+                or native_process.get("support_type") != "normal(manual)"):
+            raise WorkerError(
+                "Elegoo two-model support requires exact native manual-support process settings.")
         files["elegoo_multi_support_project"] = True
     if "elegoo_colour_support_project" in payload:
         if (payload["elegoo_colour_support_project"] is not True
