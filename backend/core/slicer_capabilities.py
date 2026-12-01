@@ -163,13 +163,13 @@ def native_capabilities(engine, version):
             "status": "test_only",
             "reason": ("Single upright, unscaled native 1.5.3.5 Elegoo model "
                        "with one vertical fuzzy-skin patch region. Source-local "
-                       "short outer-wall segments must exceed smooth exterior "
-                       "controls in native G-code. The official CLI has not "
-                       "yet produced localized texture from those facets, "
-                       "including the upstream Painted only setting, object "
-                       "local override and Arachne controls; failed jobs "
-                       "remain rejected. Full-perimeter Contour is not a "
-                       "valid substitute for selective painted texture."),
+                       "short outer-wall segments are audited in nozzle/model coordinates. "
+                       "Official CC2 Painted only native G-code yielded 3,854 "
+                       "short painted segments, 43 short unpainted segments and "
+                       "300 long smooth exterior segments. Classic displacement "
+                       "and Arachne displacement, extrusion and combined passed. "
+                       "Every slice must pass source-local verification; broader "
+                       "combined edits and physical texture remain unqualified."),
         }
         result["support_paint"] = {
             "status": "verified",

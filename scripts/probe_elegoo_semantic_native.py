@@ -18,9 +18,13 @@ def main():
     p.add_argument("--apprun", required=True, type=Path)
     p.add_argument("--profiles", required=True, type=Path)
     p.add_argument("--kind", choices=("support", "support-blocker", "seam", "seam-faces", "seam-aligned-faces", "seam-production-faces", "seam-front-face", "seam-left-modes", "seam-left-mirror", "fuzzy", "fuzzy-local", "fuzzy-modes", "fuzzy-arachne", "support-fuzzy"), required=True)
+    p.add_argument("--printer", choices=("cc2", "k1"), default="cc2")
     args = p.parse_args()
-    originals = native_profiles(args.profiles, "cc2")
-    if str(originals["printer"].get("support_mms")) != "1":
+    if args.printer == "k1" and args.kind != "fuzzy-local":
+        p.error("K1 is qualified only by the source-local fuzzy A/B probe.")
+    originals = (native_profiles(args.profiles, "Creality K1 (0.4 nozzle)", "Creality")
+                 if args.printer == "k1" else native_profiles(args.profiles, "cc2"))
+    if args.printer == "cc2" and str(originals["printer"].get("support_mms")) != "1":
         p.error("Expected original CC2 native machine profile")
     if args.kind == "support-fuzzy":
         from slicer_worker.snapmaker_semantic_probe import probe_combined_support_fuzzy
@@ -86,7 +90,7 @@ def main():
             "upstream_wall_generator_and_fuzzy_mode": evidence,
             "printer_submission_verified": False,
         }, sort_keys=True), flush=True)
-        if not any(row.get("localized_effect_verified") is True
+        if not all(row.get("localized_effect_verified") is True
                    for row in evidence.values()):
             raise ValueError(
                 "Native Elegoo painted-only fuzzy failed with upstream Arachne and displacement settings.")
@@ -130,7 +134,9 @@ def main():
                 "exterior walls; check source geometry and G-code role mapping.")
         # External is a whole-contour diagnostic, not a safe substitute for
         # selective paint. Only mode='none' can qualify painted-only output.
-        if not cases["none"]["localized_effect_verified"]:
+        if (not cases["none"]["localized_effect_verified"] or
+                cases["external"]["localized_effect_verified"] or
+                cases["disabled_fuzzy"]["localized_effect_verified"]):
             raise ValueError(
                 "Elegoo native painted-only fuzzy remains unqualified; "
                 "the mode comparison above distinguishes no native texture "
@@ -171,6 +177,7 @@ def main():
             raise ValueError("Official Elegoo fuzzy face annotations did not alter motion.")
         print(json.dumps({
             "engine": "elegooslicer",
+            "official_profile": originals["printer"]["name"],
             "native_fuzzy_localized": bool(evidence["localized_effect_verified"]),
             "native_fuzzy_evidence": evidence,
             "printer_submission_verified": False,

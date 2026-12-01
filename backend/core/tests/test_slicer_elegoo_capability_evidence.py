@@ -20,4 +20,6 @@ class OfficialElegooCapabilityEvidenceTests(SimpleTestCase):
         self.assertEqual(accepted["colour_paint"]["status"], "test_only")
         self.assertEqual(accepted["seam_paint"]["status"], "test_only")
         self.assertEqual(accepted["fuzzy_skin_paint"]["status"], "test_only")
+        self.assertIn("3,854", accepted["fuzzy_skin_paint"]["reason"])
+        self.assertIn("nozzle/model", accepted["fuzzy_skin_paint"]["reason"])
         self.assertEqual(accepted["variable_layer_profile"]["status"], "verified")
