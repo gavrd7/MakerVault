@@ -56,6 +56,32 @@ class ElegooNativeNozzleFrameTests(SimpleTestCase):
         self.assertEqual(proof["native_seam"], "back")
         self.assertEqual(proof["back_external_wall_starts"], 82)
 
+    def test_left_seam_at_front_edge_was_hidden_by_raw_carriage_y_filter(self):
+        _project, source = make(
+            "seam", preserve_native_placement=True, full_facet=True,
+            seam_face="left", return_source=True)
+        # Official native left-face seam starts X100.21 / carriage Y98.71.
+        # Without the CC2 +1.5mm nozzle Y, the old auditor DISCARDed the
+        # entire first extrusion and misidentified the later right-wall
+        # segment as the beginning of the layer.
+        lines = ["G90", "M83", ";TYPE:Outer wall"]
+        for index in range(82):
+            z = 1.20 + index * 0.20
+            lines.append(f"G0 X100.210 Y98.710 Z{z:.3f}")
+            lines.append("G1 X119.790 Y98.710 E0.050")
+            lines.append("G1 X119.790 Y118.290 E0.050")
+        gcode = ("\n".join(lines)+"\n").encode("ascii")
+        with self.assertRaises(MaterialGcodeAuditError):
+            audit_snapmaker_seam(
+                gcode, source, bed_width=220, bed_depth=220,
+                first_extrusion_start=True)
+        result = audit_snapmaker_seam(
+            gcode, source, bed_width=220, bed_depth=220,
+            first_extrusion_start=True,
+            nozzle_xy_offset=(0.0, 1.5))
+        self.assertEqual(result["native_seam"], "left")
+        self.assertEqual(result["left_external_wall_starts"], 82)
+
     def test_real_offset_does_not_approve_wrong_face(self):
         _project, source = make(
             "seam", preserve_native_placement=True, full_facet=True,
