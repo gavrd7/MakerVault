@@ -1,12 +1,15 @@
 """Combined native CANVAS mask exporter uses MakerVault's shared 3MF dialect."""
 import io
 import zipfile
+import base64
+import uuid
 from defusedxml import ElementTree as ET
 
 from django.test import SimpleTestCase
 
 from scripts.probe_elegoo_combined_colour_support import combined_project
 from slicer_worker.three_mf_validation import validate_worker_3mf
+from slicer_worker.service import _decode_payload
 
 
 class NativeElegooCombinedPaintProjectTests(SimpleTestCase):
@@ -53,3 +56,26 @@ class NativeElegooCombinedPaintProjectTests(SimpleTestCase):
         self.assertFalse(any("paint_supports" in node.attrib
                              and "paint_color" in node.attrib
                              for node in triangles))
+
+    def test_production_worker_envelope_accepts_real_combined_source_3mf(self):
+        """A signed production request must validate the real shared source export."""
+        archive, _source = combined_project()
+        encode = lambda raw: base64.b64encode(raw).decode("ascii")
+        filament = encode(b'{"filament_diameter":["1.75"]}')
+        request = {
+            "job_id": str(uuid.uuid4()),
+            "engine": "elegooslicer", "engine_version": "1.5.3.5",
+            "model_format": "3mf", "model": encode(archive),
+            "printer_profile": encode(b'{"support_mms":"1"}'),
+            "filament_profile": filament,
+            "process_profile": encode(b'{"enable_support":"1"}'),
+            "filament_profiles": [filament, filament],
+            "elegoo_colour_support_project": True,
+        }
+        decoded = _decode_payload(request)
+        self.assertEqual(decoded["model"], archive)
+        self.assertTrue(decoded["elegoo_colour_support_project"])
+        from slicer_worker.runner import WorkerError
+        with self.assertRaises(WorkerError):
+            _decode_payload({key: value for key, value in request.items()
+                             if key != "elegoo_colour_support_project"})
