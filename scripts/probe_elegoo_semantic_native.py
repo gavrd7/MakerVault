@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 from scripts.probe_elegoo_native import native_profiles
+from core.slicer_elegoo_seam_offset import elegoo_seam_tool_offset as native_nozzle_offset
 from scripts.build_snapmaker_semantic_fixture import make
 from slicer_worker.snapmaker_semantic_probe import probe_semantic_effect
 
@@ -71,7 +72,8 @@ def main():
                         timeout_seconds=180)
                     evidence[generator + ":" + mode] = audit_elegoo_fuzzy_region(
                         Path(output["gcode_path"]).read_bytes(), source,
-                        bed_width=220, bed_depth=220, research_diagnostics=True)
+                        bed_width=220, bed_depth=220,
+                        nozzle_xy_offset=native_nozzle_offset(originals["printer"]), research_diagnostics=True)
                 except Exception as exc:
                     # Report only a fixed code and exception class, never
                     # expose native stderr, local binary paths or user presets.
@@ -115,7 +117,8 @@ def main():
                 raw = Path(output["gcode_path"]).read_bytes()
                 cases[mode] = audit_elegoo_fuzzy_region(
                     raw, source, bed_width=220, bed_depth=220,
-                    research_diagnostics=True)
+                    nozzle_xy_offset=native_nozzle_offset(originals["printer"]),
+                        research_diagnostics=True)
         print(json.dumps({
             "engine": "elegooslicer",
             "native_fuzzy_mode_comparison": cases,
@@ -162,6 +165,7 @@ def main():
                 if project is model:
                     evidence = audit_elegoo_fuzzy_region(
                         raw, source, bed_width=220, bed_depth=220,
+                        nozzle_xy_offset=native_nozzle_offset(originals["printer"]),
                         research_diagnostics=True)
         if summaries[0]["motion_sha256"] == summaries[1]["motion_sha256"]:
             raise ValueError("Official Elegoo fuzzy face annotations did not alter motion.")

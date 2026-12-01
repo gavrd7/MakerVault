@@ -2322,12 +2322,13 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             <div className="cameraSourceIdentity">
               <strong>{candidate.name}</strong>
               <small>{candidate.vendor && candidate.vendor + " · "}{candidate.sub_path}</small>
+              {candidate.unavailable_reason && <small role="status">{candidate.unavailable_reason}</small>}
             </div>
             <div className="cameraSourceActions">
-              <button type="button" onClick={() => importOfficialProfile(candidate)} disabled={!canPrepare || officialBusy}>
+              <button type="button" onClick={() => importOfficialProfile(candidate)} disabled={!canPrepare || officialBusy || !!candidate.unavailable_reason}>
                 Import profile
               </button>
-              <button type="button" onClick={() => importOfficialProfile(candidate, true)} disabled={!canPrepare || officialBusy}>
+              <button type="button" onClick={() => importOfficialProfile(candidate, true)} disabled={!canPrepare || officialBusy || !!candidate.unavailable_reason}>
                 Import &amp; set default
               </button>
             </div>

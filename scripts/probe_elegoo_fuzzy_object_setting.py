@@ -16,6 +16,7 @@ from xml.etree import ElementTree as ET
 from scripts.build_snapmaker_semantic_fixture import make
 from scripts.probe_elegoo_native import native_profiles
 from core.slicer_elegoo_fuzzy_audit import audit_elegoo_fuzzy_region
+from core.slicer_elegoo_seam_offset import elegoo_seam_tool_offset
 from core.slicer_snapmaker_semantic_process import apply_semantic_modes
 from slicer_worker.orca_runner import run_orca
 
@@ -79,6 +80,7 @@ def main():
             gcode = Path(result["gcode_path"]).read_bytes()
             evidence[name] = audit_elegoo_fuzzy_region(
                 gcode, source, bed_width=220, bed_depth=220,
+                nozzle_xy_offset=elegoo_seam_tool_offset(upstream["printer"]),
                 research_diagnostics=True)
     print(json.dumps({
         "engine": "elegooslicer",

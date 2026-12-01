@@ -52,6 +52,15 @@ class ElegooFuzzySourceAuditTests(SimpleTestCase):
         self.assertGreaterEqual(proof["painted_short_outer_e"], 80)
         self.assertGreaterEqual(proof["unpainted_long_outer_e"], 20)
 
+    def test_cc2_carriage_offset_does_not_hide_painted_front_wall(self):
+        carriage = gcode().replace(b"Y100", b"Y98.5").replace(b"Y120", b"Y118.5")
+        with self.assertRaises(MaterialGcodeAuditError):
+            audit_elegoo_fuzzy_region(carriage, source(), bed_width=220, bed_depth=220)
+        proof = audit_elegoo_fuzzy_region(
+            carriage, source(), bed_width=220, bed_depth=220,
+            nozzle_xy_offset=(0.0, 1.5))
+        self.assertTrue(proof["localized_effect_verified"])
+
     def test_no_texture_on_painted_face_is_not_accepted(self):
         with self.assertRaises(MaterialGcodeAuditError):
             audit_elegoo_fuzzy_region(

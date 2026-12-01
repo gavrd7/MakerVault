@@ -16,7 +16,12 @@ _WORD = re.compile(
     r"(?:^|\s)([XYZE])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?)", re.I)
 
 
-def audit_elegoo_fuzzy_region(gcode, source, *, bed_width, bed_depth, research_diagnostics=False):
+def audit_elegoo_fuzzy_region(gcode, source, *, bed_width, bed_depth, research_diagnostics=False,
+                             nozzle_xy_offset=(0.0, 0.0)):
+    if (not isinstance(nozzle_xy_offset, tuple) or len(nozzle_xy_offset) != 2
+            or any(type(v) not in (int, float) or not math.isfinite(v) or abs(v) > 25
+                   for v in nozzle_xy_offset)):
+        raise MaterialGcodeAuditError("Invalid native fuzzy nozzle offset.")
     if type(research_diagnostics) is not bool:
         raise MaterialGcodeAuditError("Invalid native fuzzy research mode.")
     if (not isinstance(gcode, bytes) or not 0 < len(gcode) <= 90 * 1024 * 1024
@@ -91,16 +96,21 @@ def audit_elegoo_fuzzy_region(gcode, source, *, bed_width, bed_depth, research_d
                     or feature not in ("outer wall", "external perimeter")
                     or any(previous[axis] is None or xyz[axis] is None for axis in xyz)):
                 continue
+            # Keep parser state in carriage coordinates; convert only the
+            # sampled deposition endpoints to nozzle/model coordinates.
+            previous, current = ({**point, "X": point["X"] + nozzle_xy_offset[0],
+                                  "Y": point["Y"] + nozzle_xy_offset[1]}
+                                 for point in (previous, xyz))
             if any(not (bounds[0] - .5 <= point["X"] <= bounds[1] + .5
                             and bounds[2] - .5 <= point["Y"] <= bounds[3] + .5
                             and bounds[4] <= point["Z"] <= bounds[5] + .5)
-                   for point in (previous, xyz)):
+                   for point in (previous, current)):
                 continue
-            length = math.hypot(xyz["X"] - previous["X"],
-                                xyz["Y"] - previous["Y"])
+            length = math.hypot(current["X"] - previous["X"],
+                                current["Y"] - previous["Y"])
             if length <= .01:
                 continue
-            if inside_mask(xyz) and inside_mask(previous):
+            if inside_mask(current) and inside_mask(previous):
                 if length <= 1.25:
                     fuzzy_short += 1
             elif length <= 1.25:

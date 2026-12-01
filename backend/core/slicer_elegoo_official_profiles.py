@@ -124,6 +124,15 @@ def official_catalogue_models(vendor="Elegoo", version=ENGINE_VERSION):
     return models_from_machines(_entries("printer", vendor, version))
 
 
+def unavailable_elegoo_machine_reason(name, version):
+    """Exact released preset known to be rejected by the official CLI."""
+    if version == "1.5.3.5" and name == "Creality K2 0.4 nozzle":
+        return ("Unavailable in Elegoo Slicer 1.5.3.5: upstream K2 preset "
+                "requires 30 mm cut retraction but the native engine allows "
+                "10–18 mm. Use Creality Print or the reviewed OrcaSlicer runtime.")
+    return None
+
+
 def search_elegoo_profiles(query, kind, vendor="Elegoo", printer_model=None, *, offset=0, version=ENGINE_VERSION):
     available_elegoo_vendors(version)
     if not isinstance(query, str) or len(query.strip()) > 80:
@@ -135,13 +144,21 @@ def search_elegoo_profiles(query, kind, vendor="Elegoo", printer_model=None, *, 
     return {
         "engine": ENGINE, "engine_version": version, "vendor": vendor,
         "kind": kind, "source": SOURCE, "ref": resolve_official_release(ENGINE, version).ref,
-        "profiles": [{"name": n, "sub_path": p} for n, p in candidates[offset:offset + 40]],
+        "profiles": [{"name": n, "sub_path": p, **(
+            {"unavailable_reason": unavailable_elegoo_machine_reason(n, version)}
+            if kind == "printer" and vendor == "Creality" and
+            unavailable_elegoo_machine_reason(n, version) else {})}
+            for n, p in candidates[offset:offset + 40]],
         "total_matches": len(candidates), "import_status": "candidate_only",
     }
 
 
 def fetch_elegoo_profile(kind, name, subpath, vendor="Elegoo", *, version=ENGINE_VERSION):
     available_elegoo_vendors(version)
+    if kind == "printer" and vendor == "Creality":
+        reason = unavailable_elegoo_machine_reason(name, version)
+        if reason:
+            raise OfficialProfileError(reason)
     if (name, subpath) not in _entries(kind, vendor, version):
         raise OfficialProfileError("Native preset is not in the pinned Elegoo catalogue.")
     release = resolve_official_release(ENGINE, version)

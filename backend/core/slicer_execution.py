@@ -1365,6 +1365,12 @@ def process_queued_job(job_id):
             profiles[0] = _execution_printer_profile(
                 job.printer_profile, profiles[0], profiles[2]
             )
+            if job.engine == "elegooslicer":
+                from .slicer_elegoo_official_profiles import unavailable_elegoo_machine_reason
+                machine = json.loads(profiles[0])
+                reason = unavailable_elegoo_machine_reason(machine.get("name"), job.engine_version)
+                if reason and machine.get("retraction_distances_when_cut") in ("30", ["30"]):
+                    raise SlicerExecutionError(reason)
             stage = "checking native printer/process compatibility"
             try:
                 profiles[2], profiles[1] = apply_orca_job_overrides(
@@ -1721,9 +1727,11 @@ def process_queued_job(job_id):
                         nozzle_xy_offset=nozzle_offset)
                 if "fuzzy_skin_paint" in elegoo_semantic_channels:
                     from .slicer_elegoo_fuzzy_audit import audit_elegoo_fuzzy_region
+                    from .slicer_elegoo_seam_offset import elegoo_seam_tool_offset
                     audit_elegoo_fuzzy_region(
                         output, source_models[0],
-                        bed_width=width, bed_depth=depth)
+                        bed_width=width, bed_depth=depth,
+                        nozzle_xy_offset=elegoo_seam_tool_offset(profiles[0]))
             except (ValueError, MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError(
                     "Native Elegoo G-code failed the painted-source seam/fuzzy audit.") from exc
