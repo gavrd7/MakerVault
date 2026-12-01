@@ -73,6 +73,19 @@ class ElegooMultiSupportProductionContractTests(SimpleTestCase):
                 self.assertFalse(eligible_elegoo_multi_support(
                     altered, version="1.5.3.5", multimaterial=False))
 
+    def test_two_source_support_columns_must_not_cross_credit_each_other(self):
+        from core.slicer_snapmaker_semantic_exclusivity import (
+            validate_separate_semantic_targets)
+        _project, sources = multi_support_project()
+        self.assertTrue(validate_separate_semantic_targets(
+            sources, bed_width=220, bed_depth=220))
+        overlapping = [sources[0], (
+            {**sources[1][0], "x_mm": sources[0][0]["x_mm"]},
+            sources[1][1])]
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            validate_separate_semantic_targets(
+                overlapping, bed_width=220, bed_depth=220)
+
     def test_worker_real_two_object_3mf_accepts_only_signed_contract(self):
         import base64
         import uuid
