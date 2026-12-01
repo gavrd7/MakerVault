@@ -224,6 +224,16 @@ jobs:
             --model slicer_worker/fixtures/tetrahedron.stl \
             --printer cc2 --two-tool-plate --seed-native-vectors \
             --probe-canvas-flush-multiplier --validate-worker-envelope
+      - name: Validate standalone colour-to-tool modules without Django
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend python3 -m py_compile \
+            backend/core/slicer_native_colour_bindings.py \
+            backend/core/slicer_elegoo_material_audit.py \
+            scripts/probe_elegoo_colour_native.py
+          PYTHONPATH=.:backend python3 -c 'from core.slicer_native_colour_bindings import native_colour_tool_maps; print("native-colour-mapper-import-ok")'
       - name: Research native CC2 CANVAS surface colour deposition
         id: research_colour
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
