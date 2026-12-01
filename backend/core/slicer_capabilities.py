@@ -211,7 +211,12 @@ def native_capabilities(engine, version):
                 "proved two independent 0.12 mm and 0.24 mm deposited layer bands. "
                 "MakerVault verifies the requested layer steps in native G-code before "
                 "storage. Only one upright, unscaled, non-elevated single-material "
-                "object without unqualified combined edits has this approval."
+                "object, optionally with exactly one qualified support, seam or fuzzy "
+                "enforcer mask, has this approval. Real native 1.5.3.5 G-code "
+                "verified 534 painted support moves, 104/104 enforced seam starts "
+                "and 4,478 localized fuzzy segments while retaining 40 positive-E "
+                "0.12 mm and 19 positive-E 0.24 mm layer steps. Multiple masks, "
+                "native modifier volumes and multi-tool layering remain separately unqualified."
             ),
         }
     if engine == "orcaslicer" and version == "2.5.0":

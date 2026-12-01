@@ -136,3 +136,43 @@ def eligible_canvas_colour_semantic(objects, *, version, multimaterial):
             or any(obj.get(k) for k in ("modifier_volumes", "variable_layer_profile", "process_overrides"))):
         return None
     return "seam" if key == "seam_paint" else "fuzzy"
+
+
+def eligible_elegoo_paint_layers(objects, *, version, multimaterial):
+    """Return the separately native-qualified paint channel with layer bands.
+
+    The verified 1.5.3.5 G-code retained the original support, seam or fuzzy
+    enforcer AND two actual deposited variable-height bands on a single model.
+    This does not authorize multi-tool, multiple masks or modifier combinations.
+    Existing source-local per-channel and positive-E layer audits remain required.
+    """
+    if (version != "1.5.3.5" or multimaterial is True
+            or not isinstance(objects, (list, tuple)) or len(objects) != 1
+            or not isinstance(objects[0], dict)):
+        return None
+    obj = objects[0]
+    if not _elegoo_native_identity_placement(obj):
+        return None
+    from .slicer_snapmaker_adapter import semantic_channels
+    channels = semantic_channels(obj)
+    if len(channels) != 1 or channels[0] not in (
+            "support_paint", "seam_paint", "fuzzy_skin_paint"):
+        return None
+    paint = obj[channels[0]]
+    layer = obj.get("variable_layer_profile") or {}
+    if (not isinstance(paint, dict) or paint.get("version") != 2
+            or paint.get("faces") or not isinstance(paint.get("regions"), list)
+            or not paint["regions"]
+            or any(not isinstance(region, dict) or region.get("slot") != 0
+                   for region in paint["regions"])
+            or not isinstance(layer, dict) or layer.get("version") != 1
+            or not isinstance(layer.get("bands"), list) or not layer["bands"]
+            or obj.get("colour_paint") or obj.get("modifier_volumes")
+            or obj.get("process_overrides")):
+        return None
+    try:
+        from .slicer_variable_layers import validate_variable_layer_profile
+        validate_variable_layer_profile(layer)
+    except (TypeError, ValueError, KeyError):
+        return None
+    return channels[0]

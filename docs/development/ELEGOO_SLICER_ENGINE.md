@@ -41,8 +41,11 @@ evidence. This does **not** establish every possible mixed plate:
 - semantic painting **with variable layer bands**: new explicit native
   `scripts/probe_elegoo_paint_layers.py` checks support, seam and fuzzy on
   actual mixed G-code, alongside the production positive-E layer-height audit.
-  These tests are initially informational; do not remove production admission
-  gates until they pass and a bounded worker protocol is qualified.
+  Official real-binary acceptance passed all three individual enforcers with
+  simultaneous 0.12/0.24 mm deposited bands. They are admitted for one
+  upright, unscaled, single-material model with no additional channel or
+  modifier, using the normal 3MF worker validator and *both* independent
+  source-local painting and actual positive-E layer audits.
 - semantic painting **with modifiers or negative volumes**: nested modifier
   source geometry and painting facet identities require joint native 3MF
   acceptance and independent post-slice geometry/seam/support audits.

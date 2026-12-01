@@ -38,12 +38,11 @@ def main():
     item["variable_layer_profile"] = dict(version=1, bands=BANDS)
     source = (item, mesh)
     archive = build_plate_3mf([source], **BED, preserve_native_object_placement=True)
-    validate_worker_3mf(archive, snapmaker_single_material=True)
+    validate_worker_3mf(archive)
     process = dict(profiles["process"])
     apply_semantic_modes(process, [item], {CHANNELS[args.kind]})
     with TemporaryDirectory(prefix="elegoo-semantic-layers-") as tmp:
         folder = Path(tmp)
-        (folder / "elegoo-semantic-layer-research.marker").write_bytes(b"v1")
         (folder / "input.3mf").write_bytes(archive)
         for kind in ("printer", "process", "filament"):
             value = process if kind == "process" else profiles[kind]

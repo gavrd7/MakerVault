@@ -35,3 +35,36 @@ class NativePositiveELayerAuditTests(SimpleTestCase):
             f"G0 Z{2 + i * .12:.4f}\n".encode() for i in range(45))
         with self.assertRaisesRegex(ValueError, "lacks deposited"):
             audit_native_positive_e_variable_layers(raw, BANDS)
+
+
+class NativeElegooCombinedPaintAndVariableLayerEligibilityTests(SimpleTestCase):
+    def test_three_real_binary_qualified_single_paint_channels(self):
+        from core.slicer_elegoo_combined import eligible_elegoo_paint_layers
+        for channel in ("support_paint", "seam_paint", "fuzzy_skin_paint"):
+            item = {
+                channel: {"version": 2, "regions": [{"slot": 0, "patches": []}]},
+                "variable_layer_profile": {"version": 1, "bands": BANDS},
+            }
+            with self.subTest(channel=channel):
+                self.assertEqual(eligible_elegoo_paint_layers(
+                    [item], version="1.5.3.5", multimaterial=False), channel)
+                for change in (
+                    {channel: {"version": 2, "regions": [{"slot": 1}]}},
+                    {"colour_paint": {"version": 2, "regions": [{"slot": 0}]}},
+                    {"modifier_volumes": [{"kind": "negative"}]},
+                    {"process_overrides": {"wall_loops": 3}},
+                    {"variable_layer_profile": {"version": 1, "bands": [
+                        {"from_mm": 2, "to_mm": 8, "layer_mm": 3.0}]}},
+                    {"seam_paint" if channel != "seam_paint" else "support_paint":
+                         {"version": 2, "regions": [{"slot": 0}]}},
+                ):
+                    with self.subTest(change=change):
+                        self.assertIsNone(eligible_elegoo_paint_layers(
+                            [{**item, **change}], version="1.5.3.5",
+                            multimaterial=False))
+                self.assertIsNone(eligible_elegoo_paint_layers(
+                    [item], version="1.5.3.4", multimaterial=False))
+                self.assertIsNone(eligible_elegoo_paint_layers(
+                    [item], version="1.5.3.5", multimaterial=True))
+                self.assertIsNone(eligible_elegoo_paint_layers(
+                    [item, item], version="1.5.3.5", multimaterial=False))
