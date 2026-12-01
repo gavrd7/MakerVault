@@ -29,9 +29,9 @@ def audit_elegoo_native_flush_commands(
     if not isinstance(output, bytes) or not 0 < len(output) <= 90 * 1024 * 1024:
         raise MaterialRoutingError("Invalid bounded native Elegoo G-code.")
     if (not isinstance(tool_bindings, dict) or not 2 <= len(tool_bindings) <= 16
-            or set(tool_bindings.values()) != set(range(len(tool_bindings)))
             or any(not isinstance(slot, str) or not slot or
-                   type(tool) is not int for slot, tool in tool_bindings.items())):
+                   type(tool) is not int for slot, tool in tool_bindings.items())
+            or set(tool_bindings.values()) != set(range(len(tool_bindings)))):
         raise MaterialRoutingError("Invalid Elegoo slot-to-tool flushing ownership.")
     try:
         process = json.loads(process_bytes)
