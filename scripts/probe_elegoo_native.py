@@ -350,6 +350,14 @@ def main():
             proof["distinct_native_filaments"] = args.distinct_canvas_filaments
             if not proof["native_cc2_m6211_present"]:
                 raise ValueError("Official native CC2 MMS change macro was lost")
+            if args.probe_canvas_flush:
+                from core.slicer_elegoo_flush_audit import audit_elegoo_native_flush_commands
+                proof["native_requested_m6211_purge_lengths"] = (
+                    audit_elegoo_native_flush_commands(
+                        raw, json.dumps(profiles["process"]).encode("utf-8"),
+                        transition, tool_bindings={"slot-0": 0, "slot-1": 1}))
+                if not proof["native_requested_m6211_purge_lengths"]["native_flush_request_verified"]:
+                    raise ValueError("Native CANVAS directional purge volumes were not preserved.")
             if args.probe_canvas_tower or args.probe_canvas_flush or args.probe_canvas_flush_multiplier:
                 from slicer_worker.material_gcode_audit import summarize_bambu_flush_signal
                 proof["canvas_native_purge_diagnostics"] = summarize_bambu_flush_signal(raw)
