@@ -1,0 +1,58 @@
+"""Server-side worker contract for the original CC2 dual-colour/support fixture."""
+import base64
+import uuid
+from unittest import TestCase
+from unittest.mock import patch
+
+from slicer_worker.runner import WorkerError
+from slicer_worker.service import _decode_payload
+
+
+def payload():
+    filament = base64.b64encode(b'{"filament_diameter":["1.75"]}').decode()
+    return {
+        "job_id": str(uuid.uuid4()),
+        "engine": "elegooslicer",
+        "engine_version": "1.5.3.5",
+        "model_format": "3mf",
+        "model": base64.b64encode(b"3mf fixture validated separately").decode(),
+        "printer_profile": base64.b64encode(b'{"support_mms":"1"}').decode(),
+        "process_profile": base64.b64encode(b'{"support_type":"normal(manual)"}').decode(),
+        "filament_profile": filament,
+        "filament_profiles": [filament, filament],
+        "elegoo_colour_support_project": True,
+    }
+
+
+class ElegooCombinedColourSupportWorkerTests(TestCase):
+    def test_explicit_two_tool_contract_runs_strict_common_3mf_validator(self):
+        with patch("slicer_worker.service.validate_worker_3mf") as validate:
+            result = _decode_payload(payload())
+        self.assertTrue(result["elegoo_colour_support_project"])
+        validate.assert_called_once_with(
+            result["model"], native_tool_count=2,
+            allow_elegoo_research_colour_support=True)
+
+    def test_other_versions_flags_and_palettes_cannot_activate_native_combination(self):
+        original = payload()
+        for change in (
+            {"engine": "orcaslicer"},
+            {"engine_version": "1.5.3.4"},
+            {"model_format": "stl"},
+            {"filament_profiles": original["filament_profiles"] * 2},
+            {"elegoo_colour_support_project": False},
+            {"elegoo_colour_support_project": 1},
+            {"native_modifier_project": True},
+            {"snapmaker_painted_project": True},
+            {"creality_native_project": True},
+        ):
+            with self.subTest(change=change), self.assertRaises(WorkerError):
+                _decode_payload({**original, **change})
+
+    def test_no_opt_in_uses_default_3mf_semantic_rejection(self):
+        original = payload()
+        original.pop("elegoo_colour_support_project")
+        with patch("slicer_worker.service.validate_worker_3mf") as validate:
+            result = _decode_payload(original)
+        self.assertNotIn("elegoo_colour_support_project", result)
+        validate.assert_called_once_with(result["model"], native_tool_count=2)
