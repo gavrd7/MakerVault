@@ -1125,6 +1125,18 @@ def process_queued_job(job_id):
                         raise SlicerExecutionError("A plate STL has changed since import.")
                     verified_sources[asset_id] = raw
                 source_models.append((item, verified_sources[asset_id]))
+            if elegoo_multi_support:
+                # Two correct-looking support paths cannot independently
+                # certify masks that occupy the same physical source columns.
+                # Reuse MakerVault's exact transformed semantic target audit.
+                from .slicer_snapmaker_semantic_exclusivity import validate_separate_semantic_targets
+                width, depth = trusted_plate_dimensions(job.printer_profile)
+                try:
+                    validate_separate_semantic_targets(
+                        source_models, bed_width=width, bed_depth=depth)
+                except (ValueError, TypeError, KeyError) as exc:
+                    raise SlicerExecutionError(
+                        "Elegoo native two-model support masks must target independent plate regions.") from exc
             if job.engine == "prusaslicer" and is_multi_test:
                 # The dedicated owner-bound MMU/XL adapter builds native 3MF
                 # directly from these verified sources below.
