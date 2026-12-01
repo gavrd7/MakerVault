@@ -361,6 +361,16 @@ jobs:
           PYTHONPATH=.:backend timeout 480s python3 scripts/probe_elegoo_semantic_native.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam-faces
+      - name: Research upstream seam mask transform with mirrored world-left geometry
+        id: research_seam_left_mirror
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam-left-mirror
       - name: Research native Elegoo left-face seam with four upstream algorithms
         id: research_seam_left_modes
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
@@ -452,6 +462,7 @@ jobs:
             echo "| Research production aligned seam mode on back/right faces | ${{ steps.research_seam_aligned_production.outcome }} |"
             echo "| Research independent native painted supports on two models | ${{ steps.research_independent_support_models.outcome }} |"
             echo "| Research native Elegoo seam enforcers on back, left and right walls | ${{ steps.research_seam_faces.outcome }} |"
+            echo "| Research upstream rotated seam mask and world-left alignment | ${{ steps.research_seam_left_mirror.outcome }} |"
             echo "| Research native Elegoo left-face seam with four upstream algorithms | ${{ steps.research_seam_left_modes.outcome }} |"
             echo "| Research source-local native Elegoo fuzzy painting A/B | ${{ steps.research_fuzzy_local.outcome }} |"
             echo "| Research painted-only versus external native fuzzy engine modes | ${{ steps.research_fuzzy_modes.outcome }} |"
