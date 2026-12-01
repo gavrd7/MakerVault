@@ -16,7 +16,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apprun", required=True, type=Path)
     p.add_argument("--profiles", required=True, type=Path)
-    p.add_argument("--kind", choices=("support", "support-blocker", "seam", "seam-faces", "seam-aligned-faces", "seam-left-modes", "fuzzy", "fuzzy-local", "fuzzy-modes", "fuzzy-arachne", "support-fuzzy"), required=True)
+    p.add_argument("--kind", choices=("support", "support-blocker", "seam", "seam-faces", "seam-aligned-faces", "seam-production-faces", "seam-left-modes", "fuzzy", "fuzzy-local", "fuzzy-modes", "fuzzy-arachne", "support-fuzzy"), required=True)
     args = p.parse_args()
     originals = native_profiles(args.profiles, "cc2")
     if str(originals["printer"].get("support_mms")) != "1":
@@ -236,10 +236,10 @@ def main():
                 "Official native Elegoo left-face seam painting remains unqualified "
                 "under the examined native algorithms; see per-mode G-code evidence.")
         return
-    if args.kind == "seam-aligned-faces":
-        # The current production adapter selects aligned to prioritize native
-        # enforcers. Qualify that exact process setting on source-identical
-        # upright back/right masks; left remains a separate research blocker.
+    if args.kind in ("seam-aligned-faces", "seam-production-faces"):
+        # Compare two native settings without changing the user's mesh.
+        # The confirmed production mapping uses random. Aligned is only a
+        # research control because it failed the previous back-face audit.
         import tempfile
         from scripts.build_snapmaker_semantic_fixture import make as make_semantic
         from slicer_worker.orca_runner import run_orca
@@ -248,7 +248,8 @@ def main():
         from core.slicer_snapmaker_seam_audit import audit_snapmaker_seam
         evidence = {}
         process = dict(originals["process"])
-        process["seam_position"] = "aligned"
+        native_mode = "random" if args.kind == "seam-production-faces" else "aligned"
+        process["seam_position"] = native_mode
         for face in ("back", "right"):
             painted, source = make_semantic(
                 "seam", preserve_native_placement=True,
@@ -279,13 +280,14 @@ def main():
             }
         print(json.dumps({
             "engine": "elegooslicer", "official_version": "1.5.3.5",
-            "production_seam_mode": "aligned",
+            "examined_seam_mode": native_mode,
+            "production_seam_mode": args.kind == "seam-production-faces",
             "source_local_native_face_evidence": evidence,
             "printer_submission_verified": False,
         }, sort_keys=True), flush=True)
         if not all(row["face_80_percent"] for row in evidence.values()):
             raise ValueError(
-                "Native Elegoo production aligned seam did not preserve back/right face assignment.")
+                "Native Elegoo selected seam mode did not preserve back/right face assignment.")
         return
     if args.kind == "seam-faces":
         import tempfile
