@@ -141,14 +141,18 @@ def native_capabilities(engine, version):
                        "1.5.3.5 CLI misplaced every painted left-face seam "
                        "(0/89 starts) under five official modes, so MakerVault "
                        "rejects that direction at admission instead of "
-                       "publishing incorrect G-code. The official random-mode "
-                       "trial moved back-face seam starts toward the selected "
-                       "face on 75 of 89 layers but did NOT pass the stricter "
-                       "source-local audit; right-face output did pass. "
-                       "Production checks the true first positive-E perimeter "
-                       "start and rejects every unqualified result before "
-                       "storage. Blockers and overlapping paint remain "
-                       "unqualified."),
+                       "publishing incorrect G-code. Official CC2 machine "
+                       "extruder_offset=0x1.5 means native toolhead G-code "
+                       "coordinates are 1.5 mm from the actual nozzle/model "
+                       "coordinates. Applying that verified native offset "
+                       "corrected the previously false back-face failure: "
+                       "unchanged 1.5.3.5 native G-code now passes 89/89 "
+                       "back and 89/89 right starts at 0.21 mm from the "
+                       "painted face. Production checks the true first "
+                       "positive-E perimeter start in nozzle coordinates "
+                       "and rejects any unqualified result before storage. "
+                       "The left face remains genuinely unqualified. "
+                       "Blockers and overlapping paint remain unqualified."),
         }
         result["fuzzy_skin_paint"] = {
             "status": "test_only",
