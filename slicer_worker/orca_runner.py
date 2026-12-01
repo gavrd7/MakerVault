@@ -310,7 +310,13 @@ def orca_command(binary: Path, workdir: Path, *,
                                 allow_elegoo_research_colour_support=bool(palette) and (
                                     workdir / "elegoo-colour-support-research.marker").is_file(),
                                 allow_elegoo_research_fuzzy_object=not palette and (
-                                    workdir / "elegoo-fuzzy-object-research.marker").is_file())
+                                    workdir / "elegoo-fuzzy-object-research.marker").is_file(),
+                                elegoo_research_colour_semantic=(
+                                    "paint_seam" if palette and
+                                    (workdir / "elegoo-colour-seam-research.marker").is_file()
+                                    else "paint_fuzzy_skin" if palette and
+                                    (workdir / "elegoo-colour-fuzzy-research.marker").is_file()
+                                    else None))
         if elegoo_multi_support:
             if palette or native_modifiers or not is_project:
                 raise WorkerError("Elegoo multi-support research requires a single native material.")

@@ -100,7 +100,15 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                         allow_native_modifier_fixture=False, allow_snapmaker_semantics=False,
                         snapmaker_single_material=False,
                         allow_elegoo_research_colour_support=False,
-                        allow_elegoo_research_fuzzy_object=False):
+                        allow_elegoo_research_fuzzy_object=False,
+                         elegoo_research_colour_semantic=None):
+    if elegoo_research_colour_semantic is not None:
+        if (elegoo_research_colour_semantic not in ("paint_seam", "paint_fuzzy_skin")
+                or native_tool_count not in (2, 4) or allow_elegoo_research_colour_support
+                or allow_elegoo_research_fuzzy_object or allow_snapmaker_semantics
+                or allow_creality_combined_paint or allow_bambu_combined_paint
+                or allow_native_modifier_fixture):
+            raise WorkerError("Invalid isolated Elegoo CANVAS semantic research mode.")
     if allow_elegoo_research_colour_support:
         if (native_tool_count not in (2, 4) or allow_snapmaker_semantics
                 or allow_creality_combined_paint or allow_bambu_combined_paint
@@ -289,7 +297,8 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                                   "paint_fuzzy_skin", "paint_color"}):
                 raise WorkerError("Unsupported native 3MF triangle attributes.")
             combined = (allow_creality_combined_paint or allow_bambu_combined_paint or
-                        allow_snapmaker_semantics or allow_elegoo_research_colour_support)
+                        allow_snapmaker_semantics or allow_elegoo_research_colour_support
+                        or elegoo_research_colour_semantic is not None)
             if paint_attrs:
                 # Semantic paint remains independently constrained to a
                 # single filament until joint material/tool verification.
@@ -300,6 +309,9 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                         len(objects) != 1 or paint_attrs != {"paint_fuzzy_skin"}
                         or colour is not None):
                     raise WorkerError("Elegoo object-fuzzy research permits one semantic channel only.")
+                if elegoo_research_colour_semantic is not None and (
+                        len(objects) != 1 or paint_attrs != {elegoo_research_colour_semantic}):
+                    raise WorkerError("Unexpected Elegoo CANVAS semantic research facets.")
                 if allow_elegoo_research_colour_support and (
                         len(objects) != 1 or paint_attrs != {"paint_supports"}
                         or colour is not None):
@@ -339,6 +351,9 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                 raise WorkerError("3MF vertex coordinates are invalid.") from None
             if any(not math.isfinite(value) or abs(value) > 10000 for value in values):
                 raise WorkerError("3MF contains unsafe geometry.")
+    if elegoo_research_colour_semantic is not None and (
+            used_native_paint_channels != {"paint_color", elegoo_research_colour_semantic}):
+        raise WorkerError("Elegoo CANVAS research requires both selected paint channels.")
     if allow_elegoo_research_colour_support:
         if used_native_paint_channels != {"paint_supports", "paint_color"}:
             raise WorkerError("Elegoo research requires both native colour and support facets.")
