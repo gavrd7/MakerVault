@@ -96,7 +96,8 @@ def _decode_payload(payload):
             set(payload) - expected - {"model_format", "filament_profiles", "creality_model_stls", "creality_tool_ids", "creality_native_project", "native_modifier_project", "prusa_placed_stl", "creality_placed_stl", "creality_model_raw_sha256", "prusa_offline_mmu", "prusa_offline_xl", "prusa_offline_colour", "prusa_offline_xl_colour", "prusa_offline_multi_colour",
                 "orca_streamed_plate", "orca_streamed_sha256", "slice_timeout_seconds", "snapmaker_painted_project", "elegoo_colour_support_project",
                 "elegoo_multi_support_project", "elegoo_colour_semantic_project",
-                "elegoo_seam_modifier_project", "elegoo_colour_layer_project"}):
+                "elegoo_seam_modifier_project", "elegoo_colour_layer_project",
+                "elegoo_seam_negative_project"}):
         raise WorkerError("Invalid slicing job payload.")
     try:
         uuid.UUID(str(payload["job_id"]))
@@ -1026,6 +1027,8 @@ class Handler(BaseHTTPRequestHandler):
                 "Elegoo object-fuzzy research permits one semantic channel only.": "combined-native-paint-not-supported",
                 "Elegoo research permits disjoint support and colour facets only.": "combined-native-paint-not-supported",
                 "Invalid isolated Elegoo CANVAS semantic research mode.": "native-palette-contract-invalid",
+                "Unverified Elegoo two-colour variable-layer project.": "native-palette-contract-invalid",
+                "Elegoo two-colour layers require original colour paint and layer bands.": "combined-native-paint-not-supported",
                 "Unexpected Elegoo CANVAS semantic research facets.": "combined-native-paint-not-supported",
                 "Elegoo CANVAS research requires both selected paint channels.": "combined-native-paint-not-supported",
                 "Unsupported native Elegoo CANVAS semantic contract.": "combined-native-paint-not-supported",
