@@ -77,6 +77,7 @@ def main():
     apply_semantic_modes(process, [source[0]], {"support_paint"})
     with tempfile.TemporaryDirectory(prefix="elegoo-canvas-colour-support-") as root:
         folder = Path(root)
+        (folder / "elegoo-colour-support-research.marker").touch()
         (folder / "input.3mf").write_bytes(project)
         (folder / "printer.json").write_bytes(encoded["printer"])
         (folder / "process.json").write_text(
