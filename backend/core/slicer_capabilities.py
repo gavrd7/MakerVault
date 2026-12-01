@@ -149,14 +149,17 @@ def native_capabilities(engine, version):
                        "printer qualification remain outstanding."),
         }
         result["support_paint"] = {
-            "status": "test_only",
-            "reason": ("Native manual support enforcers passed localized official Elegoo G-code A/B. "
-                       "On a single upright model, the existing native facet painter now also maps "
-                       "automatic support blockers to the original slicer. Blocked underside regions "
-                       "must have no support extrusion in their transformed source columns, while "
-                       "model walls still deposit. Blockers remain experimental until the official "
-                       "source-identical A/B fixture passes; combined enforcer/blocker masks "
-                       "and physical support behaviour are not yet qualified."),
+            "status": "verified",
+            "reason": ("Official Elegoo 1.5.3.5 CC2 G-code A/B verifies an isolated "
+                       "single-model manual support enforcer and automatic blocker. "
+                       "On the blocker fixture, support beneath the blocked left "
+                       "ledge dropped from 1,703 positive-E moves to zero, while "
+                       "1,808 support moves remained beneath the unblocked right "
+                       "ledge. Each production job verifies source-local native "
+                       "support effects before retaining G-code. Mixed enforcer/"
+                       "blocker masks, multiple models, combinations with other "
+                       "editing modes and physical support quality are not yet "
+                       "qualified."),
         }
         result["variable_layer_profile"] = {
             "status": "verified",
