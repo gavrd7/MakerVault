@@ -141,9 +141,12 @@ def native_capabilities(engine, version):
                        "1.5.3.5 CLI misplaced every painted left-face seam "
                        "(0/89 starts) under five official modes, so MakerVault "
                        "rejects that direction at admission instead of "
-                       "publishing incorrect G-code. Back/right source faces "
-                       "retain their native-verified random mapping. Seam "
-                       "blockers and overlapping paint remain unqualified."),
+                       "publishing incorrect G-code. Back/right faces continue "
+                       "through random native seam placement with per-job checks "
+                       "of the TRUE first positive-E perimeter start, not the "
+                       "midpoint of a potentially long first extrusion. Failing "
+                       "native results are never retained. Blockers and "
+                       "overlapping paint remain unqualified."),
         }
         result["fuzzy_skin_paint"] = {
             "status": "test_only",
@@ -165,9 +168,14 @@ def native_capabilities(engine, version):
                        "ledge dropped from 1,703 positive-E moves to zero, while "
                        "1,808 support moves remained beneath the unblocked right "
                        "ledge. Each production job verifies source-local native "
-                       "support effects before retaining G-code. Mixed enforcer/"
-                       "blocker masks, multiple models and most mixed editing "
-                       "modes remain unqualified. One isolated two- or four-colour "
+                       "support effects before retaining G-code. Two independently "
+                       "positioned manual-support models also passed official "
+                       "1.5.3.5 native acceptance, with 432 positive-E support "
+                       "moves and 201 source-model wall moves per model, and "
+                       "have a separate strictly validated worker contract and "
+                       "per-source post-slice audits. Mixed enforcer/blocker "
+                       "masks and most mixed editing modes remain unqualified. "
+                       "One isolated two- or four-colour "
                        "CANVAS model with a disjoint manual support enforcer "
                        "passed official native G-code A/B, including 1,736 "
                        "support moves beneath the marked underside and none "
