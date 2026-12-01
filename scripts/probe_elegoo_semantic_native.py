@@ -301,6 +301,8 @@ def main():
             remove_semantic_attribute, _native_cube_seam_starts)
         from core.slicer_snapmaker_seam_audit import audit_snapmaker_seam
         evidence = {}
+        from core.slicer_elegoo_seam_offset import elegoo_seam_tool_offset
+        nozzle_offset = elegoo_seam_tool_offset(originals["printer"])
         process = dict(originals["process"])
         native_mode = "random" if args.kind == "seam-production-faces" else "aligned"
         process["seam_position"] = native_mode
@@ -328,7 +330,8 @@ def main():
                         localized = audit_snapmaker_seam(
                             gcode, source, bed_width=220, bed_depth=220,
                             first_extrusion_start=True,
-                            research_diagnostics=True)
+                            research_diagnostics=True,
+                            nozzle_xy_offset=nozzle_offset)
             before, after = comparisons
             evidence[face] = {
                 "baseline": before, "painted": after, "source_local": localized,
