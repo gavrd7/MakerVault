@@ -294,7 +294,12 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                 # Semantic paint remains independently constrained to a
                 # single filament until joint material/tool verification.
                 group_semantics = (allow_snapmaker_semantics or allow_elegoo_research_colour_support
+                                   or allow_elegoo_research_fuzzy_object
                                    or (snapmaker_single_material and native_tool_count is None))
+                if allow_elegoo_research_fuzzy_object and (
+                        len(objects) != 1 or paint_attrs != {"paint_fuzzy_skin"}
+                        or colour is not None):
+                    raise WorkerError("Elegoo object-fuzzy research permits one semantic channel only.")
                 if allow_elegoo_research_colour_support and (
                         len(objects) != 1 or paint_attrs != {"paint_supports"}
                         or colour is not None):
