@@ -27,6 +27,18 @@ class ElegooCombinedCanvasEligibilityTests(SimpleTestCase):
     def test_qualified_dual_colour_and_support_enforcer(self):
         self.assertTrue(eligible(source()))
 
+    def test_native_verified_four_colour_palette_and_disjoint_support(self):
+        obj = source()[0]
+        obj["colour_paint"]["palette"] = [
+            {"slot_id": "lane-1", "slot_index": 1},
+            {"slot_id": "lane-2", "slot_index": 2},
+            {"slot_id": "lane-3", "slot_index": 3},
+        ]
+        self.assertTrue(eligible([obj]))
+        obj["colour_paint"]["palette"].append(
+            {"slot_id": "lane-4", "slot_index": 4})
+        self.assertFalse(eligible([obj]))
+
     def test_other_versions_and_unmarked_jobs_do_not_activate(self):
         self.assertFalse(eligible_canvas_colour_support(
             source(), version="1.5.3.4", multimaterial=True))
