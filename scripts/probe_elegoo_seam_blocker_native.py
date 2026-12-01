@@ -75,10 +75,11 @@ def main():
         "engine": "elegooslicer", "official_version": "1.5.3.5",
         "seam_blocker_native_source_local_AB": evidence,
         "printer_submission_verified": False}, sort_keys=True), flush=True)
-    if not any(row.get("source_local_blocker_passed") for row in evidence.values()):
+    if not all(evidence[f"{face}:random"].get("source_local_blocker_passed")
+               for face in ("front", "back", "left", "right")):
         raise ValueError(
-            "No native Elegoo blocker changed source-local deposition; "
-            "blocker support must remain disabled.")
+            "Official CC2 random-mode seam blocker must suppress first "
+            "positive-E outer-wall starts on EVERY face, not merely slice.")
 
 
 if __name__ == "__main__":
