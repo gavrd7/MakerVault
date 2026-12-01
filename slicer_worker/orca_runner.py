@@ -234,6 +234,22 @@ def orca_command(binary: Path, workdir: Path, *,
     if native_painted and (not is_project or streamed or
                            (workdir / "native-modifier-project.marker").exists()):
         raise WorkerError("Snapmaker native painting requires isolated 3MF palette.")
+    # Research-only Elegoo single-material multi-object support fixture.
+    # The public worker API has no field which creates this marker: only the
+    # offline native acceptance probe writes it to an isolated scratch dir.
+    elegoo_multi_support_marker = workdir / "elegoo-multi-support-research.marker"
+    if (elegoo_multi_support_marker.is_symlink() or
+            (elegoo_multi_support_marker.exists() and
+             (not is_project or streamed or native_painted or
+              not elegoo_multi_support_marker.is_file() or
+              elegoo_multi_support_marker.read_bytes() != b"v1"))):
+        raise WorkerError("Invalid Elegoo isolated multi-support research marker.")
+    elegoo_multi_support = elegoo_multi_support_marker.exists()
+    if elegoo_multi_support and (
+            (workdir / "snapmaker-runtime.marker").exists() or
+            (workdir / "native-modifier-project.marker").exists() or
+            (workdir / "elegoo-colour-support-research.marker").exists()):
+        raise WorkerError("Conflicting native Elegoo multi-support research modes.")
     native_object_settings = False
     streamed_triangles = None
     if not is_project:
@@ -287,12 +303,19 @@ def orca_command(binary: Path, workdir: Path, *,
             validate_worker_3mf(model_bytes,
                                 native_tool_count=len(palette) if palette else None,
                                 allow_native_modifier_fixture=native_modifiers,
-                                snapmaker_single_material=not palette and (workdir / "snapmaker-runtime.marker").is_file(),
+                                snapmaker_single_material=not palette and (
+                                    (workdir / "snapmaker-runtime.marker").is_file()
+                                    or elegoo_multi_support),
                                 allow_snapmaker_semantics=bool(palette) and (workdir / "snapmaker-runtime.marker").is_file(),
                                 allow_elegoo_research_colour_support=bool(palette) and (
                                     workdir / "elegoo-colour-support-research.marker").is_file(),
                                 allow_elegoo_research_fuzzy_object=not palette and (
                                     workdir / "elegoo-fuzzy-object-research.marker").is_file())
+        if elegoo_multi_support:
+            if palette or native_modifiers or not is_project:
+                raise WorkerError("Elegoo multi-support research requires a single native material.")
+            from .elegoo_multi_support_research import validate_elegoo_multi_support_research
+            validate_elegoo_multi_support_research(model_bytes)
         # Inspect the manifest only after all archive bounds have been checked.
         with zipfile.ZipFile(io.BytesIO(model_bytes)) as archive:
             if "Metadata/model_settings.config" in archive.namelist():
