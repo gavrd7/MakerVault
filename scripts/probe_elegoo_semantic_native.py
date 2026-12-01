@@ -16,7 +16,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apprun", required=True, type=Path)
     p.add_argument("--profiles", required=True, type=Path)
-    p.add_argument("--kind", choices=("support", "support-blocker", "seam", "seam-faces", "seam-aligned-faces", "seam-production-faces", "seam-left-modes", "fuzzy", "fuzzy-local", "fuzzy-modes", "fuzzy-arachne", "support-fuzzy"), required=True)
+    p.add_argument("--kind", choices=("support", "support-blocker", "seam", "seam-faces", "seam-aligned-faces", "seam-production-faces", "seam-left-modes", "seam-left-mirror", "fuzzy", "fuzzy-local", "fuzzy-modes", "fuzzy-arachne", "support-fuzzy"), required=True)
     args = p.parse_args()
     originals = native_profiles(args.profiles, "cc2")
     if str(originals["printer"].get("support_mms")) != "1":
@@ -175,6 +175,60 @@ def main():
             raise ValueError(
                 "Native Elegoo fuzzy output did not pass source-local limits; "
                 "inspect painted/unpainted extrusion counts above.")
+        return
+    if args.kind == "seam-left-mirror":
+        # Upstream SeamPlacer gathers painted facet meshes using the object's
+        # transformed local coordinates (trafo_centered * volume matrix).
+        # Compare a native left-face painted cube to the SAME cube with a
+        # right-face local mask and 180-degree Z rotation. In world space both
+        # masks target the left exterior; only transform handling differs.
+        import tempfile
+        from scripts.build_snapmaker_semantic_fixture import make as make_semantic
+        from core.slicer_plate_3mf import build_plate_3mf
+        from core.slicer_snapmaker_seam_audit import audit_snapmaker_seam
+        from core.slicer_material_gcode_audit import MaterialGcodeAuditError
+        from slicer_worker.orca_runner import run_orca
+        from slicer_worker.snapmaker_semantic_probe import _native_cube_seam_starts
+        cases = {}
+        process = dict(originals["process"])
+        process["seam_position"] = "random"
+        for name, local_face, rotation in (
+                ("direct_left", "left", 0),
+                ("rotated_local_right", "right", 180)):
+            _base, (item, mesh) = make_semantic(
+                "seam", preserve_native_placement=True, full_facet=True,
+                seam_face=local_face, return_source=True)
+            item = {**item, "rotation_deg": rotation}
+            source = (item, mesh)
+            project = build_plate_3mf(
+                [source], bed_width=220, bed_depth=220,
+                preserve_native_object_placement=True)
+            with tempfile.TemporaryDirectory(prefix="elegoo-seam-mirror-") as tmp:
+                folder = Path(tmp)
+                (folder / "input.3mf").write_bytes(project)
+                for kind in ("printer", "filament", "process"):
+                    preset = process if kind == "process" else originals[kind]
+                    (folder / (kind + ".json")).write_text(
+                        json.dumps(preset, separators=(",", ":")), encoding="utf-8")
+                output = run_orca(args.apprun.resolve(strict=True), folder,
+                                  timeout_seconds=180)
+                gcode = Path(output["gcode_path"]).read_bytes()
+            spatial = _native_cube_seam_starts(gcode)
+            try:
+                local = audit_snapmaker_seam(
+                    gcode, source, bed_width=220, bed_depth=220)
+            except (MaterialGcodeAuditError, ValueError) as exc:
+                local = {"passed": False, "error_type": type(exc).__name__}
+            cases[name] = {"starts": spatial, "source_local_audit": local}
+        print(json.dumps({
+            "engine": "elegooslicer", "version": "1.5.3.5",
+            "world_left_seam_transform_comparison": cases,
+            "printer_submission_verified": False,
+        }, sort_keys=True), flush=True)
+        if not isinstance(cases["rotated_local_right"]["source_local_audit"].get(
+                "native_seam"), str):
+            raise ValueError(
+                "Elegoo native rotated-right seam mask did not qualify on world left.")
         return
     if args.kind == "seam-left-modes":
         import tempfile
