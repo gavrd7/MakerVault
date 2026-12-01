@@ -5,8 +5,7 @@ on:
     paths:
       - "backend/core/slicer_elegoo*.py"
       - "backend/core/slicer_native_filament_catalogues.py"
-      - "scripts/probe_elegoo_native.py"
-      - "scripts/probe_elegoo_semantic_native.py"
+      - "scripts/probe_elegoo_*.py"
       - "backend/core/slicer_variable_layers.py"
       - "backend/core/slicer_capabilities.py"
       - "backend/core/slicer_multimaterial_execution.py"
@@ -253,6 +252,16 @@ jobs:
           PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_colour_native.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --swap-faces
+      - name: Research combined CC2 CANVAS colour painting and manual support
+        id: research_colour_support
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_combined_colour_support.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES"
       - name: Qualify official Elegoo native support painting
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         shell: bash
@@ -343,6 +352,7 @@ jobs:
             echo "| Research native CC2 flush multiplier separately from matrix | ${{ steps.research_flush_multiplier.outcome }} |"
             echo "| Research native CC2 CANVAS surface colour deposition | ${{ steps.research_colour.outcome }} |"
             echo "| Research source-local CANVAS painted front/back wall assignment | ${{ steps.research_colour_faces.outcome }} |"
+            echo "| Research combined CC2 CANVAS colour painting and manual support | ${{ steps.research_colour_support.outcome }} |"
             echo "| Research native Elegoo support blocker with source-identical A/B | ${{ steps.research_blocker.outcome }} |"
             echo "| Research native Elegoo seam enforcers on back, left and right walls | ${{ steps.research_seam_faces.outcome }} |"
             echo "| Research source-local native Elegoo fuzzy painting A/B | ${{ steps.research_fuzzy_local.outcome }} |"
