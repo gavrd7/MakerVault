@@ -478,8 +478,8 @@ def _validate_plate_execution(job):
                     from .slicer_snapmaker_seam_audit import snapmaker_seam_direction
                     paint, face = snapmaker_seam_direction(item)
                     if paint["version"] != 2 or face is None or any(
-                            r["slot"] != 0 for r in paint["regions"]):
-                        raise ValueError("Elegoo native seam painting requires one vertical face enforcer.")
+                            r["slot"] not in (0, 1) for r in paint["regions"]):
+                        raise ValueError("Elegoo native seam painting requires one vertical face enforcer or blocker.")
                     # Official unmodified 1.5.3.5 deposits left seams on
                     # the correct wall when native CC2 carriage coordinates
                     # are converted to nozzle/model coordinates for the
