@@ -1615,7 +1615,7 @@ def process_queued_job(job_id):
                                      job.engine == "crealityprint"),
             native_modifier_project=has_native_modifiers and not snapmaker_painted and job.engine != "prusaslicer",
             snapmaker_painted_project=snapmaker_painted,
-            elegoo_colour_support_project=elegoo_combined_colour_support,
+            **({"elegoo_colour_support_project": True} if elegoo_combined_colour_support else {}),
             **({"prusa_placed_stl": True} if prusa_placed_stl else {}),
         )
         if material_result is not None:
