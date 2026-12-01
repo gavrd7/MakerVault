@@ -9,7 +9,6 @@ import json
 import uuid
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
 
 from core.slicer_elegoo_seam_audit import audit_elegoo_seam
 from core.slicer_elegoo_seam_offset import elegoo_seam_tool_offset
@@ -46,14 +45,15 @@ def native_output(binary, profiles, item, mesh, *, modified, seam_preference="ra
                            separators=(",", ":")), encoding="utf-8")
         if modified:
             (folder / "native-modifier-project.marker").write_bytes(b"v1")
-            # The same strict worker nested-volume validator is used, with
-            # the existing reviewed seam-on-base option enabled ONLY here.
-            def qualified_base_seam(blob, **kwargs):
-                return validate_worker_3mf(
-                    blob, **{**kwargs, "snapmaker_single_material": True})
-            with patch("slicer_worker.orca_runner.validate_worker_3mf",
-                       side_effect=qualified_base_seam):
-                result = run_orca(binary, folder, timeout_seconds=180)
+            if item["modifier_volumes"][0]["kind"] == "negative":
+                from slicer_worker.modifier_3mf_validation import validate_elegoo_seam_negative_3mf
+                validate_elegoo_seam_negative_3mf(archive)
+                (folder / "elegoo-seam-negative.marker").write_bytes(b"v1")
+            else:
+                from slicer_worker.modifier_3mf_validation import validate_elegoo_seam_modifier_3mf
+                validate_elegoo_seam_modifier_3mf(archive)
+                (folder / "elegoo-seam-modifier.marker").write_bytes(b"v1")
+            result = run_orca(binary, folder, timeout_seconds=180)
         else:
             result = run_orca(binary, folder, timeout_seconds=180)
         return archive, Path(result["gcode_path"]).read_bytes()

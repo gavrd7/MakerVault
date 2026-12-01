@@ -443,7 +443,8 @@ def _validate_plate_execution(job):
         eligible_canvas_colour_support, eligible_elegoo_multi_support,
         eligible_elegoo_combined_semantics, eligible_canvas_colour_semantic,
         eligible_elegoo_paint_layers, eligible_elegoo_paint_infill,
-        eligible_elegoo_seam_modifier, eligible_elegoo_colour_layers)
+        eligible_elegoo_seam_modifier, eligible_elegoo_colour_layers,
+        eligible_elegoo_seam_negative)
     elegoo_canvas_semantic = (eligible_canvas_colour_semantic(
         objects, version=job.engine_version, multimaterial=settings.get("multi_material_test"))
         if job.engine == "elegooslicer" else None)
@@ -476,9 +477,13 @@ def _validate_plate_execution(job):
                             and not eligible_elegoo_paint_layers(
                                 objects, version=job.engine_version,
                                 multimaterial=settings.get("multi_material_test")))
-                        or (item.get("modifier_volumes") and not eligible_elegoo_seam_modifier(
-                            objects, version=job.engine_version,
-                            multimaterial=settings.get("multi_material_test")))
+                        or (item.get("modifier_volumes") and not (
+                            eligible_elegoo_seam_modifier(
+                                objects, version=job.engine_version,
+                                multimaterial=settings.get("multi_material_test")) or
+                            eligible_elegoo_seam_negative(
+                                objects, version=job.engine_version,
+                                multimaterial=settings.get("multi_material_test"))))
                         or (item.get("process_overrides") and not eligible_elegoo_paint_infill(
                             objects, version=job.engine_version,
                             multimaterial=settings.get("multi_material_test")))):
@@ -1102,7 +1107,8 @@ def process_queued_job(job_id):
             }
         from .slicer_elegoo_combined import (
             eligible_canvas_colour_support, eligible_elegoo_multi_support,
-            eligible_canvas_colour_semantic, eligible_elegoo_seam_modifier)
+            eligible_canvas_colour_semantic, eligible_elegoo_seam_modifier,
+            eligible_elegoo_colour_layers, eligible_elegoo_seam_negative)
         elegoo_canvas_semantic = (eligible_canvas_colour_semantic(
             plate, version=job.engine_version, multimaterial=is_multi_test)
             if job.engine == "elegooslicer" else None)
@@ -1685,6 +1691,10 @@ def process_queued_job(job_id):
             **({"elegoo_colour_support_project": True} if elegoo_combined_colour_support else {}),
             **({"elegoo_colour_layer_project": True} if (
                 job.engine == "elegooslicer" and eligible_elegoo_colour_layers(
+                    plate, version=job.engine_version, multimaterial=is_multi_test)) else {}),
+            **({"elegoo_seam_negative_project": True} if (
+                job.engine == "elegooslicer" and has_native_modifiers and
+                eligible_elegoo_seam_negative(
                     plate, version=job.engine_version, multimaterial=is_multi_test)) else {}),
             **({"elegoo_multi_support_project": True} if elegoo_multi_support else {}),
             **({"prusa_placed_stl": True} if prusa_placed_stl else {}),

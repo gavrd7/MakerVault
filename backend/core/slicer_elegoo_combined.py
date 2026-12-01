@@ -284,3 +284,42 @@ def eligible_elegoo_colour_layers(objects, *, version, multimaterial):
     except (TypeError, ValueError, KeyError):
         return False
     return True
+
+
+def eligible_elegoo_seam_negative(objects, *, version, multimaterial):
+    """Conditional one-box negative seam path; post-slice audits must pass.
+
+    Native v1.5.3.5 retained 88/89 original seams on an 8mm interior cut
+    but only 49/89 on a larger cut. Do not promise universal seam placement.
+    """
+    if (version != "1.5.3.5" or multimaterial is True
+            or not isinstance(objects, (list, tuple)) or len(objects) != 1
+            or not isinstance(objects[0], dict)):
+        return False
+    obj = objects[0]
+    if (not _elegoo_native_identity_placement(obj)
+            or any(obj.get(k) for k in (
+                "colour_paint", "support_paint", "fuzzy_skin_paint",
+                "variable_layer_profile", "process_overrides"))):
+        return False
+    from .slicer_snapmaker_adapter import semantic_channels
+    if semantic_channels(obj) != ("seam_paint",):
+        return False
+    seam = obj.get("seam_paint") or {}
+    if (not isinstance(seam, dict) or seam.get("version") != 2
+            or seam.get("faces") or not isinstance(seam.get("regions"), list)
+            or not seam["regions"]
+            or any(not isinstance(region, dict)
+                   or type(region.get("slot")) is not int
+                   or region["slot"] != 0 for region in seam["regions"])):
+        return False
+    from .slicer_modifier_volumes import validate_modifier_volumes
+    try:
+        volumes = validate_modifier_volumes(obj.get("modifier_volumes"))
+    except (TypeError, ValueError, KeyError):
+        return False
+    return (len(volumes) == 1 and volumes[0]["kind"] == "negative"
+            and volumes[0]["shape"] == "box" and volumes[0]["settings"] == {}
+            and volumes[0].get("coordinate_space") == "world"
+            and volumes[0].get("rotation_xyz_deg") == [0.0, 0.0, 0.0]
+            and volumes[0].get("scale_xyz_percent") == [100.0, 100.0, 100.0])

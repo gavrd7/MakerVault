@@ -845,7 +845,8 @@ class Handler(BaseHTTPRequestHandler):
                     # requested region was used in the generated toolpaths.
                     from .modifier_gcode_audit import audit_modifier_positive_e
                     translation_xy = (0.0, 0.0)
-                    if files.get("elegoo_seam_modifier_project"):
+                    if (files.get("elegoo_seam_modifier_project") or
+                            files.get("elegoo_seam_negative_project")):
                         from .elegoo_modifier_offset import nozzle_to_modifier_translation
                         translation_xy = nozzle_to_modifier_translation(
                             files["printer_profile"])

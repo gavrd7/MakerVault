@@ -136,3 +136,32 @@ class ElegooColourVariableLayerWorkerTests(TestCase):
         ):
             with self.subTest(change=change), self.assertRaises(WorkerError):
                 _decode_payload({**request, **change})
+
+
+class ElegooSeamNegativeSignedWorkerTests(TestCase):
+    def test_negative_project_requires_own_signed_worker_and_exact_validator(self):
+        request = payload()
+        request.pop("filament_profiles")
+        request.pop("elegoo_colour_support_project")
+        request["native_modifier_project"] = True
+        request["elegoo_seam_negative_project"] = True
+        with patch("slicer_worker.service.validate_worker_3mf") as validate, patch(
+                "slicer_worker.modifier_3mf_validation.validate_elegoo_seam_negative_3mf"
+                ) as exact:
+            decoded = _decode_payload(request)
+        self.assertTrue(decoded["elegoo_seam_negative_project"])
+        validate.assert_called_once_with(
+            decoded["model"], allow_native_modifier_fixture=True,
+            snapmaker_single_material=True)
+        exact.assert_called_once_with(decoded["model"])
+        for change in (
+            {"engine": "orcaslicer"},
+            {"engine_version": "1.5.3.4"},
+            {"elegoo_seam_negative_project": False},
+            {"native_modifier_project": False},
+            {"elegoo_seam_modifier_project": True},
+            {"elegoo_colour_layer_project": True},
+            {"filament_profiles": [request["filament_profile"]] * 2},
+        ):
+            with self.subTest(change=change), self.assertRaises(WorkerError):
+                _decode_payload({**request, **change})

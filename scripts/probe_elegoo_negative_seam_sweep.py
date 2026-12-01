@@ -79,8 +79,10 @@ def main():
         "production_gate_changed": False,
     }
     print(json.dumps(summary, sort_keys=True), flush=True)
-    if not summary["any_qualified"]:
-        raise ValueError("Negative-volume seam remains unsupported in all native trials.")
+    if (not evidence["interior-8-random"]["native_qualified"]
+            or evidence["original-16-random"]["native_qualified"]):
+        raise ValueError("Negative seam must accept the verified interior cut "
+                         "and reject the seam-displacing larger cut.")
 
 
 if __name__ == "__main__":

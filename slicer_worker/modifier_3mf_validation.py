@@ -220,3 +220,34 @@ def validate_elegoo_seam_modifier_3mf(data):
             or not any(face.get("paint_seam") == "4" for face in base_faces)
             or any(face.get("paint_seam") for face in modifier_faces)):
         raise WorkerError("Elegoo positive modifier requires original base seam facets.")
+
+
+def validate_elegoo_seam_negative_3mf(data):
+    """One seam-painted printable mesh plus exactly one negative part.
+
+    The native source may still relocate the seam for some cutters; post-slice
+    negative-region and painted-original-seam auditors must both pass.
+    """
+    validate_modifier_fixture_3mf(data, allow_base_seam=True)
+    import io
+    import zipfile
+    from xml.etree import ElementTree as ET
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        manifest = ET.fromstring(archive.read("Metadata/model_settings.config"))
+        root = ET.fromstring(archive.read("3D/3dmodel.model"))
+    owner = manifest.find("object")
+    if owner is None:
+        raise WorkerError("Elegoo seam-negative manifest has no owner.")
+    parts = owner.findall("part")
+    if (len(parts) != 2 or [part.get("subtype") for part in parts]
+            != ["normal_part", "negative_part"]):
+        raise WorkerError("Elegoo seam-negative requires exactly one negative part.")
+    objs = root.findall(NS + "resources/" + NS + "object")
+    if len(objs) != 3:
+        raise WorkerError("Elegoo seam-negative has unexpected mesh components.")
+    normal = objs[1].find(NS + "mesh/" + NS + "triangles")
+    negative = objs[2].find(NS + "mesh/" + NS + "triangles")
+    if (normal is None or negative is None
+            or not any(face.get("paint_seam") == "4" for face in normal)
+            or any(face.get("paint_seam") is not None for face in negative)):
+        raise WorkerError("Elegoo negative volume must preserve original seam facets.")

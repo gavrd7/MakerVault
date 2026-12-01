@@ -190,9 +190,22 @@ class ElegooSeamModifierFirstAdmissionGuardTests(SimpleTestCase):
         negative = {**row, "modifier_volumes": [{**volume, "kind": "negative", "settings": {}}]}
         self.assertFalse(eligible_elegoo_seam_modifier(
             [negative], version="1.5.3.5", multimaterial=False))
-        with self.assertRaises(ValueError):
-            validate_native_modifier_execution(
-                [negative], engine="elegooslicer", version="1.5.3.5", settings={})
+        from core.slicer_elegoo_combined import eligible_elegoo_seam_negative
+        self.assertTrue(eligible_elegoo_seam_negative(
+            [negative], version="1.5.3.5", multimaterial=False))
+        # The candidate may be attempted; two independent real-G-code audits
+        # remain mandatory and reject the 16mm native case.
+        self.assertTrue(validate_native_modifier_execution(
+            [negative], engine="elegooslicer", version="1.5.3.5", settings={}))
+        for mutation in (
+            {"modifier_volumes": [{**negative["modifier_volumes"][0], "shape": "sphere"}]},
+            {"modifier_volumes": [{**negative["modifier_volumes"][0], "coordinate_space": "local"}]},
+            {"support_paint": {"version": 2, "regions": [{"slot": 0}]}},
+        ):
+            with self.subTest(mutation=mutation):
+                self.assertFalse(eligible_elegoo_seam_negative(
+                    [{**negative, **mutation}], version="1.5.3.5",
+                    multimaterial=False))
 
 
 class NativeElegooColourVariableLayerEligibilityTests(SimpleTestCase):

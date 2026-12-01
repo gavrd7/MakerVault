@@ -179,9 +179,12 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
         raise ValueError("Composite native modifier slicing requires real-binary multi-model acceptance for this engine/version.")
     if not isinstance(settings, dict):
         raise ValueError("Invalid native modifier slicing request settings.")
-    from .slicer_elegoo_combined import eligible_elegoo_seam_modifier
+    from .slicer_elegoo_combined import eligible_elegoo_seam_modifier, eligible_elegoo_seam_negative
     elegoo_seam_modifier = (engine == "elegooslicer"
         and eligible_elegoo_seam_modifier(
+            plate, version=version, multimaterial=settings.get("multi_material_test")))
+    elegoo_seam_negative = (engine == "elegooslicer"
+        and eligible_elegoo_seam_negative(
             plate, version=version, multimaterial=settings.get("multi_material_test")))
     painted_region = (engine == "snapmakerorca" and len(plate) <= 200
                       and settings.get("multi_material_test") is True
@@ -202,7 +205,7 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
         if (engine == "snapmakerorca" and len(plate) == 1 and
                 not settings.get("multi_material_test") and (model.get("seam_paint") or {}).get("regions")):
             admitted_paint.add("seam_paint")
-        if elegoo_seam_modifier:
+        if elegoo_seam_modifier or elegoo_seam_negative:
             admitted_paint.add("seam_paint")
         if any(model.get(field) for field in fields if field not in admitted_paint):
             raise ValueError("Native regions with other geometry extensions require separate verification.")

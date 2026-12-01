@@ -58,9 +58,15 @@ evidence. This does **not** establish every possible mixed plate:
   upright, single-material seam-painted source. The native 3MF is validated
   twice in the worker, and the worker and backend retain independent positive-E
   modifier and source-local seam audits.
-- seam enforcer **with negative volume**: the native subtraction test removed
-  expected interior deposition but seam starts fell to 49/89. The combined
-  path remains blocked. Arbitrary positive modifiers, other painted channels,
+- seam enforcer **with exactly one independent world-space negative box**:
+  native 1.5.3.5 verified an 8 mm interior cutter with 88/89 correct
+  seams, under random and aligned strategies. The 16 mm cut moves the
+  native seam off-target (49/89), so this is CONDITIONAL, FAIL-CLOSED slicing.
+  The signed worker verifies one original seam-painted printable source,
+  one negative component and zero deposited paths within the cutter.
+  The backend independently verifies the original source-local painted
+  seams before G-code may be retained. Failed larger cuts are rejected.
+  Other shapes and mixed modifiers remain unqualified. Arbitrary positive modifiers, other painted channels,
   scaled/rotated parts and nested mixed features need separate qualification.
 - arbitrary multiple printed models, arbitrary transforms or multi-material
   mixed settings are not approved by the narrower source-local fixtures.
