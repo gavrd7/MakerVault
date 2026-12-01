@@ -64,15 +64,20 @@ def main():
                 summaries.append(motion_summary(raw))
                 if project is model:
                     evidence = audit_elegoo_fuzzy_region(
-                        raw, source, bed_width=220, bed_depth=220)
+                        raw, source, bed_width=220, bed_depth=220,
+                        research_diagnostics=True)
         if summaries[0]["motion_sha256"] == summaries[1]["motion_sha256"]:
             raise ValueError("Official Elegoo fuzzy face annotations did not alter motion.")
         print(json.dumps({
             "engine": "elegooslicer",
-            "native_fuzzy_localized": True,
+            "native_fuzzy_localized": bool(evidence["localized_effect_verified"]),
             "native_fuzzy_evidence": evidence,
             "printer_submission_verified": False,
-        }, sort_keys=True))
+        }, sort_keys=True), flush=True)
+        if not evidence["localized_effect_verified"]:
+            raise ValueError(
+                "Native Elegoo fuzzy output did not pass source-local limits; "
+                "inspect painted/unpainted extrusion counts above.")
         return
     if args.kind == "seam-faces":
         import tempfile
