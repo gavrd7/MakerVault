@@ -46,7 +46,7 @@ def clip_z(poly, boundary, *, above):
     return clean if len(clean) >= 3 else []
 
 
-def native_partial_face_project(face):
+def native_partial_face_project(face, *, blocker=False, mixed=False):
     _unused, (item, raw) = make(
         "seam", preserve_native_placement=True,
         full_facet=True, seam_face=face, return_source=True)
@@ -60,6 +60,15 @@ def native_partial_face_project(face):
     if not patches:
         raise ValueError("Height-local native seam source is empty.")
     edited["seam_paint"]["regions"][0]["patches"] = patches
+    if blocker:
+        edited["seam_paint"]["regions"][0]["slot"] = 1
+    if mixed:
+        opposite = {"front": "back", "back": "front", "left": "right", "right": "left"}[face]
+        _, (other, other_mesh) = make("seam", preserve_native_placement=True,
+                                      full_facet=True, seam_face=opposite, return_source=True)
+        if other_mesh != raw:
+            raise ValueError("Mixed seam source mesh mismatch.")
+        edited["seam_paint"]["regions"].append(other["seam_paint"]["regions"][0])
     source = (edited, raw)
     project = build_plate_3mf(
         [source], bed_width=220, bed_depth=220,
@@ -87,6 +96,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apprun",type=Path,required=True)
     parser.add_argument("--profiles",type=Path,required=True)
+    parser.add_argument("--mode", choices=("enforcer", "blocker", "mixed"), default="enforcer")
     args=parser.parse_args()
     official=native_profiles(args.profiles,"cc2")
     offset=elegoo_seam_tool_offset(official["printer"])
@@ -94,25 +104,31 @@ def main():
     results={}
     for face in ("front","back","left","right"):
         try:
-            original, painted, source = native_partial_face_project(face)
+            original, painted, source = native_partial_face_project(
+                face, blocker=args.mode != "enforcer", mixed=args.mode == "mixed")
             before = run_native(apprun, original, official)
             after = run_native(apprun, painted, official)
             reference = audit_snapmaker_seam(
                 before, source, bed_width=220, bed_depth=220,
                 nozzle_xy_offset=offset, first_extrusion_start=True,
                 force_region_audit=True, research_diagnostics=True)
-            outcome = audit_elegoo_seam(
+            outcome = audit_snapmaker_seam(
                 after, source, bed_width=220, bed_depth=220,
-                nozzle_xy_offset=offset, research_diagnostics=True)
+                nozzle_xy_offset=offset, first_extrusion_start=True,
+                force_region_audit=True, research_diagnostics=True)
             delta = outcome["enforcer_matches"] - reference["enforcer_matches"]
+            suppression = reference["blocker_matches"] - outcome["blocker_matches"]
+            passed = outcome["native_seam_qualified"]
+            if args.mode != "blocker":
+                passed = passed and outcome["enforcer_layers"] >= 25 and delta >= 8
+            if args.mode != "enforcer":
+                passed = passed and outcome["blocker_layers"] >= 25 and suppression >= 5
             results[face] = {
                 "source_local_reference": reference,
                 "source_local_painted": outcome,
                 "real_matching_layer_increase": delta,
-                "native_partial_seam_verified": (
-                    outcome["native_seam_qualified"]
-                    and outcome["enforcer_layers"] >= 25
-                    and delta >= 8)}
+                "real_blocked_layer_decrease": suppression,
+                "native_partial_seam_verified": passed}
         except Exception as exc:
             results[face] = {
                 "native_partial_seam_verified":False,
@@ -120,7 +136,7 @@ def main():
                 "error":str(exc)[:180]}
     print(json.dumps({
         "engine":"elegooslicer","official_version":"1.5.3.5",
-        "native_seam_partial_height_5_to_15mm":results,
+        "mode": args.mode, "native_seam_partial_height_5_to_15mm":results,
         "printer_submission_verified":False},sort_keys=True),flush=True)
     if len(results) != 4 or not all(row.get("native_partial_seam_verified") for row in results.values()):
         raise ValueError(

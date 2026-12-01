@@ -540,6 +540,24 @@ jobs:
           PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_combined_semantics.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam-fuzzy
+      - name: Research Elegoo partial-height seam blocker on all four faces
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 600s python3 scripts/probe_elegoo_seam_partial_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --mode blocker
+      - name: Research Elegoo partial-height seam mixed on all four faces
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 600s python3 scripts/probe_elegoo_seam_partial_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --mode mixed
       - name: Record native qualification boundary
         if: always()
         run: |
