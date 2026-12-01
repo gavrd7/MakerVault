@@ -439,9 +439,14 @@ def _validate_plate_execution(job):
             "Slice; one model with two mapped filaments is supported. "
             "Painted colours cannot be discarded by the single-material engine."
         )
-    from .slicer_elegoo_combined import eligible_canvas_colour_support
+    from .slicer_elegoo_combined import (
+        eligible_canvas_colour_support, eligible_elegoo_multi_support)
     elegoo_combined_colour_support = (job.engine == "elegooslicer" and
         eligible_canvas_colour_support(
+            objects, version=job.engine_version,
+            multimaterial=settings.get("multi_material_test")))
+    elegoo_multi_support = (job.engine == "elegooslicer" and
+        eligible_elegoo_multi_support(
             objects, version=job.engine_version,
             multimaterial=settings.get("multi_material_test")))
     if job.engine == "elegooslicer" and objects:
@@ -454,7 +459,8 @@ def _validate_plate_execution(job):
             if not channels:
                 continue
             try:
-                if (job.engine_version != "1.5.3.5" or len(objects) != 1
+                if (job.engine_version != "1.5.3.5" or
+                        (len(objects) != 1 and not elegoo_multi_support)
                         or (settings.get("multi_material_test") is True
                             and not elegoo_combined_colour_support)
                         or len(channels) != 1
@@ -505,7 +511,8 @@ def _validate_plate_execution(job):
         prusa_multi_support = (job.engine == "prusaslicer" and
                                job.engine_version == "2.9.7" and
                                2 <= len(objects) <= 12)
-        if ((len(objects) != 1 and not (prusa_multi_support or snapmaker_group)) or
+        if ((len(objects) != 1 and not (
+                    prusa_multi_support or snapmaker_group or elegoo_multi_support)) or
                 (settings.get("multi_material_test") and
                  job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"}
                  and not elegoo_combined_colour_support)):
@@ -517,7 +524,9 @@ def _validate_plate_execution(job):
                 validate_prusa_multi_support_plate(objects)
             except (ValueError, TypeError) as exc:
                 raise SlicerExecutionError(str(exc)) from exc
-        for item in (objects if prusa_multi_support or snapmaker_group else objects[:1]):
+        for item in (objects if (
+                prusa_multi_support or snapmaker_group or elegoo_multi_support)
+                else objects[:1]):
             overrides = item.get("process_overrides") or {}
             if overrides and job.engine != "snapmakerorca":
                 raise SlicerExecutionError(
@@ -1069,10 +1078,15 @@ def process_queued_job(job_id):
                 channel for obj in plate if isinstance(obj, dict)
                 for channel in semantic_channels(obj)
             }
-        from .slicer_elegoo_combined import eligible_canvas_colour_support
+        from .slicer_elegoo_combined import (
+            eligible_canvas_colour_support, eligible_elegoo_multi_support)
         elegoo_combined_colour_support = (
             job.engine == "elegooslicer" and
             eligible_canvas_colour_support(
+                plate, version=job.engine_version, multimaterial=is_multi_test))
+        elegoo_multi_support = (
+            job.engine == "elegooslicer" and
+            eligible_elegoo_multi_support(
                 plate, version=job.engine_version, multimaterial=is_multi_test))
         elegoo_support = "support_paint" in elegoo_semantic_channels
         snapmaker_semantic = None
@@ -1624,6 +1638,7 @@ def process_queued_job(job_id):
             native_modifier_project=has_native_modifiers and not snapmaker_painted and job.engine != "prusaslicer",
             snapmaker_painted_project=snapmaker_painted,
             **({"elegoo_colour_support_project": True} if elegoo_combined_colour_support else {}),
+            **({"elegoo_multi_support_project": True} if elegoo_multi_support else {}),
             **({"prusa_placed_stl": True} if prusa_placed_stl else {}),
         )
         if material_result is not None:
@@ -1667,16 +1682,17 @@ def process_queued_job(job_id):
             stage = "auditing native Elegoo support paint source regions"
             width, depth = trusted_plate_dimensions(job.printer_profile)
             try:
-                blocked = {region["slot"] for region in
-                           (source_models[0][0].get("support_paint") or {}).get("regions", [])} == {1}
-                if blocked:
-                    from .slicer_elegoo_support_blocker_audit import audit_elegoo_support_blocker
-                    audit_elegoo_support_blocker(
-                        output, source_models[0], bed_width=width, bed_depth=depth)
-                else:
-                    from .slicer_elegoo_support_enforcer_audit import audit_elegoo_support_enforcer
-                    audit_elegoo_support_enforcer(
-                        output, source_models[0], bed_width=width, bed_depth=depth)
+                for source in (source_models if elegoo_multi_support else source_models[:1]):
+                    blocked = {region["slot"] for region in
+                               (source[0].get("support_paint") or {}).get("regions", [])} == {1}
+                    if blocked:
+                        from .slicer_elegoo_support_blocker_audit import audit_elegoo_support_blocker
+                        audit_elegoo_support_blocker(
+                            output, source, bed_width=width, bed_depth=depth)
+                    else:
+                        from .slicer_elegoo_support_enforcer_audit import audit_elegoo_support_enforcer
+                        audit_elegoo_support_enforcer(
+                            output, source, bed_width=width, bed_depth=depth)
             except (ValueError, MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError(
                     "Elegoo native support painting failed source-local G-code verification.") from exc
