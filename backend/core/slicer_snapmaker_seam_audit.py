@@ -89,7 +89,7 @@ def _audit_seam_regions(starts, paint, item, width, depth):
 
 
 def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None,
-                         first_extrusion_start=False):
+                         first_extrusion_start=False, research_diagnostics=False):
     """Check the base material perimeter on multi-tool jobs. Other colours can have independent seams."""
     if not isinstance(source, tuple) or len(source) != 2:
         raise MaterialGcodeAuditError("Invalid Snapmaker seam source model.")
@@ -205,10 +205,31 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None,
         return _audit_seam_regions(first_by_layer, paint, item, bed_width, bed_depth)
     sampled = len(first_by_layer)
     edge = {"front": ymin, "back": ymax, "left": xmin, "right": xmax}[direction]
-    matches = sum(abs(value - edge) <= 1.5 for value in first_by_layer.values())
-    if blocker and (sampled < 35 or matches > sampled * .20):
+    distances = [abs(value-edge) for value in first_by_layer.values()]
+    matches = sum(distance <= 1.5 for distance in distances)
+    qualified = (sampled >= 35 and
+                 (matches <= sampled*.20 if blocker else
+                  matches >= math.ceil(sampled*.80)))
+    # Research obtains precise, genuine native sample distances to explain
+    # why heuristic nearest-face labels can differ from strict source-local
+    # painted-surface acceptance. Production never sets this option.
+    if research_diagnostics:
+        return {
+            "native_seam": direction, "sampled_layers": sampled,
+            f"{direction}_external_wall_starts": matches,
+            "native_seam_qualified": qualified,
+            "within_half_mm": sum(distance <= .5 for distance in distances),
+            "within_one_mm": sum(distance <= 1 for distance in distances),
+            "within_two_mm": sum(distance <= 2 for distance in distances),
+            "within_three_mm": sum(distance <= 3 for distance in distances),
+            "within_five_mm": sum(distance <= 5 for distance in distances),
+            "distance_min_mm": min(distances, default=None),
+            "distance_max_mm": max(distances, default=None),
+            "printer_submission_verified": False,
+        }
+    if blocker and not qualified:
         raise MaterialGcodeAuditError("Native U1 seam starts remain on the blocked face.")
-    if not blocker and (sampled < 35 or matches < math.ceil(sampled*.80)):
+    if not blocker and not qualified:
         raise MaterialGcodeAuditError(
             f"Native U1 {direction} seam enforcer did not move external-wall starts "
             "onto the painted model face.")
