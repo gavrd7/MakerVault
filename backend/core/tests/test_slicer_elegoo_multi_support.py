@@ -89,7 +89,7 @@ class ElegooMultiSupportProductionContractTests(SimpleTestCase):
             "model": encode(project),
             "printer_profile": encode(b'{"support_mms":"1"}'),
             "filament_profile": encode(b'{"filament_diameter":["1.75"]}'),
-            "process_profile": encode(b'{"support_type":"normal(manual)"}'),
+            "process_profile": encode(b'{"support_type":"normal(manual)","enable_support":"1"}'),
             "elegoo_multi_support_project": True,
         }
         decoded = _decode_payload(request)
@@ -99,6 +99,8 @@ class ElegooMultiSupportProductionContractTests(SimpleTestCase):
             {"elegoo_multi_support_project": False},
             {"elegoo_colour_support_project": True},
             {"filament_profiles": [request["filament_profile"]] * 2},
+            {"process_profile": encode(b'{"enable_support":"1","support_type":"normal(auto)"}')},
+            {"process_profile": encode(b'{"enable_support":"0","support_type":"normal(manual)"}')},
         ):
             with self.subTest(mutation=mutation), self.assertRaises(WorkerError):
                 _decode_payload({**request, **mutation})
