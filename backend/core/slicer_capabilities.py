@@ -134,25 +134,24 @@ def native_capabilities(engine, version):
         }
         result["seam_paint"] = {
             "status": "test_only",
-            "reason": ("Single upright native 1.5.3.5 Elegoo model with one painted "
-                       "vertical seam enforcer. The original 3MF facet mask is "
-                       "preserved and native exterior-wall starts must pass "
-                       "a per-face G-code audit before storage. The native "
-                       "1.5.3.5 CLI misplaced every painted left-face seam "
-                       "(0/89 starts) under five official modes, so MakerVault "
-                       "rejects that direction at admission instead of "
-                       "publishing incorrect G-code. Official CC2 machine "
-                       "extruder_offset=0x1.5 means native toolhead G-code "
-                       "coordinates are 1.5 mm from the actual nozzle/model "
-                       "coordinates. Applying that verified native offset "
-                       "corrected the previously false back-face failure: "
-                       "unchanged 1.5.3.5 native G-code now passes 89/89 "
-                       "back and 89/89 right starts at 0.21 mm from the "
-                       "painted face. Production checks the true first "
-                       "positive-E perimeter start in nozzle coordinates "
-                       "and rejects any unqualified result before storage. "
-                       "The left face remains genuinely unqualified. "
-                       "Blockers and overlapping paint remain unqualified."),
+            "reason": ("One V2 vertical seam-face enforcer on an upright native "
+                       "Elegoo 1.5.3.5 source model. The original user-painted "
+                       "3MF facets and unchanged official slicer are used on "
+                       "ALL FOUR model sides; no synthetic enforcer surfaces "
+                       "or G-code toolpath rewrites are needed. The official "
+                       "CC2 machine specifies extruder_offset=0x1.5, and "
+                       "upstream GCode::point_to_gcode subtracts it from "
+                       "nozzle/model XY. Previous apparent left/back misses "
+                       "were caused by assessing carriage XY against model "
+                       "bounds and accidentally skipping front-edge first "
+                       "wall moves. Official source-local native G-code "
+                       "verifies front, back and right; the unmodified left "
+                       "source also passes when the correct native printer "
+                       "offset is applied. Every production job must independently "
+                       "pass strict first-positive-E outer-wall verification "
+                       "in nozzle/model coordinates before G-code storage. "
+                       "Arbitrary painted patches, seam blockers, mixed paint "
+                       "and physical printer delivery remain unqualified."),
         }
         result["fuzzy_skin_paint"] = {
             "status": "test_only",
