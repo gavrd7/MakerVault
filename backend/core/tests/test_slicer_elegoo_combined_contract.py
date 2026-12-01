@@ -130,3 +130,39 @@ class ElegooInfillAndPaintQualificationTests(SimpleTestCase):
                 self.assertIsNone(qualified(row, multi=True))
                 self.assertIsNone(eligible_elegoo_paint_infill(
                     [row, row], version="1.5.3.5", multimaterial=False))
+
+
+class ElegooSeamPositiveModifierEligibilityTests(SimpleTestCase):
+    def test_single_qualified_world_box_and_exclusion_of_negative(self):
+        import uuid
+        from core.slicer_elegoo_combined import eligible_elegoo_seam_modifier
+        volume = {
+            "id": str(uuid.uuid4()), "shape": "box", "kind": "modifier",
+            "width_mm": 16, "depth_mm": 16, "height_mm": 8,
+            "x_mm": 0, "y_mm": 0, "z_mm": 14,
+            "coordinate_space": "world",
+            "rotation_xyz_deg": [0, 0, 0],
+            "scale_xyz_percent": [100, 100, 100],
+            "settings": {"sparse_infill_density": 50},
+        }
+        row = {"seam_paint": {"version": 2, "regions": [{"slot": 0}]},
+               "modifier_volumes": [volume]}
+        def ok(items, version="1.5.3.5", multi=False):
+            return eligible_elegoo_seam_modifier(items, version=version,
+                                                   multimaterial=multi)
+        self.assertTrue(ok([row]))
+        for change in (
+            {"modifier_volumes": [{**volume, "kind": "negative", "settings": {}}]},
+            {"modifier_volumes": [{**volume, "shape": "sphere"}]},
+            {"modifier_volumes": [volume, {**volume, "id": str(uuid.uuid4())}]},
+            {"modifier_volumes": [{**volume, "settings": {"wall_loops": 3}}]},
+            {"seam_paint": {"version": 2, "regions": [{"slot": 1}]}},
+            {"support_paint": {"version": 2, "regions": [{"slot": 0}]}},
+            {"process_overrides": {"sparse_infill_density": 60}},
+            {"variable_layer_profile": {"bands": [{"from_mm": 1}]}},
+        ):
+            with self.subTest(change=change):
+                self.assertFalse(ok([{**row, **change}]))
+        self.assertFalse(ok([row], version="1.5.3.4"))
+        self.assertFalse(ok([row], multi=True))
+        self.assertFalse(ok([row, row]))

@@ -214,3 +214,37 @@ def eligible_elegoo_paint_infill(objects, *, version, multimaterial):
     except (TypeError, ValueError, KeyError):
         return None
     return channels[0] if set(validated) == {"sparse_infill_density"} else None
+
+
+def eligible_elegoo_seam_modifier(objects, *, version, multimaterial):
+    """Native-qualified single enforcer and positive world-space box modifier."""
+    if (version != "1.5.3.5" or multimaterial is True
+            or not isinstance(objects, (list, tuple)) or len(objects) != 1
+            or not isinstance(objects[0], dict)):
+        return False
+    obj = objects[0]
+    if (not _elegoo_native_identity_placement(obj)
+            or any(obj.get(key) for key in ("colour_paint", "support_paint",
+                    "fuzzy_skin_paint", "variable_layer_profile", "process_overrides"))):
+        return False
+    from .slicer_snapmaker_adapter import semantic_channels
+    if semantic_channels(obj) != ("seam_paint",):
+        return False
+    seam = obj.get("seam_paint") or {}
+    if (not isinstance(seam, dict) or seam.get("version") != 2
+            or seam.get("faces") or not isinstance(seam.get("regions"), list)
+            or not seam["regions"] or any(
+                not isinstance(r, dict) or r.get("slot") != 0
+                for r in seam["regions"])):
+        return False
+    from .slicer_modifier_volumes import validate_modifier_volumes
+    try:
+        volumes = validate_modifier_volumes(obj.get("modifier_volumes"))
+    except (TypeError, ValueError, KeyError):
+        return False
+    return (len(volumes) == 1 and volumes[0]["kind"] == "modifier"
+            and volumes[0]["shape"] == "box"
+            and volumes[0].get("coordinate_space") == "world"
+            and volumes[0].get("rotation_xyz_deg") == [0.0, 0.0, 0.0]
+            and volumes[0].get("scale_xyz_percent") == [100.0, 100.0, 100.0]
+            and set(volumes[0]["settings"]) == {"sparse_infill_density"})

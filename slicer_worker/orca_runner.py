@@ -250,6 +250,14 @@ def orca_command(binary: Path, workdir: Path, *,
             (workdir / "native-modifier-project.marker").exists() or
             (workdir / "elegoo-colour-support-research.marker").exists()):
         raise WorkerError("Conflicting native Elegoo multi-support research modes.")
+    elegoo_seam_marker = workdir / "elegoo-seam-modifier.marker"
+    if elegoo_seam_marker.is_symlink() or (elegoo_seam_marker.exists() and (
+            not is_project or streamed or native_painted or elegoo_multi_support
+            or not (workdir / "native-modifier-project.marker").is_file()
+            or not elegoo_seam_marker.is_file()
+            or elegoo_seam_marker.read_bytes() != b"v1")):
+        raise WorkerError("Invalid isolated Elegoo seam/positive-modifier marker.")
+    elegoo_seam_modifier = elegoo_seam_marker.exists()
     native_object_settings = False
     streamed_triangles = None
     if not is_project:
@@ -306,6 +314,7 @@ def orca_command(binary: Path, workdir: Path, *,
                                 snapmaker_single_material=not palette and (
                                     (workdir / "snapmaker-runtime.marker").is_file()
                                     or elegoo_multi_support
+                                    or elegoo_seam_modifier
                                     ),
                                 allow_snapmaker_semantics=bool(palette) and (workdir / "snapmaker-runtime.marker").is_file(),
                                 allow_elegoo_research_colour_support=bool(palette) and (

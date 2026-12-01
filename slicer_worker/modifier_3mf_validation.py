@@ -196,3 +196,27 @@ def _metadata_list(nodes, permitted):
     temporary = ET.Element("metadata_group")
     temporary.extend(nodes)
     return _metadata(temporary, permitted=permitted)
+
+
+def validate_elegoo_seam_modifier_3mf(data):
+    """Only one printable seam-painted mesh and one positive nonprinting modifier."""
+    validate_modifier_fixture_3mf(data, allow_base_seam=True)
+    import io
+    import zipfile
+    from xml.etree import ElementTree as ET
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        manifest = ET.fromstring(archive.read("Metadata/model_settings.config"))
+        root = ET.fromstring(archive.read("3D/3dmodel.model"))
+    parts = manifest.find("object").findall("part")
+    if (len(parts) != 2 or [part.get("subtype") for part in parts]
+            != ["normal_part", "modifier_part"]):
+        raise WorkerError("Elegoo painted modifier requires one positive region.")
+    objects = root.findall(NS + "resources/" + NS + "object")
+    if len(objects) != 3:
+        raise WorkerError("Elegoo painted modifier has unexpected components.")
+    base_faces = objects[1].find(NS + "mesh/" + NS + "triangles")
+    modifier_faces = objects[2].find(NS + "mesh/" + NS + "triangles")
+    if (base_faces is None or modifier_faces is None
+            or not any(face.get("paint_seam") == "4" for face in base_faces)
+            or any(face.get("paint_seam") for face in modifier_faces)):
+        raise WorkerError("Elegoo positive modifier requires original base seam facets.")

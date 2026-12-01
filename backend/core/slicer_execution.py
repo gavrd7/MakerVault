@@ -1096,7 +1096,7 @@ def process_queued_job(job_id):
             }
         from .slicer_elegoo_combined import (
             eligible_canvas_colour_support, eligible_elegoo_multi_support,
-            eligible_canvas_colour_semantic)
+            eligible_canvas_colour_semantic, eligible_elegoo_seam_modifier)
         elegoo_canvas_semantic = (eligible_canvas_colour_semantic(
             plate, version=job.engine_version, multimaterial=is_multi_test)
             if job.engine == "elegooslicer" else None)
