@@ -75,19 +75,53 @@ def main():
         }, sort_keys=True))
         return
     if args.kind == "seam-faces":
-        from slicer_worker.snapmaker_semantic_probe import probe_native_seam_faces
-        raw = {name: json.dumps(originals[name]).encode("utf-8")
-               for name in ("printer", "filament", "process")}
-        evidence = probe_native_seam_faces(
-            args.apprun.resolve(strict=True), raw["printer"],
-            raw["filament"], raw["process"],
-            directions=("back", "left", "right"))
+        import tempfile
+        from scripts.build_snapmaker_semantic_fixture import make as make_semantic
+        from slicer_worker.snapmaker_semantic_probe import (
+            remove_semantic_attribute, _native_cube_seam_starts)
+        from slicer_worker.orca_runner import run_orca
+        profile = {name: json.dumps(originals[name]).encode("utf-8")
+                   for name in ("printer", "filament", "process")}
+        process = dict(originals["process"])
+        process["seam_position"] = "random"
+        cases = {}
+        for face in ("back", "left", "right"):
+            painted = make_semantic(
+                "seam", preserve_native_placement=True, full_facet=True,
+                seam_face=face)
+            baseline, _ = remove_semantic_attribute(painted, "seam")
+            observations = []
+            for data in (baseline, painted):
+                with tempfile.TemporaryDirectory(prefix="elegoo-native-seam-map-") as tmp:
+                    folder = Path(tmp)
+                    (folder / "input.3mf").write_bytes(data)
+                    (folder / "printer.json").write_bytes(profile["printer"])
+                    (folder / "filament.json").write_bytes(profile["filament"])
+                    (folder / "process.json").write_text(
+                        json.dumps(process), encoding="utf-8")
+                    output = run_orca(
+                        args.apprun.resolve(strict=True), folder,
+                        timeout_seconds=180)
+                    observations.append(_native_cube_seam_starts(
+                        Path(output["gcode_path"]).read_bytes()))
+            before, after = observations
+            layers = after["layers"]
+            cases[face] = {
+                "reference": before, "painted": after,
+                "face_80_percent": layers >= 35 and after[face] >= layers * .8,
+                "changed_by_15_percent": layers >= 35 and (
+                    after[face] - before[face] >= layers * .15),
+            }
         print(json.dumps({
             "engine": "elegooslicer",
-            "official_profile": "Elegoo Centauri Carbon 2 0.4 nozzle",
-            "native_seam_face_research": evidence["native_seam_face_research"],
+            "native_seam_face_research": cases,
             "printer_submission_verified": False,
-        }, sort_keys=True))
+        }, sort_keys=True), flush=True)
+        if not all(x["face_80_percent"] and x["changed_by_15_percent"]
+                   for x in cases.values()):
+            raise ValueError(
+                "Official native Elegoo seam faces have insufficient localized placement; "
+                "see per-face A/B counters above.")
         return
     if args.kind == "support-blocker":
         from slicer_worker.snapmaker_semantic_probe import probe_native_support_blocker
