@@ -137,16 +137,25 @@ def native_capabilities(engine, version):
             "reason": ("Single upright native 1.5.3.5 Elegoo model with one painted "
                        "vertical seam enforcer. The original 3MF facet mask is "
                        "preserved and native exterior-wall starts must pass "
-                       "a per-face G-code audit before storage. Seam blockers "
-                       "and overlapping paint channels remain unqualified."),
+                       "a per-face G-code audit before storage. The native "
+                       "1.5.3.5 CLI misplaced every painted left-face seam "
+                       "(0/89 starts) under five official modes, so MakerVault "
+                       "rejects that direction at admission instead of "
+                       "publishing incorrect G-code. Back/right source faces "
+                       "retain their native-verified random mapping. Seam "
+                       "blockers and overlapping paint remain unqualified."),
         }
         result["fuzzy_skin_paint"] = {
             "status": "test_only",
             "reason": ("Single upright, unscaled native 1.5.3.5 Elegoo model "
                        "with one vertical fuzzy-skin patch region. Source-local "
                        "short outer-wall segments must exceed smooth exterior "
-                       "controls in native G-code. Mixed channels and physical "
-                       "printer qualification remain outstanding."),
+                       "controls in native G-code. The official CLI has not "
+                       "yet produced localized texture from those facets, "
+                       "including the upstream Painted only setting, object "
+                       "local override and Arachne controls; failed jobs "
+                       "remain rejected. Full-perimeter Contour is not a "
+                       "valid substitute for selective painted texture."),
         }
         result["support_paint"] = {
             "status": "verified",
