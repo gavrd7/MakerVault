@@ -26,7 +26,7 @@ from slicer_worker.three_mf_validation import validate_worker_3mf
 BED = dict(bed_width=220, bed_depth=220)
 
 
-def native_output(binary, profiles, item, mesh, *, modified):
+def native_output(binary, profiles, item, mesh, *, modified, seam_preference="random"):
     source = [(item, mesh)]
     if modified:
         archive = export_modifier_3mf_fixture(source, **BED)
@@ -39,7 +39,7 @@ def native_output(binary, profiles, item, mesh, *, modified):
         folder = Path(tmp)
         (folder / "input.3mf").write_bytes(archive)
         process = dict(profiles["process"])
-        apply_semantic_modes(process, [item], {"seam_paint"})
+        apply_semantic_modes(process, [item], {"seam_paint"}, seam_preference=seam_preference)
         for key in ("printer", "filament", "process"):
             (folder / (key + ".json")).write_text(
                 json.dumps(process if key == "process" else profiles[key],
