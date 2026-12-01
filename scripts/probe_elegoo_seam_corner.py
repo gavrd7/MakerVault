@@ -9,7 +9,6 @@ left face, not the extra narrow research mask.
 """
 import argparse
 import json
-import math
 from pathlib import Path
 import tempfile
 
@@ -24,10 +23,6 @@ from slicer_worker.snapmaker_semantic_probe import _native_cube_seam_starts
 
 def _left_strip(poly, limit):
     """Sutherland-Hodgman clipping to STL-local X <= left+strip_width."""
-    out = []
-    for previous, current in zip(poly[-1:], poly):
-        # Cycle full polygon including last-to-first, without altering STL.
-        pass
     out = list(poly)
     clipped = []
     for previous, current in zip(out[-1:] + out[:-1], out):
@@ -40,7 +35,9 @@ def _left_strip(poly, limit):
                 for i in range(3)))
         if inside_now:
             clipped.append(tuple(current))
-    return clipped if len(clipped) >= 3 else []
+    # MakerVault's V2 colour/semantic paint validator requires JSON-style
+    # vertex lists, not tuples (the 3MF exporter checks exact types).
+    return [list(vertex) for vertex in clipped] if len(clipped) >= 3 else []
 
 
 def _source_case(face, width, include_left):
