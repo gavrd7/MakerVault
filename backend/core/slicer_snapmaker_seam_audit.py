@@ -88,7 +88,8 @@ def _audit_seam_regions(starts, paint, item, width, depth):
             "printer_submission_verified":False}
 
 
-def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None):
+def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None,
+                         first_extrusion_start=False):
     """Check the base material perimeter on multi-tool jobs. Other colours can have independent seams."""
     if not isinstance(source, tuple) or len(source) != 2:
         raise MaterialGcodeAuditError("Invalid Snapmaker seam source model.")
@@ -192,7 +193,12 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None)
                 first_by_layer[layer] = ((previous["X"], previous["Y"]), wall_width)
                 continue
             axis = "Y" if direction in ("front", "back") else "X"
-            first_by_layer[layer] = (previous[axis] + xyz[axis]) / 2
+            # Seam is the START of the first positive-E outer-wall stroke,
+            # not its midpoint. Keep the historical U1 audit unchanged until
+            # separately reviewed; Elegoo's native source-local acceptance
+            # can explicitly request the true starting position.
+            first_by_layer[layer] = (previous[axis] if first_extrusion_start
+                                     else (previous[axis] + xyz[axis]) / 2)
     except UnicodeDecodeError:
         raise MaterialGcodeAuditError("Invalid native U1 seam G-code text.") from None
     if direction is None:
