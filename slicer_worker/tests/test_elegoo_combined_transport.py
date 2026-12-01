@@ -1,4 +1,4 @@
-"""Server-side worker contract for the original CC2 dual-colour/support fixture."""
+"""Server-side worker contract for qualified CC2 two/four-colour support."""
 import base64
 import uuid
 from unittest import TestCase
@@ -33,13 +33,24 @@ class ElegooCombinedColourSupportWorkerTests(TestCase):
             result["model"], native_tool_count=2,
             allow_elegoo_research_colour_support=True)
 
+    def test_explicit_four_tool_contract_runs_strict_common_3mf_validator(self):
+        original = payload()
+        original["filament_profiles"] = original["filament_profiles"] * 2
+        with patch("slicer_worker.service.validate_worker_3mf") as validate:
+            result = _decode_payload(original)
+        self.assertTrue(result["elegoo_colour_support_project"])
+        validate.assert_called_once_with(
+            result["model"], native_tool_count=4,
+            allow_elegoo_research_colour_support=True)
+
     def test_other_versions_flags_and_palettes_cannot_activate_native_combination(self):
         original = payload()
         for change in (
             {"engine": "orcaslicer"},
             {"engine_version": "1.5.3.4"},
             {"model_format": "stl"},
-            {"filament_profiles": original["filament_profiles"] * 2},
+            {"filament_profiles": original["filament_profiles"] * 3},
+            {"filament_profiles": original["filament_profiles"] + [original["filament_profile"]]},
             {"elegoo_colour_support_project": False},
             {"elegoo_colour_support_project": 1},
             {"native_modifier_project": True},
