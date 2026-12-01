@@ -386,7 +386,14 @@ def main():
                         native_control = run_orca(runtime, control_dir, timeout_seconds=180)
                         control_gcode = Path(native_control["gcode_path"]).read_bytes()
                     proof["native_flush_multiplier_effect"] = verify_native_flush_effect(
-                        control_gcode, raw)
+                        control_gcode, raw, research_diagnostics=True)
+                    print(json.dumps({"engine": "elegooslicer",
+                                      "native_flush_multiplier_effect": proof["native_flush_multiplier_effect"]},
+                                     sort_keys=True), flush=True)
+                    if not proof["native_flush_multiplier_effect"]["purge_extrusion_changed"]:
+                        raise ValueError(
+                            "Native Elegoo flushing had no measurable G-code purge E delta; "
+                            "inspect vendor command evidence and firmware topology above.")
                     proof["native_flush_multiplier_values"] = [0.5, 2.0]
                 proof["flush_requested_mm3"] = [120, 180] if args.probe_canvas_flush else None
                 if args.probe_canvas_flush:
@@ -406,7 +413,14 @@ def main():
                         native_control = run_orca(runtime, control_dir, timeout_seconds=180)
                         control_gcode = Path(native_control["gcode_path"]).read_bytes()
                     proof["native_flush_effect"] = verify_native_flush_effect(
-                        control_gcode, raw)
+                        control_gcode, raw, research_diagnostics=True)
+                    print(json.dumps({"engine": "elegooslicer",
+                                      "native_flush_effect": proof["native_flush_effect"]},
+                                     sort_keys=True), flush=True)
+                    if not proof["native_flush_effect"]["purge_extrusion_changed"]:
+                        raise ValueError(
+                            "Native Elegoo flushing had no measurable G-code purge E delta; "
+                            "inspect vendor command evidence and firmware topology above.")
             if args.seed_native_vectors:
                 from core.slicer_elegoo_material_audit import audit_elegoo_canvas_plate
                 proof["production_canvas_model_regions"] = audit_elegoo_canvas_plate(
