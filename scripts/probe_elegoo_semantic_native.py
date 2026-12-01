@@ -136,7 +136,11 @@ def main():
             seam_face="left", return_source=True)
         baseline, _ = remove_semantic_attribute(model, "seam")
         evidence = {}
-        for mode in ("random", "aligned", "nearest", "back"):
+        # Reviewed upstream PrintConfig.cpp also exposes aligned_back;
+        # its SeamPlacer uses an alternative normal-based visibility score
+        # while retaining explicit enforcer priority. Previously omitted
+        # from our left-face native investigation.
+        for mode in ("random", "aligned", "aligned_back", "nearest", "back"):
             comparisons = []
             for data in (baseline, model):
                 with tempfile.TemporaryDirectory(prefix="elegoo-seam-left-") as tmp:
