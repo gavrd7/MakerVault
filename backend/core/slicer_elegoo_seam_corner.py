@@ -131,7 +131,6 @@ def augment_elegoo_left_seam_for_native(source, *, width_mm=0.5):
                       "polygon": [point[:] for point in p["polygon"]]}
                      for p in region["patches"]]}
         for region in original_regions]
-    ]
     if any(region["slot"] != 0 for region in cloned_regions):
         raise ValueError("Unsupported mixed native seam blockers.")
     cloned_regions[0]["patches"].extend(side_patches)
