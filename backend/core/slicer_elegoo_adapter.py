@@ -51,6 +51,11 @@ def prepare_canvas_process(printer, process, filaments, colours):
     mapped = _document(process)
     if not isinstance(filaments, (tuple, list)) or not 2 <= len(filaments) <= 16:
         raise SlicerProfileError("Invalid Elegoo logical material palette.")
+    # CC2 CANVAS has four physical feeder lanes. The Orca-family schema can
+    # express more logical tools, but that cannot authorize a fifth CC2 lane.
+    # Do not infer a limit for other, future Elegoo machine families.
+    if machine.get("name") == "Elegoo Centauri Carbon 2 0.4 nozzle" and len(filaments) > 4:
+        raise SlicerProfileError("Centauri Carbon 2 CANVAS supports up to four filament lanes.")
     if not isinstance(colours, (tuple, list)) or len(colours) != len(filaments):
         raise SlicerProfileError("Incomplete Elegoo logical colour palette.")
     diameters, variants, swatches = [], [], []
