@@ -790,9 +790,9 @@ def _validate_plate_execution(job):
             if job.engine == "elegooslicer":
                 topology, _bindings, _palette = plan_native_multimaterial(
                     job, settings=settings)
-                if elegoo_combined_colour_support and len(_palette) != 2:
+                if elegoo_combined_colour_support and len(_palette) not in (2, 4):
                     raise ValueError(
-                        "Combined Elegoo CANVAS support and colour requires two native filaments.")
+                        "Combined Elegoo CANVAS support and colour requires two or four native filaments.")
                 if job.engine_version != "1.5.3.5" or topology != "single_nozzle_changer":
                     raise ValueError(
                         "Native Elegoo CANVAS execution is qualified on 1.5.3.5 "
