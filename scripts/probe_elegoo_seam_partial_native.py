@@ -14,6 +14,7 @@ import tempfile
 
 from core.slicer_plate_3mf import build_plate_3mf
 from core.slicer_elegoo_seam_offset import elegoo_seam_tool_offset
+from core.slicer_elegoo_seam_audit import audit_elegoo_seam
 from core.slicer_snapmaker_seam_audit import audit_snapmaker_seam
 from scripts.build_snapmaker_semantic_fixture import make
 from scripts.probe_elegoo_native import native_profiles
@@ -100,10 +101,9 @@ def main():
                 before, source, bed_width=220, bed_depth=220,
                 nozzle_xy_offset=offset, first_extrusion_start=True,
                 force_region_audit=True, research_diagnostics=True)
-            outcome = audit_snapmaker_seam(
+            outcome = audit_elegoo_seam(
                 after, source, bed_width=220, bed_depth=220,
-                nozzle_xy_offset=offset, first_extrusion_start=True,
-                force_region_audit=True, research_diagnostics=True)
+                nozzle_xy_offset=offset, research_diagnostics=True)
             delta = outcome["enforcer_matches"] - reference["enforcer_matches"]
             results[face] = {
                 "source_local_reference": reference,
@@ -122,7 +122,7 @@ def main():
         "engine":"elegooslicer","official_version":"1.5.3.5",
         "native_seam_partial_height_5_to_15mm":results,
         "printer_submission_verified":False},sort_keys=True),flush=True)
-    if not any(row.get("native_partial_seam_verified") for row in results.values()):
+    if len(results) != 4 or not all(row.get("native_partial_seam_verified") for row in results.values()):
         raise ValueError(
             "Native Elegoo partial-height seam annotation has no verified "
             "source-local effect; leave arbitrary surface masks disabled.")

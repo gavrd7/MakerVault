@@ -9,6 +9,7 @@ from django.test import SimpleTestCase
 
 from scripts.probe_elegoo_seam_partial_native import native_partial_face_project
 from core.slicer_snapmaker_seam_audit import audit_snapmaker_seam
+from core.slicer_elegoo_seam_audit import audit_elegoo_seam
 from core.slicer_material_gcode_audit import MaterialGcodeAuditError
 
 
@@ -26,10 +27,9 @@ class ElegooPartialHeightSeamAuditTests(SimpleTestCase):
         return ("\n".join(commands)+"\n").encode("ascii")
 
     def test_only_painted_height_range_is_used_to_certify_localization(self):
-        result = audit_snapmaker_seam(
+        result = audit_elegoo_seam(
             self.gcode(100.21), self.source, bed_width=220, bed_depth=220,
-            nozzle_xy_offset=(0.0,1.5),first_extrusion_start=True,
-            force_region_audit=True)
+            nozzle_xy_offset=(0.0,1.5))
         self.assertEqual(result["native_seam"], "regions")
         self.assertGreaterEqual(result["enforcer_layers"], 25)
         self.assertLess(result["enforcer_layers"], result["sampled_layers"])
@@ -45,7 +45,6 @@ class ElegooPartialHeightSeamAuditTests(SimpleTestCase):
         self.assertGreater(diagnosis["enforcer_layers"], 25)
         self.assertEqual(diagnosis["enforcer_matches"], 0)
         with self.assertRaises(MaterialGcodeAuditError):
-            audit_snapmaker_seam(
+            audit_elegoo_seam(
                 bad, self.source, bed_width=220, bed_depth=220,
-                nozzle_xy_offset=(0.0,1.5),first_extrusion_start=True,
-                force_region_audit=True)
+                nozzle_xy_offset=(0.0,1.5))

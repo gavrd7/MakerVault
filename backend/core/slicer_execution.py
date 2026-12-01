@@ -1708,17 +1708,16 @@ def process_queued_job(job_id):
             width, depth = trusted_plate_dimensions(job.printer_profile)
             try:
                 if "seam_paint" in elegoo_semantic_channels:
-                    from .slicer_snapmaker_seam_audit import audit_snapmaker_seam
+                    from .slicer_elegoo_seam_audit import audit_elegoo_seam
                     from .slicer_elegoo_seam_offset import elegoo_seam_tool_offset
                     # Official CC2 JSON extruder_offset=0x1.5 means G-code
                     # tool coordinates lie 1.5mm below nozzle/model Y.
                     # Audit the *printed nozzle* location, not the firmware
                     # carriage coordinate; do not weaken the locality limit.
                     nozzle_offset = elegoo_seam_tool_offset(profiles[0])
-                    audit_snapmaker_seam(
+                    audit_elegoo_seam(
                         output, source_models[0],
                         bed_width=width, bed_depth=depth,
-                        first_extrusion_start=True,
                         nozzle_xy_offset=nozzle_offset)
                 if "fuzzy_skin_paint" in elegoo_semantic_channels:
                     from .slicer_elegoo_fuzzy_audit import audit_elegoo_fuzzy_region

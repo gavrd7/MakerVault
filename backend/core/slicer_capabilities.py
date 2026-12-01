@@ -150,8 +150,14 @@ def native_capabilities(engine, version):
                        "offset is applied. Every production job must independently "
                        "pass strict first-positive-E outer-wall verification "
                        "in nozzle/model coordinates before G-code storage. "
-                       "Arbitrary painted patches, seam blockers, mixed paint "
-                       "and physical printer delivery remain unqualified."),
+                       "The official random-mode native blocker A/B passes on "
+                       "all four CC2 sides, and partial-height enforcers pass "
+                       "50/50 painted layers on each side. Enforcer verification "
+                       "uses original patch intersections at each deposited Z, "
+                       "not unpainted layers. K1 full-face tests pass 89/89 on "
+                       "each side; K2 requires a separate upstream cut-range "
+                       "compatibility resolution. Arbitrary mixed paint, "
+                       "partial blockers and physical delivery remain unqualified."),
         }
         result["fuzzy_skin_paint"] = {
             "status": "test_only",
