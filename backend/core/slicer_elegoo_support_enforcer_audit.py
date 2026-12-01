@@ -26,7 +26,8 @@ def audit_elegoo_support_enforcer(gcode, source, *, bed_width, bed_depth):
             "Invalid Elegoo support-enforcer source geometry.") from exc
     xyz = {"X": None, "Y": None, "Z": None}
     abs_xyz = abs_e = True
-    last_e = 0.0
+    e_by_tool = {}
+    active_tool = 0
     role = ""
     painted_support_moves = model_wall_moves = 0
     try:
@@ -41,6 +42,9 @@ def audit_elegoo_support_enforcer(gcode, source, *, bed_width, bed_depth):
             if not code:
                 continue
             op = code.split(None, 1)[0]
+            if op.startswith("T") and op[1:].isdigit():
+                active_tool = int(op[1:])
+                continue
             if op in ("G90", "G91"):
                 abs_xyz = op == "G90"
                 continue
@@ -54,7 +58,8 @@ def audit_elegoo_support_enforcer(gcode, source, *, bed_width, bed_depth):
                 raise MaterialGcodeAuditError("Nonfinite Elegoo support-enforcer G-code coordinate.")
             if op == "G92":
                 xyz.update({key: values[key] for key in xyz if key in values})
-                last_e = values.get("E", last_e)
+                if "E" in values:
+                    e_by_tool[active_tool] = values["E"]
                 continue
             old = xyz.copy()
             for key in xyz:
@@ -62,8 +67,9 @@ def audit_elegoo_support_enforcer(gcode, source, *, bed_width, bed_depth):
                     xyz[key] = values[key] if abs_xyz or old[key] is None else old[key] + values[key]
             if "E" not in values:
                 continue
-            delta = values["E"] - last_e if abs_e else values["E"]
-            last_e = values["E"] if abs_e else last_e + values["E"]
+            previous_e = e_by_tool.get(active_tool, 0.0)
+            delta = values["E"] - previous_e if abs_e else values["E"]
+            e_by_tool[active_tool] = values["E"] if abs_e else previous_e + values["E"]
             if (op not in ("G1", "G01") or delta <= 1e-6
                     or any(old[key] is None or xyz[key] is None for key in xyz)
                     or old["X"] == xyz["X"] and old["Y"] == xyz["Y"]):
