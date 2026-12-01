@@ -16,7 +16,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apprun", required=True, type=Path)
     p.add_argument("--profiles", required=True, type=Path)
-    p.add_argument("--kind", choices=("support", "support-blocker", "seam", "seam-faces", "seam-aligned-faces", "seam-production-faces", "seam-left-modes", "seam-left-mirror", "fuzzy", "fuzzy-local", "fuzzy-modes", "fuzzy-arachne", "support-fuzzy"), required=True)
+    p.add_argument("--kind", choices=("support", "support-blocker", "seam", "seam-faces", "seam-aligned-faces", "seam-production-faces", "seam-front-face", "seam-left-modes", "seam-left-mirror", "fuzzy", "fuzzy-local", "fuzzy-modes", "fuzzy-arachne", "support-fuzzy"), required=True)
     args = p.parse_args()
     originals = native_profiles(args.profiles, "cc2")
     if str(originals["printer"].get("support_mms")) != "1":
@@ -290,7 +290,7 @@ def main():
                 "Official native Elegoo left-face seam painting remains unqualified "
                 "under the examined native algorithms; see per-mode G-code evidence.")
         return
-    if args.kind in ("seam-aligned-faces", "seam-production-faces"):
+    if args.kind in ("seam-aligned-faces", "seam-production-faces", "seam-front-face"):
         # Compare two native settings without changing the user's mesh.
         # The confirmed production mapping uses random. Aligned is only a
         # research control because it failed the previous back-face audit.
@@ -304,9 +304,9 @@ def main():
         from core.slicer_elegoo_seam_offset import elegoo_seam_tool_offset
         nozzle_offset = elegoo_seam_tool_offset(originals["printer"])
         process = dict(originals["process"])
-        native_mode = "random" if args.kind == "seam-production-faces" else "aligned"
+        native_mode = "aligned" if args.kind == "seam-aligned-faces" else "random"
         process["seam_position"] = native_mode
-        for face in ("back", "right"):
+        for face in (("front",) if args.kind == "seam-front-face" else ("back", "right")):
             painted, source = make_semantic(
                 "seam", preserve_native_placement=True,
                 full_facet=True, seam_face=face, return_source=True)
@@ -341,7 +341,7 @@ def main():
         print(json.dumps({
             "engine": "elegooslicer", "official_version": "1.5.3.5",
             "examined_seam_mode": native_mode,
-            "production_seam_mode": args.kind == "seam-production-faces",
+            "production_seam_mode": args.kind != "seam-aligned-faces",
             "source_local_native_face_evidence": evidence,
             "printer_submission_verified": False,
         }, sort_keys=True), flush=True)
