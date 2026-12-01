@@ -56,6 +56,20 @@ class NativeElegooCanvasAdapterTests(SimpleTestCase):
         self.assertEqual(result["filament_colour"],
                          ["#111111", "#222222", "#333333"])
 
+    def test_cc2_has_four_real_canvas_lanes_not_sixteen_virtual_tools(self):
+        materials = self.materials + [
+            {"name": f"PLA {index}", "filament_diameter": ["1.75"],
+             "compatible_printers": [self.machine["name"]]}
+            for index in range(2, 4)
+        ]
+        swatches = ["#7C7D7E", "#FADD4D", "#2B83C5", "#DF4E66"]
+        result = json.loads(self.prepare(materials=materials, colours=swatches))
+        self.assertEqual(result["filament_self_index"], ["1", "2", "3", "4"])
+        with self.assertRaisesRegex(SlicerProfileError, "four filament lanes"):
+            self.prepare(
+                materials=materials + [self.materials[0]],
+                colours=swatches + ["#FFFFFF"])
+
     def test_valid_official_extruder_variants_are_not_hardcoded_to_one_name(self):
         materials = [self.materials[0],
                      {**self.materials[1],
