@@ -141,12 +141,14 @@ def native_capabilities(engine, version):
                        "1.5.3.5 CLI misplaced every painted left-face seam "
                        "(0/89 starts) under five official modes, so MakerVault "
                        "rejects that direction at admission instead of "
-                       "publishing incorrect G-code. Back/right faces continue "
-                       "through random native seam placement with per-job checks "
-                       "of the TRUE first positive-E perimeter start, not the "
-                       "midpoint of a potentially long first extrusion. Failing "
-                       "native results are never retained. Blockers and "
-                       "overlapping paint remain unqualified."),
+                       "publishing incorrect G-code. The official random-mode "
+                       "trial moved back-face seam starts toward the selected "
+                       "face on 75 of 89 layers but did NOT pass the stricter "
+                       "source-local audit; right-face output did pass. "
+                       "Production checks the true first positive-E perimeter "
+                       "start and rejects every unqualified result before "
+                       "storage. Blockers and overlapping paint remain "
+                       "unqualified."),
         }
         result["fuzzy_skin_paint"] = {
             "status": "test_only",
