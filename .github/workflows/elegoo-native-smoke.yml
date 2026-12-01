@@ -426,6 +426,16 @@ jobs:
           PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_seam_blocker_native.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES"
+      - name: Research original native seam enforcers limited to 5-15mm height bands
+        id: research_seam_partial_height
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_seam_partial_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES"
       - name: Qualify official Elegoo native fuzzy painting
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         shell: bash
@@ -514,6 +524,7 @@ jobs:
             echo "| Research native multi-face seam blockers and enforcers | ${{ steps.research_seam_multi_faces.outcome }} |"
             echo "| Research native left-face seam with adjacent corner patches | ${{ steps.research_seam_left_corner.outcome }} |"
             echo "| Qualify all four original native seam blockers using source-local A/B | ${{ steps.research_seam_blockers.outcome }} |"
+            echo "| Research partial-height native seam enforcers with source-local A/B | ${{ steps.research_seam_partial_height.outcome }} |"
             echo "| Research source-local native Elegoo fuzzy painting A/B | ${{ steps.research_fuzzy_local.outcome }} |"
             echo "| Research painted-only versus external native fuzzy engine modes | ${{ steps.research_fuzzy_modes.outcome }} |"
             echo "| Research original Elegoo object-local painted-only fuzzy override | ${{ steps.research_fuzzy_object_option.outcome }} |"
