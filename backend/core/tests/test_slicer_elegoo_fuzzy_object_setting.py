@@ -30,6 +30,24 @@ class NativeElegooFuzzyObjectSettingResearchTests(SimpleTestCase):
         validate_worker_3mf(
             changed, allow_elegoo_research_fuzzy_object=True)
 
+    def test_external_fuzzy_option_is_only_allowed_in_isolated_research(self):
+        source = make(
+            "fuzzy", preserve_native_placement=True, full_facet=True)
+        altered = with_native_object_fuzzy_option(
+            source, native_mode="external")
+        with self.assertRaises(WorkerError):
+            validate_worker_3mf(altered)
+        validate_worker_3mf(
+            altered, allow_elegoo_research_fuzzy_object=True)
+        with zipfile.ZipFile(io.BytesIO(altered)) as bundle:
+            root = ET.fromstring(bundle.read("Metadata/model_settings.config"))
+        self.assertEqual(
+            [row.get("value") for row in root.findall("./object/metadata")
+             if row.get("key") == "fuzzy_skin"],
+            ["external"])
+        with self.assertRaises(ValueError):
+            with_native_object_fuzzy_option(source, native_mode="allwalls")
+
     def test_fuzzy_object_option_cannot_be_inserted_twice(self):
         source = make(
             "fuzzy", preserve_native_placement=True, full_facet=True)
