@@ -43,7 +43,7 @@ def _native_face_tool_counts(gcode):
             if not command:
                 continue
             opcode = command.split(None, 1)[0]
-            if re.fullmatch(r"T\\d{1,2}", opcode):
+            if re.fullmatch(r"T\d{1,2}", opcode):
                 tool = int(opcode[1:])
                 continue
             if opcode in ("G90", "G91"):
