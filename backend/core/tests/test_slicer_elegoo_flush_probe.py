@@ -29,6 +29,22 @@ class NativeElegooFlushEffectTests(SimpleTestCase):
         with self.assertRaises(WorkerError):
             verify_native_flush_effect(flush_gcode(.05), flush_gcode(.05))
 
+    def test_unmodified_tower_does_not_prove_firmware_purge_is_unchanged(self):
+        # Official CC2 commands can request a purge in firmware, not in
+        # generated positive-E tower paths. Keep the two observations separate.
+        before = flush_gcode(.05).replace(
+            b"T1\n", b"M6211 T1 P100\nT1\n")
+        after = flush_gcode(.05).replace(
+            b"T1\n", b"M6211 T1 P400\nT1\n")
+        proof = verify_native_flush_effect(
+            before, after, research_diagnostics=True)
+        self.assertFalse(proof["purge_extrusion_changed"])
+        self.assertTrue(proof["native_vendor_command_examples_changed"])
+        self.assertEqual(proof["native_vendor_command_counts"], [1, 1])
+        self.assertFalse(proof["firmware_purge_verified"])
+        with self.assertRaises(WorkerError):
+            verify_native_flush_effect(before, after)
+
     def test_missing_tower_extrusion_or_toolchanges_fails(self):
         for before, after in (
                 (flush_gcode(.05, annotated=False), flush_gcode(.15)),
