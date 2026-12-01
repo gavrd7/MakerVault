@@ -41,9 +41,13 @@ class NativeElegooFlushEffectTests(SimpleTestCase):
         self.assertFalse(proof["purge_extrusion_changed"])
         self.assertTrue(proof["native_vendor_command_examples_changed"])
         self.assertEqual(proof["native_vendor_command_counts"], [1, 1])
+        self.assertTrue(proof["vendor_purge_length_changed"])
+        self.assertTrue(proof["native_purge_control_verified"])
         self.assertFalse(proof["firmware_purge_verified"])
-        with self.assertRaises(WorkerError):
-            verify_native_flush_effect(before, after)
+        strict = verify_native_flush_effect(before, after)
+        self.assertTrue(strict["native_purge_control_verified"])
+        self.assertEqual(strict["vendor_purge_before_by_tool"][1]["total_length_mm"], 100)
+        self.assertEqual(strict["vendor_purge_after_by_tool"][1]["total_length_mm"], 400)
 
     def test_missing_tower_extrusion_or_toolchanges_fails(self):
         for before, after in (
