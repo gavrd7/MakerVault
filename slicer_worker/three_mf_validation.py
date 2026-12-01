@@ -392,7 +392,7 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                         used_keys.add(key)
                         continue
                     if (allow_elegoo_research_fuzzy_object and key == "fuzzy_skin"
-                            and value == "none" and native_tool_count is None
+                            and value in ("none", "external") and native_tool_count is None
                             and len(objects) == 1 and key not in used_keys):
                         used_keys.add(key)
                         continue
