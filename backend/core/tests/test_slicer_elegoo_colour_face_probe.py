@@ -52,7 +52,7 @@ def four_face_gcode(*, reverse=False):
                 lines.append(f"G1 X{x + (i % 2)} Y{y} E0.05")
             else:
                 lines.append(f"G1 X{x} Y{y + (i % 2)} E0.05")
-    return ("\\n".join(lines) + "\\n").encode()
+    return ("\n".join(lines) + "\n").encode()
 
 
 class ElegooFourColourFaceTests(SimpleTestCase):
