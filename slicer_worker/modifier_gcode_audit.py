@@ -247,9 +247,9 @@ def _inside_section(x, y, edges, tolerance=0.15):
 def audit_modifier_positive_e(gcode, project, engine, *, translation_xy=(0.0, 0.0)):
     """Require native modifier coverage and strictly empty negative-volume interiors.
 
-    Bambu's output project can prove a whole-assembly XY translation. Only
-    the verified translation of every native region is used in this audit;
-    other engines retain their original input coordinate frame.
+    Bambu can prove a whole-assembly XY translation. Official Elegoo can
+    supply a bounded *inverse* native carriage-to-nozzle offset from the
+    trusted machine preset. Other engines retain their original frame.
     """
     max_bytes = (90 if engine == "snapmakerorca" else 64) * 1024 * 1024
     if not isinstance(gcode, bytes) or not 0 < len(gcode) <= max_bytes:
@@ -257,7 +257,9 @@ def audit_modifier_positive_e(gcode, project, engine, *, translation_xy=(0.0, 0.
     if (not isinstance(translation_xy, tuple) or len(translation_xy) != 2
             or any(type(value) not in (int, float) or not math.isfinite(value)
                    or abs(value) > 256 for value in translation_xy)
-            or (engine != "bambustudio" and translation_xy != (0.0, 0.0))):
+            or (engine == "elegooslicer" and any(abs(v) > 25 for v in translation_xy))
+            or (engine not in ("bambustudio", "elegooslicer")
+                and translation_xy != (0.0, 0.0))):
         raise WorkerError("Unverified modifier audit coordinate translation.")
     boxes, kinds, meshes = modifier_bounds(project, engine, include_meshes=True)
 

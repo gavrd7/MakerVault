@@ -86,10 +86,23 @@ def main():
     edited = {**source, "modifier_volumes": [volume]}
     project, after = native_output(
         args.apprun.resolve(strict=True), official, edited, mesh, modified=True)
-    seam = audit_elegoo_seam(after, (edited, mesh), **BED,
-                             nozzle_xy_offset=offset)
+    # Modifier audit uses (G-code XY - translation), unlike seam audit,
+    # which adds the native carriage->nozzle offset. Preserve this sign.
     volume_proof = audit_modifier_positive_e(
-        after, project, "elegooslicer", translation_xy=offset)
+        after, project, "elegooslicer",
+        translation_xy=tuple(-value for value in offset))
+    seam = audit_elegoo_seam(
+        after, (edited, mesh), **BED, nozzle_xy_offset=offset,
+        research_diagnostics=True)
+    if not seam["native_seam_qualified"]:
+        print(json.dumps({
+            "native_version": "1.5.3.5", "kind": args.kind,
+            "unqualified_seam_diagnostics": seam,
+            "regional_volume": volume_proof,
+            "physical_printer_verified": False,
+        }, sort_keys=True), flush=True)
+        raise ValueError(
+            "Native Elegoo region changes must preserve source-local seam starts.")
     effect = {}
     if args.kind == "modifier":
         before = regional_extrusion(baseline)
