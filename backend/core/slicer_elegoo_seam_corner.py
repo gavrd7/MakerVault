@@ -67,6 +67,9 @@ def augment_elegoo_left_seam_for_native(source, *, width_mm=0.5):
             or width_mm != 0.5):
         raise ValueError("Unqualified Elegoo native seam corner mapping.")
     item, raw = source
+    from .slicer_elegoo_combined import _elegoo_native_identity_placement
+    if not _elegoo_native_identity_placement(item):
+        raise ValueError("This native left-seam strategy requires upright, unscaled source geometry.")
     paint, face = snapmaker_seam_direction(item)
     if face != "left" or paint["version"] != 2:
         raise ValueError("Elegoo native corner strategy needs one painted left face.")
