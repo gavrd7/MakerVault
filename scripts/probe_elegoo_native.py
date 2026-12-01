@@ -390,7 +390,7 @@ def main():
                     print(json.dumps({"engine": "elegooslicer",
                                       "native_flush_multiplier_effect": proof["native_flush_multiplier_effect"]},
                                      sort_keys=True), flush=True)
-                    if not proof["native_flush_multiplier_effect"]["purge_extrusion_changed"]:
+                    if not proof["native_flush_multiplier_effect"]["native_purge_control_verified"]:
                         raise ValueError(
                             "Native Elegoo flushing had no measurable G-code purge E delta; "
                             "inspect vendor command evidence and firmware topology above.")
@@ -417,7 +417,7 @@ def main():
                     print(json.dumps({"engine": "elegooslicer",
                                       "native_flush_effect": proof["native_flush_effect"]},
                                      sort_keys=True), flush=True)
-                    if not proof["native_flush_effect"]["purge_extrusion_changed"]:
+                    if not proof["native_flush_effect"]["native_purge_control_verified"]:
                         raise ValueError(
                             "Native Elegoo flushing had no measurable G-code purge E delta; "
                             "inspect vendor command evidence and firmware topology above.")
