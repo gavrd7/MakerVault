@@ -439,6 +439,11 @@ def _validate_plate_execution(job):
             "Slice; one model with two mapped filaments is supported. "
             "Painted colours cannot be discarded by the single-material engine."
         )
+    from .slicer_elegoo_combined import eligible_canvas_colour_support
+    elegoo_combined_colour_support = (job.engine == "elegooslicer" and
+        eligible_canvas_colour_support(
+            objects, version=job.engine_version,
+            multimaterial=settings.get("multi_material_test")))
     if job.engine == "elegooslicer" and objects:
         from .slicer_support_painting import validate_support_paint
         from .slicer_snapmaker_adapter import semantic_channels
@@ -450,7 +455,8 @@ def _validate_plate_execution(job):
                 continue
             try:
                 if (job.engine_version != "1.5.3.5" or len(objects) != 1
-                        or settings.get("multi_material_test") is True
+                        or (settings.get("multi_material_test") is True
+                            and not elegoo_combined_colour_support)
                         or len(channels) != 1
                         or (item.get("variable_layer_profile") or {}).get("bands")
                         or item.get("modifier_volumes") or item.get("process_overrides")):
@@ -491,7 +497,9 @@ def _validate_plate_execution(job):
                                job.engine_version == "2.9.7" and
                                2 <= len(objects) <= 12)
         if ((len(objects) != 1 and not (prusa_multi_support or snapmaker_group)) or
-                (settings.get("multi_material_test") and job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"})):
+                (settings.get("multi_material_test") and
+                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"}
+                 and not elegoo_combined_colour_support)):
             raise SlicerExecutionError(
                 "Support painting test requires one upright model (Creality: one two-colour CFS model).")
         if prusa_multi_support:
@@ -782,6 +790,9 @@ def _validate_plate_execution(job):
             if job.engine == "elegooslicer":
                 topology, _bindings, _palette = plan_native_multimaterial(
                     job, settings=settings)
+                if elegoo_combined_colour_support and len(_palette) != 2:
+                    raise ValueError(
+                        "Combined Elegoo CANVAS support and colour requires two native filaments.")
                 if job.engine_version != "1.5.3.5" or topology != "single_nozzle_changer":
                     raise ValueError(
                         "Native Elegoo CANVAS execution is qualified on 1.5.3.5 "
@@ -1049,6 +1060,11 @@ def process_queued_job(job_id):
                 channel for obj in plate if isinstance(obj, dict)
                 for channel in semantic_channels(obj)
             }
+        from .slicer_elegoo_combined import eligible_canvas_colour_support
+        elegoo_combined_colour_support = (
+            job.engine == "elegooslicer" and
+            eligible_canvas_colour_support(
+                plate, version=job.engine_version, multimaterial=is_multi_test))
         elegoo_support = "support_paint" in elegoo_semantic_channels
         snapmaker_semantic = None
         if job.engine == "snapmakerorca" and plate:
@@ -1599,6 +1615,7 @@ def process_queued_job(job_id):
                                      job.engine == "crealityprint"),
             native_modifier_project=has_native_modifiers and not snapmaker_painted and job.engine != "prusaslicer",
             snapmaker_painted_project=snapmaker_painted,
+            elegoo_colour_support_project=elegoo_combined_colour_support,
             **({"prusa_placed_stl": True} if prusa_placed_stl else {}),
         )
         if material_result is not None:
