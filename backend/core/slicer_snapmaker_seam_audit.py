@@ -122,6 +122,7 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None,
     needs_width = direction is None and any(region["slot"] == 1 for region in paint["regions"])
     first_by_layer = {}
     research_xy = {}
+    research_extent = [math.inf, -math.inf, math.inf, -math.inf]
     try:
         for idx, raw in enumerate(io.BytesIO(gcode)):
             if idx >= 2_000_000 or len(raw) > 16384:
@@ -176,6 +177,11 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None,
                     math.hypot(xyz["X"]-previous["X"],
                                xyz["Y"]-previous["Y"]) < .001):
                 continue
+            if research_diagnostics:
+                research_extent[0] = min(research_extent[0], previous["X"], xyz["X"])
+                research_extent[1] = max(research_extent[1], previous["X"], xyz["X"])
+                research_extent[2] = min(research_extent[2], previous["Y"], xyz["Y"])
+                research_extent[3] = max(research_extent[3], previous["Y"], xyz["Y"])
             layer = round(xyz["Z"], 3)
             if layer in first_by_layer:
                 continue
@@ -238,6 +244,9 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None,
             "source_bounds_xy": [
                 round(xmin, 3), round(xmax, 3),
                 round(ymin, 3), round(ymax, 3)],
+            "native_outer_wall_extent_xy": [
+                round(value, 3) if math.isfinite(value) else None
+                for value in research_extent],
             "printer_submission_verified": False,
         }
     if blocker and not qualified:
