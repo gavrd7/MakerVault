@@ -172,6 +172,8 @@ def main():
                         help="Test two genuinely different official ECC2 native material profiles")
     parser.add_argument("--probe-canvas-tower", action="store_true",
                         help="Observe native CANVAS tower positioning with the production material vectors")
+    parser.add_argument("--probe-canvas-flush-multiplier", action="store_true",
+                        help="Compare official CANVAS native purge with two different flush multipliers")
     parser.add_argument("--probe-canvas-flush", action="store_true",
                         help="Observe explicit native directional flush settings in CANVAS output")
     parser.add_argument("--seed-native-vectors", action="store_true",
@@ -187,7 +189,7 @@ def main():
     args = parser.parse_args()
     if args.distinct_canvas_filaments and not (args.seed_native_vectors and args.two_tool_plate):
         parser.error("Distinct CANVAS filament qualification requires production vector preparation")
-    if (args.probe_canvas_tower or args.probe_canvas_flush) and not (args.seed_native_vectors and args.two_tool_plate):
+    if (args.probe_canvas_tower or args.probe_canvas_flush or args.probe_canvas_flush_multiplier) and not (args.seed_native_vectors and args.two_tool_plate):
         parser.error("Native CANVAS tower/flush research needs the production two-tool vectors")
     if args.seed_native_vectors and not args.two_tool_plate:
         parser.error("Native material vector experiment requires a two-tool plate")
@@ -279,6 +281,8 @@ def main():
             "wipe_tower_x": ["105"],
             "wipe_tower_y": ["160"],
         })
+    if args.probe_canvas_flush_multiplier:
+        profiles["process"]["flush_multiplier"] = ["2.0"]
     if args.probe_canvas_flush:
         from core.slicer_flush_settings import apply_orca_flush_settings
         from types import SimpleNamespace
@@ -346,7 +350,7 @@ def main():
             proof["distinct_native_filaments"] = args.distinct_canvas_filaments
             if not proof["native_cc2_m6211_present"]:
                 raise ValueError("Official native CC2 MMS change macro was lost")
-            if args.probe_canvas_tower or args.probe_canvas_flush:
+            if args.probe_canvas_tower or args.probe_canvas_flush or args.probe_canvas_flush_multiplier:
                 from slicer_worker.material_gcode_audit import summarize_bambu_flush_signal
                 proof["canvas_native_purge_diagnostics"] = summarize_bambu_flush_signal(raw)
                 proof["requested_tower_xy"] = [105, 160] if args.probe_canvas_tower else None
@@ -368,6 +372,22 @@ def main():
                         control_gcode = Path(native_control["gcode_path"]).read_bytes()
                     proof["native_tower_translation"] = verify_native_tower_translation(
                         control_gcode, raw, delta_x=60, delta_y=0)
+                if args.probe_canvas_flush_multiplier:
+                    from slicer_worker.elegoo_native_flush_probe import verify_native_flush_effect
+                    with tempfile.TemporaryDirectory(prefix="elegoo-flush-multiplier-control-") as control_tmp:
+                        control_dir = Path(control_tmp)
+                        for name in ("input.3mf", "printer.json", "filament.json",
+                                     "process.json", "filament-0.json", "filament-1.json"):
+                            shutil.copyfile(workdir / name, control_dir / name)
+                        control = json.loads((control_dir / "process.json").read_text())
+                        control["flush_multiplier"] = ["0.5"]
+                        (control_dir / "process.json").write_text(
+                            json.dumps(control, separators=(",", ":")), encoding="utf-8")
+                        native_control = run_orca(runtime, control_dir, timeout_seconds=180)
+                        control_gcode = Path(native_control["gcode_path"]).read_bytes()
+                    proof["native_flush_multiplier_effect"] = verify_native_flush_effect(
+                        control_gcode, raw)
+                    proof["native_flush_multiplier_values"] = [0.5, 2.0]
                 proof["flush_requested_mm3"] = [120, 180] if args.probe_canvas_flush else None
                 if args.probe_canvas_flush:
                     from slicer_worker.elegoo_native_flush_probe import verify_native_flush_effect
