@@ -112,10 +112,9 @@ def main():
                 before, source, bed_width=220, bed_depth=220,
                 nozzle_xy_offset=offset, first_extrusion_start=True,
                 force_region_audit=True, research_diagnostics=True)
-            outcome = audit_snapmaker_seam(
+            outcome = audit_elegoo_seam(
                 after, source, bed_width=220, bed_depth=220,
-                nozzle_xy_offset=offset, first_extrusion_start=True,
-                force_region_audit=True, research_diagnostics=True)
+                nozzle_xy_offset=offset, research_diagnostics=True)
             delta = outcome["enforcer_matches"] - reference["enforcer_matches"]
             suppression = reference["blocker_matches"] - outcome["blocker_matches"]
             passed = outcome["native_seam_qualified"]

@@ -134,7 +134,7 @@ def native_capabilities(engine, version):
         }
         result["seam_paint"] = {
             "status": "test_only",
-            "reason": ("One V2 vertical seam-face enforcer on an upright native "
+            "reason": ("Fingerprint-verified V2 seam enforcers and blockers on an upright native "
                        "Elegoo 1.5.3.5 source model. The original user-painted "
                        "3MF facets and unchanged official slicer are used on "
                        "ALL FOUR model sides; no synthetic enforcer surfaces "
@@ -156,8 +156,11 @@ def native_capabilities(engine, version):
                        "uses original patch intersections at each deposited Z, "
                        "not unpainted layers. K1 full-face tests pass 89/89 on "
                        "each side; K2 requires a separate upstream cut-range "
-                       "compatibility resolution. Arbitrary mixed paint, "
-                       "partial blockers and physical delivery remain unqualified."),
+                       "compatibility restriction. Partial blockers on all four faces "
+                       "pass with at most one blocked start in 50 layers; mixed "
+                       "opposing masks pass 89/89 enforced starts and zero blocked "
+                       "starts. All production masks use actual-Z region auditing. "
+                       "Physical delivery remains separately unqualified."),
         }
         result["fuzzy_skin_paint"] = {
             "status": "test_only",
