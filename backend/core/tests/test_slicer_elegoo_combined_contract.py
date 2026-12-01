@@ -1,0 +1,53 @@
+"""Eligibility for the actual official-binary-qualified CANVAS colour/support path."""
+from django.test import SimpleTestCase
+
+from core.slicer_elegoo_combined import eligible_canvas_colour_support
+
+
+def source():
+    return [{
+        "colour_paint": {
+            "version": 2,
+            "palette": [{"slot_id": "lane-1", "slot_index": 1}],
+            "regions": [{"slot": 0, "patches": [{"face": 16}]}],
+        },
+        "support_paint": {
+            "version": 2,
+            "regions": [{"slot": 0, "patches": [{"face": 20}]}],
+        },
+    }]
+
+
+def eligible(items):
+    return eligible_canvas_colour_support(
+        items, version="1.5.3.5", multimaterial=True)
+
+
+class ElegooCombinedCanvasEligibilityTests(SimpleTestCase):
+    def test_qualified_dual_colour_and_support_enforcer(self):
+        self.assertTrue(eligible(source()))
+
+    def test_other_versions_and_unmarked_jobs_do_not_activate(self):
+        self.assertFalse(eligible_canvas_colour_support(
+            source(), version="1.5.3.4", multimaterial=True))
+        self.assertFalse(eligible_canvas_colour_support(
+            source(), version="1.5.3.5", multimaterial=False))
+
+    def test_unqualified_mixed_edits_and_blockers_stay_guarded(self):
+        for mutation in (
+            {"support_paint": {"version": 2,
+                               "regions": [{"slot": 1, "patches": []}]}},
+            {"colour_paint": {"version": 2,
+                              "palette": [{"slot_id": "a"}, {"slot_id": "b"}],
+                              "regions": [{"slot": 0, "patches": []}]}},
+            {"seam_paint": {"version": 2, "regions": [{"slot": 0}]}},
+            {"fuzzy_skin_paint": {"version": 2, "regions": [{"slot": 0}]}},
+            {"modifier_volumes": [{"kind": "negative"}]},
+            {"variable_layer_profile": {"bands": [{"from_mm": 0}]}},
+            {"process_overrides": {"wall_loops": 5}},
+        ):
+            with self.subTest(mutation=mutation):
+                obj = {**source()[0], **mutation}
+                self.assertFalse(eligible([obj]))
+        self.assertFalse(eligible(source() * 2))
+        self.assertFalse(eligible([]))
