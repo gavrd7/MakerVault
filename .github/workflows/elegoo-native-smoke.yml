@@ -198,7 +198,6 @@ jobs:
       - name: Research native CC2 CANVAS directional flushing
         id: research_flush
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -211,7 +210,6 @@ jobs:
       - name: Research native CC2 flush multiplier separately from matrix
         id: research_flush_multiplier
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
