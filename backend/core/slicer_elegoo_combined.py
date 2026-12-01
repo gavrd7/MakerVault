@@ -1,6 +1,6 @@
 """Exact native 1.5.3.5 CANVAS colour + support contract.
 
-The official CC2 AppRun demonstrated that two material tools can deposit on
+The official CC2 AppRun demonstrated that two or four tools can deposit on
 one model while a separate underside support enforcer retains source-local
 support extrusion. This is a narrow, native *software* qualification only.
 Other masks, tools, geometry or physical printer behaviour are not inferred.
@@ -8,7 +8,7 @@ Other masks, tools, geometry or physical printer behaviour are not inferred.
 
 
 def eligible_canvas_colour_support(objects, *, version, multimaterial):
-    """One V2 two-colour model and one disjoint manual support enforcer.
+    """One V2 two-/four-colour model with one disjoint manual support enforcer.
 
     This is a lightweight admission check. The existing owner-scoped paint
     validators, 3MF facet validator and post-slice source-local G-code audits
@@ -25,7 +25,7 @@ def eligible_canvas_colour_support(objects, *, version, multimaterial):
             or colour.get("version") != 2 or support.get("version") != 2
             or colour.get("faces") or support.get("faces")
             or not isinstance(colour.get("regions"), list) or not colour["regions"]
-            or not isinstance(colour.get("palette"), list) or len(colour["palette"]) != 1
+            or not isinstance(colour.get("palette"), list) or len(colour["palette"]) not in (1, 3)
             or not isinstance(support.get("regions"), list) or not support["regions"]
             or any(not isinstance(region, dict) or region.get("slot") != 0
                    for region in support["regions"])
