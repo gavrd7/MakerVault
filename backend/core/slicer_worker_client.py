@@ -321,7 +321,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                 or engine != "elegooslicer" or version != "1.5.3.5"
                 or model_format != "3mf"
                 or not isinstance(filament_profiles, (tuple, list))
-                or len(filament_profiles) != 2
+                or len(filament_profiles) not in (2, 4)
                 or native_modifier_project or snapmaker_painted_project
                 or creality_native_project or orca_streamed_plate
                 or creality_model_stls is not None):
