@@ -112,7 +112,7 @@ def _encode(raw, limit):
 def run_remote_job(job_id, engine, version, model, printer_profile, filament_profile, process_profile, *, timeout_seconds=900, native_timeout_seconds=300, orca_streamed_plate=False, creality_placed_stl=False, model_format="stl", filament_profiles=None,
                    creality_model_stls=None, creality_tool_ids=None,
                    creality_native_project=False, native_modifier_project=False, prusa_placed_stl=False,
-                   snapmaker_painted_project=False,
+                   snapmaker_painted_project=False, elegoo_colour_support_project=False,
                    prusa_offline_mmu=None, prusa_offline_xl=None,
                    prusa_offline_colour=None, prusa_offline_xl_colour=None,
                    prusa_offline_multi_colour=None):
@@ -316,6 +316,17 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                 or orca_streamed_plate or creality_model_stls is not None):
             raise SlicerWorkerError("Unverified Snapmaker native painted project transport.")
         payload["snapmaker_painted_project"] = True
+    if elegoo_colour_support_project:
+        if (elegoo_colour_support_project is not True
+                or engine != "elegooslicer" or version != "1.5.3.5"
+                or model_format != "3mf"
+                or not isinstance(filament_profiles, (tuple, list))
+                or len(filament_profiles) != 2
+                or native_modifier_project or snapmaker_painted_project
+                or creality_native_project or orca_streamed_plate
+                or creality_model_stls is not None):
+            raise SlicerWorkerError("Unsupported native Elegoo combined colour/support transport.")
+        payload["elegoo_colour_support_project"] = True
     if creality_native_project:
         if (creality_native_project is not True or engine != "crealityprint"
                 or model_format != "3mf" or creality_model_stls is not None
