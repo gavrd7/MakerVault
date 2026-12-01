@@ -536,7 +536,9 @@ def _validate_plate_execution(job):
                 prusa_multi_support or snapmaker_group or elegoo_multi_support)
                 else objects[:1]):
             overrides = item.get("process_overrides") or {}
-            if overrides and job.engine != "snapmakerorca":
+            if overrides and job.engine != "snapmakerorca" and not (job.engine == "elegooslicer" and
+                    eligible_elegoo_paint_infill(objects, version=job.engine_version,
+                                                multimaterial=settings.get("multi_material_test"))):
                 raise SlicerExecutionError(
                     "Support painting with per-object overrides is not verified.")
             if (job.engine == "snapmakerorca" and
@@ -582,7 +584,9 @@ def _validate_plate_execution(job):
                     prusa_qualified_seam_direction(item)
                 except ValueError as exc:
                     raise SlicerExecutionError(str(exc)) from exc
-            if item.get("process_overrides") and job.engine != "snapmakerorca":
+            if item.get("process_overrides") and job.engine != "snapmakerorca" and not (job.engine == "elegooslicer" and
+                    eligible_elegoo_paint_infill(objects, version=job.engine_version,
+                                                multimaterial=settings.get("multi_material_test"))):
                 raise SlicerExecutionError("Seam painting with per-object overrides is not yet verified.")
             if (any(abs(float(value)) > 0.000001 for value in
                     item.get("rotation_xyz_deg", [0, 0]))
@@ -618,7 +622,9 @@ def _validate_plate_execution(job):
             raise SlicerExecutionError(
                 "Prusa 2.9.7 multi-model fuzzy skin requires at least one painted model.")
         for item in (objects if prusa_multi_fuzzy or snapmaker_group else objects[:1]):
-            if item.get("process_overrides") and job.engine != "snapmakerorca":
+            if item.get("process_overrides") and job.engine != "snapmakerorca" and not (job.engine == "elegooslicer" and
+                    eligible_elegoo_paint_infill(objects, version=job.engine_version,
+                                                multimaterial=settings.get("multi_material_test"))):
                 raise SlicerExecutionError(
                     "Fuzzy skin painting with per-object overrides is not verified.")
             if (any(abs(float(value)) > 0.000001 for value in
