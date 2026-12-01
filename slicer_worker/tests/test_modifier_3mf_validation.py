@@ -112,6 +112,35 @@ def composite_fixture(*, negative=False, bad_metadata=False):
         return raw.getvalue()
 
 
+class ElegooPaintedPositiveModifierContractTests(unittest.TestCase):
+    @staticmethod
+    def seam_project():
+        sample = fixture()
+        with zipfile.ZipFile(io.BytesIO(sample)) as source:
+            content = {name: source.read(name) for name in source.namelist()}
+        root = ET.fromstring(content["3D/3dmodel.model"])
+        ns = "{" + NS + "}"
+        normal = root.find(ns + "resources/" + ns + "object[@id='2']")
+        normal.find(ns + "mesh/" + ns + "triangles")[0].set("paint_seam", "4")
+        content["3D/3dmodel.model"] = ET.tostring(root)
+        with io.BytesIO() as stream:
+            with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as out:
+                for name, data in content.items():
+                    out.writestr(name, data)
+            return stream.getvalue()
+
+    def test_only_one_positive_modifier_with_original_painted_mesh(self):
+        from slicer_worker.modifier_3mf_validation import validate_elegoo_seam_modifier_3mf
+        good = self.seam_project()
+        validate_elegoo_seam_modifier_3mf(good)
+        with self.assertRaises(WorkerError):
+            validate_worker_3mf(good, allow_native_modifier_fixture=True)
+        for rejected in (fixture(), composite_fixture(negative=True),
+                         composite_fixture(), fixture(printable_modifier=True)):
+            with self.subTest(rejected=rejected[:32]), self.assertRaises(WorkerError):
+                validate_elegoo_seam_modifier_3mf(rejected)
+
+
 class NativeModifierFixtureValidationTests(unittest.TestCase):
     def test_nested_modifiers_denied_by_default_and_explicitly_admitted(self):
         data = fixture()

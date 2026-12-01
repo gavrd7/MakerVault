@@ -46,10 +46,22 @@ evidence. This does **not** establish every possible mixed plate:
   upright, unscaled, single-material model with no additional channel or
   modifier, using the normal 3MF worker validator and *both* independent
   source-local painting and actual positive-E layer audits.
-- semantic painting **with modifiers or negative volumes**: nested modifier
-  source geometry and painting facet identities require joint native 3MF
-  acceptance and independent post-slice geometry/seam/support audits.
-  Combining two individually passing tests is not a sufficient proof.
+- single-source semantic painting **with per-object infill**: official
+  source-identical A/B tests at 5% and 60% infill independently retained
+  painted support, seam and fuzzy effects. The qualified `sparse_infill_density`
+  setting alone is accepted for each single channel; no other object override,
+  mixed paint, modifier or layer combination is implied.
+- seam enforcer **with one positive modifier**: official 1.5.3.5 G-code
+  retained 89/89 seam starts and increased extrusion in the changed region by
+  1.87×, with the control region unchanged. Production admits one unrotated
+  independent world-space *box*, using one validated infill modifier and one
+  upright, single-material seam-painted source. The native 3MF is validated
+  twice in the worker, and the worker and backend retain independent positive-E
+  modifier and source-local seam audits.
+- seam enforcer **with negative volume**: the native subtraction test removed
+  expected interior deposition but seam starts fell to 49/89. The combined
+  path remains blocked. Arbitrary positive modifiers, other painted channels,
+  scaled/rotated parts and nested mixed features need separate qualification.
 - arbitrary multiple printed models, arbitrary transforms or multi-material
   mixed settings are not approved by the narrower source-local fixtures.
 
