@@ -34,7 +34,14 @@ class ElegooCombinedCanvasEligibilityTests(SimpleTestCase):
             {"slot_id": "lane-2", "slot_index": 2},
             {"slot_id": "lane-3", "slot_index": 3},
         ]
+        obj["colour_paint"]["regions"] = [
+            {"slot": slot, "patches": [{"face": 16 + slot}]}
+            for slot in range(3)]
         self.assertTrue(eligible([obj]))
+        obj["colour_paint"]["regions"].pop()
+        self.assertFalse(eligible([obj]))
+        obj["colour_paint"]["regions"].append(
+            {"slot": 2, "patches": [{"face": 18}]})
         obj["colour_paint"]["palette"].append(
             {"slot_id": "lane-4", "slot_index": 4})
         self.assertFalse(eligible([obj]))
