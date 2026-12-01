@@ -121,6 +121,7 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None,
     wall_width = None
     needs_width = direction is None and any(region["slot"] == 1 for region in paint["regions"])
     first_by_layer = {}
+    research_xy = {}
     try:
         for idx, raw in enumerate(io.BytesIO(gcode)):
             if idx >= 2_000_000 or len(raw) > 16384:
@@ -193,6 +194,9 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None,
                 first_by_layer[layer] = ((previous["X"], previous["Y"]), wall_width)
                 continue
             axis = "Y" if direction in ("front", "back") else "X"
+            if research_diagnostics:
+                research_xy[layer] = (previous["X"], previous["Y"],
+                                       xyz["X"], xyz["Y"])
             # Seam is the START of the first positive-E outer-wall stroke,
             # not its midpoint. Keep the historical U1 audit unchanged until
             # separately reviewed; Elegoo's native source-local acceptance
@@ -225,6 +229,15 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None,
             "within_five_mm": sum(distance <= 5 for distance in distances),
             "distance_min_mm": min(distances, default=None),
             "distance_max_mm": max(distances, default=None),
+            # Quantized representative samples; no raw toolpath is copied
+            # into production state or saved from research.
+            "first_start_xy": [
+                [round(xy[0], 3), round(xy[1], 3),
+                 round(xy[2], 3), round(xy[3], 3)]
+                for xy in list(research_xy.values())[:5]],
+            "source_bounds_xy": [
+                round(xmin, 3), round(xmax, 3),
+                round(ymin, 3), round(ymax, 3)],
             "printer_submission_verified": False,
         }
     if blocker and not qualified:
