@@ -28,7 +28,7 @@ def audit_elegoo_canvas_plate(output, source_models, native_tool_indices, *,
         if not isinstance(tool_bindings, dict) or printer_id is None:
             raise MaterialGcodeAuditError(
                 "Elegoo painted source requires explicit owned slot-to-tool assignments.")
-        from .slicer_native_material_palette import native_colour_tool_maps
+        from .slicer_native_colour_bindings import native_colour_tool_maps
         from .slicer_material_routing import MaterialRoutingError
         try:
             paint_tools = native_colour_tool_maps(
