@@ -1,8 +1,11 @@
 name: PrusaSlicer reviewed bundle + isolated worker acceptance
 
 # Expensive genuine native acceptance is opt-in, using the exact
-# independently verified permanent public Prusa 2.9.7 runtime archive.
-# Its content SHA is pinned independently of release metadata.
+# independently verified Prusa 2.9.7 runtime archive. The historical
+# prusa-runtime-v2.9.7-450d70d release was deleted; do NOT substitute an
+# unverified binary or require this missing archive for unrelated PRs.
+# Keep it opt-in on other branches until the exact reviewed asset is restored.
+# Its content SHA remains pinned independently of release metadata.
 on:
   workflow_dispatch:
   push:
@@ -17,7 +20,7 @@ permissions:
 
 jobs:
   native-install-and-slice:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && (github.head_ref == 'feature/slicer-prusa-engine' || github.head_ref == 'feature/prusa-makervault-parity' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-native-ci'))) || contains(github.event.head_commit.message, '[prusa-package-smoke]') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && (github.head_ref == 'feature/slicer-prusa-engine' || github.head_ref == 'feature/prusa-makervault-parity' || contains(github.event.pull_request.labels.*.name, 'full-native-ci'))) || contains(github.event.head_commit.message, '[prusa-package-smoke]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
