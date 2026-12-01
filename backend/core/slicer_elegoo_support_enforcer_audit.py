@@ -1,0 +1,99 @@
+"""Source-local G-code audit for Elegoo native manual support enforcers.
+
+Count actual positive-E support lines strictly beneath user-painted horizontal
+source facets. Neither generated supports elsewhere on the plate nor a tool
+selection/purge tower can stand in for an enforcer. The unchanged native
+Elegoo CLI remains responsible for generating every toolpath.
+"""
+import io
+import math
+
+from .slicer_elegoo_support_blocker_audit import _blocked_columns, _GRID, _WORD
+from .slicer_material_gcode_audit import MaterialGcodeAuditError
+from .slicer_prusa_spatial_layers import _bounds
+
+
+def audit_elegoo_support_enforcer(gcode, source, *, bed_width, bed_depth):
+    if (not isinstance(gcode, bytes) or not 0 < len(gcode) <= 90 * 1024 * 1024
+            or not isinstance(source, tuple) or len(source) != 2
+            or not isinstance(source[0], dict) or not isinstance(source[1], bytes)):
+        raise MaterialGcodeAuditError("Invalid Elegoo support-enforcer audit request.")
+    try:
+        columns = _blocked_columns(source, bed_width, bed_depth, slot=0)
+        xmin, xmax, ymin, ymax, zmin, zmax = _bounds(source, bed_width, bed_depth)
+    except (TypeError, ValueError, OverflowError, KeyError) as exc:
+        raise MaterialGcodeAuditError(
+            "Invalid Elegoo support-enforcer source geometry.") from exc
+    xyz = {"X": None, "Y": None, "Z": None}
+    abs_xyz = abs_e = True
+    last_e = 0.0
+    role = ""
+    painted_support_moves = model_wall_moves = 0
+    try:
+        for raw in io.BytesIO(gcode):
+            if len(raw) > 16384:
+                raise MaterialGcodeAuditError("Elegoo support-enforcer G-code line exceeds bounds.")
+            line, _, note = raw.decode("utf-8").partition(";")
+            note = note.strip().lower()
+            if note.startswith(("feature:", "type:")):
+                role = note.partition(":")[2].strip()
+            code = line.strip().upper()
+            if not code:
+                continue
+            op = code.split(None, 1)[0]
+            if op in ("G90", "G91"):
+                abs_xyz = op == "G90"
+                continue
+            if op in ("M82", "M83"):
+                abs_e = op == "M82"
+                continue
+            if op not in ("G0", "G00", "G1", "G01", "G92"):
+                continue
+            values = {key: float(value) for key, value in _WORD.findall(code)}
+            if any(not math.isfinite(value) for value in values.values()):
+                raise MaterialGcodeAuditError("Nonfinite Elegoo support-enforcer G-code coordinate.")
+            if op == "G92":
+                xyz.update({key: values[key] for key in xyz if key in values})
+                last_e = values.get("E", last_e)
+                continue
+            old = xyz.copy()
+            for key in xyz:
+                if key in values:
+                    xyz[key] = values[key] if abs_xyz or old[key] is None else old[key] + values[key]
+            if "E" not in values:
+                continue
+            delta = values["E"] - last_e if abs_e else values["E"]
+            last_e = values["E"] if abs_e else last_e + values["E"]
+            if (op not in ("G1", "G01") or delta <= 1e-6
+                    or any(old[key] is None or xyz[key] is None for key in xyz)
+                    or old["X"] == xyz["X"] and old["Y"] == xyz["Y"]):
+                continue
+            if (role in ("outer wall", "external perimeter")
+                    and xmin - .5 <= xyz["X"] <= xmax + .5
+                    and ymin - .5 <= xyz["Y"] <= ymax + .5
+                    and zmin <= xyz["Z"] <= zmax + .5):
+                model_wall_moves += 1
+            if "support" not in role:
+                continue
+            mx = (old["X"] + xyz["X"]) / 2
+            my = (old["Y"] + xyz["Y"]) / 2
+            if not zmin <= xyz["Z"] <= zmax:
+                continue
+            bucket = columns.get((math.floor(mx / _GRID), math.floor(my / _GRID)), ())
+            if any(left <= mx <= right and front <= my <= back
+                   and zmin <= xyz["Z"] < ceiling
+                   and left <= old["X"] <= right and front <= old["Y"] <= back
+                   and left <= xyz["X"] <= right and front <= xyz["Y"] <= back
+                   for left, right, front, back, ceiling in bucket):
+                painted_support_moves += 1
+    except UnicodeDecodeError:
+        raise MaterialGcodeAuditError("Invalid Elegoo support-enforcer G-code encoding.") from None
+    if painted_support_moves < 20 or model_wall_moves < 20:
+        raise MaterialGcodeAuditError(
+            "Native Elegoo manual support did not deposit under the painted source underside.")
+    return {
+        "native_support_enforcer": True,
+        "painted_underside_support_e_moves": painted_support_moves,
+        "source_model_outer_wall_moves": model_wall_moves,
+        "printer_submission_verified": False,
+    }
