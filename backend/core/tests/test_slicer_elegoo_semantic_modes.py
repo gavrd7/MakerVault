@@ -1,8 +1,9 @@
-"""Native seam-mode mapping mirrors upstream Elegoo priority without regressing U1.
+"""Native seam-mode process mapping remains source-verified and isolated.
 
-Elegoo's SeamPlacer prioritises central enforcers under aligned mode.
-This verifies only the process mapping; left-face native deposition remains
-subject to independent official-binary testing.
+Upstream Elegoo offers aligned and random, but the official CC2 native
+back/right face A/B qualified random while aligned failed source-local
+back-face acceptance. MakerVault's production path therefore uses random;
+aligned remains available only for explicit offline research.
 """
 from django.test import SimpleTestCase
 
@@ -10,12 +11,17 @@ from core.slicer_snapmaker_semantic_process import apply_semantic_modes
 
 
 class NativeElegooSemanticModeTests(SimpleTestCase):
-    def test_elegoo_seam_preserves_native_aligned_priority(self):
+    def test_elegoo_production_uses_native_verified_random(self):
         process = {"seam_position": "back", "wall_loops": "3"}
+        apply_semantic_modes(process, [{}], {"seam_paint"})
+        self.assertEqual(process["seam_position"], "random")
+        self.assertEqual(process["wall_loops"], "3")
+
+    def test_aligned_is_research_only_explicit_override(self):
+        process = {"seam_position": "back"}
         apply_semantic_modes(process, [{}], {"seam_paint"},
                              seam_preference="aligned")
         self.assertEqual(process["seam_position"], "aligned")
-        self.assertEqual(process["wall_loops"], "3")
 
     def test_existing_snapmaker_default_is_unchanged(self):
         process = {}
