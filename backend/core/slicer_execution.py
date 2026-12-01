@@ -1666,10 +1666,9 @@ def process_queued_job(job_id):
                     audit_elegoo_support_blocker(
                         output, source_models[0], bed_width=width, bed_depth=depth)
                 else:
-                    from .slicer_snapmaker_semantic_audit import audit_snapmaker_semantic_output
-                    audit_snapmaker_semantic_output(
-                        output, source_models[0], bed_width=width, bed_depth=depth,
-                        kind="support_paint")
+                    from .slicer_elegoo_support_enforcer_audit import audit_elegoo_support_enforcer
+                    audit_elegoo_support_enforcer(
+                        output, source_models[0], bed_width=width, bed_depth=depth)
             except (ValueError, MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError(
                     "Elegoo native support painting failed source-local G-code verification.") from exc
