@@ -1,4 +1,12 @@
-"""Owner-bound facet-colour tool mappings independent of Django and worker runtime.\n\nNative CLI acceptance fixtures and production preflight must validate the\nsame slot-to-logical-tool mapping without needing a configured database.\n"""\nfrom .slicer_material_routing import MaterialRoutingError\n\n\ndef native_colour_tool_maps(objects, *, printer_id, tool_bindings):
+"""Owner-bound facet-colour tool mappings independent of Django and worker runtime.
+
+Native CLI acceptance fixtures and production preflight must validate the
+same slot-to-logical-tool mapping without needing a configured database.
+"""
+from .slicer_material_routing import MaterialRoutingError
+
+
+def native_colour_tool_maps(objects, *, printer_id, tool_bindings):
     """Bind logical paint palette entries to explicit, verified slot→tool IDs.
 
     Swatch colours and physical slot indices must never imply tool IDs. A
