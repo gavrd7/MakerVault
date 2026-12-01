@@ -27,6 +27,8 @@ class NativeElegooFuzzyObjectSettingResearchTests(SimpleTestCase):
         # Deliberately keep research metadata out of the approved transport.
         with self.assertRaises(WorkerError):
             validate_worker_3mf(changed)
+        validate_worker_3mf(
+            changed, allow_elegoo_research_fuzzy_object=True)
 
     def test_fuzzy_object_option_cannot_be_inserted_twice(self):
         source = make(
