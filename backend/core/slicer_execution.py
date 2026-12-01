@@ -775,8 +775,9 @@ def _validate_plate_execution(job):
                     "Creality colour painting test is currently limited to one model.")
         elif settings.get("creality_auto_arrange_offline"):
             raise SlicerExecutionError("Creality auto-arrangement is incompatible with this engine.")
-        # This permits *offline G-code generation* only. Uploaded or started
-        # printer jobs are blocked by the submission API for these artifacts.
+        # This admits native G-code generation only. Any printer upload/start
+        # remains an independent, explicitly confirmed connection operation;
+        # offline tool assignments never certify physical feeder mapping.
         try:
             if job.engine == "elegooslicer":
                 topology, _bindings, _palette = plan_native_multimaterial(
