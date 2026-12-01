@@ -171,6 +171,19 @@ jobs:
             --profiles "$ELEGOO_NATIVE_PROFILES" \
             --model slicer_worker/fixtures/tetrahedron.stl \
             --printer cc2 --two-tool-plate --seed-native-vectors --validate-worker-envelope
+      - name: Research four independent Centauri Carbon 2 CANVAS colours and actual model deposition
+        id: research_four_canvas_colours
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" \
+            --model slicer_worker/fixtures/tetrahedron.stl \
+            --printer cc2 --four-tool-plate --seed-native-vectors \
+            --validate-worker-envelope
       - name: Qualify two different original ECC2 filament presets on native CANVAS
         id: research_distinct_filaments
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
