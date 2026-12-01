@@ -43,7 +43,7 @@ def _native_face_tool_counts(gcode):
             if not command:
                 continue
             opcode = command.split(None, 1)[0]
-            if re.fullmatch(r"T[0-3]", opcode):
+            if re.fullmatch(r"T\\d{1,2}", opcode):
                 tool = int(opcode[1:])
                 continue
             if opcode in ("G90", "G91"):
@@ -73,7 +73,8 @@ def _native_face_tool_counts(gcode):
             prior = e_by_tool.get(tool, 0.)
             extruded = values["E"] - prior if absolute_e else values["E"]
             e_by_tool[tool] = values["E"] if absolute_e else prior + values["E"]
-            if (opcode not in ("G1", "G01") or extruded <= 1e-6
+            if (opcode not in ("G1", "G01") or tool not in (0, 1, 2, 3)
+                    or extruded <= 1e-6
                     or any(xyz[k] is None or old[k] is None for k in xyz)
                     or (xyz["X"] == old["X"] and xyz["Y"] == old["Y"])):
                 continue
