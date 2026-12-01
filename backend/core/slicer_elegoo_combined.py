@@ -110,3 +110,29 @@ def eligible_elegoo_combined_semantics(obj, *, version, multimaterial):
     return all((obj[key].get("version") == 2
                 and {region.get("slot") for region in obj[key]["regions"]} == {0})
                for key in channels)
+
+
+def eligible_canvas_colour_semantic(objects, *, version, multimaterial):
+    """Return the native-qualified two-tool seam or fuzzy channel, or None."""
+    if (version != "1.5.3.5" or multimaterial is not True
+            or not isinstance(objects, (list, tuple)) or len(objects) != 1
+            or not isinstance(objects[0], dict)):
+        return None
+    obj = objects[0]
+    if not _elegoo_native_identity_placement(obj):
+        return None
+    from .slicer_snapmaker_adapter import semantic_channels
+    channels = semantic_channels(obj)
+    if channels not in (("seam_paint",), ("fuzzy_skin_paint",)):
+        return None
+    key = channels[0]
+    colour, paint = obj.get("colour_paint") or {}, obj[key]
+    if (colour.get("version") != 2 or colour.get("faces")
+            or len(colour.get("palette") or []) != 1
+            or not colour.get("regions")
+            or any(r.get("slot") != 0 for r in colour["regions"])
+            or paint.get("version") != 2 or paint.get("faces")
+            or any(r.get("slot") != 0 for r in paint["regions"])
+            or any(obj.get(k) for k in ("modifier_volumes", "variable_layer_profile", "process_overrides"))):
+        return None
+    return "seam" if key == "seam_paint" else "fuzzy"

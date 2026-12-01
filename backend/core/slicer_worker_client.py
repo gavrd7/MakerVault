@@ -327,6 +327,15 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                 or creality_tool_ids is not None):
             raise SlicerWorkerError("Unsupported two-object Elegoo native manual support transport.")
         payload["elegoo_multi_support_project"] = True
+    if elegoo_colour_semantic_project is not None:
+        if (elegoo_colour_semantic_project not in ("seam", "fuzzy")
+                or engine != "elegooslicer" or version != "1.5.3.5"
+                or model_format != "3mf" or not isinstance(filament_profiles, (list, tuple))
+                or len(filament_profiles) != 2 or native_modifier_project or snapmaker_painted_project
+                or elegoo_colour_support_project or elegoo_multi_support_project
+                or creality_native_project or orca_streamed_plate or creality_model_stls is not None):
+            raise SlicerWorkerError("Unsupported native Elegoo CANVAS semantic transport.")
+        payload["elegoo_colour_semantic_project"] = elegoo_colour_semantic_project
     if elegoo_colour_support_project:
         if (elegoo_colour_support_project is not True
                 or engine != "elegooslicer" or version != "1.5.3.5"

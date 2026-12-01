@@ -67,3 +67,20 @@ class ElegooCombinedColourSupportWorkerTests(TestCase):
             result = _decode_payload(original)
         self.assertNotIn("elegoo_colour_support_project", result)
         validate.assert_called_once_with(result["model"], native_tool_count=2)
+
+
+class ElegooCanvasSemanticWorkerTests(TestCase):
+    def test_qualified_channels_use_strict_validator(self):
+        for mode, attribute in (("seam", "paint_seam"), ("fuzzy", "paint_fuzzy_skin")):
+            request = payload()
+            request.pop("elegoo_colour_support_project")
+            request["elegoo_colour_semantic_project"] = mode
+            with patch("slicer_worker.service.validate_worker_3mf") as validate:
+                result = _decode_payload(request)
+            validate.assert_called_once_with(result["model"], native_tool_count=2,
+                                             elegoo_research_colour_semantic=attribute)
+            for mutation in ({"engine": "orcaslicer"}, {"engine_version": "1.5.3.4"},
+                             {"elegoo_colour_semantic_project": "support"},
+                             {"elegoo_colour_support_project": True}):
+                with self.assertRaises(WorkerError):
+                    _decode_payload({**request, **mutation})

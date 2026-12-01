@@ -556,18 +556,16 @@ jobs:
           PYTHONPATH=.:backend timeout 600s python3 scripts/probe_elegoo_seam_partial_native.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --mode mixed
-      - name: Research native Elegoo CANVAS colour plus seam
+      - name: Qualify native Elegoo CANVAS colour plus seam
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
           PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_canvas_semantic.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam
-      - name: Research native Elegoo CANVAS colour plus fuzzy
+      - name: Qualify native Elegoo CANVAS colour plus fuzzy
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail

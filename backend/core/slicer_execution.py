@@ -441,7 +441,10 @@ def _validate_plate_execution(job):
         )
     from .slicer_elegoo_combined import (
         eligible_canvas_colour_support, eligible_elegoo_multi_support,
-        eligible_elegoo_combined_semantics)
+        eligible_elegoo_combined_semantics, eligible_canvas_colour_semantic)
+    elegoo_canvas_semantic = (eligible_canvas_colour_semantic(
+        objects, version=job.engine_version, multimaterial=settings.get("multi_material_test"))
+        if job.engine == "elegooslicer" else None)
     elegoo_combined_colour_support = (job.engine == "elegooslicer" and
         eligible_canvas_colour_support(
             objects, version=job.engine_version,
@@ -463,7 +466,7 @@ def _validate_plate_execution(job):
                 if (job.engine_version != "1.5.3.5" or
                         (len(objects) != 1 and not elegoo_multi_support)
                         or (settings.get("multi_material_test") is True
-                            and not elegoo_combined_colour_support)
+                            and not (elegoo_combined_colour_support or elegoo_canvas_semantic))
                         or (len(channels) != 1 and not eligible_elegoo_combined_semantics(
                             item, version=job.engine_version,
                             multimaterial=settings.get("multi_material_test")))
@@ -559,7 +562,7 @@ def _validate_plate_execution(job):
                             2 <= len(objects) <= 200)
         if ((len(objects) != 1 and not (prusa_multi_seam or snapmaker_group)) or
                 (settings.get("multi_material_test") and
-                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"})):
+                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"} and not elegoo_canvas_semantic)):
             raise SlicerExecutionError(
                 "Seam painting requires one model (Prusa supports independent multi-model seam audit).")
         if job.engine == "prusaslicer":
@@ -600,7 +603,7 @@ def _validate_plate_execution(job):
                             job.engine_version == "2.9.7" and 2 <= len(objects) <= 200)
         if ((len(objects) != 1 and not (prusa_multi_fuzzy or snapmaker_group)) or
                 (settings.get("multi_material_test") and
-                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"})):
+                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"} and not elegoo_canvas_semantic)):
             raise SlicerExecutionError(
                 "Selective fuzzy skin requires one model (Prusa 2.9.7 allows up to 200 independently audited models).")
         if prusa_multi_fuzzy and not any((row.get("fuzzy_skin_paint") or {}).get("regions")
@@ -806,6 +809,8 @@ def _validate_plate_execution(job):
             if job.engine == "elegooslicer":
                 topology, _bindings, _palette = plan_native_multimaterial(
                     job, settings=settings)
+                if elegoo_canvas_semantic and len(_palette) != 2:
+                    raise ValueError("Combined Elegoo CANVAS seam/fuzzy requires two native filaments.")
                 if elegoo_combined_colour_support and len(_palette) not in (2, 4):
                     raise ValueError(
                         "Combined Elegoo CANVAS support and colour requires two or four native filaments.")
@@ -1077,7 +1082,11 @@ def process_queued_job(job_id):
                 for channel in semantic_channels(obj)
             }
         from .slicer_elegoo_combined import (
-            eligible_canvas_colour_support, eligible_elegoo_multi_support)
+            eligible_canvas_colour_support, eligible_elegoo_multi_support,
+            eligible_canvas_colour_semantic)
+        elegoo_canvas_semantic = (eligible_canvas_colour_semantic(
+            plate, version=job.engine_version, multimaterial=is_multi_test)
+            if job.engine == "elegooslicer" else None)
         elegoo_combined_colour_support = (
             job.engine == "elegooslicer" and
             eligible_canvas_colour_support(
@@ -1653,6 +1662,7 @@ def process_queued_job(job_id):
                                      job.engine == "crealityprint"),
             native_modifier_project=has_native_modifiers and not snapmaker_painted and job.engine != "prusaslicer",
             snapmaker_painted_project=snapmaker_painted,
+            **({"elegoo_colour_semantic_project": elegoo_canvas_semantic} if elegoo_canvas_semantic else {}),
             **({"elegoo_colour_support_project": True} if elegoo_combined_colour_support else {}),
             **({"elegoo_multi_support_project": True} if elegoo_multi_support else {}),
             **({"prusa_placed_stl": True} if prusa_placed_stl else {}),
