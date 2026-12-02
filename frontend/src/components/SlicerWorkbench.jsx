@@ -2266,7 +2266,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       </div>
     </Modal>}
     {profileModal === "engines" && <Modal title="Slicer engine installations"
-      subtitle="Optional self-hosted engines" onClose={() => setProfileModal("")} wide>
+      subtitle="Optional self-hosted engines" onClose={() => { setProfileModal(""); refreshEngineInstallation(); }} wide>
       <SlicerEngineManager engines={engines}
         onChanged={refreshEngineInstallation} />
       <div style={{paddingTop:"0.75rem"}}>
