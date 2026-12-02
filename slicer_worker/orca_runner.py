@@ -214,7 +214,7 @@ def _execution_binary(binary: Path):
 
 def orca_command(binary: Path, workdir: Path, *,
                  experimental_all_plates=False, experimental_no_arrange=False,
-                 native_family="orca"):
+                 native_family="orca", anycubic_project_version=None):
     """Fixed slicing command; experimental flags are for isolated probes only."""
     if native_family not in ("orca", "anycubic"):
         raise WorkerError("Unrecognized native slicer command family.")
@@ -390,6 +390,25 @@ def orca_command(binary: Path, workdir: Path, *,
             if "Metadata/model_settings.config" in archive.namelist():
                 metadata = ET.fromstring(archive.read("Metadata/model_settings.config"))
                 native_object_settings = bool(metadata.findall("object"))
+    # Convert only the already validated common project, never a supplied
+    # vendor archive. The explicit version is currently used by offline
+    # qualification; service admission remains independently gated.
+    if anycubic_project_version is not None:
+        if (native_family != "anycubic" or not is_project or streamed or native_painted
+                or native_modifiers):
+            raise WorkerError("Invalid Anycubic native project conversion request.")
+        from .anycubic_native_project import pack_anycubic_project
+        converted = pack_anycubic_project(
+            model_bytes, json.loads(profiles[0].read_bytes()),
+            json.loads(profiles[2].read_bytes()),
+            [json.loads(path.read_bytes()) for path in (palette or [profiles[1]])],
+            version=anycubic_project_version)
+        model = workdir / "anycubic-native.3mf"
+        # Exclusive creation prevents following pre-existing links or replacing
+        # files. The original validated input remains intact.
+        with model.open("xb") as stream:
+            stream.write(converted)
+        native_object_settings = True
     outdir = workdir / "orca-output"
     if outdir.exists() or outdir.is_symlink():
         raise WorkerError("Output directory is not empty; fresh scratch is required.")
@@ -416,7 +435,7 @@ def orca_command(binary: Path, workdir: Path, *,
 
 def run_orca(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
              experimental_all_plates=False, experimental_no_arrange=False,
-             native_family="orca"):
+             native_family="orca", anycubic_project_version=None):
     """Run the proposed Orca integration inside an already isolated worker."""
     if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= MAX_NATIVE_SLICE_TIMEOUT_SECONDS:
         raise WorkerError("Invalid slice timeout.")
@@ -426,7 +445,8 @@ def run_orca(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIME
     command = orca_command(Path(binary), workdir,
                            experimental_all_plates=experimental_all_plates,
                            experimental_no_arrange=experimental_no_arrange,
-                           native_family=native_family)
+                           native_family=native_family,
+                           anycubic_project_version=anycubic_project_version)
     try:
         proc = subprocess.Popen(
             command, cwd=str(workdir),
