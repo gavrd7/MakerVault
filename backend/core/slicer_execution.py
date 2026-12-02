@@ -1753,6 +1753,8 @@ def process_queued_job(job_id):
             width, depth = trusted_plate_dimensions(job.printer_profile)
             try:
                 for source in (source_models if (elegoo_multi_support or elegoo_multi_semantic) else source_models[:1]):
+                    if not (source[0].get("support_paint") or {}).get("regions"):
+                        continue
                     blocked = {region["slot"] for region in
                                (source[0].get("support_paint") or {}).get("regions", [])} == {1}
                     if blocked:
