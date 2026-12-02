@@ -133,7 +133,7 @@ def discover_official_prusa_versions(store: Path, *, max_versions: int = 8) -> l
         # metadata is unavailable.
         return releases
     for digest in re.findall(
-            r"(?m)^\\s*Commit:\\s*([0-9a-f]{64})\\s*$", history):
+            r"(?m)^\s*Commit:\s*([0-9a-f]{64})\s*$", history):
         if digest in seen_commits:
             continue
         seen_commits.add(digest)
