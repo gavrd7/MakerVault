@@ -389,7 +389,8 @@ def orca_command(binary: Path, workdir: Path, *,
         str(executable), str(model), "--load-settings",
         str(profiles[2]) + ";" + str(profiles[0]),
         "--load-filaments", ";".join(str(path) for path in palette) if palette else str(profiles[1]),
-        *([] if native_family == "anycubic" else ["--load-defaultfila"]),\n        *(["--arrange", "1"] if not is_project else
+        *([] if native_family == "anycubic" else ["--load-defaultfila"]),
+        *(["--arrange", "1"] if not is_project else
           ["--arrange", "0"] if native_object_settings or experimental_no_arrange else []),
         "--slice", "0" if (experimental_all_plates or native_family == "anycubic") else "1",
         *(["--ensure-on-bed"] if native_family == "anycubic" else []),
