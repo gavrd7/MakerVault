@@ -696,15 +696,14 @@ def _install_official_prusa(op_id, release):
         run_flatpak(STORE, [
             "install", "--noninteractive", "--assumeyes",
             "flathub", "com.prusa3d.PrusaSlicer"], timeout=1200)
-        latest = discover_official_prusa(STORE)
-        if latest["bundle_sha256"] != release["bundle_sha256"]:
-            # Publisher-maintained historical versions may be selected.
-            # Flatpak deploys the exact signed OSTree commit, not an
-            # unreviewed binary or client-provided download URL.
-            run_flatpak(STORE, [
-                "update", "--noninteractive", "--assumeyes",
-                "--commit=" + release["bundle_sha256"],
-                "com.prusa3d.PrusaSlicer"], timeout=1200)
+        # Flatpak install is a no-op when another Prusa commit already
+        # exists in this private installer home. Explicitly deploy the
+        # requested signed commit for BOTH upgrades and downgrades.
+        # This preserves each previously staged MakerVault engine version.
+        run_flatpak(STORE, [
+            "update", "--noninteractive", "--assumeyes",
+            "--commit=" + release["bundle_sha256"],
+            "com.prusa3d.PrusaSlicer"], timeout=1200)
         app_info, app_loc, runtime_info, runtime_loc = installed_official_prusa(STORE)
         approved = parse_official_prusa_info(app_info)
         if approved.version != version or approved.ostree_commit != release["bundle_sha256"]:
