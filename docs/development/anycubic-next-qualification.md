@@ -212,3 +212,20 @@ after the official package provenance gate is resolved.
 
 The most recent workflow head is subject to new CI tests and must not be
 treated as accepted based on older passing runs.
+
+### Verified-package installation preparation
+
+The candidate staging path now includes `stage_verified_official_deb()`:
+it first checks the previously downloaded DEB's exact SHA-256 and control
+metadata with `inspect_official_deb`, uses only `dpkg-deb --extract` to
+unpack package data into a disposable private directory, and prepares a
+complete, unchanged vendor runtime. It **does not execute DEB maintainer
+scripts, install system packages, activate an engine, verify publisher
+signatures, or grant printer connection permissions**.
+
+The native application version is read from
+`resources/build-version.txt`, not inferred from the Debian package's
+independent version string. Existing version management and rollback can be
+connected once independently verified official publisher metadata and a
+real official-binary acceptance pass are available. This is preparation,
+not evidence of working automatic downloads.
