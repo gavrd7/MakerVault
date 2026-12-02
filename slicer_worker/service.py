@@ -518,14 +518,18 @@ def _decode_payload(payload):
                 or payload["engine"] != "elegooslicer"
                 or payload["engine_version"] != "1.5.3.5"
                 or model_format != "3mf"
-                or len(files.get("filament_profiles", [])) != 2
+                or len(files.get("filament_profiles", [])) not in (2, 4)
                 or any(key in payload for key in (
                     "native_modifier_project", "snapmaker_painted_project",
                     "elegoo_colour_support_project", "elegoo_colour_semantic_project",
                     "elegoo_multi_support_project", "elegoo_seam_modifier_project",
                     "creality_native_project", "orca_streamed_plate",
                     "creality_model_stls", "creality_tool_ids"))):
-            raise WorkerError("Unsupported Elegoo two-colour variable-layer contract.")
+            raise WorkerError("Unsupported Elegoo colour variable-layer contract.")
+        if len(files["filament_profiles"]) == 4:
+            native_process = json.loads(files["process_profile"])
+            if not isinstance(native_process, dict) or str(native_process.get("enable_prime_tower")) != "0":
+                raise WorkerError("Elegoo four-colour variable layers require a disabled prime tower.")
         files["elegoo_colour_layer_project"] = True
     if "elegoo_colour_support_project" in payload:
         if (payload["elegoo_colour_support_project"] is not True
