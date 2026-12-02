@@ -48,4 +48,4 @@ Plan to retire the pinned Bambu candidate workflow only when these feature tests
 - Publisher release selection must remain dynamic, using signed release evidence and per-version isolation.
 - Existing installed engine versions retain their runtime identity and rollback compatibility.
 - Remove obsolete jobs *and* their bespoke release publishers; never use an expired artifact to claim active CI coverage.
-- Recheck branch-protection required-status settings if a deleted workflow's job was configured as required. Workflow removal alone does not update GitHub branch protection.
+- The active MakerVault default-branch ruleset (ID `24078334`) was inspected on 2 December 2026. Its required status contexts are `backend`, `frontend`, and `docker` (integration ID `15368`), and **none** of the removed Prusa or old publisher workflows are required. If repository rules change later, verify these checks again: workflow removal alone cannot update branch protection.
