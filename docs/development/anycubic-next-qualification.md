@@ -172,3 +172,43 @@ Evidence: https://github.com/gavrd7/MakerVault/actions/runs/46939439962
 This does not yet prove each material extruded inside the correct source
 model, the directional purge settings were honoured, or Kobra X/ACE Gen 2
 physical bay mapping and printer submission. The integration remains draft.
+
+
+### Shared worker qualification follow-up
+
+A real 2.0.0.7 native CLI run reached MakerVault's shared worker
+and wrote exactly three output files:
+`plate_1.gcode`, `plate_1.gcode.metadata` and `result.json`.
+The original Orca-family output filter rejected the Anycubic-specific
+companion metadata despite successful native G-code generation. The worker
+now accepts that companion **only for the Anycubic runner variant**,
+only when named for the exact single generated `plate_N.gcode`, as a regular
+non-symlink file and at most 1 MiB. It never uploads, reads or executes the
+companion. Orca output filtering stays unchanged.
+
+The official Kobra X native presets contain inert post-process declarations.
+MakerVault's import, inheritance resolver and worker scratch profile parser
+now permit only truly empty script fields for Anycubic, and strip them before
+execution. Nonempty scripts remain forbidden. This corrects a real native
+profile compatibility issue rather than granting arbitrary command execution.
+
+A new four-object native 3MF fixture uses distinct one-based native extruder
+assignments and MakerVault's strict metadata/3MF parser. The accompanying
+G-code audit requires correct positive-E movements inside *each* model's
+source footprint; generic T0-T3 changes or purging alone are insufficient.
+**This fixture is still research-only and cannot yet authorise Anycubic
+multi-tool 3MF jobs in production.**
+
+The official-DEB candidate staging helper preserves the vendor's complete
+`usr` runtime content and relocates the original resources under a fixed,
+non-executable installation layout; no vendor slicer compilation occurs.
+A separate version-bound catalogue reader resolves machine, process and
+filament presets from the **actual installed runtime**, including newer
+Kobra X presets absent from the older public source tree. It validates
+application version, vendor index identity and exact per-result file SHA-256,
+reading a bounded result page rather than the entire preset library.
+Frontend profile-browser transport and installation are still to be wired
+after the official package provenance gate is resolved.
+
+The most recent workflow head is subject to new CI tests and must not be
+treated as accepted based on older passing runs.
