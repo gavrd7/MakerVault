@@ -46,12 +46,12 @@ class AnycubicNativeCommandTests(TestCase):
             work = Path(directory)
             binary = work / "emulated-native-cli"
             binary.write_text(
-                "#!/bin/sh\\n"
-                "mkdir -p orca-output\\n"
-                "printf 'G90\\\\nG1 X1 Y1 E1\\\\n' > orca-output/plate_1.gcode\\n"
-                "printf 'unread native metadata' > orca-output/plate_1.gcode.metadata\\n"
-                "printf '{}' > orca-output/result.json\\n"
-                "exit 0\\n"
+                "#!/bin/sh\n"
+                "mkdir -p orca-output\n"
+                "printf 'G90\\\\nG1 X1 Y1 E1\\\\n' > orca-output/plate_1.gcode\n"
+                "printf 'unread native metadata' > orca-output/plate_1.gcode.metadata\n"
+                "printf '{}' > orca-output/result.json\n"
+                "exit 0\n"
             )
             binary.chmod(0o700)
             (work / "input.stl").write_bytes(
@@ -69,11 +69,11 @@ class AnycubicNativeCommandTests(TestCase):
             work = Path(directory)
             binary = work / "emulated-native-cli"
             binary.write_text(
-                "#!/bin/sh\\n"
-                "mkdir -p orca-output\\n"
-                "printf 'G1 X1 Y1 E1\\\\n' > orca-output/plate_1.gcode\\n"
-                "printf 'native metadata' > orca-output/plate_1.gcode.metadata\\n"
-                "exit 0\\n"
+                "#!/bin/sh\n"
+                "mkdir -p orca-output\n"
+                "printf 'G1 X1 Y1 E1\\\\n' > orca-output/plate_1.gcode\n"
+                "printf 'native metadata' > orca-output/plate_1.gcode.metadata\n"
+                "exit 0\n"
             )
             binary.chmod(0o700)
             (work / "input.stl").write_bytes(
