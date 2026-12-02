@@ -115,8 +115,11 @@ class ElegooTransformedPaintEligibilityTests(SimpleTestCase):
         def eligible(item, channel, *, version="1.5.3.5", multi=False):
             return eligible_elegoo_verified_paint_transform(
                 item, channel=channel, version=version, multimaterial=multi)
-        self.assertTrue(eligible(support, "support_paint"))
-        self.assertTrue(eligible(fuzzy, "fuzzy_skin_paint"))
+        for angle in (45, 90, 180):
+            self.assertTrue(eligible({**support, "rotation_deg": angle}, "support_paint"))
+        for scale in (80, 120, 150):
+            self.assertTrue(eligible({**fuzzy, "scale_percent": scale,
+                "scale_xyz_percent": [scale] * 3}, "fuzzy_skin_paint"))
         for row, key in ((support, "support_paint"), (fuzzy, "fuzzy_skin_paint")):
             self.assertFalse(eligible(row, key, version="1.5.3.4"))
             self.assertFalse(eligible(row, key, multi=True))
@@ -127,10 +130,15 @@ class ElegooTransformedPaintEligibilityTests(SimpleTestCase):
                 {"modifier_volumes": [{"kind": "negative"}]},
                 {"seam_paint": paint},
                 {"scale_xyz_percent": [120, 100, 120]},
-                {"rotation_deg": 180},
+                {"rotation_deg": 270},
             ):
                 with self.subTest(key=key, mutation=mutation):
                     self.assertFalse(eligible({**row, **mutation}, key))
+        for angle in (15, 30, 60, 135, 270):
+            self.assertFalse(eligible({**support, "rotation_deg": angle}, "support_paint"))
+        for scale in (60, 90, 110, 130, 160):
+            self.assertFalse(eligible({**fuzzy, "scale_percent": scale,
+                "scale_xyz_percent": [scale] * 3}, "fuzzy_skin_paint"))
         self.assertFalse(eligible({**support, "support_paint": {
             "version": 2, "regions": [{"slot": 1, "patches": []}]}}, "support_paint"))
 
