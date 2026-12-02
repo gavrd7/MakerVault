@@ -58,7 +58,7 @@ def project_four_tools():
     return out.getvalue()
 
 
-def painted_cube_project():
+def painted_cube_project(*, semantic=None, layers=False):
     """Single 20mm cube: distinct tool on right/top faces; no second model."""
     import io
     with zipfile.ZipFile(io.BytesIO(project_four_tools())) as source:
@@ -84,6 +84,9 @@ def painted_cube_project():
         attrs = dict(zip(("v1","v2","v3"),map(str,tri)))
         if index in (2,3,6,7,8,9):
             attrs["paint_color"] = "8"
+        if semantic and index in (6,7):
+            for channel in semantic:
+                attrs[channel] = "4"
         ET.SubElement(faces, tag("triangle"), attrs)
     config = ET.fromstring(members["Metadata/model_settings.config"])
     for obj in config.findall("object")[1:]:
@@ -93,6 +96,8 @@ def painted_cube_project():
         plate.remove(instance)
     members["3D/3dmodel.model"] = ET.tostring(root)
     members["Metadata/model_settings.config"] = ET.tostring(config)
+    if layers:
+        members["Metadata/layer_config_ranges.xml"] = b'<objects><object id="1"><range min_z="0" max_z="9"><option opt_key="layer_height">0.10</option></range><range min_z="9" max_z="20"><option opt_key="layer_height">0.30</option></range></object></objects>'
     out = io.BytesIO()
     with zipfile.ZipFile(out,"w",compression=zipfile.ZIP_DEFLATED) as archive:
         for name, data in members.items():
@@ -100,26 +105,31 @@ def painted_cube_project():
     return out.getvalue()
 
 
-def probe_painted_cube(home, machine, process, candidates, version):
+def probe_painted_cube(home, machine, process, candidates, version, *, semantic=None, layers=False):
+    label = "+".join(semantic or ()) or ("variable layers" if layers else "colour only")
     with tempfile.TemporaryDirectory(prefix="anycubic-painted-") as scratch:
         work = Path(scratch)
-        (work/"input.3mf").write_bytes(painted_cube_project())
+        (work/"input.3mf").write_bytes(painted_cube_project(semantic=semantic, layers=layers))
         for name, preset in (("printer",machine),("process",process),("filament",candidates[0]),
                              ("filament-0",candidates[0]),("filament-1",candidates[1])):
             (work/(name+".json")).write_text(json.dumps(resolved_preset(preset),ensure_ascii=False))
         passed = False
         try:
             result = run_orca(home/"squashfs-root/AppRun", work, timeout_seconds=140,
-                              native_family="anycubic", anycubic_project_version=version)
+                              native_family="anycubic", anycubic_project_version=version,
+                              anycubic_semantic_research=bool(semantic or layers))
             raw = (work/"output.gcode").read_bytes()
             verify_multi_material_output(raw,{0,1})
             proof = verify_painted_cube_tool_regions(raw)
-            print("Anycubic native colour paint model-local proof:", proof, flush=True)
+            print("Anycubic native colour paint model-local proof:", label, proof, flush=True)
+            if layers:
+                from slicer_worker.material_gcode_audit import verify_bambu_fixture_variable_layers
+                print("Anycubic variable-layer proof:", verify_bambu_fixture_variable_layers(raw), flush=True)
             passed = result["status"] == "completed"
         except (WorkerError, OSError, ValueError) as exc:
-            print("Anycubic native colour paint rejected:", type(exc).__name__, str(exc)[:200], flush=True)
+            print("Anycubic native colour paint rejected:", type(exc).__name__, label, str(exc)[:200], flush=True)
         with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as summary:
-            summary.write("- Shared worker colour-painted cube source-local audit: {}\n".format("PASS" if passed else "FAIL"))
+            summary.write("- Shared worker painted cube {} source-local audit: {}\n".format(label, "PASS" if passed else "FAIL"))
 
 def main():
     home = Path.cwd()
@@ -208,6 +218,10 @@ def main():
         # keep the diagnostic job passing while reporting individual failures.
         pass
     probe_painted_cube(home, machine, process, candidates, version)
+    for channels in (("paint_seam",), ("paint_supports",), ("paint_fuzzy_skin",),
+                     ("paint_seam", "paint_supports", "paint_fuzzy_skin")):
+        probe_painted_cube(home, machine, process, candidates, version, semantic=channels)
+    probe_painted_cube(home, machine, process, candidates, version, layers=True)
     return 0
 
 
