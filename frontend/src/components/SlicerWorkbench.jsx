@@ -1643,6 +1643,14 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     // Preserve the requested type instead of silently reopening printer search.
     setImportKind(kind);
     setOfficialVendor("");
+    // Open immediately: network catalogue/status discovery must never make the
+    // profile-search button appear inert on a slow or unreachable installer.
+    setOfficialProfileVersion("");
+    setOfficialSourceInfo(null);
+    setOfficialVendors([]);
+    setOfficialResults(null);
+    setOfficialError("");
+    setProfileModal("search");
     // The catalogue must always follow the exact selected slicer release.
     // Never replace an unsupported installed version with a nearby preset.
     let targetVersion;
@@ -2253,6 +2261,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       </div>
       <div className="printingActionGroup" aria-labelledby="slicer-official-profiles-heading">
         <h4 id="slicer-official-profiles-heading">Search official slicer profiles</h4>
+        {!officialProfileVersion && !officialError && <p role="status">Checking the active slicer version and its matching profile catalogue…</p>}
         <p>Browse all profiles in the selected engine's pinned official manufacturer catalogues, or optionally filter by manufacturer, printer model and search terms. Results are not restricted to your currently selected printer. Imported profiles remain engine-native and must be reviewed for printer compatibility before slicing.</p>
         {officialSourceInfo?.source_engine_version &&
           officialSourceInfo.source_engine_version !== form.engine_version &&
