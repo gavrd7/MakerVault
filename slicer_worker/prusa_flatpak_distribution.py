@@ -58,8 +58,13 @@ def installer_flatpak_environment(store: Path) -> dict[str, str]:
     home.mkdir(mode=0o700, exist_ok=True)
     if home.stat().st_mode & 0o077:
         raise ValueError("Flatpak installer home must be private.")
+    scratch = home / ".tmp"
+    scratch.mkdir(mode=0o700, exist_ok=True)
+    if scratch.is_symlink() or scratch.stat().st_mode & 0o077:
+        raise ValueError("Flatpak installer scratch must be private.")
     env = {
-        "HOME": str(home), "XDG_DATA_HOME": str(home / ".local" / "share"),
+        "HOME": str(home), "TMPDIR": str(scratch),
+        "XDG_DATA_HOME": str(home / ".local" / "share"),
         "XDG_CONFIG_HOME": str(home / ".config"),
         "XDG_CACHE_HOME": str(home / ".cache"),
         "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8",
