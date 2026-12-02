@@ -105,3 +105,27 @@ Release checksum for the *community package*:
 **Do not** add that community checksum to the official engine installer or
 mark this fork executable-verified until a SHA-pinned official vendor package
 is obtained and end-to-end native slicing fixtures pass.
+
+### Verified actual Kobra X G-code production (isolated diagnostic)
+
+On GitHub Actions Ubuntu 24.04, the same checksum-pinned
+community-packaged native 2.0.0.7 executable produced G-code from the
+MakerVault `slicer_worker/fixtures/tetrahedron.stl` fixture using **bundled,
+exactly resolved version-specific Anycubic presets**:
+
+- `machine/Anycubic Kobra X 0.4 nozzle.json`
+- `process/0.20mm Standard @Anycubic Kobra X 0.4 nozzle.json`
+- `filament/Anycubic PLA @Anycubic Kobra X 0.4 nozzle.json`
+
+All three preset inheritance chains were resolved from the bundled native
+resources. The native command used `--slice 0 --arrange 1 --ensure-on-bed`,
+`--load-settings`, `--load-filaments`, `--outputdir`, and `--export-3mf`.
+The command exited **0** and generated G-code containing G1 movements.
+
+CI run: https://github.com/gavrd7/MakerVault/actions/runs/46935204140
+
+One diagnostic was logged: `calc_exclude_triangles:Unable to create exclude
+triangles`. It was nonfatal for this simple fixture, but must be investigated
+if it occurs on larger plates, modifiers or painted models. This result
+establishes **native single-material CLI feasibility**, not verified physical
+Kobra X printing, production-signed distribution or overall feature parity.
