@@ -1,5 +1,13 @@
 name: Bambu Studio pinned Linux AppImage candidate
 
+# Historical *official publisher* 02.09.01.70 binary acceptance fixture.
+# This DOES NOT publish a Bambu image, rebuild Bambu Studio, force an engine
+# version into MakerVault, or restrict the installer's dynamic release list.
+# Retained for native two-tool, facet/colour, modifier and container parity
+# coverage not yet replicated by bambu-dynamic-release-smoke.yml.
+# The disposable Docker images below exist only for this CI run.
+# Consider retirement ONLY after migrating these tests to version-agnostic
+# official-binary acceptance and verifying equivalent regression coverage.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]

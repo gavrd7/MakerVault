@@ -159,14 +159,12 @@ class ReviewedReleaseCatalogueTests(unittest.TestCase):
             return [row for row in installer.release_catalogue()
                     if row["engine"] == "prusaslicer"]
 
-    def test_published_exact_archive_is_discoverable_only_by_pinned_identity(self):
-        choices = self.discover()
-        self.assertEqual(len(choices), 1)
-        self.assertEqual(choices[0]["version"], "2.9.7")
-        self.assertEqual(choices[0]["bundle_sha256"], prusa.ARCHIVE_SHA256)
-        self.assertEqual(choices[0]["binary_sha256"], prusa.BINARY_SHA256)
+    def test_deleted_custom_archive_is_not_advertised_as_new_install(self):
+        # The reviewed tarball is missing. Preserve its unpacker for users
+        # who already installed it, but never offer the deleted release.
+        self.assertEqual(self.discover(), [])
 
-    def test_wrong_digest_size_tag_or_url_cannot_enter_catalogue(self):
+    def test_tampered_deleted_archive_is_also_never_advertised(self):
         for override in (
                 {"digest": "sha256:" + "0" * 64},
                 {"size": prusa.ASSET_SIZE + 1},
@@ -174,7 +172,6 @@ class ReviewedReleaseCatalogueTests(unittest.TestCase):
                 {"url": "https://example.com/redirect.tar.gz"}):
             with self.subTest(override=override):
                 self.assertEqual(self.discover(**override), [])
-
 
 if __name__ == "__main__":
     unittest.main()

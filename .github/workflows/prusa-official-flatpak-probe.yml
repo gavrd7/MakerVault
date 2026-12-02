@@ -1,0 +1,326 @@
+name: PrusaSlicer official Flathub runtime feasibility
+
+# Experimental and intentionally separate from production installer/worker.
+# Verify how Prusa's current official Linux distribution behaves in CI
+# before migrating any installed engine or signed runtime identity.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/prusa-official-flatpak-probe.yml
+      - docs/development/PRUSA_221_RUNTIME_RECOVERY.md
+      - slicer_worker/prusa_flatpak_identity.py
+      - slicer_worker/tests/test_prusa_flatpak_identity.py
+      - slicer_worker/prusa_vendor_profiles.py
+      - slicer_worker/prusa_gcode_audit.py
+
+permissions:
+  contents: read
+
+jobs:
+  probe-official-prusa-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Flatpak tooling (not Prusa source build tooling)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends flatpak dbus-x11
+      - name: Install the official Flathub stable PrusaSlicer distribution
+        run: |
+          set -euo pipefail
+          flatpak remote-add --user --if-not-exists flathub \
+            https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive --assumeyes flathub \
+            com.prusa3d.PrusaSlicer
+      - name: Record publisher app version and immutable source commit
+        run: |
+          set -euo pipefail
+          app=com.prusa3d.PrusaSlicer
+          flatpak info --user "$app" | tee "$RUNNER_TEMP/prusa-identity.txt"
+          export PRUSA_FLATPAK_INFO="$RUNNER_TEMP/prusa-identity.txt"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from slicer_worker.prusa_flatpak_identity import parse_official_prusa_info
+          metadata = parse_official_prusa_info(
+              Path(os.environ["PRUSA_FLATPAK_INFO"]).read_text(encoding="utf-8"))
+          if metadata.version != "2.9.7":
+              raise SystemExit("Official stable Flatpak is no longer the 2.9.7 acceptance target")
+          print("Qualified upstream Prusa version:", metadata.version)
+          print("Official Flathub OSTree commit:", metadata.ostree_commit)
+          PY
+      - name: Validate official Flatpak version catalogue in isolated installer home
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from tempfile import TemporaryDirectory
+          from pathlib import Path
+          from slicer_worker.prusa_flatpak_distribution import discover_official_prusa
+          with TemporaryDirectory(prefix="prusa-official-catalogue-") as temporary:
+              item = discover_official_prusa(Path(temporary))
+              if (item["engine"] != "prusaslicer" or item["version"] != "2.9.7"
+                      or item["source"] != "official-flathub"
+                      or len(item["bundle_sha256"]) != 64):
+                  raise SystemExit("Flathub did not supply the approved native Prusa release")
+              print("PASS: official signed Prusa catalogue resolved dynamic release",
+                    item["version"],"commit",item["bundle_sha256"])
+          PY
+      - name: Locate publisher's native Prusa vendor profiles inside official Flatpak
+        run: |
+          set -euo pipefail
+          location="$(flatpak info --user --show-location com.prusa3d.PrusaSlicer)"
+          test -d "$location/files"
+          echo "Flathub application installed at $location"
+          export PRUSA_APP_LOCATION="$location"
+          python3 - <<'PY'
+          import hashlib, os
+          from pathlib import Path
+          root = Path(os.environ["PRUSA_APP_LOCATION"]) / "files"
+          bundles = list(root.rglob("PrusaResearch.ini"))
+          if len(bundles) != 1:
+              raise SystemExit(f"Expected exactly one official PrusaResearch.ini, found {len(bundles)}")
+          p = bundles[0]
+          if p.is_symlink() or not p.is_file() or p.stat().st_size > 4 * 1024 * 1024:
+              raise SystemExit("Official Prusa vendor profile bundle is unsafe or oversized")
+          body = p.read_bytes()
+          print("Official native vendor bundle:", p.relative_to(root))
+          print("Vendor bundle SHA256:", hashlib.sha256(body).hexdigest())
+          from slicer_worker.prusa_vendor_profiles import flatten_prusa_vendor_preset
+          digest = hashlib.sha256(body).hexdigest()
+          for kind, name in (("printer", "Original Prusa i3 MK2S"),
+                             ("filament", "Generic PLA"), ("print", "0.20mm NORMAL")):
+              preset = flatten_prusa_vendor_preset(
+                  body, kind=kind, name=name, expected_sha256=digest)
+              if not preset:
+                  raise SystemExit("Official vendor bundle omitted an expected native profile")
+          print("Official upstream native Prusa profile inheritance accepted")
+          PY
+      - name: Probe official slicer command-line availability without repackaging
+        run: |
+          set -euo pipefail
+          set +e
+          timeout 45s flatpak run --user --command=prusa-slicer \
+            com.prusa3d.PrusaSlicer --help > "$RUNNER_TEMP/prusa-help.txt" 2>&1
+          status=$?
+          set -e
+          head -c 6000 "$RUNNER_TEMP/prusa-help.txt"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::Official Flathub package did not provide a usable CLI in runner"
+            exit "$status"
+          fi
+          grep -q -- '--export-gcode' "$RUNNER_TEMP/prusa-help.txt" || {
+            echo "::error::Expected native slicing command not advertised"
+            exit 1
+          }
+      - name: Probe real native STL to G-code through official Flatpak
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/prusa-native-probe"
+          export PRUSA_PROBE_DIR="$RUNNER_TEMP/prusa-native-probe"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import struct
+          root = Path(os.environ["PRUSA_PROBE_DIR"])
+          vertices = [(20,20,0),(40,20,0),(40,40,0),(20,40,0),
+                      (20,20,20),(40,20,20),(40,40,20),(20,40,20)]
+          faces = [(0,2,1),(0,3,2),(4,5,6),(4,6,7),
+                   (0,1,5),(0,5,4),(1,2,6),(1,6,5),
+                   (2,3,7),(2,7,6),(3,0,4),(3,4,7)]
+          raw=bytearray(b"MakerVault upstream Prusa CLI acceptance".ljust(80,bytes([0])))
+          raw+=struct.pack("<I",len(faces))
+          for face in faces:
+              raw+=struct.pack("<12fH",0,0,0,
+                *(n for vertex in face for n in vertices[vertex]),0)
+          (root/"cube.stl").write_bytes(raw)
+          PY
+          # Flatpak grants access only to the exact ephemeral fixture folder;
+          # this does not modify production worker privileges or mounts.
+          timeout 180s flatpak run --user \
+            --unshare=network --nofilesystem=home \
+            --filesystem="$PRUSA_PROBE_DIR" \
+            --command=prusa-slicer com.prusa3d.PrusaSlicer \
+            --export-gcode --output "$PRUSA_PROBE_DIR/cube.gcode" \
+            "$PRUSA_PROBE_DIR/cube.stl"
+          test -s "$PRUSA_PROBE_DIR/cube.gcode"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from slicer_worker.prusa_gcode_audit import audit_prusa_positive_e
+          source = Path(os.environ["PRUSA_PROBE_DIR"]) / "cube.gcode"
+          result = audit_prusa_positive_e(source.read_bytes())
+          if result["positive_e_moves"] < 20:
+              raise SystemExit("Native Prusa runtime did not deposit sufficient positive-E material")
+          print("Official upstream Prusa generated", result["positive_e_moves"],
+                "strictly audited positive-E XY extrusion moves")
+          PY
+      - name: Verify existing MakerVault three-profile native Prusa CLI contract
+        run: |
+          set -euo pipefail
+          export PRUSA_PROFILE_PROBE="$RUNNER_TEMP/prusa-native-probe"
+          location="$(flatpak info --user --show-location com.prusa3d.PrusaSlicer)"
+          export PRUSA_NATIVE_VENDOR="$location/files/share/PrusaSlicer/profiles/PrusaResearch.ini"
+          python3 - <<'PY'
+          import os, hashlib
+          from pathlib import Path
+          from slicer_worker.prusa_vendor_profiles import (
+              flatten_prusa_vendor_preset, validate_flat_prusa_preset)
+          directory=Path(os.environ["PRUSA_PROFILE_PROBE"])
+          vendor=Path(os.environ["PRUSA_NATIVE_VENDOR"]).read_bytes()
+          digest=hashlib.sha256(vendor).hexdigest()
+          profiles=(("printer","Original Prusa i3 MK2S","printer.ini"),
+                    ("filament","Generic PLA","filament.ini"),
+                    ("print","0.20mm NORMAL","process.ini"))
+          for kind,name,filename in profiles:
+              result=flatten_prusa_vendor_preset(
+                  vendor,kind=kind,name=name,expected_sha256=digest)
+              validate_flat_prusa_preset(result,kind=kind)
+              (directory/filename).write_bytes(result)
+          PY
+          timeout 180s flatpak run --user --unshare=network --nofilesystem=home \
+            --filesystem="$PRUSA_PROFILE_PROBE" \
+            --command=prusa-slicer com.prusa3d.PrusaSlicer \
+            --load "$PRUSA_PROFILE_PROBE/printer.ini" \
+            --load "$PRUSA_PROFILE_PROBE/filament.ini" \
+            --load "$PRUSA_PROFILE_PROBE/process.ini" \
+            --export-gcode --output "$PRUSA_PROFILE_PROBE/qualified.gcode" \
+            "$PRUSA_PROFILE_PROBE/cube.stl"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from slicer_worker.prusa_gcode_audit import audit_prusa_positive_e
+          output=Path(os.environ["PRUSA_PROFILE_PROBE"])/"qualified.gcode"
+          proof=audit_prusa_positive_e(output.read_bytes())
+          if proof["positive_e_moves"] < 20:
+              raise SystemExit("Official Prusa failed MakerVault profile-bound extrusion audit")
+          print("PASS: official upstream Prusa with three existing MakerVault native presets",
+                proof["positive_e_moves"],"actual positive-E toolpaths")
+          PY
+      - name: Qualify official signed Prusa stage and real isolated worker native G-code
+        run: |
+          set -euo pipefail
+          app="$(flatpak info --user --show-location com.prusa3d.PrusaSlicer)"
+          app_ref="$(flatpak info --user --show-commit com.prusa3d.PrusaSlicer)"
+          runtime_ref="$(flatpak info --user --show-runtime com.prusa3d.PrusaSlicer)"
+          platform="${runtime_ref%%/*}"
+          branch="${runtime_ref##*/}"
+          runtime="$(flatpak info --user --show-location "$platform//$branch")"
+          runtime_commit="$(flatpak info --user --show-commit "$platform//$branch")"
+          export PRUSA_APP_ROOT="$app/files"
+          export PRUSA_RUNTIME_ROOT="$runtime/files"
+          export PRUSA_APP_COMMIT="$app_ref"
+          export PRUSA_RUNTIME_REF="$runtime_ref"
+          export PRUSA_RUNTIME_COMMIT="$runtime_commit"
+          export PRUSA_INSTALL_TEST="$RUNNER_TEMP/verified-prusa-stage"
+          export PRUSA_WORK_TEST="$RUNNER_TEMP/prusa-native-probe"
+          python3 - <<'PY'
+          import os, subprocess
+          from pathlib import Path
+          from slicer_worker.prusa_flatpak_staging import stage_official_prusa
+          from slicer_worker.prusa_flatpak_native_acceptance import verify_official_prusa_native
+          base = Path(os.environ["PRUSA_INSTALL_TEST"]) / "versions/prusaslicer/2.9.7"
+          base.mkdir(parents=True)
+          app_info = subprocess.check_output([
+              "flatpak", "info", "--user", "com.prusa3d.PrusaSlicer"], text=True)
+          runtime_ref = os.environ["PRUSA_RUNTIME_REF"]
+          platform, branch = runtime_ref.split("/")[0], runtime_ref.split("/")[-1]
+          runtime_info = subprocess.check_output([
+              "flatpak", "info", "--user", platform + "//" + branch], text=True)
+          stage_official_prusa(
+              base, version="2.9.7",
+              app_files=Path(os.environ["PRUSA_APP_ROOT"]),
+              runtime_files=Path(os.environ["PRUSA_RUNTIME_ROOT"]),
+              app_info=app_info, runtime_info=runtime_info,
+              installed_binary=Path(
+                  "/opt/engine-store/versions/prusaslicer/2.9.7/flatpak-app/bin/prusa-slicer"))
+          moves = verify_official_prusa_native(base)
+          if moves < 20:
+              raise SystemExit("Official native Prusa stage failed independent acceptance")
+          print("PASS: actual official installer staging and native CLI",
+                moves,"verified positive-E moves")
+          PY
+          cp "$PRUSA_WORK_TEST/cube.stl" "$PRUSA_WORK_TEST/input.stl"
+          chmod 0777 "$PRUSA_WORK_TEST"
+          docker build --file slicer_worker/Dockerfile.generic \
+            --tag prusa-flatpak-runner:research .
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 2g \
+            --user 10001:10001 --env HOME=/tmp --env TMPDIR=/tmp \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$PRUSA_INSTALL_TEST:/opt/engine-store:ro" \
+            --volume "$PRUSA_WORK_TEST:/work:rw" \
+            --entrypoint python3 prusa-flatpak-runner:research -c '
+          from pathlib import Path
+          from slicer_worker.runner import run_prusa
+          from slicer_worker.prusa_gcode_audit import audit_prusa_positive_e
+          binary=Path("/opt/engine-store/versions/prusaslicer/2.9.7/flatpak-app/bin/prusa-slicer")
+          result=run_prusa(binary,Path("/work"),timeout_seconds=180)
+          proof=audit_prusa_positive_e(Path(result["gcode_path"]).read_bytes())
+          assert proof["positive_e_moves"] >= 20, proof
+          print("PASS: official unchanged Flathub Prusa through production runner",
+                proof["positive_e_moves"],"verified real XY extrusion moves")
+          '
+      - name: Verify official Flathub catalog under real installer UID 10002
+        run: |
+          set -euo pipefail
+          installer="$RUNNER_TEMP/prusa-restricted-installer-test"
+          mkdir -p "$installer"
+          sudo chown 10002:10002 "$installer"
+          docker run --rm --network bridge --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 2g \
+            --user 10002:10002 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --tmpfs /var/tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$installer:/opt/engine-store:rw" \
+            --entrypoint python3 prusa-flatpak-runner:research -c '
+          from pathlib import Path
+          import subprocess
+          from slicer_worker.prusa_flatpak_distribution import (
+              discover_official_prusa, installer_flatpak_environment)
+          store = Path("/opt/engine-store")
+          try:
+              released = discover_official_prusa(store)
+          except ValueError:
+              env = installer_flatpak_environment(store)
+              for args in (
+                  ["remote-add", "--if-not-exists", "flathub",
+                   "https://dl.flathub.org/repo/flathub.flatpakrepo"],
+                  ["update", "--appstream", "flathub"]):
+                  result = subprocess.run(
+                      ["/usr/bin/flatpak", "--user", *args],
+                      env=env, text=True, capture_output=True, timeout=60)
+                  print("Diagnostic Flatpak subcommand:", args[0],
+                        "exit:", result.returncode,
+                        "stderr:", result.stderr[:1200])
+              raise
+          assert released["engine"] == "prusaslicer", released
+          assert released["source"] == "official-flathub", released
+          assert released["version"] == "2.9.7", released
+          assert len(released["bundle_sha256"]) == 64, released
+          print("PASS: real installer UID securely discovered official Prusa commit")
+          '
+      - name: Qualify existing Prusa MMU XL INDX mixed painting against official Flathub executable
+        run: |
+          set -euo pipefail
+          timeout 720s docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
+            --user 10001:10001 --env HOME=/tmp --env TMPDIR=/tmp \
+            --env PYTHONPATH=/tmp:/tmp/mv-backend:/opt/makervault-slicer \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$RUNNER_TEMP/verified-prusa-stage:/opt/engine-store:ro" \
+            --volume "$GITHUB_WORKSPACE/backend:/tmp/mv-backend:ro" \
+            --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
+            --entrypoint python3 prusa-flatpak-runner:research \
+            /tmp/scripts/prusa_native_mixed_colour_research.py \
+            /opt/engine-store/versions/prusaslicer/2.9.7/flatpak-app/bin/prusa-slicer \
+            /opt/engine-store/versions/prusaslicer/2.9.7/flatpak-app/share/PrusaSlicer/profiles/PrusaResearch.ini
+      - name: Summarize integration boundary
+        run: |
+          echo 'Official Flathub 2.9.7 real STL slicing with restricted network and positive-E G-code audit passed.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'PASS: official upstream Prusa installed from Flathub, signed catalogue and publisher vendor profiles verified.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'PASS: official native three-preset slice, staging, installer UID10002, read-only isolated worker UID10001, MMU/XL/INDX mixed paint.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Separate full lifecycle/UI regression and hardware validation must still be reviewed before merge/release.' >> "$GITHUB_STEP_SUMMARY"
