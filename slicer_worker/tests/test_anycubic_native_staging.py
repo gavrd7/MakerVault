@@ -2,9 +2,12 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
+import subprocess
 
 from slicer_worker.anycubic_native_staging import (
     AnycubicStageError, prepare_official_anycubic_candidate,
+    stage_verified_official_deb,
 )
 
 
@@ -51,3 +54,29 @@ class AnycubicNativeStagingTests(TestCase):
                 prepare_official_anycubic_candidate(parent / "source",
                                                    parent / "candidate")
             self.assertFalse((parent / "candidate").exists())
+
+    def test_official_deb_candidate_extracts_data_not_maintainer_scripts(self):
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            package = base / "vendor.deb"
+            package.write_bytes(b"test package: checksum verified separately")
+            destination = base / "candidate"
+            calls = []
+            def extract(args, **kwargs):
+                calls.append((args, kwargs))
+                self.assertEqual(args[:2], ["dpkg-deb", "--extract"])
+                self.assertNotIn("--install", args)
+                self.assertFalse(kwargs.get("shell", False))
+                self.fixture(Path(args[-1]))
+                return subprocess.CompletedProcess(args, 0)
+            with patch("slicer_worker.anycubic_native_staging.inspect_official_deb",
+                       return_value={"version": "2.0.08", "package_sha256": "a" * 64}), \\
+                 patch("slicer_worker.anycubic_native_staging.subprocess.run",
+                       side_effect=extract):
+                result = stage_verified_official_deb(
+                    package, destination, expected_sha256="a" * 64)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(result["application_version"], "2.0.0.7")
+            self.assertEqual(result["package_version"], "2.0.08")
+            self.assertFalse(result["worker_activation_approved"])
+            self.assertFalse(result["publisher_signature_verified"])
