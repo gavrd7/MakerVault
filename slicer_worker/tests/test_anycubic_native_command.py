@@ -52,8 +52,7 @@ class AnycubicNativeCommandTests(TestCase):
             from unittest.mock import patch
             with patch("slicer_worker.orca_runner.validate_worker_3mf"):
                 command = orca_command(binary, work, native_family="anycubic")
-            self.assertEqual(command[command.index("--load-filament-ids") + 1],
-                             "1,2,3,4")
+            self.assertNotIn("--load-filament-ids", command)
             self.assertIn("--allow-multicolor-oneplate", command)
             self.assertNotIn("--load-defaultfila", command)
             with patch("slicer_worker.orca_runner.validate_worker_3mf"):
