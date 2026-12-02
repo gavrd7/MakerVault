@@ -438,7 +438,7 @@ def orca_command(binary: Path, workdir: Path, *,
 
 def run_orca(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
              experimental_all_plates=False, experimental_no_arrange=False,
-             native_family="orca", anycubic_project_version=None):
+             native_family="orca", anycubic_project_version=None, anycubic_semantic_research=False):
     """Run the proposed Orca integration inside an already isolated worker."""
     if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= MAX_NATIVE_SLICE_TIMEOUT_SECONDS:
         raise WorkerError("Invalid slice timeout.")
