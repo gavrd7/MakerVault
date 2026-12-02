@@ -93,14 +93,16 @@ def eligible_elegoo_multi_support(objects, *, version, multimaterial):
 
 
 def eligible_elegoo_combined_semantics(obj, *, version, multimaterial):
-    """Admit the independently native A/B verified single-material pairs."""
+    """Admit native A/B verified single-material pairs and three-channel painting."""
     if (version != "1.5.3.5" or multimaterial is True
             or not isinstance(obj, dict) or not _elegoo_native_identity_placement(obj)):
         return False
     from .slicer_snapmaker_adapter import semantic_channels
     channels = set(semantic_channels(obj))
     if channels not in ({"support_paint", "fuzzy_skin_paint"},
-                        {"seam_paint", "fuzzy_skin_paint"}):
+                        {"seam_paint", "fuzzy_skin_paint"},
+                        {"support_paint", "seam_paint"},
+                        {"support_paint", "seam_paint", "fuzzy_skin_paint"}):
         return False
     if any(obj.get(key) for key in ("colour_paint", "modifier_volumes",
                                     "variable_layer_profile", "process_overrides")):
