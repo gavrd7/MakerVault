@@ -123,15 +123,15 @@ def probe_painted_cube(home, machine, process, candidates, version, *, semantic=
             proof = verify_painted_cube_tool_regions(raw)
             print("Anycubic native colour paint model-local proof:", label, proof, flush=True)
             if layers:
-                from slicer_worker.material_gcode_audit import verify_bambu_fixture_variable_layers
-                print("Anycubic variable-layer proof:", verify_bambu_fixture_variable_layers(raw), flush=True)
+                from slicer_worker.anycubic_material_audit import audit_variable_layer_cube
+                print("Anycubic variable-layer proof:", audit_variable_layer_cube(raw), flush=True)
             passed = result["status"] == "completed"
         except (WorkerError, OSError, ValueError) as exc:
             print("Anycubic native colour paint rejected:", type(exc).__name__, label, str(exc)[:200], flush=True)
         with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as summary:
             summary.write("- Shared worker painted cube {} source-local audit: {}\n".format(label, "PASS" if passed else "FAIL"))
 
-def region_project(negative=False):
+def region_project(negative=False, density="50%"):
     """Common MakerVault assembly: a printable cube and a nonprinting region."""
     import io
     import copy
@@ -171,7 +171,7 @@ def region_project(negative=False):
         for key,value in (("name","region-"+ident),("matrix","1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1")):
             ET.SubElement(part,"metadata",{"key":key,"value":value})
         if subtype=="modifier_part":
-            ET.SubElement(part,"metadata",{"key":"sparse_infill_density","value":"90%"})
+            ET.SubElement(part,"metadata",{"key":"sparse_infill_density","value":density})
     entries["3D/3dmodel.model"]=ET.tostring(root)
     entries["Metadata/model_settings.config"]=ET.tostring(config)
     out=io.BytesIO()
@@ -182,11 +182,11 @@ def region_project(negative=False):
 
 
 def probe_regions(home,machine,process,filament,version):
-    for negative in (False,True):
-        label="negative volume" if negative else "positive modifier"
+    for negative, density in ((False,"50%"),(False,"25%"),(True,"50%")):
+        label="negative volume" if negative else "positive modifier "+density
         with tempfile.TemporaryDirectory(prefix="anycubic-region-") as scratch:
             work=Path(scratch)
-            (work/"input.3mf").write_bytes(region_project(negative))
+            (work/"input.3mf").write_bytes(region_project(negative,density))
             (work/"native-modifier-project.marker").write_bytes(b"v1")
             for name,preset in (("printer",machine),("process",process),("filament",filament)):
                 (work/(name+".json")).write_text(json.dumps(resolved_preset(preset),ensure_ascii=False))
@@ -195,6 +195,8 @@ def probe_regions(home,machine,process,filament,version):
                                 native_family="anycubic",anycubic_project_version=version)
                 raw=(work/"output.gcode").read_bytes()
                 print("Anycubic region native acceptance:",label,result["status"],len(raw),flush=True)
+                from slicer_worker.anycubic_material_audit import audit_region_cube
+                print("Anycubic region deposition proof:",label,audit_region_cube(raw,negative=negative),flush=True)
             except (WorkerError,OSError,ValueError) as exc:
                 print("Anycubic region rejected:",label,type(exc).__name__,str(exc)[:200],flush=True)
 
