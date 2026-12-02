@@ -123,8 +123,17 @@ def stage_official_prusa(
             if source.read(5) != bytes([127, 69, 76, 70, 2]):
                 raise ValueError("Official Prusa executable is not Linux AMD64.")
         expected_binary = Path(installed_binary)
-        if (expected_binary.as_posix() !=
-                f"/opt/engine-store/versions/prusaslicer/{version}/flatpak-app/bin/prusa-slicer"):
+        version_root = expected_binary.parent.parent.parent
+        # Engine-store root is configurable; test/staging stores need not be
+        # mounted at /opt/engine-store. Bind the target to this version's
+        # parent, not to any browser-controlled path or global hardcode.
+        if (not expected_binary.is_absolute()
+                or expected_binary != version_root / "flatpak-app/bin/prusa-slicer"
+                or version_root.name != version
+                or version_root.parent.name != "prusaslicer"
+                or version_root.parent.parent.name != "versions"
+                or staging.parent != version_root.parent
+                or version_root.is_symlink()):
             raise ValueError("Official Prusa active executable location is invalid.")
         digest = _fingerprint(binary)
         metadata = {
