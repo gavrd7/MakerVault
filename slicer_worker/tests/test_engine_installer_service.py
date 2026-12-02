@@ -59,8 +59,8 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(installer.release_catalogue(), installer.release_catalogue())
             # Only native-qualified release providers are polled; the
             # Snapmaker fork remains gated after its real CLI crash.
-            # Prusa uses official Flathub/OSTree, not the GitHub releases API.
-            qualified = len(installer.SUPPORTED) - 1 - int(not installer.SNAPMAKER_NATIVE_VERIFIED)
+            # Prusa uses official Flathub/OSTree, not the GitHub releases API.\n            # Anycubic publishes vendor DEBs, not GitHub AppImages; do not poll it.
+            qualified = len(installer.SUPPORTED) - 2 - int(not installer.SNAPMAKER_NATIVE_VERIFIED)
             self.assertEqual(request.call_count, qualified + 1)  # One pinned MakerVault 2.5.3 release lookup.
 
     def test_bambu_is_listed_normally_with_verified_upstream_digest(self):
