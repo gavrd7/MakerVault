@@ -233,6 +233,51 @@ jobs:
           print("PASS: official untouched Prusa binary inside generic MakerVault worker",
                 proof["positive_e_moves"],"real positive-E moves")
           PY
+      - name: Research official upstream Flatpak runtime as Docker root filesystem
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          app="$(flatpak info --user --show-location com.prusa3d.PrusaSlicer)"
+          runtime_ref="$(flatpak info --user --show-runtime com.prusa3d.PrusaSlicer)"
+          echo "Official app runtime: $runtime_ref"
+          runtime_id="${runtime_ref%%/*}"
+          runtime_branch="${runtime_ref##*/}"
+          root="$(flatpak info --user --show-location "$runtime_id//$runtime_branch")"
+          echo "Official runtime source: $root"
+          test -x "$root/files/lib/ld-linux-x86-64.so.2" || {
+            ls -l "$root/files/lib" || true
+            echo "::error::Official runtime loader missing"
+            exit 1
+          }
+          # Docker rootfs is assembled from verified official Flathub files;
+          # this does NOT build PrusaSlicer, install a custom binary, or
+          # require nested Flatpak's D-Bus and bubblewrap namespace setup.
+          tar --numeric-owner -C "$root/files" -cf - . |
+            docker import --change 'ENV HOME=/tmp' \
+              --change 'ENV LANG=C.UTF-8' - prusa-official-runtime:research >/dev/null
+          work="$RUNNER_TEMP/prusa-native-probe"
+          chmod 0777 "$work"
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 2g \
+            --user 10001:10001 --env HOME=/tmp --env TMPDIR=/tmp \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$app/files:/app:ro" \
+            --volume "$work:/work:rw" \
+            --entrypoint /app/bin/prusa-slicer \
+            prusa-official-runtime:research \
+            --load /work/printer.ini --load /work/filament.ini \
+            --load /work/process.ini --export-gcode \
+            --output /work/official-runtime.gcode /work/cube.stl
+          python3 - "$work/official-runtime.gcode" <<'PY'
+          import sys
+          from pathlib import Path
+          from slicer_worker.prusa_gcode_audit import audit_prusa_positive_e
+          result=audit_prusa_positive_e(Path(sys.argv[1]).read_bytes())
+          if result["positive_e_moves"] < 20:
+              raise SystemExit("Official native runtime did not deposit enough positive E")
+          print("PASS: official upstream Prusa and official runtime in networkless Docker",
+                result["positive_e_moves"],"positive XY deposition moves")
+          PY
       - name: Research official Flatpak under unprivileged read-only Docker worker
         continue-on-error: true
         run: |
