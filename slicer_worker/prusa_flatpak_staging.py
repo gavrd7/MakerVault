@@ -132,7 +132,10 @@ def stage_official_prusa(
                 or version_root.name != version
                 or version_root.parent.name != "prusaslicer"
                 or version_root.parent.parent.name != "versions"
-                or staging.parent != version_root.parent
+                or not (
+                    staging.parent == version_root.parent
+                    or (staging.name == version and staging.parent.name == "prusaslicer"
+                        and staging.parent.parent.name == "versions"))
                 or version_root.is_symlink()):
             raise ValueError("Official Prusa active executable location is invalid.")
         digest = _fingerprint(binary)
