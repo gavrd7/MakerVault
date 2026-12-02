@@ -114,7 +114,7 @@ class ElegooSeamModifierSignedWorkerTests(TestCase):
 
 
 class ElegooColourVariableLayerWorkerTests(TestCase):
-    def test_only_two_colour_native_palette_may_enable_original_layer_ranges(self):
+    def test_two_or_four_colour_native_palette_may_enable_original_layer_ranges(self):
         request = payload()
         request.pop("elegoo_colour_support_project")
         request["elegoo_colour_layer_project"] = True
@@ -124,6 +124,12 @@ class ElegooColourVariableLayerWorkerTests(TestCase):
         validate.assert_called_once_with(
             decoded["model"], native_tool_count=2,
             allow_elegoo_colour_layer_ranges=True)
+        four = {**request, "filament_profiles": request["filament_profiles"] * 2,
+                "process_profile": base64.b64encode(b'{"enable_prime_tower":"0"}').decode()}
+        with patch("slicer_worker.service.validate_worker_3mf") as validate:
+            decoded = _decode_payload(four)
+        validate.assert_called_once_with(decoded["model"], native_tool_count=4,
+                                         allow_elegoo_colour_layer_ranges=True)
         for change in (
             {"engine": "orcaslicer"},
             {"engine_version": "1.5.3.4"},
