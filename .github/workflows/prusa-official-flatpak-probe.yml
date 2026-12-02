@@ -37,19 +37,19 @@ jobs:
         run: |
           set -euo pipefail
           app=com.prusa3d.PrusaSlicer
-          flatpak info --user "$app"
-          version="$(flatpak info --user "$app" | sed -n 's/^[[:space:]]*Version:[[:space:]]*//p')"
-          test -n "$version"
-          commit="$(flatpak info --user --show-commit "$app")"
-          echo "Flathub app version: $version"
-          echo "Verified OSTree commit: $commit"
-          test -n "$commit"
-          # This test validates the 2.9.7 compatibility target only;
-          # dynamically discovering newer versions requires separate acceptance.
-          if [ "$version" != '2.9.7' ]; then
-            echo "::error::Official Flathub stable no longer supplies the pinned 2.9.7 target"
-            exit 1
-          fi
+          flatpak info --user "$app" | tee "$RUNNER_TEMP/prusa-identity.txt"
+          export PRUSA_FLATPAK_INFO="$RUNNER_TEMP/prusa-identity.txt"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from slicer_worker.prusa_flatpak_identity import parse_official_prusa_info
+          metadata = parse_official_prusa_info(
+              Path(os.environ["PRUSA_FLATPAK_INFO"]).read_text(encoding="utf-8"))
+          if metadata.version != "2.9.7":
+              raise SystemExit("Official stable Flatpak is no longer the 2.9.7 acceptance target")
+          print("Qualified upstream Prusa version:", metadata.version)
+          print("Official Flathub OSTree commit:", metadata.ostree_commit)
+          PY
       - name: Locate publisher's native Prusa vendor profiles inside official Flatpak
         run: |
           set -euo pipefail
