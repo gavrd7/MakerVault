@@ -10,10 +10,85 @@ from pathlib import Path
 import subprocess
 import tempfile
 import zipfile
+from xml.etree import ElementTree as ET
+
+from slicer_worker.anycubic_material_audit import audit_kobra_x_four_object_deposition
 
 from probe_anycubic_kobra_x_slice import find_exact, resolved_preset
 from slicer_worker.material_gcode_audit import verify_multi_material_output
 from slicer_worker.runner import WorkerError
+
+
+def probe_native_layout_variants(output, work, command, env):
+    """Use only locally exported fixtures; preserve all vendor metadata by default."""
+    ns = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
+    prod = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06"
+    ET.register_namespace("", ns[1:-1])
+    ET.register_namespace("p", prod)
+    with zipfile.ZipFile(output) as archive:
+        members = {name: archive.read(name) for name in archive.namelist()}
+    model_name = "3D/3dmodel.model"
+    config_name = "Metadata/model_settings.config"
+    config = ET.fromstring(members[config_name])
+    model = ET.fromstring(members[model_name])
+    # Do not assume export order equals logical tool order.
+    assignments = {}
+    for obj in config.findall("object"):
+        tool = obj.find("metadata[@key='extruder']")
+        if tool is not None:
+            assignments[obj.get("id")] = int(tool.get("value"))
+    items = model.findall("./" + ns + "build/" + ns + "item")
+    print("Vendor object/tool mapping:", assignments, flush=True)
+    print("Vendor plate metadata:", [(n.get("key"), n.get("value"))
+          for n in config.findall("./plate/metadata")], flush=True)
+    print("Vendor build transforms:", [(n.get("objectid"), n.get("transform"))
+          for n in items], flush=True)
+    for name in ("Metadata/project_settings.config", "Metadata/slice_info.config"):
+        print("Vendor sidecar", name, "bytes:", len(members.get(name, b"")), flush=True)
+    variants = {"fixed-arrangement-control": members}
+    if len(items) == 4 and sorted(assignments.values()) == [1, 2, 3, 4]:
+        for item in items:
+            tool = assignments[item.get("objectid")]
+            transform = item.get("transform").split()
+            transform[9:11] = [str((65, 105, 145, 185)[tool - 1]), "100"]
+            item.set("transform", " ".join(transform))
+        # ElementTree drops unused namespace declarations; preserve the
+        # vendor application namespace named inside the metadata keys.
+        model.set("xmlns:BambuStudio", "http://schemas.bambulab.com/package/2021")
+        placed = {**members, model_name: ET.tostring(model, encoding="utf-8", xml_declaration=True)}
+        variants["fixed-source-positions"] = placed
+        # Test each sidecar independently to identify the minimal safe format.
+        # Never use these altered archives in production.
+        for name in ("Metadata/project_settings.config", "Metadata/slice_info.config"):
+            variants["without-" + Path(name).stem] = {
+                key: value for key, value in placed.items() if key != name}
+    for label, parts in variants.items():
+        target = work / (label + ".3mf")
+        with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for name, data in parts.items():
+                archive.writestr(name, data)
+        out = work / label
+        args = list(command)
+        args[1] = str(target)
+        args[-1] = str(out)
+        args += ["--arrange", "0"]
+        result = subprocess.run(args, cwd=work, env=env, check=False,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, timeout=100)
+        files = sorted(out.glob("*.gcode"))
+        print("Native layout variant:", label, "exit:", result.returncode,
+              "G-code files:", len(files), flush=True)
+        if result.returncode == 0 and len(files) == 1:
+            try:
+                raw = files[0].read_bytes()
+                moving = verify_multi_material_output(raw, {0, 1, 2, 3})
+                print("Native layout variant moving extrusion:", label, moving, flush=True)
+                if label != "fixed-arrangement-control":
+                    audit = audit_kobra_x_four_object_deposition(raw)
+                    print("Native layout variant source-local deposits:", label,
+                          audit["model_tool_positive_moves"], flush=True)
+            except WorkerError as exc:
+                print("Native layout variant audit rejected:", label, str(exc)[:200], flush=True)
 
 
 def main():
@@ -84,6 +159,8 @@ def main():
                     passed=False
                 print("Vendor-native 3MF four-tool real moving extrusion:",passed,flush=True)
                 print("Vendor-native 3MF G-code bytes:",len(gcode),flush=True)
+                if passed:
+                    probe_native_layout_variants(output, work, command, env)
             else:
                 messages=(sliced.stdout+b"\n"+sliced.stderr).decode("utf-8","replace")
                 print("Native 3MF reimport markers:",
