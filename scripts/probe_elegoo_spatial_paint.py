@@ -55,7 +55,13 @@ def main():
         evidence[label] = {}
         for i, (original, channel) in enumerate(rows):
             try:
-                proof = audit_channel(channel, raw, original, offset)
+                if args.case == "rotated" and channel == "support_paint":
+                    from core.slicer_elegoo_support_enforcer_audit import audit_elegoo_support_enforcer
+                    proof = audit_elegoo_support_enforcer(
+                        raw, original, **{"bed_width": 220, "bed_depth": 220},
+                        nozzle_xy_offset=offset)
+                else:
+                    proof = audit_channel(channel, raw, original, offset)
                 passed = True
             except MaterialGcodeAuditError as exc:
                 proof = {"error": str(exc)}
