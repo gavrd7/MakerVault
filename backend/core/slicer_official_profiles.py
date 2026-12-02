@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import PurePosixPath
 
 from .slicer_official_filter import narrow_catalogue, models_from_machines, fuzzy_name_match, slot_filament_catalogue
+from .slicer_filament_brand_filter import GENERIC_FILAMENT_BRAND, is_generic_filament_preset
 
 import requests
 
@@ -140,7 +141,7 @@ def all_official_filament_manufacturers(version=ENGINE_VERSION):
     """
     _ref(version)
     library_brands = official_filament_brands(version)
-    return sorted(set(library_brands).union(
+    return sorted({GENERIC_FILAMENT_BRAND, *library_brands}.union(
         vendor for vendor in VENDORS if vendor != FILAMENT_LIBRARY
     ), key=str.casefold)
 
@@ -160,13 +161,14 @@ def search_all_official_filaments(query="", *, brand="", version=ENGINE_VERSION,
         raise OfficialProfileError("Invalid official filament result offset.")
     if brand and brand not in all_official_filament_manufacturers(version):
         raise OfficialProfileError("Select a listed filament manufacturer.")
+    generic_only = brand == GENERIC_FILAMENT_BRAND
     # Selected manufacturer: browse both its Orca library directory and,
     # when available, the printer maker's own official filament catalogue.
     # 'All manufacturers' requests the full bounded upstream manifest set.
     catalogues = ([FILAMENT_LIBRARY] + [
         vendor for vendor in VENDORS
         if vendor != FILAMENT_LIBRARY and
-        (not brand or vendor.casefold() == brand.casefold() or
+        (not brand or generic_only or vendor.casefold() == brand.casefold() or
          (brand.casefold() in ("bambu", "bambu lab") and vendor == "BBL"))
     ])
     def collect(vendor):
@@ -185,8 +187,10 @@ def search_all_official_filaments(query="", *, brand="", version=ENGINE_VERSION,
     term = query.strip()
     for vendor, entries, _problem in collected:
         for name, subpath in entries:
-            if vendor == FILAMENT_LIBRARY and brand and not subpath.startswith(
+            if vendor == FILAMENT_LIBRARY and brand and not generic_only and not subpath.startswith(
                     "filament/" + brand + "/"):
+                continue
+            if generic_only and not is_generic_filament_preset(name):
                 continue
             if term and not fuzzy_name_match(name, term):
                 continue
