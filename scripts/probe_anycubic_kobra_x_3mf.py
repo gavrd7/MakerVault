@@ -131,6 +131,74 @@ def probe_painted_cube(home, machine, process, candidates, version, *, semantic=
         with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as summary:
             summary.write("- Shared worker painted cube {} source-local audit: {}\n".format(label, "PASS" if passed else "FAIL"))
 
+def region_project(negative=False):
+    """Common MakerVault assembly: a printable cube and a nonprinting region."""
+    import io
+    import copy
+    with zipfile.ZipFile(io.BytesIO(painted_cube_project())) as archive:
+        entries = {n: archive.read(n) for n in archive.namelist()}
+    root = ET.fromstring(entries["3D/3dmodel.model"])
+    tag = lambda n: "{"+NS+"}"+n
+    resources = root.find(tag("resources"))
+    printable = resources[0]
+    printable.set("id", "2")
+    for vertex in printable.iter(tag("vertex")):
+        vertex.set("x", str(float(vertex.get("x"))+75))
+        vertex.set("y", str(float(vertex.get("y"))+110))
+    for face in printable.iter(tag("triangle")):
+        face.attrib.pop("paint_color", None)
+    region = copy.deepcopy(printable)
+    region.set("id", "3")
+    for vertex in region.iter(tag("vertex")):
+        x, y, z = (float(vertex.get(k)) for k in ("x","y","z"))
+        vertex.set("x", str(75+(x-75)*0.4))
+        vertex.set("y", str(110+(y-110)*0.4))
+        vertex.set("z", str(z*1.1-1))
+    parent = ET.Element(tag("object"), {"id":"1","type":"model"})
+    components = ET.SubElement(parent, tag("components"))
+    identity = "1 0 0 0 1 0 0 0 1 0 0 0"
+    for ident in ("2","3"):
+        ET.SubElement(components,tag("component"),{"objectid":ident,"transform":identity})
+    resources.insert(0,parent)
+    resources.append(region)
+    root.find(tag("build"))[0].set("transform",identity)
+    config = ET.fromstring(entries["Metadata/model_settings.config"])
+    owner = config.find("object")
+    owner.clear()
+    owner.set("id","1")
+    for ident, subtype in (("2","normal_part"),("3","negative_part" if negative else "modifier_part")):
+        part = ET.SubElement(owner,"part",{"id":ident,"subtype":subtype})
+        for key,value in (("name","region-"+ident),("matrix","1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1")):
+            ET.SubElement(part,"metadata",{"key":key,"value":value})
+        if subtype=="modifier_part":
+            ET.SubElement(part,"metadata",{"key":"sparse_infill_density","value":"90%"})
+    entries["3D/3dmodel.model"]=ET.tostring(root)
+    entries["Metadata/model_settings.config"]=ET.tostring(config)
+    out=io.BytesIO()
+    with zipfile.ZipFile(out,"w",compression=zipfile.ZIP_DEFLATED) as archive:
+        for name,data in entries.items():
+            archive.writestr(name,data)
+    return out.getvalue()
+
+
+def probe_regions(home,machine,process,filament,version):
+    for negative in (False,True):
+        label="negative volume" if negative else "positive modifier"
+        with tempfile.TemporaryDirectory(prefix="anycubic-region-") as scratch:
+            work=Path(scratch)
+            (work/"input.3mf").write_bytes(region_project(negative))
+            (work/"native-modifier-project.marker").write_bytes(b"v1")
+            for name,preset in (("printer",machine),("process",process),("filament",filament)):
+                (work/(name+".json")).write_text(json.dumps(resolved_preset(preset),ensure_ascii=False))
+            try:
+                result=run_orca(home/"squashfs-root/AppRun",work,timeout_seconds=140,
+                                native_family="anycubic",anycubic_project_version=version)
+                raw=(work/"output.gcode").read_bytes()
+                print("Anycubic region native acceptance:",label,result["status"],len(raw),flush=True)
+            except (WorkerError,OSError,ValueError) as exc:
+                print("Anycubic region rejected:",label,type(exc).__name__,str(exc)[:200],flush=True)
+
+
 def main():
     home = Path.cwd()
     vendor = home / "squashfs-root/resources/profiles/Anycubic"
@@ -222,6 +290,7 @@ def main():
                      ("paint_seam", "paint_supports", "paint_fuzzy_skin")):
         probe_painted_cube(home, machine, process, candidates, version, semantic=channels)
     probe_painted_cube(home, machine, process, candidates, version, layers=True)
+    probe_regions(home,machine,process,candidates[0],version)
     return 0
 
 
