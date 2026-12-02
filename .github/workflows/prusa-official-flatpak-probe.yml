@@ -54,6 +54,22 @@ jobs:
           print("Qualified upstream Prusa version:", metadata.version)
           print("Official Flathub OSTree commit:", metadata.ostree_commit)
           PY
+      - name: Validate official Flatpak version catalogue in isolated installer home
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from tempfile import TemporaryDirectory
+          from pathlib import Path
+          from slicer_worker.prusa_flatpak_distribution import discover_official_prusa
+          with TemporaryDirectory(prefix="prusa-official-catalogue-") as temporary:
+              item = discover_official_prusa(Path(temporary))
+              if (item["engine"] != "prusaslicer" or item["version"] != "2.9.7"
+                      or item["source"] != "official-flathub"
+                      or len(item["bundle_sha256"]) != 64):
+                  raise SystemExit("Flathub did not supply the approved native Prusa release")
+              print("PASS: official signed Prusa catalogue resolved dynamic release",
+                    item["version"],"commit",item["bundle_sha256"])
+          PY
       - name: Locate publisher's native Prusa vendor profiles inside official Flatpak
         run: |
           set -euo pipefail
