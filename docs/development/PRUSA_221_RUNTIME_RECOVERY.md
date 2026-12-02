@@ -21,6 +21,21 @@ Sources:
 - https://flathub.org/apps/com.prusa3d.PrusaSlicer
 - https://github.com/flathub/com.prusa3d.PrusaSlicer
 
+## Why the GitHub ZIP and source archive are not a Linux alternative
+
+Prusa's official [2.9.7 GitHub release](https://github.com/prusa3d/PrusaSlicer/releases/tag/version_2.9.7)
+does publish a `PrusaSlicer-2.9.7.zip`, but this is the **Windows portable
+application**, not a Linux x86_64 runtime. The automatically generated
+GitHub source ZIP/tar.gz archives contain source code rather than an
+executable. The official PrusaSlicer README explicitly directs Linux
+users to Flathub and Windows/macOS users to GitHub releases:
+https://github.com/prusa3d/PrusaSlicer
+
+Do not download the Windows portable ZIP or source archive into the Linux
+installer, rename them to `.AppImage`, or execute them through Wine.
+That would fail native CLI and worker acceptance and would violate the
+upstream binary architecture.
+
 ## Proposed implementation (requires native qualification)
 
 Use the official upstream-approved Flathub app and its runtime dependencies,
