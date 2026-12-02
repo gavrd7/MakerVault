@@ -313,6 +313,26 @@ jobs:
           print("PASS: official unchanged Flathub Prusa through production runner",
                 proof["positive_e_moves"],"verified real XY extrusion moves")
           '
+      - name: Verify official Flathub catalog under real installer UID 10002
+        run: |
+          set -euo pipefail
+          installer="$RUNNER_TEMP/prusa-restricted-installer-test"
+          mkdir -p "$installer"
+          sudo chown 10002:10002 "$installer"
+          docker run --rm --network bridge --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 2g \
+            --user 10002:10002 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$installer:/opt/engine-store:rw" \
+            --entrypoint python3 prusa-flatpak-runner:research -c '
+          from pathlib import Path
+          from slicer_worker.prusa_flatpak_distribution import discover_official_prusa
+          released = discover_official_prusa(Path("/opt/engine-store"))
+          assert released["engine"] == "prusaslicer", released
+          assert released["source"] == "official-flathub", released
+          assert released["version"] == "2.9.7", released
+          assert len(released["bundle_sha256"]) == 64, released
+          print("PASS: real installer UID securely discovered official Prusa commit")
+          '
       - name: Qualify existing Prusa MMU XL INDX mixed painting against official Flathub executable
         run: |
           set -euo pipefail
