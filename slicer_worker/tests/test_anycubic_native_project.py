@@ -11,14 +11,14 @@ from slicer_worker.runner import WorkerError
 NS = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
 
 
-def fixture():
+def fixture(*, painted=False):
     root = ET.Element(NS + "model", {"unit": "millimeter"})
     resources = ET.SubElement(root, NS + "resources")
     build = ET.SubElement(root, NS + "build")
     config = ET.Element("config")
     plate = ET.Element("plate")
     ET.SubElement(plate, "metadata", {"key": "plater_id", "value": "1"})
-    for i in (1, 2):
+    for i in ((1,) if painted else (1, 2)):
         ident = str(i)
         obj = ET.SubElement(resources, NS + "object", {"id": ident, "type": "model"})
         mesh = ET.SubElement(obj, NS + "mesh")
@@ -26,8 +26,11 @@ def fixture():
         for x, y, z in ((0,0,0),(10,0,0),(0,10,0),(0,0,10)):
             ET.SubElement(verts, NS + "vertex", dict(zip(("x","y","z"), map(str,(x,y,z)))))
         faces = ET.SubElement(mesh, NS + "triangles")
-        for face in ((0,2,1),(0,1,3),(1,2,3),(2,0,3)):
-            ET.SubElement(faces, NS + "triangle", dict(zip(("v1","v2","v3"),map(str,face))))
+        for index, face in enumerate(((0,2,1),(0,1,3),(1,2,3),(2,0,3))):
+            attrs = dict(zip(("v1","v2","v3"),map(str,face)))
+            if painted and index >= 2:
+                attrs["paint_color"] = "8"
+            ET.SubElement(faces, NS + "triangle", attrs)
         ET.SubElement(build, NS + "item", {"objectid":ident,"transform":f"1 0 0 0 1 0 0 0 1 {40*i} 100 0"})
         options = ET.SubElement(config,"object",{"id":ident})
         ET.SubElement(options,"metadata",{"key":"extruder","value":ident})
@@ -88,3 +91,10 @@ class AnycubicNativeProjectTests(unittest.TestCase):
             archive.writestr("../unexpected","bad")
         with self.assertRaises(WorkerError):
             self.convert(data.getvalue())
+
+    def test_painted_facets_preserve_native_second_material(self):
+        with zipfile.ZipFile(io.BytesIO(self.convert(fixture(painted=True)))) as archive:
+            member = next(n for n in archive.namelist() if n.startswith("3D/Objects/"))
+            root = ET.fromstring(archive.read(member))
+            self.assertEqual([f.get("paint_color") for f in root.iter(NS+"triangle")],
+                             [None,None,"8","8"])
