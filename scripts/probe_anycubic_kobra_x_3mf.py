@@ -16,7 +16,6 @@ from xml.etree import ElementTree as ET
 
 from probe_anycubic_kobra_x_slice import find_exact, resolved_preset
 from slicer_worker.orca_runner import run_orca
-from slicer_worker.anycubic_native_project import pack_anycubic_project
 from slicer_worker.material_gcode_audit import verify_multi_material_output
 from slicer_worker.anycubic_material_audit import audit_kobra_x_four_object_deposition
 from slicer_worker.runner import WorkerError
@@ -74,9 +73,7 @@ def main():
         directory = Path(scratch)
         common = project_four_tools()
         version = (home / "squashfs-root/resources/build-version.txt").read_text().strip() if (home / "squashfs-root/resources/build-version.txt").is_file() else "2.0.0.7"
-        (directory / "input.3mf").write_bytes(pack_anycubic_project(
-            common, resolved_preset(machine), resolved_preset(process),
-            [resolved_preset(p) for p in candidates], version=version))
+        (directory / "input.3mf").write_bytes(common)
         for name, preset in (("printer", machine), ("process", process),
                              ("filament", candidates[0])):
             (directory / (name + ".json")).write_text(
@@ -87,7 +84,8 @@ def main():
         try:
             result = run_orca(home / "squashfs-root/AppRun", directory,
                               timeout_seconds=140, native_family="anycubic",
-                              experimental_no_arrange=True)
+                              experimental_no_arrange=True,
+                              anycubic_project_version=version)
             gcode = (directory / "output.gcode").read_bytes()
             audited = verify_multi_material_output(gcode, {0, 1, 2, 3})
             print("MakerVault native 3MF status:", result["status"], flush=True)
@@ -107,7 +105,7 @@ def main():
                 # designing a trusted internal conversion path. No uploaded
                 # project or user-controlled CLI arguments reach this probe.
                 outdir = directory / "orca-output"
-                command = [str(home / "squashfs-root/AppRun"), str(directory / "input.3mf"),
+                command = [str(home / "squashfs-root/AppRun"), str(directory / "anycubic-native.3mf"),
                            "--load-settings", str(directory / "process.json") + ";" + str(directory / "printer.json"),
                            "--load-filaments", ";".join(str(directory / ("filament-" + str(i) + ".json")) for i in range(4)),
                            "--allow-multicolor-oneplate", "--arrange", "0",
