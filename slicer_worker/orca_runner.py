@@ -214,8 +214,10 @@ def _execution_binary(binary: Path):
 
 def orca_command(binary: Path, workdir: Path, *,
                  experimental_all_plates=False, experimental_no_arrange=False,
-                 native_family="orca", anycubic_project_version=None):
+                 native_family="orca", anycubic_project_version=None, anycubic_semantic_research=False):
     """Fixed slicing command; experimental flags are for isolated probes only."""
+    if anycubic_semantic_research and (native_family != "anycubic" or anycubic_project_version is None):
+        raise WorkerError("Invalid Anycubic semantic research request.")
     if native_family not in ("orca", "anycubic"):
         raise WorkerError("Unrecognized native slicer command family.")
     if binary.is_symlink() or not binary.is_file() or not os.access(binary, os.X_OK):
@@ -357,6 +359,7 @@ def orca_command(binary: Path, workdir: Path, *,
             validate_worker_3mf(model_bytes,
                                 native_tool_count=len(palette) if palette else None,
                                 allow_native_modifier_fixture=native_modifiers,
+                                allow_anycubic_semantics=anycubic_semantic_research,
                                 snapmaker_single_material=not palette and (
                                     (workdir / "snapmaker-runtime.marker").is_file()
                                     or elegoo_multi_support or elegoo_multi_semantic
@@ -402,7 +405,7 @@ def orca_command(binary: Path, workdir: Path, *,
             model_bytes, json.loads(profiles[0].read_bytes()),
             json.loads(profiles[2].read_bytes()),
             [json.loads(path.read_bytes()) for path in (palette or [profiles[1]])],
-            version=anycubic_project_version)
+            version=anycubic_project_version, semantic_research=anycubic_semantic_research)
         model = workdir / "anycubic-native.3mf"
         # Exclusive creation prevents following pre-existing links or replacing
         # files. The original validated input remains intact.
@@ -446,7 +449,8 @@ def run_orca(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIME
                            experimental_all_plates=experimental_all_plates,
                            experimental_no_arrange=experimental_no_arrange,
                            native_family=native_family,
-                           anycubic_project_version=anycubic_project_version)
+                           anycubic_project_version=anycubic_project_version,
+                           anycubic_semantic_research=anycubic_semantic_research)
     try:
         proc = subprocess.Popen(
             command, cwd=str(workdir),
