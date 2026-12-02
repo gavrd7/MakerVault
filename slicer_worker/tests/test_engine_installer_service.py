@@ -126,7 +126,8 @@ class InstallerTests(unittest.TestCase):
             def fake_request(path, **_kwargs):
                 if "/gavrd7/MakerVault/releases/tags/" in path:
                     return BytesIO(json.dumps(release_info).encode())
-                return BytesIO(json.dumps({"assets": []}).encode())
+                return BytesIO(json.dumps([]).encode() if "/releases?per_page=" in path
+                               else json.dumps({"assets": []}).encode())
             with patch.object(installer.platform, "machine", return_value="x86_64"), \
                  patch.object(installer, "_request", side_effect=fake_request):
                 return [row for row in installer.release_catalogue()
