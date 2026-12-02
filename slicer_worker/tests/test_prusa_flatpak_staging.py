@@ -26,8 +26,8 @@ class UpstreamPrusaStageTests(unittest.TestCase):
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         root = Path(self.tmp.name)
-        self.stage = root / "2.9.7"
-        self.stage.mkdir()
+        self.stage = root / "versions/prusaslicer/2.9.7"
+        self.stage.mkdir(parents=True)
         self.app = root / "publisher-app"
         self.runtime = root / "publisher-runtime"
         (self.app / "bin").mkdir(parents=True)
@@ -44,8 +44,7 @@ class UpstreamPrusaStageTests(unittest.TestCase):
             "app/com.prusa3d.PrusaSlicer/x86_64/stable", "2.9.7", APP_COMMIT)
         self.official_runtime = info(
             "runtime/org.gnome.Platform/x86_64/50", "50", RUNTIME_COMMIT)
-        self.target = Path(
-            "/opt/engine-store/versions/prusaslicer/2.9.7/flatpak-app/bin/prusa-slicer")
+        self.target = self.stage / "flatpak-app/bin/prusa-slicer"
 
     def install(self, **changes):
         return stage_official_prusa(
