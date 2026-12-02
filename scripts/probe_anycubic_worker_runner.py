@@ -41,6 +41,13 @@ def main():
             print("Generated output bytes:", len(output), flush=True)
             print("Validated G-code:", valid, flush=True)
         except (OSError, ValueError, WorkerError) as exc:
+            outdir = work / "orca-output"
+            if outdir.is_dir():
+                # Only bounded leaf names/sizes are diagnostics; no G-code,
+                # application stdout, profile values or file contents leak.
+                entries = sorted((p.name[:90], p.stat().st_size if p.is_file() else -1)
+                                 for p in list(outdir.iterdir())[:12])
+                print("Anycubic native output layout:", entries, flush=True)
             print("MakerVault runner integration issue:", type(exc).__name__,
                   str(exc)[:200], flush=True)
             valid = False
