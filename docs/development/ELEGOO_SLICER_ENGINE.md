@@ -70,7 +70,7 @@ evidence. This does **not** establish every possible mixed plate:
   scaled/rotated parts and nested mixed features need separate qualification.
 - arbitrary multiple printed models, arbitrary transforms or multi-material
   mixed settings are not approved by the narrower source-local fixtures.
-- native 1.5.3.5 four-tool CANVAS colour with variable layers is not qualified: the original CLI exits 154. Two-tool colour + variable layers is independently accepted.
+- native 1.5.3.5 four-tool CANVAS colour with variable layers requires an explicitly disabled prime tower; the tower-enabled experiment exits 154. Two-tool colour + variable layers retains its existing behavior.
 
 The selected official Creality K2 0.4-mm preset reports cut-retraction
 distance 30, outside the native 1.5.3.5 declared accepted 10–18 range; its
@@ -95,4 +95,4 @@ Prusa qualification. The ordinary Prusa worker contract remains mandatory.
 
 ## Newly qualified CANVAS colour and variable layers
 
-Native 1.5.3.5 A/B verified two-tool colour-facet deposition and 0.12/0.24 mm deposited layer bands. The signed worker strictly admits one untransformed, two-tool painted source, with original bounded layer-range XML and separate material and layer G-code audits. The four-tool variant exited code 154; do not infer it is supported.
+Native 1.5.3.5 A/B verified two-tool colour-facet deposition and 0.12/0.24 mm deposited layer bands. The production contract now admits one untransformed two- or four-tool painted source, with original bounded layer-range XML and separate material and layer G-code audits. The four-tool native experiment passed with the prime tower disabled (all four tools, 116 deposited layers and both bands); the tower-enabled variant exited 154. The worker checks the effective process setting independently. The expanded production contract requires fresh mandatory CI qualification.
