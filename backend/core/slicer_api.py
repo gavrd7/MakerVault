@@ -1737,7 +1737,7 @@ def _native_parent_ids(rows):
                     row.kind, row.name, row.source_scope): row.pk for row in rows}
     parent_ids = set()
     for row in rows:
-        if row.engine not in {"orcaslicer", "crealityprint"}:
+        if row.engine not in {"orcaslicer", "crealityprint", "anycubicslicernext"}:
             continue
         try:
             with row.file_asset.file.open("rb") as stream:
@@ -2313,8 +2313,8 @@ def profile_dependencies(request, profile_id):
     ).select_related("file_asset").first()
     if not profile:
         return _error("Native profile not found.", 404)
-    if profile.engine != "orcaslicer":
-        return _error("Dependency inspection currently supports OrcaSlicer only.", 409)
+    if profile.engine not in {"orcaslicer", "anycubicslicernext"}:
+        return _error("Dependency inspection requires an Orca-family native preset.", 409)
     candidates = list(SlicerProfile.objects.filter(
         owner=request.user, engine=profile.engine,
         engine_version=profile.engine_version, kind=profile.kind
