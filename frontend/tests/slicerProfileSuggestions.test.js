@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spoolMaterial, chooseSuggestedProfile, defaultOfficialSearch, suggestOfficialVendor } from "../src/components/slicerProfileSuggestions.js";
+import { spoolMaterial, chooseSuggestedProfile, defaultOfficialSearch, suggestOfficialVendor, suggestOfficialModel } from "../src/components/slicerProfileSuggestions.js";
 
 const make = (id, kind, name, extra={}) => ({
   id, kind, name, engine:"crealityprint", engine_version:"7.3.0", is_default:false, ...extra,
@@ -170,4 +170,19 @@ test("generic @System remains eligible while mismatched machine qualifiers are r
     }),
   ];
   assert.equal(chooseSuggestedProfile(profiles,[],options)?.profile.id,"system");
+});
+
+test("known printer models are preselected only when unambiguous across all engine catalogues", () => {
+  const creality = ["Creality K1 0.4 nozzle", "Creality K2 0.4 nozzle",
+    "Creality K2 Plus 0.4 nozzle"];
+  assert.equal(suggestOfficialModel({manufacturer:"Creality", model:"Creality K2 Combo", nozzle_mm:0.4}, creality),
+    "Creality K2 0.4 nozzle");
+  assert.equal(suggestOfficialModel({model:"K1", manufacturer:"Creality", nozzle_mm:0.4}, creality),
+    "Creality K1 0.4 nozzle");
+  assert.equal(suggestOfficialModel({model:"Creality K2", nozzle_mm:0.6}, creality), "");
+  assert.equal(suggestOfficialModel({model:"Creality K3"}, creality), "");
+  assert.equal(suggestOfficialModel({model:"Creality K2"}, ["Creality K2 0.4 nozzle","Creality K2 0.4mm nozzle"]), "");
+  assert.equal(suggestOfficialModel({model:"MK4S", manufacturer:"Prusa"}, ["Prusa MK4S", "Prusa MK4"]), "Prusa MK4S");
+  assert.equal(suggestOfficialModel({model:"Voron 2.4"}, ["Voron 2.4"]), "Voron 2.4");
+  assert.equal(suggestOfficialModel(null, creality), "");
 });
