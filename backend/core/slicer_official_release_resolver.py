@@ -25,6 +25,7 @@ _RELEASES = {
     "orcaslicer": {
         "2.4.2": ("OrcaSlicer/OrcaSlicer", "v2.4.2"),
         "2.5.0": ("OrcaSlicer/OrcaSlicer", "v2.5.0"),
+        "2.5.3": ("OrcaSlicer/OrcaSlicer", "40c05129f566f3aef354ef4f9a6b3761fc678365"),
     },
     "crealityprint": {
         "7.3.1": ("CrealityOfficial/CrealityPrint", "v7.3.1"),
