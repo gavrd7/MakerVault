@@ -251,10 +251,10 @@ def eligible_elegoo_seam_modifier(objects, *, version, multimaterial):
 
 
 def eligible_elegoo_colour_layers(objects, *, version, multimaterial):
-    """Native-qualified two-tool CANVAS colour with actual deposited variable Z.
+    """Native-qualified two-/four-tool CANVAS colour with actual deposited variable Z.
 
-    Four-tool colour with layer bands exits 154 on official 1.5.3.5 and is
-    intentionally not covered. Independent material and layer audits still run.
+    Four-tool jobs require an explicitly disabled native prime tower at execution.
+    Independent material and layer audits still run.
     """
     if (version != "1.5.3.5" or multimaterial is not True
             or not isinstance(objects, (list, tuple)) or len(objects) != 1
@@ -270,11 +270,12 @@ def eligible_elegoo_colour_layers(objects, *, version, multimaterial):
     variable = obj.get("variable_layer_profile") or {}
     if (not isinstance(colour, dict) or colour.get("version") != 2
             or colour.get("faces") or not isinstance(colour.get("palette"), list)
-            or len(colour["palette"]) != 1
+            or len(colour["palette"]) not in (1, 3)
             or not isinstance(colour.get("regions"), list)
             or not colour["regions"]
             or any(not isinstance(r, dict) or type(r.get("slot")) is not int
-                   or r["slot"] != 0 for r in colour["regions"])
+                   or not 0 <= r["slot"] < len(colour["palette"]) for r in colour["regions"])
+            or {r["slot"] for r in colour["regions"]} != set(range(len(colour["palette"])))
             or not isinstance(variable, dict) or variable.get("version") != 1
             or not isinstance(variable.get("bands"), list) or not variable["bands"]):
         return False
