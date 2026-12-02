@@ -209,7 +209,7 @@ class ElegooSeamModifierFirstAdmissionGuardTests(SimpleTestCase):
 
 
 class NativeElegooColourVariableLayerEligibilityTests(SimpleTestCase):
-    def test_two_tool_colour_layers_never_authorize_four_tools_or_other_edits(self):
+    def test_colour_layers_require_complete_palette_and_no_other_edits(self):
         from core.slicer_elegoo_combined import eligible_elegoo_colour_layers
         bands = [{"from_mm": 2, "to_mm": 8, "layer_mm": .12},
                  {"from_mm": 11, "to_mm": 17, "layer_mm": .24}]
@@ -221,6 +221,10 @@ class NativeElegooColourVariableLayerEligibilityTests(SimpleTestCase):
             return eligible_elegoo_colour_layers([value],
                 version=version, multimaterial=multi)
         self.assertTrue(check(row))
+        four = {**row, "colour_paint": {**row["colour_paint"],
+            "palette": [{"color": "#FADD4D"}, {"color": "#2B83C5"}, {"color": "#DF4E66"}],
+            "regions": [{"slot": i, "patches": []} for i in range(3)]}}
+        self.assertTrue(check(four))
         for change in (
             {"colour_paint": {**row["colour_paint"], "palette": [
                 {"color": "#FADD4D"}, {"color": "#2B83C5"}, {"color": "#DF4E66"}]}},
