@@ -60,7 +60,7 @@ def main():
     # The public worker does not enable this extension for Elegoo.
     validate_worker_3mf(
         archive, native_tool_count=args.tools,
-        **({"allow_elegoo_colour_layer_ranges": True} if args.tools == 2
+        **({"allow_elegoo_colour_layer_ranges": True} if args.tools == 2 or args.without_prime_tower
            else {"allow_snapmaker_semantics": True}))
     with TemporaryDirectory(prefix="elegoo-native-canvas-layers-") as temp:
         folder = Path(temp)
@@ -70,7 +70,7 @@ def main():
         (folder / "filament.json").write_bytes(filaments[0])
         for idx, raw in enumerate(filaments):
             (folder / f"filament-{idx}.json").write_bytes(raw)
-        if args.tools == 2:
+        if args.tools == 2 or args.without_prime_tower:
             # Exercise the actual authenticated-worker marker and native
             # structural contract, rather than a patched research validator.
             (folder / "elegoo-colour-layers.marker").write_bytes(b"v1")
