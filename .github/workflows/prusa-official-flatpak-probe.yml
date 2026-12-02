@@ -196,11 +196,18 @@ jobs:
           # package installs finished before this worker-like run.
           work="$RUNNER_TEMP/prusa-native-probe"
           chmod 0777 "$work"
+          # Model a publisher-verified engine installation readable by
+          # UID 10001 while leaving the real Flathub user install unchanged.
+          # This is only an ephemeral research copy, not a new binary build.
+          store="$RUNNER_TEMP/readonly-flathub-worker"
+          mkdir -p "$store"
+          cp -a "$HOME/.local/share/flatpak/." "$store/"
+          chmod -R a+rX "$store"
           docker run --rm --network none --read-only --cap-drop ALL \
             --security-opt no-new-privileges --pids-limit 256 --memory 2g \
             --user 10001:10001 \
             --env HOME=/tmp/prusa-home --env XDG_DATA_HOME=/opt/worker \
-            --volume "$HOME/.local/share/flatpak:/opt/worker/flatpak:ro" \
+            --volume "$store:/opt/worker/flatpak:ro" \
             --volume "$work:/work:rw" \
             --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
             prusa-flatpak-isolation:research \
