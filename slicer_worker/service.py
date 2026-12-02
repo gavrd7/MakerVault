@@ -1081,6 +1081,7 @@ class Handler(BaseHTTPRequestHandler):
                 "Invalid isolated Elegoo CANVAS semantic research mode.": "native-palette-contract-invalid",
                 "Unverified Elegoo two-colour variable-layer project.": "native-palette-contract-invalid",
                 "Elegoo two-colour layers require original colour paint and layer bands.": "combined-native-paint-not-supported",
+                "Elegoo colour layers require original colour paint, complete native painted tools, and layer bands.": "combined-native-paint-not-supported",
                 "Unexpected Elegoo CANVAS semantic research facets.": "combined-native-paint-not-supported",
                 "Elegoo CANVAS research requires both selected paint channels.": "combined-native-paint-not-supported",
                 "Unsupported native Elegoo CANVAS semantic contract.": "combined-native-paint-not-supported",
