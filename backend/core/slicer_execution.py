@@ -444,7 +444,7 @@ def _validate_plate_execution(job):
         eligible_elegoo_multi_semantic, eligible_elegoo_combined_semantics, eligible_canvas_colour_semantic,
         eligible_elegoo_paint_layers, eligible_elegoo_paint_infill,
         eligible_elegoo_seam_modifier, eligible_elegoo_colour_layers,
-        eligible_elegoo_seam_negative)
+        eligible_elegoo_seam_negative, eligible_elegoo_verified_paint_transform)
     elegoo_canvas_semantic = (eligible_canvas_colour_semantic(
         objects, version=job.engine_version, multimaterial=settings.get("multi_material_test"))
         if job.engine == "elegooslicer" else None)
@@ -459,6 +459,11 @@ def _validate_plate_execution(job):
     elegoo_multi_semantic = (job.engine == "elegooslicer" and
         eligible_elegoo_multi_semantic(objects, version=job.engine_version,
             multimaterial=settings.get("multi_material_test")))
+    def elegoo_verified_transform(item, channel):
+        return (job.engine == "elegooslicer" and len(objects) == 1
+                and eligible_elegoo_verified_paint_transform(
+                    item, channel=channel, version=job.engine_version,
+                    multimaterial=settings.get("multi_material_test")))
     if job.engine == "elegooslicer" and objects:
         from .slicer_support_painting import validate_support_paint
         from .slicer_snapmaker_adapter import semantic_channels
@@ -562,6 +567,11 @@ def _validate_plate_execution(job):
                     or abs(float(item.get("z_mm", 0))) > 0.000001):
                 raise SlicerExecutionError(
                     "Support painting test requires an upright, non-elevated model.")
+            if (job.engine == "elegooslicer" and
+                    abs(float(item.get("rotation_deg", 0))) > 0.000001 and
+                    not elegoo_verified_transform(item, "support_paint")):
+                raise SlicerExecutionError(
+                    "Elegoo support rotation requires a qualified source transform.")
             if (abs(float(item.get("scale_percent", 100)) - 100) > 0.000001 or
                    any(abs(float(value) - 100) > 0.000001 for value in
                        item.get("scale_xyz_percent", [item.get("scale_percent", 100)] * 3))):
@@ -646,8 +656,9 @@ def _validate_plate_execution(job):
             if (abs(float(item.get("scale_percent", 100)) - 100) > 0.000001 or
                    any(abs(float(value) - 100) > 0.000001 for value in
                        item.get("scale_xyz_percent", [item.get("scale_percent", 100)] * 3))):
-                raise SlicerExecutionError(
-                    "Fuzzy skin painting requires unscaled models.")
+                if not elegoo_verified_transform(item, "fuzzy_skin_paint"):
+                    raise SlicerExecutionError(
+                        "Fuzzy skin painting requires unscaled models.")
     if any(isinstance(item, dict) and isinstance(item.get("variable_layer_profile"), dict)
            and item["variable_layer_profile"].get("bands") for item in objects):
         # Native Orca layer_config_ranges.xml export is available for an
@@ -1763,8 +1774,16 @@ def process_queued_job(job_id):
                             output, source, bed_width=width, bed_depth=depth)
                     else:
                         from .slicer_elegoo_support_enforcer_audit import audit_elegoo_support_enforcer
+                        offset = (0.0, 0.0)
+                        if (job.engine == "elegooslicer" and
+                                eligible_elegoo_verified_paint_transform(
+                                    source[0], channel="support_paint",
+                                    version=job.engine_version, multimaterial=is_multi_test)):
+                            from .slicer_elegoo_seam_offset import elegoo_seam_tool_offset
+                            offset = elegoo_seam_tool_offset(profiles[0])
                         audit_elegoo_support_enforcer(
-                            output, source, bed_width=width, bed_depth=depth)
+                            output, source, bed_width=width, bed_depth=depth,
+                            nozzle_xy_offset=offset)
             except (ValueError, MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError(
                     "Elegoo native support painting failed source-local G-code verification.") from exc
