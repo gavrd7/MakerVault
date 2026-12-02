@@ -105,7 +105,7 @@ def _execution_printer_profile(printer_profile, resolved_printer, resolved_proce
     No stored profiles, process compatibility lists, or printer hardware
     are modified. Unknown or changed machine geometry fails closed.
     """
-    if printer_profile.engine not in {"orcaslicer", "snapmakerorca", "elegooslicer"}:
+    if printer_profile.engine not in {"orcaslicer", "snapmakerorca", "elegooslicer", "anycubicslicernext"}:
         return resolved_printer
     try:
         current = json.loads(resolved_printer)
@@ -1415,7 +1415,7 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "The selected Snapmaker U1 native tool presets or plate temperatures are incompatible: "
                     + str(exc)) from exc
-        if job.engine in {"orcaslicer", "elegooslicer"}:
+        if job.engine in {"orcaslicer", "elegooslicer", "anycubicslicernext"}:
             stage = "checking native printer/process compatibility"
             profiles[0] = _execution_printer_profile(
                 job.printer_profile, profiles[0], profiles[2]
