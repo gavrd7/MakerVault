@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useMemo, useState} from "react";
+import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {apiFetch} from "../api";
 import {SlicerEngineLogo} from "./SlicerEngineChoices";
 
@@ -64,19 +64,31 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
+  const lastInstalledSnapshot = useRef(null);
 
   const refresh=useCallback(async()=>{
     try {
       const result=await apiFetch("/api/printing/slicer/engines/operations/");
       setState(result);setError("");
       if (TERMINAL.has(result.operations?.[0]?.status)) setNotice("");
+      return result;
     } catch(e){setError(e.message);}
   },[]);
   useEffect(()=>{
-    refresh();
-    const timer=window.setInterval(()=>{
-      refresh();
-      onChanged?.();
+    refresh().then(result => {
+      if (result && lastInstalledSnapshot.current === null)
+        lastInstalledSnapshot.current = JSON.stringify(result.installed_versions || {});
+    });
+    const timer=window.setInterval(async()=>{
+      const result = await refresh();
+      if (!result) return;
+      const current = JSON.stringify(result.installed_versions || {});
+      if (lastInstalledSnapshot.current === null) {
+        lastInstalledSnapshot.current = current;
+      } else if (current !== lastInstalledSnapshot.current) {
+        lastInstalledSnapshot.current = current;
+        onChanged?.();
+      }
     },2500);
     return ()=>window.clearInterval(timer);
   },[refresh,onChanged]);

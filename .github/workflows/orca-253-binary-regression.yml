@@ -1,0 +1,132 @@
+name: OrcaSlicer 2.5.3 reviewed binary regression
+
+on:
+  pull_request:
+    paths:
+      - 'slicer_worker/engine_installer_service.py'
+      - 'slicer_worker/tests/test_engine_installer_service.py'
+      - 'slicer_worker/tests/test_engine_store_lifecycle.py'
+      - 'backend/core/slicer_official_release_resolver.py'
+      - '.github/workflows/orca-253-binary-regression.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  reviewed-orca-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test fixture dependency
+        run: |
+          python3 -m pip install --disable-pip-version-check --break-system-packages 'defusedxml==0.7.1'
+      - name: Download precisely the already accepted source-built binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/gavrd7/MakerVault/actions/runs/46809657946 --jq .conclusion)" = "success"
+          mkdir -p /tmp/mv-orca-253-candidate
+          gh run download 46809657946 --repo gavrd7/MakerVault \
+            --name orcaslicer-2.5.3-reviewed-compatibility-candidate \
+            --dir /tmp/mv-orca-253-candidate
+          mapfile -t matches < <(find /tmp/mv-orca-253-candidate -type f -name 'OrcaSlicer_Linux_V2.5.3.AppImage')
+          test "${#matches[@]}" -eq 1
+          cp "${matches[0]}" /tmp/orca-253-reviewed.AppImage
+          echo 'ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b  /tmp/orca-253-reviewed.AppImage' | sha256sum -c -
+      - name: Stage tested binary without altering installed engines
+        run: |
+          set -euo pipefail
+          python3 -m slicer_worker.stage_engines --engine orcaslicer 2.5.3 \
+            /tmp/orca-253-reviewed.AppImage \
+            ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b \
+            --destination slicer-engine-assets
+          docker build -f slicer_worker/Dockerfile.bundle -t mv-orca-253-regression:ci .
+          id=$(docker image inspect --format '{{.Id}}' mv-orca-253-regression:ci)
+          echo "MAKERVAULT_SLICER_WORKER_IMAGE=$id" > .slicer-staging.env
+          echo "MAKERVAULT_SLICER_ENGINE_IMAGE_DIGEST=$id" >> .slicer-staging.env
+          echo 'SLICER_ENGINES_JSON={"orcaslicer":{"binary":"/opt/engines/orcaslicer.AppImage","version":"2.5.3","binary_sha256":"ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b"}}' >> .slicer-staging.env
+          chmod 600 .slicer-staging.env
+      - name: Build 2.5.3 official Creality fixtures and two-tool test plate
+        run: |
+          python3 scripts/build_orca_253_reference_fixture.py --printer k1 \
+            --output /tmp/mv-orca-253-k1 --preserve-official-values
+          python3 scripts/build_orca_253_reference_fixture.py --printer k2 \
+            --output /tmp/mv-orca-253-k2 --preserve-official-values
+          python3 scripts/build_slicer_multimodel_fixture.py \
+            --output /tmp/mv-orca-253-plate.3mf \
+            --compound-output /tmp/mv-orca-253-compound.3mf \
+            --object-output /tmp/mv-orca-253-object-settings.3mf \
+            --object-reverse-output /tmp/mv-orca-253-object-reversed.3mf \
+            --material-output /tmp/mv-orca-253-two-tool.3mf
+          python3 scripts/build_slicer_colour_fixture.py \
+            --filament /tmp/mv-orca-253-k2/filament.json \
+            --output /tmp/mv-orca-253-black.json --colour '#000000'
+          python3 scripts/build_slicer_colour_fixture.py \
+            --filament /tmp/mv-orca-253-k2/filament.json \
+            --output /tmp/mv-orca-253-white.json --colour '#FFFFFF'
+          python3 scripts/build_slicer_flush_fixture.py \
+            --process /tmp/mv-orca-253-k2/process.json \
+            --output /tmp/mv-orca-253-flush.json --prime-tower enabled
+      - name: Prove K1 and K2 with unmodified native profiles
+        run: |
+          python3 scripts/probe_orca_253_candidate.py \
+            --printer /tmp/mv-orca-253-k1/printer.json \
+            --filament /tmp/mv-orca-253-k1/filament.json \
+            --process /tmp/mv-orca-253-k1/process.json
+          python3 scripts/probe_orca_253_candidate.py \
+            --printer /tmp/mv-orca-253-k2/printer.json \
+            --filament /tmp/mv-orca-253-k2/filament.json \
+            --process /tmp/mv-orca-253-k2/process.json
+      - name: Require distinct-colour K2 changeovers and native prime tower
+        run: |
+          python3 scripts/probe_orca_253_candidate.py \
+            --printer /tmp/mv-orca-253-k2/printer.json \
+            --filament /tmp/mv-orca-253-black.json \
+            --second-filament /tmp/mv-orca-253-white.json \
+            --process /tmp/mv-orca-253-flush.json \
+            --model /tmp/mv-orca-253-two-tool.3mf \
+            --audit-changeovers
+      - name: Require compound mixed-model plate to produce real G-code
+        run: |
+          python3 scripts/probe_orca_253_candidate.py \
+            --printer /tmp/mv-orca-253-k1/printer.json \
+            --filament /tmp/mv-orca-253-k1/filament.json \
+            --process /tmp/mv-orca-253-k1/process.json \
+            --model /tmp/mv-orca-253-compound.3mf --compound
+      - name: Diagnose bidirectional native per-object process overrides
+        id: per_object
+        continue-on-error: true
+        run: |
+          python3 scripts/probe_orca_253_candidate.py \
+            --printer /tmp/mv-orca-253-k1/printer.json \
+            --filament /tmp/mv-orca-253-k1/filament.json \
+            --process /tmp/mv-orca-253-k1/process.json \
+            --model /tmp/mv-orca-253-object-settings.3mf \
+            --verify-object-effects
+          python3 scripts/probe_orca_253_candidate.py \
+            --printer /tmp/mv-orca-253-k1/printer.json \
+            --filament /tmp/mv-orca-253-k1/filament.json \
+            --process /tmp/mv-orca-253-k1/process.json \
+            --model /tmp/mv-orca-253-object-reversed.3mf \
+            --verify-object-effects --reverse-object-effects
+      - name: Report per-object diagnostic without lifting restrictions
+        if: always()
+        env:
+          RESULT: ${{ steps.per_object.outcome }}
+        run: |
+          echo "Native object override diagnostic: $RESULT" >> "$GITHUB_STEP_SUMMARY"
+          echo "A failure does not permit bypassing existing restrictions." >> "$GITHUB_STEP_SUMMARY"
+      - name: Test version switching and fail-closed release admission
+        run: |
+          python3 -m unittest \
+            slicer_worker.tests.test_engine_store_lifecycle \
+            slicer_worker.tests.test_engine_installer_service -v
+      - name: Explain scope of evidence
+        run: |
+          echo '### OrcaSlicer 2.5.3 offline acceptance' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Exact reviewed AppImage; 2.5.3 official K1/K2 presets; distinct-colour two-tool K2; configured directional flushing and prime tower; installer and rollback unit tests.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Does not certify physical CFS printing or the full painting/modifier combination matrix.' >> "$GITHUB_STEP_SUMMARY"

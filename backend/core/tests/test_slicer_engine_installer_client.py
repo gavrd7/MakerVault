@@ -16,6 +16,13 @@ class InstallerEndpointTests(SimpleTestCase):
         }, clear=True):
             self.assertEqual(_connection(), ("http://slicer-worker:8091", self.TOKEN))
 
+    def test_consolidated_compose_installer_endpoint_is_approved(self):
+        with patch.dict(os.environ, {
+            "MAKERVAULT_SLICER_INSTALLER_URL": "http://makervault-slicer:8091",
+            "MAKERVAULT_SLICER_INSTALLER_TOKEN": self.TOKEN,
+        }, clear=True):
+            self.assertEqual(_connection(), ("http://makervault-slicer:8091", self.TOKEN))
+
     def test_old_installer_endpoint_remains_approved_for_rollback(self):
         with patch.dict(os.environ, {
             "MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-engine-installer:8091",
@@ -27,7 +34,8 @@ class InstallerEndpointTests(SimpleTestCase):
         for url, token in (
             ("http://example.com:8091", self.TOKEN),
             ("http://127.0.0.1:8091", self.TOKEN),
-            ("http://makervault-slicer:8091", self.TOKEN),
+            ("http://makervault-slicer:8092", self.TOKEN),
+            ("https://makervault-slicer:8091", self.TOKEN),
             ("http://slicer-worker:8092", self.TOKEN),
             ("https://slicer-worker:8091", self.TOKEN),
             ("http://slicer-worker:8091/status", self.TOKEN),

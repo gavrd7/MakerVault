@@ -108,3 +108,34 @@ export function suggestOfficialVendor(printer, vendors = []) {
   });
   return match?.id || vendors.find(v => v.id === "Custom")?.id || vendors[0].id;
 }
+
+/** Select a known printer from a real native catalogue, not an invented
+ * machine name. Ambiguous matches stay unselected for manual review.
+ * Applies identically to every engine's manufacturer/model browser. */
+export function suggestOfficialModel(printer, models = []) {
+  if (!printer || !Array.isArray(models) || !models.length) return "";
+  const normalized = value => String(value || "").toLowerCase().replace(/[^a-z0-9.]+/g, " ").trim().replace(/\b(?:combo|cfs|ams|bundle|printer)\b/g, " ")
+    .replace(/\s+/g, " ").trim();
+  const vendor = normalized(printer.manufacturer || printer.brand || "");
+  const identity = normalized(printer.model || printer.name || "");
+  if (!identity) return "";
+  const alternatives = [...new Set([identity, vendor && !identity.startsWith(vendor + " ")
+    ? vendor + " " + identity : ""].filter(Boolean))];
+  // First require an exact model identity (not merely a shared brand).
+  for (const target of alternatives) {
+    const exact = models.filter(value => normalized(value) === target);
+    if (exact.length === 1) return exact[0];
+  }
+  // Native catalogues often add a nozzle qualifier to the real model.
+  // The match must still be a distinct whole model, e.g. K2 != K2 Plus.
+  const nozzle = Number(printer.nozzle_mm || printer.nozzle_diameter || 0.4);
+  const candidates = models.filter(value => {
+    const text = normalized(value);
+    const withoutNozzle = text.replace(/\s+\d+(?:\.\d+)?\s*(?:mm\s*)?nozzle\b.*$/, "").trim();
+    const hasNozzle = /\b\d+(?:\.\d+)?\s*(?:mm\s*)?nozzle\b/.test(text);
+    const declared = String(value).match(/\b(\d+(?:\.\d+)?)\s*(?:mm\s*)?nozzle\b/i);
+    return alternatives.includes(withoutNozzle) &&
+      (!hasNozzle || (declared && Math.abs(Number(declared[1]) - nozzle) < 0.001));
+  });
+  return candidates.length === 1 ? candidates[0] : "";
+}

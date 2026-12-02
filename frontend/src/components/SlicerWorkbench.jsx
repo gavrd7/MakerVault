@@ -17,7 +17,7 @@ import {ORCA_PLATE_TYPES,plateOptions} from "./slicerPlateOptions";
 import { engineCompatibilityIssues } from "./slicerEngineCompatibility";
 import { slicerSpoolHex, recolorUnmodifiedPlate } from "./slicerSpoolColour";
 import SlicerSpoolPicker from "./SlicerSpoolPicker";
-import { spoolMaterial, chooseSuggestedProfile, defaultOfficialSearch, suggestOfficialVendor } from "./slicerProfileSuggestions";
+import { spoolMaterial, chooseSuggestedProfile, defaultOfficialSearch, suggestOfficialVendor, suggestOfficialModel } from "./slicerProfileSuggestions";
 import { availableSlicerPrintConnections, preferredSlicerPrintConnection } from "./slicerPrintRouting";
 import { profilesForEngineVersion, isInternalNativeProfile, readableNativeProfile } from "./slicerSavedProfileFilter";
 
@@ -137,6 +137,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     return () => { cancelled = true; };
   }, [form.engine, form.printer_profile_id]);
   const [profileModal, setProfileModal] = useState("");
+  const [engineLifecyclePending, setEngineLifecyclePending] = useState(false);
   const [managingSavedProfiles, setManagingSavedProfiles] = useState(false);
   const [profileRemoveError, setProfileRemoveError] = useState("");
   const [profileRemoveNotice, setProfileRemoveNotice] = useState("");
@@ -751,6 +752,46 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     }
   }
 
+  // Engine lifecycle completion changes both the active native version and
+  // the version-specific profile/capability set. Refresh them together without
+  // reloading drafts or resetting user-authored geometry.
+  const refreshEngineInstallation = useCallback(async () => {
+    try {
+      const [catalogue, native, lifecycle] = await Promise.all([
+        apiFetch("/api/printing/slicer/engines/"),
+        apiFetch("/api/printing/slicer/profiles/"),
+        apiFetch("/api/printing/slicer/engines/operations/").catch(() => null),
+      ]);
+      if (lifecycle) setEngineLifecyclePending(
+        (lifecycle.operations || []).some(operation =>
+          ["queued", "downloading", "verifying", "staged", "activating"].includes(operation.status)));
+      const nextEngines = catalogue.engines || [];
+      setEngines(nextEngines);
+      setCanVerifyProfiles(catalogue.can_verify_profiles === true);
+      setWorkerConfigured(catalogue.worker_configured === true);
+      setWorkerDeploymentEnabled(catalogue.deployment_enabled === true);
+      setProfiles(native.profiles || []);
+      setForm(current => {
+        const record = nextEngines.find(row => row.key === current.engine);
+        const active = record?.available ? record.installed_version || "" : "";
+        if (active === current.engine_version) return current;
+        return {...current, engine_version: active,
+          printer_profile_id: "", filament_profile_id: "", process_profile_id: "",
+          printer_preset: "", filament_preset: "", process_preset: ""};
+      });
+    } catch (err) {
+      setError(err.message || "Could not refresh slicer capabilities and native profiles.");
+    }
+  }, []);
+
+  // Continue observing an in-flight engine operation if the manager modal
+  // closes, then reconcile the installed version/capabilities on completion.
+  useEffect(() => {
+    if (!engineLifecyclePending) return undefined;
+    const timer = window.setInterval(() => { refreshEngineInstallation(); }, 2500);
+    return () => window.clearInterval(timer);
+  }, [engineLifecyclePending, refreshEngineInstallation]);
+
   async function loadSavedDraft(job) {
     if (!job) return;
     setShowDrafts(false);
@@ -1337,9 +1378,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       if (!active) return;
       const models = result.models || [];
       setOfficialModels(models);
-      // Browsing is independent of the printer selected for slicing.
-      // Model filtering is applied only when the operator explicitly chooses one.
-      setOfficialModel("");
+      // The known physical printer is a suggestion only. Match against
+      // actual upstream catalogue entries rather than constructing a name.
+      // Operators can still choose All models or any other real model.
+      setOfficialModel(suggestOfficialModel(selectedPrinter, models));
     }).catch(err => {
       if (active) {
         setOfficialModels([]);
@@ -1643,23 +1685,38 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     // Preserve the requested type instead of silently reopening printer search.
     setImportKind(kind);
     setOfficialVendor("");
+    // Open immediately: network catalogue/status discovery must never make the
+    // profile-search button appear inert on a slow or unreachable installer.
+    setOfficialProfileVersion("");
+    setOfficialSourceInfo(null);
+    setOfficialVendors([]);
+    setOfficialResults(null);
+    setOfficialError("");
+    setProfileModal("search");
     // The catalogue must always follow the exact selected slicer release.
     // Never replace an unsupported installed version with a nearby preset.
-    let targetVersion;
-    try {
-      const inventory = await apiFetch("/api/printing/slicer/engines/operations/");
-      const active = inventory.installed_versions?.[form.engine]?.find(row => row.active === true);
-      if (!inventory.host_updater_connected || !active?.version) {
-        const catalogue = await apiFetch("/api/printing/slicer/engines/");
-        setEngines(catalogue.engines || []);
-        targetVersion = catalogue.engines?.find(row => row.key === form.engine && row.available)?.installed_version;
-      } else targetVersion = active.version;
-      if (!targetVersion) throw new Error("No active installed version. Install or switch this engine first.");
-    } catch (err) {
-      ++officialRequestRef.current;
-      setOfficialProfileVersion(""); setOfficialVendors([]); setOfficialSourceInfo(null);
-      setOfficialResults(null); setOfficialError(err.message || "Unable to determine the active engine release.");
-      setProfileModal("search"); return;
+    // The engine catalogue is already loaded and kept current by lifecycle
+    // notifications. Avoid a second installer-status round trip on every click.
+    // Only query the installer if no verified active version is cached.
+    let targetVersion = engines.find(row => row.key === form.engine && row.available)?.installed_version;
+    if (!targetVersion) {
+      try {
+        const inventory = await apiFetch("/api/printing/slicer/engines/operations/");
+        const active = inventory.installed_versions?.[form.engine]?.find(row => row.active === true);
+        if (inventory.host_updater_connected && active?.version) targetVersion = active.version;
+        else {
+          const catalogue = await apiFetch("/api/printing/slicer/engines/");
+          setEngines(catalogue.engines || []);
+          targetVersion = catalogue.engines?.find(row =>
+            row.key === form.engine && row.available)?.installed_version;
+        }
+        if (!targetVersion) throw new Error("No active installed version. Install or switch this engine first.");
+      } catch (err) {
+        ++officialRequestRef.current;
+        setOfficialProfileVersion(""); setOfficialVendors([]); setOfficialSourceInfo(null);
+        setOfficialResults(null); setOfficialError(err.message || "Unable to determine the active engine release.");
+        return;
+      }
     }
     if (targetVersion !== form.engine_version) {
       manuallyChosenProfiles.current.clear();
@@ -2230,11 +2287,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       </div>
     </Modal>}
     {profileModal === "engines" && <Modal title="Slicer engine installations"
-      subtitle="Optional self-hosted engines" onClose={() => setProfileModal("")} wide>
+      subtitle="Optional self-hosted engines" onClose={() => { setProfileModal(""); refreshEngineInstallation(); }} wide>
       <SlicerEngineManager engines={engines}
-        onChanged={() => apiFetch("/api/printing/slicer/engines/")
-          .then(data => setEngines(data.engines || []))
-          .catch(() => {})} />
+        onChanged={refreshEngineInstallation} />
       <div style={{paddingTop:"0.75rem"}}>
         <a href="https://github.com/gavrd7/MakerVault/blob/main/docs/guide/3d-printing/slicer.md"
           target="_blank" rel="noopener noreferrer">
@@ -2253,6 +2308,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       </div>
       <div className="printingActionGroup" aria-labelledby="slicer-official-profiles-heading">
         <h4 id="slicer-official-profiles-heading">Search official slicer profiles</h4>
+        {!officialProfileVersion && !officialError && <p role="status">Checking the active slicer version and its matching profile catalogue…</p>}
         <p>Browse all profiles in the selected engine's pinned official manufacturer catalogues, or optionally filter by manufacturer, printer model and search terms. Results are not restricted to your currently selected printer. Imported profiles remain engine-native and must be reviewed for printer compatibility before slicing.</p>
         {officialSourceInfo?.source_engine_version &&
           officialSourceInfo.source_engine_version !== form.engine_version &&
@@ -2290,8 +2346,11 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
                 disabled={officialBusy || !officialVendors.length}
                 onChange={e=>{setOfficialBrand(e.target.value);setOfficialResults(null);}}>
                 <option value="">All manufacturers</option>
-                {officialBrands.map(brand=><option key={brand} value={brand}>{brand}</option>)}
+                <option value="Generic">Generic</option>
+                {officialBrands.filter(brand=>brand!=="Generic").map(brand=>
+                  <option key={brand} value={brand}>{brand}</option>)}
               </select>
+              <small>Generic searches native presets labelled Generic across all available manufacturer catalogues.</small>
             </label>
           ) : (
             <>

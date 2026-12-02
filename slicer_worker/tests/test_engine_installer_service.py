@@ -61,7 +61,7 @@ class InstallerTests(unittest.TestCase):
             # Snapmaker fork remains gated after its real CLI crash.
             # Prusa uses official Flathub/OSTree, not the GitHub releases API.
             qualified = len(installer.SUPPORTED) - 1 - int(not installer.SNAPMAKER_NATIVE_VERIFIED)
-            self.assertEqual(request.call_count, qualified)
+            self.assertEqual(request.call_count, qualified + 1)  # One pinned MakerVault 2.5.3 release lookup.
 
     def test_bambu_is_listed_normally_with_verified_upstream_digest(self):
         from io import BytesIO
@@ -105,6 +105,50 @@ class InstallerTests(unittest.TestCase):
             rows = installer.release_catalogue()
         self.assertNotIn("bambustudio", {row["engine"] for row in rows})
         self.assertIn("crealityprint", {row["engine"] for row in rows})
+
+    def test_reviewed_orca_253_requires_exact_makervault_release_identity(self):
+        from io import BytesIO
+
+        tag = installer.REVIEWED_ORCA_253_TAG
+        filename = installer.REVIEWED_ORCA_253_ASSET
+        url = "https://github.com/gavrd7/MakerVault/releases/download/" + tag + "/" + filename
+        correct = {
+            "tag_name": tag, "draft": False, "prerelease": False,
+            "assets": [{
+                "name": filename, "size": 180000000,
+                "digest": "sha256:" + installer.REVIEWED_ORCA_253_SHA256,
+                "browser_download_url": url,
+            }],
+        }
+
+        def run(release_info):
+            installer.RELEASE_CACHE["items"] = []
+            installer.RELEASE_CACHE["time"] = 0
+            def fake_request(path, **_kwargs):
+                if "/gavrd7/MakerVault/releases/tags/" in path:
+                    return BytesIO(json.dumps(release_info).encode())
+                return BytesIO(json.dumps([]).encode() if "/releases?per_page=" in path
+                               else json.dumps({"assets": []}).encode())
+            with patch.object(installer.platform, "machine", return_value="x86_64"), \
+                 patch.object(installer, "_request", side_effect=fake_request):
+                return [row for row in installer.release_catalogue()
+                        if row["engine"] == "orcaslicer" and row["version"] == "2.5.3"]
+
+        accepted = run(correct)
+        self.assertEqual(len(accepted), 1)
+        self.assertEqual(accepted[0]["bundle_sha256"], installer.REVIEWED_ORCA_253_SHA256)
+        self.assertEqual(accepted[0]["bundle_url"], url)
+        self.assertEqual(accepted[0]["source"], "makervault-reviewed-release")
+        for change in (
+            {"draft": True},
+            {"prerelease": True},
+            {"tag_name": "orcaslicer-2.5.3-mv0"},
+            {"assets": [{**correct["assets"][0], "digest": "sha256:" + "0" * 64}]},
+            {"assets": [{**correct["assets"][0], "browser_download_url":
+                        "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.3/" + filename}]},
+        ):
+            with self.subTest(change=change):
+                self.assertEqual(run({**correct, **change}), [])
 
     def test_only_sha_verified_bundled_orca_250_is_offered_for_k2(self):
         from io import BytesIO

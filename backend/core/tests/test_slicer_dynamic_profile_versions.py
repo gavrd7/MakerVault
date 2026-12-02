@@ -48,9 +48,12 @@ class DynamicUpstreamProfileVersionTests(SimpleTestCase):
                 self.assertTrue(any("/" + sha + "/resources/profiles/" in url
                                     for url in visited))
 
-    def test_stock_orca_unreviewed_profile_version_is_rejected(self):
+    def test_orca_253_uses_reviewed_exact_upstream_profile_source(self):
+        resolved = releases.resolve_official_release("orcaslicer", "2.5.3")
+        self.assertEqual(resolved.source, "OrcaSlicer/OrcaSlicer")
+        self.assertEqual(resolved.ref, "40c05129f566f3aef354ef4f9a6b3761fc678365")
         with self.assertRaises(OfficialProfileError):
-            releases.resolve_official_release("orcaslicer", "2.5.3")
+            releases.resolve_official_release("orcaslicer", "2.5.2")
 
     def test_rejects_draft_version_not_pinned_to_stable_source(self):
         releases._discover_release.cache_clear()

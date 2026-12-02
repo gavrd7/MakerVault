@@ -135,7 +135,7 @@ test("official source and matching release controls use equal height without cap
   assert.match(styles, /height:48px;/);
   const source = setup.indexOf('className="slicerOfficialSourceField">Official source');
   const version = setup.indexOf('className="slicerOfficialSourceField">Matching official profile release');
-  const following = setup.indexOf('Manufacturer / upstream catalogue', version);
+  const following = setup.indexOf('<label>Profile type', version);
   assert.ok(source >= 0 && version > source && following > version);
   assert.doesNotMatch(setup.slice(version, following), /<small>/);
 });

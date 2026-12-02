@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import PurePosixPath
 
 from .slicer_official_filter import narrow_catalogue, models_from_machines, fuzzy_name_match, slot_filament_catalogue
+from .slicer_filament_brand_filter import GENERIC_FILAMENT_BRAND, is_generic_filament_preset
 
 import requests
 
@@ -16,7 +17,9 @@ from .slicer_profiles import SlicerProfileError, _check_orca_json
 
 ENGINE = "orcaslicer"
 ENGINE_VERSION = "2.4.2"  # Legacy default; explicit imports select a pinned engine version.
-APPROVED_VERSIONS = ("2.4.2", "2.5.0")
+APPROVED_REFS = {"2.4.2": "v2.4.2", "2.5.0": "v2.5.0",
+                 "2.5.3": "40c05129f566f3aef354ef4f9a6b3761fc678365"}
+APPROVED_VERSIONS = tuple(APPROVED_REFS)
 SOURCE = "OrcaSlicer/OrcaSlicer"
 REF = "v2.4.2"
 BASE = f"https://raw.githubusercontent.com/{SOURCE}/{REF}/resources/profiles"
@@ -24,8 +27,8 @@ FILAMENT_LIBRARY = "OrcaFilamentLibrary"
 
 def _ref(version):
     if version not in APPROVED_VERSIONS:
-        raise OfficialProfileError("Only reviewed OrcaSlicer 2.4.2 or 2.5.0 profiles can be imported.")
-    return "v" + version
+        raise OfficialProfileError("No reviewed OrcaSlicer profile source matches this release.")
+    return APPROVED_REFS[version]
 
 def _base(version):
     return f"https://raw.githubusercontent.com/{SOURCE}/{_ref(version)}/resources/profiles"
@@ -138,7 +141,7 @@ def all_official_filament_manufacturers(version=ENGINE_VERSION):
     """
     _ref(version)
     library_brands = official_filament_brands(version)
-    return sorted(set(library_brands).union(
+    return sorted({GENERIC_FILAMENT_BRAND, *library_brands}.union(
         vendor for vendor in VENDORS if vendor != FILAMENT_LIBRARY
     ), key=str.casefold)
 
@@ -158,13 +161,14 @@ def search_all_official_filaments(query="", *, brand="", version=ENGINE_VERSION,
         raise OfficialProfileError("Invalid official filament result offset.")
     if brand and brand not in all_official_filament_manufacturers(version):
         raise OfficialProfileError("Select a listed filament manufacturer.")
+    generic_only = brand == GENERIC_FILAMENT_BRAND
     # Selected manufacturer: browse both its Orca library directory and,
     # when available, the printer maker's own official filament catalogue.
     # 'All manufacturers' requests the full bounded upstream manifest set.
     catalogues = ([FILAMENT_LIBRARY] + [
         vendor for vendor in VENDORS
         if vendor != FILAMENT_LIBRARY and
-        (not brand or vendor.casefold() == brand.casefold() or
+        (not brand or generic_only or vendor.casefold() == brand.casefold() or
          (brand.casefold() in ("bambu", "bambu lab") and vendor == "BBL"))
     ])
     def collect(vendor):
@@ -183,8 +187,10 @@ def search_all_official_filaments(query="", *, brand="", version=ENGINE_VERSION,
     term = query.strip()
     for vendor, entries, _problem in collected:
         for name, subpath in entries:
-            if vendor == FILAMENT_LIBRARY and brand and not subpath.startswith(
+            if vendor == FILAMENT_LIBRARY and brand and not generic_only and not subpath.startswith(
                     "filament/" + brand + "/"):
+                continue
+            if generic_only and not is_generic_filament_preset(name):
                 continue
             if term and not fuzzy_name_match(name, term):
                 continue

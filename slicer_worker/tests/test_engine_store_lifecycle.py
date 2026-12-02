@@ -52,6 +52,35 @@ class EngineLifecycleTests(TestCase):
         self.assertEqual(_manifest(self.store)["engines"]["orcaslicer"]["version"], "2.5.0")
         self.assertTrue((self.store / "versions" / "orcaslicer" / "2.4.2").is_dir())
 
+    def test_orca_253_upgrade_and_250_rollback_preserve_other_engines(self):
+        new = self.make_engine("orcaslicer", "2.5.3")
+        self.assertEqual(
+            {x["version"] for x in installed_versions(self.store)["orcaslicer"]},
+            {"2.4.2", "2.5.0", "2.5.3"},
+        )
+        activate_installed(self.store, "orcaslicer", "2.5.3")
+        active = _manifest(self.store)["engines"]
+        self.assertEqual(active["orcaslicer"], new)
+        self.assertEqual(active["crealityprint"], self.creality)
+        self.assertTrue(Path(self.orca_current["binary"]).exists())
+        self.assertTrue(next(row for row in installed_versions(self.store)["orcaslicer"]
+                             if row["version"] == "2.5.3")["active"])
+        activate_installed(self.store, "orcaslicer", "2.5.0")
+        active = _manifest(self.store)["engines"]
+        self.assertEqual(active["orcaslicer"], self.orca_current)
+        self.assertEqual(active["crealityprint"], self.creality)
+        self.assertTrue(Path(new["binary"]).exists())
+
+    def test_orca_253_tamper_cannot_replace_active_250(self):
+        new = self.make_engine("orcaslicer", "2.5.3")
+        path = Path(new["binary"])
+        path.chmod(0o755)
+        path.write_bytes(b"unreviewed replacement")
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            activate_installed(self.store, "orcaslicer", "2.5.3")
+        self.assertEqual(_manifest(self.store)["engines"]["orcaslicer"],
+                         self.orca_current)
+
     def test_inactive_binary_tamper_fails_closed(self):
         binary = Path(self.orca_old["binary"])
         binary.chmod(0o755)
