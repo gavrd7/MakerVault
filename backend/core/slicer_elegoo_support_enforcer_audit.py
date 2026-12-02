@@ -13,13 +13,12 @@ from .slicer_material_gcode_audit import MaterialGcodeAuditError
 from .slicer_prusa_spatial_layers import _bounds
 
 
-def audit_elegoo_support_enforcer(gcode, source, *, bed_width, bed_depth):
+def audit_elegoo_support_enforcer(gcode, source, *, bed_width, bed_depth,\n                                  nozzle_xy_offset=(0.0, 0.0)):
     if (not isinstance(gcode, bytes) or not 0 < len(gcode) <= 90 * 1024 * 1024
             or not isinstance(source, tuple) or len(source) != 2
             or not isinstance(source[0], dict) or not isinstance(source[1], bytes)):
         raise MaterialGcodeAuditError("Invalid Elegoo support-enforcer audit request.")
-    try:
-        columns = _blocked_columns(source, bed_width, bed_depth, slot=0)
+    if (not isinstance(nozzle_xy_offset, tuple) or len(nozzle_xy_offset) != 2\n            or any(type(v) not in (int, float) or not math.isfinite(v)\n                   or abs(v) > 25 for v in nozzle_xy_offset)):\n        raise MaterialGcodeAuditError("Invalid native support nozzle offset.")\n    try:\n        columns = _blocked_columns(source, bed_width, bed_depth, slot=0)
         xmin, xmax, ymin, ymax, zmin, zmax = _bounds(source, bed_width, bed_depth)
     except (TypeError, ValueError, OverflowError, KeyError) as exc:
         raise MaterialGcodeAuditError(
@@ -74,22 +73,22 @@ def audit_elegoo_support_enforcer(gcode, source, *, bed_width, bed_depth):
                     or any(old[key] is None or xyz[key] is None for key in xyz)
                     or old["X"] == xyz["X"] and old["Y"] == xyz["Y"]):
                 continue
-            if (role in ("outer wall", "external perimeter")
-                    and xmin - .5 <= xyz["X"] <= xmax + .5
-                    and ymin - .5 <= xyz["Y"] <= ymax + .5
+            # The official CC2 profile may encode G-code carriage positions\n            # rather than deposited nozzle coordinates. Convert both segment\n            # endpoints before comparing with the original painted polygons.\n            old_x, old_y = old["X"] + nozzle_xy_offset[0], old["Y"] + nozzle_xy_offset[1]\n            new_x, new_y = xyz["X"] + nozzle_xy_offset[0], xyz["Y"] + nozzle_xy_offset[1]\n            if (role in ("outer wall", "external perimeter")
+                    and xmin - .5 <= new_x <= xmax + .5
+                    and ymin - .5 <= new_y <= ymax + .5
                     and zmin <= xyz["Z"] <= zmax + .5):
                 model_wall_moves += 1
             if "support" not in role:
                 continue
-            mx = (old["X"] + xyz["X"]) / 2
-            my = (old["Y"] + xyz["Y"]) / 2
+            mx = (old_x + new_x) / 2
+            my = (old_y + new_y) / 2
             if not zmin <= xyz["Z"] <= zmax:
                 continue
             bucket = columns.get((math.floor(mx / _GRID), math.floor(my / _GRID)), ())
             if any(left <= mx <= right and front <= my <= back
                    and zmin <= xyz["Z"] < ceiling
-                   and left <= old["X"] <= right and front <= old["Y"] <= back
-                   and left <= xyz["X"] <= right and front <= xyz["Y"] <= back
+                   and left <= old_x <= right and front <= old_y <= back
+                   and left <= new_x <= right and front <= new_y <= back
                    for left, right, front, back, ceiling in bucket):
                 painted_support_moves += 1
     except UnicodeDecodeError:
