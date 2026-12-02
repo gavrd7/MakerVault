@@ -5,10 +5,20 @@ Status: **development only**. This is not an approved slicer runtime or a statem
 ## Upstream and distribution
 
 - Source: https://github.com/ANYCUBIC-3D/AnycubicSlicerNext (AGPL-3.0, OrcaSlicer-derived).
-- Official desktop downloads: https://www.anycubic.com/slicerNextDownload. Linux is distributed via the vendor's Ubuntu 24.04 APT repository / DEB package, not as an official GitHub AppImage.\n- The offline APT index parser lives in `slicer_worker/anycubic_release_index.py`; its SHA-256 and exact filename metadata are candidates only, not executable approval.\n- A third-party AppImage is not an official Anycubic release and must not silently replace the official distribution.
+- Official desktop downloads: https://www.anycubic.com/slicerNextDownload. Linux is distributed via the vendor's Ubuntu 24.04 APT repository / DEB package, not as an official GitHub AppImage.
+- The offline APT index parser lives in `slicer_worker/anycubic_release_index.py`; its SHA-256 and exact filename metadata are candidates only, not executable approval.
+- A third-party AppImage is not an official Anycubic release and must not silently replace the official distribution.
 - The upstream GitHub repository currently has no published GitHub Releases assets. Do **not** assume the Orca release asset naming scheme or hard-code one manufacturer's current version.
 - Anycubic advertises Windows, macOS (Intel/Arm), and an Ubuntu 24.04 Linux download. A desktop download does **not** establish compatibility with MakerVault's isolated Debian runtime.
 - Next step: inspect the official download manifest/API and immutable checksums; confirm Linux executable/CLI and dependencies in an isolated worker before enabling installation. Reject HTML pages, unsigned redirects, ambiguous filenames, or mutable URLs without a verified digest.
+
+## Verified current Kobra X guidance
+
+- Official release notes for **v1.3.9.0** explicitly announce Kobra X model support: https://wiki.anycubic.com/en/software-and-app/new-page-anycubic-slicer-beta(orca-version)/anycubic-slicer-next-(orca-version)-update-record/v1-3-9-0
+- Official quick start: select **Kobra X / Anycubic PLA / 0.4mm nozzle / 0.2mm layer**: https://wiki.anycubic.com/en/software-and-app/new-page-anycubic-slicer-beta(orca-version)/anycubic-slicer-next-slicing-software-quick-start-guide
+- Official Kobra X error 10116 guide requires the **Anycubic Kobra X 0.4 nozzle** native profile with complete, unmodified machine start/end G-code; do not invent or strip the G-code: https://wiki.anycubic.com/pt/error-codes/10116-code/kx
+- Official **v2.0.0.7** updates Kobra X-compatible PETG High Speed, PETG Translucent and PLA Wood presets: https://wiki.anycubic.com/en/software-and-app/new-page-anycubic-slicer-beta(orca-version)/anycubic-slicer-next-(orca-version)-update-record/v2-0-0-7
+- Version-matched printer presets may be installed or downloaded by the desktop application instead of being present in the older GitHub source. Capture and hash the actual official distribution resources and inheritance before enabling MakerVault imports.
 
 ## Native integration contract
 
@@ -22,19 +32,22 @@ Status: **development only**. This is not an approved slicer runtime or a statem
 ## Kobra X, ACE and future machines
 
 - A single-nozzle, multi-filament machine is **not** a multi-toolhead machine. Virtual slicer tools, internal extruder-settings vectors and physical ACE feeder slots have separate identities.
-- Kobra X supports four colours natively; Anycubic documents expansion up to **19 colours** when using four ACE 2 Pro modules. The expanded configuration requires additional filament hubs. Never enforce a fixed four-material cap. Exact firmware slot identifiers and switching protocol still require evidence.\n- The inspected upstream `6103ed8b511609658d00d0538cc7f0609cdb57da` source commit dates to **2026-02-02**, older than the vendor's later 2.0.x Linux DEB distributions. Its Anycubic vendor profile index lists Kobra 3 and Kobra S1, but no Kobra X machine preset. **Do not assume current binaries match this old public source tree**; establish source-to-binary correspondence and inspect the actual vendor-installed profiles before claiming Kobra X support. Vendor-installed/downloaded profiles may differ; do not invent a Kobra X profile or use Kobra 3 dimensions/commands as a substitute.
+- Kobra X supports four colours natively; Anycubic documents expansion up to **19 colours** when using four ACE 2 Pro modules. The expanded configuration requires additional filament hubs. Never enforce a fixed four-material cap. Exact firmware slot identifiers and switching protocol still require evidence.
+- The inspected upstream `6103ed8b511609658d00d0538cc7f0609cdb57da` source commit dates to **2026-02-02**, older than the vendor's later 2.0.x Linux DEB distributions. Its Anycubic vendor profile index lists Kobra 3 and Kobra S1, but no Kobra X machine preset. **This does not mean Kobra X is unsupported by current Anycubic Slicer Next**: Anycubic's official v1.3.9.0 changelog explicitly added Kobra X; its current Quick Start Guide selects Kobra X and its v2.0.0.7 notes include Kobra X filament presets. **Do not assume current binaries match this old public source tree**; establish source-to-binary correspondence and inspect the actual vendor-installed profiles before claiming Kobra X support. Vendor-installed/downloaded profiles may differ; do not invent a Kobra X profile or use Kobra 3 dimensions/commands as a substitute.
 - Validate native purge/flushing, cut/retract, material transitions, prime tower, per-filament temperatures, and generated G-code against the target printer profile.
 - **Kobra X is not compatible with the first-generation ACE Pro**, according to Anycubic's official FAQ. ACE Pro, ACE 2 Pro and later successors must use explicit device-family adapters; never automatically reuse a first-generation protocol. Never silently substitute one family's slot indexes for another.
 - Hardware printer submission and live ACE mapping remain unverified until dedicated fixtures or hardware tests prove protocol correctness. Offline slicing can be qualified independently.
 
 ## Merge gates
 
-- [x] Offline parse/validation foundation for checksum-addressed Anycubic APT DEB metadata (not a running installer)\n- [ ] Verified official cross-platform distribution and immutable digest/version discovery
+- [x] Offline parse/validation foundation for checksum-addressed Anycubic APT DEB metadata (not a running installer)
+- [ ] Verified official cross-platform distribution and immutable digest/version discovery
 - [ ] Installation/update/uninstallation through the existing engine store
 - [ ] Exact Linux runtime identity and native CLI execution
 - [ ] Official Anycubic preset import and inheritance
 - [ ] Feature-parity fixture coverage (including combinations) without arbitrary restrictions
-- [x] Model-level Kobra X / ACE family compatibility safeguards without physical slot assumptions\n- [ ] Kobra X single-nozzle multi-filament tool/feeder semantics and native G-code verification
+- [x] Model-level Kobra X / ACE family compatibility safeguards without physical slot assumptions
+- [ ] Kobra X single-nozzle multi-filament tool/feeder semantics and native G-code verification
 - [ ] ACE family differences, safe physical mapping and capability reporting
 - [ ] Shared UI/profile/version/thumbnail integration
 - [ ] End-to-end CI and documented hardware-only validation gaps
