@@ -67,8 +67,20 @@ class AnycubicInstalledProfileIPCTests(TestCase):
                        "kind":"printer","action":"chain",
                        "name":"Anycubic Kobra X 0.4 nozzle",
                        "sub_path":"machine/Anycubic Kobra X 0.4 nozzle.json"}
-            with self.assertRaises(AnycubicBundleError):
+            # The fixture writes an approved identity; explicitly simulate an
+            # unapproved inventory rather than relying on an implicit empty store.
+            with patch("slicer_worker.anycubic_profile_service._approved_versions",
+                       return_value=[]):
+                with self.assertRaisesRegex(AnycubicBundleError, "not verified and installed"):
+                    read_installed_anycubic_catalogue(store,request)
+            # The real inventory recognises the fixture identity. Verify that
+            # tampering with the executable still blocks access.
+            binary = store / "versions/anycubicslicernext/2.0.0.7/bin/AnycubicSlicerNext"
+            original = binary.read_bytes()
+            binary.write_bytes(original + b"tampered")
+            with self.assertRaisesRegex(AnycubicBundleError, "identity differs"):
                 read_installed_anycubic_catalogue(store,request)
+            binary.write_bytes(original)
             file=store/"versions/anycubicslicernext/2.0.0.7/resources/profiles/Anycubic/machine/Anycubic Kobra X 0.4 nozzle.json"
             obj=json.loads(file.read_text())
             obj["post_process"]=["echo command"]
