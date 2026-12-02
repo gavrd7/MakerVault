@@ -79,7 +79,7 @@ def main():
     if not version_file.is_file():
         raise ValueError("Vendor package did not include required resources/build-version.txt.")
     app_version = version_file.read_text(encoding="utf-8").strip()
-    if not re.fullmatch(r"[0-9]+(?:\\.[0-9]+){2,4}", app_version):
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2,4}", app_version):
         raise ValueError("Vendor resource version is malformed.")
     executable = extracted / "usr/bin/AnycubicSlicerNext"
     if not executable.is_file() or executable.is_symlink():
