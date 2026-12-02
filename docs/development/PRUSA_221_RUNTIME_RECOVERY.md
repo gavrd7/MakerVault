@@ -128,8 +128,20 @@ overwriting the installed reviewed runtime.
 **Merge gates still required:** complete native staging/installer UID10002
 proof, all normal CI checks, actual published-version install/activate/rollback/
 uninstall, and full official binary MMU/XL/INDX and painting acceptance.
-The earlier opt-in archived-runtime workflow remains skipped because the
-deleted MakerVault custom archive is intentionally not used by this path.
+The obsolete `prusa-reviewed-runtime-smoke.yml` workflow is removed in
+PR #223, because it could only download a deleted MakerVault-packaged archive.
+The retired `_install_reviewed_prusa` download/installation handler and its
+upstream-source lookup helper are also removed. The existing engine-store
+registry, binary identity checks and version activation still support
+previously installed Prusa runtimes. Their files are **not** deleted, migrated,
+recompiled or automatically replaced.
+
+The official `prusa-official-flatpak-probe.yml` workflow now provides
+native acceptance for the publisher-distributed runtime (including staging,
+installer UID10002, isolated worker UID10001 and MMU/XL/INDX paint checks).
+Retain legacy archive verification test fixtures as historical regression
+evidence unless a separate maintenance pass proves them unused everywhere.
+
 Do not weaken container capabilities or network policy to bypass a failing
 test.
 
