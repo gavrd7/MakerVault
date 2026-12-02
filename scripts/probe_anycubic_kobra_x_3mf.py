@@ -16,6 +16,7 @@ from xml.etree import ElementTree as ET
 
 from probe_anycubic_kobra_x_slice import find_exact, resolved_preset
 from slicer_worker.orca_runner import run_orca
+from slicer_worker.anycubic_native_project import pack_anycubic_project
 from slicer_worker.material_gcode_audit import verify_multi_material_output
 from slicer_worker.anycubic_material_audit import audit_kobra_x_four_object_deposition
 from slicer_worker.runner import WorkerError
@@ -24,108 +25,38 @@ NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
 
 
 def project_four_tools():
-    """Mirror the observed vendor package layout, not a vendor executable fork."""
-    from io import BytesIO
-    from uuid import uuid5, NAMESPACE_URL
-    production = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06"
-    relationships = "http://schemas.openxmlformats.org/package/2006/relationships"
-    relationship_type = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"
-    ET.register_namespace("", NS)
-    ET.register_namespace("p", production)
-    def uid(label):
-        return str(uuid5(NAMESPACE_URL, "makervault-anycubic-fixture/" + label))
-    def model_root():
-        root = ET.Element(f"{{{NS}}}model", {
-            "unit": "millimeter", "requiredextensions": "p",
-            "xmlns:BambuStudio": "http://schemas.bambulab.com/package/2021",
-            "{http://www.w3.org/XML/1998/namespace}lang": "en-US",
-        })
-        ET.SubElement(root, f"{{{NS}}}metadata", {
-            "name": "BambuStudio:3mfVersion"}).text = "1"
-        return root
-    def metadata(node, key, value):
-        ET.SubElement(node, "metadata", {"key": key, "value": str(value)})
-    model = model_root()
-    ET.SubElement(model, f"{{{NS}}}metadata", {
-        "name": "Application"}).text = "BambuStudio-2.0.0.7"
-    resources = ET.SubElement(model, f"{{{NS}}}resources")
-    build = ET.SubElement(model, f"{{{NS}}}build", {f"{{{production}}}UUID": uid("build")})
-    configuration = ET.Element("config")
+    """Build the same common geometry and metadata passed by MakerVault."""
+    import io
+    root = ET.Element(f"{{{NS}}}model", {"unit": "millimeter"})
+    resources = ET.SubElement(root, f"{{{NS}}}resources")
+    build = ET.SubElement(root, f"{{{NS}}}build")
+    config = ET.Element("config")
     plate = ET.Element("plate")
-    for key, value in (("plater_id", "1"), ("plater_name", ""), ("locked", "false"),
-                       ("filament_map_mode", "Auto For Flush"), ("filament_maps", "1 2 3 4"),
-                       ("gcode_file", "")):
-        metadata(plate, key, value)
-    rels = ET.Element("Relationships", {"xmlns": relationships})
-    members = {}
-    identity = "1 0 0 0 1 0 0 0 1 0 0 0"
-    for index, centre_x in enumerate((65, 105, 145, 185), 1):
-        part_id, object_id = str(2 * index - 1), str(2 * index)
-        name = "tetrahedron-%s.stl" % index
-        member = "3D/Objects/%s.model" % name
-        child = model_root()
-        child_resources = ET.SubElement(child, f"{{{NS}}}resources")
-        part_uuid = uid("part-" + part_id)
-        native_obj = ET.SubElement(child_resources, f"{{{NS}}}object", {
-            "id": part_id, "type": "model", f"{{{production}}}UUID": part_uuid})
-        mesh = ET.SubElement(native_obj, f"{{{NS}}}mesh")
-        vertices = ET.SubElement(mesh, f"{{{NS}}}vertices")
-        for x, y, z in ((-8, -8, 0), (8, -8, 0), (0, 8, 0), (0, 0, 19)):
-            ET.SubElement(vertices, f"{{{NS}}}vertex",
-                          {"x": str(x), "y": str(y), "z": str(z)})
-        triangles = ET.SubElement(mesh, f"{{{NS}}}triangles")
-        for v1, v2, v3 in ((0, 2, 1), (0, 1, 3), (1, 2, 3), (2, 0, 3)):
-            ET.SubElement(triangles, f"{{{NS}}}triangle",
-                          {"v1": str(v1), "v2": str(v2), "v3": str(v3)})
-        ET.SubElement(child, f"{{{NS}}}build")
-        members[member] = ET.tostring(child, encoding="utf-8", xml_declaration=True)
-        ET.SubElement(rels, "Relationship", {
-            "Target": "/" + member, "Id": "rel-" + str(index), "Type": relationship_type})
-        wrapper = ET.SubElement(resources, f"{{{NS}}}object", {
-            "id": object_id, "type": "model", f"{{{production}}}UUID": uid("object-" + object_id)})
-        components = ET.SubElement(wrapper, f"{{{NS}}}components")
-        ET.SubElement(components, f"{{{NS}}}component", {
-            f"{{{production}}}path": "/" + member, "objectid": part_id,
-            f"{{{production}}}UUID": part_uuid, "transform": identity})
-        ET.SubElement(build, f"{{{NS}}}item", {
-            "objectid": object_id, "transform": "1 0 0 0 1 0 0 0 1 %s 100 0" % centre_x,
-            "printable": "1", f"{{{production}}}UUID": uid("item-" + object_id)})
-        options = ET.SubElement(configuration, "object", {"id": object_id})
-        metadata(options, "name", name)
-        metadata(options, "extruder", index)
-        part = ET.SubElement(options, "part", {"id": part_id, "subtype": "normal_part"})
-        for key, value in (("name", name), ("matrix", "1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"),
-                           ("source_file", name), ("source_object_id", "0"),
-                           ("source_volume_id", "0"), ("source_offset_x", "0"),
-                           ("source_offset_y", "0"), ("source_offset_z", "0")):
-            metadata(part, key, value)
-        ET.SubElement(part, "mesh_stat", {key: "0" for key in (
-            "edges_fixed", "degenerate_facets", "facets_removed", "facets_reversed", "backwards_edges")})
-        instance = ET.SubElement(plate, "model_instance")
-        for key, value in (("object_id", object_id), ("instance_id", "0"),
-                           ("identify_id", str(index))):
-            metadata(instance, key, value)
-    configuration.append(plate)
-    ET.SubElement(configuration, "assemble")
-    archive_bytes = BytesIO()
-    with zipfile.ZipFile(archive_bytes, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for member, data in members.items():
-            archive.writestr(member, data)
-        archive.writestr("3D/3dmodel.model", ET.tostring(model, encoding="utf-8", xml_declaration=True))
-        archive.writestr("3D/_rels/3dmodel.model.rels", ET.tostring(rels, encoding="utf-8", xml_declaration=True))
-        archive.writestr("Metadata/model_settings.config", ET.tostring(configuration))
-        archive.writestr("[Content_Types].xml",
-                         '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-                         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-                         '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>'
-                         '<Default Extension="config" ContentType="application/octet-stream"/>'
-                         '</Types>')
-        archive.writestr("_rels/.rels",
-                         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                         '<Relationship Target="/3D/3dmodel.model" Id="rel0" '
-                         'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>'
-                         '</Relationships>')
-    return archive_bytes.getvalue()
+    ET.SubElement(plate, "metadata", {"key": "plater_id", "value": "1"})
+    for i, x in enumerate((65, 105, 145, 185), 1):
+        ident = str(i)
+        obj = ET.SubElement(resources, f"{{{NS}}}object", {"id": ident, "type": "model"})
+        mesh = ET.SubElement(obj, f"{{{NS}}}mesh")
+        verts = ET.SubElement(mesh, f"{{{NS}}}vertices")
+        for vx, vy, vz in ((-8,-8,0),(8,-8,0),(0,8,0),(0,0,19)):
+            ET.SubElement(verts, f"{{{NS}}}vertex", {"x":str(vx),"y":str(vy),"z":str(vz)})
+        faces = ET.SubElement(mesh, f"{{{NS}}}triangles")
+        for face in ((0,2,1),(0,1,3),(1,2,3),(2,0,3)):
+            ET.SubElement(faces, f"{{{NS}}}triangle", dict(zip(("v1","v2","v3"),map(str,face))))
+        ET.SubElement(build, f"{{{NS}}}item", {"objectid":ident,"transform":f"1 0 0 0 1 0 0 0 1 {x} 100 0"})
+        options = ET.SubElement(config, "object", {"id":ident})
+        ET.SubElement(options,"metadata",{"key":"extruder","value":ident})
+        instance = ET.SubElement(plate,"model_instance")
+        for key,value in (("object_id",ident),("instance_id","0"),("identify_id",ident)):
+            ET.SubElement(instance,"metadata",{"key":key,"value":value})
+    config.append(plate)
+    out = io.BytesIO()
+    with zipfile.ZipFile(out,"w",compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("3D/3dmodel.model",ET.tostring(root))
+        archive.writestr("Metadata/model_settings.config",ET.tostring(config))
+        archive.writestr("[Content_Types].xml",'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>')
+        archive.writestr("_rels/.rels",'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>')
+    return out.getvalue()
 
 
 def main():
@@ -141,7 +72,11 @@ def main():
         raise ValueError("Four Kobra X native material profiles are unavailable.")
     with tempfile.TemporaryDirectory(prefix="anycubic-3mf-") as scratch:
         directory = Path(scratch)
-        (directory / "input.3mf").write_bytes(project_four_tools())
+        common = project_four_tools()
+        version = (home / "squashfs-root/resources/build-version.txt").read_text().strip() if (home / "squashfs-root/resources/build-version.txt").is_file() else "2.0.0.7"
+        (directory / "input.3mf").write_bytes(pack_anycubic_project(
+            common, resolved_preset(machine), resolved_preset(process),
+            [resolved_preset(p) for p in candidates], version=version))
         for name, preset in (("printer", machine), ("process", process),
                              ("filament", candidates[0])):
             (directory / (name + ".json")).write_text(
