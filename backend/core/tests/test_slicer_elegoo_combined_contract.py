@@ -104,6 +104,40 @@ class ElegooCombinedSemanticEligibilityTests(SimpleTestCase):
                 version="1.5.3.5", multimaterial=False))
 
 
+class ElegooIndependentSemanticEligibilityTests(SimpleTestCase):
+    def test_only_native_verified_two_source_semantic_pairs_are_admitted(self):
+        from core.slicer_elegoo_combined import eligible_elegoo_multi_semantic
+        paint = {"version": 2, "regions": [{"slot": 0, "patches": []}]}
+        def row(key, **options):
+            return {key: paint, **options}
+        def qualified(items, version="1.5.3.5", multi=False):
+            return eligible_elegoo_multi_semantic(
+                items, version=version, multimaterial=multi)
+        for names in (("seam_paint", "seam_paint"),
+                      ("fuzzy_skin_paint", "fuzzy_skin_paint"),
+                      ("support_paint", "seam_paint"),
+                      ("seam_paint", "support_paint")):
+            with self.subTest(names=names):
+                pair = [row(name) for name in names]
+                self.assertTrue(qualified(pair))
+                self.assertFalse(qualified(pair, version="1.5.3.4"))
+                self.assertFalse(qualified(pair, multi=True))
+                self.assertFalse(qualified(pair[:1]))
+                self.assertFalse(qualified(pair + pair[:1]))
+                self.assertFalse(qualified([pair[0], {**pair[1],
+                    "scale_percent": 120}]))
+                self.assertFalse(qualified([pair[0], {**pair[1],
+                    "modifier_volumes": [{"kind": "negative"}]}]))
+        for names in (("support_paint", "support_paint"),
+                      ("support_paint", "fuzzy_skin_paint"),
+                      ("fuzzy_skin_paint", "seam_paint")):
+            self.assertFalse(qualified([row(key) for key in names]))
+        self.assertFalse(qualified([
+            row("seam_paint"), row("seam_paint", process_overrides={"wall_loops": 3})]))
+        self.assertFalse(qualified([
+            row("seam_paint"), row("seam_paint", support_paint=paint)]))
+
+
 class ElegooInfillAndPaintQualificationTests(SimpleTestCase):
     def test_exact_qualified_infill_with_each_semantic_channel(self):
         from core.slicer_elegoo_combined import eligible_elegoo_paint_infill
