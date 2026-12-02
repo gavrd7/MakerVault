@@ -21,7 +21,7 @@ class ElegooNativeCatalogueTests(SimpleTestCase):
         vendors = {row["id"] for row in available_elegoo_vendors()}
         self.assertTrue({"Elegoo", "Creality", "Prusa", "Anycubic"} <= vendors)
         with patch("core.slicer_elegoo_official_profiles._entries", return_value=[]):
-            self.assertEqual(vendors, set(native_filament_manufacturers("elegooslicer", ENGINE_VERSION)))
+            self.assertEqual(vendors | {"Generic"}, set(native_filament_manufacturers("elegooslicer", ENGINE_VERSION)))
         self.assertEqual(VENDORS[0], "Elegoo")
         with self.assertRaises(OfficialProfileError):
             available_elegoo_vendors("2.4.2")
