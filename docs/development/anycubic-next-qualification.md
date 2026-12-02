@@ -229,3 +229,65 @@ independent version string. Existing version management and rollback can be
 connected once independently verified official publisher metadata and a
 real official-binary acceptance pass are available. This is preparation,
 not evidence of working automatic downloads.
+
+
+### Installed-native profile browsing and user workflow
+
+The existing slicer profile browser now routes Anycubic Slicer Next to the
+optional installer container's **authenticated, fixed-origin, read-only**
+`POST /native-profiles` endpoint. It does not fetch profiles from the stale
+public source tree or accept a user-specified external path or URL.
+
+The server first verifies the locally installed Anycubic application version
+and original executable SHA-256 against the approved engine-store identity.
+Only then may it enumerate an exact-version vendor index, inspect a bounded
+page of machine/filament/process presets, or retrieve one exact named preset
+and its bounded full native inheritance chain. It refuses circular,
+ambiguous, cross-version, missing or executable-script parent presets.
+Each returned file is independently digest-checked at both the isolated
+installer boundary and backend import boundary. Profiles are stored as
+owner-scoped **candidates**, with identical same-release hashes enforced on
+re-import; no automatic approval or printer command is implied.
+
+The existing UI can show installed official Anycubic machine selections,
+import their parent profiles transactionally, check lineage, validate
+native Kobra X build geometry and supported bed surfaces, save safe custom
+process presets, and run the same administrator-controlled test-slice
+approval used by other engines. An explicitly installed, trusted official
+Anycubic DEB is still required for any of this to become live: as long as
+the publisher CDN is unavailable and no official binary has passed
+qualification, profile discovery will fail closed rather than falling
+back to arbitrary mirrored resources.
+
+### Real native 3MF incompatibility and exporter qualification
+
+The actual 2.0.0.7 binary reports MakerVault's generic Orca-family 3MF
+as containing no objects (native CLI exit 250), even though it passes
+MakerVault's bounded structural validation and has four valid meshes.
+A directly exported Anycubic 3MF contains additional
+`3D/Objects/*.model` resources, internal `3D/_rels` relationships and
+publisher project metadata. Reusing generic Orca metadata is **not**
+sufficient. All Orca, Snapmaker and Elegoo native 3MF paths remain unchanged.
+
+Research scripts now compare an Anycubic-generated 3MF to MakerVault's
+exported project, test direct re-import of the vendor's project, and attempt
+a separate **four-STL, four-tool native 3MF export/re-import** using the
+checksum-pinned experimental executable. This deliberately does not
+advertise full multi-material support, paint parity, trusted model placement,
+purge safety or physical ACE slot routing until actual tool-local deposition
+and intended model assignments pass the real G-code audits.
+
+The Anycubic publisher's 2.0.0.7 release notes also document updated Kobra X
+flushing volumes and additional filament presets:
+https://wiki.anycubic.com/en/software-and-app/new-page-anycubic-slicer-beta%28orca-version%29/anycubic-slicer-next-%28orca-version%29-update-record
+This makes precise application-version-bound native profiles and model-
+appropriate flushing matrices essential rather than optional.
+
+### CI result status
+
+Single-STL native slicing through the shared MakerVault worker, ordinary
+worker contract regressions, and four-plain-STL native T0-T3 moving
+extrusion have already been reproduced in hosted diagnostic CI. The latest
+Anycubic profile IPC, browser, process-edit and native four-tool 3MF
+experiments have their own targeted tests but are **not yet fully
+qualified** on the latest development commit. PR #227 stays in draft.
