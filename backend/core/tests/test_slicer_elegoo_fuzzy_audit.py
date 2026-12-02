@@ -61,6 +61,20 @@ class ElegooFuzzySourceAuditTests(SimpleTestCase):
             nozzle_xy_offset=(0.0, 1.5))
         self.assertTrue(proof["localized_effect_verified"])
 
+    def test_uniformly_scaled_native_source_uses_scaled_paint_bounds(self):
+        import re
+        item, mesh = source()
+        item = {**item, "scale_percent": 120,
+                "scale_xyz_percent": [120, 120, 120]}
+        original = gcode().decode()
+        scaled = re.sub(r"([XY])(-?\\d+(?:\\.\\d+)?)",
+                        lambda m: m.group(1) + str(round(
+                            110 + (float(m.group(2)) - 110) * 1.2, 4)),
+                        original).encode()
+        result = audit_elegoo_fuzzy_region(
+            scaled, (item, mesh), bed_width=220, bed_depth=220)
+        self.assertTrue(result["localized_effect_verified"])
+
     def test_no_texture_on_painted_face_is_not_accepted(self):
         with self.assertRaises(MaterialGcodeAuditError):
             audit_elegoo_fuzzy_region(
