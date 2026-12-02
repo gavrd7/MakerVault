@@ -95,6 +95,18 @@ class ElegooIndependentPaintContractTests(TestCase):
             with self.subTest(changes=changes), self.assertRaises(WorkerError):
                 _decode_payload({**correct, **changes})
 
+    def test_common_archive_validation_runs_before_custom_facet_validation(self):
+        from unittest.mock import Mock
+        original = request(fixture(("seam", "support", "fuzzy")), support=True)
+        with patch("slicer_worker.service.validate_worker_3mf",
+                   side_effect=WorkerError("3MF input exceeds worker limits.")) as common, patch(
+                   "slicer_worker.elegoo_multi_semantic_validation.validate_elegoo_multi_semantic_3mf"
+                   ) as exact:
+            with self.assertRaisesRegex(WorkerError, "exceeds worker limits"):
+                _decode_payload(original)
+            common.assert_called_once()
+            exact.assert_not_called()
+
     def test_support_requires_native_manual_mode(self):
         for kinds in (("support", "seam"), ("seam", "support", "fuzzy")):
             original = request(fixture(kinds), support=True)
@@ -102,6 +114,9 @@ class ElegooIndependentPaintContractTests(TestCase):
         original = request(fixture(("seam", "support", "fuzzy")), support=True)
         for process in (b'{}', b'{"enable_support":"0","support_type":"normal(manual)"}',
                         b'{"enable_support":"1","support_type":"normal(auto)"}'):
-            with self.subTest(process=process), self.assertRaises(WorkerError):
-                _decode_payload({**original, "process_profile":
-                    base64.b64encode(process).decode()})
+            with self.subTest(process=process), patch(
+                    "slicer_worker.service.validate_worker_3mf") as common:
+                with self.assertRaisesRegex(WorkerError, "manual-support process"):
+                    _decode_payload({**original, "process_profile":
+                        base64.b64encode(process).decode()})
+                common.assert_called_once()
