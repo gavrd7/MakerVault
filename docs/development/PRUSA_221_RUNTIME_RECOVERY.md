@@ -70,6 +70,30 @@ install/upgrade and worker model must be adapted carefully:
 The legacy archive's SHA-256 and binary hash remain historical evidence,
 but are **not** valid pins for a Flatpak download or its OSTree commit.
 
+## Verified official Flatpak evidence (2 December 2026)
+
+- Flathub stable `com.prusa3d.PrusaSlicer` installed on a clean Ubuntu 24.04
+  GitHub-hosted runner without compiling upstream source.
+- The native publisher package identified itself as
+  `PrusaSlicer-2.9.7+flathub.org`, with Flathub app OSTree commit
+  `22caa5995fef8170cbed1d404f993996e5552e47159391666a7b096a85d8f641`.
+  This is the observed installed commit, **not** a globally approved,
+  immutable installation pin for future published releases.
+- The official `prusa-slicer --help` advertised `--export-gcode`.
+- A real binary STL 20 mm cube sliced through `flatpak run` and produced
+  a G-code file containing 3,546 moves with extrusion words in the initial
+  native probe (successful workflow run 46810487347). The new, stricter
+  positive-E auditor is being qualified separately.
+- This does **not** yet show equivalence to the existing reviewed MMU, XL,
+  painting and printer-specific features, nor compatibility with the
+  production read-only network-isolated worker UID.
+
+Next tests require the standard MakerVault positive-E G-code auditor,
+network-disabled Flatpak execution and discovery/validation of the
+publisher's `PrusaResearch.ini` profiles. These checks must pass before
+implementing a new engine-store provenance format or replacing the active
+installer catalogue.
+
 ## Status
 
 **Not yet resolved.** The existing source code and existing installed Prusa
