@@ -95,7 +95,7 @@ def _decode_payload(payload):
     if not isinstance(payload, dict) or not expected.issubset(payload) or (
             set(payload) - expected - {"model_format", "filament_profiles", "creality_model_stls", "creality_tool_ids", "creality_native_project", "native_modifier_project", "prusa_placed_stl", "creality_placed_stl", "creality_model_raw_sha256", "prusa_offline_mmu", "prusa_offline_xl", "prusa_offline_colour", "prusa_offline_xl_colour", "prusa_offline_multi_colour",
                 "orca_streamed_plate", "orca_streamed_sha256", "slice_timeout_seconds", "snapmaker_painted_project", "elegoo_colour_support_project",
-                "elegoo_multi_support_project", "elegoo_colour_semantic_project",
+                "elegoo_multi_support_project", "elegoo_multi_semantic_project", "elegoo_colour_semantic_project",
                 "elegoo_seam_modifier_project", "elegoo_colour_layer_project",
                 "elegoo_seam_negative_project"}):
         raise WorkerError("Invalid slicing job payload.")
@@ -503,6 +503,32 @@ def _decode_payload(payload):
             raise WorkerError(
                 "Elegoo two-model support requires exact native manual-support process settings.")
         files["elegoo_multi_support_project"] = True
+    if "elegoo_multi_semantic_project" in payload:
+        if (payload["elegoo_multi_semantic_project"] is not True
+                or payload["engine"] != "elegooslicer"
+                or payload["engine_version"] != "1.5.3.5"
+                or model_format != "3mf" or "filament_profiles" in files
+                or any(key in payload for key in (
+                    "native_modifier_project", "snapmaker_painted_project",
+                    "elegoo_multi_support_project", "elegoo_colour_support_project",
+                    "elegoo_colour_semantic_project", "elegoo_colour_layer_project",
+                    "elegoo_seam_modifier_project", "elegoo_seam_negative_project",
+                    "creality_native_project", "orca_streamed_plate",
+                    "creality_model_stls", "creality_tool_ids"))):
+            raise WorkerError("Unverified Elegoo two-source semantic contract.")
+        from .elegoo_multi_semantic_validation import validate_elegoo_multi_semantic_3mf
+        # Common archive and geometry limits run in the standard 3MF path below.
+        kinds = validate_elegoo_multi_semantic_3mf(files["model"])
+        if "paint_supports" in kinds:
+            try:
+                process = json.loads(files["process_profile"])
+            except (ValueError, UnicodeError):
+                raise WorkerError("Invalid Elegoo multi-model native process.") from None
+            if (not isinstance(process, dict)
+                    or str(process.get("enable_support")) != "1"
+                    or process.get("support_type") != "normal(manual)"):
+                raise WorkerError("Elegoo independent support requires native manual-support process.")
+        files["elegoo_multi_semantic_project"] = True
     if "elegoo_colour_semantic_project" in payload:
         mode = payload["elegoo_colour_semantic_project"]
         if (mode not in ("seam", "fuzzy") or payload["engine"] != "elegooslicer"
@@ -574,7 +600,7 @@ def _decode_payload(payload):
             options["allow_elegoo_research_colour_support"] = True
         if files.get("elegoo_colour_layer_project"):
             options["allow_elegoo_colour_layer_ranges"] = True
-        if files.get("elegoo_multi_support_project"):
+        if files.get("elegoo_multi_support_project") or files.get("elegoo_multi_semantic_project"):
             options["snapmaker_single_material"] = True
         validate_worker_3mf(files["model"], **options)
         if files.get("elegoo_multi_support_project"):
