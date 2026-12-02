@@ -34,8 +34,9 @@ def inspect_extracted_anycubic(extracted):
         raise AnycubicRuntimeLayoutError("Invalid official Anycubic runtime layout.")
     if binary.stat().st_size > 1024 * 1024 * 1024 or version_path.stat().st_size > 80:
         raise AnycubicRuntimeLayoutError("Unexpected official Anycubic runtime size.")
-    if binary.open("rb").read(4) != b"\x7fELF":
-        raise AnycubicRuntimeLayoutError("Expected an ELF native executable.")
+    with binary.open("rb") as stream:
+        if stream.read(4) != b"\x7fELF":
+            raise AnycubicRuntimeLayoutError("Expected an ELF native executable.")
     try:
         version = version_path.read_text(encoding="utf-8").strip()
     except UnicodeError as exc:
