@@ -156,7 +156,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for case in rotated scaled; do
+          for case in rotated rotated-45 rotated-180 scaled scaled-80 scaled-150; do
             PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_spatial_paint.py \
               --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
               --profiles "$ELEGOO_NATIVE_PROFILES" --case "$case"
