@@ -293,13 +293,17 @@ jobs:
           echo "Official runtime ELF interpreters:"
           find "$root/files" -maxdepth 5 -name 'ld-linux-x86-64.so.2' -print
           echo "Official runtime shared-lib roots:"
-          find "$root/files" -maxdepth 2 -type d -name lib -print
+          find "$root/files" -maxdepth 3 -type d -name lib -print
+          echo "Official C++ shared library locations:"
+          find "$root/files" "$app/files" -name 'libstdc++.so*' -print | head -30
           # Docker rootfs is assembled from verified official Flathub files;
           # this does NOT build PrusaSlicer, install a custom binary, or
           # require nested Flatpak's D-Bus and bubblewrap namespace setup.
           tar --numeric-owner -C "$root/files" -cf - . |
             docker import --change 'ENV HOME=/tmp' \
-              --change 'ENV LANG=C.UTF-8' - prusa-official-runtime:research >/dev/null
+              --change 'ENV LANG=C.UTF-8' \
+              --change 'ENV LD_LIBRARY_PATH=/lib:/lib64:/usr/lib:/app/lib:/app/lib64' \
+              - prusa-official-runtime:research >/dev/null
           work="$RUNNER_TEMP/prusa-native-probe"
           chmod 0777 "$work"
           docker run --rm --network none --read-only --cap-drop ALL \
