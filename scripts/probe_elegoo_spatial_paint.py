@@ -26,7 +26,8 @@ def main():
     parser.add_argument("--apprun", type=Path, required=True)
     parser.add_argument("--profiles", type=Path, required=True)
     parser.add_argument("--case", required=True, choices=(
-        "two-seam", "two-fuzzy", "mixed-models", "three-models", "rotated", "scaled"))
+        "two-seam", "two-fuzzy", "mixed-models", "three-models",
+        "rotated", "rotated-45", "rotated-180", "scaled", "scaled-80", "scaled-150"))
     args = parser.parse_args()
     presets = native_profiles(args.profiles, "cc2")
     offset = elegoo_seam_tool_offset(presets["printer"])
@@ -43,6 +44,16 @@ def main():
                    ("support", 0, {"scale_percent": 120, "scale_xyz_percent": [120]*3}),
                    ("fuzzy", 65, {"scale_percent": 120, "scale_xyz_percent": [120]*3})],
     }
+    if args.case in ("rotated-45", "rotated-180"):
+        angle = 45 if args.case == "rotated-45" else 180
+        configurations[args.case] = [
+            (kind, x, {"rotation_deg": angle})
+            for kind, x, _ in configurations["rotated"]]
+    if args.case in ("scaled-80", "scaled-150"):
+        factor = 80 if args.case == "scaled-80" else 150
+        configurations[args.case] = [
+            (kind, x, {"scale_percent": factor, "scale_xyz_percent": [factor]*3})
+            for kind, x, _ in configurations["scaled"]]
     rows = [source(kind, index, x, pose)
             for index, (kind, x, pose) in enumerate(configurations[args.case])]
     sources = [row[0] for row in rows]
@@ -57,7 +68,7 @@ def main():
         evidence[label] = {}
         for i, (original, channel) in enumerate(rows):
             try:
-                if args.case == "rotated" and channel == "support_paint":
+                if args.case.startswith("rotated") and channel == "support_paint":
                     from core.slicer_elegoo_support_enforcer_audit import audit_elegoo_support_enforcer
                     proof = audit_elegoo_support_enforcer(
                         raw, original, **{"bed_width": 220, "bed_depth": 220},
