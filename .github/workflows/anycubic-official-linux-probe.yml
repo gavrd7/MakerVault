@@ -26,6 +26,7 @@ jobs:
           python3 -m unittest -v \
             slicer_worker.tests.test_anycubic_worker_contract \
             slicer_worker.tests.test_anycubic_native_command \
+            slicer_worker.tests.test_anycubic_installer_lifecycle \
             slicer_worker.tests.test_anycubic_release_index \
             slicer_worker.tests.test_anycubic_deb_inspection
   official-native-probe:
