@@ -22,7 +22,7 @@ def main():
     # a CLI routing test, not a claim that their mix is print-safe.
     candidates = sorted((p for p in (vendor / "filament").glob("*.json")
                          if "@Anycubic Kobra X 0.4 nozzle" in p.stem
-                         and re.search(r"(?i)\\bPLA", p.stem)), key=lambda p:p.name)
+                         and re.search(r"(?i)\bPLA", p.stem)), key=lambda p:p.name)
     print("Kobra X PLA candidate count:", len(candidates), flush=True)
     if len(candidates) < 4:
         print("Four-material routing not testable with bundled PLA presets.", flush=True)
@@ -64,7 +64,7 @@ def main():
         gcode = b"".join(p.read_bytes() for p in outputs if p.stat().st_size < 64 * 1024 * 1024)
         # Some firmware dialects use vendor-specific material commands; we
         # report *only* observed T codes and do not infer ACE slot IDs.
-        codes = sorted({int(n) for n in re.findall(rb"(?m)^T(\\d+)\\b", gcode)})
+        codes = sorted({int(n) for n in re.findall(rb"(?m)^T(\d+)\b", gcode)})
         print("Four-material native output bytes:", len(gcode), flush=True)
         print("Observed native T codes:", codes, flush=True)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
