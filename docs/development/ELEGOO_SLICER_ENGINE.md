@@ -159,7 +159,9 @@ at a time, on an untransformed, single-material source. Combinations of
 multiple object overrides remain blocked. Both native cases now have
 mandatory CI acceptance on the latest PR head.
 
-Additional research A/B checks for 45°/180° rotations and 80%/150% scales
-passed on separate spatial sources, but these broader transforms have not
-yet been promoted into production eligibility. They do not imply arbitrary
-tilts, nonuniform scaling or overlapping painted source regions.
+Independent source-removed A/B checks also passed support rotations at
+45° and 180°, and fuzzy uniform scales of 80% and 150%. These discrete
+source-native transformations were added to the previously qualified
+90°/120% production gates, with mandatory native acceptance for all
+six cases. Other angles and scales, arbitrary XYZ tilts, nonuniform
+scaling and overlapping painted target regions remain unqualified.
