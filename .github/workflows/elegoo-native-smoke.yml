@@ -86,6 +86,41 @@ jobs:
           PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_canvas_layers.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --tools 4 --without-prime-tower
+      - name: Qualify two-model independent painted seams fuzzy and mixed support
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for case in two-seam two-fuzzy mixed-models; do
+            PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_spatial_paint.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --case "$case"
+          done
+      - name: Qualify native Elegoo support-seam and three-channel source painting
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for kind in support-seam support-seam-fuzzy; do
+            PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_combined_semantics.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --kind "$kind"
+          done
+      - name: Qualify seam painting with cylinder and sphere modifiers and bounded negatives
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for shape in cylinder sphere; do
+            PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_seam_modifier.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --kind modifier --shape "$shape"
+          done
+          for shape in cylinder cone; do
+            PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_seam_modifier.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --kind negative --shape "$shape" --side 8
+          done
       - name: Research independent painted models and transformed sources
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         continue-on-error: true
