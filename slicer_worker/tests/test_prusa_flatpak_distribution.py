@@ -50,9 +50,9 @@ class OfficialPrusaCatalogueTests(unittest.TestCase):
         current = parse_official_prusa_release(info())
         old_commit = "c" * 64
         old = parse_official_prusa_release(info(Version="2.9.6", Commit=old_commit))
-        history = ("Commit: " + current["bundle_sha256"] + "\\n"
-                   "Commit: " + old_commit + "\\n"
-                   "Commit: " + old_commit + "\\n")
+        history = ("Commit: " + current["bundle_sha256"] + "\n"
+                   "Commit: " + old_commit + "\n"
+                   "Commit: " + old_commit + "\n")
         with TemporaryDirectory() as temporary:
             with patch("slicer_worker.prusa_flatpak_distribution.discover_official_prusa",
                        return_value=current), patch(
