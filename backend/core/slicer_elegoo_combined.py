@@ -63,7 +63,7 @@ def _elegoo_native_identity_placement(obj):
 
 
 def eligible_elegoo_verified_paint_transform(obj, *, channel, version, multimaterial):
-    """Native A/B qualification for upright 90-degree rotation or 120% scaling.
+    """Native A/B-qualified upright rotations and uniformly scaled fuzzy masks.
 
     Restrict this exception to single-channel, single-material original source
     masks. The existing facet, transform, collision and G-code checks apply.
@@ -98,10 +98,11 @@ def eligible_elegoo_verified_paint_transform(obj, *, channel, version, multimate
     if (not isinstance(xyz, (list, tuple)) or len(xyz) != 3):
         return False
     if channel == "support_paint":
-        return (close(rotation, 90) and close(uniform, 100)
+        return (any(close(rotation, r) for r in (45, 90, 180))
+                and close(uniform, 100)
                 and all(close(x, 100) for x in xyz))
-    return (close(rotation, 0) and close(uniform, 120)
-            and all(close(x, 120) for x in xyz))
+    return (close(rotation, 0) and any(close(uniform, v) for v in (80, 120, 150))
+            and all(close(x, uniform) for x in xyz))
 
 
 def eligible_elegoo_multi_support(objects, *, version, multimaterial):
