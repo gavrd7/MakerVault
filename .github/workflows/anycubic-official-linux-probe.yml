@@ -15,6 +15,18 @@ permissions:
   contents: read
 
 jobs:
+  native-contract-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Python source and worker contract
+        run: |
+          python3 -m compileall -q slicer_worker
+          python3 -m unittest -v \
+            slicer_worker.tests.test_anycubic_worker_contract \
+            slicer_worker.tests.test_anycubic_release_index \
+            slicer_worker.tests.test_anycubic_deb_inspection
   official-native-probe:
     # Vendor CDN currently returns HTTP 403 from GitHub-hosted runners.
     # Keep the authoritative test manually available without making every
