@@ -1410,6 +1410,17 @@ def _profile_summary(profile):
 @require_http_methods(["GET", "POST"])
 def official_profiles(request):
     """Search/import native candidates from pinned official engine catalogues."""
+    if request.method == "GET" and request.GET.get("engine") == "anycubicslicernext":
+        from .slicer_anycubic_catalogue_api import installed_anycubic_profiles
+        return installed_anycubic_profiles(request)
+    if request.method == "POST" and len(request.body) <= 4096:
+        try:
+            selection = json.loads(request.body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            selection = None
+        if isinstance(selection, dict) and selection.get("engine") == "anycubicslicernext":
+            from .slicer_anycubic_catalogue_api import installed_anycubic_profiles
+            return installed_anycubic_profiles(request)
     if request.method == "GET":
         selected = request.GET.get("engine", "orcaslicer")
         try:
