@@ -70,3 +70,25 @@ def validate_virtual_materials(materials, *, maximum=64):
         if not material["filament_id"].strip():
             raise AnycubicTopologyError("Empty virtual filament ID.")
     return [{"virtual_tool": i, "filament_id": m["filament_id"]} for i, m in enumerate(materials)]
+
+
+def known_ace_family(printer_model, feeder_family):
+    """Provide an advisory compatibility contract, never a physical slot map.
+
+    Anycubic's published Kobra X FAQ excludes first-generation ACE Pro.
+    This is intentionally a tiny explicit compatibility list, not a firmware
+    protocol or permission to emit a specific tool-change command.
+    """
+    if not isinstance(printer_model, str) or not isinstance(feeder_family, str):
+        raise AnycubicTopologyError("Select an explicit printer and feeder family.")
+    normalized_printer = " ".join(printer_model.casefold().split())
+    normalized_feeder = " ".join(feeder_family.casefold().split())
+    if normalized_printer in ("kobra x", "anycubic kobra x"):
+        if normalized_feeder in ("ace pro", "ace 1 pro", "ace first generation"):
+            return {"compatible": False, "physical_mapping_verified": False,
+                    "reason": "Anycubic excludes first-generation ACE Pro on Kobra X."}
+        if normalized_feeder in ("ace 2 pro", "ace gen2"):
+            return {"compatible": True, "physical_mapping_verified": False,
+                    "reason": "Vendor-family compatibility only; slot mapping remains unverified."}
+    return {"compatible": None, "physical_mapping_verified": False,
+            "reason": "No verified printer-feeder compatibility record."}
