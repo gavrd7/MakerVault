@@ -1,8 +1,8 @@
 # MakerVault roadmap
 
-_Last reconciled for v1.7.3: 29 November 2026_
+_Reconciled for the planned v1.7.4 release: 2 December 2026_
 
-**Current release: v1.7.3 — four self-hosted native slicing engines.** The v1.6.0 G-code Library, v1.7.0 three-engine Slicer and v1.7.3 PrusaSlicer integration are delivered. Physical printer compatibility and actual print-start verification remain separate from native slicer G-code qualification.
+**Published baseline: v1.7.3. Release preparation: v1.7.4 with six self-hosted native slicing engines.** Snapmaker Orca and Elegoo Slicer are merged on main and are planned for the v1.7.4 tag alongside reviewed OrcaSlicer 2.5.3 and the official Prusa Flathub runtime. Physical printer compatibility and print-start verification remain separate from native G-code qualification.
 
 This roadmap separates delivered functionality, outstanding validation and future implementation. The [README](../README.md) describes the current application; [CHANGELOG.md](../CHANGELOG.md) records changes.
 
@@ -28,6 +28,7 @@ This roadmap separates delivered functionality, outstanding validation and futur
 | v1.6.0 | Owner-scoped G-code Library, review and explicitly authorised printer submission |
 | v1.7.0–v1.7.2 | Self-hosted slicer foundation and OrcaSlicer, Creality Print and Bambu Studio engines, native profiles and modifier support |
 | **v1.7.3** | **Native PrusaSlicer 2.9.7** (MMU/XL/INDX tool mapping and signed editing), adaptive full-plate preparation, complete large G-code preview, external 3MF geometry import, accurate geometry thumbnails and dynamic engine profiles |
+| **v1.7.4 (release preparation)** | **Snapmaker Orca and Elegoo Slicer** join the shared workbench; reviewed Orca 2.5.3 alongside 2.5.0, official Prusa Flathub runtime, refreshed native catalogues, Generic filament search and a consistent Compose slicer service |
 
 ### Live printer monitoring
 
@@ -118,13 +119,15 @@ Printer maintenance logs, schedules and reminders were removed from the planned 
 
 **v1.7.3** completes the fourth engine, **PrusaSlicer 2.9.7**, within the existing editor and engine store. Verified features include profile-driven MMU/XL/INDX tools, signed multi-swatch and multi-model painting, native modifiers/negative volumes, supported support/seam/fuzzy painting, G-code validation, large/varied plates, complete large G-code previews, external 3MF geometry imports and source-accurate thumbnails. The Prusa MMU multicolour object-specific variable-layer-height limitation is retained because the native pinned binary does not produce safe output; physical tool pickup and printer-start confirmation are independent hardware checks.
 
-All four native engines run on the self-hoster's own resources. The responsive workbench, Library and printer monitoring remain available independently of cloud services. The Slicer container is still **Linux AMD64 only**; do not interpret application ARM64 support as native slicer engine compatibility.
+The six integrated native engines run on the self-hoster's own resources in the v1.7.4 release preparation. The responsive workbench, Library and printer monitoring remain available independently of cloud services. The Slicer container is still **Linux AMD64 only**; do not interpret application ARM64 support as native slicer engine compatibility.
 
-See the [v1.7.3 release guide](V1_7_3_RELEASE_GUIDE.md), [current slicer guide](guide/3d-printing/slicer.md) and [Prusa native acceptance](development/prusa-makervault-parity.md). The original [v1.7.0 beta plan](development/slicer-v1.7-beta-release-plan.md) is historical.
+**v1.7.4** adds Snapmaker Orca and Elegoo Slicer, reviewed OrcaSlicer 2.5.3 alongside 2.5.0, verified Prusa Flatpak distribution and shared model/filament search improvements. The merged engine-specific restrictions and hardware validation boundaries still apply.
+
+See the [v1.7.4 release guide](V1_7_4_RELEASE_GUIDE.md), the [v1.7.3 release history](V1_7_3_RELEASE_GUIDE.md), [current slicer guide](guide/3d-printing/slicer.md) and [Prusa native acceptance](development/prusa-makervault-parity.md). The original [v1.7.0 beta plan](development/slicer-v1.7-beta-release-plan.md) is historical.
 
 ## Future FDM workflow additions
 
-Slicing itself is delivered. Future candidates such as Snapmaker Orca, CuraEngine and other native engines require independent CLI/profile/version acceptance; integrations are not automatically enabled just because an upstream binary exists. Hardware-specific printer start, extra manufacturer-specific toolchanger commands and full physical interoperability remain separately validated.
+Slicing itself is delivered. Future candidates such as CuraEngine and other native engines require independent CLI/profile/version acceptance; integrations are not automatically enabled just because an upstream binary exists. Hardware-specific printer start, extra manufacturer-specific toolchanger commands and full physical interoperability remain separately validated.
 
 ## Post-v1 exploration — optional hardware tag reader
 
