@@ -1,8 +1,8 @@
 # MakerVault roadmap
 
-_Reconciled for the planned v1.7.4 release: 2 December 2026_
+_Reconciled for v1.7.4: 2 December 2026_
 
-**Published baseline: v1.7.3. Release preparation: v1.7.4 with six self-hosted native slicing engines.** Snapmaker Orca and Elegoo Slicer are merged on main and are planned for the v1.7.4 tag alongside reviewed OrcaSlicer 2.5.3 and the official Prusa Flathub runtime. Physical printer compatibility and print-start verification remain separate from native G-code qualification.
+**v1.7.4 delivers six self-hosted native slicing engine integrations.** Snapmaker Orca and Elegoo Slicer join the existing four engines, alongside reviewed OrcaSlicer 2.5.3 and the official Prusa Flathub runtime. Physical printer compatibility and print-start verification remain separate from native G-code qualification.
 
 This roadmap separates delivered functionality, outstanding validation and future implementation. The [README](../README.md) describes the current application; [CHANGELOG.md](../CHANGELOG.md) records changes.
 
@@ -28,7 +28,7 @@ This roadmap separates delivered functionality, outstanding validation and futur
 | v1.6.0 | Owner-scoped G-code Library, review and explicitly authorised printer submission |
 | v1.7.0–v1.7.2 | Self-hosted slicer foundation and OrcaSlicer, Creality Print and Bambu Studio engines, native profiles and modifier support |
 | **v1.7.3** | **Native PrusaSlicer 2.9.7** (MMU/XL/INDX tool mapping and signed editing), adaptive full-plate preparation, complete large G-code preview, external 3MF geometry import, accurate geometry thumbnails and dynamic engine profiles |
-| **v1.7.4 (release preparation)** | **Snapmaker Orca and Elegoo Slicer** join the shared workbench; reviewed Orca 2.5.3 alongside 2.5.0, official Prusa Flathub runtime, refreshed native catalogues, Generic filament search and a consistent Compose slicer service |
+| **v1.7.4** | **Snapmaker Orca and Elegoo Slicer** join the shared workbench; reviewed Orca 2.5.3 alongside 2.5.0, official Prusa Flathub runtime, refreshed native catalogues, Generic filament search and a consistent Compose slicer service |
 
 ### Live printer monitoring
 
@@ -119,7 +119,7 @@ Printer maintenance logs, schedules and reminders were removed from the planned 
 
 **v1.7.3** completes the fourth engine, **PrusaSlicer 2.9.7**, within the existing editor and engine store. Verified features include profile-driven MMU/XL/INDX tools, signed multi-swatch and multi-model painting, native modifiers/negative volumes, supported support/seam/fuzzy painting, G-code validation, large/varied plates, complete large G-code previews, external 3MF geometry imports and source-accurate thumbnails. The Prusa MMU multicolour object-specific variable-layer-height limitation is retained because the native pinned binary does not produce safe output; physical tool pickup and printer-start confirmation are independent hardware checks.
 
-The six integrated native engines run on the self-hoster's own resources in the v1.7.4 release preparation. The responsive workbench, Library and printer monitoring remain available independently of cloud services. The Slicer container is still **Linux AMD64 only**; do not interpret application ARM64 support as native slicer engine compatibility.
+The six integrated native engines run on the self-hoster's own resources in v1.7.4. The responsive workbench, Library and printer monitoring remain available independently of cloud services. The Slicer container is still **Linux AMD64 only**; do not interpret application ARM64 support as native slicer engine compatibility.
 
 **v1.7.4** adds Snapmaker Orca and Elegoo Slicer, reviewed OrcaSlicer 2.5.3 alongside 2.5.0, verified Prusa Flatpak distribution and shared model/filament search improvements. The merged engine-specific restrictions and hardware validation boundaries still apply.
 
