@@ -33,6 +33,11 @@ from .engine_store_admin import (
 from .engine_store_lifecycle import installed_versions, activate_installed, uninstall_engine, preserve_active_identities, IDENTITY
 from .engine_registry import SUPPORTED as INSTALLED_ENGINE_TYPES, BAMBU_VERSION, BAMBU_RUNTIME_SHA256
 from .engine_store_permissions import make_runtime_worker_readable
+from .prusa_flatpak_distribution import (
+    discover_official_prusa, ensure_flathub, run_flatpak, installed_official_prusa)
+from .prusa_flatpak_identity import parse_official_prusa_info
+from .prusa_flatpak_staging import stage_official_prusa
+from .prusa_flatpak_native_acceptance import verify_official_prusa_native
 from .prusa_runtime_install import (
     VERSION as PRUSA_VERSION, RELEASE_TAG as PRUSA_RELEASE_TAG,
     ASSET_NAME as PRUSA_ASSET, ARCHIVE_SHA256 as PRUSA_ARCHIVE_SHA256,
@@ -45,9 +50,9 @@ TOKEN = os.environ.get("SLICER_INSTALLER_TOKEN", "")
 SUPPORTED = {"crealityprint": "CrealityOfficial/CrealityPrint",
              "orcaslicer": "OrcaSlicer/OrcaSlicer"}
 SUPPORTED["bambustudio"] = "bambulab/BambuStudio"
-# Prusa is separately packaged by MakerVault from the exact tagged upstream
-# source. Only an immutable, SHA-pinned MakerVault release asset is admitted.
-SUPPORTED["prusaslicer"] = "gavrd7/MakerVault"
+# Official PrusaSlicer Linux binary and GNOME dependencies are distributed
+# through GPG-authenticated Flathub; only Orca uses a MakerVault-built binary.
+SUPPORTED["prusaslicer"] = "prusa3d/PrusaSlicer"
 SUPPORTED["snapmakerorca"] = "Snapmaker/OrcaSlicer"
 SUPPORTED["elegooslicer"] = "elegooofficial/ElegooSlicer"
 # Exact official Elegoo Linux v1.5.3.5 release identity: verified from
@@ -213,62 +218,14 @@ def release_catalogue():
     releases = []
     for engine, repo in SUPPORTED.items():
         if engine == "prusaslicer":
-            # Permanent independently published runtime releases, not expiring
-            # Actions artifacts. The legacy package retains its exact pins.
+            # This is a signed OSTree commit identity, not an archive hash.
+            # Never advertise the deleted MakerVault-built Prusa release.
             try:
-                with _request(f"https://api.github.com/repos/{repo}/releases?per_page=100") as response:
-                    raw = response.read(8 * 1024 * 1024 + 1)
-                if len(raw) > 8 * 1024 * 1024:
-                    continue
-                docs = json.loads(raw)
-            except (OSError, ValueError, urllib.error.URLError):
-                continue
-            if isinstance(docs, dict):
-                docs = [docs]
-            if not isinstance(docs, list):
-                continue
-            seen = set()
-            for doc in docs:
-                if not isinstance(doc, dict) or doc.get("draft") or doc.get("prerelease"):
-                    continue
-                tag = doc.get("tag_name", "")
-                match = re.fullmatch(r"prusa-runtime-v([0-9]+\.[0-9]+\.[0-9]+)-([0-9a-f]{7,40})", tag) if isinstance(tag, str) else None
-                if not match:
-                    continue
-                version, prefix = match.groups()
-                if version in seen:
-                    continue
-                name = f"prusa-{version}-headless-linux-amd64.tar.gz"
-                expected_url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
-                assets = [a for a in doc.get("assets", []) if isinstance(a, dict) and a.get("name") == name]
-                if len(assets) != 1:
-                    continue
-                asset = assets[0]
-                digest = asset.get("digest")
-                size = asset.get("size")
-                if (not isinstance(digest, str) or not digest.startswith("sha256:")
-                        or not HEX.fullmatch(digest[7:]) or asset.get("browser_download_url") != expected_url
-                        or type(size) is not int or not 10_000_000 <= size <= 400 * 1024 * 1024):
-                    continue
-                if version == PRUSA_VERSION:
-                    if (tag, digest[7:], size) != (PRUSA_RELEASE_TAG, PRUSA_ARCHIVE_SHA256, PRUSA_ASSET_SIZE):
-                        continue
-                    source_commit = "450d70dd81c9b8990bc6bc8e690e31f82ddceb11"
-                else:
-                    try:
-                        source_commit = _prusa_upstream_commit(version)
-                    except (OSError, ValueError, urllib.error.URLError):
-                        continue
-                    if not source_commit.startswith(prefix):
-                        continue
-                seen.add(version)
-                releases.append({
-                    "engine": engine, "version": version, "source_commit": source_commit,
-                    "bundle_sha256": digest[7:], "bundle_url": expected_url,
-                    "binary_sha256": PRUSA_BINARY_SHA256 if version == PRUSA_VERSION else None,
-                    "architecture": "linux/amd64", "notes": "MakerVault PrusaSlicer runtime " + version,
-                    "asset_size": size,
-                })
+                releases.append(discover_official_prusa(STORE))
+            except (OSError, ValueError):
+                # Other slicer engines remain discoverable if Flathub is
+                # temporarily offline or the supported Flatpak is absent.
+                pass
             continue
         if engine == "bambustudio":
             # Retain the reviewed release and discover newer official AMD64
@@ -546,8 +503,10 @@ def _write_operation(op_id, **changes):
 def _install(op_id, release):
     engine, version = release["engine"], release["version"]
     if engine == "prusaslicer":
-        # Separate, tar-verified native CLI path. Existing AppImage engines
-        # never enter this branch and retain their exact original code.
+        if release.get("source") == "official-flathub":
+            return _install_official_prusa(op_id, release)
+        # Historical approved tarball path remains readable for existing
+        # installations; the deleted package is no longer catalogued.
         return _install_reviewed_prusa(op_id, release)
     base = STORE / "versions" / engine
     target = base / version
@@ -695,6 +654,92 @@ def _install(op_id, release):
         )
         LOGGER.error("Engine installation %s %s failed: %s", engine, version, reason[:180])
         _write_operation(op_id, status="failed", message=reason[:180], progress=0)
+    finally:
+        if stage is not None:
+            shutil.rmtree(stage, ignore_errors=True)
+
+
+def _install_official_prusa(op_id, release):
+    """Install unmodified upstream Prusa app+GNOME files into the shared store.
+
+    Official Flatpak/OSTree verifies signatures in the installer subprocess.
+    The separate worker never runs Flatpak, never downloads packages, and
+    executes only the checked GNOME loader and native published application.
+    """
+    engine, version = "prusaslicer", release["version"]
+    base = STORE / "versions" / engine
+    target = base / version
+    stage = None
+    try:
+        if (release.get("source") != "official-flathub"
+                or not VERSION.fullmatch(version) or version.startswith("v")
+                or not HEX.fullmatch(str(release.get("bundle_sha256", "")))
+                or release.get("bundle_url") is not None):
+            raise ValueError("Official Prusa selection identity is invalid.")
+        if any(path.is_symlink() for path in (STORE, STORE / "versions", base, target)):
+            raise ValueError("Unsafe official Prusa version store.")
+        base.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            raise ValueError("This PrusaSlicer version is already installed; existing runtime preserved.")
+        _write_operation(op_id, status="downloading", progress=2,
+                         message="Installing GPG-authenticated official PrusaSlicer from Flathub")
+        ensure_flathub(STORE)
+        # Select and verify the same current published commit that the
+        # authenticated catalogue offered before starting any installation.
+        published = discover_official_prusa(STORE)
+        if (published["version"] != version
+                or published["bundle_sha256"] != release["bundle_sha256"]):
+            raise ValueError("Official Prusa release changed since selection.")
+        run_flatpak(STORE, [
+            "install", "--noninteractive", "--assumeyes",
+            "flathub", "com.prusa3d.PrusaSlicer"], timeout=1200)
+        app_info, app_loc, runtime_info, runtime_loc = installed_official_prusa(STORE)
+        approved = parse_official_prusa_info(app_info)
+        if approved.version != version or approved.ostree_commit != release["bundle_sha256"]:
+            raise ValueError("Downloaded official Prusa commit differs from selected release.")
+        home = STORE / ".prusa-flatpak-installer" / ".local" / "share" / "flatpak"
+        app_root = Path(app_loc) / "files"
+        runtime_root = Path(runtime_loc) / "files"
+        if (not app_root.resolve(strict=True).is_relative_to(home.resolve(strict=True))
+                or not runtime_root.resolve(strict=True).is_relative_to(home.resolve(strict=True))):
+            raise ValueError("Official Prusa files escaped the private installer source.")
+        _write_operation(op_id, status="verifying", progress=65,
+                         message="Checking signed Prusa and GNOME runtime identities")
+        stage = Path(tempfile.mkdtemp(prefix=".prusa-upstream-", dir=base))
+        active_binary = target / "flatpak-app" / "bin" / "prusa-slicer"
+        metadata = stage_official_prusa(
+            stage, version=version, app_files=app_root,
+            runtime_files=runtime_root, app_info=app_info,
+            runtime_info=runtime_info, installed_binary=active_binary)
+        _write_operation(op_id, status="staged", progress=85,
+                         message="Validating real native Prusa CLI extrusion")
+        positive = verify_official_prusa_native(stage)
+        if positive < 20:
+            raise ValueError("Native Prusa release did not pass G-code acceptance.")
+        stage.chmod(0o755)
+        os.rename(stage, target)
+        stage = None
+        _write_operation(op_id, status="activating", progress=94,
+                         message="Activating official verified PrusaSlicer version")
+        current = _manifest(STORE)
+        if current["engines"]:
+            preserve_active_identities(STORE)
+            (STORE / "previous.json").write_text(
+                json.dumps(current, separators=(",", ":")), encoding="utf-8")
+        _write(STORE, {"schema_version": 1, "engines": {
+            **current["engines"], engine: {
+                "binary": str(active_binary), "version": version,
+                "binary_sha256": metadata["binary_sha256"]},
+        }})
+        _write_operation(op_id, status="completed", progress=100,
+                         message="Official upstream PrusaSlicer installed and activated",
+                         binary_sha256=metadata["binary_sha256"])
+    except Exception as exc:
+        reason = str(exc) if isinstance(exc, ValueError) else (
+            "Official upstream Prusa installation failed (" + type(exc).__name__ + ").")
+        LOGGER.error("Official Prusa installation failed: %s", reason[:180])
+        _write_operation(op_id, status="failed", progress=0,
+                         message=reason[:180])
     finally:
         if stage is not None:
             shutil.rmtree(stage, ignore_errors=True)
