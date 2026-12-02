@@ -79,7 +79,7 @@ class OfficialPrusaInstallLifecycleTests(unittest.TestCase):
         self.assertEqual(binary.read_bytes(), (self.app / "files/bin/prusa-slicer").read_bytes())
         versions = installed_versions(self.store)
         self.assertTrue(versions["prusaslicer"][0]["active"])
-        self.assertTrue((binary.parent.parent / "official-flatpak.json").is_file())
+        self.assertTrue((binary.parent.parent.parent / "official-flatpak.json").is_file())
 
         rollback(self.store)
         self.assertEqual(_manifest(self.store)["engines"], {"orcaslicer": old})
