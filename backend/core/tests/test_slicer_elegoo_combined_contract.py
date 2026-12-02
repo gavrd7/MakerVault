@@ -166,7 +166,7 @@ class ElegooTransformedPaintEligibilityTests(SimpleTestCase):
 
 
 class ElegooIndependentSemanticEligibilityTests(SimpleTestCase):
-    def test_only_native_verified_two_source_semantic_pairs_are_admitted(self):
+    def test_only_native_verified_two_or_three_source_semantic_plates_are_admitted(self):
         from core.slicer_elegoo_combined import eligible_elegoo_multi_semantic
         paint = {"version": 2, "regions": [{"slot": 0, "patches": []}]}
         def row(key, **options):
@@ -189,6 +189,21 @@ class ElegooIndependentSemanticEligibilityTests(SimpleTestCase):
                     "scale_percent": 120}]))
                 self.assertFalse(qualified([pair[0], {**pair[1],
                     "modifier_volumes": [{"kind": "negative"}]}]))
+        triple = [row(key) for key in (
+            "seam_paint", "support_paint", "fuzzy_skin_paint")]
+        self.assertTrue(qualified(triple))
+        self.assertFalse(qualified(triple, version="1.5.3.4"))
+        self.assertFalse(qualified(triple, multi=True))
+        self.assertFalse(qualified(triple + triple[:1]))
+        for changes in (
+            {"rotation_deg": 45},
+            {"scale_percent": 120},
+            {"process_overrides": {"wall_loops": 5}},
+            {"modifier_volumes": [{"kind": "negative"}]},
+        ):
+            self.assertFalse(qualified([triple[0], {**triple[1], **changes}, triple[2]]))
+        self.assertFalse(qualified([
+            row("support_paint"), row("seam_paint"), row("fuzzy_skin_paint")]))
         for names in (("support_paint", "support_paint"),
                       ("support_paint", "fuzzy_skin_paint"),
                       ("fuzzy_skin_paint", "seam_paint")):
