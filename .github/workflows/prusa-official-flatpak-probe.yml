@@ -233,6 +233,48 @@ jobs:
           print("PASS: official untouched Prusa binary inside generic MakerVault worker",
                 proof["positive_e_moves"],"real positive-E moves")
           PY
+      - name: Research official GNOME loader in existing MakerVault worker without nested Flatpak
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          app="$(flatpak info --user --show-location com.prusa3d.PrusaSlicer)"
+          runtime_ref="$(flatpak info --user --show-runtime com.prusa3d.PrusaSlicer)"
+          platform="${runtime_ref%%/*}"
+          branch="${runtime_ref##*/}"
+          runtime="$(flatpak info --user --show-location "$platform//$branch")"
+          loader="$(find "$runtime/files" -name 'ld-linux-x86-64.so.2' -print -quit)"
+          if [ -z "$loader" ]; then
+            echo "::error::Could not identify official GNOME runtime interpreter"
+            exit 1
+          fi
+          loader="/opt/upstream-runtime/${loader#"$runtime/files/"}"
+          work="$RUNNER_TEMP/prusa-native-probe"
+          chmod 0777 "$work"
+          docker build --file slicer_worker/Dockerfile.generic \
+            --tag prusa-upstream-loader:research .
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 2g \
+            --user 10001:10001 --env HOME=/tmp --env TMPDIR=/tmp \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$runtime/files:/opt/upstream-runtime:ro" \
+            --volume "$app/files:/opt/upstream-prusa:ro" \
+            --volume "$work:/work:rw" \
+            --entrypoint "$loader" prusa-upstream-loader:research \
+            --library-path /opt/upstream-runtime/lib:/opt/upstream-runtime/lib/x86_64-linux-gnu:/opt/upstream-prusa/lib:/opt/upstream-prusa/lib64 \
+            /opt/upstream-prusa/bin/prusa-slicer \
+            --load /work/printer.ini --load /work/filament.ini \
+            --load /work/process.ini --export-gcode \
+            --output /work/native-loader.gcode /work/cube.stl
+          python3 - "$work/native-loader.gcode" <<'PY'
+          import sys
+          from pathlib import Path
+          from slicer_worker.prusa_gcode_audit import audit_prusa_positive_e
+          proof=audit_prusa_positive_e(Path(sys.argv[1]).read_bytes())
+          if proof["positive_e_moves"] < 20:
+              raise SystemExit("Official native loader emitted insufficient extrusion")
+          print("PASS: official GNOME loader and Prusa app in existing isolated worker",
+                proof["positive_e_moves"],"positive-E moves")
+          PY
       - name: Research official upstream Flatpak runtime as Docker root filesystem
         continue-on-error: true
         run: |
