@@ -751,6 +751,34 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     }
   }
 
+  // Engine lifecycle completion changes both the active native version and
+  // the version-specific profile/capability set. Refresh them together without
+  // reloading drafts or resetting user-authored geometry.
+  async function refreshEngineInstallation() {
+    try {
+      const [catalogue, native] = await Promise.all([
+        apiFetch("/api/printing/slicer/engines/"),
+        apiFetch("/api/printing/slicer/profiles/"),
+      ]);
+      const nextEngines = catalogue.engines || [];
+      setEngines(nextEngines);
+      setCanVerifyProfiles(catalogue.can_verify_profiles === true);
+      setWorkerConfigured(catalogue.worker_configured === true);
+      setWorkerDeploymentEnabled(catalogue.deployment_enabled === true);
+      setProfiles(native.profiles || []);
+      setForm(current => {
+        const record = nextEngines.find(row => row.key === current.engine);
+        const active = record?.available ? record.installed_version || "" : "";
+        if (active === current.engine_version) return current;
+        return {...current, engine_version: active,
+          printer_profile_id: "", filament_profile_id: "", process_profile_id: "",
+          printer_preset: "", filament_preset: "", process_preset: ""};
+      });
+    } catch (err) {
+      setError(err.message || "Could not refresh slicer capabilities and native profiles.");
+    }
+  }
+
   async function loadSavedDraft(job) {
     if (!job) return;
     setShowDrafts(false);
@@ -2240,9 +2268,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     {profileModal === "engines" && <Modal title="Slicer engine installations"
       subtitle="Optional self-hosted engines" onClose={() => setProfileModal("")} wide>
       <SlicerEngineManager engines={engines}
-        onChanged={() => apiFetch("/api/printing/slicer/engines/")
-          .then(data => setEngines(data.engines || []))
-          .catch(() => {})} />
+        onChanged={refreshEngineInstallation} />
       <div style={{paddingTop:"0.75rem"}}>
         <a href="https://github.com/gavrd7/MakerVault/blob/main/docs/guide/3d-printing/slicer.md"
           target="_blank" rel="noopener noreferrer">
