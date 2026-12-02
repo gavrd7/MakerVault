@@ -129,3 +129,46 @@ triangles`. It was nonfatal for this simple fixture, but must be investigated
 if it occurs on larger plates, modifiers or painted models. This result
 establishes **native single-material CLI feasibility**, not verified physical
 Kobra X printing, production-signed distribution or overall feature parity.
+
+
+### Shared MakerVault integration progress (December 2, 2026)
+
+The development branch now includes an independently identified
+\`anycubicslicernext\` runtime in the **existing** engine registry and authenticated
+client/worker transport. The worker uses the same Orca-family runner but passes
+an explicit \`native_family="anycubic"\` variant; its command maps the native
+\`--slice 0 --ensure-on-bed\` syntax observed in a real 2.0.0.7 slice rather than
+altering existing OrcaSlicer commands. The backend resolves the exact selected
+engine/version's native JSON preset inheritance, validates ownership/digests,
+and uses the shared worker transport and output processing. Advanced 3MF,
+painting and multi-material requests **remain blocked on the active worker
+API** until their own real native fixture and audit contracts pass; these
+safeguards are deliberate, not permanent design limitations.
+
+The host installer recognizes Anycubic for **existing verified version
+activation/uninstallation** using the shared engine store. It does NOT advertise
+or silently install a community-repackaged AppImage. A new helper
+\`slicer_worker/anycubic_native_staging.py\` prepares a relocatable candidate
+from an independently hash-verified official DEB extraction, preserving
+upstream ELF, libraries and native resources. This is a staging component,
+not an approved installed binary or automatic updater.
+
+Genuine runner acceptance and end-to-end installed-worker launch still need
+to pass with the same official binary under the existing container's
+network-blocking seccomp sandbox.
+
+### Native four-material extrusion evidence
+
+On the **unapproved diagnostic-only** community-packaged 2.0.0.7 native
+executable, four bundled Kobra X PLA-family presets loaded and an offline
+four-STL native CLI job exited zero. Generated G-code was 1,173,890 bytes
+and contained native \`T0\`–\`T3\`. The shared MakerVault
+\`slicer_worker.material_gcode_audit.verify_multi_material_output\` subsequently
+verified real XY positive-E deposition for **all four logical tools**,
+not merely T commands.
+
+Evidence: https://github.com/gavrd7/MakerVault/actions/runs/46939439962
+
+This does not yet prove each material extruded inside the correct source
+model, the directional purge settings were honoured, or Kobra X/ACE Gen 2
+physical bay mapping and printer submission. The integration remains draft.
