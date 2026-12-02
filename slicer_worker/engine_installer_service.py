@@ -34,7 +34,8 @@ from .engine_store_lifecycle import installed_versions, activate_installed, unin
 from .engine_registry import SUPPORTED as INSTALLED_ENGINE_TYPES, BAMBU_VERSION, BAMBU_RUNTIME_SHA256
 from .engine_store_permissions import make_runtime_worker_readable
 from .prusa_flatpak_distribution import (
-    discover_official_prusa, ensure_flathub, run_flatpak, installed_official_prusa)
+    discover_official_prusa, discover_official_prusa_versions,
+    ensure_flathub, run_flatpak, installed_official_prusa)
 from .prusa_flatpak_identity import parse_official_prusa_info
 from .prusa_flatpak_staging import stage_official_prusa
 from .prusa_flatpak_native_acceptance import verify_official_prusa_native
@@ -221,7 +222,7 @@ def release_catalogue():
             # This is a signed OSTree commit identity, not an archive hash.
             # Never advertise the deleted MakerVault-built Prusa release.
             try:
-                releases.append(discover_official_prusa(STORE))
+                releases.extend(discover_official_prusa_versions(STORE))
             except (OSError, ValueError):
                 # Other slicer engines remain discoverable if Flathub is
                 # temporarily offline or the supported Flatpak is absent.
@@ -686,13 +687,24 @@ def _install_official_prusa(op_id, release):
         ensure_flathub(STORE)
         # Select and verify the same current published commit that the
         # authenticated catalogue offered before starting any installation.
-        published = discover_official_prusa(STORE)
-        if (published["version"] != version
-                or published["bundle_sha256"] != release["bundle_sha256"]):
+        published = discover_official_prusa_versions(STORE)
+        if not any(
+                item["version"] == version
+                and item["bundle_sha256"] == release["bundle_sha256"]
+                for item in published):
             raise ValueError("Official Prusa release changed since selection.")
         run_flatpak(STORE, [
             "install", "--noninteractive", "--assumeyes",
             "flathub", "com.prusa3d.PrusaSlicer"], timeout=1200)
+        latest = discover_official_prusa(STORE)
+        if latest["bundle_sha256"] != release["bundle_sha256"]:
+            # Publisher-maintained historical versions may be selected.
+            # Flatpak deploys the exact signed OSTree commit, not an
+            # unreviewed binary or client-provided download URL.
+            run_flatpak(STORE, [
+                "update", "--noninteractive", "--assumeyes",
+                "--commit=" + release["bundle_sha256"],
+                "com.prusa3d.PrusaSlicer"], timeout=1200)
         app_info, app_loc, runtime_info, runtime_loc = installed_official_prusa(STORE)
         approved = parse_official_prusa_info(app_info)
         if approved.version != version or approved.ostree_commit != release["bundle_sha256"]:
