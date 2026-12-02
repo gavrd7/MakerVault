@@ -6,6 +6,7 @@ vendor and is imported through the existing provenance-checked import path.
 from concurrent.futures import ThreadPoolExecutor
 
 from .slicer_official_profiles import OfficialProfileError
+from .slicer_filament_brand_filter import GENERIC_FILAMENT_BRAND, is_generic_filament_preset
 from .slicer_official_release_resolver import resolve_official_release
 
 _ENGINE_VENDORS = {
@@ -51,6 +52,8 @@ def native_filament_manufacturers(engine, version):
                 for _name, path in native
                 if len(parts := path.split("/")) >= 3 and parts[1] != "base"
             )
+    # Generic is a cross-catalogue search option, not a native vendor folder.
+    vendors.add(GENERIC_FILAMENT_BRAND)
     return sorted(vendors, key=str.casefold)
 
 
@@ -70,6 +73,7 @@ def search_native_filaments(engine, query="", *, brand="", version, offset=0,
     vendors = native_filament_manufacturers(engine, version)
     if brand and brand not in vendors:
         raise OfficialProfileError("Select a listed filament manufacturer.")
+    generic_only = brand == GENERIC_FILAMENT_BRAND
     if engine == "crealityprint":
         from .slicer_creality_official_profiles import search_creality_profiles as search
     elif engine == "bambustudio":
@@ -106,10 +110,13 @@ def search_native_filaments(engine, query="", *, brand="", version, offset=0,
     from .slicer_snapmaker_official_profiles import VENDORS as SNAPMAKER
     native_sources = {"elegooslicer": ELEGOO, "snapmakerorca": SNAPMAKER}
     source_vendors = ([item for item in vendors if item in native_sources[engine]]
-                      if engine in native_sources else vendors)
+                      if engine in native_sources else [
+                          item for item in vendors if item != GENERIC_FILAMENT_BRAND
+                      ])
     has_library = "OrcaFilamentLibrary" in source_vendors
     library_brand = bool(brand and brand not in source_vendors)
-    chosen = ([("OrcaFilamentLibrary" if library_brand else brand)]
+    chosen = (list(source_vendors) if generic_only else
+              [("OrcaFilamentLibrary" if library_brand else brand)]
               if brand and (not has_library or library_brand) else
               [brand, "OrcaFilamentLibrary"] if brand and has_library
               and brand != "OrcaFilamentLibrary" else
@@ -121,6 +128,7 @@ def search_native_filaments(engine, query="", *, brand="", version, offset=0,
     matches = [
         {**row, "vendor": vendor}
         for vendor, rows, _ in collected for row in rows
+        if not generic_only or is_generic_filament_preset(row["name"])
         if not library_brand or (
             vendor == "OrcaFilamentLibrary" and
             row["sub_path"].startswith("filament/" + brand + "/"))
