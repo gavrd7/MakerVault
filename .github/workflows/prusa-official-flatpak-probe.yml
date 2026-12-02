@@ -313,6 +313,21 @@ jobs:
           print("PASS: official unchanged Flathub Prusa through production runner",
                 proof["positive_e_moves"],"verified real XY extrusion moves")
           '
+      - name: Qualify existing Prusa MMU XL INDX mixed painting against official Flathub executable
+        run: |
+          set -euo pipefail
+          timeout 720s docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
+            --user 10001:10001 --env HOME=/tmp --env TMPDIR=/tmp \
+            --env PYTHONPATH=/tmp:/tmp/mv-backend:/opt/makervault-slicer \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$PRUSA_INSTALL_TEST:/opt/engine-store:ro" \
+            --volume "$GITHUB_WORKSPACE/backend:/tmp/mv-backend:ro" \
+            --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
+            --entrypoint python3 prusa-flatpak-runner:research \
+            /tmp/scripts/prusa_native_mixed_colour_research.py \
+            /opt/engine-store/versions/prusaslicer/2.9.7/flatpak-app/bin/prusa-slicer \
+            /opt/engine-store/versions/prusaslicer/2.9.7/flatpak-app/share/PrusaSlicer/profiles/PrusaResearch.ini
       - name: Research official GNOME loader in existing MakerVault worker without nested Flatpak
         continue-on-error: true
         run: |
