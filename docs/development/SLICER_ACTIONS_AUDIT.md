@@ -23,6 +23,7 @@ Retained:
 
 - `prusa-official-flatpak-probe.yml` — official GPG-verified Flathub release, version discovery, exact application and GNOME runtime, native slicer acceptance, installer UID10002, isolated worker UID10001, MMU/XL/INDX mixed-paint validation.
 - `prusa-worker-contract.yml` — static independent Prusa worker integration tests.
+- The official native workflow no longer contains six old `continue-on-error` diagnostic steps for host ELF, nested Flatpak, experimental GNOME loader import or disposable worker variants. Their failures were exploratory, not valid acceptance evidence. The **real staged publisher runtime and restricted worker slice** remains mandatory and fail-closed.
 - `slicer_worker/prusa_runtime_install.py` and its archive tests — **historical verification logic only**; no new installation route should call this legacy unpacker. The engine registry still supports previously installed legacy binaries. Do not delete users' engine-store versions when retiring workflows.
 
 ## Bambu: pinned image is a test fixture, not a production pin
