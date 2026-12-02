@@ -63,6 +63,22 @@ class NativeElegooSupportEnforcerTests(SimpleTestCase):
         self.assertGreaterEqual(proof["painted_underside_support_e_moves"], 20)
         self.assertGreaterEqual(proof["source_model_outer_wall_moves"], 20)
 
+    def test_native_carriage_offset_requires_matching_nozzle_coordinates(self):
+        import re
+        original = paths(support_source()).decode()
+        carriage = re.sub(r"Y(-?\\d+(?:\\.\\d+)?)",
+                          lambda match: "Y" + str(round(float(match.group(1)) - 1.5, 4)),
+                          original).encode()
+        proof = audit_elegoo_support_enforcer(
+            carriage, support_source(), bed_width=220, bed_depth=220,
+            nozzle_xy_offset=(0.0, 1.5))
+        self.assertGreaterEqual(proof["painted_underside_support_e_moves"], 20)
+        for offset in ((0.0, float("nan")), (0.0, 26.0), (0.0,)):
+            with self.subTest(offset=offset), self.assertRaises(MaterialGcodeAuditError):
+                audit_elegoo_support_enforcer(
+                    carriage, support_source(), bed_width=220, bed_depth=220,
+                    nozzle_xy_offset=offset)
+
     def test_support_elsewhere_or_purge_tower_is_not_accepted(self):
         source = support_source()
         for kwargs in ({"wrong_region": True}, {"tower_only": True},
