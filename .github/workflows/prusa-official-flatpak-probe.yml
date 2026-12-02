@@ -233,6 +233,80 @@ jobs:
           print("PASS: official untouched Prusa binary inside generic MakerVault worker",
                 proof["positive_e_moves"],"real positive-E moves")
           PY
+      - name: Research full signed Prusa version stage through actual shared worker runner
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          app="$(flatpak info --user --show-location com.prusa3d.PrusaSlicer)"
+          app_ref="$(flatpak info --user --show-commit com.prusa3d.PrusaSlicer)"
+          runtime_ref="$(flatpak info --user --show-runtime com.prusa3d.PrusaSlicer)"
+          platform="${runtime_ref%%/*}"
+          branch="${runtime_ref##*/}"
+          runtime="$(flatpak info --user --show-location "$platform//$branch")"
+          runtime_commit="$(flatpak info --user --show-commit "$platform//$branch")"
+          export PRUSA_APP_ROOT="$app/files"
+          export PRUSA_RUNTIME_ROOT="$runtime/files"
+          export PRUSA_APP_COMMIT="$app_ref"
+          export PRUSA_RUNTIME_REF="$runtime_ref"
+          export PRUSA_RUNTIME_COMMIT="$runtime_commit"
+          export PRUSA_INSTALL_TEST="$RUNNER_TEMP/verified-prusa-stage"
+          export PRUSA_WORK_TEST="$RUNNER_TEMP/prusa-native-probe"
+          python3 - <<'PY'
+          import hashlib, json, os, shutil, stat
+          from pathlib import Path
+          from slicer_worker.prusa_flatpak_identity import parse_official_prusa_info
+          base = Path(os.environ["PRUSA_INSTALL_TEST"]) / "versions/prusaslicer/2.9.7"
+          app = Path(os.environ["PRUSA_APP_ROOT"])
+          runtime = Path(os.environ["PRUSA_RUNTIME_ROOT"])
+          identity = parse_official_prusa_info(
+              __import__("subprocess").check_output(
+                ["flatpak", "info", "--user", "com.prusa3d.PrusaSlicer"], text=True))
+          if identity.ostree_commit != os.environ["PRUSA_APP_COMMIT"]:
+              raise SystemExit("Official Prusa app changed during stage")
+          shutil.copytree(app, base/"flatpak-app", symlinks=True)
+          shutil.copytree(runtime, base/"flatpak-runtime", symlinks=True)
+          binary = base/"flatpak-app/bin/prusa-slicer"
+          sources = [p for p in (base/"flatpak-runtime").rglob("ld-linux-x86-64.so.2")
+                     if p.is_file() and not p.is_symlink()]
+          if not sources:
+              raise SystemExit("Official runtime contains no non-symlinked loader")
+          loader = sources[0]
+          digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
+          meta = dict(schema=1, engine="prusaslicer", version="2.9.7",
+                      app_ref=identity.ref, app_commit=identity.ostree_commit,
+                      runtime_ref=os.environ["PRUSA_RUNTIME_REF"],
+                      runtime_commit=os.environ["PRUSA_RUNTIME_COMMIT"],
+                      origin=identity.remote, collection="org.flathub.Stable",
+                      binary_sha256=digest(binary),
+                      loader_sha256=digest(loader),
+                      loader_relative=loader.relative_to(base/"flatpak-runtime").as_posix())
+          (base/"official-flatpak.json").write_text(json.dumps(meta))
+          for directory in [base, *(p for p in base.rglob("*") if p.is_dir() and not p.is_symlink())]:
+              directory.chmod(directory.stat().st_mode | stat.S_IRUSR | stat.S_IXUSR |
+                              stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
+          print("PASS: staged exact upstream Flathub app+runtime provenance")
+          PY
+          cp "$PRUSA_WORK_TEST/cube.stl" "$PRUSA_WORK_TEST/input.stl"
+          chmod 0777 "$PRUSA_WORK_TEST"
+          docker build --file slicer_worker/Dockerfile.generic \
+            --tag prusa-flatpak-runner:research .
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 2g \
+            --user 10001:10001 --env HOME=/tmp --env TMPDIR=/tmp \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$PRUSA_INSTALL_TEST:/opt/engine-store:ro" \
+            --volume "$PRUSA_WORK_TEST:/work:rw" \
+            --entrypoint python3 prusa-flatpak-runner:research -c '
+          from pathlib import Path
+          from slicer_worker.runner import run_prusa
+          from slicer_worker.prusa_gcode_audit import audit_prusa_positive_e
+          binary=Path("/opt/engine-store/versions/prusaslicer/2.9.7/flatpak-app/bin/prusa-slicer")
+          result=run_prusa(binary,Path("/work"),timeout_seconds=180)
+          proof=audit_prusa_positive_e(Path(result["gcode_path"]).read_bytes())
+          assert proof["positive_e_moves"] >= 20, proof
+          print("PASS: official unchanged Flathub Prusa through production runner",
+                proof["positive_e_moves"],"verified real XY extrusion moves")
+          '
       - name: Research official GNOME loader in existing MakerVault worker without nested Flatpak
         continue-on-error: true
         run: |
