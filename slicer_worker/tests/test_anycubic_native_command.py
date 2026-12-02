@@ -33,6 +33,34 @@ class AnycubicNativeCommandTests(TestCase):
             self.assertIn("--load-defaultfila", old)
             self.assertNotIn("--ensure-on-bed", old)
 
+    def test_four_native_tools_use_vendor_qualified_oneplate_flags(self):
+        import zipfile
+        with tempfile.TemporaryDirectory() as name:
+            work = Path(name)
+            binary = work / "native-cli"
+            binary.write_text("#!/bin/sh\\nexit 0\\n")
+            binary.chmod(0o700)
+            with zipfile.ZipFile(work / "input.3mf", "w") as archive:
+                archive.writestr("3D/3dmodel.model", "<model/>")
+                archive.writestr("Metadata/model_settings.config",
+                    '<config><object id="1"><metadata key="extruder" value="1"/></object>'
+                    '<object id="2"><metadata key="extruder" value="2"/></object></config>')
+            for name in ("printer", "process", "filament"):
+                (work / (name + ".json")).write_text('{"name":"test"}')
+            for index in range(4):
+                (work / ("filament-%s.json" % index)).write_text('{"name":"test"}')
+            from unittest.mock import patch
+            with patch("slicer_worker.orca_runner.validate_worker_3mf"):
+                command = orca_command(binary, work, native_family="anycubic")
+            self.assertEqual(command[command.index("--load-filament-ids") + 1],
+                             "1,2,3,4")
+            self.assertIn("--allow-multicolor-oneplate", command)
+            self.assertNotIn("--load-defaultfila", command)
+            with patch("slicer_worker.orca_runner.validate_worker_3mf"):
+                ordinary = orca_command(binary, work)
+            self.assertNotIn("--allow-multicolor-oneplate", ordinary)
+            self.assertNotIn("--load-filament-ids", ordinary)
+
     def test_unrecognized_native_family_is_rejected(self):
         with tempfile.TemporaryDirectory() as name:
             with self.assertRaises(WorkerError):
