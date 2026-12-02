@@ -1,0 +1,189 @@
+"""Anycubic native project conversion candidate (not enabled for submitted jobs)."""
+import io
+import json
+import re
+import zipfile
+from xml.etree import ElementTree as ET
+
+from .runner import WorkerError
+from .three_mf_validation import validate_worker_3mf
+
+
+def native_project_settings(printer, process, filaments, *, version):
+    """Construct the minimal source-reviewed project metadata from native presets."""
+    if (not isinstance(version, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", version)
+            or not isinstance(filaments, (tuple, list)) or not 1 <= len(filaments) <= 16
+            or any(not isinstance(p, dict) for p in (printer, process, *filaments))):
+        raise WorkerError("Invalid Anycubic native project profiles.")
+    def scalar(value):
+        if isinstance(value, list) and len(value) == 1:
+            value = value[0]
+        if not isinstance(value, str) or not 0 < len(value) <= 200:
+            raise WorkerError("Missing Anycubic native preset value.")
+        return value
+    def vector(value):
+        if not isinstance(value, list) or len(value)>200:
+            raise WorkerError("Invalid Anycubic native preset vector.")
+        return [scalar(v) for v in value]
+    names = [scalar(f.get("name")) for f in filaments]
+    colours = [scalar(f.get("filament_colour", ["#F2754E"])) for f in filaments]
+    if any(not re.fullmatch(r"#[0-9a-fA-F]{6}", c) for c in colours):
+        raise WorkerError("Invalid native filament colour.")
+    return {
+        "printer_settings_id": scalar(printer.get("name")),
+        "print_settings_id": scalar(process.get("name")),
+        "filament_settings_id": names,
+        "printer_model": scalar(printer.get("printer_model")),
+        "printable_height": scalar(printer.get("printable_height")),
+        "printable_area": vector(printer.get("printable_area")),
+        "bed_exclude_area": vector(printer.get("bed_exclude_area", [])),
+        "inherits_group": [""]*(len(names)+2),
+        "different_settings_to_system": [""]*(len(names)+2),
+        "upward_compatible_machine": vector(printer.get("upward_compatible_machine", [])),
+        "print_compatible_printers": [scalar(printer.get("name"))],
+        "filament_colour": colours,
+        "filament_type": [scalar(f.get("filament_type")) for f in filaments],
+        "filament_diameter": [scalar(f.get("filament_diameter")) for f in filaments],
+        "filament_ids": [scalar(f.get("filament_id")) for f in filaments],
+        "nozzle_diameter": vector(printer.get("nozzle_diameter")),
+        "printer_technology": "FFF",
+        "version": version,
+        "filament_map": ["1"],
+        "filament_map_mode": "Auto For Flush",
+    }
+
+
+NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
+
+
+def pack_anycubic_project(source, printer, process, filaments, *, version):
+    """Research-only conversion of a validated common mesh project.
+    Never accepts a vendor archive or arbitrary project settings.
+    """
+    validate_worker_3mf(source, native_tool_count=len(filaments) if len(filaments)>1 else None)
+    settings = native_project_settings(printer, process, filaments, version=version)
+    with zipfile.ZipFile(io.BytesIO(source)) as original:
+        root = ET.fromstring(original.read("3D/3dmodel.model"))
+        if "Metadata/layer_config_ranges.xml" in original.namelist():
+            raise WorkerError("Anycubic variable layers are not qualified.")
+        manifest = (ET.fromstring(original.read("Metadata/model_settings.config"))
+                    if "Metadata/model_settings.config" in original.namelist() else ET.Element("config"))
+    meshes = {obj.get("id"): obj for obj in root.findall("./{"+NS+"}resources/{"+NS+"}object")}
+    options_by_id = {obj.get("id"): obj for obj in manifest.findall("object")}
+    items = root.findall("./{"+NS+"}build/{"+NS+"}item")
+    if len({item.get("objectid") for item in items}) != len(meshes):
+        raise WorkerError("Anycubic requires unique model instances.")
+    from io import BytesIO
+    from uuid import uuid5, NAMESPACE_URL
+    production = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06"
+    relationships = "http://schemas.openxmlformats.org/package/2006/relationships"
+    relationship_type = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"
+    ET.register_namespace("", NS)
+    ET.register_namespace("p", production)
+    def uid(label):
+        return str(uuid5(NAMESPACE_URL, "makervault-anycubic-fixture/" + label))
+    def model_root():
+        root = ET.Element(f"{{{NS}}}model", {
+            "unit": "millimeter", "requiredextensions": "p",
+            "xmlns:BambuStudio": "http://schemas.bambulab.com/package/2021",
+            "{http://www.w3.org/XML/1998/namespace}lang": "en-US",
+        })
+        ET.SubElement(root, f"{{{NS}}}metadata", {
+            "name": "BambuStudio:3mfVersion"}).text = "1"
+        return root
+    def metadata(node, key, value):
+        ET.SubElement(node, "metadata", {"key": key, "value": str(value)})
+    model = model_root()
+    ET.SubElement(model, f"{{{NS}}}metadata", {
+        "name": "Application"}).text = "BambuStudio-" + version
+    resources = ET.SubElement(model, f"{{{NS}}}resources")
+    build = ET.SubElement(model, f"{{{NS}}}build", {f"{{{production}}}UUID": uid("build")})
+    configuration = ET.Element("config")
+    plate = ET.Element("plate")
+    for key, value in (("plater_id", "1"), ("plater_name", ""), ("locked", "false"),
+                       ("filament_map_mode", "Auto For Flush"), ("filament_maps", "1"),
+                       ("gcode_file", "")):
+        metadata(plate, key, value)
+    rels = ET.Element("Relationships", {"xmlns": relationships})
+    members = {}
+    identity = "1 0 0 0 1 0 0 0 1 0 0 0"
+    for index, item in enumerate(items, 1):
+        part_id, object_id = str(2 * index - 1), str(2 * index)
+        name = "model-%s.stl" % index
+        member = "3D/Objects/%s.model" % name
+        child = model_root()
+        child_resources = ET.SubElement(child, f"{{{NS}}}resources")
+        part_uuid = uid("part-" + part_id)
+        native_obj = ET.SubElement(child_resources, f"{{{NS}}}object", {
+            "id": part_id, "type": "model", f"{{{production}}}UUID": part_uuid})
+        source_mesh = meshes[item.get("objectid")].find(f"{{{NS}}}mesh")
+        if source_mesh is None:
+            raise WorkerError("Missing Anycubic source mesh.")
+        # Rebuild only the allowlisted mesh fields; never copy arbitrary XML.
+        mesh = ET.SubElement(native_obj, f"{{{NS}}}mesh")
+        vertices = ET.SubElement(mesh, f"{{{NS}}}vertices")
+        for vertex in source_mesh.findall(f"./{{{NS}}}vertices/{{{NS}}}vertex"):
+            ET.SubElement(vertices, f"{{{NS}}}vertex", {key: vertex.attrib[key] for key in ("x","y","z")})
+        triangles = ET.SubElement(mesh, f"{{{NS}}}triangles")
+        for face in source_mesh.findall(f"./{{{NS}}}triangles/{{{NS}}}triangle"):
+            attrs = dict(face.attrib)
+            if any(not attrs[key].isascii() or not attrs[key].isdecimal()
+                   or int(attrs[key]) >= len(vertices) for key in ("v1","v2","v3")):
+                raise WorkerError("Invalid Anycubic triangle index.")
+            ET.SubElement(triangles, f"{{{NS}}}triangle", attrs)
+        ET.SubElement(child, f"{{{NS}}}build")
+        members[member] = ET.tostring(child, encoding="utf-8", xml_declaration=True)
+        ET.SubElement(rels, "Relationship", {
+            "Target": "/" + member, "Id": "rel-" + str(index), "Type": relationship_type})
+        wrapper = ET.SubElement(resources, f"{{{NS}}}object", {
+            "id": object_id, "type": "model", f"{{{production}}}UUID": uid("object-" + object_id)})
+        components = ET.SubElement(wrapper, f"{{{NS}}}components")
+        ET.SubElement(components, f"{{{NS}}}component", {
+            f"{{{production}}}path": "/" + member, "objectid": part_id,
+            f"{{{production}}}UUID": part_uuid, "transform": identity})
+        ET.SubElement(build, f"{{{NS}}}item", {
+            "objectid": object_id, "transform": item.attrib["transform"],
+            "printable": "1", f"{{{production}}}UUID": uid("item-" + object_id)})
+        options = ET.SubElement(configuration, "object", {"id": object_id})
+        metadata(options, "name", name)
+        original_options = options_by_id.get(item.get("objectid"))
+        if original_options is not None:
+            for prop in original_options:
+                metadata(options, prop.attrib["key"], prop.attrib["value"])
+        if options.find("metadata[@key='extruder']") is None:
+            metadata(options, "extruder", 1)
+        part = ET.SubElement(options, "part", {"id": part_id, "subtype": "normal_part"})
+        for key, value in (("name", name), ("matrix", "1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"),
+                           ("source_file", name), ("source_object_id", "0"),
+                           ("source_volume_id", "0"), ("source_offset_x", "0"),
+                           ("source_offset_y", "0"), ("source_offset_z", "0")):
+            metadata(part, key, value)
+        ET.SubElement(part, "mesh_stat", {key: "0" for key in (
+            "edges_fixed", "degenerate_facets", "facets_removed", "facets_reversed", "backwards_edges")})
+        instance = ET.SubElement(plate, "model_instance")
+        for key, value in (("object_id", object_id), ("instance_id", "0"),
+                           ("identify_id", str(index))):
+            metadata(instance, key, value)
+    configuration.append(plate)
+    ET.SubElement(configuration, "assemble")
+    archive_bytes = BytesIO()
+    with zipfile.ZipFile(archive_bytes, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for member, data in members.items():
+            archive.writestr(member, data)
+        archive.writestr("3D/3dmodel.model", ET.tostring(model, encoding="utf-8", xml_declaration=True))
+        archive.writestr("3D/_rels/3dmodel.model.rels", ET.tostring(rels, encoding="utf-8", xml_declaration=True))
+        archive.writestr("Metadata/model_settings.config", ET.tostring(configuration))
+        archive.writestr("Metadata/project_settings.config", json.dumps(settings, separators=(",", ":")))
+        archive.writestr("[Content_Types].xml",
+                         '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                         '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>'
+                         '<Default Extension="config" ContentType="application/octet-stream"/>'
+                         '</Types>')
+        archive.writestr("_rels/.rels",
+                         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                         '<Relationship Target="/3D/3dmodel.model" Id="rel0" '
+                         'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>'
+                         '</Relationships>')
+    return archive_bytes.getvalue()
+
