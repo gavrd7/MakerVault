@@ -16,7 +16,7 @@ from xml.etree import ElementTree as ET
 
 from probe_anycubic_kobra_x_slice import find_exact, resolved_preset
 from slicer_worker.orca_runner import run_orca
-from slicer_worker.material_gcode_audit import verify_multi_material_output
+from slicer_worker.material_gcode_audit import verify_multi_material_output, verify_painted_cube_tool_regions
 from slicer_worker.anycubic_material_audit import audit_kobra_x_four_object_deposition
 from slicer_worker.runner import WorkerError
 
@@ -57,6 +57,69 @@ def project_four_tools():
         archive.writestr("_rels/.rels",'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>')
     return out.getvalue()
 
+
+def painted_cube_project():
+    """Single 20mm cube: distinct tool on right/top faces; no second model."""
+    import io
+    with zipfile.ZipFile(io.BytesIO(project_four_tools())) as source:
+        members = {n: source.read(n) for n in source.namelist()}
+    root = ET.fromstring(members["3D/3dmodel.model"])
+    tag = lambda n: "{"+NS+"}"+n
+    resources, build = root.find(tag("resources")), root.find(tag("build"))
+    for obj in list(resources)[1:]:
+        resources.remove(obj)
+    for item in list(build)[1:]:
+        build.remove(item)
+    build[0].set("transform", "1 0 0 0 1 0 0 0 1 75 110 0")
+    mesh = resources[0].find(tag("mesh"))
+    mesh.clear()
+    verts = ET.SubElement(mesh, tag("vertices"))
+    for x,y,z in ((-10,-10,0),(10,-10,0),(10,10,0),(-10,10,0),
+                  (-10,-10,20),(10,-10,20),(10,10,20),(-10,10,20)):
+        ET.SubElement(verts, tag("vertex"), dict(zip(("x","y","z"), map(str,(x,y,z)))))
+    faces = ET.SubElement(mesh, tag("triangles"))
+    for index, tri in enumerate(((0,2,1),(0,3,2),(4,5,6),(4,6,7),
+                                (0,1,5),(0,5,4),(1,2,6),(1,6,5),
+                                (2,3,7),(2,7,6),(3,0,4),(3,4,7))):
+        attrs = dict(zip(("v1","v2","v3"),map(str,tri)))
+        if index in (2,3,6,7,8,9):
+            attrs["paint_color"] = "8"
+        ET.SubElement(faces, tag("triangle"), attrs)
+    config = ET.fromstring(members["Metadata/model_settings.config"])
+    for obj in config.findall("object")[1:]:
+        config.remove(obj)
+    plate = config.find("plate")
+    for instance in plate.findall("model_instance")[1:]:
+        plate.remove(instance)
+    members["3D/3dmodel.model"] = ET.tostring(root)
+    members["Metadata/model_settings.config"] = ET.tostring(config)
+    out = io.BytesIO()
+    with zipfile.ZipFile(out,"w",compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, data in members.items():
+            archive.writestr(name, data)
+    return out.getvalue()
+
+
+def probe_painted_cube(home, machine, process, candidates, version):
+    with tempfile.TemporaryDirectory(prefix="anycubic-painted-") as scratch:
+        work = Path(scratch)
+        (work/"input.3mf").write_bytes(painted_cube_project())
+        for name, preset in (("printer",machine),("process",process),("filament",candidates[0]),
+                             ("filament-0",candidates[0]),("filament-1",candidates[1])):
+            (work/(name+".json")).write_text(json.dumps(resolved_preset(preset),ensure_ascii=False))
+        passed = False
+        try:
+            result = run_orca(home/"squashfs-root/AppRun", work, timeout_seconds=140,
+                              native_family="anycubic", anycubic_project_version=version)
+            raw = (work/"output.gcode").read_bytes()
+            verify_multi_material_output(raw,{0,1})
+            proof = verify_painted_cube_tool_regions(raw)
+            print("Anycubic native colour paint model-local proof:", proof, flush=True)
+            passed = result["status"] == "completed"
+        except (WorkerError, OSError, ValueError) as exc:
+            print("Anycubic native colour paint rejected:", type(exc).__name__, str(exc)[:200], flush=True)
+        with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as summary:
+            summary.write("- Shared worker colour-painted cube source-local audit: {}\n".format("PASS" if passed else "FAIL"))
 
 def main():
     home = Path.cwd()
@@ -143,7 +206,9 @@ def main():
             summary.write("- Physical ACE mapping: unverified\n")
         # Research report must never be misrepresented as production parity;
         # keep the diagnostic job passing while reporting individual failures.
-        return 0
+        pass
+    probe_painted_cube(home, machine, process, candidates, version)
+    return 0
 
 
 if __name__ == "__main__":
