@@ -34,6 +34,17 @@ def audit_elegoo_fuzzy_region(gcode, source, *, bed_width, bed_depth, research_d
         bounds = _bounds(source, bed_width, bed_depth)
         region = _polygon_bounds(item, "fuzzy_skin_paint",
                                  bed_width=bed_width, bed_depth=bed_depth)
+        # Source polygon bounds are in unscaled local axes. Apply the same
+        # XYZ scale used by the native 3MF object placement.
+        from .slicer_plate_3mf import _axis_scales
+        sx, sy, sz = _axis_scales(item)
+        centre_x = bed_width / 2 + float(item.get("x_mm", 0))
+        centre_y = bed_depth / 2 + float(item.get("y_mm", 0))
+        region = (centre_x + (region[0] - centre_x) * sx,
+                  centre_x + (region[1] - centre_x) * sx,
+                  centre_y + (region[2] - centre_y) * sy,
+                  centre_y + (region[3] - centre_y) * sy,
+                  region[4] * sz, region[5] * sz)
         rotation = float(item.get("rotation_deg", 0))
         if not math.isfinite(rotation):
             raise ValueError()
