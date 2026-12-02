@@ -89,6 +89,7 @@ class UpstreamPrusaStageTests(unittest.TestCase):
             self.assertEqual(list(self.stage.iterdir()), [])
 
     def test_missing_native_elf_and_reuse_of_stage_are_refused(self):
+        self.executable.chmod(0o755)
         self.executable.write_bytes(b"Windows ZIP is not native Linux ELF")
         with self.assertRaises(ValueError):
             self.install()
