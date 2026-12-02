@@ -1594,6 +1594,11 @@ def process_queued_job(job_id):
                 profiles[2] = prepare_canvas_process(
                     profiles[0], profiles[2], material_result["filament_profiles"],
                     display_colours)
+                if len(material_result["filament_profiles"]) == 4 and eligible_elegoo_colour_layers(
+                        plate, version=job.engine_version, multimaterial=is_multi_test):
+                    if str(json.loads(profiles[2]).get("enable_prime_tower")) != "0":
+                        raise SlicerExecutionError(
+                            "Elegoo four-colour variable layers require Prime tower to be disabled in Process settings.")
             except (ValueError, TypeError, SlicerProfileError) as exc:
                 raise SlicerExecutionError(str(exc)) from exc
         if has_native_modifiers and job.engine == "crealityprint":
