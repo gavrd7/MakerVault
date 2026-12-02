@@ -86,7 +86,7 @@ ENGINES = (
         key="anycubicslicernext",
         label="Anycubic Slicer Next",
         upstream="https://github.com/ANYCUBIC-3D/AnycubicSlicerNext",
-        profile_format="anycubic-next-native-unverified",
+        profile_format="anycubic-json",
         cli_reference="https://github.com/ANYCUBIC-3D/AnycubicSlicerNext",
     ),
 )
