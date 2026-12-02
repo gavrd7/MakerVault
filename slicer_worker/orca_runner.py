@@ -203,9 +203,8 @@ def _execution_binary(binary: Path):
 
 
 def orca_command(binary: Path, workdir: Path, *,
-                 experimental_all_plates=False, experimental_no_arrange=False):
-    """Fixed slicing command; experimental flags are for isolated probes only."""
-    if binary.is_symlink() or not binary.is_file() or not os.access(binary, os.X_OK):
+                 experimental_all_plates=False, experimental_no_arrange=False,\n                 native_family="orca"):\n    """Fixed slicing command; experimental flags are for isolated probes only."""
+    if native_family not in ("orca", "anycubic"):\n        raise WorkerError("Unrecognized native slicer command family.")\n    if binary.is_symlink() or not binary.is_file() or not os.access(binary, os.X_OK):
         raise WorkerError("Approved OrcaSlicer binary is unavailable.")
     if (not isinstance(experimental_all_plates, bool) or
             not isinstance(experimental_no_arrange, bool)):
@@ -386,8 +385,7 @@ def orca_command(binary: Path, workdir: Path, *,
         str(executable), str(model), "--load-settings",
         str(profiles[2]) + ";" + str(profiles[0]),
         "--load-filaments", ";".join(str(path) for path in palette) if palette else str(profiles[1]),
-        "--load-defaultfila",
-        *(["--arrange", "1"] if not is_project else
+        *([] if native_family == "anycubic" else ["--load-defaultfila"]),\n        *(["--arrange", "1"] if not is_project else
           ["--arrange", "0"] if native_object_settings or experimental_no_arrange else []),
         "--slice", "0" if experimental_all_plates else "1",
         "--mtcpp", str(max(500000, streamed_triangles or 0)), "--mstpp", "300",
@@ -396,7 +394,7 @@ def orca_command(binary: Path, workdir: Path, *,
 
 
 def run_orca(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
-             experimental_all_plates=False, experimental_no_arrange=False):
+             experimental_all_plates=False, experimental_no_arrange=False,\n             native_family="orca"):
     """Run the proposed Orca integration inside an already isolated worker."""
     if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= MAX_NATIVE_SLICE_TIMEOUT_SECONDS:
         raise WorkerError("Invalid slice timeout.")
@@ -405,7 +403,7 @@ def run_orca(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIME
         raise WorkerError("Worker scratch directory is invalid.")
     command = orca_command(Path(binary), workdir,
                            experimental_all_plates=experimental_all_plates,
-                           experimental_no_arrange=experimental_no_arrange)
+                           experimental_no_arrange=experimental_no_arrange,\n                           native_family=native_family)
     try:
         proc = subprocess.Popen(
             command, cwd=str(workdir),
