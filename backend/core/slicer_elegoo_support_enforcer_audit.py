@@ -13,12 +13,18 @@ from .slicer_material_gcode_audit import MaterialGcodeAuditError
 from .slicer_prusa_spatial_layers import _bounds
 
 
-def audit_elegoo_support_enforcer(gcode, source, *, bed_width, bed_depth,\n                                  nozzle_xy_offset=(0.0, 0.0)):
+def audit_elegoo_support_enforcer(gcode, source, *, bed_width, bed_depth,
+                                  nozzle_xy_offset=(0.0, 0.0)):
     if (not isinstance(gcode, bytes) or not 0 < len(gcode) <= 90 * 1024 * 1024
             or not isinstance(source, tuple) or len(source) != 2
             or not isinstance(source[0], dict) or not isinstance(source[1], bytes)):
         raise MaterialGcodeAuditError("Invalid Elegoo support-enforcer audit request.")
-    if (not isinstance(nozzle_xy_offset, tuple) or len(nozzle_xy_offset) != 2\n            or any(type(v) not in (int, float) or not math.isfinite(v)\n                   or abs(v) > 25 for v in nozzle_xy_offset)):\n        raise MaterialGcodeAuditError("Invalid native support nozzle offset.")\n    try:\n        columns = _blocked_columns(source, bed_width, bed_depth, slot=0)
+    if (not isinstance(nozzle_xy_offset, tuple) or len(nozzle_xy_offset) != 2
+            or any(type(v) not in (int, float) or not math.isfinite(v)
+                   or abs(v) > 25 for v in nozzle_xy_offset)):
+        raise MaterialGcodeAuditError("Invalid native support nozzle offset.")
+    try:
+        columns = _blocked_columns(source, bed_width, bed_depth, slot=0)
         xmin, xmax, ymin, ymax, zmin, zmax = _bounds(source, bed_width, bed_depth)
     except (TypeError, ValueError, OverflowError, KeyError) as exc:
         raise MaterialGcodeAuditError(
@@ -73,7 +79,12 @@ def audit_elegoo_support_enforcer(gcode, source, *, bed_width, bed_depth,\n     
                     or any(old[key] is None or xyz[key] is None for key in xyz)
                     or old["X"] == xyz["X"] and old["Y"] == xyz["Y"]):
                 continue
-            # The official CC2 profile may encode G-code carriage positions\n            # rather than deposited nozzle coordinates. Convert both segment\n            # endpoints before comparing with the original painted polygons.\n            old_x, old_y = old["X"] + nozzle_xy_offset[0], old["Y"] + nozzle_xy_offset[1]\n            new_x, new_y = xyz["X"] + nozzle_xy_offset[0], xyz["Y"] + nozzle_xy_offset[1]\n            if (role in ("outer wall", "external perimeter")
+            # The official CC2 profile may encode G-code carriage positions
+            # rather than deposited nozzle coordinates. Convert both segment
+            # endpoints before comparing with the original painted polygons.
+            old_x, old_y = old["X"] + nozzle_xy_offset[0], old["Y"] + nozzle_xy_offset[1]
+            new_x, new_y = xyz["X"] + nozzle_xy_offset[0], xyz["Y"] + nozzle_xy_offset[1]
+            if (role in ("outer wall", "external perimeter")
                     and xmin - .5 <= new_x <= xmax + .5
                     and ymin - .5 <= new_y <= ymax + .5
                     and zmin <= xyz["Z"] <= zmax + .5):
