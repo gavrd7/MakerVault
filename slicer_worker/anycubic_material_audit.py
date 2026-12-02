@@ -90,3 +90,80 @@ def audit_kobra_x_four_object_deposition(raw, *, min_moves=5):
         "incorrect_tool_moves": tuple(incorrect),
         "hardware_mapping_verified": False,
     }
+
+
+def deposited_segments(raw):
+    """Yield actual linear positive-extrusion segments, including Z, not comments."""
+    if not isinstance(raw, bytes) or not 0 < len(raw) <= 64 * 1024 * 1024:
+        raise WorkerError("Invalid Anycubic fixture G-code.")
+    axes = re.compile(r"(?<!\\S)([XYZE])([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))(?=\\s|$)", re.I)
+    position = dict.fromkeys("XYZ", 0.0)
+    absolute_xyz = absolute_e = True
+    e = 0.0
+    for line in raw.decode("utf-8").splitlines():
+        code = line.partition(";")[0].strip().upper()
+        op = code.split(None, 1)[0] if code else ""
+        if op == "G90":
+            absolute_xyz = True
+        elif op == "G91":
+            absolute_xyz = False
+        elif op == "M82":
+            absolute_e = True
+        elif op == "M83":
+            absolute_e = False
+        elif op in ("G92", "G0", "G00", "G1", "G01"):
+            vals = {k: float(v) for k, v in axes.findall(code)}
+            before = tuple(position[k] for k in "XYZ")
+            for k in "XYZ":
+                if k in vals:
+                    position[k] = vals[k] if absolute_xyz or op == "G92" else position[k] + vals[k]
+            delta = 0.0
+            if "E" in vals:
+                delta = vals["E"] - e if absolute_e else vals["E"]
+                e = vals["E"] if absolute_e or op == "G92" else e + vals["E"]
+            after = tuple(position[k] for k in "XYZ")
+            if op != "G92" and delta > 1e-6 and before[:2] != after[:2]:
+                yield before, after, delta
+
+
+def audit_variable_layer_cube(raw):
+    """Measure deposited layer spacings inside the 20mm fixture, not Z hops."""
+    levels = sorted({round(b[2], 4) for a, b, _ in deposited_segments(raw)
+                     if abs(a[2]-b[2]) < 1e-5
+                     and all(65 <= p[0] <= 85 and 100 <= p[1] <= 120 for p in (a,b))
+                     and 0 < b[2] <= 20.01})
+    lower = [round(b-a, 3) for a,b in zip(levels,levels[1:]) if 1 <= a < b <= 8.5]
+    upper = [round(b-a, 3) for a,b in zip(levels,levels[1:]) if 10 <= a < b <= 19.5]
+    report = {"deposited_levels": len(levels), "lower_0.10": lower.count(.1),
+              "upper_0.30": upper.count(.3), "lower_total": len(lower), "upper_total": len(upper)}
+    if len(lower)<20 or len(upper)<10 or lower.count(.1)<.8*len(lower) or upper.count(.3)<.8*len(upper):
+        raise WorkerError("Anycubic deposited layer bands differ from requested heights: "+str(report))
+    return report
+
+
+def audit_region_cube(raw, *, negative):
+    """Count extrusion length wholly inside the cutter and surrounding model."""
+    import math
+    inside = outside = 0.0
+    for a,b,_ in deposited_segments(raw):
+        if not 1 <= b[2] <= 19 or abs(a[2]-b[2]) > 1e-5:
+            continue
+        if all(65 <= p[0] <= 85 and 100 <= p[1] <= 120 for p in (a,b)):
+            length = math.dist(a[:2],b[:2])
+            outside += length
+            # Clip each segment to the interior, so a line traversing the
+            # hole is not missed merely because its endpoints are outside.
+            lo, hi = 0.0, 1.0
+            for axis, low, high in ((0,72,78),(1,107,113)):
+                d = b[axis]-a[axis]
+                if abs(d)<1e-9:
+                    if not low <= a[axis] <= high:
+                        lo,hi=1,0
+                        break
+                else:
+                    t,u=sorted(((low-a[axis])/d,(high-a[axis])/d))
+                    lo,hi=max(lo,t),min(hi,u)
+            inside += max(0,hi-lo)*length
+    if outside < 100 or (negative and inside > 0.1):
+        raise WorkerError("Anycubic region deposition did not satisfy fixture geometry.")
+    return {"interior_mm":round(inside,3),"model_mm":round(outside,3)}
