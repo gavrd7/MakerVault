@@ -5,7 +5,7 @@ Status: **development only**. This is not an approved slicer runtime or a statem
 ## Upstream and distribution
 
 - Source: https://github.com/ANYCUBIC-3D/AnycubicSlicerNext (AGPL-3.0, OrcaSlicer-derived).
-- Official desktop downloads: https://www.anycubic.com/slicerNextDownload.
+- Official desktop downloads: https://www.anycubic.com/slicerNextDownload. Linux is distributed via the vendor's Ubuntu 24.04 APT repository / DEB package, not as an official GitHub AppImage.\n- The offline APT index parser lives in `slicer_worker/anycubic_release_index.py`; its SHA-256 and exact filename metadata are candidates only, not executable approval.\n- A third-party AppImage is not an official Anycubic release and must not silently replace the official distribution.
 - The upstream GitHub repository currently has no published GitHub Releases assets. Do **not** assume the Orca release asset naming scheme or hard-code one manufacturer's current version.
 - Anycubic advertises Windows, macOS (Intel/Arm), and an Ubuntu 24.04 Linux download. A desktop download does **not** establish compatibility with MakerVault's isolated Debian runtime.
 - Next step: inspect the official download manifest/API and immutable checksums; confirm Linux executable/CLI and dependencies in an isolated worker before enabling installation. Reject HTML pages, unsigned redirects, ambiguous filenames, or mutable URLs without a verified digest.
@@ -22,14 +22,14 @@ Status: **development only**. This is not an approved slicer runtime or a statem
 ## Kobra X, ACE and future machines
 
 - A single-nozzle, multi-filament machine is **not** a multi-toolhead machine. Virtual slicer tools, internal extruder-settings vectors and physical ACE feeder slots have separate identities.
-- Native Kobra X four-colour capability and ACE 2 Pro/ACE Gen 2 expansion must not be reduced to a fixed four-slot assumption. Derive actual supported palette from selected machine profile, installed module topology and qualified protocol, with no arbitrary four-colour UI cap.
+- Kobra X's built-in ACE Gen 2 architecture supports four native colours; Anycubic documents expansion up to **19 colours** with four ACE 2 Pro modules (3 internal channels plus 16 external). Never enforce a fixed four-material cap. Exact firmware slot identifiers and switching protocol still require evidence.\n- The inspected upstream `6103ed8b511609658d00d0538cc7f0609cdb57da` Anycubic vendor profile index lists Kobra 3 and Kobra S1, but no Kobra X machine preset. Vendor-installed/downloaded profiles may differ; do not invent a Kobra X profile or use Kobra 3 dimensions/commands as a substitute.
 - Validate native purge/flushing, cut/retract, material transitions, prime tower, per-filament temperatures, and generated G-code against the target printer profile.
 - ACE Pro, ACE 2 Pro and later successors must use explicit device-family adapters if protocols differ. Never silently substitute one family's slot indexes for another.
 - Hardware printer submission and live ACE mapping remain unverified until dedicated fixtures or hardware tests prove protocol correctness. Offline slicing can be qualified independently.
 
 ## Merge gates
 
-- [ ] Verified official cross-platform distribution and immutable digest/version discovery
+- [x] Offline parse/validation foundation for checksum-addressed Anycubic APT DEB metadata (not a running installer)\n- [ ] Verified official cross-platform distribution and immutable digest/version discovery
 - [ ] Installation/update/uninstallation through the existing engine store
 - [ ] Exact Linux runtime identity and native CLI execution
 - [ ] Official Anycubic preset import and inheritance
