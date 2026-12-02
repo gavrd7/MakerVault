@@ -56,15 +56,18 @@ def native_project_settings(printer, process, filaments, *, version):
 NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
 
 
-def pack_anycubic_project(source, printer, process, filaments, *, version):
+def pack_anycubic_project(source, printer, process, filaments, *, version, semantic_research=False):
     """Research-only conversion of a validated common mesh project.
     Never accepts a vendor archive or arbitrary project settings.
     """
-    validate_worker_3mf(source, native_tool_count=len(filaments) if len(filaments)>1 else None)
+    validate_worker_3mf(source, native_tool_count=len(filaments) if len(filaments)>1 else None,
+                        allow_anycubic_semantics=semantic_research)
     settings = native_project_settings(printer, process, filaments, version=version)
     with zipfile.ZipFile(io.BytesIO(source)) as original:
         root = ET.fromstring(original.read("3D/3dmodel.model"))
-        if "Metadata/layer_config_ranges.xml" in original.namelist():
+        ranges = (original.read("Metadata/layer_config_ranges.xml")
+                  if "Metadata/layer_config_ranges.xml" in original.namelist() else None)
+        if ranges is not None and not semantic_research:
             raise WorkerError("Anycubic variable layers are not qualified.")
         manifest = (ET.fromstring(original.read("Metadata/model_settings.config"))
                     if "Metadata/model_settings.config" in original.namelist() else ET.Element("config"))
@@ -164,6 +167,12 @@ def pack_anycubic_project(source, printer, process, filaments, *, version):
         for key, value in (("object_id", object_id), ("instance_id", "0"),
                            ("identify_id", str(index))):
             metadata(instance, key, value)
+    if ranges is not None:
+        layer_root = ET.fromstring(ranges)
+        object_ids = {item.get("objectid"): str(2 * index) for index, item in enumerate(items, 1)}
+        for layer in layer_root:
+            layer.set("id", object_ids[layer.get("id")])
+        ranges = ET.tostring(layer_root)
     configuration.append(plate)
     ET.SubElement(configuration, "assemble")
     archive_bytes = BytesIO()
@@ -173,6 +182,8 @@ def pack_anycubic_project(source, printer, process, filaments, *, version):
         archive.writestr("3D/3dmodel.model", ET.tostring(model, encoding="utf-8", xml_declaration=True))
         archive.writestr("3D/_rels/3dmodel.model.rels", ET.tostring(rels, encoding="utf-8", xml_declaration=True))
         archive.writestr("Metadata/model_settings.config", ET.tostring(configuration))
+        if ranges is not None:
+            archive.writestr("Metadata/layer_config_ranges.xml", ranges)
         archive.writestr("Metadata/project_settings.config", json.dumps(settings, separators=(",", ":")))
         archive.writestr("[Content_Types].xml",
                          '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
