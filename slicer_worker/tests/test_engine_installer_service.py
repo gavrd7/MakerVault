@@ -127,7 +127,7 @@ class InstallerTests(unittest.TestCase):
                 if "/gavrd7/MakerVault/releases/tags/" in path:
                     return BytesIO(json.dumps(release_info).encode())
                 return BytesIO(json.dumps({"assets": []}).encode())
-            with patch.object(installer.platform, "machine", return_value="x86_64"), \\
+            with patch.object(installer.platform, "machine", return_value="x86_64"), \
                  patch.object(installer, "_request", side_effect=fake_request):
                 return [row for row in installer.release_catalogue()
                         if row["engine"] == "orcaslicer" and row["version"] == "2.5.3"]
