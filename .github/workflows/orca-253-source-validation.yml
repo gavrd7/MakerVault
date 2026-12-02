@@ -1,0 +1,60 @@
+name: OrcaSlicer 2.5.3 source compatibility validation
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/orca_253_compatibility_patch.py'
+      - 'scripts/tests/test_orca_253_compatibility_patch.py'
+      - 'scripts/build_orca_253_reference_fixture.py'
+      - 'scripts/probe_orca_253_candidate.py'
+      - '.github/workflows/orca-253-*.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source-validation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out proposed MakerVault revision
+        uses: actions/checkout@v4
+      - name: Validate Python syntax and patch tests
+        run: |
+          python3 -m compileall -q \
+            scripts/orca_253_compatibility_patch.py \
+            scripts/tests/test_orca_253_compatibility_patch.py \
+            scripts/build_orca_253_reference_fixture.py \
+            scripts/probe_orca_253_candidate.py
+          python3 -m unittest scripts.tests.test_orca_253_compatibility_patch -v
+      - name: Fetch immutable official upstream source
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v2.5.3 https://github.com/OrcaSlicer/OrcaSlicer.git upstream-orca
+          test "$(git -C upstream-orca rev-parse HEAD)" = "40c05129f566f3aef354ef4f9a6b3761fc678365"
+      - name: Check patch and audit exact change
+        run: |
+          set -euo pipefail
+          python3 scripts/orca_253_compatibility_patch.py upstream-orca --dry-run
+          python3 scripts/orca_253_compatibility_patch.py upstream-orca
+          git -C upstream-orca diff --check
+          python3 - <<'PY'
+          from pathlib import Path
+          from scripts.orca_253_compatibility_patch import BEFORE, AFTER, TARGET
+          import subprocess
+          root = Path("upstream-orca")
+          before = subprocess.run(
+              ["git", "show", "HEAD:" + TARGET.as_posix()],
+              cwd=root, capture_output=True, text=True, check=True,
+          ).stdout
+          after = (root / TARGET).read_text(encoding="utf-8")
+          assert before.count(BEFORE) == 1
+          assert after == before.replace(BEFORE, AFTER, 1)
+          changes = subprocess.run(
+              ["git", "diff", "--name-only"], cwd=root,
+              capture_output=True, text=True, check=True,
+          ).stdout.splitlines()
+          assert changes == [TARGET.as_posix()], changes
+          print("Verified: only the 18 -> 30 mm upper-bound validation block changed.")
+          PY
