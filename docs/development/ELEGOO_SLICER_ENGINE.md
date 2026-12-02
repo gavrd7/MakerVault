@@ -96,3 +96,25 @@ Prusa qualification. The ordinary Prusa worker contract remains mandatory.
 ## Newly qualified CANVAS colour and variable layers
 
 Native 1.5.3.5 A/B verified two-tool colour-facet deposition and 0.12/0.24 mm deposited layer bands. The production contract now admits one untransformed two- or four-tool painted source, with original bounded layer-range XML and separate material and layer G-code audits. The four-tool native experiment passed with the prime tower disabled (all four tools, 116 deposited layers and both bands); the tower-enabled variant exited 154. The worker checks the effective process setting independently. The expanded production contract requires fresh mandatory CI qualification.
+
+
+### 2026-12-02 expanded native painting qualification
+
+The unchanged 1.5.3.5 AppRun passed independent A/B source-local audits for
+support + seam and support + seam + fuzzy on one model; two independently
+seam-painted models; two independently fuzzy-painted models; and separate
+support- and seam-painted models. The production contracts now admit these
+narrow cases, and the official native workflow runs mandatory acceptance
+for each. All multi-model jobs still require owned source geometry, a signed
+single-material worker request, a structurally validated 3MF, independent
+non-overlapping painted target regions and individual deposited G-code audits.
+
+The original seam-painted single-source fixture also passed positive cylinder
+and sphere infill modifiers, plus negative cylinder and cone volumes with
+separate region and seam audits. Production admission includes those primitive
+shapes, while the same post-slice checks remain fail-closed. Positive cone
+modifiers failed the regional A/B effect; negative spheres deposited inside
+the rejected volume. Rotated support and scaled fuzzy painting also failed
+source-local audits. Those failing combinations remain restricted pending
+further source/geometry investigation. No physical printer behaviour is
+inferred from this software-only evidence.
