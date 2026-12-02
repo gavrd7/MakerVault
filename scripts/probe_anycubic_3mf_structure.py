@@ -70,6 +70,30 @@ def main():
         if output.is_file() and output.stat().st_size<=32*1024*1024:
             try:
                 print("Vendor-generated 3MF structure:",summary(output),flush=True)
+                with zipfile.ZipFile(output) as archive:
+                    # These documents are authored solely from our own fixed
+                    # tetrahedron fixture in isolated CI, not user projects.
+                    for filename in ("3D/3dmodel.model",
+                                     "3D/_rels/3dmodel.model.rels",
+                                     "Metadata/model_settings.config",
+                                     "3D/Objects/tetrahedron.stl_1.model"):
+                        if filename in archive.namelist():
+                            raw = archive.read(filename)
+                            print("Native 3MF reference", filename,
+                                  raw[:3200].decode("utf-8", errors="replace"),
+                                  flush=True)
+                args=[str(binary),str(output),"--load-settings",
+                      str(paths[0])+";"+str(paths[1]),
+                      "--load-filaments",str(paths[2]),
+                      "--slice","0","--arrange","1","--ensure-on-bed",
+                      "--outputdir",str(work/"sliced")]
+                proc2=subprocess.run(args,cwd=work,env=env,timeout=120,check=False,
+                    stdout=subprocess.PIPE,stderr=subprocess.PIPE,stdin=subprocess.DEVNULL)
+                print("Vendor-generated single-material 3MF reimport/slice exit:",
+                      proc2.returncode,flush=True)
+                print("Vendor 3MF reimport G-code present:",
+                      any(p.stat().st_size>1000 for p in (work/"sliced").glob("*.gcode"))
+                      if (work/"sliced").exists() else False,flush=True)
             except (zipfile.BadZipFile,ValueError,ET.ParseError) as exc:
                 print("Vendor export inspection problem:",type(exc).__name__,flush=True)
         else:
