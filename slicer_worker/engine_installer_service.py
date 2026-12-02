@@ -928,8 +928,26 @@ class Handler(BaseHTTPRequestHandler):
                                           "rollback_available": (STORE / "previous.json").is_file()})
         return self.respond(404, {"error": "Not found"})
     def do_POST(self):
-        if self.path not in {"/install", "/rollback", "/activate", "/uninstall"} or not self.authenticated():
+        if self.path not in {"/install", "/rollback", "/activate", "/uninstall", "/native-profiles"} or not self.authenticated():
             return self.respond(403, {"error": "Unauthorized"})
+        if self.path == "/native-profiles":
+            # Read-only, auth-protected native-profile IPC. Browser clients
+            # supply only exact typed selectors, never paths or URLs; the
+            # approved engine store owns the source identity.
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 2048:
+                    raise ValueError("Invalid native catalogue request size.")
+                data = json.loads(self.rfile.read(length))
+                from .anycubic_profile_service import read_installed_anycubic_catalogue
+                from .anycubic_profile_bundle import AnycubicBundleError
+                result = read_installed_anycubic_catalogue(STORE, data)
+                encoded = json.dumps(result, separators=(",", ":")).encode()
+                if len(encoded) > 4 * 1024 * 1024:
+                    raise ValueError("Native catalogue response exceeds its size limit.")
+                return self.respond(200, result)
+            except (ValueError, TypeError, OSError, UnicodeError):
+                return self.respond(422, {"error": "Native installed profile selection unavailable."})
         if self.path == "/rollback":
             try:
                 return self.respond(202, {"operation": start_rollback()})
