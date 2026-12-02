@@ -81,7 +81,7 @@ class ElegooCombinedCanvasEligibilityTests(SimpleTestCase):
 
 
 class ElegooCombinedSemanticEligibilityTests(SimpleTestCase):
-    def test_native_verified_pairs_only(self):
+    def test_native_verified_pairs_and_three_channels(self):
         from core.slicer_elegoo_combined import eligible_elegoo_combined_semantics
         paint = {"version": 2, "regions": [{"slot": 0}]}
         for key in ("support_paint", "seam_paint"):
@@ -93,9 +93,15 @@ class ElegooCombinedSemanticEligibilityTests(SimpleTestCase):
             self.assertFalse(eligible_elegoo_combined_semantics(
                 {**obj, key: {"version": 2, "regions": [{"slot": 1}]}},
                 version="1.5.3.5", multimaterial=False))
-        self.assertFalse(eligible_elegoo_combined_semantics(
-            {"support_paint": paint, "seam_paint": paint, "fuzzy_skin_paint": paint},
-            version="1.5.3.5", multimaterial=False))
+        for keys in (("support_paint", "seam_paint"),
+                     ("support_paint", "seam_paint", "fuzzy_skin_paint")):
+            self.assertTrue(eligible_elegoo_combined_semantics(
+                {key: paint for key in keys},
+                version="1.5.3.5", multimaterial=False))
+            self.assertFalse(eligible_elegoo_combined_semantics(
+                {**{key: paint for key in keys},
+                 "support_paint": {"version": 2, "regions": [{"slot": 1}]}},
+                version="1.5.3.5", multimaterial=False))
 
 
 class ElegooInfillAndPaintQualificationTests(SimpleTestCase):
@@ -151,9 +157,11 @@ class ElegooSeamPositiveModifierEligibilityTests(SimpleTestCase):
             return eligible_elegoo_seam_modifier(items, version=version,
                                                    multimaterial=multi)
         self.assertTrue(ok([row]))
+        for shape in ("cylinder", "sphere"):
+            self.assertTrue(ok([{**row, "modifier_volumes": [{**volume, "shape": shape}]}]))
         for change in (
             {"modifier_volumes": [{**volume, "kind": "negative", "settings": {}}]},
-            {"modifier_volumes": [{**volume, "shape": "sphere"}]},
+            {"modifier_volumes": [{**volume, "shape": "cone"}]},
             {"modifier_volumes": [volume, {**volume, "id": str(uuid.uuid4())}]},
             {"modifier_volumes": [{**volume, "settings": {"wall_loops": 3}}]},
             {"seam_paint": {"version": 2, "regions": [{"slot": 1}]}},
@@ -193,6 +201,10 @@ class ElegooSeamModifierFirstAdmissionGuardTests(SimpleTestCase):
         from core.slicer_elegoo_combined import eligible_elegoo_seam_negative
         self.assertTrue(eligible_elegoo_seam_negative(
             [negative], version="1.5.3.5", multimaterial=False))
+        for shape in ("cylinder", "cone"):
+            self.assertTrue(eligible_elegoo_seam_negative(
+                [{**negative, "modifier_volumes": [{**negative["modifier_volumes"][0], "shape": shape}]}],
+                version="1.5.3.5", multimaterial=False))
         # The candidate may be attempted; two independent real-G-code audits
         # remain mandatory and reject the 16mm native case.
         self.assertTrue(validate_native_modifier_execution(
