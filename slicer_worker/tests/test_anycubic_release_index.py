@@ -32,6 +32,14 @@ class AnycubicReleaseIndexTests(unittest.TestCase):
         self.assertEqual(matches[0]["download_url"],
                          "https://cdn-universe-slicer.anycubic.com/" + FILENAME)
 
+
+    def test_apt_root_relative_filename(self):
+        root_relative = FILENAME.removeprefix("prod/")
+        result = parse_packages_index(record(Filename=root_relative))[0]
+        self.assertEqual(result["filename"], root_relative)
+        self.assertEqual(result["download_url"],
+                         "https://cdn-universe-slicer.anycubic.com/" + FILENAME)
+
     def test_rejects_malicious_metadata(self):
         for overrides in (
             {"Filename": "../evil.deb"},
