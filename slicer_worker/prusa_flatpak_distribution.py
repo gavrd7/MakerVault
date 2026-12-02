@@ -96,10 +96,14 @@ def ensure_flathub(store: Path) -> None:
     # Never silently honor an earlier local remote named "flathub" that
     # points to an untrusted repository.
     rows = run_flatpak(store, [
-        "remotes", "--columns=name,url"], timeout=15).splitlines()
-    remotes = [row.split() for row in rows if row.split() and row.split()[0] == "flathub"]
-    if len(remotes) != 1 or len(remotes[0]) < 2 or remotes[0][1] != FLATHUB_URL:
-        raise ValueError("Official Flathub repository origin changed.")
+        "remotes", "--columns=name,url,options"], timeout=15).splitlines()
+    remotes = [row.split() for row in rows
+               if row.split() and row.split()[0] == "flathub"]
+    if (len(remotes) != 1 or len(remotes[0]) < 2
+            or remotes[0][1] != FLATHUB_URL
+            or any(flag in " ".join(remotes[0][2:]).lower()
+                   for flag in ("no-gpg-verify", "disabled", "oci"))):
+        raise ValueError("Official Flathub repository origin or signature policy changed.")
 
 
 def discover_official_prusa(store: Path) -> dict:
