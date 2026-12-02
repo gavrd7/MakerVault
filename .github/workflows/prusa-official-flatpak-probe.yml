@@ -139,6 +139,48 @@ jobs:
           print("Official upstream Prusa generated", result["positive_e_moves"],
                 "strictly audited positive-E XY extrusion moves")
           PY
+      - name: Verify existing MakerVault three-profile native Prusa CLI contract
+        run: |
+          set -euo pipefail
+          export PRUSA_PROFILE_PROBE="$RUNNER_TEMP/prusa-native-probe"
+          location="$(flatpak info --user --show-location com.prusa3d.PrusaSlicer)"
+          export PRUSA_NATIVE_VENDOR="$location/files/share/PrusaSlicer/profiles/PrusaResearch.ini"
+          python3 - <<'PY'
+          import os, hashlib
+          from pathlib import Path
+          from slicer_worker.prusa_vendor_profiles import (
+              flatten_prusa_vendor_preset, validate_flat_prusa_preset)
+          directory=Path(os.environ["PRUSA_PROFILE_PROBE"])
+          vendor=Path(os.environ["PRUSA_NATIVE_VENDOR"]).read_bytes()
+          digest=hashlib.sha256(vendor).hexdigest()
+          profiles=(("printer","Original Prusa i3 MK2S","printer.ini"),
+                    ("filament","Generic PLA","filament.ini"),
+                    ("print","0.20mm NORMAL","process.ini"))
+          for kind,name,filename in profiles:
+              result=flatten_prusa_vendor_preset(
+                  vendor,kind=kind,name=name,expected_sha256=digest)
+              validate_flat_prusa_preset(result,kind=kind)
+              (directory/filename).write_bytes(result)
+          PY
+          timeout 180s flatpak run --user --unshare=network --nofilesystem=home \
+            --filesystem="$PRUSA_PROFILE_PROBE" \
+            --command=prusa-slicer com.prusa3d.PrusaSlicer \
+            --load "$PRUSA_PROFILE_PROBE/printer.ini" \
+            --load "$PRUSA_PROFILE_PROBE/filament.ini" \
+            --load "$PRUSA_PROFILE_PROBE/process.ini" \
+            --export-gcode --output "$PRUSA_PROFILE_PROBE/qualified.gcode" \
+            "$PRUSA_PROFILE_PROBE/cube.stl"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from slicer_worker.prusa_gcode_audit import audit_prusa_positive_e
+          output=Path(os.environ["PRUSA_PROFILE_PROBE"])/"qualified.gcode"
+          proof=audit_prusa_positive_e(output.read_bytes())
+          if proof["positive_e_moves"] < 20:
+              raise SystemExit("Official Prusa failed MakerVault profile-bound extrusion audit")
+          print("PASS: official upstream Prusa with three existing MakerVault native presets",
+                proof["positive_e_moves"],"actual positive-E toolpaths")
+          PY
       - name: Summarize integration boundary
         run: |
           echo 'Official Flathub 2.9.7 real STL slicing with restricted network and positive-E G-code audit passed.' >> "$GITHUB_STEP_SUMMARY"
