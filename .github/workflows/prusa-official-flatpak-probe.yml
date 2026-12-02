@@ -203,6 +203,36 @@ jobs:
           timeout 30s "$binary" --help > "$RUNNER_TEMP/prusa-direct-help.txt" 2>&1
           grep -q -- '--export-gcode' "$RUNNER_TEMP/prusa-direct-help.txt"
           echo "PASS: official Flatpak app binary is directly CLI-executable on host"
+      - name: Research official Prusa executable in existing generic MakerVault worker
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          app="$(flatpak info --user --show-location com.prusa3d.PrusaSlicer)"
+          work="$RUNNER_TEMP/prusa-native-probe"
+          chmod 0777 "$work"
+          docker build --file slicer_worker/Dockerfile.generic \
+            --tag prusa-upstream-generic:research .
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 2g \
+            --user 10001:10001 --env HOME=/tmp --env TMPDIR=/tmp \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$app/files:/opt/upstream-prusa:ro" \
+            --volume "$work:/work:rw" \
+            --entrypoint /opt/upstream-prusa/bin/prusa-slicer \
+            prusa-upstream-generic:research \
+            --load /work/printer.ini --load /work/filament.ini \
+            --load /work/process.ini --export-gcode \
+            --output /work/generic-worker.gcode /work/cube.stl
+          python3 - "$work/generic-worker.gcode" <<'PY'
+          import sys
+          from pathlib import Path
+          from slicer_worker.prusa_gcode_audit import audit_prusa_positive_e
+          proof = audit_prusa_positive_e(Path(sys.argv[1]).read_bytes())
+          if proof["positive_e_moves"] < 20:
+              raise SystemExit("Generic worker failed original Prusa G-code acceptance")
+          print("PASS: official untouched Prusa binary inside generic MakerVault worker",
+                proof["positive_e_moves"],"real positive-E moves")
+          PY
       - name: Research official Flatpak under unprivileged read-only Docker worker
         continue-on-error: true
         run: |
