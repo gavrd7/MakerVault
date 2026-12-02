@@ -89,8 +89,9 @@ def main():
         if not model_file.is_file():
             raise NativeFixtureError("MakerVault test STL unavailable.")
         runtime = base / "squashfs-root/AppRun"
+        headless = os.environ.get("ANYCUBIC_PROBE_HEADLESS") == "offscreen"
         args = [
-            "xvfb-run", "-a", str(runtime),
+            *([] if headless else ["xvfb-run", "-a"]), str(runtime),
             "--slice", "0", "--arrange", "1", "--ensure-on-bed",
             "--load-settings", str(profiles[0]) + ";" + str(profiles[1]),
             "--load-filaments", str(profiles[2]),
@@ -101,7 +102,9 @@ def main():
         env = os.environ.copy()
         env.update({"HOME": str(work), "XDG_CONFIG_HOME": str(work / "config"),
                     "XDG_CACHE_HOME": str(work / "cache"), "LC_ALL": "C",
-                    "WEBKIT_DISABLE_DMABUF_RENDERER": "1"})
+                    "WEBKIT_DISABLE_DMABUF_RENDERER": "1",
+                    "QT_QPA_PLATFORM": "offscreen" if headless else "xcb",
+                    "QT_OPENGL": "software", "LIBGL_ALWAYS_SOFTWARE": "1"})
         try:
             result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     stdin=subprocess.DEVNULL, timeout=150, check=False, env=env)
@@ -127,6 +130,7 @@ def main():
         print("Native G-code detected:", valid, flush=True)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as report:
             report.write("### Kobra X native single-material fixture (unapproved test runtime)\n\n")
+            report.write("- Headless mode: {}\n".format("offscreen" if headless else "xvfb"))
             report.write("- CLI status: {}\n- G-code detected: {}\n".format(
                 result.returncode, valid))
         return 0 if result.returncode == 0 and valid else 1
