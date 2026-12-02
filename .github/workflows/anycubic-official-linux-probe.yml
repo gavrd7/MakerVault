@@ -27,6 +27,7 @@ jobs:
             slicer_worker.tests.test_anycubic_worker_contract \
             slicer_worker.tests.test_anycubic_native_command \
             slicer_worker.tests.test_anycubic_inert_scripts \
+            slicer_worker.tests.test_anycubic_material_audit \
             slicer_worker.tests.test_anycubic_installer_lifecycle \
             slicer_worker.tests.test_anycubic_native_staging \
             slicer_worker.tests.test_anycubic_release_index \
