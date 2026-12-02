@@ -110,8 +110,9 @@ def stage_official_prusa(
         if len(loaders) < 1:
             raise ValueError("Official Prusa runtime interpreter is missing.")
         loader = loaders[0]
-        if not binary.read_bytes()[:5] == b"\x7fELF\x02":
-            raise ValueError("Official Prusa executable is not Linux AMD64.")
+        with binary.open("rb") as source:
+            if source.read(5) != bytes([127, 69, 76, 70, 2]):
+                raise ValueError("Official Prusa executable is not Linux AMD64.")
         expected_binary = Path(installed_binary)
         if (expected_binary.as_posix() !=
                 f"/opt/engine-store/versions/prusaslicer/{version}/flatpak-app/bin/prusa-slicer"):
@@ -134,8 +135,7 @@ def stage_official_prusa(
         make_runtime_worker_readable(
             staging, required_executables=(
                 "flatpak-app/bin/prusa-slicer",
-                metadata["loader_relative"].join(()) if False else
-                    "flatpak-runtime/" + metadata["loader_relative"]))
+                "flatpak-runtime/" + metadata["loader_relative"]))
         return metadata
     except Exception:
         # Caller owns atomic staging cleanup; never publish partial files.
