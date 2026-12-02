@@ -54,6 +54,11 @@ jobs:
           print("Qualified upstream Prusa version:", metadata.version)
           print("Official Flathub OSTree commit:", metadata.ostree_commit)
           PY
+      - name: Diagnose official Flathub remote metadata fields
+        run: |
+          set -euo pipefail
+          flatpak remote-info --user flathub com.prusa3d.PrusaSlicer | head -55
+          flatpak remote-info --user --log flathub com.prusa3d.PrusaSlicer | head -50
       - name: Validate official Flatpak version catalogue in isolated installer home
         run: |
           set -euo pipefail
