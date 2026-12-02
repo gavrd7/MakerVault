@@ -137,6 +137,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     return () => { cancelled = true; };
   }, [form.engine, form.printer_profile_id]);
   const [profileModal, setProfileModal] = useState("");
+  const [engineLifecyclePending, setEngineLifecyclePending] = useState(false);
   const [managingSavedProfiles, setManagingSavedProfiles] = useState(false);
   const [profileRemoveError, setProfileRemoveError] = useState("");
   const [profileRemoveNotice, setProfileRemoveNotice] = useState("");
@@ -756,10 +757,14 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   // reloading drafts or resetting user-authored geometry.
   const refreshEngineInstallation = useCallback(async () => {
     try {
-      const [catalogue, native] = await Promise.all([
+      const [catalogue, native, lifecycle] = await Promise.all([
         apiFetch("/api/printing/slicer/engines/"),
         apiFetch("/api/printing/slicer/profiles/"),
+        apiFetch("/api/printing/slicer/engines/operations/").catch(() => null),
       ]);
+      if (lifecycle) setEngineLifecyclePending(
+        (lifecycle.operations || []).some(operation =>
+          ["queued", "running", "downloading", "installing", "activating"].includes(operation.status)));
       const nextEngines = catalogue.engines || [];
       setEngines(nextEngines);
       setCanVerifyProfiles(catalogue.can_verify_profiles === true);
@@ -778,6 +783,14 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       setError(err.message || "Could not refresh slicer capabilities and native profiles.");
     }
   }, []);
+
+  // Continue observing an in-flight engine operation if the manager modal
+  // closes, then reconcile the installed version/capabilities on completion.
+  useEffect(() => {
+    if (!engineLifecyclePending) return undefined;
+    const timer = window.setInterval(() => { refreshEngineInstallation(); }, 2500);
+    return () => window.clearInterval(timer);
+  }, [engineLifecyclePending, refreshEngineInstallation]);
 
   async function loadSavedDraft(job) {
     if (!job) return;
