@@ -77,3 +77,14 @@ test("engine installs and removals refresh version, capability and native profil
   assert.match(workbench,/setProfiles\(native\.profiles \|\| \[\]\)/);
   assert.match(workbench,/engine_version: active,/);
 });
+
+test("profile browser selects a known native model and avoids redundant installer lookup", () => {
+  assert.match(workbench,/setOfficialModel\(suggestOfficialModel\(selectedPrinter, models\)\)/);
+  const start=workbench.indexOf("async function openOfficialSearch(");
+  const end=workbench.indexOf("async function removeProfile(",start);
+  const open=workbench.slice(start,end);
+  assert.ok(open.includes('engines.find(row => row.key === form.engine && row.available)?.installed_version'));
+  assert.ok(open.indexOf('let targetVersion = engines.find') <
+    open.indexOf('await apiFetch("/api/printing/slicer/engines/operations/")'));
+  assert.ok(open.includes('if (!targetVersion)'));
+});
