@@ -1,0 +1,90 @@
+"""Structural regression tests for Anycubic's internal project adapter."""
+import io
+import json
+import unittest
+import zipfile
+from xml.etree import ElementTree as ET
+
+from slicer_worker.anycubic_native_project import pack_anycubic_project
+from slicer_worker.runner import WorkerError
+
+NS = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
+
+
+def fixture():
+    root = ET.Element(NS + "model", {"unit": "millimeter"})
+    resources = ET.SubElement(root, NS + "resources")
+    build = ET.SubElement(root, NS + "build")
+    config = ET.Element("config")
+    plate = ET.Element("plate")
+    ET.SubElement(plate, "metadata", {"key": "plater_id", "value": "1"})
+    for i in (1, 2):
+        ident = str(i)
+        obj = ET.SubElement(resources, NS + "object", {"id": ident, "type": "model"})
+        mesh = ET.SubElement(obj, NS + "mesh")
+        verts = ET.SubElement(mesh, NS + "vertices")
+        for x, y, z in ((0,0,0),(10,0,0),(0,10,0),(0,0,10)):
+            ET.SubElement(verts, NS + "vertex", dict(zip(("x","y","z"), map(str,(x,y,z)))))
+        faces = ET.SubElement(mesh, NS + "triangles")
+        for face in ((0,2,1),(0,1,3),(1,2,3),(2,0,3)):
+            ET.SubElement(faces, NS + "triangle", dict(zip(("v1","v2","v3"),map(str,face))))
+        ET.SubElement(build, NS + "item", {"objectid":ident,"transform":f"1 0 0 0 1 0 0 0 1 {40*i} 100 0"})
+        options = ET.SubElement(config,"object",{"id":ident})
+        ET.SubElement(options,"metadata",{"key":"extruder","value":ident})
+        instance = ET.SubElement(plate,"model_instance")
+        for key,value in (("object_id",ident),("instance_id","0"),("identify_id",ident)):
+            ET.SubElement(instance,"metadata",{"key":key,"value":value})
+    config.append(plate)
+    out = io.BytesIO()
+    with zipfile.ZipFile(out,"w",compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("3D/3dmodel.model",ET.tostring(root))
+        archive.writestr("Metadata/model_settings.config",ET.tostring(config))
+        archive.writestr("[Content_Types].xml",'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>')
+        archive.writestr("_rels/.rels",'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>')
+    return out.getvalue()
+
+
+class AnycubicNativeProjectTests(unittest.TestCase):
+    def setUp(self):
+        self.printer = {"name":"Test machine","printer_model":"Test model",
+                        "printable_height":"250","printable_area":["0x0","250x0","250x250","0x250"],
+                        "nozzle_diameter":["0.4"]}
+        self.process = {"name":"Test process"}
+        self.filaments = [{"name":f"Material {i}","filament_type":["PLA"],
+                          "filament_diameter":["1.75"],"filament_id":f"PLA{i}",
+                          "filament_colour":[c]} for i,c in enumerate(("#123456","#ABCDEF"))]
+
+    def convert(self, source, version="2.0.0.7"):
+        return pack_anycubic_project(source,self.printer,self.process,self.filaments,version=version)
+
+    def test_native_project_preserves_placement_and_palette(self):
+        source = fixture()
+        converted = self.convert(source, version="2.0.0.8")
+        with zipfile.ZipFile(io.BytesIO(converted)) as archive:
+            settings = json.loads(archive.read("Metadata/project_settings.config"))
+            self.assertEqual(settings["filament_colour"],["#123456","#ABCDEF"])
+            self.assertEqual(settings["version"],"2.0.0.8")
+            self.assertEqual(settings["filament_settings_id"],["Material 0","Material 1"])
+            self.assertEqual(settings["printer_model"],"Test model")
+            root = ET.fromstring(archive.read("3D/3dmodel.model"))
+            items = root.findall("./"+NS+"build/"+NS+"item")
+            self.assertEqual([i.get("transform") for i in items],
+                             ["1 0 0 0 1 0 0 0 1 40 100 0","1 0 0 0 1 0 0 0 1 80 100 0"])
+            config = ET.fromstring(archive.read("Metadata/model_settings.config"))
+            self.assertEqual([o.find("metadata[@key='extruder']").get("value") for o in config.findall("object")],["1","2"])
+            self.assertEqual(len([n for n in archive.namelist() if n.startswith("3D/Objects/")]),2)
+
+    def test_external_archive_cannot_be_resubmitted(self):
+        with self.assertRaises(WorkerError):
+            self.convert(self.convert(fixture()))
+
+    def test_invalid_version_refused(self):
+        with self.assertRaises(WorkerError):
+            self.convert(fixture(),version="../unexpected")
+
+    def test_untrusted_archive_member_refused(self):
+        data = io.BytesIO(fixture())
+        with zipfile.ZipFile(data,"a") as archive:
+            archive.writestr("../unexpected","bad")
+        with self.assertRaises(WorkerError):
+            self.convert(data.getvalue())
