@@ -365,8 +365,8 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
     if allow_elegoo_colour_layer_ranges and (
             layer_ranges is None or len(objects) != 1
             or used_native_paint_channels != {"paint_color"}
-            or (native_tool_count == 4 and painted_native_tools != {0, 1, 2})):
-        raise WorkerError("Elegoo two-colour layers require original colour paint and layer bands.")
+            or (native_tool_count == 4 and painted_native_tools != {1, 2, 3})):
+        raise WorkerError("Elegoo colour layers require original colour paint, complete native painted tools, and layer bands.")
     if elegoo_research_colour_semantic is not None and (
             used_native_paint_channels != {"paint_color", elegoo_research_colour_semantic}):
         raise WorkerError("Elegoo CANVAS research requires both selected paint channels.")
