@@ -111,10 +111,27 @@ non-overlapping painted target regions and individual deposited G-code audits.
 
 The original seam-painted single-source fixture also passed positive cylinder
 and sphere infill modifiers, plus negative cylinder and cone volumes with
-separate region and seam audits. Production admission includes those primitive
-shapes, while the same post-slice checks remain fail-closed. Positive cone
-modifiers failed the regional A/B effect; negative spheres deposited inside
-the rejected volume. Rotated support and scaled fuzzy painting also failed
-source-local audits. Those failing combinations remain restricted pending
-further source/geometry investigation. No physical printer behaviour is
-inferred from this software-only evidence.
+separate region and seam audits. Production admission includes these primitive
+shapes while the same post-slice checks remain fail-closed.
+
+A later independent A/B pass proved rotated support painting at exactly 90
+degrees (31 positive-E support moves below the source mask), and uniformly
+scaled fuzzy painting at exactly 120 percent (5,566 painted short-wall moves).
+The source-space auditors now handle the trusted CC2 nozzle offset and the
+3MF object's scale. Production admission is limited to one unmodified,
+single-material source with those exact transforms and requires its existing
+owner-bound facet/geometry checks and actual deposited-G-code audit.
+
+The modifier sweep demonstrated one positive cone with a native 50% infill
+override at the original 20 mm or 24 mm width/depth and one negative 6 mm
+sphere cutter with the original 8 mm height and placement. Larger negative
+spheres (10/12/16 mm) still deposited into the intended void; a 12/16 mm cone
+failed the regional A/B effect. Only the independently verified dimensions
+and settings are now admitted, and production G-code audits still fail closed.
+Arbitrary multi-part modifiers, arbitrary rotations/scales and simultaneous
+material/painting modifications remain unqualified.
+
+The separate experimental native matrix tests other rotations and scales
+and a three-model paint plate; none of these broader cases is enabled until
+the evidence and corresponding production contract are reviewed. No physical
+printer behaviour is inferred from this software-only evidence.
