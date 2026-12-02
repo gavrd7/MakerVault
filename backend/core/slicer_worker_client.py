@@ -363,13 +363,13 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                 or engine != "elegooslicer" or version != "1.5.3.5"
                 or model_format != "3mf"
                 or not isinstance(filament_profiles, (list, tuple))
-                or len(filament_profiles) != 2 or native_modifier_project
+                or len(filament_profiles) not in (2, 4) or native_modifier_project
                 or snapmaker_painted_project or elegoo_colour_support_project
                 or elegoo_colour_semantic_project is not None
                 or elegoo_multi_support_project or elegoo_seam_modifier_project
                 or creality_native_project or orca_streamed_plate
                 or creality_model_stls is not None or creality_tool_ids is not None):
-            raise SlicerWorkerError("Unverified Elegoo two-colour variable-layer transport.")
+            raise SlicerWorkerError("Unverified Elegoo colour variable-layer transport.")
         payload["elegoo_colour_layer_project"] = True
     if elegoo_colour_support_project:
         if (elegoo_colour_support_project is not True
