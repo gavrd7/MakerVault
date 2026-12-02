@@ -54,6 +54,7 @@ class OfficialPrusaInstallLifecycleTests(unittest.TestCase):
             patch.object(installer, "STORE", self.store),
             patch.object(installer, "ensure_flathub"),
             patch.object(installer, "discover_official_prusa", return_value=self.release),
+            patch.object(installer, "discover_official_prusa_versions", return_value=[self.release]),
             patch.object(installer, "run_flatpak", return_value=""),
             patch.object(installer, "installed_official_prusa", return_value=(
                 self.app_info, str(self.app), self.runtime_info, str(self.runtime))),
