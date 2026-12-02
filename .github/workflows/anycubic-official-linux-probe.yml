@@ -123,6 +123,11 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}
         run: python3 "$GITHUB_WORKSPACE/scripts/probe_anycubic_3mf_structure.py"
+      - name: Native exported four-tool 3MF project reimport research
+        working-directory: /tmp/anycubic-feasibility
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: python3 "$GITHUB_WORKSPACE/scripts/probe_anycubic_native_four_tool_export.py"
       - name: Kobra X strict multi-object 3MF four-tool research
         working-directory: /tmp/anycubic-feasibility
         env:
