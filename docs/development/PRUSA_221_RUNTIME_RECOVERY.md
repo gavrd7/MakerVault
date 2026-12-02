@@ -88,11 +88,33 @@ but are **not** valid pins for a Flatpak download or its OSTree commit.
   painting and printer-specific features, nor compatibility with the
   production read-only network-isolated worker UID.
 
-Next tests require the standard MakerVault positive-E G-code auditor,
-network-disabled Flatpak execution and discovery/validation of the
-publisher's `PrusaResearch.ini` profiles. These checks must pass before
-implementing a new engine-store provenance format or replacing the active
-installer catalogue.
+Subsequent native CI also passed:
+- With Flatpak network access disabled, MakerVault's strict positive-E
+  G-code auditor counted **3,157 positive XY extrusion moves**.
+- The official Flathub application includes
+  `share/PrusaSlicer/profiles/PrusaResearch.ini` with SHA-256
+  `a6155d92471d3b0ae11bed051bb04a4c1157fd6b05fef22416eafd12bce9c839`,
+  matching the existing reviewed MakerVault vendor-profile digest exactly.
+- MakerVault's existing printer, filament and print preset inheritance/flat
+  INI importer accepted the publisher bundle without changes.
+- The unchanged native Prusa CLI accepted all three individually flattened
+  MakerVault profiles and deposited **3,737** audited positive-E XY moves.
+
+The first unprivileged, networkless, read-only Docker trial could not open
+the host Flatpak **user installation repository** due to permissions. This
+is a real engine-store sharing boundary, not evidence of broken native
+slicing. A follow-up experiment copies the verified Flathub deployment
+to a worker-readable, read-only mount. Do not weaken the real worker,
+grant Docker privileges or assume nested sandbox execution succeeds.
+
+A new `prusa_flatpak_identity.py` module rejects incorrect app refs,
+non-stable branches, non-Flathub remote origin, non-x86_64 builds, invalid
+commit hashes and duplicate identity fields. It is **metadata admission only**;
+production must also verify the actual OSTree commit and remote signature.
+
+No changes to the production installer are authorized until the networkless
+unprivileged worker has passed, followed by native painting/MMU/XL and
+engine install/switch/rollback tests.
 
 ## Status
 
