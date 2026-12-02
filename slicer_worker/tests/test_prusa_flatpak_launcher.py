@@ -84,6 +84,7 @@ class UpstreamPrusaLoaderContractTests(unittest.TestCase):
             official_prusa_exec_prefix(self.binary)
 
         self.publish()
+        self.binary.chmod(0o755)
         self.binary.write_bytes(b"modified Prusa binary")
         with self.assertRaises(PrusaFlatpakLaunchError):
             official_prusa_exec_prefix(self.binary)
