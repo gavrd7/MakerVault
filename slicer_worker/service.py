@@ -515,7 +515,7 @@ def _decode_payload(payload):
                     "elegoo_seam_modifier_project", "elegoo_seam_negative_project",
                     "creality_native_project", "orca_streamed_plate",
                     "creality_model_stls", "creality_tool_ids"))):
-            raise WorkerError("Unverified Elegoo two-source semantic contract.")
+            raise WorkerError("Unverified Elegoo independent multi-source semantic contract.")
         from .elegoo_multi_semantic_validation import validate_elegoo_multi_semantic_3mf
         # Common archive and geometry limits run in the standard 3MF path below.
         kinds = validate_elegoo_multi_semantic_3mf(files["model"])
