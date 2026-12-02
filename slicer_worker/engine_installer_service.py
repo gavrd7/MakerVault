@@ -82,6 +82,14 @@ APPROVED_ORCA = {
 }
 REVIEWED_ORCA_VERSION = "2.5.0"
 REVIEWED_ORCA_SHA256 = EXPECTED_ORCA_SHA
+REVIEWED_ORCA_253_VERSION = "2.5.3"
+REVIEWED_ORCA_253_SHA256 = "ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b"
+REVIEWED_ORCA_253_TAG = "orcaslicer-2.5.3-mv1"
+REVIEWED_ORCA_253_ASSET = "OrcaSlicer_Linux_V2.5.3_MakerVault.AppImage"
+# This is the independently compiled, K1/K2/two-tool tested MakerVault
+# candidate, NOT the unpatched official OrcaSlicer 2.5.3 AppImage.
+# Only an explicitly published, digest-matched MakerVault release is listed.
+
 # Dockerfile.generic is based on the exact approved, immutable reviewed
 # Orca bootstrap image. The installer runs from that image too: reinstallation
 # copies its own bundled AppImage after checking the audited checksum.
@@ -438,6 +446,47 @@ def release_catalogue():
             reviewed = _reviewed_orca_release()
             if reviewed is not None:
                 releases.append(reviewed)
+            # The reviewed 2.5.3 executable is published separately from
+            # official Orca binaries. Refuse any missing, draft, prerelease,
+            # replaced, or digest-mismatched asset: never fall back upstream.
+            try:
+                mv_repo = "gavrd7/MakerVault"
+                mv_tag = REVIEWED_ORCA_253_TAG
+                with _request(
+                    f"https://api.github.com/repos/{mv_repo}/releases/tags/{mv_tag}"
+                ) as response:
+                    mv_release = json.load(response)
+                if (isinstance(mv_release, dict)
+                        and mv_release.get("tag_name") == mv_tag
+                        and mv_release.get("draft") is False
+                        and mv_release.get("prerelease") is False):
+                    asset_url = (
+                        f"https://github.com/{mv_repo}/releases/download/"
+                        f"{mv_tag}/{REVIEWED_ORCA_253_ASSET}"
+                    )
+                    candidates = [
+                        asset for asset in mv_release.get("assets", [])
+                        if isinstance(asset, dict)
+                        and asset.get("name") == REVIEWED_ORCA_253_ASSET
+                        and asset.get("browser_download_url") == asset_url
+                        and asset.get("digest") ==
+                            "sha256:" + REVIEWED_ORCA_253_SHA256
+                        and type(asset.get("size")) is int
+                        and 10_000_000 <= asset["size"] <= MAX_BYTES
+                    ]
+                    if len(candidates) == 1:
+                        releases.append({
+                            "engine": engine, "version": REVIEWED_ORCA_253_VERSION,
+                            "bundle_sha256": REVIEWED_ORCA_253_SHA256,
+                            "bundle_url": asset_url,
+                            "binary_sha256": REVIEWED_ORCA_253_SHA256,
+                            "architecture": "linux/amd64",
+                            "notes": "MakerVault-reviewed OrcaSlicer 2.5.3 (K2 30 mm compatible)",
+                            "asset_size": candidates[0]["size"],
+                            "source": "makervault-reviewed-release",
+                        })
+            except (OSError, ValueError, urllib.error.URLError):
+                pass
             for version, approved_digest in APPROVED_ORCA.items():
                 tag = "v" + version
                 asset_name = f"OrcaSlicer_Linux_AppImage_Ubuntu2404_V{version}.AppImage"
@@ -553,7 +602,19 @@ def _install(op_id, release):
     target = base / version
     stage = None
     try:
-        bundled_orca = (engine == "orcaslicer" and version == REVIEWED_ORCA_VERSION)
+        bundled_orca = (
+            engine == "orcaslicer"
+            and version == REVIEWED_ORCA_VERSION
+            and release.get("source") == "bundled-reviewed-image"
+        )
+        if engine == "orcaslicer" and version == REVIEWED_ORCA_253_VERSION:
+            if (release.get("source") != "makervault-reviewed-release"
+                    or release.get("bundle_sha256") != REVIEWED_ORCA_253_SHA256
+                    or release.get("binary_sha256") != REVIEWED_ORCA_253_SHA256
+                    or release.get("bundle_url") != (
+                        "https://github.com/gavrd7/MakerVault/releases/download/"
+                        + REVIEWED_ORCA_253_TAG + "/" + REVIEWED_ORCA_253_ASSET)):
+                raise ValueError("Reviewed Orca 2.5.3 release identity is not approved.")
         _write_operation(op_id, status="verifying" if bundled_orca else "downloading",
                          progress=2, message=("Checking bundled MakerVault-reviewed Orca"
                                               if bundled_orca else "Downloading official release"))
