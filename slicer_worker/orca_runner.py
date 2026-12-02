@@ -139,7 +139,7 @@ def _bounded_stderr(stream, tail, limit=8192, head=None):
         stream.close()
 
 
-def _native_json(path):
+def _native_json(path, *, native_family="orca"):
     try:
         text = path.read_text(encoding="utf-8-sig")
         value = json.loads(text)
@@ -161,6 +161,16 @@ def _native_json(path):
             for key in list(node):
                 normalized = str(key).strip().lower()
                 if normalized in SCRIPT_KEYS:
+                    # Anycubic's bundled presets can declare an *empty*
+                    # post-process field. Remove only an empty declaration
+                    # from the private worker scratch copy; never execute or
+                    # permit a nonempty script, command or callable.
+                    if (native_family == "anycubic" and
+                            (node[key] is None or node[key] == "" or
+                             node[key] == [])):
+                        del node[key]
+                        sanitized = True
+                        continue
                     raise WorkerError("Unsafe Orca profile command or network setting.")
                 if normalized in NETWORK_KEYS:
                     del node[key]
@@ -301,7 +311,7 @@ def orca_command(binary: Path, workdir: Path, *,
         for name in ("printer.json", "filament.json", "process.json")
     ]
     for item in profiles:
-        _native_json(item)
+        _native_json(item, native_family=native_family)
     # The worker writes an explicit ordered palette only for the bounded
     # multi-filament protocol. No globbing, arbitrary paths or user arguments.
     palette = []
@@ -313,7 +323,7 @@ def orca_command(binary: Path, workdir: Path, *,
                 raise WorkerError("Non-contiguous native filament palette.")
             break
         profile = _regular_file(workdir, path.name, MAX_PROFILE_BYTES)
-        _native_json(profile)
+        _native_json(profile, native_family=native_family)
         palette.append(profile)
     if palette and (not is_project or len(palette) < 2 or
                     profiles[1].read_bytes() != palette[0].read_bytes()):
