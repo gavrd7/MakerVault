@@ -26,7 +26,7 @@ def main():
     parser.add_argument("--apprun", type=Path, required=True)
     parser.add_argument("--profiles", type=Path, required=True)
     parser.add_argument("--case", required=True, choices=(
-        "two-seam", "two-fuzzy", "mixed-models", "rotated", "scaled"))
+        "two-seam", "two-fuzzy", "mixed-models", "three-models", "rotated", "scaled"))
     args = parser.parse_args()
     presets = native_profiles(args.profiles, "cc2")
     offset = elegoo_seam_tool_offset(presets["printer"])
@@ -34,6 +34,8 @@ def main():
         "two-seam": [("seam", -42, {}), ("seam", 42, {})],
         "two-fuzzy": [("fuzzy", -42, {}), ("fuzzy", 42, {})],
         "mixed-models": [("support", -42, {}), ("seam", 42, {})],
+        "three-models": [("seam", -55, {}), ("support", 0, {}),
+                         ("fuzzy", 55, {})],
         "rotated": [("seam", -55, {"rotation_deg": 90}),
                     ("support", 0, {"rotation_deg": 90}),
                     ("fuzzy", 55, {"rotation_deg": 90})],
