@@ -46,6 +46,25 @@ def probe_native_layout_variants(output, work, command, env):
     for name in ("Metadata/project_settings.config", "Metadata/slice_info.config"):
         print("Vendor sidecar", name, "bytes:", len(members.get(name, b"")), flush=True)
     variants = {"fixed-arrangement-control": members}
+    project = json.loads(members["Metadata/project_settings.config"])
+    # Source-reviewed CLI dereferences these before applying --load-settings.
+    # Keep diagnostics to named config fields, not arbitrary native G-code.
+    essential = ("printer_settings_id", "print_settings_id", "filament_settings_id",
+                 "printer_model", "printable_height", "printable_area",
+                 "bed_exclude_area", "inherits_group", "different_settings_to_system",
+                 "upward_compatible_machine", "print_compatible_printers",
+                 "filament_colour", "filament_type", "filament_diameter",
+                 "filament_ids", "filament_self_index", "filament_extruder_variant",
+                 "nozzle_diameter", "printer_technology", "version",
+                 "filament_map", "filament_map_mode")
+    print("Native project selected keys:", {key: project[key] for key in essential
+          if key in project}, flush=True)
+    # Replace only the project sidecar with a bounded source-derived subset
+    # to determine which settings must precede the ordinary CLI overrides.
+    minimal = {key: project[key] for key in essential if key in project}
+    variants["minimal-project-settings"] = {
+        **members, "Metadata/project_settings.config": json.dumps(minimal).encode()}
+
     if len(items) == 4 and sorted(assignments.values()) == [1, 2, 3, 4]:
         for item in items:
             tool = assignments[item.get("objectid")]
@@ -57,6 +76,8 @@ def probe_native_layout_variants(output, work, command, env):
         model.set("xmlns:BambuStudio", "http://schemas.bambulab.com/package/2021")
         placed = {**members, model_name: ET.tostring(model, encoding="utf-8", xml_declaration=True)}
         variants["fixed-source-positions"] = placed
+        variants["fixed-minimal-project-settings"] = {
+            **placed, "Metadata/project_settings.config": json.dumps(minimal).encode()}
         # Test each sidecar independently to identify the minimal safe format.
         # Never use these altered archives in production.
         for name in ("Metadata/project_settings.config", "Metadata/slice_info.config"):
@@ -83,7 +104,7 @@ def probe_native_layout_variants(output, work, command, env):
                 raw = files[0].read_bytes()
                 moving = verify_multi_material_output(raw, {0, 1, 2, 3})
                 print("Native layout variant moving extrusion:", label, moving, flush=True)
-                if label != "fixed-arrangement-control":
+                if label not in ("fixed-arrangement-control", "minimal-project-settings"):
                     audit = audit_kobra_x_four_object_deposition(raw)
                     print("Native layout variant source-local deposits:", label,
                           audit["model_tool_positive_moves"], flush=True)
