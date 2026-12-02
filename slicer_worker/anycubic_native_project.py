@@ -188,7 +188,9 @@ def pack_anycubic_project(source, printer, process, filaments, *, version, seman
             metadata(instance, key, value)
     if ranges is not None:
         layer_root = ET.fromstring(ranges)
-        object_ids = {item.get("objectid"): str(2 * index) for index, item in enumerate(items, 1)}
+        # Anycubic upstream importer indexes ranges by one-based model order,
+        # rather than the external component's resource identifier.
+        object_ids = {item.get("objectid"): str(index) for index, item in enumerate(items, 1)}
         for layer in layer_root:
             layer.set("id", object_ids[layer.get("id")])
         ranges = ET.tostring(layer_root)
