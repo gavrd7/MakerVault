@@ -1349,7 +1349,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   }
 
   async function inspectProfile(profile) {
-    if (profile.engine !== "orcaslicer") return;
+    if (!["orcaslicer", "anycubicslicernext"].includes(profile.engine)) return;
     setError("");
     setProfileLineages(current => ({ ...current, [profile.id]: { checking: true } }));
     try {
@@ -2574,7 +2574,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
               </small>}
             </div>
             {managingSavedProfiles && <div className="cameraSourceActions">
-              {profile.engine === "orcaslicer" && <button type="button" disabled={profileLineages[profile.id]?.checking} onClick={() => inspectProfile(profile)}>Check parent presets</button>}
+              {["orcaslicer", "anycubicslicernext"].includes(profile.engine) && <button type="button" disabled={profileLineages[profile.id]?.checking} onClick={() => inspectProfile(profile)}>Check parent presets</button>}
               {!isInternalNativeProfile(profile) && ["orcaslicer", "crealityprint", "bambustudio"].includes(profile.engine) && <button type="button" disabled={busy} onClick={() => openProfileEditor(profile)}>Edit as custom</button>}
               {!isInternalNativeProfile(profile) && <button type="button" disabled={busy} onClick={() => toggleProfileDefault(profile)}>
                 {profile.is_default ? "Clear default" : "Set as default"}
