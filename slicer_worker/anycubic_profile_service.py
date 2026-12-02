@@ -58,9 +58,19 @@ def read_installed_anycubic_catalogue(store, request):
     version = request.get("version")
     kind = request.get("kind")
     action = request.get("action")
-    if action not in {"search", "chain"}:
+    if action not in {"search", "chain", "models"}:
         raise AnycubicBundleError("Unsupported native catalogue operation.")
     root = _verified_root(store, version)
+    if action == "models":
+        if set(request) != {"engine", "version", "kind", "action"} or kind != "printer":
+            raise AnycubicBundleError("Invalid native printer-model discovery.")
+        _base, entries = _entries(root, version, "printer")
+        return {
+            "engine": "anycubicslicernext", "engine_version": version,
+            "kind": "printer", "source": "installed-official-vendor-runtime",
+            "models": sorted({row["name"] for row in entries}, key=str.casefold),
+            "import_status": "candidate_only",
+        }
     if action == "search":
         if set(request) - {"engine", "version", "kind", "action", "query", "offset"}:
             raise AnycubicBundleError("Search options are invalid.")
