@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 from unittest import TestCase
 
-from slicer_worker.orca_runner import orca_command
+from slicer_worker.orca_runner import orca_command, run_orca
 from slicer_worker.runner import WorkerError
 
 
@@ -38,3 +38,48 @@ class AnycubicNativeCommandTests(TestCase):
             with self.assertRaises(WorkerError):
                 orca_command(Path(name) / "missing", Path(name),
                              native_family="../../host")
+
+    def test_anycubic_companion_metadata_is_not_mistaken_for_second_gcode(self):
+        import json
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            binary = work / "emulated-native-cli"
+            binary.write_text(
+                "#!/bin/sh\\n"
+                "mkdir -p orca-output\\n"
+                "printf 'G90\\\\nG1 X1 Y1 E1\\\\n' > orca-output/plate_1.gcode\\n"
+                "printf 'unread native metadata' > orca-output/plate_1.gcode.metadata\\n"
+                "printf '{}' > orca-output/result.json\\n"
+                "exit 0\\n"
+            )
+            binary.chmod(0o700)
+            (work / "input.stl").write_bytes(
+                (Path(__file__).resolve().parents[1] / "fixtures/tetrahedron.stl").read_bytes()
+            )
+            for name in ("printer", "filament", "process"):
+                (work / (name + ".json")).write_text(json.dumps({"name": name}))
+            completed = run_orca(binary, work, timeout_seconds=10, native_family="anycubic")
+            self.assertEqual(completed["status"], "completed")
+            self.assertIn(b"G1", (work / "output.gcode").read_bytes())
+
+    def test_orca_still_rejects_anycubic_specific_companion(self):
+        import json
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            binary = work / "emulated-native-cli"
+            binary.write_text(
+                "#!/bin/sh\\n"
+                "mkdir -p orca-output\\n"
+                "printf 'G1 X1 Y1 E1\\\\n' > orca-output/plate_1.gcode\\n"
+                "printf 'native metadata' > orca-output/plate_1.gcode.metadata\\n"
+                "exit 0\\n"
+            )
+            binary.chmod(0o700)
+            (work / "input.stl").write_bytes(
+                (Path(__file__).resolve().parents[1] / "fixtures/tetrahedron.stl").read_bytes()
+            )
+            for name in ("printer", "filament", "process"):
+                (work / (name + ".json")).write_text(json.dumps({"name": name}))
+            with self.assertRaisesRegex(WorkerError, "exactly one G-code"):
+                run_orca(binary, work, timeout_seconds=10)
