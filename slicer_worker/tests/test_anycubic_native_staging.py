@@ -69,10 +69,12 @@ class AnycubicNativeStagingTests(TestCase):
                 self.assertFalse(kwargs.get("shell", False))
                 self.fixture(Path(args[-1]))
                 return subprocess.CompletedProcess(args, 0)
-            with patch("slicer_worker.anycubic_native_staging.inspect_official_deb",
-                       return_value={"version": "2.0.08", "package_sha256": "a" * 64}), \\
-                 patch("slicer_worker.anycubic_native_staging.subprocess.run",
-                       side_effect=extract):
+            with (
+                patch("slicer_worker.anycubic_native_staging.inspect_official_deb",
+                      return_value={"version": "2.0.08", "package_sha256": "a" * 64}),
+                patch("slicer_worker.anycubic_native_staging.subprocess.run",
+                      side_effect=extract),
+            ):
                 result = stage_verified_official_deb(
                     package, destination, expected_sha256="a" * 64)
             self.assertEqual(len(calls), 1)
