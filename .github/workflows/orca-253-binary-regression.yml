@@ -58,6 +58,9 @@ jobs:
             --output /tmp/mv-orca-253-k2 --preserve-official-values
           python3 scripts/build_slicer_multimodel_fixture.py \
             --output /tmp/mv-orca-253-plate.3mf \
+            --compound-output /tmp/mv-orca-253-compound.3mf \
+            --object-output /tmp/mv-orca-253-object-settings.3mf \
+            --object-reverse-output /tmp/mv-orca-253-object-reversed.3mf \
             --material-output /tmp/mv-orca-253-two-tool.3mf
           python3 scripts/build_slicer_colour_fixture.py \
             --filament /tmp/mv-orca-253-k2/filament.json \
@@ -87,6 +90,36 @@ jobs:
             --process /tmp/mv-orca-253-flush.json \
             --model /tmp/mv-orca-253-two-tool.3mf \
             --audit-changeovers
+      - name: Require compound mixed-model plate to produce real G-code
+        run: |
+          python3 scripts/probe_orca_253_candidate.py \
+            --printer /tmp/mv-orca-253-k1/printer.json \
+            --filament /tmp/mv-orca-253-k1/filament.json \
+            --process /tmp/mv-orca-253-k1/process.json \
+            --model /tmp/mv-orca-253-compound.3mf --compound
+      - name: Diagnose bidirectional native per-object process overrides
+        id: per_object
+        continue-on-error: true
+        run: |
+          python3 scripts/probe_orca_253_candidate.py \
+            --printer /tmp/mv-orca-253-k1/printer.json \
+            --filament /tmp/mv-orca-253-k1/filament.json \
+            --process /tmp/mv-orca-253-k1/process.json \
+            --model /tmp/mv-orca-253-object-settings.3mf \
+            --verify-object-effects
+          python3 scripts/probe_orca_253_candidate.py \
+            --printer /tmp/mv-orca-253-k1/printer.json \
+            --filament /tmp/mv-orca-253-k1/filament.json \
+            --process /tmp/mv-orca-253-k1/process.json \
+            --model /tmp/mv-orca-253-object-reversed.3mf \
+            --verify-object-effects --reverse-object-effects
+      - name: Report per-object diagnostic without lifting restrictions
+        if: always()
+        env:
+          RESULT: ${{ steps.per_object.outcome }}
+        run: |
+          echo "Native object override diagnostic: $RESULT" >> "$GITHUB_STEP_SUMMARY"
+          echo "A failure does not permit bypassing existing restrictions." >> "$GITHUB_STEP_SUMMARY"
       - name: Test version switching and fail-closed release admission
         run: |
           python3 -m unittest \
