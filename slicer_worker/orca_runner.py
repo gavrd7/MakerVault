@@ -399,8 +399,11 @@ def orca_command(binary: Path, workdir: Path, *,
         str(executable), str(model), "--load-settings",
         str(profiles[2]) + ";" + str(profiles[0]),
         "--load-filaments", ";".join(str(path) for path in palette) if palette else str(profiles[1]),
-        *(["--load-filament-ids", ",".join(str(i) for i in range(1, len(palette) + 1)),
-           "--allow-multicolor-oneplate"] if native_family == "anycubic" and palette else []),
+        # Anycubic's --load-filament-ids is one entry PER INPUT FILE,
+        # not per material. A 3MF is one input even when it contains
+        # several native object extruders; 4 IDs here causes CLI exit 254.
+        # Keep the native one-plate flag while relying on 3MF object maps.
+        *(["--allow-multicolor-oneplate"] if native_family == "anycubic" and palette else []),
         *([] if native_family == "anycubic" else ["--load-defaultfila"]),
         *(["--arrange", "1"] if not is_project else
           ["--arrange", "0"] if native_object_settings or experimental_no_arrange else []),
