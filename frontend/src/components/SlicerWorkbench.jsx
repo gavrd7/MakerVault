@@ -1059,6 +1059,17 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         "Add at least one STL to any plate before saving.");
       return;
     }
+    // Shared desktop/mobile submission guard. The backend still checks the
+    // effective native preset, including inherited settings.
+    if (sliceNow && offlineMultiMaterial && form.engine==="elegooslicer" &&
+        form.engine_version==="1.5.3.5" &&
+        processOverrides.enable_prime_tower==="1" &&
+        (mode==="all"?projectPlates.map(plate=>plate.objects):[plateObjects]).some(objects=>
+          objects.some(item=>item.colour_paint?.palette?.length===3 &&
+            item.variable_layer_profile?.bands?.length))) {
+      setError("Elegoo four-colour variable layers require Prime tower to be disabled in Process settings.");
+      return;
+    }
     const elegooCombinedSupport = offlineMultiMaterial &&
       form.engine==="elegooslicer" && form.engine_version==="1.5.3.5" &&
       plateObjects.length===1 && (() => {
