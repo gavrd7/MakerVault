@@ -1,7 +1,7 @@
-"""Additional signed native 3MF contract for two independently painted Elegoo sources.
+"""Additional signed native 3MF contract for independently painted Elegoo sources.
 
 The common 3MF validator handles archive limits and geometry first. This
-validator requires exactly two source meshes, one qualified paint channel
+validator requires two or three source meshes, one qualified paint channel
 per source and no material or modifier component metadata.
 """
 import io
@@ -16,6 +16,7 @@ ALLOWED = {
     ("paint_fuzzy_skin", "paint_fuzzy_skin"),
     ("paint_supports", "paint_seam"),
     ("paint_seam", "paint_supports"),
+    ("paint_seam", "paint_supports", "paint_fuzzy_skin"),
 }
 
 
@@ -24,8 +25,8 @@ def validate_elegoo_multi_semantic_3mf(data):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             root = ET.fromstring(archive.read("3D/3dmodel.model"))
         objects = root.findall("./{%s}resources/{%s}object" % (CORE_NS, CORE_NS))
-        if len(objects) != 2:
-            raise WorkerError("Elegoo independent painting needs exactly two meshes.")
+        if len(objects) not in (2, 3):
+            raise WorkerError("Elegoo independent painting needs two or three meshes.")
         channels = []
         for obj in objects:
             triangles = obj.findall("./{%s}mesh/{%s}triangles/{%s}triangle" %
