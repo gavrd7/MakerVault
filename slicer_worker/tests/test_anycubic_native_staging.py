@@ -19,6 +19,9 @@ class AnycubicNativeStagingTests(TestCase):
         binary.write_bytes(b"\x7fELF" + b"intact-original-binary")
         (resources / "build-version.txt").write_text("2.0.0.7")
         (libraries / "libtest.so").write_bytes(b"library")
+        extra = root / "usr/share/AnycubicSlicerNext/plugins"
+        extra.mkdir(parents=True)
+        (extra / "native-plugin.txt").write_text("intact")
         return binary
 
     def test_unchanged_binary_and_resource_relocation(self):
@@ -31,6 +34,7 @@ class AnycubicNativeStagingTests(TestCase):
                              original.read_bytes())
             self.assertEqual((candidate / "resources/build-version.txt").read_text(),
                              "2.0.0.7")
+            self.assertEqual((candidate / "share/AnycubicSlicerNext/plugins/native-plugin.txt").read_text(), "intact")
             launcher = (candidate / "AppRun").read_text()
             self.assertIn("ANYCUBIC_RESOURCES_PATH", launcher)
             self.assertIn("LD_LIBRARY_PATH", launcher)
