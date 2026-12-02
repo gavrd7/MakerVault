@@ -49,7 +49,7 @@ def parse_packages_index(raw):
         if name not in ("anycubicslicernext", "anycubicslicernext-linux"):
             continue
         version = fields.get("Version", "")
-        filename = fields.get("Filename", "").lstrip("/")
+        filename = fields.get("Filename", "")
         sha = fields.get("SHA256", "")
         arch = fields.get("Architecture", "")
         size = fields.get("Size", "")
@@ -58,9 +58,9 @@ def parse_packages_index(raw):
                 and size.isascii() and size.isdecimal()
                 and 0 < int(size) <= 1024 * 1024 * 1024):
             raise AnycubicReleaseIndexError("Incomplete or untrusted Anycubic package identity.")
-        entries.append({
+        # APT Filename fields are relative to the repository root (/prod);\n        # older repository snapshots can prefix prod/ explicitly. Normalize\n        # only those two fixed shapes, never an arbitrary package path.\n        relative_filename = filename[5:] if filename.startswith("prod/") else filename\n        download_path = "prod/" + relative_filename\n        entries.append({
             "engine": ENGINE, "package_version": version, "architecture": "linux/amd64",
-            "filename": filename, "download_url": APT_ORIGIN + "/" + filename,
+            "filename": filename, "download_url": APT_ORIGIN + "/" + download_path,
             "package_sha256": sha.lower(), "size_bytes": int(size),
             "runtime_approved": False,
         })
@@ -74,6 +74,6 @@ def validate_official_package_url(url):
     parts = urlsplit(url)
     if (parts.scheme != "https" or parts.netloc != "cdn-universe-slicer.anycubic.com"
             or parts.username or parts.password or parts.query or parts.fragment
-            or not PATH.fullmatch(parts.path.lstrip("/"))):
+            or not parts.path.startswith("/prod/pool/")\n            or not PATH.fullmatch(parts.path[1:])):
         raise AnycubicReleaseIndexError("Not an official indexed Anycubic package URL.")
     return url
