@@ -15,7 +15,7 @@ import zipfile
 from xml.etree import ElementTree as ET
 
 from probe_anycubic_kobra_x_slice import find_exact, resolved_preset
-from slicer_worker.orca_runner import run_orca, orca_command
+from slicer_worker.orca_runner import run_orca
 from slicer_worker.material_gcode_audit import verify_multi_material_output
 from slicer_worker.anycubic_material_audit import audit_kobra_x_four_object_deposition
 from slicer_worker.runner import WorkerError
@@ -164,16 +164,35 @@ def main():
             print("Anycubic 3MF runner finding:", type(exc).__name__,
                   str(exc)[:250], flush=True)
             accepted = False
-            # Research-only CLI diagnostics: rerun once with the same generated
-            # local test assets, capturing only known exit/validation markers.
-            # Do not widen production's fail-closed error reporting.
+            # Isolate vendor-format acceptance from the existing shared validator.
             try:
                 shutil.rmtree(directory / "orca-output", ignore_errors=True)
-                command = orca_command(home / "squashfs-root/AppRun", directory,
-                                       native_family="anycubic", experimental_no_arrange=True)
-                trial = subprocess.run(command, cwd=directory,
+                # The shared validator intentionally rejects external object
+                # members. Test the locally generated fixture directly before
+                # designing a trusted internal conversion path. No uploaded
+                # project or user-controlled CLI arguments reach this probe.
+                outdir = directory / "orca-output"
+                command = [str(home / "squashfs-root/AppRun"), str(directory / "input.3mf"),
+                           "--load-settings", str(directory / "process.json") + ";" + str(directory / "printer.json"),
+                           "--load-filaments", ";".join(str(directory / ("filament-" + str(i) + ".json")) for i in range(4)),
+                           "--allow-multicolor-oneplate", "--arrange", "0",
+                           "--slice", "0", "--ensure-on-bed", "--outputdir", str(outdir)]
+                env = os.environ.copy()
+                env.update({"HOME": str(directory), "XDG_CONFIG_HOME": str(directory / "config"),
+                            "XDG_CACHE_HOME": str(directory / "cache"), "QT_QPA_PLATFORM": "offscreen",
+                            "QT_OPENGL": "software", "LIBGL_ALWAYS_SOFTWARE": "1", "LC_ALL": "C"})
+                trial = subprocess.run(command, cwd=directory, env=env,
                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE, timeout=100, check=False)
+                files = sorted(outdir.glob("*.gcode"))
+                if trial.returncode == 0 and len(files) == 1:
+                    raw = files[0].read_bytes()
+                    moving = verify_multi_material_output(raw, {0, 1, 2, 3})
+                    print("Direct external-layout four-tool moving extrusion:", moving, flush=True)
+                    local = audit_kobra_x_four_object_deposition(raw)
+                    print("Direct external-layout source-local deposits:", local["model_tool_positive_moves"], flush=True)
+                    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                        summary.write("- Direct generated external-layout source-local audit: PASS (diagnostic only)\n")
                 print("Diagnostic 3MF CLI exit:", trial.returncode, flush=True)
                 lines = (trial.stderr + b"\\n" + trial.stdout).decode(
                     "utf-8", errors="replace").splitlines()
