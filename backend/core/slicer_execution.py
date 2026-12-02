@@ -270,7 +270,7 @@ def _check_profile_integrity(profile, job, kind):
         inspection = inspect_native_profile(profile.file_asset, profile.engine)
         if inspection["sha256"] != profile.content_sha256:
             raise SlicerExecutionError("Native profile contents changed after import.")
-        if profile.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"}:
+        if profile.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer", "anycubicslicernext"}:
             resolved_native_profile(profile)
     except (SlicerProfileError, ValueError, OSError) as exc:
         raise SlicerExecutionError("Native profile is invalid or its parent presets are incomplete: " +
@@ -893,7 +893,7 @@ def _validate_plate_execution(job):
         if objects and not 1 <= len(objects) <= 200:
             raise SlicerExecutionError("Prusa plate model count is invalid.")
         return True
-    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"}:
+    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"}:
         raise SlicerExecutionError("This engine does not yet support native build-plate slicing.")
     # Bambu and Orca both import 3MF per-object extruder settings and native
     # paint_color facets. Other object-specific channels follow the same
@@ -1340,7 +1340,7 @@ def process_queued_job(job_id):
             if hashlib.sha256(data).hexdigest() != profile.content_sha256:
                 raise SlicerExecutionError("Native profile contents changed since verification.")
             profiles.append(resolved_native_profile(profile)
-                            if job.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"} else data)
+                            if job.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer", "anycubicslicernext"} else data)
         if job.engine == "prusaslicer":
             from .slicer_prusa_process_settings import apply_prusa_process_overrides
             stage = "applying verified native Prusa process settings"
@@ -1690,6 +1690,10 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "Snapmaker painted project could not map owned native components: "
                     + str(exc)) from exc
+        if job.engine == "anycubicslicernext" and (model_format != "stl" or is_multi_test
+                or has_native_modifiers):
+            raise SlicerExecutionError(
+                "Anycubic native 3MF and multi-material projects require additional real-binary qualification.")
         if model_format == "stl" and not (prusa_placed_stl or creality_placed_stl) and job.input_asset.sha256 and hashlib.sha256(model).hexdigest() != job.input_asset.sha256:
             raise SlicerExecutionError("Model contents changed since the job was prepared.")
         stage = "executing the isolated slicer worker"
