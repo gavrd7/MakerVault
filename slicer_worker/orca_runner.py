@@ -494,7 +494,7 @@ def run_orca(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIME
             # must match the exact generated plate, stay bounded and be a
             # regular file. This exception must never relax Orca's contract.
             metadata = gcode[0].name + ".metadata"
-            if re.fullmatch(r"plate_[0-9]{1,3}\\.gcode\\.metadata", metadata):
+            if re.fullmatch(r"plate_[0-9]{1,3}\.gcode\.metadata", metadata):
                 allowed_metadata.add(metadata)
         if (len(gcode) != 1 or len(outputs) > 4 or
                 any(p.is_symlink() or not p.is_file() or
