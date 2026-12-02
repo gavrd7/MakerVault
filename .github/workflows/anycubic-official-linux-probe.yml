@@ -76,3 +76,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           # Diagnostics must be explicit but do not assert the native CLI passed.
           exit 0
+
+      - name: Native Kobra X STL-to-G-code fixture (diagnostic only)
+        working-directory: /tmp/anycubic-feasibility
+        run: python3 "$GITHUB_WORKSPACE/scripts/probe_anycubic_kobra_x_slice.py"
