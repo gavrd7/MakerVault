@@ -135,3 +135,31 @@ The separate experimental native matrix tests other rotations and scales
 and a three-model paint plate; none of these broader cases is enabled until
 the evidence and corresponding production contract are reviewed. No physical
 printer behaviour is inferred from this software-only evidence.
+
+
+### 2026-12-02 independent three-model and object-wall parity
+
+The unchanged official 1.5.3.5 native CLI independently qualified one
+seam-painted model, one support-enforced model, and one fuzzy-painted model
+on the same plate. Removing each original mask independently removed only
+that source's effect (89/89 seam starts, 432 local support moves and 3,861
+painted short-wall moves in the intact plate). Production now accepts only
+the exact seam/support/fuzzy three-model order in addition to the previously
+verified two-model pairings. The signed single-material worker validates all
+three distinct painted source meshes and the manual support process; the
+backend requires independently disjoint source targets and per-model G-code
+audits. Other orders and additional model counts remain unqualified.
+
+The source-identical official CLI also qualified a single semantic channel
+(support, seam or fuzzy) with a *single* native object-level `wall_loops`
+override at both 1 and 5 loops, retaining each channel's painted result
+while extrusion totals changed by about 2×. As with the qualified 5%/60%
+object sparse-infill overrides, this authorizes exactly one setting key
+at a time, on an untransformed, single-material source. Combinations of
+multiple object overrides remain blocked. Both native cases now have
+mandatory CI acceptance on the latest PR head.
+
+Additional research A/B checks for 45°/180° rotations and 80%/150% scales
+passed on separate spatial sources, but these broader transforms have not
+yet been promoted into production eligibility. They do not imply arbitrary
+tilts, nonuniform scaling or overlapping painted source regions.
