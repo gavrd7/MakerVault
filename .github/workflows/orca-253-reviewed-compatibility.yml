@@ -3,6 +3,13 @@ name: Build reviewed Orca 2.5.3 CLI compatibility candidate
 # Explicit operator action only: compiling upstream from source is expensive.
 # Never publish a release or automatically activate a new engine in staging.
 on:
+  pull_request:
+    paths:
+      - 'scripts/orca_253_compatibility_patch.py'
+      - 'scripts/tests/test_orca_253_compatibility_patch.py'
+      - 'scripts/build_orca_253_reference_fixture.py'
+      - 'scripts/probe_orca_253_candidate.py'
+      - '.github/workflows/orca-253-reviewed-compatibility.yml'
   workflow_dispatch:
 
 permissions:
@@ -18,9 +25,6 @@ jobs:
     steps:
       - name: Checkout MakerVault compatibility tooling
         uses: actions/checkout@v4
-        with:
-          # Registered on main, but executable patch and tests are on this branch.
-          ref: feature/orca-2.5.3-reviewed-binary
       - name: Verify required compatibility tooling is present
         run: |
           test -f scripts/orca_253_compatibility_patch.py
