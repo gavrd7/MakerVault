@@ -48,7 +48,8 @@ test("official modal places profile type first and uses one unified native filam
   assert.ok(modal.indexOf("<label>Profile type") < modal.indexOf("<label>Manufacturer / upstream catalogue"));
   assert.match(modal,/importKind === "filament" \? \(/);
   assert.doesNotMatch(modal,/form.engine === "orcaslicer"/);
-  assert.match(modal,/officialBrands\.map\(brand/);
+  assert.match(modal,/<option value="Generic">Generic<\/option>/);
+  assert.match(modal,/officialBrands\.filter\(brand=>brand!=="Generic"\)\.map\(brand/);
   assert.match(modal,/\{candidate\.vendor && candidate\.vendor \+ " · "\}/);
   assert.match(workbench,/vendor: candidate\.vendor \|\| officialVendor/);
   assert.match(workbench,/params\.set\("unified_filaments","1"\)/);
