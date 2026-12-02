@@ -76,7 +76,7 @@ def health():
         if not isinstance(payload, dict):
             raise SlicerWorkerError("Worker returned invalid health information.")
         supported = {"orcaslicer", "crealityprint", "prusaslicer",
-                     "bambustudio", "snapmakerorca", "elegooslicer"}
+                     "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"}
         engines = {}
         if isinstance(payload.get("engines"), dict) and len(payload["engines"]) <= len(supported):
             for key, entry in payload["engines"].items():
@@ -134,10 +134,11 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                 creality_native_project, native_modifier_project))):
         raise SlicerWorkerError("Invalid streamed Orca plate transport contract.")
     supported = {"orcaslicer", "crealityprint", "prusaslicer"}
-    supported.update({"bambustudio", "snapmakerorca", "elegooslicer"})
+    supported.update({"bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"})
     if (engine not in supported or not isinstance(version, str)
             or not version or len(version) > 80
-            or (engine == "bambustudio" and not re.fullmatch(r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}", version))):
+            or (engine == "bambustudio" and not re.fullmatch(r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}", version))
+            or (engine == "anycubicslicernext" and not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", version))):
         raise SlicerWorkerError("Unsupported slicing worker engine/version.")
     try:
         canonical_id = str(uuid.UUID(str(job_id)))
