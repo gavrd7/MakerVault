@@ -25,8 +25,8 @@ jobs:
         run: |
           test -f scripts/orca_253_compatibility_patch.py
           test -f scripts/tests/test_orca_253_compatibility_patch.py
-          test -f scripts/build_orca_reference_fixture.py
-          test -f scripts/probe_slicer_staging.py
+          test -f scripts/build_orca_253_reference_fixture.py
+          test -f scripts/probe_orca_253_candidate.py
       - name: Download pinned Orca source
         run: |
           git clone --depth 1 --branch v2.5.3 https://github.com/OrcaSlicer/OrcaSlicer.git upstream-orca
@@ -123,22 +123,22 @@ jobs:
           python3 -m venv /tmp/makervault-orca-fixtures
           /tmp/makervault-orca-fixtures/bin/python -m pip install --disable-pip-version-check 'defusedxml==0.7.1'
           /tmp/makervault-orca-fixtures/bin/python -c 'import defusedxml.ElementTree'
-          /tmp/makervault-orca-fixtures/bin/python scripts/build_orca_reference_fixture.py --printer k1 --output /tmp/orca-official-k1 --preserve-official-values
-          /tmp/makervault-orca-fixtures/bin/python scripts/build_orca_reference_fixture.py --printer k2 --output /tmp/orca-official-k2 --preserve-official-values
+          /tmp/makervault-orca-fixtures/bin/python scripts/build_orca_253_reference_fixture.py --printer k1 --output /tmp/orca-official-k1 --preserve-official-values
+          /tmp/makervault-orca-fixtures/bin/python scripts/build_orca_253_reference_fixture.py --printer k2 --output /tmp/orca-official-k2 --preserve-official-values
           /tmp/makervault-orca-fixtures/bin/python scripts/build_slicer_multimodel_fixture.py --output /tmp/orca-plate.3mf --material-output /tmp/orca-two-tool.3mf
       - name: Require unmodified K1 and K2 profiles to produce real G-code
         run: |
-          python3 scripts/probe_slicer_staging.py \
+          python3 scripts/probe_orca_253_candidate.py \
             --printer /tmp/orca-official-k1/printer.json \
             --filament /tmp/orca-official-k1/filament.json \
             --process /tmp/orca-official-k1/process.json
-          python3 scripts/probe_slicer_staging.py \
+          python3 scripts/probe_orca_253_candidate.py \
             --printer /tmp/orca-official-k2/printer.json \
             --filament /tmp/orca-official-k2/filament.json \
             --process /tmp/orca-official-k2/process.json
       - name: Require native two-tool K2 G-code generation offline
         run: |
-          python3 scripts/probe_slicer_staging.py \
+          python3 scripts/probe_orca_253_candidate.py \
             --printer /tmp/orca-official-k2/printer.json \
             --filament /tmp/orca-official-k2/filament.json \
             --second-filament /tmp/orca-official-k2/filament.json \
