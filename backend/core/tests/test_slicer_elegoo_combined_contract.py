@@ -104,6 +104,67 @@ class ElegooCombinedSemanticEligibilityTests(SimpleTestCase):
                 version="1.5.3.5", multimaterial=False))
 
 
+class ElegooTransformedPaintEligibilityTests(SimpleTestCase):
+    def test_exact_upright_native_rotated_support_and_scaled_fuzzy(self):
+        from core.slicer_elegoo_combined import eligible_elegoo_verified_paint_transform
+        paint = {"version": 2, "regions": [{"slot": 0, "patches": []}]}
+        support = {"support_paint": paint, "rotation_deg": 90,
+                   "scale_percent": 100, "scale_xyz_percent": [100, 100, 100]}
+        fuzzy = {"fuzzy_skin_paint": paint, "rotation_deg": 0,
+                 "scale_percent": 120, "scale_xyz_percent": [120, 120, 120]}
+        def eligible(item, channel, *, version="1.5.3.5", multi=False):
+            return eligible_elegoo_verified_paint_transform(
+                item, channel=channel, version=version, multimaterial=multi)
+        self.assertTrue(eligible(support, "support_paint"))
+        self.assertTrue(eligible(fuzzy, "fuzzy_skin_paint"))
+        for row, key in ((support, "support_paint"), (fuzzy, "fuzzy_skin_paint")):
+            self.assertFalse(eligible(row, key, version="1.5.3.4"))
+            self.assertFalse(eligible(row, key, multi=True))
+            for mutation in (
+                {"rotation_xyz_deg": [90, 0]},
+                {"z_mm": 2},
+                {"process_overrides": {"wall_loops": 2}},
+                {"modifier_volumes": [{"kind": "negative"}]},
+                {"seam_paint": paint},
+                {"scale_xyz_percent": [120, 100, 120]},
+                {"rotation_deg": 180},
+            ):
+                with self.subTest(key=key, mutation=mutation):
+                    self.assertFalse(eligible({**row, **mutation}, key))
+        self.assertFalse(eligible({**support, "support_paint": {
+            "version": 2, "regions": [{"slot": 1, "patches": []}]}}, "support_paint"))
+
+    def test_cones_and_spheres_are_size_bounded_and_still_audited(self):
+        from core.slicer_elegoo_combined import (
+            eligible_elegoo_seam_modifier, eligible_elegoo_seam_negative)
+        import uuid
+        base = {
+            "id": str(uuid.uuid4()), "shape": "cone", "kind": "modifier",
+            "width_mm": 20, "depth_mm": 20, "height_mm": 8,
+            "x_mm": 0, "y_mm": 0, "z_mm": 14,
+            "coordinate_space": "world", "rotation_xyz_deg": [0, 0, 0],
+            "scale_xyz_percent": [100, 100, 100],
+            "settings": {"sparse_infill_density": 50},
+        }
+        paint = {"seam_paint": {"version": 2, "regions": [{"slot": 0}]}}
+        ok = lambda v: eligible_elegoo_seam_modifier(
+            [{**paint, "modifier_volumes": [v]}],
+            version="1.5.3.5", multimaterial=False)
+        self.assertTrue(ok(base))
+        self.assertTrue(ok({**base, "width_mm": 24, "depth_mm": 24}))
+        for size in (6, 12, 16, 19, 25, 30):
+            self.assertFalse(ok({**base, "width_mm": size, "depth_mm": size}))
+        negative = {**base, "shape": "sphere", "kind": "negative",
+                    "width_mm": 6, "depth_mm": 6, "settings": {}}
+        can_cut = lambda v: eligible_elegoo_seam_negative(
+            [{**paint, "modifier_volumes": [v]}],
+            version="1.5.3.5", multimaterial=False)
+        self.assertTrue(can_cut(negative))
+        for size in (8, 10, 12, 16):
+            self.assertFalse(can_cut({**negative, "width_mm": size, "depth_mm": size}))
+        self.assertFalse(can_cut({**negative, "z_mm": 15}))
+
+
 class ElegooIndependentSemanticEligibilityTests(SimpleTestCase):
     def test_only_native_verified_two_source_semantic_pairs_are_admitted(self):
         from core.slicer_elegoo_combined import eligible_elegoo_multi_semantic
