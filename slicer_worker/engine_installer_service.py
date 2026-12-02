@@ -50,6 +50,7 @@ SUPPORTED["bambustudio"] = "bambulab/BambuStudio"
 SUPPORTED["prusaslicer"] = "prusa3d/PrusaSlicer"
 SUPPORTED["snapmakerorca"] = "Snapmaker/OrcaSlicer"
 SUPPORTED["elegooslicer"] = "elegooofficial/ElegooSlicer"
+SUPPORTED["anycubicslicernext"] = "ANYCUBIC-3D/AnycubicSlicerNext"
 # Exact official Elegoo Linux v1.5.3.5 release identity: verified from
 # the publisher's GitHub release metadata. Native slicing qualification
 # remains a separate gate, not implied by the asset's published checksum.
@@ -194,6 +195,11 @@ def release_catalogue():
             return list(RELEASE_CACHE["items"])
     releases = []
     for engine, repo in SUPPORTED.items():
+        if engine == "anycubicslicernext":
+            # Vendor serves versioned DEBs from its own CDN (currently HTTP 403
+            # for hosted CI), not GitHub releases. Never substitute a community
+            # AppImage or advertise an unreviewed package for installation.
+            continue
         if engine == "prusaslicer":
             # This is a signed OSTree commit identity, not an archive hash.
             # Never advertise the deleted MakerVault-built Prusa release.
@@ -786,7 +792,7 @@ def _install_official_prusa(op_id, release):
 
 
 def start_install(engine, version, digest):
-    version_ok = (isinstance(version, str) and bool(ELEGOO_RELEASE_VERSION.fullmatch(version)) if engine == "elegooslicer"
+    version_ok = (isinstance(version, str) and bool(ELEGOO_RELEASE_VERSION.fullmatch(version)) if engine in {"elegooslicer", "anycubicslicernext"}
                   else isinstance(version, str) and bool(BAMBU_RELEASE_VERSION.fullmatch(version)) if engine == "bambustudio"
                   else isinstance(version, str) and bool(VERSION.fullmatch(version)) if engine == "prusaslicer"
                   else isinstance(version, str) and bool(VERSION.fullmatch(version)))
@@ -869,7 +875,7 @@ def start_lifecycle(engine, version, action):
     if action not in {"activate", "uninstall"} or engine not in INSTALLED_ENGINE_TYPES:
         raise ValueError("Unsupported engine operation.")
     if not isinstance(version, str) or (action == "activate" and not (VERSION.fullmatch(version) or (engine == "bambustudio" and BAMBU_RELEASE_VERSION.fullmatch(version))
-                                                                          or (engine == "elegooslicer" and ELEGOO_RELEASE_VERSION.fullmatch(version)))):
+                                                                          or (engine in {"elegooslicer", "anycubicslicernext"} and ELEGOO_RELEASE_VERSION.fullmatch(version)))):
         raise ValueError("Invalid installed engine version.")
     if action == "uninstall" and version != "all":
         raise ValueError("Uninstall requires an explicit all-versions selection.")
