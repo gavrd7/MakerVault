@@ -43,10 +43,17 @@ def prepare_official_anycubic_candidate(extracted, destination):
             folder = usr / dirname
             if not folder.is_dir() or folder.is_symlink():
                 raise AnycubicStageError("Required native Anycubic library tree is absent.")
-            shutil.copytree(folder, target / dirname, symlinks=True)
-        # The publisher's application resource directory must be available
-        # beside the original binary in a relocatable user-space package.
-        resources = usr / "share" / "AnycubicSlicerNext" / "resources"
+        # Preserve the vendor's complete /usr runtime layout, including
+        # potential future plugin/locale/icon directories. The native ELF,
+        # shared libraries and manufacturer resources are never recompiled.
+        # A fixed, newly created staging destination and pre-validated source
+        # symlinks prevent copying package contents outside this candidate.
+        shutil.copytree(usr, target, dirs_exist_ok=True, symlinks=True)
+        # The native binary locates profiles through its runtime resource
+        # environment rather than searching the original /usr/share prefix.
+        resources = target / "share" / "AnycubicSlicerNext" / "resources"
+        if not resources.is_dir() or resources.is_symlink():
+            raise AnycubicStageError("Vendor resource tree was not preserved.")
         shutil.copytree(resources, target / "resources", symlinks=True)
         launcher = target / "AppRun"
         launcher.write_text("\n".join((
