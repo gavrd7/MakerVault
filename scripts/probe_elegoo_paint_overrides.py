@@ -28,10 +28,10 @@ CHANNELS = {"support": "support_paint", "seam": "seam_paint",
             "fuzzy": "fuzzy_skin_paint"}
 
 
-def run_case(binary, original, source, percent):
+def run_case(binary, original, source, percent, *, setting="sparse_infill_density"):
     item, mesh = source
     edited = copy.deepcopy(item)
-    edited["process_overrides"] = {"sparse_infill_density": percent}
+    edited["process_overrides"] = {setting: percent}
     archive = build_plate_3mf(
         [(edited, mesh)], **BED, preserve_native_object_placement=True)
     validate_worker_3mf(archive)
@@ -64,22 +64,26 @@ def main():
     parser.add_argument("--apprun", required=True, type=Path)
     parser.add_argument("--profiles", required=True, type=Path)
     parser.add_argument("--kind", choices=tuple(CHANNELS), required=True)
+    parser.add_argument("--setting", choices=("sparse_infill_density", "wall_loops"),
+                        default="sparse_infill_density")
     args = parser.parse_args()
     originals = native_profiles(args.profiles, "cc2")
     _, source = make(args.kind, preserve_native_placement=True,
                      full_facet=True, return_source=True,
                      **({"seam_face": "back"} if args.kind == "seam" else {}))
     binary = args.apprun.resolve(strict=True)
-    low, low_paint = run_case(binary, originals, source, 5)
-    high, high_paint = run_case(binary, originals, source, 60)
+    values = (5, 60) if args.setting == "sparse_infill_density" else (1, 5)
+    low, low_paint = run_case(binary, originals, source, values[0], setting=args.setting)
+    high, high_paint = run_case(binary, originals, source, values[1], setting=args.setting)
     ratios = {}
     for region in ("control", "changed"):
         before, after = low["totals"][region], high["totals"][region]
         if before <= 0 or after <= before * 1.2:
-            raise ValueError("Official native object infill override did not change " + region)
+            raise ValueError("Official native object setting did not change " + region)
         ratios[region] = round(after / before, 3)
     print(json.dumps({
-        "kind": args.kind, "native_version": "1.5.3.5",
+        "kind": args.kind, "setting": args.setting, "values": values,
+        "native_version": "1.5.3.5",
         "low_density_paint": low_paint, "high_density_paint": high_paint,
         "regional_infill_effect_ratio": ratios,
         "physical_printer_verified": False,
