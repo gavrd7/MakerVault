@@ -207,14 +207,16 @@ jobs:
             --security-opt no-new-privileges --pids-limit 256 --memory 2g \
             --user 10001:10001 \
             --env HOME=/tmp/prusa-home --env XDG_DATA_HOME=/opt/worker \
+            --env XDG_RUNTIME_DIR=/tmp/prusa-runtime \
             --volume "$store:/opt/worker/flatpak:ro" \
             --volume "$work:/work:rw" \
             --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
             prusa-flatpak-isolation:research \
-            flatpak run --user --unshare=network --nofilesystem=home \
-              --filesystem=/work --command=prusa-slicer \
-              com.prusa3d.PrusaSlicer \
-              --export-gcode --output /work/container.gcode /work/cube.stl
+            bash -ec 'mkdir -p "$HOME" "$XDG_RUNTIME_DIR"; chmod 0700 "$XDG_RUNTIME_DIR"; \
+              exec dbus-run-session -- flatpak run --user --unshare=network \
+                --nofilesystem=home --filesystem=/work --command=prusa-slicer \
+                com.prusa3d.PrusaSlicer \
+                --export-gcode --output /work/container.gcode /work/cube.stl'
           test -s "$work/container.gcode"
           python3 - "$work/container.gcode" <<'PY'
           import sys
