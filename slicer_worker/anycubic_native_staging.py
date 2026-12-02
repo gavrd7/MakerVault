@@ -7,6 +7,10 @@ No network, package maintainer scripts, worker activation, or printer dispatch.
 import os
 from pathlib import Path
 import shutil
+import subprocess
+import tempfile
+
+from .anycubic_deb_inspection import inspect_official_deb, AnycubicDebInspectionError
 
 from .anycubic_runtime_layout import inspect_extracted_anycubic
 
@@ -81,3 +85,38 @@ def prepare_official_anycubic_candidate(extracted, destination):
     except Exception:
         shutil.rmtree(target, ignore_errors=True)
         raise
+
+def stage_verified_official_deb(package, destination, *, expected_sha256):
+    """Extract an already downloaded, independently hash-identified vendor DEB.
+
+    This is deliberately **not** install/update approval and does not run
+    maintainer hooks or any extracted executable. Production availability
+    still requires signed/verified publisher catalogue and native CLI audits.
+    """
+    result = inspect_official_deb(package, expected_sha256=expected_sha256)
+    target = Path(destination)
+    if target.is_symlink() or target.exists() or not target.parent.is_dir():
+        raise AnycubicStageError("An existing runtime cannot be overwritten.")
+    with tempfile.TemporaryDirectory(prefix=".anycubic-deb-", dir=target.parent) as work:
+        extracted = Path(work) / "extracted"
+        extracted.mkdir(mode=0o700)
+        try:
+            operation = subprocess.run(
+                ["dpkg-deb", "--extract", str(Path(package).resolve(strict=True)),
+                 str(extracted)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, timeout=180, check=False,
+                env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise AnycubicStageError("Bounded vendor package extraction failed.") from exc
+        if operation.returncode != 0:
+            raise AnycubicStageError("Vendor package extraction was rejected.")
+        candidate = prepare_official_anycubic_candidate(extracted, target)
+        return {
+            **candidate,
+            "package_version": result["version"],
+            "package_sha256": result["package_sha256"],
+            "publisher_signature_verified": False,
+            "worker_activation_approved": False,
+        }
