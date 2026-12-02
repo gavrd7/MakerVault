@@ -96,6 +96,14 @@ jobs:
               --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
               --profiles "$ELEGOO_NATIVE_PROFILES" --case "$case"
           done
+      - name: Qualify three independent native seam support fuzzy painted sources
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_spatial_paint.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --case three-models
       - name: Qualify native Elegoo support-seam and three-channel source painting
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         shell: bash
@@ -166,9 +174,8 @@ jobs:
           PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_seam_modifier.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --kind negative --shape sphere --side 6
-      - name: Research per-object wall loops with isolated semantic paints
+      - name: Qualify per-object wall loops with isolated semantic paints
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
-        continue-on-error: true
         shell: bash
         run: |
           failed=0
