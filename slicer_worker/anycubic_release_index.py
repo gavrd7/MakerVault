@@ -14,7 +14,7 @@ APT_POOL = "prod/pool/main/a/anycubicslicernext/"
 PACKAGE_LIMIT = 8 * 1024 * 1024
 HEX = re.compile(r"^[0-9a-fA-F]{64}$")
 VERSION = re.compile(r"^[0-9][0-9A-Za-z.+:~_-]{0,79}$")
-PATH = re.compile(r"^prod/pool/main/a/anycubicslicernext/[A-Za-z0-9_.+~-]+\.deb$")
+PATH = re.compile(r"^(?:prod/)?pool/main/a/anycubicslicernext/[A-Za-z0-9_.+~-]+\.deb$")
 
 
 class AnycubicReleaseIndexError(ValueError):
