@@ -6,7 +6,7 @@ Status: **development only**. This is not an approved slicer runtime or a statem
 
 - Source: https://github.com/ANYCUBIC-3D/AnycubicSlicerNext (AGPL-3.0, OrcaSlicer-derived).
 - Official desktop downloads: https://www.anycubic.com/slicerNextDownload. Linux is distributed via the vendor's Ubuntu 24.04 APT repository / DEB package, not as an official GitHub AppImage.
-- The offline APT index parser lives in `slicer_worker/anycubic_release_index.py`; its SHA-256 and exact filename metadata are candidates only, not executable approval.
+- The offline APT index parser lives in `slicer_worker/anycubic_release_index.py`; it accepts official APT relative paths, binds package filename + SHA-256, and does not approve execution. The `slicer_worker/anycubic_deb_inspection.py` preflight checks package SHA-256 and DEB control metadata **without executing package scripts**. Neither module is yet connected to the engine installer.
 - A third-party AppImage is not an official Anycubic release and must not silently replace the official distribution.
 - The upstream GitHub repository currently has no published GitHub Releases assets. Do **not** assume the Orca release asset naming scheme or hard-code one manufacturer's current version.
 - Anycubic advertises Windows, macOS (Intel/Arm), and an Ubuntu 24.04 Linux download. A desktop download does **not** establish compatibility with MakerVault's isolated Debian runtime.
@@ -41,10 +41,13 @@ Status: **development only**. This is not an approved slicer runtime or a statem
 ## Merge gates
 
 - [x] Offline parse/validation foundation for checksum-addressed Anycubic APT DEB metadata (not a running installer)
+- [x] Offline DEB control metadata / SHA-256 inspection (no package installation, runtime execution or approval)
+- [x] Exact Kobra X machine identity / machine G-code script hash preflight (not yet routed to execution)
 - [ ] Verified official cross-platform distribution and immutable digest/version discovery
 - [ ] Installation/update/uninstallation through the existing engine store
 - [ ] Exact Linux runtime identity and native CLI execution
-- [ ] Official Anycubic preset import and inheritance
+- [x] Engine/version-scoped candidate JSON inheritance through existing resolver
+- [ ] Official version-matched profile discovery, native preset import and runtime validation
 - [ ] Feature-parity fixture coverage (including combinations) without arbitrary restrictions
 - [x] Model-level Kobra X / ACE family compatibility safeguards without physical slot assumptions
 - [ ] Kobra X single-nozzle multi-filament tool/feeder semantics and native G-code verification
