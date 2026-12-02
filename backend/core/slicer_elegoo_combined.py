@@ -92,6 +92,44 @@ def eligible_elegoo_multi_support(objects, *, version, multimaterial):
     return True
 
 
+
+def eligible_elegoo_multi_semantic(objects, *, version, multimaterial):
+    """Admit only the two-source single-material A/B-qualified native cases.
+
+    Exact owner-bound meshes, disjoint source masks, signed worker 3MF and
+    independent deposited G-code audits remain mandatory.
+    """
+    if (version != "1.5.3.5" or multimaterial is True
+            or not isinstance(objects, (list, tuple)) or len(objects) != 2):
+        return False
+    from .slicer_snapmaker_adapter import semantic_channels
+    kinds = []
+    for obj in objects:
+        if (not isinstance(obj, dict) or not _elegoo_native_identity_placement(obj)
+                or any(obj.get(k) for k in (
+                    "colour_paint", "modifier_volumes", "variable_layer_profile",
+                    "process_overrides"))):
+            return False
+        channels = semantic_channels(obj)
+        if len(channels) != 1:
+            return False
+        kind = channels[0]
+        paint = obj.get(kind)
+        if (not isinstance(paint, dict) or paint.get("version") != 2
+                or paint.get("faces") or not isinstance(paint.get("regions"), list)
+                or not paint["regions"]
+                or any(not isinstance(r, dict) or r.get("slot") != 0
+                       for r in paint["regions"])):
+            return False
+        kinds.append(kind)
+    return tuple(kinds) in (
+        ("seam_paint", "seam_paint"),
+        ("fuzzy_skin_paint", "fuzzy_skin_paint"),
+        ("support_paint", "seam_paint"),
+        ("seam_paint", "support_paint"),
+    )
+
+
 def eligible_elegoo_combined_semantics(obj, *, version, multimaterial):
     """Admit native A/B verified single-material pairs and three-channel painting."""
     if (version != "1.5.3.5" or multimaterial is True
