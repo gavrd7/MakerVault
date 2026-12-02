@@ -60,7 +60,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: upstream-orca/deps/build/OrcaSlicer_dep
-          key: orca-v2.5.3-40c05129-ubuntu2404-gcc-deps-v2
+          key: orca-v2.5.3-40c05129-ubuntu2404-gcc-deps-v1
       # Keep the source-built executable after compilation, not only after
       # acceptance tests. This saves another >1h rebuild if a later gate fails.
       # The key is specific to the pinned Orca source and reviewed patch v1.
