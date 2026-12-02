@@ -487,11 +487,21 @@ def run_orca(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIME
         # Keep strict rejection of unknown, nested or linked artifacts.
         gcode = [p for p in outputs if p.suffix.lower() == ".gcode"]
         allowed_metadata = {"result.json"}
+        if native_family == "anycubic" and len(gcode) == 1:
+            # The genuine Anycubic 2.0.0.7 CLI produces a companion
+            # plate_1.gcode.metadata next to the single G-code and
+            # result.json. Do not read, upload or execute it. The companion
+            # must match the exact generated plate, stay bounded and be a
+            # regular file. This exception must never relax Orca's contract.
+            metadata = gcode[0].name + ".metadata"
+            if re.fullmatch(r"plate_[0-9]{1,3}\\.gcode\\.metadata", metadata):
+                allowed_metadata.add(metadata)
         if (len(gcode) != 1 or len(outputs) > 4 or
                 any(p.is_symlink() or not p.is_file() or
-                    (p.suffix.lower() != ".gcode" and
-                     p.name not in allowed_metadata and
-                     not p.name.endswith(".statistics.json"))
+                    (p.name not in allowed_metadata and
+                     p.suffix.lower() != ".gcode" and
+                     not p.name.endswith(".statistics.json")) or
+                    (p.name in allowed_metadata and p.stat().st_size > 1024 * 1024)
                     for p in outputs)):
             raise WorkerError("OrcaSlicer must produce exactly one G-code plate and only expected metadata.")
         source = gcode[0]
