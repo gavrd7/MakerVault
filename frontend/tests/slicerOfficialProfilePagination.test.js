@@ -55,3 +55,12 @@ test("official modal places profile type first and uses one unified native filam
   assert.match(workbench,/unified_filaments:"1"/);
   assert.match(workbench,/importKind!=="filament" && !officialManualModel\.trim\(\) && officialModel/);
 });
+
+test("official profile search modal opens before slow installer discovery", () => {
+  const start = workbench.indexOf("async function openOfficialSearch(");
+  const end = workbench.indexOf("async function removeProfile(", start);
+  assert.ok(start >= 0 && end > start);
+  const open = workbench.slice(start, end);
+  assert.ok(open.indexOf('setProfileModal("search")') < open.indexOf('await apiFetch("/api/printing/slicer/engines/operations/")'));
+  assert.match(workbench, /Checking the active slicer version and its matching profile catalogue/);
+});
