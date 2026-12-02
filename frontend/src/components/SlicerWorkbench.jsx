@@ -2290,8 +2290,11 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
                 disabled={officialBusy || !officialVendors.length}
                 onChange={e=>{setOfficialBrand(e.target.value);setOfficialResults(null);}}>
                 <option value="">All manufacturers</option>
-                {officialBrands.map(brand=><option key={brand} value={brand}>{brand}</option>)}
+                <option value="Generic">Generic</option>
+                {officialBrands.filter(brand=>brand!=="Generic").map(brand=>
+                  <option key={brand} value={brand}>{brand}</option>)}
               </select>
+              <small>Generic searches native presets labelled Generic across all available manufacturer catalogues.</small>
             </label>
           ) : (
             <>
