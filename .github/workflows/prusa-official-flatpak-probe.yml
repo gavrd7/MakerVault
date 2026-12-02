@@ -327,6 +327,7 @@ jobs:
           docker run --rm --network bridge --read-only --cap-drop ALL \
             --security-opt no-new-privileges --pids-limit 256 --memory 2g \
             --user 10002:10002 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --tmpfs /var/tmp:rw,nosuid,nodev,mode=1777 \
             --volume "$installer:/opt/engine-store:rw" \
             --entrypoint python3 prusa-flatpak-runner:research -c '
           from pathlib import Path
