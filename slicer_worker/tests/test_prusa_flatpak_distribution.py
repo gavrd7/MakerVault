@@ -50,9 +50,17 @@ class OfficialPrusaCatalogueTests(unittest.TestCase):
         with TemporaryDirectory() as temporary:
             with patch("slicer_worker.prusa_flatpak_distribution.run_flatpak") as invoke:
                 invoke.side_effect = ["", "flathub https://evil.example/repo/\n"]
-                with self.assertRaisesRegex(ValueError, "origin changed"):
+                with self.assertRaisesRegex(ValueError, "origin or signature policy changed"):
                     ensure_flathub(Path(temporary))
                 self.assertEqual(invoke.call_count, 2)
+
+    def test_remote_without_gpg_validation_is_refused(self):
+        with TemporaryDirectory() as temporary:
+            with patch("slicer_worker.prusa_flatpak_distribution.run_flatpak") as invoke:
+                invoke.side_effect = [
+                    "", "flathub https://dl.flathub.org/repo/ no-gpg-verify\\n"]
+                with self.assertRaisesRegex(ValueError, "signature policy changed"):
+                    ensure_flathub(Path(temporary))
 
     def test_correct_official_flathub_url_is_admitted(self):
         with TemporaryDirectory() as temporary:
