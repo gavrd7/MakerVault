@@ -38,7 +38,8 @@ jobs:
           set -euo pipefail
           app=com.prusa3d.PrusaSlicer
           flatpak info --user "$app"
-          version="$(flatpak info --user --show-version "$app")"
+          version="$(flatpak info --user "$app" | sed -n 's/^[[:space:]]*Version:[[:space:]]*//p')"
+          test -n "$version"
           commit="$(flatpak info --user --show-commit "$app")"
           echo "Flathub app version: $version"
           echo "Verified OSTree commit: $commit"
