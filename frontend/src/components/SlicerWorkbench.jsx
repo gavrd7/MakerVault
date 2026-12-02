@@ -754,7 +754,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   // Engine lifecycle completion changes both the active native version and
   // the version-specific profile/capability set. Refresh them together without
   // reloading drafts or resetting user-authored geometry.
-  async function refreshEngineInstallation() {
+  const refreshEngineInstallation = useCallback(async () => {
     try {
       const [catalogue, native] = await Promise.all([
         apiFetch("/api/printing/slicer/engines/"),
@@ -777,7 +777,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     } catch (err) {
       setError(err.message || "Could not refresh slicer capabilities and native profiles.");
     }
-  }
+  }, []);
 
   async function loadSavedDraft(job) {
     if (!job) return;
