@@ -101,11 +101,23 @@ Subsequent native CI also passed:
   MakerVault profiles and deposited **3,737** audited positive-E XY moves.
 
 The first unprivileged, networkless, read-only Docker trial could not open
-the host Flatpak **user installation repository** due to permissions. This
-is a real engine-store sharing boundary, not evidence of broken native
-slicing. A follow-up experiment copies the verified Flathub deployment
-to a worker-readable, read-only mount. Do not weaken the real worker,
-grant Docker privileges or assume nested sandbox execution succeeds.
+the host Flatpak **user installation repository** due to permissions. A
+follow-up proved that an independent, worker-readable, read-only copy
+resolves that barrier, but the next attempt failed with a missing
+Flatpak session connection (`Could not connect: No such file or directory`).
+A new experiment starts a **private unprivileged D-Bus session** inside the
+same networkless, capability-dropped, read-only worker container. Until
+that test can deposit and audit actual G-code, do not enable the official
+Flatpak as a production worker backend. In particular, do not grant
+Docker privileges, mount the host system bus, use the host Docker socket,
+or loosen the worker's network isolation.
+
+The accepted migration design must be a version-scoped, GPG-verified
+Flathub deployment readable by worker UID 10001 without requiring writes
+to the installed publisher files. Any writable per-job Flatpak state must
+live solely in the bounded worker scratch area and be destroyed after
+the job. Activation must verify the same OSTree commit/remote identity
+that was approved at install time.
 
 A new `prusa_flatpak_identity.py` module rejects incorrect app refs,
 non-stable branches, non-Flathub remote origin, non-x86_64 builds, invalid
