@@ -73,7 +73,9 @@ class OfficialPrusaInstallLifecycleTests(unittest.TestCase):
                "binary_sha256": digest(orca.read_bytes())}
         _write(self.store, {"schema_version": 1, "engines": {"orcaslicer": old}})
         installer._install_official_prusa("test-operation", self.release)
+        failure = installer._write_operation.call_args if hasattr(installer._write_operation, "call_args") else None
         manifest = _manifest(self.store)["engines"]
+        self.assertIn("prusaslicer", manifest, "Installation did not activate: " + str(failure))
         self.assertEqual(manifest["orcaslicer"], old)
         self.assertEqual(manifest["prusaslicer"]["version"], "2.9.7")
         binary = Path(manifest["prusaslicer"]["binary"])
@@ -96,6 +98,8 @@ class OfficialPrusaInstallLifecycleTests(unittest.TestCase):
         self.assertFalse((self.store / "versions/prusaslicer/2.9.7").exists())
 
         installer._install_official_prusa("test-operation", self.release)
+        self.assertIn("prusaslicer", _manifest(self.store)["engines"],
+                      str(installer._write_operation.call_args))
         current = _manifest(self.store)["engines"]["prusaslicer"]
         installer._install_official_prusa("test-operation", self.release)
         self.assertEqual(_manifest(self.store)["engines"]["prusaslicer"], current)
