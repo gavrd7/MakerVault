@@ -41,7 +41,11 @@ def _package_root(path, version):
     raw = _file(root, "resources/build-version.txt", 80)
     if raw.decode("utf-8", errors="strict").strip() != version:
         raise AnycubicBundleError("Anycubic preset resources differ from the installed version.")
-    return root / "resources/profiles"
+    profiles = root / "resources/profiles"
+    if (profiles.is_symlink() or not profiles.is_dir() or
+            not profiles.resolve().is_relative_to(root.resolve())):
+        raise AnycubicBundleError("Unsafe bundled vendor profile directory.")
+    return profiles
 
 
 def _entries(path, version, kind):
@@ -73,17 +77,11 @@ def _entries(path, version, kind):
         if identity in identities:
             raise AnycubicBundleError("Duplicate Anycubic profile identity.")
         identities.add(identity)
-        # Bind every catalogue record to actual installed package bytes.
-        contents = _file(root / "Anycubic", source, 1024 * 1024)
-        obj = json.loads(contents.decode("utf-8-sig"))
-        if not isinstance(obj, dict) or obj.get("name") != name:
-            raise AnycubicBundleError("Bundled Anycubic profile identity disagrees with index.")
-        rows.append({
-            "name": name,
-            "sub_path": source,
-            "sha256": hashlib.sha256(contents).hexdigest(),
-        })
-    return rows
+        # Large official catalogues may contain thousands of presets.
+        # Resolve and hash only the visible 40 results, never thousands of
+        # user-controlled files during a single browse request.
+        rows.append({"name": name, "sub_path": source})
+    return root, rows
 
 
 def search_installed_anycubic_profiles(path, *, version, kind, query="", offset=0):
@@ -91,15 +89,22 @@ def search_installed_anycubic_profiles(path, *, version, kind, query="", offset=
     if (not isinstance(query, str) or len(query) > 80
             or type(offset) is not int or not 0 <= offset <= 5000):
         raise AnycubicBundleError("Invalid Anycubic native profile search.")
-    matches = [row for row in _entries(path, version, kind)
-               if query.casefold() in row["name"].casefold()]
+    root, rows = _entries(path, version, kind)
+    matches = [row for row in rows if query.casefold() in row["name"].casefold()]
     matches.sort(key=lambda row: (row["name"].casefold(), row["sub_path"].casefold()))
+    selected = []
+    for row in matches[offset:offset + 40]:
+        contents = _file(root / "Anycubic", row["sub_path"], 1024 * 1024)
+        obj = json.loads(contents.decode("utf-8-sig"))
+        if not isinstance(obj, dict) or obj.get("name") != row["name"]:
+            raise AnycubicBundleError("Bundled Anycubic profile identity disagrees with index.")
+        selected.append({**row, "sha256": hashlib.sha256(contents).hexdigest()})
     return {
         "engine": ENGINE,
         "engine_version": version,
         "kind": kind,
         "source": "installed-official-vendor-runtime",
-        "profiles": matches[offset:offset + 40],
+        "profiles": selected,
         "total_matches": len(matches),
         "import_status": "candidate_only",
     }
