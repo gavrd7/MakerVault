@@ -143,6 +143,29 @@ jobs:
               --profiles "$ELEGOO_NATIVE_PROFILES" --kind modifier --shape cone --side "$side" || failed=1
           done
           exit "$failed"
+      - name: Qualify rotated support and scaled fuzzy native A/B
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for case in rotated scaled; do
+            PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_spatial_paint.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --case "$case"
+          done
+      - name: Qualify conditional cone and tiny sphere geometries
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for side in 20 24; do
+            PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_seam_modifier.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --kind modifier --shape cone --side "$side"
+          done
+          PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_seam_modifier.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind negative --shape sphere --side 6
       - name: Research independent painted models and transformed sources
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         continue-on-error: true
