@@ -1,0 +1,54 @@
+"""Anycubic uses the existing authenticated worker protocol without engine aliasing."""
+import base64
+import hashlib
+import json
+import uuid
+from unittest.mock import Mock, patch
+
+from django.test import SimpleTestCase
+
+from core.slicer_worker_client import health, run_remote_job, SlicerWorkerError
+
+
+class AnycubicWorkerTransportTests(SimpleTestCase):
+    @patch("core.slicer_worker_client._session")
+    @patch("core.slicer_worker_client.worker_settings",
+           return_value=("http://slicer-worker:8088", "x" * 40))
+    def test_managed_anycubic_health_identity_is_preserved(self, _settings, session):
+        response = Mock()
+        response.status_code = 200
+        response.content = b"ok"
+        response.json.return_value = {
+            "ready": True,
+            "engines": {"anycubicslicernext": {
+                "ready": True, "version": "2.0.0.7",
+                "binary_sha256": "a" * 64,
+            }},
+        }
+        session.return_value.get.return_value = response
+        actual = health()
+        self.assertEqual(actual["engines"]["anycubicslicernext"]["version"], "2.0.0.7")
+
+    @patch("core.slicer_worker_client._session")
+    @patch("core.slicer_worker_client.worker_settings",
+           return_value=("http://slicer-worker:8088", "x" * 40))
+    def test_native_stl_transport_never_renames_anycubic_to_orca(self, _settings, session):
+        gcode = b"; Anycubic native fixture\nG1 X1 Y1 E1\n"
+        response = Mock()
+        response.status_code = 200
+        response.headers = {"Content-Length": "500"}
+        response.iter_content.return_value = [json.dumps({
+            "status": "completed", "gcode": base64.b64encode(gcode).decode(),
+            "bytes": len(gcode),
+            "sha256": hashlib.sha256(gcode).hexdigest(),
+        }).encode()]
+        session.return_value.post.return_value = response
+        actual = run_remote_job(uuid.uuid4(), "anycubicslicernext", "2.0.0.7",
+                                b"stl", b"machine json", b"filament json", b"process json")
+        self.assertEqual(actual, gcode)
+        request = json.loads(session.return_value.post.call_args.kwargs["data"])
+        self.assertEqual(request["engine"], "anycubicslicernext")
+        self.assertEqual(request["engine_version"], "2.0.0.7")
+        with self.assertRaisesRegex(SlicerWorkerError, "Unsupported"):
+            run_remote_job(uuid.uuid4(), "anycubicslicernext", "../../2",
+                           b"stl", b"machine", b"filament", b"process")
