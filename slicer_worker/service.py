@@ -782,7 +782,8 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     receipt = runner(current["binary"], workdir,
                                      timeout_seconds=files["slice_timeout_seconds"],
-                                     **({"version": current["version"]} if current["engine"] == "bambustudio" else {}))
+                                     **({"version": current["version"]} if current["engine"] == "bambustudio" else
+                                        {"native_family": "anycubic"} if current["engine"] == "anycubicslicernext" else {}))
                     data = (workdir / "output.gcode").read_bytes()
                     if not data or len(data) > gcode_output_budget():
                         raise WorkerError("Generated G-code exceeded the output size limit.")
