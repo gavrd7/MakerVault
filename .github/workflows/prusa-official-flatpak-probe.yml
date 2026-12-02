@@ -330,8 +330,25 @@ jobs:
             --volume "$installer:/opt/engine-store:rw" \
             --entrypoint python3 prusa-flatpak-runner:research -c '
           from pathlib import Path
-          from slicer_worker.prusa_flatpak_distribution import discover_official_prusa
-          released = discover_official_prusa(Path("/opt/engine-store"))
+          import subprocess
+          from slicer_worker.prusa_flatpak_distribution import (
+              discover_official_prusa, installer_flatpak_environment)
+          store = Path("/opt/engine-store")
+          try:
+              released = discover_official_prusa(store)
+          except ValueError:
+              env = installer_flatpak_environment(store)
+              for args in (
+                  ["remote-add", "--if-not-exists", "flathub",
+                   "https://dl.flathub.org/repo/flathub.flatpakrepo"],
+                  ["update", "--appstream", "flathub"]):
+                  result = subprocess.run(
+                      ["/usr/bin/flatpak", "--user", *args],
+                      env=env, text=True, capture_output=True, timeout=60)
+                  print("Diagnostic Flatpak subcommand:", args[0],
+                        "exit:", result.returncode,
+                        "stderr:", result.stderr[:1200])
+              raise
           assert released["engine"] == "prusaslicer", released
           assert released["source"] == "official-flathub", released
           assert released["version"] == "2.9.7", released
