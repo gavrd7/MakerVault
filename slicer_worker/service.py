@@ -103,7 +103,7 @@ def _decode_payload(payload):
         uuid.UUID(str(payload["job_id"]))
     except (TypeError, ValueError):
         raise WorkerError("Invalid job identifier.") from None
-    if payload["engine"] not in {"orcaslicer", "crealityprint", "prusaslicer", "bambustudio", "snapmakerorca", "elegooslicer"}:
+    if payload["engine"] not in {"orcaslicer", "crealityprint", "prusaslicer", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"}:
         raise WorkerError("Unsupported isolated worker engine.")
     if payload["engine"] == "elegooslicer" and (not isinstance(payload["engine_version"], str) or
             not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", payload["engine_version"])):
@@ -111,6 +111,22 @@ def _decode_payload(payload):
     if payload["engine"] == "snapmakerorca" and (not isinstance(payload["engine_version"], str) or
             not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", payload["engine_version"])):
         raise WorkerError("Unsupported Snapmaker Orca native runtime version.")
+    if payload["engine"] == "anycubicslicernext":
+        if (not isinstance(payload["engine_version"], str) or not
+                re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", payload["engine_version"])):
+            raise WorkerError("Unsupported Anycubic native runtime version.")
+        # Only the single-material STL fixture has genuine native CLI evidence.
+        # Other features remain research paths, not silently ignored controls.
+        if payload.get("model_format", "stl") != "stl" or any(key in payload for key in (
+                "filament_profiles", "creality_native_project", "native_modifier_project",
+                "snapmaker_painted_project", "orca_streamed_plate", "orca_streamed_sha256",
+                "creality_model_stls", "prusa_placed_stl", "prusa_offline_mmu",
+                "prusa_offline_xl", "prusa_offline_colour", "prusa_offline_xl_colour",
+                "prusa_offline_multi_colour", "elegoo_colour_support_project",
+                "elegoo_multi_support_project", "elegoo_multi_semantic_project",
+                "elegoo_colour_semantic_project", "elegoo_seam_modifier_project",
+                "elegoo_colour_layer_project", "elegoo_seam_negative_project")):
+            raise WorkerError("Anycubic advanced native project contract is not yet fixture-qualified.")
     model_format = payload.get("model_format", "stl")
     if model_format not in {"stl", "3mf"}:
         raise WorkerError("Unsupported model input format.")
@@ -680,7 +696,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise WorkerError("Unverified streamed Orca request envelope.")
             with tempfile.TemporaryDirectory(prefix="makervault-slice-") as tmp:
                 workdir = Path(tmp)
-                extension = ".json" if current["engine"] in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"} else ".ini"
+                extension = ".json" if current["engine"] in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"} else ".ini"
                 for field, name in (
                     ("model", "input." + files["model_format"]), ("printer_profile", "printer" + extension),
                     ("filament_profile", "filament" + extension),
@@ -744,6 +760,7 @@ class Handler(BaseHTTPRequestHandler):
                 runner = {"orcaslicer": run_orca,
                           "snapmakerorca": run_orca,
                           "elegooslicer": run_orca,
+                          "anycubicslicernext": run_orca,
                           "crealityprint": run_creality,
                           "prusaslicer": run_prusa,
                           "bambustudio": run_bambu}[current["engine"]]
