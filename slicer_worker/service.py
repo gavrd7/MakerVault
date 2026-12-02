@@ -700,6 +700,8 @@ class Handler(BaseHTTPRequestHandler):
                     (workdir / "snapmaker-runtime.marker").write_text("v1")
                 if files.get("snapmaker_painted_project"):
                     (workdir / "snapmaker-painted-project.marker").write_text("v1")
+                if files.get("elegoo_multi_semantic_project"):
+                    (workdir / "elegoo-multi-semantic.marker").write_bytes(b"v1")
                 if files.get("elegoo_multi_support_project"):
                     # This explicit server-side contract was validated above.
                     # No untrusted caller can create markers in worker scratch.
