@@ -291,3 +291,35 @@ extrusion have already been reproduced in hosted diagnostic CI. The latest
 Anycubic profile IPC, browser, process-edit and native four-tool 3MF
 experiments have their own targeted tests but are **not yet fully
 qualified** on the latest development commit. PR #227 stays in draft.
+
+### Source-confirmed native project configuration dependency
+
+Anycubic upstream `src/OrcaSlicer.cpp` directly accesses the native project
+printer, process and filament preset identities on the Bambu-family 3MF
+import path before applying separately loaded presets. Current Orca upstream
+guards several of the same accesses. Both upstream `bbs_3mf.cpp` implementations
+recognise `paint_color`, `paint_supports`, `paint_seam` and `paint_fuzzy_skin`.
+These are source observations, not evidence that all combinations work.
+
+Sources:
+- https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/blob/main/src/OrcaSlicer.cpp
+- https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/blob/main/src/libslic3r/Format/bbs_3mf.cpp
+- https://github.com/OrcaSlicer/OrcaSlicer/blob/main/src/OrcaSlicer.cpp
+- https://github.com/OrcaSlicer/OrcaSlicer/blob/main/src/libslic3r/Format/bbs_3mf.cpp
+
+Diagnostic run https://github.com/gavrd7/MakerVault/actions/runs/46979186454
+confirmed that the community-repackaged native 2.0.0.7 binary slices a
+vendor-generated four-tool project at externally selected fixed model
+positions, with correct exclusive source-local tool deposition counts
+(609, 599, 599, 598). Removing slice_info.config retained that result;
+removing project_settings.config caused exit -11. This establishes a
+native configuration dependency, not production approval.
+
+A source-derived minimal project metadata experiment is now in CI. The
+production path must derive configuration from the exact validated selected
+profiles and convert validated MakerVault geometry into bounded native
+component records in private worker scratch. Do not accept arbitrary
+vendor project uploads or silently alter placement. The independently
+generated project, shared runner conversion, painting and modifiers remain
+unqualified until their individual real-binary audits pass. No restrictions
+are lifted by these diagnostic results alone.
