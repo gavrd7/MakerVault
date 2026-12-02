@@ -166,6 +166,18 @@ jobs:
           PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_seam_modifier.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --kind negative --shape sphere --side 6
+      - name: Research per-object wall loops with isolated semantic paints
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          failed=0
+          for kind in support seam fuzzy; do
+            PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_paint_overrides.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --kind "$kind" --setting wall_loops || failed=1
+          done
+          exit "$failed"
       - name: Research independent painted models and transformed sources
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         continue-on-error: true
