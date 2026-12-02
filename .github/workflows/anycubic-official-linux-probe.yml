@@ -38,6 +38,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
       - name: Install headless runtime libraries
         run: |
           sudo apt-get update
@@ -56,6 +57,10 @@ jobs:
           chmod +x slicer.AppImage
           ./slicer.AppImage --appimage-extract >/dev/null
           test -x squashfs-root/AppRun
+          echo 'Anycubic native Kobra X profile candidates packaged with runtime:'
+          find squashfs-root -type f -iname '*kobra*x*' | head -n 30 || true
+          echo 'Native vendor profile directories:'
+          find squashfs-root -path '*/profiles/Anycubic.json' -print | head -n 10 || true
           set +e
           timeout --signal=TERM 45s xvfb-run -a ./squashfs-root/AppRun --help > cli.log 2>&1
           status=$?
