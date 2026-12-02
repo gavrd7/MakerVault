@@ -398,14 +398,15 @@ def orca_command(binary: Path, workdir: Path, *,
     # qualification; service admission remains independently gated.
     if anycubic_project_version is not None:
         if (native_family != "anycubic" or not is_project or streamed or native_painted
-                or native_modifiers):
+                or (native_modifiers and (palette or anycubic_semantic_research))):
             raise WorkerError("Invalid Anycubic native project conversion request.")
         from .anycubic_native_project import pack_anycubic_project
         converted = pack_anycubic_project(
             model_bytes, json.loads(profiles[0].read_bytes()),
             json.loads(profiles[2].read_bytes()),
             [json.loads(path.read_bytes()) for path in (palette or [profiles[1]])],
-            version=anycubic_project_version, semantic_research=anycubic_semantic_research)
+            version=anycubic_project_version, semantic_research=anycubic_semantic_research,
+            modifier_research=native_modifiers)
         model = workdir / "anycubic-native.3mf"
         # Exclusive creation prevents following pre-existing links or replacing
         # files. The original validated input remains intact.
