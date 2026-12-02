@@ -61,7 +61,14 @@ def _checked_upstream_tree(root: Path) -> None:
     if root.is_symlink() or not root.is_dir():
         raise ValueError("Publisher runtime root is unsafe.")
     files, total = 0, 0
-    for folder, subdirectories, filenames in os.walk(root, followlinks=False):
+
+    def unreadable(exc):
+        raise ValueError("Official upstream runtime tree cannot be inspected.") from exc
+
+    visited = 0
+    for folder, subdirectories, filenames in os.walk(
+            root, followlinks=False, onerror=unreadable):
+        visited += 1
         for name in subdirectories + filenames:
             path = Path(folder) / name
             info = path.lstat()
@@ -76,6 +83,8 @@ def _checked_upstream_tree(root: Path) -> None:
                 raise ValueError("Official upstream runtime contains a special device.")
             if files > MAX_TREE_FILES or total > MAX_TREE_BYTES:
                 raise ValueError("Official upstream runtime exceeds staging budget.")
+    if not visited or not files:
+        raise ValueError("Official upstream runtime source is empty.")
 
 
 def stage_official_prusa(
