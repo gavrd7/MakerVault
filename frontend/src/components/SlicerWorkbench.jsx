@@ -1115,12 +1115,13 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       );
     const elegooMultiSemantic = sliceNow && !offlineMultiMaterial &&
       form.engine==="elegooslicer" && form.engine_version==="1.5.3.5" &&
-      plateObjects.length===2 && (() => {
+      [2,3].includes(plateObjects.length) && (() => {
         const channels=plateObjects.map(item=>["support_paint","seam_paint","fuzzy_skin_paint"]
           .filter(key=>item[key]?.regions?.length));
         const permitted=[
           "seam_paint,seam_paint", "fuzzy_skin_paint,fuzzy_skin_paint",
-          "support_paint,seam_paint", "seam_paint,support_paint"];
+          "support_paint,seam_paint", "seam_paint,support_paint",
+          "seam_paint,support_paint,fuzzy_skin_paint"];
         return permitted.includes(channels.map(group=>group.join(",")).join(",")) &&
           plateObjects.every((item,i)=>
             item[channels[i][0]]?.version===2 &&
@@ -1146,7 +1147,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
            crealityMaterialTest && plateObjects.length===1 &&
            (plateObjects[0].colour_paint?.regions || []).length>0) ||
           (form.engine==="prusaslicer" && prusaNativeOffline))) {
-      setError("Native painted-support slicing requires a qualified engine and supported material configuration. Elegoo Slicer 1.5.3.5 supports one source-painted model, two independently painted seam/fuzzy models, one support-painted plus one seam-painted model, two independent manual support-painted models, or one two-/four-colour model with a disjoint manual support enforcer. Other mixed paint configurations remain unqualified.");
+      setError("Native painted-support slicing requires a qualified engine and supported material configuration. Elegoo Slicer 1.5.3.5 supports one source-painted model, two independently painted seam/fuzzy models, one support-painted plus one seam-painted model, a three-model seam/support/fuzzy plate, two independent manual support-painted models, or one two-/four-colour model with a disjoint manual support enforcer. Other mixed paint configurations remain unqualified.");
       return;
     }
     if (sliceNow && !offlineMultiMaterial && projectPlates.some(plate=>plate.objects.some(item=>
