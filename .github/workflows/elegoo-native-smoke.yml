@@ -86,6 +86,36 @@ jobs:
           PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_canvas_layers.py \
             --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
             --profiles "$ELEGOO_NATIVE_PROFILES" --tools 4 --without-prime-tower
+      - name: Research independent painted models and transformed sources
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          failed=0
+          for case in two-seam two-fuzzy mixed-models rotated scaled; do
+            echo "Research spatial paint: $case"
+            PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_spatial_paint.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --case "$case" || failed=1
+          done
+          exit "$failed"
+      - name: Research painted cylinder sphere and cone modifiers and negative volumes
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          failed=0
+          for shape in cylinder sphere cone; do
+            for kind in modifier negative; do
+              side=16
+              if [ "$kind" = negative ]; then side=8; fi
+              echo "Research seam plus $kind $shape"
+              PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_seam_modifier.py \
+                --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+                --profiles "$ELEGOO_NATIVE_PROFILES" --kind "$kind" --shape "$shape" --side "$side" || failed=1
+            done
+          done
+          exit "$failed"
       - name: Probe native Centauri Carbon default source profiles
         shell: bash
         run: |
