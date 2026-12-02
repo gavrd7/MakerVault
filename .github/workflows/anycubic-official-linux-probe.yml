@@ -110,6 +110,11 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}
         run: python3 "$GITHUB_WORKSPACE/scripts/probe_anycubic_worker_runner.py"
+      - name: Kobra X strict multi-object 3MF four-tool research
+        working-directory: /tmp/anycubic-feasibility
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: python3 "$GITHUB_WORKSPACE/scripts/probe_anycubic_kobra_x_3mf.py"
       - name: Native four-filament Kobra X CLI research (diagnostic only)
         working-directory: /tmp/anycubic-feasibility
         env:
