@@ -18,9 +18,7 @@ class AnycubicImportedScriptSafetyTests(SimpleTestCase):
             _check_orca_json(data)
 
     def test_anycubic_import_never_admits_executable_commands(self):
-        for forbidden in (
-            "curl https://example.invalid", ["echo test"], [""]))
-            :
+        for forbidden in ("curl https://example.invalid", ["echo test"], [""]):
             with self.subTest(forbidden=forbidden), self.assertRaises(SlicerProfileError):
                 _check_orca_json(
                     json.dumps({"post_process": forbidden}),
