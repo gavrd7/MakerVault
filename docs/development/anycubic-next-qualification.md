@@ -56,3 +56,32 @@ Status: **development only**. This is not an approved slicer runtime or a statem
 - [ ] End-to-end CI and documented hardware-only validation gaps
 
 The initial `slicer_anycubic_topology.py` module is a deliberately small safety foundation, **not** an engine activation.
+
+## Official executable feasibility (December 2, 2026)
+
+The current Ubuntu 24.04 vendor executable is packaged in a DEB with
+`usr/bin/AnycubicSlicerNext`, associated vendor libraries, and
+`usr/share/AnycubicSlicerNext/resources/build-version.txt` for the *actual*
+application version. The Debian `Version` is not the app version (for
+example 2.0.06 vs 2.0.0.5). Official historical Orca-derived C++ source retains
+CLI entrypoints, but that alone does not prove newer binary CLI behaviour.
+
+The new `.github/workflows/anycubic-official-linux-probe.yml` attempts to
+download the official package after reading the exact APT index, verify its
+SHA-256, extract with `dpkg-deb --extract`, check native ELF dependencies and
+run `--help` with Xvfb. **The first attempted run was blocked before download:
+the Anycubic CDN returned HTTP 403 to the GitHub runner.** This is a vendor
+distribution/network permission issue, *not* an executable crash. Do not
+weaken provenance or pretend the test passed.
+
+A strictly separate diagnostic-only job also tests a SHA-256-pinned
+community-repackaged v2.0.0.7 AppImage under Ubuntu 24.04 to answer the
+narrow question of Linux CLI feasibility. Its GitHub asset hash establishes
+only the community package identity, **not publisher provenance**, and may
+not be promoted to the production installer or advertised as an official
+Anycubic download.
+
+The host installer currently assumes ELF AppImage extraction. An official
+DEB needs a distinct, audited extraction and resource-location adaptation,
+a versioned engine-store launcher, CLI acceptance fixtures and activation
+approval. Do not substitute a repackaged executable for this process.
