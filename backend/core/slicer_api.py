@@ -739,10 +739,10 @@ def _draft(user, data):
         native_labels[f"{kind}_preset"] = label
 
     plate_type = _preset(data, "plate", 80) if "plate" in data else "default"
-    if engine.key in ("orcaslicer", "crealityprint", "bambustudio", "elegooslicer"):
+    if engine.key in ("orcaslicer", "crealityprint", "bambustudio", "elegooslicer", "anycubicslicernext"):
         if plate_type not in ORCA_PLATES:
             raise ValueError("Choose a supported native build plate type.")
-        if engine.key in ("crealityprint", "bambustudio") and plate_type != "default":
+        if engine.key in ("crealityprint", "bambustudio", "anycubicslicernext") and plate_type != "default":
             printer_profile = native_profiles.get("printer_profile")
             if not printer_profile:
                 raise ValueError("Select a native printer profile before choosing a plate.")
