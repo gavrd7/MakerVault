@@ -64,6 +64,8 @@ def main():
     parser.add_argument("--apprun", required=True, type=Path)
     parser.add_argument("--profiles", required=True, type=Path)
     parser.add_argument("--kind", choices=("modifier", "negative"), required=True)
+    parser.add_argument("--shape", choices=("box", "cylinder", "sphere", "cone"), default="box")
+    parser.add_argument("--side", type=float, default=16)
     args = parser.parse_args()
     official = native_profiles(args.profiles, "cc2")
     offset = elegoo_seam_tool_offset(official["printer"])
@@ -76,7 +78,7 @@ def main():
                                   nozzle_xy_offset=offset)
     volume = {
         "id": str(uuid.uuid5(uuid.NAMESPACE_DNS, "makervault-elegoo-seam-volume")),
-        "shape": "box", "width_mm": 16, "depth_mm": 16,
+        "shape": args.shape, "width_mm": args.side, "depth_mm": args.side,
         "height_mm": 8, "x_mm": 0, "y_mm": 0, "z_mm": 14,
         "coordinate_space": "world", "rotation_xyz_deg": [0, 0, 0],
         "scale_xyz_percent": [100, 100, 100],
@@ -96,7 +98,7 @@ def main():
         research_diagnostics=True)
     if not seam["native_seam_qualified"]:
         print(json.dumps({
-            "native_version": "1.5.3.5", "kind": args.kind,
+            "native_version": "1.5.3.5", "kind": args.kind, "shape": args.shape, "side": args.side,
             "unqualified_seam_diagnostics": seam,
             "regional_volume": volume_proof,
             "physical_printer_verified": False,
