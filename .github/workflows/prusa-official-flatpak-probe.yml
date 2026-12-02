@@ -249,8 +249,7 @@ jobs:
           print("PASS: official untouched Prusa binary inside generic MakerVault worker",
                 proof["positive_e_moves"],"real positive-E moves")
           PY
-      - name: Research full signed Prusa version stage through actual shared worker runner
-        continue-on-error: true
+      - name: Qualify official signed Prusa stage and real isolated worker native G-code
         run: |
           set -euo pipefail
           app="$(flatpak info --user --show-location com.prusa3d.PrusaSlicer)"
@@ -268,39 +267,30 @@ jobs:
           export PRUSA_INSTALL_TEST="$RUNNER_TEMP/verified-prusa-stage"
           export PRUSA_WORK_TEST="$RUNNER_TEMP/prusa-native-probe"
           python3 - <<'PY'
-          import hashlib, json, os, shutil, stat
+          import os, subprocess
           from pathlib import Path
-          from slicer_worker.prusa_flatpak_identity import parse_official_prusa_info
+          from slicer_worker.prusa_flatpak_staging import stage_official_prusa
+          from slicer_worker.prusa_flatpak_native_acceptance import verify_official_prusa_native
           base = Path(os.environ["PRUSA_INSTALL_TEST"]) / "versions/prusaslicer/2.9.7"
-          app = Path(os.environ["PRUSA_APP_ROOT"])
-          runtime = Path(os.environ["PRUSA_RUNTIME_ROOT"])
-          identity = parse_official_prusa_info(
-              __import__("subprocess").check_output(
-                ["flatpak", "info", "--user", "com.prusa3d.PrusaSlicer"], text=True))
-          if identity.ostree_commit != os.environ["PRUSA_APP_COMMIT"]:
-              raise SystemExit("Official Prusa app changed during stage")
-          shutil.copytree(app, base/"flatpak-app", symlinks=True)
-          shutil.copytree(runtime, base/"flatpak-runtime", symlinks=True)
-          binary = base/"flatpak-app/bin/prusa-slicer"
-          sources = [p for p in (base/"flatpak-runtime").rglob("ld-linux-x86-64.so.2")
-                     if p.is_file() and not p.is_symlink()]
-          if not sources:
-              raise SystemExit("Official runtime contains no non-symlinked loader")
-          loader = sources[0]
-          digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
-          meta = dict(schema=1, engine="prusaslicer", version="2.9.7",
-                      app_ref=identity.ref, app_commit=identity.ostree_commit,
-                      runtime_ref=os.environ["PRUSA_RUNTIME_REF"],
-                      runtime_commit=os.environ["PRUSA_RUNTIME_COMMIT"],
-                      origin=identity.remote, collection="org.flathub.Stable",
-                      binary_sha256=digest(binary),
-                      loader_sha256=digest(loader),
-                      loader_relative=loader.relative_to(base/"flatpak-runtime").as_posix())
-          (base/"official-flatpak.json").write_text(json.dumps(meta))
-          for directory in [base, *(p for p in base.rglob("*") if p.is_dir() and not p.is_symlink())]:
-              directory.chmod(directory.stat().st_mode | stat.S_IRUSR | stat.S_IXUSR |
-                              stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
-          print("PASS: staged exact upstream Flathub app+runtime provenance")
+          base.mkdir(parents=True)
+          app_info = subprocess.check_output([
+              "flatpak", "info", "--user", "com.prusa3d.PrusaSlicer"], text=True)
+          runtime_ref = os.environ["PRUSA_RUNTIME_REF"]
+          platform, branch = runtime_ref.split("/")[0], runtime_ref.split("/")[-1]
+          runtime_info = subprocess.check_output([
+              "flatpak", "info", "--user", platform + "//" + branch], text=True)
+          stage_official_prusa(
+              base, version="2.9.7",
+              app_files=Path(os.environ["PRUSA_APP_ROOT"]),
+              runtime_files=Path(os.environ["PRUSA_RUNTIME_ROOT"]),
+              app_info=app_info, runtime_info=runtime_info,
+              installed_binary=Path(
+                  "/opt/engine-store/versions/prusaslicer/2.9.7/flatpak-app/bin/prusa-slicer"))
+          moves = verify_official_prusa_native(base)
+          if moves < 20:
+              raise SystemExit("Official native Prusa stage failed independent acceptance")
+          print("PASS: actual official installer staging and native CLI",
+                moves,"verified positive-E moves")
           PY
           cp "$PRUSA_WORK_TEST/cube.stl" "$PRUSA_WORK_TEST/input.stl"
           chmod 0777 "$PRUSA_WORK_TEST"
