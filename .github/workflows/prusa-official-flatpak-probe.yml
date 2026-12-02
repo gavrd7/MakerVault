@@ -181,6 +181,43 @@ jobs:
           print("PASS: official upstream Prusa with three existing MakerVault native presets",
                 proof["positive_e_moves"],"actual positive-E toolpaths")
           PY
+      - name: Research official Flatpak under unprivileged read-only Docker worker
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          docker build --tag prusa-flatpak-isolation:research -f - . <<'DOCKER'
+          FROM ubuntu:24.04
+          RUN apt-get update -qq && apt-get install -y --no-install-recommends flatpak ca-certificates python3 \
+              && rm -rf /var/lib/apt/lists/*
+          USER 10001:10001
+          DOCKER
+          # Source comes exclusively from the already verified official
+          # Flathub user installation, mounted read-only. All downloads and
+          # package installs finished before this worker-like run.
+          work="$RUNNER_TEMP/prusa-native-probe"
+          chmod 0777 "$work"
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 2g \
+            --user 10001:10001 \
+            --env HOME=/tmp/prusa-home --env XDG_DATA_HOME=/opt/worker \
+            --volume "$HOME/.local/share/flatpak:/opt/worker/flatpak:ro" \
+            --volume "$work:/work:rw" \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            prusa-flatpak-isolation:research \
+            flatpak run --user --unshare=network --nofilesystem=home \
+              --filesystem=/work --command=prusa-slicer \
+              com.prusa3d.PrusaSlicer \
+              --export-gcode --output /work/container.gcode /work/cube.stl
+          test -s "$work/container.gcode"
+          python3 - "$work/container.gcode" <<'PY'
+          import sys
+          from pathlib import Path
+          from slicer_worker.prusa_gcode_audit import audit_prusa_positive_e
+          proof = audit_prusa_positive_e(Path(sys.argv[1]).read_bytes())
+          if proof["positive_e_moves"] < 20:
+              raise SystemExit("Isolated official Prusa did not deposit positive material")
+          print("PASS: official Flathub binary sliced inside networkless unprivileged Docker")
+          PY
       - name: Summarize integration boundary
         run: |
           echo 'Official Flathub 2.9.7 real STL slicing with restricted network and positive-E G-code audit passed.' >> "$GITHUB_STEP_SUMMARY"
