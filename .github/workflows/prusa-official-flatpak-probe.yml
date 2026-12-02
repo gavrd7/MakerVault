@@ -67,6 +67,48 @@ jobs:
             echo "::error::Expected native slicing command not advertised"
             exit 1
           }
+      - name: Probe real native STL to G-code through official Flatpak
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/prusa-native-probe"
+          export PRUSA_PROBE_DIR="$RUNNER_TEMP/prusa-native-probe"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import struct
+          root = Path(os.environ["PRUSA_PROBE_DIR"])
+          vertices = [(20,20,0),(40,20,0),(40,40,0),(20,40,0),
+                      (20,20,20),(40,20,20),(40,40,20),(20,40,20)]
+          faces = [(0,2,1),(0,3,2),(4,5,6),(4,6,7),
+                   (0,1,5),(0,5,4),(1,2,6),(1,6,5),
+                   (2,3,7),(2,7,6),(3,0,4),(3,4,7)]
+          raw=bytearray(b"MakerVault upstream Prusa CLI acceptance".ljust(80,b"\\x00"))
+          raw+=struct.pack("<I",len(faces))
+          for face in faces:
+              raw+=struct.pack("<12fH",0,0,0,
+                *(n for vertex in face for n in vertices[vertex]),0)
+          (root/"cube.stl").write_bytes(raw)
+          PY
+          # Flatpak grants access only to the exact ephemeral fixture folder;
+          # this does not modify production worker privileges or mounts.
+          timeout 180s flatpak run --user \
+            --filesystem="$PRUSA_PROBE_DIR" \
+            --command=prusa-slicer com.prusa3d.PrusaSlicer \
+            --export-gcode --output "$PRUSA_PROBE_DIR/cube.gcode" \
+            "$PRUSA_PROBE_DIR/cube.stl"
+          test -s "$PRUSA_PROBE_DIR/cube.gcode"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          content=(Path(os.environ["PRUSA_PROBE_DIR"])/"cube.gcode").read_text(
+              encoding="utf-8",errors="replace")
+          moves=[row for row in content.splitlines()
+                 if row.startswith(("G1 ","G01 ")) and " E" in row]
+          if len(moves)<20:
+              raise SystemExit("Native Prusa runtime did not emit sufficient extrusion moves")
+          print("Official upstream Prusa produced native G-code with",len(moves),
+                "extrusion-containing motion commands")
+          PY
       - name: Summarize integration boundary
         run: |
           echo 'Official Flathub deployment and CLI discovery passed.' >> "$GITHUB_STEP_SUMMARY"
