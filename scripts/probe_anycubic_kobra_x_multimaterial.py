@@ -12,6 +12,8 @@ import subprocess
 import tempfile
 
 from probe_anycubic_kobra_x_slice import find_exact, resolved_preset
+from slicer_worker.material_gcode_audit import verify_multi_material_output
+from slicer_worker.runner import WorkerError
 
 def main():
     root = Path.cwd()
@@ -67,11 +69,18 @@ def main():
         codes = sorted({int(n) for n in re.findall(rb"(?m)^T(\d+)\b", gcode)})
         print("Four-material native output bytes:", len(gcode), flush=True)
         print("Observed native T codes:", codes, flush=True)
+        try:
+            deposited = verify_multi_material_output(gcode, {0, 1, 2, 3})
+        except WorkerError as exc:
+            deposited = False
+            print("Four-material moving-extrusion audit failed:", str(exc), flush=True)
+        print("Four-material moving-extrusion audit:", deposited, flush=True)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
             summary.write("### Anycubic four-material native CLI research (unapproved binary)\n\n")
             summary.write("- Native CLI exit: {}\n".format(process_result.returncode))
             summary.write("- G-code bytes: {}\n".format(len(gcode)))
             summary.write("- Observed T codes: {}\n".format(codes))
+            summary.write("- Actual positive-E XY extrusion by all four tools: {}\n".format(deposited))
             summary.write("- Physical ACE routing: **unverified**\n")
         # Do not gate regular code CI on an unqualified material experiment.
         return 0
