@@ -34,9 +34,7 @@ def parse_packages_index(raw):
     except UnicodeDecodeError as exc:
         raise AnycubicReleaseIndexError("Invalid official package index encoding.") from exc
     entries = []
-    for paragraph in re.split(r"
-\s*
-", content.strip()):
+    for paragraph in re.split(r"\n\s*\n", content.strip()):
         fields = {}
         for line in paragraph.splitlines():
             if line.startswith((" ", "\t")):
