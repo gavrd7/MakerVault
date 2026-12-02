@@ -181,6 +181,24 @@ jobs:
           print("PASS: official upstream Prusa with three existing MakerVault native presets",
                 proof["positive_e_moves"],"actual positive-E toolpaths")
           PY
+      - name: Research directly executing verified upstream Flatpak application ELF
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          app="$(flatpak info --user --show-location com.prusa3d.PrusaSlicer)"
+          binary="$app/files/bin/prusa-slicer"
+          if [ ! -f "$binary" ] || [ ! -x "$binary" ]; then
+            echo "::warning::Flathub app has no direct native ELF at $binary"
+            exit 1
+          fi
+          file "$binary"
+          ldd "$binary" || true
+          # This is a diagnostic outside the production runtime. Any missing
+          # system dependency is evidence that direct extraction alone is
+          # insufficient; no host or worker package policy is relaxed.
+          timeout 30s "$binary" --help > "$RUNNER_TEMP/prusa-direct-help.txt" 2>&1
+          grep -q -- '--export-gcode' "$RUNNER_TEMP/prusa-direct-help.txt"
+          echo "PASS: official Flatpak app binary is directly CLI-executable on host"
       - name: Research official Flatpak under unprivileged read-only Docker worker
         continue-on-error: true
         run: |
@@ -213,7 +231,7 @@ jobs:
             --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
             prusa-flatpak-isolation:research \
             bash -ec 'mkdir -p "$HOME" "$XDG_RUNTIME_DIR"; chmod 0700 "$XDG_RUNTIME_DIR"; \
-              exec dbus-run-session -- flatpak run --user --unshare=network \
+              exec dbus-run-session -- flatpak --verbose run --user --unshare=network \
                 --nofilesystem=home --filesystem=/work --command=prusa-slicer \
                 com.prusa3d.PrusaSlicer \
                 --export-gcode --output /work/container.gcode /work/cube.stl'
