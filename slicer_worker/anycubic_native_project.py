@@ -56,12 +56,18 @@ def native_project_settings(printer, process, filaments, *, version):
 NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
 
 
-def pack_anycubic_project(source, printer, process, filaments, *, version, semantic_research=False):
+def pack_anycubic_project(source, printer, process, filaments, *, version, semantic_research=False, modifier_research=False):
     """Research-only conversion of a validated common mesh project.
     Never accepts a vendor archive or arbitrary project settings.
     """
-    validate_worker_3mf(source, native_tool_count=len(filaments) if len(filaments)>1 else None,
-                        allow_anycubic_semantics=semantic_research)
+    if modifier_research:
+        if semantic_research or len(filaments) != 1:
+            raise WorkerError("Anycubic modifier research requires one material.")
+        from .modifier_3mf_validation import validate_modifier_fixture_3mf
+        validate_modifier_fixture_3mf(source)
+    else:
+        validate_worker_3mf(source, native_tool_count=len(filaments) if len(filaments)>1 else None,
+                            allow_anycubic_semantics=semantic_research)
     settings = native_project_settings(printer, process, filaments, version=version)
     with zipfile.ZipFile(io.BytesIO(source)) as original:
         root = ET.fromstring(original.read("3D/3dmodel.model"))
@@ -74,7 +80,7 @@ def pack_anycubic_project(source, printer, process, filaments, *, version, seman
     meshes = {obj.get("id"): obj for obj in root.findall("./{"+NS+"}resources/{"+NS+"}object")}
     options_by_id = {obj.get("id"): obj for obj in manifest.findall("object")}
     items = root.findall("./{"+NS+"}build/{"+NS+"}item")
-    if len({item.get("objectid") for item in items}) != len(meshes):
+    if not modifier_research and len({item.get("objectid") for item in items}) != len(meshes):
         raise WorkerError("Anycubic requires unique model instances.")
     from io import BytesIO
     from uuid import uuid5, NAMESPACE_URL
@@ -110,59 +116,72 @@ def pack_anycubic_project(source, printer, process, filaments, *, version, seman
     rels = ET.Element("Relationships", {"xmlns": relationships})
     members = {}
     identity = "1 0 0 0 1 0 0 0 1 0 0 0"
+    next_id = 1
     for index, item in enumerate(items, 1):
-        part_id, object_id = str(2 * index - 1), str(2 * index)
+        original_options = options_by_id.get(item.get("objectid"))
+        if modifier_research:
+            source_parts = [(meshes[p.get("id")], p) for p in original_options.findall("part")]
+        else:
+            source_parts = [(meshes[item.get("objectid")], None)]
+        object_id = str(next_id + len(source_parts))
+        next_id = int(object_id) + 1
         name = "model-%s.stl" % index
-        member = "3D/Objects/%s.model" % name
-        child = model_root()
-        child_resources = ET.SubElement(child, f"{{{NS}}}resources")
-        part_uuid = uid("part-" + part_id)
-        native_obj = ET.SubElement(child_resources, f"{{{NS}}}object", {
-            "id": part_id, "type": "model", f"{{{production}}}UUID": part_uuid})
-        source_mesh = meshes[item.get("objectid")].find(f"{{{NS}}}mesh")
-        if source_mesh is None:
-            raise WorkerError("Missing Anycubic source mesh.")
-        # Rebuild only the allowlisted mesh fields; never copy arbitrary XML.
-        mesh = ET.SubElement(native_obj, f"{{{NS}}}mesh")
-        vertices = ET.SubElement(mesh, f"{{{NS}}}vertices")
-        for vertex in source_mesh.findall(f"./{{{NS}}}vertices/{{{NS}}}vertex"):
-            ET.SubElement(vertices, f"{{{NS}}}vertex", {key: vertex.attrib[key] for key in ("x","y","z")})
-        triangles = ET.SubElement(mesh, f"{{{NS}}}triangles")
-        for face in source_mesh.findall(f"./{{{NS}}}triangles/{{{NS}}}triangle"):
-            attrs = dict(face.attrib)
-            if any(not attrs[key].isascii() or not attrs[key].isdecimal()
-                   or int(attrs[key]) >= len(vertices) for key in ("v1","v2","v3")):
-                raise WorkerError("Invalid Anycubic triangle index.")
-            ET.SubElement(triangles, f"{{{NS}}}triangle", attrs)
-        ET.SubElement(child, f"{{{NS}}}build")
-        members[member] = ET.tostring(child, encoding="utf-8", xml_declaration=True)
-        ET.SubElement(rels, "Relationship", {
-            "Target": "/" + member, "Id": "rel-" + str(index), "Type": relationship_type})
         wrapper = ET.SubElement(resources, f"{{{NS}}}object", {
             "id": object_id, "type": "model", f"{{{production}}}UUID": uid("object-" + object_id)})
         components = ET.SubElement(wrapper, f"{{{NS}}}components")
-        ET.SubElement(components, f"{{{NS}}}component", {
-            f"{{{production}}}path": "/" + member, "objectid": part_id,
-            f"{{{production}}}UUID": part_uuid, "transform": identity})
         ET.SubElement(build, f"{{{NS}}}item", {
             "objectid": object_id, "transform": item.attrib["transform"],
             "printable": "1", f"{{{production}}}UUID": uid("item-" + object_id)})
         options = ET.SubElement(configuration, "object", {"id": object_id})
         metadata(options, "name", name)
-        original_options = options_by_id.get(item.get("objectid"))
         if original_options is not None:
-            for prop in original_options:
+            for prop in original_options.findall("metadata"):
                 metadata(options, prop.attrib["key"], prop.attrib["value"])
         if options.find("metadata[@key='extruder']") is None:
             metadata(options, "extruder", 1)
-        part = ET.SubElement(options, "part", {"id": part_id, "subtype": "normal_part"})
-        for key, value in (("name", name), ("matrix", "1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"),
-                           ("source_file", name), ("source_object_id", "0"),
-                           ("source_volume_id", "0"), ("source_offset_x", "0"),
-                           ("source_offset_y", "0"), ("source_offset_z", "0")):
-            metadata(part, key, value)
-        ET.SubElement(part, "mesh_stat", {key: "0" for key in (
-            "edges_fixed", "degenerate_facets", "facets_removed", "facets_reversed", "backwards_edges")})
+        for offset, (source_object, source_part) in enumerate(source_parts):
+            part_id = str(int(object_id) - len(source_parts) + offset)
+            part_name = "model-%s.stl" % part_id
+            member = "3D/Objects/%s.model" % part_name
+            child = model_root()
+            child_resources = ET.SubElement(child, f"{{{NS}}}resources")
+            part_uuid = uid("part-" + part_id)
+            native_obj = ET.SubElement(child_resources, f"{{{NS}}}object", {
+                "id": part_id, "type": "model", f"{{{production}}}UUID": part_uuid})
+            source_mesh = source_object.find(f"{{{NS}}}mesh")
+            if source_mesh is None:
+                raise WorkerError("Missing Anycubic source mesh.")
+            mesh = ET.SubElement(native_obj, f"{{{NS}}}mesh")
+            vertices = ET.SubElement(mesh, f"{{{NS}}}vertices")
+            for vertex in source_mesh.findall(f"./{{{NS}}}vertices/{{{NS}}}vertex"):
+                ET.SubElement(vertices, f"{{{NS}}}vertex", {key: vertex.attrib[key] for key in ("x","y","z")})
+            triangles = ET.SubElement(mesh, f"{{{NS}}}triangles")
+            for face in source_mesh.findall(f"./{{{NS}}}triangles/{{{NS}}}triangle"):
+                attrs = dict(face.attrib)
+                if any(not attrs[key].isascii() or not attrs[key].isdecimal()
+                       or int(attrs[key]) >= len(vertices) for key in ("v1","v2","v3")):
+                    raise WorkerError("Invalid Anycubic triangle index.")
+                ET.SubElement(triangles, f"{{{NS}}}triangle", attrs)
+            ET.SubElement(child, f"{{{NS}}}build")
+            members[member] = ET.tostring(child, encoding="utf-8", xml_declaration=True)
+            ET.SubElement(rels, "Relationship", {
+                "Target": "/" + member, "Id": "rel-" + part_id, "Type": relationship_type})
+            ET.SubElement(components, f"{{{NS}}}component", {
+                f"{{{production}}}path": "/" + member, "objectid": part_id,
+                f"{{{production}}}UUID": part_uuid, "transform": identity})
+            subtype = source_part.get("subtype") if source_part is not None else "normal_part"
+            part = ET.SubElement(options, "part", {"id": part_id, "subtype": subtype})
+            for key, value in (("name", part_name), ("matrix", "1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"),
+                               ("source_file", part_name), ("source_object_id", "0"),
+                               ("source_volume_id", "0"), ("source_offset_x", "0"),
+                               ("source_offset_y", "0"), ("source_offset_z", "0")):
+                metadata(part, key, value)
+            if source_part is not None:
+                for prop in source_part.findall("metadata"):
+                    if prop.get("key") in ("wall_loops", "sparse_infill_density"):
+                        metadata(part, prop.get("key"), prop.get("value"))
+            ET.SubElement(part, "mesh_stat", {key: "0" for key in (
+                "edges_fixed", "degenerate_facets", "facets_removed", "facets_reversed", "backwards_edges")})
         instance = ET.SubElement(plate, "model_instance")
         for key, value in (("object_id", object_id), ("instance_id", "0"),
                            ("identify_id", str(index))):
