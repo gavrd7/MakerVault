@@ -58,7 +58,7 @@ def find_exact(root, kind, model, *, preferred=None):
     if kind == "machine":
         exact = [p for p in matches if p.stem.casefold() == model.casefold()]
     else:
-        exact = [p for p in matches if "0.20" in p.stem] if kind == "process" else [
+        exact = [p for p in matches if "0.20mm standard" in p.stem.casefold()] if kind == "process" else [
             p for p in matches if p.stem.casefold().startswith("anycubic pla @")]
     if len(exact) != 1:
         raise NativeFixtureError("No unambiguous Kobra X native " + kind + " preset.")
