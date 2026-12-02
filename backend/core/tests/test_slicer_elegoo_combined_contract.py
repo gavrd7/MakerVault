@@ -200,7 +200,7 @@ class ElegooIndependentSemanticEligibilityTests(SimpleTestCase):
 
 
 class ElegooInfillAndPaintQualificationTests(SimpleTestCase):
-    def test_exact_qualified_infill_with_each_semantic_channel(self):
+    def test_exact_qualified_infill_or_wall_loops_with_each_semantic_channel(self):
         from core.slicer_elegoo_combined import eligible_elegoo_paint_infill
         for channel in ("support_paint", "seam_paint", "fuzzy_skin_paint"):
             row = {
@@ -214,8 +214,13 @@ class ElegooInfillAndPaintQualificationTests(SimpleTestCase):
                 self.assertEqual(qualified(row), channel)
                 self.assertEqual(qualified({**row, "process_overrides": {
                     "sparse_infill_density": 5}}), channel)
+                for loops in (1, 5):
+                    self.assertEqual(qualified({**row, "process_overrides": {
+                        "wall_loops": loops}}), channel)
                 for mutation in (
-                    {"process_overrides": {"wall_loops": 3}},
+                    {"process_overrides": {"wall_loops": 0}},
+                    {"process_overrides": {"wall_loops": 13}},
+                    {"process_overrides": {"wall_loops": 1.5}},
                     {"process_overrides": {"sparse_infill_density": 60, "wall_loops": 3}},
                     {"process_overrides": {"sparse_infill_density": -5}},
                     {channel: {"version": 2, "regions": [{"slot": 1}]}},
