@@ -9,6 +9,10 @@ on:
     paths:
       - .github/workflows/prusa-official-flatpak-probe.yml
       - docs/development/PRUSA_221_RUNTIME_RECOVERY.md
+      - slicer_worker/prusa_flatpak_identity.py
+      - slicer_worker/tests/test_prusa_flatpak_identity.py
+      - slicer_worker/prusa_vendor_profiles.py
+      - slicer_worker/prusa_gcode_audit.py
 
 permissions:
   contents: read
