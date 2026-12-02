@@ -112,6 +112,48 @@ def discover_official_prusa(store: Path) -> dict:
     return parse_official_prusa_release(raw)
 
 
+def discover_official_prusa_versions(store: Path, *, max_versions: int = 8) -> list[dict]:
+    """Enumerate distinct publisher versions from bounded signed OSTree history.
+
+    A historical build is eligible only if the official Flathub repository
+    can still resolve and verify its exact commit. Unavailable or pruned
+    historical commits are never advertised as downloadable releases.
+    """
+    if type(max_versions) is not int or not 1 <= max_versions <= 12:
+        raise ValueError("Invalid official upstream history limit.")
+    current = discover_official_prusa(store)
+    releases = [current]
+    seen_versions = {current["version"]}
+    seen_commits = {current["bundle_sha256"]}
+    try:
+        history = run_flatpak(store, [
+            "remote-info", "--log", "flathub", APP_ID], timeout=90)
+    except ValueError:
+        # The signed latest stable ref remains usable when historical commit
+        # metadata is unavailable.
+        return releases
+    for digest in re.findall(
+            r"(?m)^\\s*Commit:\\s*([0-9a-f]{64})\\s*$", history):
+        if digest in seen_commits:
+            continue
+        seen_commits.add(digest)
+        if len(seen_commits) > 30 or len(releases) >= max_versions:
+            break
+        try:
+            info = run_flatpak(store, [
+                "remote-info", "--commit=" + digest,
+                "flathub", APP_ID], timeout=60)
+            release = parse_official_prusa_release(info)
+        except ValueError:
+            continue
+        if (release["bundle_sha256"] != digest
+                or release["version"] in seen_versions):
+            continue
+        seen_versions.add(release["version"])
+        releases.append(release)
+    return releases
+
+
 def installed_official_prusa(store: Path) -> tuple[str, str, str, str]:
     """Return strict installed app info, location, runtime ref and location."""
     app_info = run_flatpak(store, ["info", APP_ID])
