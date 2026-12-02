@@ -250,6 +250,16 @@ def orca_command(binary: Path, workdir: Path, *,
             (workdir / "native-modifier-project.marker").exists() or
             (workdir / "elegoo-colour-support-research.marker").exists()):
         raise WorkerError("Conflicting native Elegoo multi-support research modes.")
+    multi_semantic_marker = workdir / "elegoo-multi-semantic.marker"
+    if (multi_semantic_marker.is_symlink() or
+            (multi_semantic_marker.exists() and (
+                not is_project or streamed or native_painted or elegoo_multi_support
+                or (workdir / "snapmaker-runtime.marker").exists()
+                or (workdir / "native-modifier-project.marker").exists()
+                or not multi_semantic_marker.is_file()
+                or multi_semantic_marker.read_bytes() != b"v1"))):
+        raise WorkerError("Invalid isolated Elegoo multi-semantic marker.")
+    elegoo_multi_semantic = multi_semantic_marker.exists()
     elegoo_seam_marker = workdir / "elegoo-seam-modifier.marker"
     if elegoo_seam_marker.is_symlink() or (elegoo_seam_marker.exists() and (
             not is_project or streamed or native_painted or elegoo_multi_support
@@ -336,7 +346,7 @@ def orca_command(binary: Path, workdir: Path, *,
                                 allow_native_modifier_fixture=native_modifiers,
                                 snapmaker_single_material=not palette and (
                                     (workdir / "snapmaker-runtime.marker").is_file()
-                                    or elegoo_multi_support
+                                    or elegoo_multi_support or elegoo_multi_semantic
                                     or elegoo_seam_modifier or elegoo_seam_negative
                                     ),
                                 allow_snapmaker_semantics=bool(palette) and (workdir / "snapmaker-runtime.marker").is_file(),
@@ -352,6 +362,11 @@ def orca_command(binary: Path, workdir: Path, *,
                                     else "paint_fuzzy_skin" if palette and
                                     (workdir / "elegoo-colour-fuzzy-research.marker").is_file()
                                     else None))
+        if elegoo_multi_semantic:
+            if palette or native_modifiers:
+                raise WorkerError("Elegoo grouped painting requires a single native material.")
+            from .elegoo_multi_semantic_validation import validate_elegoo_multi_semantic_3mf
+            validate_elegoo_multi_semantic_3mf(model_bytes)
         if elegoo_multi_support:
             if palette or native_modifiers or not is_project:
                 raise WorkerError("Elegoo multi-support research requires a single native material.")
