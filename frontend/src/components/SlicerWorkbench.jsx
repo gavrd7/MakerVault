@@ -17,7 +17,7 @@ import {ORCA_PLATE_TYPES,plateOptions} from "./slicerPlateOptions";
 import { engineCompatibilityIssues } from "./slicerEngineCompatibility";
 import { slicerSpoolHex, recolorUnmodifiedPlate } from "./slicerSpoolColour";
 import SlicerSpoolPicker from "./SlicerSpoolPicker";
-import { spoolMaterial, chooseSuggestedProfile, defaultOfficialSearch, suggestOfficialVendor } from "./slicerProfileSuggestions";
+import { spoolMaterial, chooseSuggestedProfile, defaultOfficialSearch, suggestOfficialVendor, suggestOfficialModel } from "./slicerProfileSuggestions";
 import { availableSlicerPrintConnections, preferredSlicerPrintConnection } from "./slicerPrintRouting";
 import { profilesForEngineVersion, isInternalNativeProfile, readableNativeProfile } from "./slicerSavedProfileFilter";
 
@@ -1378,9 +1378,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       if (!active) return;
       const models = result.models || [];
       setOfficialModels(models);
-      // Browsing is independent of the printer selected for slicing.
-      // Model filtering is applied only when the operator explicitly chooses one.
-      setOfficialModel("");
+      // The known physical printer is a suggestion only. Match against
+      // actual upstream catalogue entries rather than constructing a name.
+      // Operators can still choose All models or any other real model.
+      setOfficialModel(suggestOfficialModel(selectedPrinter, models));
     }).catch(err => {
       if (active) {
         setOfficialModels([]);
@@ -1694,21 +1695,28 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setProfileModal("search");
     // The catalogue must always follow the exact selected slicer release.
     // Never replace an unsupported installed version with a nearby preset.
-    let targetVersion;
-    try {
-      const inventory = await apiFetch("/api/printing/slicer/engines/operations/");
-      const active = inventory.installed_versions?.[form.engine]?.find(row => row.active === true);
-      if (!inventory.host_updater_connected || !active?.version) {
-        const catalogue = await apiFetch("/api/printing/slicer/engines/");
-        setEngines(catalogue.engines || []);
-        targetVersion = catalogue.engines?.find(row => row.key === form.engine && row.available)?.installed_version;
-      } else targetVersion = active.version;
-      if (!targetVersion) throw new Error("No active installed version. Install or switch this engine first.");
-    } catch (err) {
-      ++officialRequestRef.current;
-      setOfficialProfileVersion(""); setOfficialVendors([]); setOfficialSourceInfo(null);
-      setOfficialResults(null); setOfficialError(err.message || "Unable to determine the active engine release.");
-      setProfileModal("search"); return;
+    // The engine catalogue is already loaded and kept current by lifecycle
+    // notifications. Avoid a second installer-status round trip on every click.
+    // Only query the installer if no verified active version is cached.
+    let targetVersion = engines.find(row => row.key === form.engine && row.available)?.installed_version;
+    if (!targetVersion) {
+      try {
+        const inventory = await apiFetch("/api/printing/slicer/engines/operations/");
+        const active = inventory.installed_versions?.[form.engine]?.find(row => row.active === true);
+        if (inventory.host_updater_connected && active?.version) targetVersion = active.version;
+        else {
+          const catalogue = await apiFetch("/api/printing/slicer/engines/");
+          setEngines(catalogue.engines || []);
+          targetVersion = catalogue.engines?.find(row =>
+            row.key === form.engine && row.available)?.installed_version;
+        }
+        if (!targetVersion) throw new Error("No active installed version. Install or switch this engine first.");
+      } catch (err) {
+        ++officialRequestRef.current;
+        setOfficialProfileVersion(""); setOfficialVendors([]); setOfficialSourceInfo(null);
+        setOfficialResults(null); setOfficialError(err.message || "Unable to determine the active engine release.");
+        return;
+      }
     }
     if (targetVersion !== form.engine_version) {
       manuallyChosenProfiles.current.clear();
