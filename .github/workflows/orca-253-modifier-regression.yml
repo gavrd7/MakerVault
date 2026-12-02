@@ -1,0 +1,63 @@
+name: OrcaSlicer 2.5.3 native modifiers regression
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/orca-253-modifier-regression.yml'
+      - 'scripts/orca_253_compatibility_patch.py'
+      - 'slicer_worker/modifier_acceptance_probe.py'
+      - 'slicer_worker/composite_acceptance_probe.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  modifier-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare offline 3MF acceptance fixtures
+        run: |
+          python3 -m pip install --disable-pip-version-check --break-system-packages 'defusedxml==0.7.1'
+          python3 scripts/build_native_modifier_fixture.py --output-dir /tmp/mv-253-native-modifiers
+          python3 scripts/build_native_composite_fixture.py --output-dir /tmp/mv-253-native-composite
+          python3 scripts/build_orca_253_reference_fixture.py --printer k1 --output /tmp/mv-253-official-k1 --preserve-official-values
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          base = Path('/tmp/mv-253-official-k1')
+          process = json.loads((base / 'process.json').read_text())
+          assert not process.get('inherits')
+          process['sparse_infill_density'] = '15%'
+          for name in ('native-modifiers', 'native-composite'):
+              out = Path('/tmp/mv-253-' + name)
+              for profile in ('printer', 'filament'):
+                  (out / (profile + '.json')).write_bytes((base / (profile + '.json')).read_bytes())
+              (out / 'process.json').write_text(json.dumps(process))
+          PY
+      - name: Load exactly reviewed 2.5.3 binary into isolated worker
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/mv-253-source
+          gh run download 46809657946 --repo gavrd7/MakerVault --name orcaslicer-2.5.3-reviewed-compatibility-candidate --dir /tmp/mv-253-source
+          mapfile -t files < <(find /tmp/mv-253-source -type f -name 'OrcaSlicer_Linux_V2.5.3.AppImage')
+          test "${#files[@]}" -eq 1
+          echo "ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b  ${files[0]}" | sha256sum --check -
+          python3 -m slicer_worker.stage_engines --engine orcaslicer 2.5.3 "${files[0]}" ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b --destination slicer-engine-assets
+          docker build -f slicer_worker/Dockerfile.bundle -t mv-orca-253-modifiers:ci .
+          docker image inspect mv-orca-253-modifiers:ci >/dev/null
+      - name: Require genuine modifier regional G-code effects
+        run: |
+          timeout 420s docker run --rm --network none --read-only --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 96 --memory 3g --cpus 2 --tmpfs /tmp:rw,exec,nosuid,nodev,size=1g,mode=1777 --mount type=bind,src=/tmp/mv-253-native-modifiers,dst=/fixtures,readonly --entrypoint python3 mv-orca-253-modifiers:ci -m slicer_worker.modifier_acceptance_probe --fixtures /fixtures --binary /opt/engines/orcaslicer.AppImage --production-validator
+      - name: Require combined modifier and negative-volume model effects
+        run: |
+          timeout 900s docker run --rm --network none --read-only --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 96 --memory 3g --cpus 2 --tmpfs /tmp:rw,exec,nosuid,nodev,size=1g,mode=1777 --mount type=bind,src=/tmp/mv-253-native-composite,dst=/fixtures,readonly --entrypoint python3 mv-orca-253-modifiers:ci -m slicer_worker.composite_acceptance_probe --fixtures /fixtures --engine orcaslicer --binary /opt/engines/orcaslicer.AppImage
+      - name: Record acceptance scope
+        run: |
+          echo 'Accepted 2.5.3 AppImage: regional modifier and composite negative-volume real G-code probes.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Paint/seam/fuzzy UI combinations and physical printing still require independent coverage.' >> "$GITHUB_STEP_SUMMARY"
