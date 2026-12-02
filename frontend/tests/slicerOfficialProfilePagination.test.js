@@ -40,14 +40,14 @@ test("Prusa official profile browser preserves selected printer, filament and pr
     assert.ok(workbench.includes('<option value="' + kind + '">'));
 });
 
-test("official modal places profile type first and uses one unified Orca filament manufacturer control",()=>{
+test("official modal places profile type first and uses one unified native filament manufacturer control",()=>{
   const start=workbench.indexOf('profileModal === "search" && <Modal');
   const modal=workbench.slice(start,workbench.indexOf('profileModal === "import" && <Modal',start));
   assert.ok(start>=0);
   assert.ok(modal.indexOf("<label>Profile type") < modal.indexOf("<label>Filament manufacturer"));
   assert.ok(modal.indexOf("<label>Profile type") < modal.indexOf("<label>Manufacturer / upstream catalogue"));
   assert.match(modal,/importKind === "filament" \? \(/);
-  assert.match(modal,/form.engine === "orcaslicer"/);
+  assert.doesNotMatch(modal,/form.engine === "orcaslicer"/);
   assert.match(modal,/officialBrands\.map\(brand/);
   assert.match(modal,/\{candidate\.vendor && candidate\.vendor \+ " · "\}/);
   assert.match(workbench,/vendor: candidate\.vendor \|\| officialVendor/);

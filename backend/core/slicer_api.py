@@ -42,6 +42,7 @@ from .slicer_resource_budget import (
 from .slicer_bed import inspect_orca_plate, inspect_creality_plate, inspect_bambu_plate
 from .slicer_bed_artwork import (official_artwork_source, cached_official_artwork,
     official_bed_model_source, cached_official_bed_model)
+from .slicer_native_filament_catalogues import native_filament_manufacturers, search_native_filaments
 from .slicer_official_chain import official_profile_chain
 from .slicer_official_release_resolver import (
     resolve_official_release, approved_catalogue_versions, default_catalogue_version,
@@ -51,6 +52,12 @@ from .slicer_creality_official_profiles import (
     official_catalogue_models as creality_catalogue_models,
     ENGINE_VERSION as OFFICIAL_CRE_VERSION, SOURCE as OFFICIAL_CRE_SOURCE,
     REF as OFFICIAL_CRE_REF,
+)
+from .slicer_elegoo_official_profiles import (
+    search_elegoo_profiles, fetch_elegoo_profile, available_elegoo_vendors,
+    official_catalogue_models as elegoo_catalogue_models,
+    ENGINE_VERSION as OFFICIAL_ELEGOO_VERSION, SOURCE as OFFICIAL_ELEGOO_SOURCE,
+    REF as OFFICIAL_ELEGOO_REF,
 )
 from .slicer_snapmaker_official_profiles import (
     search_snapmaker_profiles, fetch_snapmaker_profile, available_snapmaker_vendors,
@@ -63,6 +70,7 @@ from .slicer_prusa_official_profiles import (
     official_catalogue_models as prusa_catalogue_models,
     ENGINE_VERSION as OFFICIAL_PRUSA_VERSION, SOURCE as OFFICIAL_PRUSA_SOURCE,
     REF as OFFICIAL_PRUSA_REF,
+    INDX_SOURCE as OFFICIAL_INDX_SOURCE, INDX_COMMIT as OFFICIAL_INDX_COMMIT,
 )
 from .slicer_bambu_official_profiles import (
     search_bambu_profiles, fetch_bambu_model, available_bambu_vendors,
@@ -731,7 +739,7 @@ def _draft(user, data):
         native_labels[f"{kind}_preset"] = label
 
     plate_type = _preset(data, "plate", 80) if "plate" in data else "default"
-    if engine.key in ("orcaslicer", "crealityprint", "bambustudio"):
+    if engine.key in ("orcaslicer", "crealityprint", "bambustudio", "elegooslicer"):
         if plate_type not in ORCA_PLATES:
             raise ValueError("Choose a supported native build plate type.")
         if engine.key in ("crealityprint", "bambustudio") and plate_type != "default":
@@ -1411,12 +1419,13 @@ def official_profiles(request):
         except OfficialProfileError as exc:
             return _error(str(exc))
         if request.GET.get("brands") == "1":
-            if selected != "orcaslicer":
-                return _error("Unified filament manufacturer browsing requires OrcaSlicer.")
             try:
                 unified = request.GET.get("unified_filaments") == "1"
                 return JsonResponse({
-                    "brands": (all_official_filament_manufacturers(version) if unified
+                    "brands": (all_official_filament_manufacturers(version)
+                               if unified and selected == "orcaslicer"
+                               else native_filament_manufacturers(selected, version)
+                               if selected != "orcaslicer"
                                else official_filament_brands(version)),
                     "engine_version": version,
                 })
@@ -1433,13 +1442,14 @@ def official_profiles(request):
                 "bambustudio": (available_bambu_vendors, OFFICIAL_BAMBU_REF),
                 "prusaslicer": (available_prusa_vendors, OFFICIAL_PRUSA_REF),
                 "snapmakerorca": (available_snapmaker_vendors, OFFICIAL_SNAP_REF),
+                "elegooslicer": (available_elegoo_vendors, OFFICIAL_ELEGOO_REF),
             }
             provider = sources.get(selected)
             return JsonResponse({
                 "engine": selected,
                 "vendors": (provider[0](version) if selected in {"orcaslicer", "crealityprint", "bambustudio"} or
-                            (selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION) else provider[0]()) if provider else [],
-                "versions": approved_catalogue_versions(selected),
+                            (selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION) or selected in {"snapmakerorca", "elegooslicer"} else provider[0]()) if provider else [],
+                "versions": tuple(dict.fromkeys((*approved_catalogue_versions(selected), version))),
                 "selected_version": version,
                 "source_engine_version": selected_release.version,
                 "ref": selected_release.ref,
@@ -1453,7 +1463,8 @@ def official_profiles(request):
                                 "crealityprint": creality_catalogue_models,
                                 "bambustudio": bambu_catalogue_models,
                                 "prusaslicer": prusa_catalogue_models,
-                                "snapmakerorca": snapmaker_catalogue_models}
+                                "snapmakerorca": snapmaker_catalogue_models,
+                                "elegooslicer": elegoo_catalogue_models}
             provider = model_catalogues.get(selected)
             if not provider:
                 return _error("This slicer has no official printer catalogue.")
@@ -1466,8 +1477,9 @@ def official_profiles(request):
                           if selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION else
                           provider(request.GET.get("vendor", "Creality"), version)
                           if (selected == "crealityprint" and version != OFFICIAL_CRE_VERSION) or
-                             (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) else
-                          provider(request.GET.get("vendor", "PrusaResearch" if selected == "prusaslicer" else "Snapmaker" if selected == "snapmakerorca" else "Creality")))
+                             (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) or
+                             selected in {"snapmakerorca", "elegooslicer"} else
+                          provider(request.GET.get("vendor", "PrusaResearch" if selected == "prusaslicer" else "Snapmaker" if selected == "snapmakerorca" else "Elegoo" if selected == "elegooslicer" else "Creality")))
             except OfficialProfileError as exc:
                 return _error(str(exc), 400)
             return JsonResponse({"engine": selected, "models": models})
@@ -1488,6 +1500,7 @@ def official_profiles(request):
             "bambustudio": search_bambu_native_profiles,
             "prusaslicer": search_prusa_profiles,
             "snapmakerorca": search_snapmaker_profiles,
+            "elegooslicer": search_elegoo_profiles,
         }.get(selected)
         if searcher is None:
             return _error("Official profile search is not available for this engine.")
@@ -1515,7 +1528,7 @@ def official_profiles(request):
                                     "crealityprint": creality_catalogue_models,
                                 "bambustudio": bambu_catalogue_models,
                                 "prusaslicer": prusa_catalogue_models,
-                                "snapmakerorca": snapmaker_catalogue_models}
+                                "snapmakerorca": snapmaker_catalogue_models, "elegooslicer": elegoo_catalogue_models}
                 catalogue_models = (orca_catalogue_models(request.GET.get("vendor", "Creality"))
                                     if selected == "orcaslicer" and version == OFFICIAL_ORCA_VERSION else
                                     orca_catalogue_models(request.GET.get("vendor", "Creality"), version)
@@ -1524,16 +1537,17 @@ def official_profiles(request):
                                     if selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION else
                                     model_catalogues[selected](request.GET.get("vendor", "Creality"), version)
                                     if (selected == "crealityprint" and version != OFFICIAL_CRE_VERSION) or
-                                       (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) else
+                                       (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) or
+                                       selected in {"snapmakerorca", "elegooslicer"} else
                                     model_catalogues[selected](request.GET.get(
-                                         "vendor", "PrusaResearch" if selected == "prusaslicer" else "Creality")))
+                                         "vendor", "PrusaResearch" if selected == "prusaslicer" else "Snapmaker" if selected == "snapmakerorca" else "Elegoo" if selected == "elegooslicer" else "Creality")))
                 if chosen_model not in catalogue_models:
                     return _error("Choose a printer model listed in the official catalogue.")
                 printer_model = chosen_model
             args = (
                 request.GET.get("q", ""),
                 request.GET.get("kind", "printer"),
-                request.GET.get("vendor", "PrusaResearch" if selected == "prusaslicer" else "Creality"),
+                request.GET.get("vendor", "PrusaResearch" if selected == "prusaslicer" else "Snapmaker" if selected == "snapmakerorca" else "Elegoo" if selected == "elegooslicer" else "Creality"),
             )
             slot_discovery = request.GET.get("slot_discovery") == "1"
             if slot_discovery and (selected != "orcaslicer" or not printer_id):
@@ -1545,19 +1559,26 @@ def official_profiles(request):
                            args[0], brand=request.GET.get("brand", ""),
                            version=version, printer_model=printer_model, offset=offset)
                        if selected == "orcaslicer" and args[1] == "filament"
-                          and request.GET.get("unified_filaments") == "1" else
+                           and request.GET.get("unified_filaments") == "1" else
+                       search_native_filaments(
+                           selected, args[0], brand=request.GET.get("brand", ""),
+                           version=version, printer_model=printer_model, offset=offset)
+                       if selected != "orcaslicer" and args[1] == "filament"
+                           and request.GET.get("unified_filaments") == "1" else
                        search_official_profiles(*args, printer_model=printer_model, version=version,
                            brand=request.GET.get("brand", ""),
                            slot_discovery=slot_discovery, material=material_query,
                            manufacturer=manufacturer_query, **page_kwargs)
                        if selected == "orcaslicer" and
                           (slot_discovery or version != OFFICIAL_ORCA_VERSION or request.GET.get("brand")) else
-                       search_prusa_profiles(*args, printer_model=printer_model, version=version,
-                                             **page_kwargs)
-                       if selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION else
-                       searcher(*args, printer_model=printer_model, version=version, **page_kwargs)
-                       if (selected == "crealityprint" and version != OFFICIAL_CRE_VERSION) or
-                          (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION) else
+                       searcher(*args, printer_model=printer_model, **(
+                           {"version": version} if
+                           (selected == "crealityprint" and version != OFFICIAL_CRE_VERSION)
+                           or (selected == "bambustudio" and version != OFFICIAL_BAMBU_VERSION)
+                           or (selected == "prusaslicer" and version != OFFICIAL_PRUSA_VERSION)
+                           or selected in {"snapmakerorca", "elegooslicer"} else {}
+                       ), **page_kwargs)
+                       if selected in {"crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"} else
                        searcher(*args, printer_model=printer_model, **page_kwargs) if printer_model else
                        searcher(*args, **page_kwargs))
             results["printer_model_filter"] = printer_model
@@ -1582,6 +1603,7 @@ def official_profiles(request):
             "bambustudio": (OFFICIAL_BAMBU_VERSION, OFFICIAL_BAMBU_SOURCE, OFFICIAL_BAMBU_REF, fetch_bambu_model),
             "prusaslicer": (OFFICIAL_PRUSA_VERSION, OFFICIAL_PRUSA_SOURCE, OFFICIAL_PRUSA_REF, fetch_prusa_profile),
             "snapmakerorca": (OFFICIAL_SNAP_VERSION, OFFICIAL_SNAP_SOURCE, OFFICIAL_SNAP_REF, fetch_snapmaker_profile),
+            "elegooslicer": (OFFICIAL_ELEGOO_VERSION, OFFICIAL_ELEGOO_SOURCE, OFFICIAL_ELEGOO_REF, fetch_elegoo_profile),
         }
         if engine not in providers:
             return _error("Official import is not available for this engine.")
@@ -1590,11 +1612,16 @@ def official_profiles(request):
                             else default_catalogue_version(engine))
         release = resolve_official_release(engine, selected_version)
         if (source != release.source
-                or (ref != release.ref and engine not in {"orcaslicer", "prusaslicer", "crealityprint", "bambustudio"})):
+                or (ref != release.ref and engine not in {"orcaslicer", "prusaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"})):
             raise ValueError("Official provider configuration differs from the reviewed release.")
         version, source, ref = release.version, release.source, release.ref
         kind = selection.get("kind")
-        vendor = selection.get("vendor", "PrusaResearch" if engine == "prusaslicer" else "Creality")
+        vendor = selection.get("vendor", "PrusaResearch" if engine == "prusaslicer" else "Snapmaker" if engine == "snapmakerorca" else "Elegoo" if engine == "elegooslicer" else "Creality")
+        # INDX is an independently pinned Prusa settings bundle. Preserve
+        # its real upstream source in the saved candidate provenance, rather
+        # than mislabelling it with the PrusaSlicer application repository.
+        if engine == "prusaslicer" and vendor == "PrusaResearchINDX":
+            source, ref = OFFICIAL_INDX_SOURCE, OFFICIAL_INDX_COMMIT
         name = selection.get("name")
         subpath = selection.get("sub_path")
         if not isinstance(name, str) or len(name) > 200:
@@ -1911,7 +1938,7 @@ def save_process_profile(request, profile_id):
     if not request.user.has_perm("core.add_fileasset"):
         return _error("You do not have permission to save custom profiles.", 403)
     profile = SlicerProfile.objects.filter(
-        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"], kind="process"
+        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"], kind="process"
     ).select_related("file_asset").first()
     if not profile:
         return _error("An owned native slicing process profile is required.", 404)
@@ -2113,7 +2140,7 @@ def delete_profile(request, profile_id):
 def profile_process_settings(request, profile_id):
     """Read editable native process settings from the user's resolved preset."""
     profile = SlicerProfile.objects.filter(
-        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"], kind="process"
+        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"], kind="process"
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned native slicing process profile not found.", 404)
@@ -2142,7 +2169,7 @@ def profile_flush_defaults(request, profile_id):
     """
     profile = SlicerProfile.objects.filter(
         pk=profile_id, owner=request.user,
-        engine__in=["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"], kind="process"
+        engine__in=["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"], kind="process"
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned slicer process profile not found.", 404)
@@ -2186,11 +2213,11 @@ def profile_flush_defaults(request, profile_id):
 @require_http_methods(["GET"])
 def profile_plate(request, profile_id):
     profile = SlicerProfile.objects.filter(
-        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"], kind="printer"
+        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"], kind="printer"
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned Orca or Creality machine profile not found.", 404)
-    if profile.engine in ("orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"):
+    if profile.engine in ("orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"):
         try:
             geometry = (inspect_creality_plate(profile) if profile.engine == "crealityprint"
                         else inspect_bambu_plate(profile) if profile.engine == "bambustudio"
@@ -2202,14 +2229,13 @@ def profile_plate(request, profile_id):
         # The frontend may display approved artwork against the configured
         # printer dimensions, but this never changes slice-fit validation.
         geometry = {"status": "unavailable", "reason": "Use printer build dimensions."}
-    if profile.engine in ("orcaslicer", "crealityprint", "snapmakerorca"):
+    if profile.engine in ("orcaslicer", "crealityprint", "snapmakerorca", "elegooslicer"):
         try:
             geometry["bed_types"] = inspect_engine_plates(profile)
         except (SlicerProfileError, ValueError, OSError, TypeError):
             geometry["bed_types"] = {"default": None, "supported": [],
                                      "default_source": "not declared"}
     if profile.engine == "snapmakerorca":
-        from .slicer_native_resolution import resolved_native_profile
         from .slicer_snapmaker_adapter import native_tool_topology, SnapmakerMappingError
         try:
             geometry["native_tool_topology"] = native_tool_topology(
@@ -2234,7 +2260,7 @@ def profile_plate(request, profile_id):
 def profile_artwork(request, profile_id):
     """Serve only vetted same-origin artwork associated with an owned profile."""
     profile = SlicerProfile.objects.filter(
-        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"], kind="printer",
+        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"], kind="printer",
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned native printer profile not found.", 404)
@@ -2254,7 +2280,7 @@ def profile_bed_model(request, profile_id):
     """Serve a bounded, validated native STL underneath the interactive bed."""
     profile = SlicerProfile.objects.filter(
         pk=profile_id, owner=request.user,
-        engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"], kind="printer",
+        engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"], kind="printer",
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned native printer profile not found.", 404)

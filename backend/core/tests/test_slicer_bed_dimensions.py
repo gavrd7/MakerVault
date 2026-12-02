@@ -27,6 +27,27 @@ class NativeBedDimensionsTests(SimpleTestCase):
         self.assertEqual(trusted_plate_dimensions(printer), (220, 220))
 
     @patch("core.slicer_bed_dimensions.resolved_native_profile")
+    def test_elegoo_cc2_native_polygon_and_safe_exclusions(self, resolved):
+        printer = SimpleNamespace(engine="elegooslicer", kind="printer")
+        for exclusion in (None, [], ["0x0"], "0x0"):
+            with self.subTest(exclusion=exclusion):
+                resolved.return_value = json.dumps({
+                    "printable_area": ["0x0", "256x0", "256x256", "0x256"],
+                    "bed_exclude_area": exclusion,
+                }).encode()
+                self.assertEqual(trusted_plate_dimensions(printer), (256.0, 256.0))
+        for invalid in (
+            {"printable_area": ["-1x0", "256x0", "256x256", "-1x256"]},
+            {"printable_area": ["0x0", "256x0", "240x256", "0x256"]},
+            {"printable_area": ["0x0", "256x0", "256x256", "0x256"],
+             "bed_exclude_area": ["30x30", "40x40"]},
+        ):
+            with self.subTest(invalid=invalid):
+                resolved.return_value = json.dumps(invalid).encode()
+                with self.assertRaises(SlicerProfileError):
+                    trusted_plate_dimensions(printer)
+
+    @patch("core.slicer_bed_dimensions.resolved_native_profile")
     def test_orca_k2_inherited_empty_exclusion_list(self, resolved):
         printer = SimpleNamespace(engine="orcaslicer", kind="printer")
         for exclusion in (["0x0"], "0x0", [], None):

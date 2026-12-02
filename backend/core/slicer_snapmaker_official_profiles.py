@@ -4,46 +4,67 @@ from pathlib import PurePosixPath
 
 from .slicer_official_filter import narrow_catalogue, models_from_machines, fuzzy_name_match
 from .slicer_official_profiles import OfficialProfileError, _get_json
+from .slicer_official_release_resolver import resolve_official_release
 
 ENGINE = "snapmakerorca"
 ENGINE_VERSION = "2.4.1"
 SOURCE = "Snapmaker/OrcaSlicer"
 REF = "v2.4.1"
 BASE = f"https://raw.githubusercontent.com/{SOURCE}/{REF}/resources/profiles"
-VENDORS = ("Snapmaker",)
+# Verified in the pinned official Snapmaker/OrcaSlicer v2.4.1 source tree.
+# These are source catalogues, not approved printer or firmware combinations.
+VENDORS = (
+    "Snapmaker", "Afinia", "Anker", "Anycubic", "Artillery",
+    "BBL", "BIQU", "Blocks", "CONSTRUCT3D", "Chuanying",
+    "Co Print", "CoLiDo", "Comgrow", "Creality", "Cubicon",
+    "Custom", "DeltaMaker", "Dremel", "Elegoo", "Eryone",
+    "FLSun", "Flashforge", "FlyingBear", "Folgertech", "Geeetech",
+    "Ginger Additive", "InfiMech", "Kingroon", "Lulzbot", "MagicMaker",
+    "Mellow", "OrcaArena", "OrcaFilamentLibrary", "Peopoly", "Phrozen",
+    "Positron3D", "Prusa", "Qidi", "Raise3D", "Ratrig",
+    "RolohaunDesign", "SecKit", "Sovol", "Tiertime", "Tronxy",
+    "TwoTrees", "UltiMaker", "Vivedino", "Volumic", "Voron",
+    "Voxelab", "Vzbot", "Wanhao", "Wanhao France", "WonderMaker",
+    "Z-Bolt", "iQ",
+)
 KINDS = {"printer": "machine_list", "filament": "filament_list", "process": "process_list"}
 MAX_INDEX = 256 * 1024
 MAX_PRESET = 1024 * 1024
 
 
-@lru_cache(maxsize=4)
-def _manifest(vendor="Snapmaker"):
+@lru_cache(maxsize=128)
+def _manifest(vendor="Snapmaker", version=ENGINE_VERSION):
     if vendor not in VENDORS:
-        raise OfficialProfileError("Unsupported Snapmaker Orca vendor.")
-    manifest, _ = _get_json(BASE + "/" + vendor + ".json", MAX_INDEX)
+        raise OfficialProfileError("Select a manufacturer from the pinned Snapmaker Orca catalogue.")
+    release = resolve_official_release(ENGINE, version)
+    base = f"https://raw.githubusercontent.com/{SOURCE}/{release.ref}/resources/profiles"
+    manifest, _ = _get_json(base + "/" + vendor + ".json", MAX_INDEX)
+    if manifest.get("name") != vendor:
+        raise OfficialProfileError("Pinned Snapmaker catalogue identity changed.")
     for key in KINDS.values():
         if not isinstance(manifest.get(key), list) or len(manifest[key]) > 6000:
             raise OfficialProfileError("Snapmaker native preset catalogue is invalid.")
     return manifest
 
 
-def available_snapmaker_vendors():
-    return [{"id": "Snapmaker", "label": "Snapmaker"}]
+def available_snapmaker_vendors(version=ENGINE_VERSION):
+    resolve_official_release(ENGINE, version)
+    return [{"id": vendor, "label": vendor} for vendor in VENDORS]
 
 
-def _entries(kind, vendor="Snapmaker"):
+def _entries(kind, vendor="Snapmaker", version=ENGINE_VERSION):
     if kind not in KINDS:
         raise OfficialProfileError("Unsupported Snapmaker preset type.")
     prefix = "machine" if kind == "printer" else kind
     result = []
-    for row in _manifest(vendor)[KINDS[kind]]:
+    for row in _manifest(vendor, version)[KINDS[kind]]:
         if not isinstance(row, dict):
             continue
         name, path = row.get("name"), row.get("sub_path")
         if not isinstance(name, str) or not 1 <= len(name) <= 200 or not isinstance(path, str):
             continue
         parts = PurePosixPath(path)
-        if (len(parts.parts) != 2 or parts.parts[0] != prefix or
+        if (not 2 <= len(parts.parts) <= 4 or parts.parts[0] != prefix or
                 parts.suffix.lower() != ".json" or
                 any(char in path for char in "\\\\?%#") or
                 any(item in {".", ".."} for item in parts.parts)):
@@ -52,29 +73,34 @@ def _entries(kind, vendor="Snapmaker"):
     return result
 
 
-def official_catalogue_models(vendor="Snapmaker"):
-    return models_from_machines(_entries("printer", vendor))
+def official_catalogue_models(vendor="Snapmaker", version=ENGINE_VERSION):
+    available_snapmaker_vendors(version)
+    return models_from_machines(_entries("printer", vendor, version))
 
 
-def search_snapmaker_profiles(query, kind, vendor="Snapmaker", printer_model=None, *, offset=0):
+def search_snapmaker_profiles(query, kind, vendor="Snapmaker", printer_model=None, *, offset=0, version=ENGINE_VERSION):
+    available_snapmaker_vendors(version)
     if not isinstance(query, str) or len(query.strip()) > 80:
         raise OfficialProfileError("Search terms must be 80 characters or fewer.")
-    candidates = [(name, path) for name, path in _entries(kind, vendor)
+    candidates = [(name, path) for name, path in _entries(kind, vendor, version)
                   if not query.strip() or fuzzy_name_match(name, query.strip().casefold())]
     if printer_model:
         candidates = narrow_catalogue(candidates, kind, printer_model)
     return {
-        "engine": ENGINE, "engine_version": ENGINE_VERSION, "vendor": vendor,
-        "kind": kind, "source": SOURCE, "ref": REF,
+        "engine": ENGINE, "engine_version": version, "vendor": vendor,
+        "kind": kind, "source": SOURCE, "ref": resolve_official_release(ENGINE, version).ref,
         "profiles": [{"name": n, "sub_path": p} for n, p in candidates[offset:offset + 40]],
         "total_matches": len(candidates), "import_status": "candidate_only",
     }
 
 
-def fetch_snapmaker_profile(kind, name, subpath, vendor="Snapmaker"):
-    if (name, subpath) not in _entries(kind, vendor):
+def fetch_snapmaker_profile(kind, name, subpath, vendor="Snapmaker", *, version=ENGINE_VERSION):
+    available_snapmaker_vendors(version)
+    if (name, subpath) not in _entries(kind, vendor, version):
         raise OfficialProfileError("Native preset is not in the pinned Snapmaker catalogue.")
-    data, raw = _get_json(f"{BASE}/{vendor}/{subpath}", MAX_PRESET)
+    release = resolve_official_release(ENGINE, version)
+    base = f"https://raw.githubusercontent.com/{SOURCE}/{release.ref}/resources/profiles"
+    data, raw = _get_json(f"{base}/{vendor}/{subpath}", MAX_PRESET)
     expected = "machine" if kind == "printer" else kind
     if data.get("type") != expected:
         raise OfficialProfileError("Upstream Snapmaker preset type differs from the index.")

@@ -121,6 +121,104 @@ def native_capabilities(engine, version):
             "variable_layer_profile": "Apply height bands to upright, unscaled models. MakerVault checks extrusion heights separately on each footprint. For multi-tool plates with different layer schedules, disable the prime tower.",
         }.items():
             result[key] = {"status": "verified" if key == "variable_layer_profile" else "test_only", "reason": reason}
+    if engine == "elegooslicer" and version == "1.5.3.5":
+        result["colour_paint"] = {
+            "status": "test_only",
+            "reason": ("The unchanged official Elegoo 1.5.3.5 CC2 binary has deposited "
+                       "all four logical CANVAS tools on separate source-verified models "
+                       "and on one V2 facet-painted cube. MakerVault validates owned "
+                       "filament slots and source-local positive-E output, not simply "
+                       "tool selections or purge tower moves. Per-face paint-boundary "
+                       "fidelity, arbitrary mixed edits and physical four-spool CANVAS "
+                       "feeding still require separate qualification."),
+        }
+        result["seam_paint"] = {
+            "status": "test_only",
+            "reason": ("Fingerprint-verified V2 seam enforcers and blockers on an upright native "
+                       "Elegoo 1.5.3.5 source model. The original user-painted "
+                       "3MF facets and unchanged official slicer are used on "
+                       "ALL FOUR model sides; no synthetic enforcer surfaces "
+                       "or G-code toolpath rewrites are needed. The official "
+                       "CC2 machine specifies extruder_offset=0x1.5, and "
+                       "upstream GCode::point_to_gcode subtracts it from "
+                       "nozzle/model XY. Previous apparent left/back misses "
+                       "were caused by assessing carriage XY against model "
+                       "bounds and accidentally skipping front-edge first "
+                       "wall moves. Official source-local native G-code "
+                       "verifies front, back and right; the unmodified left "
+                       "source also passes when the correct native printer "
+                       "offset is applied. Every production job must independently "
+                       "pass strict first-positive-E outer-wall verification "
+                       "in nozzle/model coordinates before G-code storage. "
+                       "The official random-mode native blocker A/B passes on "
+                       "all four CC2 sides, and partial-height enforcers pass "
+                       "50/50 painted layers on each side. Enforcer verification "
+                       "uses original patch intersections at each deposited Z, "
+                       "not unpainted layers. K1 full-face tests pass 89/89 on "
+                       "each side; K2 requires a separate upstream cut-range "
+                       "compatibility restriction. Partial blockers on all four faces "
+                       "pass with at most one blocked start in 50 layers; mixed "
+                       "opposing masks pass 89/89 enforced starts and zero blocked "
+                       "starts. All production masks use actual-Z region auditing. "
+                       "Two-tool CANVAS colour plus seam passed 89/89 enforced base-tool "
+                       "starts with retained painted-face deposition. Physical delivery "
+                       "remains separately unqualified."),
+        }
+        result["fuzzy_skin_paint"] = {
+            "status": "test_only",
+            "reason": ("Single upright, unscaled native 1.5.3.5 Elegoo model "
+                       "with one vertical fuzzy-skin patch region. Source-local "
+                       "short outer-wall segments are audited in nozzle/model coordinates. "
+                       "Official CC2 Painted only native G-code yielded 3,854 "
+                       "short painted segments, 43 short unpainted segments and "
+                       "300 long smooth exterior segments. Classic displacement "
+                       "and Arachne displacement, extrusion and combined passed. "
+                       "Every slice must pass source-local verification; broader "
+                       "combined edits and physical texture remain unqualified. Native A/B "
+                       "also verifies single-material support/fuzzy and seam/fuzzy "
+                       "enforcer pairs, with independent production audits. Two-tool "
+                        "CANVAS colour plus fuzzy also passed localized native A/B "
+                        "with 3,867 texture segments and unchanged painted-face deposition."),
+        }
+        result["support_paint"] = {
+            "status": "verified",
+            "reason": ("Official Elegoo 1.5.3.5 CC2 G-code A/B verifies an isolated "
+                       "single-model manual support enforcer and automatic blocker. "
+                       "On the blocker fixture, support beneath the blocked left "
+                       "ledge dropped from 1,703 positive-E moves to zero, while "
+                       "1,808 support moves remained beneath the unblocked right "
+                       "ledge. Each production job verifies source-local native "
+                       "support effects before retaining G-code. Two independently "
+                       "positioned manual-support models also passed official "
+                       "1.5.3.5 native acceptance, with 432 positive-E support "
+                       "moves and 201 source-model wall moves per model, and "
+                       "have a separate strictly validated worker contract and "
+                       "per-source post-slice audits. Mixed enforcer/blocker "
+                       "masks and most mixed editing modes remain unqualified. "
+                       "One isolated two- or four-colour "
+                       "CANVAS model with a disjoint manual support enforcer "
+                       "passed official native G-code A/B, including 1,736 "
+                       "support moves beneath the marked underside and none "
+                       "beneath the unmarked control. These are admitted via "
+                       "an exact-version, two-/four-filament worker contract "
+                       "and audited again on every generated slice. Broader "
+                       "paint masks and physical support quality remain unqualified."),
+        }
+        result["variable_layer_profile"] = {
+            "status": "verified",
+            "reason": (
+                "Official unchanged Elegoo 1.5.3.5 native CC2 real-G-code acceptance "
+                "proved two independent 0.12 mm and 0.24 mm deposited layer bands. "
+                "MakerVault verifies the requested layer steps in native G-code before "
+                "storage. Only one upright, unscaled, non-elevated single-material "
+                "object, optionally with exactly one qualified support, seam or fuzzy "
+                "enforcer mask, has this approval. Real native 1.5.3.5 G-code "
+                "verified 534 painted support moves, 104/104 enforced seam starts "
+                "and 4,478 localized fuzzy segments while retaining 40 positive-E "
+                "0.12 mm and 19 positive-E 0.24 mm layer steps. Multiple masks, "
+                "native modifier volumes and multi-tool layering remain separately unqualified."
+            ),
+        }
     if engine == "orcaslicer" and version == "2.5.0":
         result["fuzzy_skin_paint"] = {
             "status": "test_only",

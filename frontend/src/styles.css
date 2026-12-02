@@ -3909,6 +3909,7 @@ a:focus-visible,
 .slicerEngineChoiceText{display:flex;flex-direction:column;min-width:0;gap:3px}
 .slicerEngineChoiceText strong,.slicerEngineChoiceText small{overflow-wrap:anywhere}
 .slicerEngineChoiceText small{font-size:.76rem;opacity:.75}
+.slicerEngineChoiceText .slicerEngineRecommended{font-size:.72rem;font-style:italic;font-weight:400;opacity:.68;line-height:1.25;margin-top:3px;color:var(--text-muted,#9aa9ba)}
 .slicerEngineChoiceInfo{cursor:default;flex-wrap:wrap}
 .slicerEngineInstallHint{width:100%;font-size:.76rem;opacity:.75;padding-left:56px}
 .slicerEngineManageLink{align-self:flex-start;font-size:.85rem}

@@ -30,7 +30,7 @@ def trusted_plate_dimensions(profile):
             if not match:
                 raise SlicerProfileError("Creality printable polygon is invalid.")
             points.append([float(match.group(1)), float(match.group(2))])
-    elif profile.engine in {"orcaslicer", "bambustudio"} and isinstance(values, list):
+    elif profile.engine in {"orcaslicer", "bambustudio", "elegooslicer"} and isinstance(values, list):
         points = []
         for raw_point in values:
             if not isinstance(raw_point, str):

@@ -160,7 +160,7 @@ def inspect_engine_plates(profile):
     compatibility promises: execution validates the exact filament vector.
     """
     engine = getattr(profile, "engine", None)
-    if engine in ("orcaslicer", "snapmakerorca"):
+    if engine in ("orcaslicer", "snapmakerorca", "elegooslicer"):
         return inspect_native_plates(profile)
     if engine not in ("crealityprint", "bambustudio"):
         return {"default": None, "supported": [], "default_source": "not declared"}

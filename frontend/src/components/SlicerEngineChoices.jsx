@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { recommendedSlicerEngines } from "./slicerEngineRecommendations";
 import orcaSvg from "../assets/slicer-engines/orcaslicer.svg?raw";
 import crealitySvg from "../assets/slicer-engines/crealityprint.svg?raw";
 import bambuSvg from "../assets/slicer-engines/bambustudio.svg?raw";
@@ -40,8 +41,9 @@ export function SlicerEngineLogo({ engine, label = "Slicer engine", size = "norm
 
 /** A branded alternative to a native select (which cannot show image options). */
 export default function SlicerEngineChoices({
-  engines = [], selected = "", onSelect, disabled = false, mode = "select",
+  engines = [], selected = "", onSelect, disabled = false, mode = "select", printer = null,
 }) {
+  const recommended = recommendedSlicerEngines(printer);
   return <div className="slicerEngineChoices" role={mode === "select" ? "radiogroup" : "list"}
     aria-label={mode === "select" ? "Slicing engine" : "Available slicer engines"}>
     {engines.map(engine => {
@@ -55,6 +57,7 @@ export default function SlicerEngineChoices({
         <span className="slicerEngineChoiceText">
           <strong>{engine.label}</strong>
           <small>{status}</small>
+          {recommended.includes(engine.key) && <small className="slicerEngineRecommended">Recommended for your printer</small>}
         </span>
       </>;
       return mode === "select"

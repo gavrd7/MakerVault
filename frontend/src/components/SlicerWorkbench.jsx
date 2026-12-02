@@ -640,7 +640,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
 
 
   useEffect(() => {
-    if (!materialHint || !["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"].includes(form.engine)) {
+    if (!materialHint || !["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"].includes(form.engine)) {
       setMaterialProfileMatches(null);
       return undefined;
     }
@@ -648,7 +648,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setMaterialProfileMatches({ material: materialHint, loading: true });
     const params = new URLSearchParams({
       engine: form.engine, kind: "filament",
-      vendor: form.engine === "orcaslicer" ? "OrcaFilamentLibrary" : form.engine === "bambustudio" ? "BBL" : form.engine === "snapmakerorca" ? "Snapmaker" : "Creality",
+      vendor: form.engine === "orcaslicer" ? "OrcaFilamentLibrary" : form.engine === "bambustudio" ? "BBL" : form.engine === "snapmakerorca" ? "Snapmaker" : form.engine === "elegooslicer" ? "Elegoo" : "Creality",
       version: form.engine_version, q: materialHint,
     });
     apiFetch("/api/printing/slicer/official-profiles/?" + params)
@@ -675,7 +675,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   }
 
   useEffect(() => {
-    const id = ["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"].includes(form.engine) ? form.printer_profile_id : "";
+    const id = ["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"].includes(form.engine) ? form.printer_profile_id : "";
     if (!id) {
       setNativePlate(null);
       return undefined;
@@ -700,7 +700,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setForm(current => ({...current, plate: "default"}));
   }, [form.engine, form.printer_profile_id, bedTypes, form.plate]);
   useEffect(() => {
-    if(!["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"].includes(form.engine) || !bedTypes?.default ||
+    if(!["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"].includes(form.engine) || !bedTypes?.default ||
         userChosePlateRef.current) return;
     setForm(current => current.plate==="default" ?
       {...current,plate:bedTypes.default} : current);
@@ -1059,18 +1059,100 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         "Add at least one STL to any plate before saving.");
       return;
     }
+    // Shared desktop/mobile submission guard. The backend still checks the
+    // effective native preset, including inherited settings.
+    if (sliceNow && offlineMultiMaterial && form.engine==="elegooslicer" &&
+        form.engine_version==="1.5.3.5" &&
+        processOverrides.enable_prime_tower==="1" &&
+        (mode==="all"?projectPlates.map(plate=>plate.objects):[plateObjects]).some(objects=>
+          objects.some(item=>item.colour_paint?.palette?.length===3 &&
+            item.variable_layer_profile?.bands?.length))) {
+      setError("Elegoo four-colour variable layers require Prime tower to be disabled in Process settings.");
+      return;
+    }
+    const elegooCombinedSupport = offlineMultiMaterial &&
+      form.engine==="elegooslicer" && form.engine_version==="1.5.3.5" &&
+      plateObjects.length===1 && (() => {
+        const item=plateObjects[0];
+        return item.colour_paint?.version===2 &&
+          [1,3].includes(item.colour_paint?.palette?.length) &&
+          item.colour_paint?.regions?.length>0 &&
+          item.colour_paint.regions.every(region=>
+            Number.isInteger(region.slot) &&
+            region.slot>=0 && region.slot<item.colour_paint.palette.length) &&
+          new Set(item.colour_paint.regions.map(region=>region.slot)).size===
+            item.colour_paint.palette.length &&
+          !Object.keys(item.colour_paint?.faces||{}).length &&
+          item.support_paint?.version===2 &&
+          item.support_paint?.regions?.length>0 &&
+          item.support_paint.regions.every(region=>region.slot===0) &&
+          !Object.keys(item.support_paint?.faces||{}).length &&
+          !item.seam_paint?.regions?.length &&
+          !item.fuzzy_skin_paint?.regions?.length &&
+          !item.variable_layer_profile?.bands?.length &&
+          !item.modifier_volumes?.length &&
+          !Object.keys(item.process_overrides||{}).length;
+      })();
+    const elegooMultiSupport = sliceNow && !offlineMultiMaterial &&
+      form.engine==="elegooslicer" && form.engine_version==="1.5.3.5" &&
+      plateObjects.length===2 && plateObjects.every(item =>
+        item.support_paint?.version===2 &&
+        item.support_paint?.regions?.length>0 &&
+        item.support_paint.regions.every(region=>region.slot===0) &&
+        !Object.keys(item.support_paint?.faces||{}).length &&
+        !(item.colour_paint?.regions||[]).length &&
+        !Object.keys(item.colour_paint?.faces||{}).length &&
+        !(item.seam_paint?.regions||[]).length &&
+        !(item.fuzzy_skin_paint?.regions||[]).length &&
+        !(item.variable_layer_profile?.bands||[]).length &&
+        !(item.modifier_volumes||[]).length &&
+        !Object.keys(item.process_overrides||{}).length &&
+        Math.abs(Number(item.rotation_deg||0))<0.000001 &&
+        Math.abs(Number(item.z_mm||0))<0.000001 &&
+        Math.abs(Number(item.scale_percent??100)-100)<0.000001 &&
+        (item.scale_xyz_percent||[100,100,100]).every(v=>Math.abs(Number(v)-100)<0.000001) &&
+        (item.rotation_xyz_deg||[0,0]).every(v=>Math.abs(Number(v))<0.000001)
+      );
+    const elegooMultiSemantic = sliceNow && !offlineMultiMaterial &&
+      form.engine==="elegooslicer" && form.engine_version==="1.5.3.5" &&
+      [2,3].includes(plateObjects.length) && (() => {
+        const channels=plateObjects.map(item=>["support_paint","seam_paint","fuzzy_skin_paint"]
+          .filter(key=>item[key]?.regions?.length));
+        const permitted=[
+          "seam_paint,seam_paint", "fuzzy_skin_paint,fuzzy_skin_paint",
+          "support_paint,seam_paint", "seam_paint,support_paint",
+          "seam_paint,support_paint,fuzzy_skin_paint"];
+        return permitted.includes(channels.map(group=>group.join(",")).join(",")) &&
+          plateObjects.every((item,i)=>
+            item[channels[i][0]]?.version===2 &&
+            item[channels[i][0]].regions.every(region=>region.slot===0) &&
+            !Object.keys(item[channels[i][0]]?.faces||{}).length &&
+            !(item.colour_paint?.regions||[]).length &&
+            !Object.keys(item.colour_paint?.faces||{}).length &&
+            !(item.variable_layer_profile?.bands||[]).length &&
+            !(item.modifier_volumes||[]).length &&
+            !Object.keys(item.process_overrides||{}).length &&
+            Math.abs(Number(item.rotation_deg||0))<0.000001 &&
+            Math.abs(Number(item.z_mm||0))<0.000001 &&
+            Math.abs(Number(item.scale_percent??100)-100)<0.000001 &&
+            (item.scale_xyz_percent||[100,100,100]).every(v=>Math.abs(Number(v)-100)<0.000001) &&
+            (item.rotation_xyz_deg||[0,0]).every(v=>Math.abs(Number(v))<0.000001));
+      })();
     if (sliceNow && projectPlates.some(plate=>plate.objects.some(item=>item.support_paint?.regions?.length)) &&
         !((form.engine==="orcaslicer" && form.engine_version==="2.5.0") ||
+          (form.engine==="elegooslicer" && form.engine_version==="1.5.3.5" &&
+            (elegooMultiSupport || elegooMultiSemantic || (plateObjects.length===1 &&
+              (!offlineMultiMaterial || elegooCombinedSupport)))) ||
           (form.engine==="crealityprint" && form.engine_version.startsWith("7.3.") &&
            crealityMaterialTest && plateObjects.length===1 &&
            (plateObjects[0].colour_paint?.regions || []).length>0) ||
           (form.engine==="prusaslicer" && prusaNativeOffline))) {
-      setError("Native painted-support slicing requires OrcaSlicer 2.5.0 or the experimental single painted model Creality Print CFS route.");
+      setError("Native painted-support slicing requires a qualified engine and supported material configuration. Elegoo Slicer 1.5.3.5 supports one source-painted model, two independently painted seam/fuzzy models, one support-painted plus one seam-painted model, a three-model seam/support/fuzzy plate, two independent manual support-painted models, or one two-/four-colour model with a disjoint manual support enforcer. Other mixed paint configurations remain unqualified.");
       return;
     }
     if (sliceNow && !offlineMultiMaterial && projectPlates.some(plate=>plate.objects.some(item=>
       (Object.keys(item.colour_paint?.faces || {}).length || item.colour_paint?.regions?.length)))) {
-      setError("A colour-painted project requires the native Orca multi-material slicing route.");
+      setError("A colour-painted project requires native multi-material slicing with individually assigned filament slots.");
       return;
     }
     if (sliceNow && mode!=="all" && unresolvedPlateIssues) {
@@ -1125,7 +1207,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
               ...(flushSettings ? {flush_settings:flushSettings} : {}),
               ...(slotFilamentProfiles.length ? {slot_filament_profiles:slotFilamentProfiles} : {}),
               ...(prusaNativeOffline ? {prusa_native_tools:prusaNativeTools,multi_material_test:true} : {}),
-              ...(["orcaslicer","prusaslicer","snapmakerorca"].includes(form.engine)?{process_overrides:processOverrides}:{}),
+              ...(["orcaslicer","prusaslicer","snapmakerorca","elegooslicer"].includes(form.engine)?{process_overrides:processOverrides}:{}),
             },
           };
           // Each plate is independently checked and admitted by the server.
@@ -1176,7 +1258,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             ...(flushSettings ? { flush_settings: flushSettings } : {}),
             ...(slotFilamentProfiles.length && !prusaNativeOffline ? {slot_filament_profiles:slotFilamentProfiles} : {}),
             ...(prusaNativeOffline ? {prusa_native_tools:prusaNativeTools} : {}),
-            ...(["orcaslicer", "prusaslicer", "snapmakerorca"].includes(form.engine) ? { process_overrides: processOverrides } : {}) },
+            ...(["orcaslicer", "prusaslicer", "snapmakerorca", "elegooslicer"].includes(form.engine) ? { process_overrides: processOverrides } : {}) },
         },
       });
       savedJob = job;
@@ -1210,7 +1292,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         awaitingSlicePreviewRef.current = job.id;
         setPreviewJobId(null);
         setNotice(offlineMultiMaterial
-          ? "Multi-colour slice queued automatically. G-code will be audited and retained for inspection only; printer upload and start are blocked."
+          ? "Multi-colour slice queued automatically. Native tool deposition will be checked before the G-code is available. Any printer upload or start still requires a supported connection and separate confirmation; physical material changes remain unverified."
           : saveOutput
             ? "Slicing queued. Generated G-code will be saved to your G-code library after completion."
             : "Slicing queued. Generated G-code will remain private unless you add it to the library.");
@@ -1269,8 +1351,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   }, [profileModal, officialVendor, officialProfileVersion, form.engine, importKind,
       selectedPrinter?.id, selectedPrinter?.model, selectedPrinter?.name]);
   useEffect(() => {
-    if (profileModal !== "search" || form.engine !== "orcaslicer" ||
-        importKind !== "filament") {
+    if (profileModal !== "search" || importKind !== "filament") {
       setOfficialBrands([]);setOfficialBrand("");return undefined;
     }
     let active = true;
@@ -1293,7 +1374,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       if (q.length > 80) throw new Error("Search terms must not exceed 80 characters.");
       const params = new URLSearchParams({q, kind:importKind,vendor:officialVendor,
         engine:form.engine,version:officialProfileVersion});
-      if (form.engine==="orcaslicer" && importKind==="filament") {
+      if (importKind==="filament") {
         params.set("unified_filaments","1");
         if (officialBrand) params.set("brand",officialBrand);
       }
@@ -1383,7 +1464,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         [imported.kind + "_preset"]: imported.name,
       }));
       setOfficialImportNotice(imported.name + " imported as a " + imported.kind + " profile for " + imported.engine_version + ". You can select another profile type or return to your selected profiles.");
-      setNotice("Official " + ({ crealityprint: "Creality Print", bambustudio: "Bambu Studio", prusaslicer: "PrusaSlicer", snapmakerorca: "Snapmaker Orca", orcaslicer: "OrcaSlicer" }[imported.engine] || imported.engine) +
+      setNotice("Official " + ({ crealityprint: "Creality Print", bambustudio: "Bambu Studio", prusaslicer: "PrusaSlicer", snapmakerorca: "Snapmaker Orca", elegooslicer: "Elegoo Slicer", orcaslicer: "OrcaSlicer" }[imported.engine] || imported.engine) +
         " profile imported" + (imported.is_default ? " and saved as your default" : "") +
         ". " + Math.max(0, (result.parent_chain_length || 1) - 1) +
         " required parent preset(s) were included. The isolated worker will validate the profiles when slicing.");
@@ -1416,7 +1497,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   }
 
   async function saveInteractiveProcessProfile(name) {
-    if (!canPrepare || busy || loading || !["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"].includes(form.engine) ||
+    if (!canPrepare || busy || loading || !["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"].includes(form.engine) ||
         !form.process_profile_id || !Object.keys(processOverrides).length) {
       throw new Error("Choose an installed engine process profile and change a supported setting first.");
     }
@@ -1834,14 +1915,14 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           <SlicerEngineChoices engines={engines.length ? engines :
             [{ key: "orcaslicer", label: "OrcaSlicer", available: false },
              { key: "crealityprint", label: "Creality Print", available: false }]}
-            selected={form.engine} disabled={!canPrepare || busy || loading}
+            selected={form.engine} printer={selectedPrinter || (printers.length === 1 ? printers[0] : null)} disabled={!canPrepare || busy || loading}
             onSelect={key => {
               const selectedEngine = engines.find(item => item.key === key);
               const targetVersion = selectedEngine?.installed_version ||
                 profiles.find(profile => profile.engine === key)?.engine_version || "";
               const issues = engineCompatibilityIssues(selectedEngine,targetVersion,projectPlates);
               if (key !== form.engine && issues.length && !window.confirm(
-                "This project contains edits that cannot currently be sliced by " +
+                "This project contains native edits with unverified or limited support in " +
                 (selectedEngine?.label || key) + " " + (targetVersion || "") + ":\n\n" +
                 issues.map(item => "• " + item.label + " (" + item.status.replaceAll("_"," ") + ")").join("\n") +
                 "\n\nYour edits will be preserved. Switch engines anyway?"
@@ -1878,7 +1959,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
               const engineRecord = engines.find(item => item.key === form.engine);
               const issues = engineCompatibilityIssues(engineRecord,version,projectPlates);
               if (version !== form.engine_version && issues.length && !window.confirm(
-                "This version cannot yet slice these saved edits: " +
+                "This version has unverified or limited support for these saved edits: " +
                 issues.map(item => item.label).join(", ") +
                 ". Your edits will be preserved. Change version anyway?"
               )) return;
@@ -1919,14 +2000,14 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           <SlicerBedTypePicker value={form.plate} onChange={choosePlate}
             disabled={!canPrepare||busy} options={availablePlateOptions} compact/>
           {bedTypes?.default && <small>Printer's native default: {ORCA_PLATE_TYPES.find(([key])=>key===bedTypes.default)?.[1]||bedTypes.default}.</small>}
-          {["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"].includes(form.engine) && bedTypes && !bedTypes.default && <small>
+          {["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"].includes(form.engine) && bedTypes && !bedTypes.default && <small>
             This printer profile does not declare a reliable default plate.
             Choose the actual fitted surface manually. These generic illustrations
             do not confirm physical compatibility; the selected filament must
             declare temperatures for that surface.
           </small>}
         </div>
-      {["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"].includes(form.engine) && nativePlate?.id === form.printer_profile_id &&
+      {["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"].includes(form.engine) && nativePlate?.id === form.printer_profile_id &&
         <div className="slicerNativeVolume" aria-label="Native slicer build volume">
           <strong>Build volume</strong>
           <span>{nativePlate.loading ? "Loading…" :
@@ -1948,7 +2029,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         <strong>Filament match: {materialHint}</strong>
         <p>The selected spool is {materialHint}. Matching native filament presets are preferred; other materials won't be auto-selected.</p>
         {materialProfileMatches?.results && <p>
-          {materialProfileMatches.results.total_matches} official {materialHint} candidates found for {form.engine === "crealityprint" ? "Creality Print" : form.engine === "snapmakerorca" ? "Snapmaker Orca" : "OrcaSlicer"}.
+          {materialProfileMatches.results.total_matches} official {materialHint} candidates found for {form.engine === "crealityprint" ? "Creality Print" : form.engine === "snapmakerorca" ? "Snapmaker Orca" : form.engine === "elegooslicer" ? "Elegoo Slicer" : "OrcaSlicer"}.
         </p>}
         <button type="button" disabled={materialProfileMatches?.loading}
           onClick={() => openOfficialSearch("filament")}>
@@ -2205,21 +2286,12 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           </label>
           {importKind === "filament" ? (
             <label>Filament manufacturer
-              {form.engine === "orcaslicer" ? (
-                <select aria-label="Filament manufacturer" value={officialBrand}
-                  disabled={officialBusy || !officialVendors.length}
-                  onChange={e=>{setOfficialBrand(e.target.value);setOfficialResults(null);}}>
-                  <option value="">All manufacturers</option>
-                  {officialBrands.map(brand=><option key={brand} value={brand}>{brand}</option>)}
-                </select>
-              ) : (
-                <select aria-label="Filament manufacturer" value={officialVendor}
-                  disabled={officialBusy || !officialVendors.length}
-                  onChange={e=>{setOfficialVendor(e.target.value);setOfficialResults(null);}}>
-                  {officialVendors.map(vendor=><option key={vendor.id} value={vendor.id}>{vendor.label}</option>)}
-                  {!officialVendors.length && <option value="">No manufacturers loaded</option>}
-                </select>
-              )}
+              <select aria-label="Filament manufacturer" value={officialBrand}
+                disabled={officialBusy || !officialVendors.length}
+                onChange={e=>{setOfficialBrand(e.target.value);setOfficialResults(null);}}>
+                <option value="">All manufacturers</option>
+                {officialBrands.map(brand=><option key={brand} value={brand}>{brand}</option>)}
+              </select>
             </label>
           ) : (
             <>
@@ -2256,8 +2328,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           </label>
           <div className="full settingsActions">
             <button type="submit" disabled={officialBusy || !officialVendors.length ||
-                (form.engine==="orcaslicer" && importKind==="filament"
-                  ? !officialSourceInfo : !officialVendor)}>
+                (importKind==="filament" ? !officialSourceInfo : !officialVendor)}>
               {officialBusy ? "Searching…" : "Search official profiles"}
             </button>
           </div>
@@ -2265,9 +2336,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         <div className="full settingsActions slicerOfficialImportAlternative"><button type="button" onClick={() => { setProfileModal("import"); setOfficialError(""); }}>Import native profile file instead</button></div>
         {officialError && <p className="integrationError" role="alert">{officialError}</p>}
         {officialImportNotice && <p role="status" className="slicerProfileImportNotice">{officialImportNotice}</p>}
-        {form.engine==="orcaslicer" && importKind==="filament" &&
-          <p className="slicerPlateHint">Native filament presets from every available official Orca manufacturer catalogue are imported
-            from the selected OrcaSlicer release. Preset dependencies are checked automatically.</p>}
+        {importKind==="filament" &&
+          <p className="slicerPlateHint">Native filament presets from the available manufacturer catalogues are imported
+            from the selected engine's native release. Preset dependencies are checked automatically.</p>}
         {officialResults && <div className="printingStack" role="region" aria-label="Official profile search results">
           {officialResults.partial_catalogues > 0 &&
             <p role="status">Some upstream manufacturer catalogues could not be retrieved. Results may be incomplete; retry the search later.</p>}
@@ -2287,12 +2358,13 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             <div className="cameraSourceIdentity">
               <strong>{candidate.name}</strong>
               <small>{candidate.vendor && candidate.vendor + " · "}{candidate.sub_path}</small>
+              {candidate.unavailable_reason && <small role="status">{candidate.unavailable_reason}</small>}
             </div>
             <div className="cameraSourceActions">
-              <button type="button" onClick={() => importOfficialProfile(candidate)} disabled={!canPrepare || officialBusy}>
+              <button type="button" onClick={() => importOfficialProfile(candidate)} disabled={!canPrepare || officialBusy || !!candidate.unavailable_reason}>
                 Import profile
               </button>
-              <button type="button" onClick={() => importOfficialProfile(candidate, true)} disabled={!canPrepare || officialBusy}>
+              <button type="button" onClick={() => importOfficialProfile(candidate, true)} disabled={!canPrepare || officialBusy || !!candidate.unavailable_reason}>
                 Import &amp; set default
               </button>
             </div>

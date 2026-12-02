@@ -105,7 +105,7 @@ def _execution_printer_profile(printer_profile, resolved_printer, resolved_proce
     No stored profiles, process compatibility lists, or printer hardware
     are modified. Unknown or changed machine geometry fails closed.
     """
-    if printer_profile.engine not in {"orcaslicer", "snapmakerorca"}:
+    if printer_profile.engine not in {"orcaslicer", "snapmakerorca", "elegooslicer"}:
         return resolved_printer
     try:
         current = json.loads(resolved_printer)
@@ -270,7 +270,7 @@ def _check_profile_integrity(profile, job, kind):
         inspection = inspect_native_profile(profile.file_asset, profile.engine)
         if inspection["sha256"] != profile.content_sha256:
             raise SlicerExecutionError("Native profile contents changed after import.")
-        if profile.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"}:
+        if profile.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"}:
             resolved_native_profile(profile)
     except (SlicerProfileError, ValueError, OSError) as exc:
         raise SlicerExecutionError("Native profile is invalid or its parent presets are incomplete: " +
@@ -439,12 +439,92 @@ def _validate_plate_execution(job):
             "Slice; one model with two mapped filaments is supported. "
             "Painted colours cannot be discarded by the single-material engine."
         )
+    from .slicer_elegoo_combined import (
+        eligible_canvas_colour_support, eligible_elegoo_multi_support,
+        eligible_elegoo_multi_semantic, eligible_elegoo_combined_semantics, eligible_canvas_colour_semantic,
+        eligible_elegoo_paint_layers, eligible_elegoo_paint_infill,
+        eligible_elegoo_seam_modifier, eligible_elegoo_colour_layers,
+        eligible_elegoo_seam_negative, eligible_elegoo_verified_paint_transform)
+    elegoo_canvas_semantic = (eligible_canvas_colour_semantic(
+        objects, version=job.engine_version, multimaterial=settings.get("multi_material_test"))
+        if job.engine == "elegooslicer" else None)
+    elegoo_combined_colour_support = (job.engine == "elegooslicer" and
+        eligible_canvas_colour_support(
+            objects, version=job.engine_version,
+            multimaterial=settings.get("multi_material_test")))
+    elegoo_multi_support = (job.engine == "elegooslicer" and
+        eligible_elegoo_multi_support(
+            objects, version=job.engine_version,
+            multimaterial=settings.get("multi_material_test")))
+    elegoo_multi_semantic = (job.engine == "elegooslicer" and
+        eligible_elegoo_multi_semantic(objects, version=job.engine_version,
+            multimaterial=settings.get("multi_material_test")))
+    def elegoo_verified_transform(item, channel):
+        return (job.engine == "elegooslicer" and len(objects) == 1
+                and eligible_elegoo_verified_paint_transform(
+                    item, channel=channel, version=job.engine_version,
+                    multimaterial=settings.get("multi_material_test")))
+    if job.engine == "elegooslicer" and objects:
+        from .slicer_support_painting import validate_support_paint
+        from .slicer_snapmaker_adapter import semantic_channels
+        for item in objects:
+            if not isinstance(item, dict):
+                continue
+            channels = semantic_channels(item)
+            if not channels:
+                continue
+            try:
+                if (job.engine_version != "1.5.3.5" or
+                        (len(objects) != 1 and not (elegoo_multi_support or elegoo_multi_semantic))
+                        or (settings.get("multi_material_test") is True
+                            and not (elegoo_combined_colour_support or elegoo_canvas_semantic))
+                        or (len(channels) != 1 and not eligible_elegoo_combined_semantics(
+                            item, version=job.engine_version,
+                            multimaterial=settings.get("multi_material_test")))
+                        or ((item.get("variable_layer_profile") or {}).get("bands")
+                            and not eligible_elegoo_paint_layers(
+                                objects, version=job.engine_version,
+                                multimaterial=settings.get("multi_material_test")))
+                        or (item.get("modifier_volumes") and not (
+                            eligible_elegoo_seam_modifier(
+                                objects, version=job.engine_version,
+                                multimaterial=settings.get("multi_material_test")) or
+                            eligible_elegoo_seam_negative(
+                                objects, version=job.engine_version,
+                                multimaterial=settings.get("multi_material_test"))))
+                        or (item.get("process_overrides") and not eligible_elegoo_paint_infill(
+                            objects, version=job.engine_version,
+                            multimaterial=settings.get("multi_material_test")))):
+                    raise ValueError("Elegoo semantic paint requires one independently edited single-material model.")
+                for kind in channels:
+                    if kind == "support_paint":
+                        paint = validate_support_paint(item[kind])
+                        if paint["version"] != 2 or not paint["regions"] or {
+                                r["slot"] for r in paint["regions"]} not in ({0}, {1}):
+                            raise ValueError(
+                                "Native Elegoo supports one enforcer or blocker mode per source model.")
+                    elif kind == "seam_paint":
+                        from .slicer_snapmaker_seam_audit import snapmaker_seam_direction
+                        paint, _ = snapmaker_seam_direction(item)
+                        if paint["version"] != 2 or any(
+                                r["slot"] not in (0, 1) for r in paint["regions"]):
+                            raise ValueError("Elegoo native seam painting requires fingerprinted V2 enforcer or blocker patches.")
+                        # Official unmodified 1.5.3.5 deposits left seams on
+                        # the correct wall when native CC2 carriage coordinates
+                        # are converted to nozzle/model coordinates for the
+                        # strict post-slice audit. No mesh or facet edits needed.
+                    elif kind == "fuzzy_skin_paint":
+                        from .slicer_snapmaker_combined_audit import _polygon_bounds
+                        _polygon_bounds(item, kind, bed_width=0, bed_depth=0)
+                    else:
+                        raise ValueError("Unsupported Elegoo semantic paint channel.")
+            except (ValueError, TypeError, KeyError, MaterialGcodeAuditError) as exc:
+                raise SlicerExecutionError("Elegoo native painted source: " + str(exc)) from exc
     snapmaker_group = job.engine == "snapmakerorca" and job.engine_version == "2.4.1" and 2 <= len(objects) <= 200
     if any(isinstance(item, dict) and isinstance(item.get("support_paint"), dict)
            and item["support_paint"].get("regions") for item in objects):
-        # Native geometry splitting and paint_supports attributes are
-        # experimental until compared with real Orca-generated toolpaths.
-        if not ((job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
+        # Native support enforcers have genuine Elegoo 1.5.3.5 spatial A/B evidence.
+        if not ((job.engine == "elegooslicer" and job.engine_version == "1.5.3.5") or (job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
                 (job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
                 (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
                 (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
@@ -455,8 +535,11 @@ def _validate_plate_execution(job):
         prusa_multi_support = (job.engine == "prusaslicer" and
                                job.engine_version == "2.9.7" and
                                2 <= len(objects) <= 12)
-        if ((len(objects) != 1 and not (prusa_multi_support or snapmaker_group)) or
-                (settings.get("multi_material_test") and job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"})):
+        if ((len(objects) != 1 and not (
+                    prusa_multi_support or snapmaker_group or elegoo_multi_support or elegoo_multi_semantic)) or
+                (settings.get("multi_material_test") and
+                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"}
+                 and not elegoo_combined_colour_support)):
             raise SlicerExecutionError(
                 "Support painting test requires one upright model (Creality: one two-colour CFS model).")
         if prusa_multi_support:
@@ -465,9 +548,13 @@ def _validate_plate_execution(job):
                 validate_prusa_multi_support_plate(objects)
             except (ValueError, TypeError) as exc:
                 raise SlicerExecutionError(str(exc)) from exc
-        for item in (objects if prusa_multi_support or snapmaker_group else objects[:1]):
+        for item in (objects if (
+                prusa_multi_support or snapmaker_group or elegoo_multi_support or elegoo_multi_semantic)
+                else objects[:1]):
             overrides = item.get("process_overrides") or {}
-            if overrides and job.engine != "snapmakerorca":
+            if overrides and job.engine != "snapmakerorca" and not (job.engine == "elegooslicer" and
+                    eligible_elegoo_paint_infill(objects, version=job.engine_version,
+                                                multimaterial=settings.get("multi_material_test"))):
                 raise SlicerExecutionError(
                     "Support painting with per-object overrides is not verified.")
             if (job.engine == "snapmakerorca" and
@@ -480,6 +567,11 @@ def _validate_plate_execution(job):
                     or abs(float(item.get("z_mm", 0))) > 0.000001):
                 raise SlicerExecutionError(
                     "Support painting test requires an upright, non-elevated model.")
+            if (job.engine == "elegooslicer" and
+                    abs(float(item.get("rotation_deg", 0))) > 0.000001 and
+                    not elegoo_verified_transform(item, "support_paint")):
+                raise SlicerExecutionError(
+                    "Elegoo support rotation requires a qualified source transform.")
             if (abs(float(item.get("scale_percent", 100)) - 100) > 0.000001 or
                    any(abs(float(value) - 100) > 0.000001 for value in
                        item.get("scale_xyz_percent", [item.get("scale_percent", 100)] * 3))):
@@ -487,7 +579,8 @@ def _validate_plate_execution(job):
                     "Support painting test requires an unscaled model.")
     if any(isinstance(item, dict) and isinstance(item.get("seam_paint"), dict)
            and item["seam_paint"].get("regions") for item in objects):
-        if not ((job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
+        if not ((job.engine == "elegooslicer" and job.engine_version == "1.5.3.5") or
+                (job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
                 (job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
                 (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
                 (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
@@ -497,14 +590,14 @@ def _validate_plate_execution(job):
         prusa_multi_seam = (job.engine == "prusaslicer" and
                             job.engine_version == "2.9.7" and
                             2 <= len(objects) <= 200)
-        if ((len(objects) != 1 and not (prusa_multi_seam or snapmaker_group)) or
+        if ((len(objects) != 1 and not (prusa_multi_seam or snapmaker_group or elegoo_multi_semantic)) or
                 (settings.get("multi_material_test") and
-                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"})):
+                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"} and not elegoo_canvas_semantic)):
             raise SlicerExecutionError(
                 "Seam painting requires one model (Prusa supports independent multi-model seam audit).")
         if job.engine == "prusaslicer":
             from .slicer_prusa_seam_audit import prusa_qualified_seam_direction
-        for item in (objects if prusa_multi_seam or snapmaker_group else objects[:1]):
+        for item in (objects if prusa_multi_seam or snapmaker_group or elegoo_multi_semantic else objects[:1]):
             if not (item.get("seam_paint") or {}).get("regions"):
                 continue
             if job.engine == "prusaslicer":
@@ -512,7 +605,9 @@ def _validate_plate_execution(job):
                     prusa_qualified_seam_direction(item)
                 except ValueError as exc:
                     raise SlicerExecutionError(str(exc)) from exc
-            if item.get("process_overrides") and job.engine != "snapmakerorca":
+            if item.get("process_overrides") and job.engine != "snapmakerorca" and not (job.engine == "elegooslicer" and
+                    eligible_elegoo_paint_infill(objects, version=job.engine_version,
+                                                multimaterial=settings.get("multi_material_test"))):
                 raise SlicerExecutionError("Seam painting with per-object overrides is not yet verified.")
             if (any(abs(float(value)) > 0.000001 for value in
                     item.get("rotation_xyz_deg", [0, 0]))
@@ -527,7 +622,8 @@ def _validate_plate_execution(job):
         # Orca 2.5 saves painted fuzzy regions in paint_fuzzy_skin and uses
         # fuzzy_skin=none ("Painted only") to activate them. The distinct
         # disabled_fuzzy value turns the effect off entirely.
-        if not ((job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
+        if not ((job.engine == "elegooslicer" and job.engine_version == "1.5.3.5") or
+                (job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
                 (job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
                 (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
                 (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
@@ -537,17 +633,19 @@ def _validate_plate_execution(job):
                 "Native fuzzy skin painting test requires OrcaSlicer 2.5.0 or Creality Print 7.3.x CFS test mode.")
         prusa_multi_fuzzy = (job.engine == "prusaslicer" and
                             job.engine_version == "2.9.7" and 2 <= len(objects) <= 200)
-        if ((len(objects) != 1 and not (prusa_multi_fuzzy or snapmaker_group)) or
+        if ((len(objects) != 1 and not (prusa_multi_fuzzy or snapmaker_group or elegoo_multi_semantic)) or
                 (settings.get("multi_material_test") and
-                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"})):
+                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"} and not elegoo_canvas_semantic)):
             raise SlicerExecutionError(
                 "Selective fuzzy skin requires one model (Prusa 2.9.7 allows up to 200 independently audited models).")
         if prusa_multi_fuzzy and not any((row.get("fuzzy_skin_paint") or {}).get("regions")
                                      for row in objects):
             raise SlicerExecutionError(
                 "Prusa 2.9.7 multi-model fuzzy skin requires at least one painted model.")
-        for item in (objects if prusa_multi_fuzzy or snapmaker_group else objects[:1]):
-            if item.get("process_overrides") and job.engine != "snapmakerorca":
+        for item in (objects if prusa_multi_fuzzy or snapmaker_group or elegoo_multi_semantic else objects[:1]):
+            if item.get("process_overrides") and job.engine != "snapmakerorca" and not (job.engine == "elegooslicer" and
+                    eligible_elegoo_paint_infill(objects, version=job.engine_version,
+                                                multimaterial=settings.get("multi_material_test"))):
                 raise SlicerExecutionError(
                     "Fuzzy skin painting with per-object overrides is not verified.")
             if (any(abs(float(value)) > 0.000001 for value in
@@ -558,14 +656,16 @@ def _validate_plate_execution(job):
             if (abs(float(item.get("scale_percent", 100)) - 100) > 0.000001 or
                    any(abs(float(value) - 100) > 0.000001 for value in
                        item.get("scale_xyz_percent", [item.get("scale_percent", 100)] * 3))):
-                raise SlicerExecutionError(
-                    "Fuzzy skin painting requires unscaled models.")
+                if not elegoo_verified_transform(item, "fuzzy_skin_paint"):
+                    raise SlicerExecutionError(
+                        "Fuzzy skin painting requires unscaled models.")
     if any(isinstance(item, dict) and isinstance(item.get("variable_layer_profile"), dict)
            and item["variable_layer_profile"].get("bands") for item in objects):
         # Native Orca layer_config_ranges.xml export is available for an
         # explicitly offline, single upright model experiment only. Real
         # G-code and firmware checks are still needed for print approval.
         if not ((job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
+                (job.engine == "elegooslicer" and job.engine_version == "1.5.3.5") or
                 (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
                 (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
                 (job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
@@ -578,6 +678,9 @@ def _validate_plate_execution(job):
         if (len(objects) != 1 and (not independent_layers or len(objects) > 200)) or (
                 settings.get("multi_material_test") and
                 job.engine not in {"crealityprint", "bambustudio"} and not (
+                    job.engine == "elegooslicer" and eligible_elegoo_colour_layers(
+                        objects, version=job.engine_version,
+                        multimaterial=settings.get("multi_material_test"))) and not (
                     job.engine == "snapmakerorca" and (len(objects) > 1 or
                     bool((objects[0].get("colour_paint") or {}).get("regions"))))):
             raise SlicerExecutionError(
@@ -737,10 +840,28 @@ def _validate_plate_execution(job):
                     "Creality colour painting test is currently limited to one model.")
         elif settings.get("creality_auto_arrange_offline"):
             raise SlicerExecutionError("Creality auto-arrangement is incompatible with this engine.")
-        # This permits *offline G-code generation* only. Uploaded or started
-        # printer jobs are blocked by the submission API for these artifacts.
+        # This admits native G-code generation only. Any printer upload/start
+        # remains an independent, explicitly confirmed connection operation;
+        # offline tool assignments never certify physical feeder mapping.
         try:
-            plan_native_multimaterial(job, settings=settings)
+            if job.engine == "elegooslicer":
+                topology, _bindings, _palette = plan_native_multimaterial(
+                    job, settings=settings)
+                if elegoo_canvas_semantic and len(_palette) != 2:
+                    raise ValueError("Combined Elegoo CANVAS seam/fuzzy requires two native filaments.")
+                if elegoo_combined_colour_support and len(_palette) not in (2, 4):
+                    raise ValueError(
+                        "Combined Elegoo CANVAS support and colour requires two or four native filaments.")
+                if job.engine_version != "1.5.3.5" or topology != "single_nozzle_changer":
+                    raise ValueError(
+                        "Native Elegoo CANVAS execution is qualified on 1.5.3.5 "
+                        "with a single-nozzle MMS printer.")
+            else:
+                # Preserve the existing planner call contract for the other
+                # engines; their admission tests may use independently mocked
+                # material planners and must never rely on Elegoo's return
+                # shape.
+                plan_native_multimaterial(job, settings=settings)
             trusted_plate_dimensions(job.printer_profile)
         except (MaterialRoutingError, ValueError) as exc:
             raise SlicerExecutionError(str(exc)) from exc
@@ -772,7 +893,7 @@ def _validate_plate_execution(job):
         if objects and not 1 <= len(objects) <= 200:
             raise SlicerExecutionError("Prusa plate model count is invalid.")
         return True
-    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"}:
+    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"}:
         raise SlicerExecutionError("This engine does not yet support native build-plate slicing.")
     # Bambu and Orca both import 3MF per-object extruder settings and native
     # paint_color facets. Other object-specific channels follow the same
@@ -991,6 +1112,33 @@ def process_queued_job(job_id):
         orca_streamed_plate = False
         is_multi_test = (job.settings or {}).get("multi_material_test") is True
         plate = (job.settings or {}).get("plate_objects")
+        elegoo_semantic_channels = set()
+        if job.engine == "elegooslicer" and plate:
+            from .slicer_snapmaker_adapter import semantic_channels
+            elegoo_semantic_channels = {
+                channel for obj in plate if isinstance(obj, dict)
+                for channel in semantic_channels(obj)
+            }
+        from .slicer_elegoo_combined import (
+            eligible_canvas_colour_support, eligible_elegoo_multi_support,
+            eligible_elegoo_multi_semantic, eligible_canvas_colour_semantic, eligible_elegoo_seam_modifier,
+            eligible_elegoo_colour_layers, eligible_elegoo_seam_negative,
+            eligible_elegoo_verified_paint_transform)
+        elegoo_canvas_semantic = (eligible_canvas_colour_semantic(
+            plate, version=job.engine_version, multimaterial=is_multi_test)
+            if job.engine == "elegooslicer" else None)
+        elegoo_combined_colour_support = (
+            job.engine == "elegooslicer" and
+            eligible_canvas_colour_support(
+                plate, version=job.engine_version, multimaterial=is_multi_test))
+        elegoo_multi_support = (
+            job.engine == "elegooslicer" and
+            eligible_elegoo_multi_support(
+                plate, version=job.engine_version, multimaterial=is_multi_test))
+        elegoo_multi_semantic = (job.engine == "elegooslicer" and
+            eligible_elegoo_multi_semantic(plate, version=job.engine_version,
+                multimaterial=is_multi_test))
+        elegoo_support = "support_paint" in elegoo_semantic_channels
         snapmaker_semantic = None
         if job.engine == "snapmakerorca" and plate:
             from .slicer_snapmaker_adapter import semantic_channels
@@ -1027,6 +1175,18 @@ def process_queued_job(job_id):
                         raise SlicerExecutionError("A plate STL has changed since import.")
                     verified_sources[asset_id] = raw
                 source_models.append((item, verified_sources[asset_id]))
+            if elegoo_multi_support or elegoo_multi_semantic:
+                # Two correct-looking support paths cannot independently
+                # certify masks that occupy the same physical source columns.
+                # Reuse MakerVault's exact transformed semantic target audit.
+                from .slicer_snapmaker_semantic_exclusivity import validate_separate_semantic_targets
+                width, depth = trusted_plate_dimensions(job.printer_profile)
+                try:
+                    validate_separate_semantic_targets(
+                        source_models, bed_width=width, bed_depth=depth)
+                except (ValueError, TypeError, KeyError) as exc:
+                    raise SlicerExecutionError(
+                        "Elegoo native two-model support masks must target independent plate regions.") from exc
             if job.engine == "prusaslicer" and is_multi_test:
                 # The dedicated owner-bound MMU/XL adapter builds native 3MF
                 # directly from these verified sources below.
@@ -1121,7 +1281,7 @@ def process_queued_job(job_id):
                         source_models, bed_width=width, bed_depth=depth)
                     orca_streamed_plate = True
                 else:
-                    if snapmaker_semantic or (job.engine == "snapmakerorca" and any(
+                    if elegoo_semantic_channels or snapmaker_semantic or (job.engine == "snapmakerorca" and any(
                             (item.get("variable_layer_profile") or {}).get("bands")
                             for item, _ in source_models)):
                         model = build_plate_3mf(
@@ -1180,7 +1340,7 @@ def process_queued_job(job_id):
             if hashlib.sha256(data).hexdigest() != profile.content_sha256:
                 raise SlicerExecutionError("Native profile contents changed since verification.")
             profiles.append(resolved_native_profile(profile)
-                            if job.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca"} else data)
+                            if job.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"} else data)
         if job.engine == "prusaslicer":
             from .slicer_prusa_process_settings import apply_prusa_process_overrides
             stage = "applying verified native Prusa process settings"
@@ -1255,11 +1415,17 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "The selected Snapmaker U1 native tool presets or plate temperatures are incompatible: "
                     + str(exc)) from exc
-        if job.engine == "orcaslicer":
+        if job.engine in {"orcaslicer", "elegooslicer"}:
             stage = "checking native printer/process compatibility"
             profiles[0] = _execution_printer_profile(
                 job.printer_profile, profiles[0], profiles[2]
             )
+            if job.engine == "elegooslicer":
+                from .slicer_elegoo_official_profiles import unavailable_elegoo_machine_reason
+                machine = json.loads(profiles[0])
+                reason = unavailable_elegoo_machine_reason(machine.get("name"), job.engine_version)
+                if reason and machine.get("retraction_distances_when_cut") in ("30", ["30"]):
+                    raise SlicerExecutionError(reason)
             stage = "checking native printer/process compatibility"
             try:
                 profiles[2], profiles[1] = apply_orca_job_overrides(
@@ -1274,6 +1440,16 @@ def process_queued_job(job_id):
             profiles[2] = apply_process_overrides(
                 profiles[2], (job.settings or {}).get("process_overrides") or {},
             )
+            if elegoo_semantic_channels:
+                from .slicer_snapmaker_semantic_process import apply_semantic_modes
+                native = json.loads(profiles[2])
+                # Official Elegoo 1.5.3.5 A/B verifies native back/right
+                # seam-face movement under the shared random preference.
+                # Aligned mode fails the back-face source-local acceptance;
+                # do not impose an unqualified upstream heuristic on users.
+                # Left-face placement remains independently fail-closed.
+                apply_semantic_modes(native, plate, elegoo_semantic_channels)
+                profiles[2] = json.dumps(native, separators=(",", ":")).encode("utf-8")
             # Orca CLI otherwise exits 205 without identifying the conflicting
             # process setting. Keep the user's preset and requested paint intact.
             has_variable = any(
@@ -1429,6 +1605,20 @@ def process_queued_job(job_id):
                 material_result["tool_colours"] = display_colours
             profiles[1], material_result["filament_profiles"] = apply_job_palette(
                 profiles[1], material_result["filament_profiles"], display_colours)
+        if material_result is not None and job.engine == "elegooslicer":
+            stage = "mapping native Elegoo CANVAS material vectors"
+            from .slicer_elegoo_adapter import prepare_canvas_process
+            try:
+                profiles[2] = prepare_canvas_process(
+                    profiles[0], profiles[2], material_result["filament_profiles"],
+                    display_colours)
+                if len(material_result["filament_profiles"]) == 4 and eligible_elegoo_colour_layers(
+                        plate, version=job.engine_version, multimaterial=is_multi_test):
+                    if str(json.loads(profiles[2]).get("enable_prime_tower")) != "0":
+                        raise SlicerExecutionError(
+                            "Elegoo four-colour variable layers require Prime tower to be disabled in Process settings.")
+            except (ValueError, TypeError, SlicerProfileError) as exc:
+                raise SlicerExecutionError(str(exc)) from exc
         if has_native_modifiers and job.engine == "crealityprint":
             # Preserve the proven native 7.3.1 external-component project
             # structure without ever treating modifier meshes as printables.
@@ -1520,6 +1710,17 @@ def process_queued_job(job_id):
                                      job.engine == "crealityprint"),
             native_modifier_project=has_native_modifiers and not snapmaker_painted and job.engine != "prusaslicer",
             snapmaker_painted_project=snapmaker_painted,
+            **({"elegoo_colour_semantic_project": elegoo_canvas_semantic} if elegoo_canvas_semantic else {}),
+            **({"elegoo_colour_support_project": True} if elegoo_combined_colour_support else {}),
+            **({"elegoo_colour_layer_project": True} if (
+                job.engine == "elegooslicer" and eligible_elegoo_colour_layers(
+                    plate, version=job.engine_version, multimaterial=is_multi_test)) else {}),
+            **({"elegoo_seam_negative_project": True} if (
+                job.engine == "elegooslicer" and has_native_modifiers and
+                eligible_elegoo_seam_negative(
+                    plate, version=job.engine_version, multimaterial=is_multi_test)) else {}),
+            **({"elegoo_multi_support_project": True} if elegoo_multi_support else {}),
+            **({"elegoo_multi_semantic_project": True} if elegoo_multi_semantic else {}),
             **({"prusa_placed_stl": True} if prusa_placed_stl else {}),
         )
         if material_result is not None:
@@ -1533,6 +1734,91 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "Multi-colour test G-code did not pass the native tool/extrusion audit."
                 ) from exc
+        if material_result is not None and job.engine == "elegooslicer":
+            stage = "auditing native Elegoo CANVAS per-model filament deposition"
+            from .slicer_elegoo_material_audit import audit_elegoo_canvas_plate
+            width, depth = trusted_plate_dimensions(job.printer_profile)
+            try:
+                audit_elegoo_canvas_plate(
+                    output, source_models, material_result["native_tool_indices"],
+                    bed_width=width, bed_depth=depth,
+                    tool_bindings=material_result["tool_bindings"],
+                    printer_id=job.printer_id)
+            except (ValueError, MaterialGcodeAuditError) as exc:
+                raise SlicerExecutionError(
+                    "Native Elegoo CANVAS G-code does not deposit each assigned "
+                    "filament inside its intended model.") from exc
+        if (material_result is not None and job.engine == "elegooslicer"
+                and (job.settings or {}).get("flush_settings") is not None):
+            stage = "auditing selected Elegoo CANVAS firmware purge-length commands"
+            from .slicer_elegoo_flush_audit import audit_elegoo_native_flush_commands
+            try:
+                audit_elegoo_native_flush_commands(
+                    output, profiles[2], job.settings["flush_settings"],
+                    tool_bindings=material_result["tool_bindings"])
+            except (MaterialRoutingError, ValueError) as exc:
+                raise SlicerExecutionError(
+                    "Elegoo native M6211 commands did not verify the requested "
+                    "directional filament flushing amounts.") from exc
+        if elegoo_support:
+            stage = "auditing native Elegoo support paint source regions"
+            width, depth = trusted_plate_dimensions(job.printer_profile)
+            try:
+                for source in (source_models if (elegoo_multi_support or elegoo_multi_semantic) else source_models[:1]):
+                    if not (source[0].get("support_paint") or {}).get("regions"):
+                        continue
+                    blocked = {region["slot"] for region in
+                               (source[0].get("support_paint") or {}).get("regions", [])} == {1}
+                    if blocked:
+                        from .slicer_elegoo_support_blocker_audit import audit_elegoo_support_blocker
+                        audit_elegoo_support_blocker(
+                            output, source, bed_width=width, bed_depth=depth)
+                    else:
+                        from .slicer_elegoo_support_enforcer_audit import audit_elegoo_support_enforcer
+                        offset = (0.0, 0.0)
+                        if (job.engine == "elegooslicer" and
+                                eligible_elegoo_verified_paint_transform(
+                                    source[0], channel="support_paint",
+                                    version=job.engine_version, multimaterial=is_multi_test)):
+                            from .slicer_elegoo_seam_offset import elegoo_seam_tool_offset
+                            offset = elegoo_seam_tool_offset(profiles[0])
+                        audit_elegoo_support_enforcer(
+                            output, source, bed_width=width, bed_depth=depth,
+                            nozzle_xy_offset=offset)
+            except (ValueError, MaterialGcodeAuditError) as exc:
+                raise SlicerExecutionError(
+                    "Elegoo native support painting failed source-local G-code verification.") from exc
+        if elegoo_semantic_channels & {"seam_paint", "fuzzy_skin_paint"}:
+            stage = "auditing native Elegoo painted seam or fuzzy source regions"
+            width, depth = trusted_plate_dimensions(job.printer_profile)
+            try:
+                if "seam_paint" in elegoo_semantic_channels:
+                    from .slicer_elegoo_seam_audit import audit_elegoo_seam
+                    from .slicer_elegoo_seam_offset import elegoo_seam_tool_offset
+                    # Official CC2 JSON extruder_offset=0x1.5 means G-code
+                    # tool coordinates lie 1.5mm below nozzle/model Y.
+                    # Audit the *printed nozzle* location, not the firmware
+                    # carriage coordinate; do not weaken the locality limit.
+                    nozzle_offset = elegoo_seam_tool_offset(profiles[0])
+                    for index, source in enumerate(source_models if elegoo_multi_semantic else source_models[:1]):
+                        if not (source[0].get("seam_paint") or {}).get("regions"):
+                            continue
+                        audit_elegoo_seam(
+                            output, source, bed_width=width, bed_depth=depth,
+                            nozzle_xy_offset=nozzle_offset,
+                            **({"base_tool": material_result["native_tool_indices"][index]} if elegoo_canvas_semantic else {}))
+                if "fuzzy_skin_paint" in elegoo_semantic_channels:
+                    from .slicer_elegoo_fuzzy_audit import audit_elegoo_fuzzy_region
+                    from .slicer_elegoo_seam_offset import elegoo_seam_tool_offset
+                    for source in source_models if elegoo_multi_semantic else source_models[:1]:
+                        if not (source[0].get("fuzzy_skin_paint") or {}).get("regions"):
+                            continue
+                        audit_elegoo_fuzzy_region(
+                            output, source, bed_width=width, bed_depth=depth,
+                            nozzle_xy_offset=elegoo_seam_tool_offset(profiles[0]))
+            except (ValueError, MaterialGcodeAuditError) as exc:
+                raise SlicerExecutionError(
+                    "Native Elegoo G-code failed the painted-source seam/fuzzy audit.") from exc
         if snapmaker_semantic:
             stage = "auditing native U1 localized support, seam or fuzzy deposition"
             width, depth = trusted_plate_dimensions(job.printer_profile)
@@ -1633,7 +1919,10 @@ def process_queued_job(job_id):
         if variable_test:
             stage = "auditing native variable layer height"
             try:
-                if job.engine == "bambustudio":
+                if job.engine == "elegooslicer":
+                    from .slicer_variable_layers import audit_native_positive_e_variable_layers
+                    audit_native_positive_e_variable_layers(output, variable_test)
+                elif job.engine == "bambustudio":
                     audit_bambu_variable_layers(output.decode("utf-8"), variable_test)
                 elif job.engine == "snapmakerorca" and len(source_models) > 1:
                     from .slicer_prusa_spatial_layers import audit_prusa_multi_object_layer_ranges
@@ -1658,6 +1947,7 @@ def process_queued_job(job_id):
             except (UnicodeDecodeError, ValueError) as exc:
                 engine_name = ("Bambu Studio" if job.engine == "bambustudio"
                                else "PrusaSlicer" if job.engine == "prusaslicer"
+                               else "Elegoo Slicer" if job.engine == "elegooslicer"
                                else "Orca")
                 raise SlicerExecutionError(
                     engine_name + " did not produce the requested variable layer "

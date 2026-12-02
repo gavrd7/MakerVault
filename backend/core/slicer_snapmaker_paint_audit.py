@@ -19,14 +19,18 @@ def audit_snapmaker_painted_model(gcode, source, *, bed_width, bed_depth, expect
         gcode, [source], [expected_tools], bed_width=bed_width, bed_depth=bed_depth)[0]
 
 
-def audit_snapmaker_painted_plate(gcode, sources, tools_by_model, *, bed_width, bed_depth):
+def audit_snapmaker_painted_plate(gcode, sources, tools_by_model, *, bed_width, bed_depth,
+                                  max_native_tools=4, require_exclusive_tools=False):
+    if (type(max_native_tools) is not int or max_native_tools not in (4, 16)
+            or type(require_exclusive_tools) is not bool):
+        raise MaterialGcodeAuditError("Invalid native source-local tool audit configuration.")
     if (not isinstance(gcode, bytes) or not 0 < len(gcode) <= 90*1024*1024 or
             not 1 <= len(sources) == len(tools_by_model) <= 200):
         raise MaterialGcodeAuditError("Invalid U1 painted material-deposition request.")
     footprints, counts = [], []
     for source, tools in zip(sources, tools_by_model):
-        if (not isinstance(tools, (set, list, tuple)) or not (2 if (source[0].get("colour_paint") or {}).get("regions") else 1) <= len(tools) <= 4 or
-                any(type(tool) is not int or not 0 <= tool < 4 for tool in tools)):
+        if (not isinstance(tools, (set, list, tuple)) or not (2 if (source[0].get("colour_paint") or {}).get("regions") else 1) <= len(tools) <= max_native_tools or
+                any(type(tool) is not int or not 0 <= tool < max_native_tools for tool in tools)):
             raise MaterialGcodeAuditError("Invalid U1 painted native tools.")
         try:
             bounds = _bounds(source, bed_width, bed_depth)
@@ -37,6 +41,7 @@ def audit_snapmaker_painted_plate(gcode, sources, tools_by_model, *, bed_width, 
             raise MaterialGcodeAuditError("Painted source footprint is invalid.")
         footprints.append(bounds)
         counts.append(dict.fromkeys(tools, 0))
+    unexpected = 0
     tool = None
     absolute_e = True
     absolute_xyz = True
@@ -99,14 +104,20 @@ def audit_snapmaker_painted_plate(gcode, sources, tools_by_model, *, bed_width, 
                         (prev["X"] != xyz["X"] or prev["Y"] != xyz["Y"])):
                     matches.append(count)
             # Do not credit ambiguous paths between adjacent footprints.
-            if len(matches) == 1 and tool in matches[0]:
-                matches[0][tool] += 1
+            if len(matches) == 1:
+                if tool in matches[0]:
+                    matches[0][tool] += 1
+                elif require_exclusive_tools:
+                    unexpected += 1
     except UnicodeDecodeError:
         raise MaterialGcodeAuditError("Invalid native U1 painted G-code text.") from None
     # An axis-aligned bounding box is not the object geometry: concave,
     # rotated and vertically separated sources can have overlapping boxes.
     # Count only exclusive positive extrusion evidence, never an ambiguous
     # move inside multiple boxes. Every assigned source/tool must still pass.
+    if require_exclusive_tools and unexpected:
+        raise MaterialGcodeAuditError(
+            "Native material output deposited a foreign tool inside a source model.")
     if any(hits < 20 for count in counts for hits in count.values()):
         raise MaterialGcodeAuditError(
             "Native U1 painted G-code lacks model-region positive extrusion on every selected tool.")

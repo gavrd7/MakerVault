@@ -187,7 +187,15 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
             job.status = "completed"
             job.progress = 100
             job.message = (
-                "Creality colour-painted G-code generated; verify that both tools "
+                "Elegoo native G-code generated and source-local toolpaths audited. "
+                "Inspect the file and choose a compatible enabled printer connection "
+                "before any separately confirmed upload or print start. "
+                "Physical CANVAS tool changes and feeder identity remain unverified."
+                if (job.engine == "elegooslicer" and
+                    ((job.settings or {}).get("multi_material_test") is True
+                     or combined_native_test or variable_test or support_test
+                     or seam_test or fuzzy_test))
+                else "Creality colour-painted G-code generated; verify that both tools "
                 "extrude inside the model before any supervised printer test."
                 if (job.engine == "crealityprint"
                     and (job.settings or {}).get("multi_material_test") is True

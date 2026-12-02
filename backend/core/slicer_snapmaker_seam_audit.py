@@ -54,7 +54,7 @@ def _near_section(point, edges, tolerance=.65):
     return False
 
 
-def _audit_seam_regions(starts, paint, item, width, depth):
+def _audit_seam_regions(starts, paint, item, width, depth, *, research_diagnostics=False):
     """Compare perimeter starts to the painted patch intersections at their own Z."""
     from .slicer_plate_3mf import _transform
     matrix = tuple(map(float, _transform(item, width/2, depth/2).split()))
@@ -78,23 +78,40 @@ def _audit_seam_regions(starts, paint, item, width, depth):
                 # must not count as blocked unless the deposited bead touches it.
                 tolerance = wall_width/2 + .05 if slot else 1.5
                 hits[slot] += _near_section(start, edges, tolerance=tolerance)
-    for slot in (0, 1):
-        if masks[slot] and (samples[slot] < 3 or
-                (hits[slot] < .8*samples[slot] if slot == 0 else hits[slot] > .2*samples[slot])):
-            raise MaterialGcodeAuditError("U1 perimeter starts did not follow the painted seam regions.")
-    return {"native_seam":"regions", "sampled_layers":len(starts),
-            "enforcer_layers":samples[0], "enforcer_matches":hits[0],
-            "blocker_layers":samples[1], "blocker_matches":hits[1],
-            "printer_submission_verified":False}
+    qualified = all(
+        not masks[slot] or (samples[slot] >= 3
+            and (hits[slot] >= .8*samples[slot]
+                 if slot == 0 else hits[slot] <= .2*samples[slot]))
+        for slot in (0, 1))
+    if not qualified and not research_diagnostics:
+        raise MaterialGcodeAuditError("U1 perimeter starts did not follow the painted seam regions.")
+    result = {"native_seam":"regions", "sampled_layers":len(starts),
+              "enforcer_layers":samples[0], "enforcer_matches":hits[0],
+              "blocker_layers":samples[1], "blocker_matches":hits[1],
+              "printer_submission_verified":False}
+    if research_diagnostics:
+        result["native_seam_qualified"] = qualified
+    return result
 
 
-def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None):
+def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None,
+                         first_extrusion_start=False, research_diagnostics=False,
+                         nozzle_xy_offset=(0.0, 0.0), force_region_audit=False):
     """Check the base material perimeter on multi-tool jobs. Other colours can have independent seams."""
     if not isinstance(source, tuple) or len(source) != 2:
         raise MaterialGcodeAuditError("Invalid Snapmaker seam source model.")
+    if (not isinstance(nozzle_xy_offset, tuple) or len(nozzle_xy_offset) != 2
+            or any(type(value) not in (int, float)
+                   or not math.isfinite(value) or abs(value) > 25
+                   for value in nozzle_xy_offset)):
+        raise MaterialGcodeAuditError("Invalid native seam nozzle offset.")
     item, _mesh = source
+    if type(force_region_audit) is not bool:
+        raise MaterialGcodeAuditError("Invalid native seam region-audit mode.")
     try:
         paint, direction = snapmaker_seam_direction(item, allow_colour=base_tool is not None)
+        if force_region_audit:
+            direction = None
         blocker = paint["regions"][0]["slot"] == 1
         bounds = _bounds(source, bed_width, bed_depth)
         xmin, xmax, ymin, ymax, zmin, zmax = bounds
@@ -120,6 +137,8 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None)
     wall_width = None
     needs_width = direction is None and any(region["slot"] == 1 for region in paint["regions"])
     first_by_layer = {}
+    research_xy = {}
+    research_extent = [math.inf, -math.inf, math.inf, -math.inf]
     try:
         for idx, raw in enumerate(io.BytesIO(gcode)):
             if idx >= 2_000_000 or len(raw) > 16384:
@@ -169,11 +188,17 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None)
                     any(xyz[k] is None or previous[k] is None for k in xyz)):
                 continue
             if (not zmin+1 < xyz["Z"] < zmax-1 or
-                    any(not (xmin-.5 <= point["X"] <= xmax+.5 and ymin-.5 <= point["Y"] <= ymax+.5)
+                    any(not (xmin-.5 <= point["X"] + nozzle_xy_offset[0] <= xmax+.5
+                             and ymin-.5 <= point["Y"] + nozzle_xy_offset[1] <= ymax+.5)
                         for point in (previous, xyz)) or
                     math.hypot(xyz["X"]-previous["X"],
                                xyz["Y"]-previous["Y"]) < .001):
                 continue
+            if research_diagnostics:
+                research_extent[0] = min(research_extent[0], previous["X"], xyz["X"])
+                research_extent[1] = max(research_extent[1], previous["X"], xyz["X"])
+                research_extent[2] = min(research_extent[2], previous["Y"], xyz["Y"])
+                research_extent[3] = max(research_extent[3], previous["Y"], xyz["Y"])
             layer = round(xyz["Z"], 3)
             if layer in first_by_layer:
                 continue
@@ -183,26 +208,75 @@ def audit_snapmaker_seam(gcode, source, *, bed_width, bed_depth, base_tool=None)
                 if section_layer != layer:
                     edges = _cavity_edges(faces, layer)
                     section_layer = layer
-                if all(_near_section((point["X"]-bed_width/2, point["Y"]-bed_depth/2), edges)
+                if all(_near_section((point["X"]+nozzle_xy_offset[0]-bed_width/2,
+                                      point["Y"]+nozzle_xy_offset[1]-bed_depth/2), edges)
                        for point in (previous, xyz)):
                     continue
             if direction is None:
                 if needs_width and wall_width is None:
                     raise MaterialGcodeAuditError("Native U1 seam-blocker output lacks extrusion width.")
-                first_by_layer[layer] = ((previous["X"], previous["Y"]), wall_width)
+                first_by_layer[layer] = ((
+                    previous["X"] + nozzle_xy_offset[0],
+                    previous["Y"] + nozzle_xy_offset[1]), wall_width)
                 continue
             axis = "Y" if direction in ("front", "back") else "X"
-            first_by_layer[layer] = (previous[axis] + xyz[axis]) / 2
+            if research_diagnostics:
+                research_xy[layer] = (previous["X"], previous["Y"],
+                                       xyz["X"], xyz["Y"])
+            # Seam is the START of the first positive-E outer-wall stroke,
+            # not its midpoint. Keep the historical U1 audit unchanged until
+            # separately reviewed; Elegoo's native source-local acceptance
+            # can explicitly request the true starting position.
+            value = (previous[axis] if first_extrusion_start
+                     else (previous[axis] + xyz[axis]) / 2)
+            first_by_layer[layer] = value + nozzle_xy_offset[
+                1 if axis == "Y" else 0]
     except UnicodeDecodeError:
         raise MaterialGcodeAuditError("Invalid native U1 seam G-code text.") from None
     if direction is None:
-        return _audit_seam_regions(first_by_layer, paint, item, bed_width, bed_depth)
+        return _audit_seam_regions(
+            first_by_layer, paint, item, bed_width, bed_depth,
+            research_diagnostics=research_diagnostics)
     sampled = len(first_by_layer)
     edge = {"front": ymin, "back": ymax, "left": xmin, "right": xmax}[direction]
-    matches = sum(abs(value - edge) <= 1.5 for value in first_by_layer.values())
-    if blocker and (sampled < 35 or matches > sampled * .20):
+    distances = [abs(value-edge) for value in first_by_layer.values()]
+    matches = sum(distance <= 1.5 for distance in distances)
+    qualified = (sampled >= 35 and
+                 (matches <= sampled*.20 if blocker else
+                  matches >= math.ceil(sampled*.80)))
+    # Research obtains precise, genuine native sample distances to explain
+    # why heuristic nearest-face labels can differ from strict source-local
+    # painted-surface acceptance. Production never sets this option.
+    if research_diagnostics:
+        return {
+            "native_seam": direction, "sampled_layers": sampled,
+            f"{direction}_external_wall_starts": matches,
+            "native_seam_qualified": qualified,
+            "within_half_mm": sum(distance <= .5 for distance in distances),
+            "within_one_mm": sum(distance <= 1 for distance in distances),
+            "within_two_mm": sum(distance <= 2 for distance in distances),
+            "within_three_mm": sum(distance <= 3 for distance in distances),
+            "within_five_mm": sum(distance <= 5 for distance in distances),
+            "distance_min_mm": min(distances, default=None),
+            "distance_max_mm": max(distances, default=None),
+            # Quantized representative samples; no raw toolpath is copied
+            # into production state or saved from research.
+            "first_start_xy": [
+                [round(xy[0], 3), round(xy[1], 3),
+                 round(xy[2], 3), round(xy[3], 3)]
+                for xy in list(research_xy.values())[:5]],
+            "source_bounds_xy": [
+                round(xmin, 3), round(xmax, 3),
+                round(ymin, 3), round(ymax, 3)],
+            "trusted_nozzle_xy_offset": list(nozzle_xy_offset),
+            "native_outer_wall_extent_xy": [
+                round(value, 3) if math.isfinite(value) else None
+                for value in research_extent],
+            "printer_submission_verified": False,
+        }
+    if blocker and not qualified:
         raise MaterialGcodeAuditError("Native U1 seam starts remain on the blocked face.")
-    if not blocker and (sampled < 35 or matches < math.ceil(sampled*.80)):
+    if not blocker and not qualified:
         raise MaterialGcodeAuditError(
             f"Native U1 {direction} seam enforcer did not move external-wall starts "
             "onto the painted model face.")

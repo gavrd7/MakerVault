@@ -19,7 +19,7 @@ from .slicer_native_material_palette import (
 def plan_native_multimaterial(job, *, settings=None):
     settings = (job.settings or {}) if settings is None else settings
     objects = settings.get("plate_objects") or []
-    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"} or not 1 <= len(objects) <= (200 if job.engine == "snapmakerorca" else 12):
+    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"} or not 1 <= len(objects) <= (200 if job.engine == "snapmakerorca" else 12):
         raise MaterialRoutingError("Multi-colour slicing requires a compatible native 3MF engine.")
     if any(not isinstance(item, dict) for item in objects):
         raise MaterialRoutingError("Multi-colour models are invalid.")
@@ -46,7 +46,24 @@ def plan_native_multimaterial(job, *, settings=None):
     connections = PrinterConnection.objects.filter(
         printer_id=job.printer_id, enabled=True,
     )
-    if job.engine == "snapmakerorca":
+    if job.engine == "elegooslicer":
+        # CANVAS is an offline native logical-material system. The official
+        # resolved machine profile, not a required LAN connection, determines
+        # whether multiple filament tools can be prepared. No physical slot
+        # mapping or printer submission is inferred from support_mms.
+        from .slicer_elegoo_adapter import native_canvas_topology
+        from .slicer_native_resolution import resolved_native_profile
+        if job.engine_version != "1.5.3.5":
+            raise MaterialRoutingError(
+                "This Elegoo version has not passed native CANVAS slicing qualification.")
+        try:
+            topology = native_canvas_topology(
+                resolved_native_profile(job.printer_profile))
+        except (ValueError, TypeError, OSError) as exc:
+            raise MaterialRoutingError(
+                "The selected native Elegoo printer does not declare CANVAS MMS support."
+            ) from exc
+    elif job.engine == "snapmakerorca":
         # The official native machine profile is authoritative for the
         # *offline slicer* tool architecture. Hardware discovery and
         # physical printer submission are independent gates. In particular,
@@ -145,8 +162,8 @@ def plan_native_multimaterial(job, *, settings=None):
 
 
 def prepare_job_multimaterial(job, source_models, *, bed_width, bed_depth):
-    if job.engine not in {"orcaslicer", "bambustudio", "snapmakerorca"}:
-        raise MaterialRoutingError("Native 3MF palette preparation requires Orca or Bambu Studio.")
+    if job.engine not in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer"}:
+        raise MaterialRoutingError("Native 3MF palette preparation requires an Orca-family or Bambu engine.")
     topology, bindings, profiles = plan_native_multimaterial(job)
     result = prepare_multimaterial_plate(
         source_models, bed_width=bed_width, bed_depth=bed_depth,

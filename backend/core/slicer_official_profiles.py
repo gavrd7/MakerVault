@@ -24,7 +24,7 @@ FILAMENT_LIBRARY = "OrcaFilamentLibrary"
 
 def _ref(version):
     if version not in APPROVED_VERSIONS:
-        raise OfficialProfileError("Only pinned OrcaSlicer 2.4.2 or 2.5.0 profiles can be imported.")
+        raise OfficialProfileError("Only reviewed OrcaSlicer 2.4.2 or 2.5.0 profiles can be imported.")
     return "v" + version
 
 def _base(version):

@@ -1,0 +1,859 @@
+name: Elegoo Slicer official native CLI acceptance
+
+on:
+  pull_request:
+    paths:
+      - "backend/core/slicer_elegoo*.py"
+      - "backend/core/slicer_native_filament_catalogues.py"
+      - "scripts/probe_elegoo_*.py"
+      - "backend/core/slicer_variable_layers.py"
+      - "backend/core/slicer_capabilities.py"
+      - "backend/core/slicer_multimaterial_execution.py"
+      - "backend/core/slicer_native_material_palette.py"
+      - "slicer_worker/**"
+      - "backend/core/slicer_execution.py"
+      - "backend/core/slicer_official_chain.py"
+      - ".github/workflows/elegoo-native-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  official-elegoo-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Obtain the exact official upstream v1.5.3.5 Linux runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://github.com/elegooofficial/ElegooSlicer/releases/download/v1.5.3.5/ElegooSlicer_Linux_V1.5.3.5.AppImage"
+          curl --fail --location --retry 3 --max-time 300 -o /tmp/elegoo-official.AppImage "$url"
+          test "$(stat -c %s /tmp/elegoo-official.AppImage)" -eq 153942520
+          echo "7b3b3f08e0d0d51bb472c85865d1be9b0c28385423daba1cb0c3b225d0101afc  /tmp/elegoo-official.AppImage" | sha256sum --check
+          chmod 0500 /tmp/elegoo-official.AppImage
+          mkdir -p /tmp/elegoo-extract
+          cd /tmp/elegoo-extract
+          timeout 120s /tmp/elegoo-official.AppImage --appimage-extract >/dev/null
+          test -x squashfs-root/AppRun
+      - name: Install headless runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libopengl0 libglu1-mesa libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 libgstreamer-plugins-base1.0-0 python3-defusedxml
+      - name: Locate extracted official native vendor presets
+        shell: bash
+        run: |
+          set -euo pipefail
+          profile_index="$(find /tmp/elegoo-extract/squashfs-root -type f -name Elegoo.json -path '*/profiles/Elegoo.json' -print -quit)"
+          test -n "$profile_index"
+          root="$(dirname "$profile_index")"
+          test -f "$root/Creality.json"
+          test -d "$root/Elegoo"
+          echo "ELEGOO_NATIVE_PROFILES=$root" >> "$GITHUB_ENV"
+      - name: Qualify native Elegoo negative volume with alternative seam modes and cut footprints
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 540s python3 scripts/probe_elegoo_negative_seam_sweep.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES"
+
+      - name: Qualify native Elegoo 2-tool CANVAS colour with variable layer heights
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_canvas_layers.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --tools 2
+      - name: Research native Elegoo 4-tool CANVAS colour with variable layer heights
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_canvas_layers.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --tools 4
+      - name: Qualify four-tool variable layers with prime tower explicitly disabled
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_canvas_layers.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --tools 4 --without-prime-tower
+      - name: Qualify two-model independent painted seams fuzzy and mixed support
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for case in two-seam two-fuzzy mixed-models; do
+            PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_spatial_paint.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --case "$case"
+          done
+      - name: Qualify three independent native seam support fuzzy painted sources
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_spatial_paint.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --case three-models
+      - name: Qualify native Elegoo support-seam and three-channel source painting
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for kind in support-seam support-seam-fuzzy; do
+            PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_combined_semantics.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --kind "$kind"
+          done
+      - name: Qualify seam painting with cylinder and sphere modifiers and bounded negatives
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for shape in cylinder sphere; do
+            PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_seam_modifier.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --kind modifier --shape "$shape"
+          done
+          for shape in cylinder cone; do
+            PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_seam_modifier.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --kind negative --shape "$shape" --side 8
+          done
+      - name: Research shape-size dependence of unresolved Elegoo seam modifier cases
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          # Distinguish actual native cutter/infill failure from a single
+          # unsuitable primitive size. Each run retains both independent
+          # source-seam and shape-aware deposited-G-code audits.
+          failed=0
+          for side in 6 10 12; do
+            echo "Research negative sphere side=$side"
+            PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_seam_modifier.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --kind negative --shape sphere --side "$side" || failed=1
+          done
+          for side in 12 20 24; do
+            echo "Research positive cone side=$side"
+            PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_seam_modifier.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --kind modifier --shape cone --side "$side" || failed=1
+          done
+          exit "$failed"
+      - name: Qualify rotated support and scaled fuzzy native A/B
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for case in rotated rotated-45 rotated-180 scaled scaled-80 scaled-150; do
+            PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_spatial_paint.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --case "$case"
+          done
+      - name: Qualify conditional cone and tiny sphere geometries
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for side in 20 24; do
+            PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_seam_modifier.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --kind modifier --shape cone --side "$side"
+          done
+          PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_seam_modifier.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind negative --shape sphere --side 6
+      - name: Qualify per-object wall loops with isolated semantic paints
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          failed=0
+          for kind in support seam fuzzy; do
+            PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_paint_overrides.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --kind "$kind" --setting wall_loops || failed=1
+          done
+          exit "$failed"
+      - name: Research independent painted models and transformed sources
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          failed=0
+          for case in two-seam two-fuzzy mixed-models three-models rotated scaled rotated-45 rotated-180 scaled-80 scaled-150; do
+            echo "Research spatial paint: $case"
+            PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_spatial_paint.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --case "$case" || failed=1
+          done
+          exit "$failed"
+      - name: Research painted cylinder sphere and cone modifiers and negative volumes
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          failed=0
+          for shape in cylinder sphere cone; do
+            for kind in modifier negative; do
+              side=16
+              if [ "$kind" = negative ]; then side=8; fi
+              echo "Research seam plus $kind $shape"
+              PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_seam_modifier.py \
+                --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+                --profiles "$ELEGOO_NATIVE_PROFILES" --kind "$kind" --shape "$shape" --side "$side" || failed=1
+            done
+          done
+          exit "$failed"
+      - name: Probe native Centauri Carbon default source profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" \
+            --model slicer_worker/fixtures/tetrahedron.stl --printer cc --validate-worker-envelope
+      - name: Probe native Centauri Carbon 2 source profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" \
+            --model slicer_worker/fixtures/tetrahedron.stl --printer cc2 --validate-worker-envelope
+      - name: Probe third-party Creality K1 native source profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" \
+            --model slicer_worker/fixtures/tetrahedron.stl \
+            --vendor Creality --printer 'Creality K1 (0.4 nozzle)' --validate-worker-envelope
+      - name: Qualify real Elegoo two-object 3MF and reversed settings deposition
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH=.:backend
+          for direction in normal reverse; do
+            flags=()
+            if [ "$direction" = reverse ]; then flags+=(--reverse-object-settings); fi
+            timeout 300s python3 scripts/probe_elegoo_native.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" \
+              --model slicer_worker/fixtures/tetrahedron.stl \
+              --printer cc2 --multi-object --validate-worker-envelope \
+              --evidence-file "/tmp/elegoo-${direction}.json" "${flags[@]}"
+          done
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          normal = json.loads(Path("/tmp/elegoo-normal.json").read_text())
+          reverse = json.loads(Path("/tmp/elegoo-reverse.json").read_text())
+          for case in (normal, reverse):
+              assert case["independent_objects_with_positive_e"] == 2
+              assert case["left_moves"] >= 20 and case["right_moves"] >= 20
+          assert reverse["positive_e_left"] > normal["positive_e_left"] * 1.08, (
+              "Native Elegoo ignored the stronger left-object wall/infill settings")
+          assert normal["positive_e_right"] > reverse["positive_e_right"] * 1.08, (
+              "Native Elegoo ignored the stronger right-object wall/infill settings")
+          print("Verified two native Elegoo object settings independently affect deposited G-code")
+          PY
+      - name: Qualify native modifier regions with real Creality K1 G-code A/B
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH=.:backend
+          python3 scripts/build_native_modifier_fixture.py --output-dir /tmp/elegoo-modifiers
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from scripts.probe_elegoo_native import native_profiles
+          root = Path("/tmp/elegoo-modifiers")
+          presets = native_profiles(
+              Path("/tmp/elegoo-extract/squashfs-root/resources/profiles"),
+              "Creality K1 (0.4 nozzle)", "Creality")
+          for kind, profile in presets.items():
+              (root / (kind + ".json")).write_text(json.dumps(profile))
+          PY
+          timeout 300s python3 -m slicer_worker.modifier_acceptance_probe \
+            --engine elegooslicer --fixtures /tmp/elegoo-modifiers \
+            --binary /tmp/elegoo-extract/squashfs-root/AppRun --production-validator
+      - name: Qualify Elegoo composite modifiers and negative-volume subtraction
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH=.:backend
+          python3 scripts/build_native_composite_fixture.py --output-dir /tmp/elegoo-composite
+          cp /tmp/elegoo-modifiers/printer.json /tmp/elegoo-composite/printer.json
+          cp /tmp/elegoo-modifiers/filament.json /tmp/elegoo-composite/filament.json
+          cp /tmp/elegoo-modifiers/process.json /tmp/elegoo-composite/process.json
+          timeout 300s python3 -m slicer_worker.composite_acceptance_probe \
+            --fixtures /tmp/elegoo-composite \
+            --binary /tmp/elegoo-extract/squashfs-root/AppRun \
+            --engine elegooslicer
+      - name: Qualify native Elegoo variable-layer height schedules
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" \
+            --model slicer_worker/fixtures/tetrahedron.stl \
+            --printer cc2 --variable-layers --validate-worker-envelope
+      - name: Document original CC2 MMS crash without required CANVAS vectors
+        id: research_baseline_crash
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" \
+            --model slicer_worker/fixtures/tetrahedron.stl \
+            --printer cc2 --two-tool-plate --validate-worker-envelope
+      - name: Test explicit native filament vectors against CANVAS segmentation fault
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" \
+            --model slicer_worker/fixtures/tetrahedron.stl \
+            --printer cc2 --two-tool-plate --seed-native-vectors --validate-worker-envelope
+      - name: Qualify four independent Centauri Carbon 2 CANVAS colours and model deposition
+        id: verified_four_canvas_colours
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" \
+            --model slicer_worker/fixtures/tetrahedron.stl \
+            --printer cc2 --four-tool-plate --seed-native-vectors \
+            --validate-worker-envelope
+      - name: Qualify two different original ECC2 filament presets on native CANVAS
+        id: research_distinct_filaments
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" \
+            --model slicer_worker/fixtures/tetrahedron.stl \
+            --printer cc2 --two-tool-plate --seed-native-vectors \
+            --distinct-canvas-filaments --validate-worker-envelope
+      - name: Research native CC2 CANVAS tower positioning
+        id: research_tower
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" \
+            --model slicer_worker/fixtures/tetrahedron.stl \
+            --printer cc2 --two-tool-plate --seed-native-vectors \
+            --probe-canvas-tower --validate-worker-envelope
+      - name: Research native CC2 CANVAS directional flushing
+        id: research_flush
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" \
+            --model slicer_worker/fixtures/tetrahedron.stl \
+            --printer cc2 --two-tool-plate --seed-native-vectors \
+            --probe-canvas-flush --validate-worker-envelope
+      - name: Research native CC2 flush multiplier separately from matrix
+        id: research_flush_multiplier
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" \
+            --model slicer_worker/fixtures/tetrahedron.stl \
+            --printer cc2 --two-tool-plate --seed-native-vectors \
+            --probe-canvas-flush-multiplier --validate-worker-envelope
+      - name: Validate standalone colour-to-tool modules without Django
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend python3 -m py_compile \
+            backend/core/slicer_native_colour_bindings.py \
+            backend/core/slicer_elegoo_material_audit.py \
+            scripts/probe_elegoo_colour_native.py
+          PYTHONPATH=.:backend python3 -c 'from core.slicer_native_colour_bindings import native_colour_tool_maps; print("native-colour-mapper-import-ok")'
+      - name: Research native CC2 CANVAS surface colour deposition
+        id: research_colour
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_colour_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES"
+      - name: Qualify four native CANVAS colours on one facet-painted model
+        id: verified_four_canvas_painted_faces
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_colour_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --four-colour-paint
+      - name: Qualify four-colour T1-front T2-right T3-back source-local deposition
+        id: research_four_canvas_face_accuracy
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_colour_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --four-colour-paint --verify-four-faces
+      - name: Research source-local CANVAS painted front/back wall assignment
+        id: research_colour_faces
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_colour_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --swap-faces
+      - name: Qualify two-colour CANVAS painting with source-local manual support
+        id: research_colour_support
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_combined_colour_support.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES"
+      - name: Qualify four-colour CANVAS painting with source-local manual support
+        id: research_four_canvas_colour_support
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_combined_colour_support.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --four-colours
+      - name: Qualify official Elegoo native support painting
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind support
+      - name: Research native Elegoo support blocker with source-identical A/B
+        id: research_blocker
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind support-blocker
+      - name: Qualify two independent native support-painted CC2 models
+        id: research_independent_support_models
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_multi_support.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES"
+      - name: Qualify official Elegoo native seam painting
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam
+      - name: Qualify official native random seams on CC2 back/right painted faces
+        id: research_seam_production_random
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam-production-faces
+      - name: Qualify production left-face seam corner adaptation on unchanged official CC2 native binary
+        id: qualify_production_left_seam
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_seam_native_production_left.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES"
+      - name: Qualify original native front-face seam with CC2 nozzle-space audit
+        id: research_seam_front
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam-front-face
+      - name: Qualify official Creality K1 four-face seam painting
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_cross_vendor_seam.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --printer k1
+      - name: Track known upstream Creality K2 cut-range incompatibility
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_cross_vendor_seam.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --printer k2
+      - name: Research K2 single-material cut-range conflict without modifying official binary
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_cross_vendor_seam.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --printer k2 --single-material-cut-diagnostic
+      - name: Research production aligned seam mode on CC2 back/right painted faces
+        id: research_seam_aligned_production
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam-aligned-faces
+      - name: Research native Elegoo seam enforcers on back, left and right walls
+        id: research_seam_faces
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 480s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam-faces
+      - name: Research upstream seam mask transform with mirrored world-left geometry
+        id: research_seam_left_mirror
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam-left-mirror
+      - name: Research native Elegoo left-face seam with four upstream algorithms
+        id: research_seam_left_modes
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam-left-modes
+      - name: Research upstream native multi-face seam enforcer/blocker combinations
+        id: research_seam_multi_faces
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 540s python3 scripts/probe_elegoo_seam_strategy.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES"
+      - name: Research exact upstream left seam using tiny adjacent facet enforcers
+        id: research_seam_left_corner
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 540s python3 scripts/probe_elegoo_seam_corner.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES"
+      - name: Qualify native seam blockers on every CC2 face with source-local A/B
+        id: research_seam_blockers
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_seam_blocker_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES"
+      - name: Qualify all four original native seam enforcers limited to 5-15mm height bands
+        id: research_seam_partial_height
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_seam_partial_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES"
+      - name: Qualify official Elegoo native fuzzy painting
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind fuzzy
+      - name: Qualify source-local native Elegoo fuzzy painting A/B
+        id: research_fuzzy_local
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind fuzzy-local
+      - name: Qualify painted-only versus external native fuzzy engine modes
+        id: research_fuzzy_modes
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind fuzzy-modes
+      - name: Qualify native painted-only fuzzy with Arachne and upstream generators
+        id: research_fuzzy_arachne
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 900s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind fuzzy-arachne
+      - name: Qualify Creality K1 selective fuzzy painting with official profiles
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind fuzzy-local --printer k1
+      - name: Research original Elegoo object-local painted-only fuzzy override
+        id: research_fuzzy_object_option
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_fuzzy_object_setting.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES"
+      - name: Research native Elegoo combined support and fuzzy source effects
+        id: research_mixed_support_fuzzy
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 360s python3 scripts/probe_elegoo_semantic_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind support-fuzzy
+      - name: Qualify Elegoo support-fuzzy with independent production audits
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_combined_semantics.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind support-fuzzy
+      - name: Qualify Elegoo seam-fuzzy with independent production audits
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_combined_semantics.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam-fuzzy
+      - name: Research Elegoo support-seam with independent production audits
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_combined_semantics.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind support-seam
+      - name: Research Elegoo support-seam-fuzzy with independent production audits
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_combined_semantics.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind support-seam-fuzzy
+      - name: Qualify Elegoo partial-height seam blocker on all four faces
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 600s python3 scripts/probe_elegoo_seam_partial_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --mode blocker
+      - name: Qualify Elegoo partial-height seam mixed on all four faces
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 600s python3 scripts/probe_elegoo_seam_partial_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --mode mixed
+      - name: Qualify native Elegoo CANVAS colour plus seam
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_canvas_semantic.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam
+      - name: Qualify native Elegoo CANVAS colour plus fuzzy
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_canvas_semantic.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind fuzzy
+      - name: Qualify native Elegoo support painting with variable layer heights
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_paint_layers.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind support
+      - name: Qualify native Elegoo seam painting with variable layer heights
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_paint_layers.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam
+      - name: Qualify native Elegoo fuzzy painting with variable layer heights
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_paint_layers.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind fuzzy
+      - name: Qualify native Elegoo seam painting with modifier volume
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_seam_modifier.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind modifier
+      - name: Research native Elegoo seam painting with negative volume
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_seam_modifier.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind negative
+      - name: Qualify native Elegoo support painting with per-object infill overrides
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_paint_overrides.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind support
+      - name: Qualify native Elegoo seam painting with per-object infill overrides
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_paint_overrides.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind seam
+      - name: Qualify native Elegoo fuzzy painting with per-object infill overrides
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 420s python3 scripts/probe_elegoo_paint_overrides.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" --kind fuzzy
+      - name: Record native qualification boundary
+        if: always()
+        run: |
+          echo "Pinned-binary native CLI regression. Real printer CANVAS/AMS/CFS mappings, firmware delivery and full shared-editor parity require separate qualification." >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Official Elegoo 1.5.3.5 native CLI acceptance"
+            echo "Mandatory native slicing steps gate this workflow. Experimental A/B steps use continue-on-error and do **not** count as passing even when the workflow is green."
+            echo ""
+            echo "| Experimental acceptance case | Raw outcome |"
+            echo "|---|---|"
+            echo "| Document original CC2 MMS crash without required CANVAS vectors | ${{ steps.research_baseline_crash.outcome }} |"
+            echo "| Qualify two different original ECC2 filament presets on native CANVAS | ${{ steps.research_distinct_filaments.outcome }} |"
+            echo "| Research native CC2 CANVAS tower positioning | ${{ steps.research_tower.outcome }} |"
+            echo "| Research native CC2 CANVAS directional flushing | ${{ steps.research_flush.outcome }} |"
+            echo "| Research native CC2 flush multiplier separately from matrix | ${{ steps.research_flush_multiplier.outcome }} |"
+            echo "| Research native CC2 CANVAS surface colour deposition | ${{ steps.research_colour.outcome }} |"
+            echo "| Research source-local CANVAS painted front/back wall assignment | ${{ steps.research_colour_faces.outcome }} |"
+            echo "| Research combined CC2 CANVAS colour painting and manual support | ${{ steps.research_colour_support.outcome }} |"
+            echo "| Research native Elegoo support blocker with source-identical A/B | ${{ steps.research_blocker.outcome }} |"
+            echo "| Research exact production random seam on back/right faces | ${{ steps.research_seam_production_random.outcome }} |"
+            echo "| Qualify original native front-face seam in nozzle/model coordinates | ${{ steps.research_seam_front.outcome }} |"
+            echo "| Qualify unmodified native left seam on original painted face | ${{ steps.qualify_production_left_seam.outcome }} |"
+            echo "| Research production aligned seam mode on back/right faces | ${{ steps.research_seam_aligned_production.outcome }} |"
+            echo "| Research independent native painted supports on two models | ${{ steps.research_independent_support_models.outcome }} |"
+            echo "| Research native Elegoo seam enforcers on back, left and right walls | ${{ steps.research_seam_faces.outcome }} |"
+            echo "| Research upstream rotated seam mask and world-left alignment | ${{ steps.research_seam_left_mirror.outcome }} |"
+            echo "| Research native Elegoo left-face seam with four upstream algorithms | ${{ steps.research_seam_left_modes.outcome }} |"
+            echo "| Research native multi-face seam blockers and enforcers | ${{ steps.research_seam_multi_faces.outcome }} |"
+            echo "| Research native left-face seam with adjacent corner patches | ${{ steps.research_seam_left_corner.outcome }} |"
+            echo "| Qualify all four original native seam blockers using source-local A/B | ${{ steps.research_seam_blockers.outcome }} |"
+            echo "| Research partial-height native seam enforcers with source-local A/B | ${{ steps.research_seam_partial_height.outcome }} |"
+            echo "| Research source-local native Elegoo fuzzy painting A/B | ${{ steps.research_fuzzy_local.outcome }} |"
+            echo "| Research painted-only versus external native fuzzy engine modes | ${{ steps.research_fuzzy_modes.outcome }} |"
+            echo "| Research original Elegoo object-local painted-only fuzzy override | ${{ steps.research_fuzzy_object_option.outcome }} |"
+            echo "| Research native Elegoo combined support and fuzzy source effects | ${{ steps.research_mixed_support_fuzzy.outcome }} |"
+            echo ""
+            echo "The baseline crash is intentionally expected to fail before vector initialization. A failure in any other research case is an outstanding feature gap, not a release approval."
+            echo "Physical CANVAS slot/toolchange, flush and print-start verification remains tracked in hardware issue #37."
+          } >> "$GITHUB_STEP_SUMMARY"

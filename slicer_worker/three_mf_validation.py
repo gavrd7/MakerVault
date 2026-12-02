@@ -98,7 +98,38 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                         allow_creality_layer_ranges=False, allow_bambu_project=False,
                         allow_bambu_combined_paint=False, allow_bambu_layer_ranges=False,
                         allow_native_modifier_fixture=False, allow_snapmaker_semantics=False,
-                        snapmaker_single_material=False):
+                        snapmaker_single_material=False,
+                        allow_elegoo_research_colour_support=False,
+                        allow_elegoo_research_fuzzy_object=False,
+                        allow_elegoo_colour_layer_ranges=False,
+                         elegoo_research_colour_semantic=None):
+    if allow_elegoo_colour_layer_ranges and (
+            native_tool_count not in (2, 4) or allow_native_modifier_fixture
+            or allow_snapmaker_semantics or snapmaker_single_material
+            or allow_elegoo_research_colour_support
+            or allow_elegoo_research_fuzzy_object
+            or elegoo_research_colour_semantic is not None
+            or allow_bambu_project or allow_bambu_combined_paint
+            or allow_bambu_layer_ranges or allow_creality_layer_ranges
+            or allow_creality_combined_paint):
+        raise WorkerError("Unverified Elegoo two-colour variable-layer project.")
+    if elegoo_research_colour_semantic is not None:
+        if (elegoo_research_colour_semantic not in ("paint_seam", "paint_fuzzy_skin")
+                or native_tool_count not in (2, 4) or allow_elegoo_research_colour_support
+                or allow_elegoo_research_fuzzy_object or allow_snapmaker_semantics
+                or allow_creality_combined_paint or allow_bambu_combined_paint
+                or allow_native_modifier_fixture):
+            raise WorkerError("Invalid isolated Elegoo CANVAS semantic research mode.")
+    if allow_elegoo_research_colour_support:
+        if (native_tool_count not in (2, 4) or allow_snapmaker_semantics
+                or allow_creality_combined_paint or allow_bambu_combined_paint
+                or allow_native_modifier_fixture or allow_elegoo_research_fuzzy_object):
+            raise WorkerError("Elegoo colour/support research requires two or four independent native materials.")
+    if allow_elegoo_research_fuzzy_object:
+        if (native_tool_count is not None or allow_snapmaker_semantics
+                or allow_native_modifier_fixture or allow_bambu_project
+                or allow_elegoo_research_colour_support):
+            raise WorkerError("Elegoo fuzzy object research requires an isolated single-filament model.")
     if allow_snapmaker_semantics and (native_tool_count not in (2, 3, 4) or allow_native_modifier_fixture):
         raise WorkerError("Snapmaker colour and semantic paint requires a native U1 palette.")
     if allow_native_modifier_fixture:
@@ -252,7 +283,7 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
     if layer_ranges is not None:
         if (len(objects) != 1 and not (snapmaker_single_material or allow_snapmaker_semantics)) or (native_tool_count is not None and not (
                 allow_creality_layer_ranges or allow_bambu_layer_ranges or
-                allow_snapmaker_semantics)):
+                allow_snapmaker_semantics or allow_elegoo_colour_layer_ranges)):
             raise WorkerError("Native variable layer test requires an approved single object.")
         validate_layer_ranges(layer_ranges, ids)
     count = 0
@@ -277,11 +308,25 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                                   "paint_fuzzy_skin", "paint_color"}):
                 raise WorkerError("Unsupported native 3MF triangle attributes.")
             combined = (allow_creality_combined_paint or allow_bambu_combined_paint or
-                        allow_snapmaker_semantics)
+                        allow_snapmaker_semantics or allow_elegoo_research_colour_support
+                        or elegoo_research_colour_semantic is not None)
             if paint_attrs:
                 # Semantic paint remains independently constrained to a
                 # single filament until joint material/tool verification.
-                group_semantics = (allow_snapmaker_semantics or (snapmaker_single_material and native_tool_count is None))
+                group_semantics = (allow_snapmaker_semantics or allow_elegoo_research_colour_support
+                                   or allow_elegoo_research_fuzzy_object
+                                   or (snapmaker_single_material and native_tool_count is None))
+                if allow_elegoo_research_fuzzy_object and (
+                        len(objects) != 1 or paint_attrs != {"paint_fuzzy_skin"}
+                        or colour is not None):
+                    raise WorkerError("Elegoo object-fuzzy research permits one semantic channel only.")
+                if elegoo_research_colour_semantic is not None and (
+                        len(objects) != 1 or paint_attrs != {elegoo_research_colour_semantic}):
+                    raise WorkerError("Unexpected Elegoo CANVAS semantic research facets.")
+                if allow_elegoo_research_colour_support and (
+                        len(objects) != 1 or paint_attrs != {"paint_supports"}
+                        or colour is not None):
+                    raise WorkerError("Elegoo research permits disjoint support and colour facets only.")
                 if ((len(objects) != 1 and not (group_semantics and len(objects) <= 200))
                         or (native_tool_count is not None and not combined)):
                     raise WorkerError("Unsupported native painted facet annotation.")
@@ -317,6 +362,20 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                 raise WorkerError("3MF vertex coordinates are invalid.") from None
             if any(not math.isfinite(value) or abs(value) > 10000 for value in values):
                 raise WorkerError("3MF contains unsafe geometry.")
+    if allow_elegoo_colour_layer_ranges and (
+            layer_ranges is None or len(objects) != 1
+            or used_native_paint_channels != {"paint_color"}
+            or (native_tool_count == 4 and painted_native_tools != {1, 2, 3})):
+        raise WorkerError("Elegoo colour layers require original colour paint, complete native painted tools, and layer bands.")
+    if elegoo_research_colour_semantic is not None and (
+            used_native_paint_channels != {"paint_color", elegoo_research_colour_semantic}):
+        raise WorkerError("Elegoo CANVAS research requires both selected paint channels.")
+    if allow_elegoo_research_colour_support:
+        if used_native_paint_channels != {"paint_supports", "paint_color"}:
+            raise WorkerError("Elegoo research requires both native colour and support facets.")
+    if allow_elegoo_research_fuzzy_object:
+        if used_native_paint_channels != {"paint_fuzzy_skin"}:
+            raise WorkerError("Elegoo fuzzy object research requires a painted source mask.")
     if allow_creality_combined_paint and len(objects) != 1:
         raise WorkerError("Creality multi-channel painting needs a single object.")
     # Native object records are explicitly allowlisted. A 3MF project must
@@ -361,6 +420,11 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                         if key in used_keys:
                             raise WorkerError("Duplicate native extruder assignment.")
                         mapped_extruders[obj_id] = int(value)
+                        used_keys.add(key)
+                        continue
+                    if (allow_elegoo_research_fuzzy_object and key == "fuzzy_skin"
+                            and value in ("none", "external") and native_tool_count is None
+                            and len(objects) == 1 and key not in used_keys):
                         used_keys.add(key)
                         continue
                     if key not in OBJECT_SETTINGS or key in used_keys:

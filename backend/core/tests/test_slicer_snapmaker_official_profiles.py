@@ -16,7 +16,7 @@ class SnapmakerOfficialProfilesTests(SimpleTestCase):
     @patch("core.slicer_snapmaker_official_profiles._get_json")
     def test_uses_manifest_for_search_and_profile_import(self, fetch):
         fetch.side_effect = [
-            ({"machine_list": [
+            ({"name": "Snapmaker", "machine_list": [
                 {"name": "Snapmaker U1 0.4 nozzle",
                  "sub_path": "machine/Snapmaker U1 0.4 nozzle.json"},
                 {"name": "Unsafe", "sub_path": "machine/../bad.json"},
@@ -33,7 +33,7 @@ class SnapmakerOfficialProfilesTests(SimpleTestCase):
 
     @patch("core.slicer_snapmaker_official_profiles._get_json")
     def test_unknown_source_or_subpath_rejected(self, fetch):
-        fetch.return_value = ({"machine_list": [], "process_list": [], "filament_list": []}, b"")
+        fetch.return_value = ({"name": "Snapmaker", "machine_list": [], "process_list": [], "filament_list": []}, b"")
         with self.assertRaises(OfficialProfileError):
             fetch_snapmaker_profile("printer", "User Invented", "machine/User Invented.json")
         with self.assertRaises(OfficialProfileError):

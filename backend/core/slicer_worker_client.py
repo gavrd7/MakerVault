@@ -32,7 +32,8 @@ def _native_modifier_version(engine, version):
     """Match the isolated worker native-project schema gate."""
     if not isinstance(version, str):
         return False
-    return (engine == "snapmakerorca" and version == "2.4.1" or
+    return (engine == "elegooslicer" and version == "1.5.3.5" or
+            engine == "snapmakerorca" and version == "2.4.1" or
             engine == "orcaslicer" and version == "2.5.0" or
             engine == "crealityprint" and bool(re.fullmatch(r"7\.3\.[1-9][0-9]*", version)) or
             engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", version))
@@ -75,7 +76,7 @@ def health():
         if not isinstance(payload, dict):
             raise SlicerWorkerError("Worker returned invalid health information.")
         supported = {"orcaslicer", "crealityprint", "prusaslicer",
-                     "bambustudio", "snapmakerorca"}
+                     "bambustudio", "snapmakerorca", "elegooslicer"}
         engines = {}
         if isinstance(payload.get("engines"), dict) and len(payload["engines"]) <= len(supported):
             for key, entry in payload["engines"].items():
@@ -111,7 +112,9 @@ def _encode(raw, limit):
 def run_remote_job(job_id, engine, version, model, printer_profile, filament_profile, process_profile, *, timeout_seconds=900, native_timeout_seconds=300, orca_streamed_plate=False, creality_placed_stl=False, model_format="stl", filament_profiles=None,
                    creality_model_stls=None, creality_tool_ids=None,
                    creality_native_project=False, native_modifier_project=False, prusa_placed_stl=False,
-                   snapmaker_painted_project=False,
+                   snapmaker_painted_project=False, elegoo_colour_support_project=False,
+                   elegoo_multi_support_project=False, elegoo_multi_semantic_project=False, elegoo_colour_semantic_project=None, elegoo_seam_modifier_project=False,
+                    elegoo_colour_layer_project=False, elegoo_seam_negative_project=False,
                    prusa_offline_mmu=None, prusa_offline_xl=None,
                    prusa_offline_colour=None, prusa_offline_xl_colour=None,
                    prusa_offline_multi_colour=None):
@@ -131,7 +134,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                 creality_native_project, native_modifier_project))):
         raise SlicerWorkerError("Invalid streamed Orca plate transport contract.")
     supported = {"orcaslicer", "crealityprint", "prusaslicer"}
-    supported.update({"bambustudio", "snapmakerorca"})
+    supported.update({"bambustudio", "snapmakerorca", "elegooslicer"})
     if (engine not in supported or not isinstance(version, str)
             or not version or len(version) > 80
             or (engine == "bambustudio" and not re.fullmatch(r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}", version))):
@@ -282,6 +285,26 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                 or creality_tool_ids is not None):
             raise SlicerWorkerError("Unverified Prusa placed-STL execution contract.")
         payload["prusa_placed_stl"] = True
+    if elegoo_seam_negative_project:
+        if (elegoo_seam_negative_project is not True or not native_modifier_project
+                or engine != "elegooslicer" or version != "1.5.3.5"
+                or model_format != "3mf" or filament_profiles is not None
+                or elegoo_seam_modifier_project or elegoo_colour_layer_project
+                or snapmaker_painted_project or elegoo_colour_support_project
+                or elegoo_colour_semantic_project is not None
+                or elegoo_multi_support_project or creality_native_project
+                or orca_streamed_plate or creality_model_stls is not None):
+            raise SlicerWorkerError("Unverified Elegoo seam/negative-volume transport.")
+        payload["elegoo_seam_negative_project"] = True
+    if elegoo_seam_modifier_project:
+        if (elegoo_seam_modifier_project is not True or not native_modifier_project
+                or engine != "elegooslicer" or version != "1.5.3.5"
+                or model_format != "3mf" or filament_profiles is not None
+                or snapmaker_painted_project or elegoo_colour_support_project
+                or elegoo_colour_semantic_project is not None
+                or elegoo_multi_support_project):
+            raise SlicerWorkerError("Unverified Elegoo seam/positive-modifier transport.")
+        payload["elegoo_seam_modifier_project"] = True
     if native_modifier_project:
         approved = _native_modifier_version(engine, version)
         if (native_modifier_project is not True or model_format != "3mf"
@@ -292,7 +315,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
             raise SlicerWorkerError("Unverified native modifier execution contract.")
         payload["native_modifier_project"] = True
     if filament_profiles is not None:
-        if (not ((engine in {"orcaslicer", "bambustudio", "snapmakerorca"} and model_format == "3mf") or
+        if (not ((engine in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer"} and model_format == "3mf") or
                  (engine == "crealityprint" and
                   ((model_format == "stl" and creality_model_stls is not None) or
                    (model_format == "3mf" and creality_native_project is True))))
@@ -315,6 +338,62 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                 or orca_streamed_plate or creality_model_stls is not None):
             raise SlicerWorkerError("Unverified Snapmaker native painted project transport.")
         payload["snapmaker_painted_project"] = True
+    if elegoo_multi_support_project:
+        if (elegoo_multi_support_project is not True
+                or engine != "elegooslicer" or version != "1.5.3.5"
+                or model_format != "3mf" or filament_profiles is not None
+                or native_modifier_project or snapmaker_painted_project
+                or elegoo_colour_support_project or creality_native_project
+                or orca_streamed_plate or creality_model_stls is not None
+                or creality_tool_ids is not None):
+            raise SlicerWorkerError("Unsupported two-object Elegoo native manual support transport.")
+        payload["elegoo_multi_support_project"] = True
+    if elegoo_multi_semantic_project:
+        if (elegoo_multi_semantic_project is not True
+                or engine != "elegooslicer" or version != "1.5.3.5"
+                or model_format != "3mf" or filament_profiles is not None
+                or native_modifier_project or snapmaker_painted_project
+                or elegoo_multi_support_project or elegoo_colour_support_project
+                or elegoo_colour_semantic_project is not None
+                or elegoo_colour_layer_project or elegoo_seam_modifier_project
+                or elegoo_seam_negative_project or creality_native_project
+                or orca_streamed_plate or creality_model_stls is not None
+                or creality_tool_ids is not None):
+            raise SlicerWorkerError("Unverified Elegoo independent semantic model transport.")
+        payload["elegoo_multi_semantic_project"] = True
+    if elegoo_colour_semantic_project is not None:
+        if (elegoo_colour_semantic_project not in ("seam", "fuzzy")
+                or engine != "elegooslicer" or version != "1.5.3.5"
+                or model_format != "3mf" or not isinstance(filament_profiles, (list, tuple))
+                or len(filament_profiles) != 2 or native_modifier_project or snapmaker_painted_project
+                or elegoo_colour_support_project or elegoo_multi_support_project
+                or creality_native_project or orca_streamed_plate or creality_model_stls is not None):
+            raise SlicerWorkerError("Unsupported native Elegoo CANVAS semantic transport.")
+        payload["elegoo_colour_semantic_project"] = elegoo_colour_semantic_project
+    if elegoo_colour_layer_project:
+        if (elegoo_colour_layer_project is not True
+                or engine != "elegooslicer" or version != "1.5.3.5"
+                or model_format != "3mf"
+                or not isinstance(filament_profiles, (list, tuple))
+                or len(filament_profiles) not in (2, 4) or native_modifier_project
+                or snapmaker_painted_project or elegoo_colour_support_project
+                or elegoo_colour_semantic_project is not None
+                or elegoo_multi_support_project or elegoo_seam_modifier_project
+                or creality_native_project or orca_streamed_plate
+                or creality_model_stls is not None or creality_tool_ids is not None):
+            raise SlicerWorkerError("Unverified Elegoo colour variable-layer transport.")
+        payload["elegoo_colour_layer_project"] = True
+    if elegoo_colour_support_project:
+        if (elegoo_colour_support_project is not True
+                or engine != "elegooslicer" or version != "1.5.3.5"
+                or model_format != "3mf"
+                or not isinstance(filament_profiles, (tuple, list))
+                or len(filament_profiles) not in (2, 4)
+                or native_modifier_project or snapmaker_painted_project
+                or creality_native_project or orca_streamed_plate
+                or creality_model_stls is not None):
+            raise SlicerWorkerError("Unsupported native Elegoo combined colour/support transport.")
+        payload["elegoo_colour_support_project"] = True
     if creality_native_project:
         if (creality_native_project is not True or engine != "crealityprint"
                 or model_format != "3mf" or creality_model_stls is not None

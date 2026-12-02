@@ -49,6 +49,14 @@ SUPPORTED["bambustudio"] = "bambulab/BambuStudio"
 # source. Only an immutable, SHA-pinned MakerVault release asset is admitted.
 SUPPORTED["prusaslicer"] = "gavrd7/MakerVault"
 SUPPORTED["snapmakerorca"] = "Snapmaker/OrcaSlicer"
+SUPPORTED["elegooslicer"] = "elegooofficial/ElegooSlicer"
+# Exact official Elegoo Linux v1.5.3.5 release identity: verified from
+# the publisher's GitHub release metadata. Native slicing qualification
+# remains a separate gate, not implied by the asset's published checksum.
+ELEGOO_VERSION = "1.5.3.5"
+ELEGOO_ASSET = "ElegooSlicer_Linux_V1.5.3.5.AppImage"
+ELEGOO_SHA256 = "7b3b3f08e0d0d51bb472c85865d1be9b0c28385423daba1cb0c3b225d0101afc"
+ELEGOO_SIZE = 153942520
 # Official Snapmaker Orca v2.4.1 Linux Ubuntu 24.04 x86_64 AppImage.
 # Immutable release digest (GitHub release asset SHA-256, not a source build).
 SNAPMAKER_VERSION = "2.4.1"
@@ -106,6 +114,7 @@ def _reviewed_orca_release():
 MAX_BYTES = 650 * 1024 * 1024
 VERSION = re.compile(r"^v?(\d+\.\d+\.\d+)$")
 BAMBU_RELEASE_VERSION = re.compile(r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}")
+ELEGOO_RELEASE_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+")
 HEX = re.compile(r"^[a-f0-9]{64}$")
 OPERATIONS = {}
 LOCK = Lock()
@@ -315,50 +324,115 @@ def release_catalogue():
                     "asset_size": item["size"],
                 })
             continue
-        if engine == "snapmakerorca":
-            if not SNAPMAKER_NATIVE_VERIFIED:
-                continue  # Never offer a release without native fixture approval.
-            # One exact reviewed release identity. Fork versions cannot be
-            # substituted for upstream OrcaSlicer or accepted on filename only.
-            tag = "v" + SNAPMAKER_VERSION
-            expected_url = (
-                f"https://github.com/{repo}/releases/download/{tag}/{SNAPMAKER_ASSET}"
-            )
+        if engine == "elegooslicer":
+            # Discover every stable, official Linux AMD64 AppImage with a
+            # publisher-supplied digest. Exact bytes are verified again on
+            # download. Published releases without compatible Linux assets
+            # cannot be installed on this architecture.
             try:
-                with _request(
-                    f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
-                ) as response:
-                    raw = response.read(2 * 1024 * 1024 + 1)
-                if len(raw) > 2 * 1024 * 1024:
+                with _request(f"https://api.github.com/repos/{repo}/releases?per_page=100") as response:
+                    raw = response.read(8 * 1024 * 1024 + 1)
+                if len(raw) > 8 * 1024 * 1024:
                     continue
-                release = json.loads(raw)
+                documents = json.loads(raw)
             except (OSError, ValueError, urllib.error.URLError):
                 continue
-            if (not isinstance(release, dict)
-                    or release.get("tag_name") != tag
-                    or release.get("draft") is not False
-                    or release.get("prerelease") is not False):
+            if not isinstance(documents, list):
                 continue
-            assets = [
-                asset for asset in release.get("assets", [])
-                if isinstance(asset, dict) and asset.get("name") == SNAPMAKER_ASSET
-            ]
-            if len(assets) != 1:
+            seen_versions = set()
+            for release in documents:
+                if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+                    continue
+                tag = release.get("tag_name")
+                if not isinstance(tag, str) or not tag.startswith("v") or not ELEGOO_RELEASE_VERSION.fullmatch(tag[1:]):
+                    continue
+                version = tag[1:]
+                if version in seen_versions:
+                    continue
+                expected_names = {
+                    f"ElegooSlicer_Linux_V{version}.AppImage",
+                    f"ElegooSlicer_Linux_Ubuntu2404_V{version}.AppImage",
+                }
+                for asset in release.get("assets", []):
+                    if not isinstance(asset, dict) or asset.get("name") not in expected_names:
+                        continue
+                    name = asset["name"]
+                    expected_url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+                    digest = asset.get("digest")
+                    size = asset.get("size")
+                    if (not isinstance(digest, str) or not digest.startswith("sha256:")
+                            or not HEX.fullmatch(digest[7:])
+                            or asset.get("browser_download_url") != expected_url
+                            or type(size) is not int or not 10_000_000 <= size <= MAX_BYTES):
+                        continue
+                    # Keep the baseline's published identity as a regression
+                    # guard, without restricting later or older versions.
+                    if (version == ELEGOO_VERSION and
+                            (name, digest[7:], size) !=
+                            (ELEGOO_ASSET, ELEGOO_SHA256, ELEGOO_SIZE)):
+                        continue
+                    releases.append({
+                        "engine": engine, "version": version,
+                        "bundle_sha256": digest[7:], "bundle_url": expected_url,
+                        "binary_sha256": None, "architecture": "linux/amd64",
+                        "notes": f"Official Elegoo Slicer {version} (native fork)",
+                        "asset_size": size,
+                    })
+                    seen_versions.add(version)
+                    break
+            continue
+        if engine == "snapmakerorca":
+            # Stable publisher-signed-by-metadata asset identity, with an
+            # immutable SHA-256 bound to the exact release URL at installation.
+            try:
+                with _request(f"https://api.github.com/repos/{repo}/releases?per_page=100") as response:
+                    raw = response.read(8 * 1024 * 1024 + 1)
+                if len(raw) > 8 * 1024 * 1024:
+                    continue
+                documents = json.loads(raw)
+            except (OSError, ValueError, urllib.error.URLError):
                 continue
-            asset = assets[0]
-            if (asset.get("digest") != "sha256:" + SNAPMAKER_SHA256
-                    or asset.get("size") != SNAPMAKER_SIZE
-                    or asset.get("browser_download_url") != expected_url):
+            if not isinstance(documents, list):
                 continue
-            releases.append({
-                "engine": engine, "version": SNAPMAKER_VERSION,
-                "bundle_sha256": SNAPMAKER_SHA256,
-                "bundle_url": expected_url,
-                "binary_sha256": None,  # AppRun hash is learned at extraction.
-                "architecture": "linux/amd64",
-                "notes": "Official Snapmaker Orca 2.4.1 (native fork; independent installation)",
-                "asset_size": SNAPMAKER_SIZE,
-            })
+            seen_versions = set()
+            for release in documents:
+                if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+                    continue
+                tag = release.get("tag_name")
+                if (not isinstance(tag, str) or not tag.startswith(("v", "V"))
+                        or not VERSION.fullmatch(tag[1:])):
+                    continue
+                version = tag[1:]
+                if version in seen_versions:
+                    continue
+                expected_names = {
+                    f"Snapmaker_Orca_Linux_AppImage_Ubuntu2404_V{version}.AppImage",
+                    f"Snapmaker_Orca_Linux_ubuntu_2404_V{version}.AppImage",
+                }
+                for asset in release.get("assets", []):
+                    if not isinstance(asset, dict) or asset.get("name") not in expected_names:
+                        continue
+                    name = asset["name"]
+                    expected_url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+                    digest, size = asset.get("digest"), asset.get("size")
+                    if (not isinstance(digest, str) or not digest.startswith("sha256:")
+                            or not HEX.fullmatch(digest[7:])
+                            or asset.get("browser_download_url") != expected_url
+                            or type(size) is not int or not 10_000_000 <= size <= MAX_BYTES):
+                        continue
+                    if (version == SNAPMAKER_VERSION and
+                            (name, digest[7:], size) !=
+                            (SNAPMAKER_ASSET, SNAPMAKER_SHA256, SNAPMAKER_SIZE)):
+                        continue
+                    releases.append({
+                        "engine": engine, "version": version,
+                        "bundle_sha256": digest[7:], "bundle_url": expected_url,
+                        "binary_sha256": None, "architecture": "linux/amd64",
+                        "notes": f"Official Snapmaker Orca {version}",
+                        "asset_size": size,
+                    })
+                    seen_versions.add(version)
+                    break
             continue
         if engine == "orcaslicer":
             reviewed = _reviewed_orca_release()
@@ -726,7 +800,8 @@ def _install_reviewed_prusa(op_id, release):
 
 
 def start_install(engine, version, digest):
-    version_ok = (isinstance(version, str) and bool(BAMBU_RELEASE_VERSION.fullmatch(version)) if engine == "bambustudio"
+    version_ok = (isinstance(version, str) and bool(ELEGOO_RELEASE_VERSION.fullmatch(version)) if engine == "elegooslicer"
+                  else isinstance(version, str) and bool(BAMBU_RELEASE_VERSION.fullmatch(version)) if engine == "bambustudio"
                   else isinstance(version, str) and bool(VERSION.fullmatch(version)) if engine == "prusaslicer"
                   else isinstance(version, str) and bool(VERSION.fullmatch(version)))
     if engine not in SUPPORTED or not version_ok or not isinstance(digest, str) or not HEX.fullmatch(digest):
@@ -807,7 +882,8 @@ def _lifecycle_operation(op_id, engine, version, action):
 def start_lifecycle(engine, version, action):
     if action not in {"activate", "uninstall"} or engine not in INSTALLED_ENGINE_TYPES:
         raise ValueError("Unsupported engine operation.")
-    if not isinstance(version, str) or (action == "activate" and not (VERSION.fullmatch(version) or (engine == "bambustudio" and BAMBU_RELEASE_VERSION.fullmatch(version)))):
+    if not isinstance(version, str) or (action == "activate" and not (VERSION.fullmatch(version) or (engine == "bambustudio" and BAMBU_RELEASE_VERSION.fullmatch(version))
+                                                                          or (engine == "elegooslicer" and ELEGOO_RELEASE_VERSION.fullmatch(version)))):
         raise ValueError("Invalid installed engine version.")
     if action == "uninstall" and version != "all":
         raise ValueError("Uninstall requires an explicit all-versions selection.")

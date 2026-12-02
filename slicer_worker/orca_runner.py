@@ -234,6 +234,58 @@ def orca_command(binary: Path, workdir: Path, *,
     if native_painted and (not is_project or streamed or
                            (workdir / "native-modifier-project.marker").exists()):
         raise WorkerError("Snapmaker native painting requires isolated 3MF palette.")
+    # Research-only Elegoo single-material multi-object support fixture.
+    # The public worker API has no field which creates this marker: only the
+    # offline native acceptance probe writes it to an isolated scratch dir.
+    elegoo_multi_support_marker = workdir / "elegoo-multi-support-research.marker"
+    if (elegoo_multi_support_marker.is_symlink() or
+            (elegoo_multi_support_marker.exists() and
+             (not is_project or streamed or native_painted or
+              not elegoo_multi_support_marker.is_file() or
+              elegoo_multi_support_marker.read_bytes() != b"v1"))):
+        raise WorkerError("Invalid Elegoo isolated multi-support research marker.")
+    elegoo_multi_support = elegoo_multi_support_marker.exists()
+    if elegoo_multi_support and (
+            (workdir / "snapmaker-runtime.marker").exists() or
+            (workdir / "native-modifier-project.marker").exists() or
+            (workdir / "elegoo-colour-support-research.marker").exists()):
+        raise WorkerError("Conflicting native Elegoo multi-support research modes.")
+    multi_semantic_marker = workdir / "elegoo-multi-semantic.marker"
+    if (multi_semantic_marker.is_symlink() or
+            (multi_semantic_marker.exists() and (
+                not is_project or streamed or native_painted or elegoo_multi_support
+                or (workdir / "snapmaker-runtime.marker").exists()
+                or (workdir / "native-modifier-project.marker").exists()
+                or not multi_semantic_marker.is_file()
+                or multi_semantic_marker.read_bytes() != b"v1"))):
+        raise WorkerError("Invalid isolated Elegoo multi-semantic marker.")
+    elegoo_multi_semantic = multi_semantic_marker.exists()
+    elegoo_seam_marker = workdir / "elegoo-seam-modifier.marker"
+    if elegoo_seam_marker.is_symlink() or (elegoo_seam_marker.exists() and (
+            not is_project or streamed or native_painted or elegoo_multi_support
+            or not (workdir / "native-modifier-project.marker").is_file()
+            or not elegoo_seam_marker.is_file()
+            or elegoo_seam_marker.read_bytes() != b"v1")):
+        raise WorkerError("Invalid isolated Elegoo seam/positive-modifier marker.")
+    elegoo_seam_modifier = elegoo_seam_marker.exists()
+    elegoo_negative_marker = workdir / "elegoo-seam-negative.marker"
+    if elegoo_negative_marker.is_symlink() or (elegoo_negative_marker.exists() and (
+            not is_project or streamed or native_painted or elegoo_multi_support
+            or elegoo_seam_modifier
+            or not (workdir / "native-modifier-project.marker").is_file()
+            or not elegoo_negative_marker.is_file()
+            or elegoo_negative_marker.read_bytes() != b"v1")):
+        raise WorkerError("Invalid isolated Elegoo seam/negative-volume marker.")
+    elegoo_seam_negative = elegoo_negative_marker.exists()
+    elegoo_colour_layers_marker = workdir / "elegoo-colour-layers.marker"
+    if elegoo_colour_layers_marker.is_symlink() or (
+            elegoo_colour_layers_marker.exists() and (
+                not is_project or streamed or native_painted or elegoo_multi_support
+                or elegoo_seam_modifier or elegoo_seam_negative or
+                (workdir / "native-modifier-project.marker").exists()
+                or not elegoo_colour_layers_marker.is_file()
+                or elegoo_colour_layers_marker.read_bytes() != b"v1")):
+        raise WorkerError("Invalid isolated Elegoo colour-layer marker.")
     native_object_settings = False
     streamed_triangles = None
     if not is_project:
@@ -263,6 +315,11 @@ def orca_command(binary: Path, workdir: Path, *,
     if palette and (not is_project or len(palette) < 2 or
                     profiles[1].read_bytes() != palette[0].read_bytes()):
         raise WorkerError("Multi-filament palette does not match the native 3MF job.")
+    if elegoo_colour_layers_marker.exists():
+        if len(palette) not in (2, 4):
+            raise WorkerError("Invalid Elegoo colour-layer palette.")
+        if len(palette) == 4 and str(json.loads(profiles[2].read_bytes()).get("enable_prime_tower")) != "0":
+            raise WorkerError("Elegoo four-colour variable layers require a disabled prime tower.")
     if is_project:
         model_bytes = model.read_bytes()
         # Validate the archive once, against the actual request topology.
@@ -287,8 +344,34 @@ def orca_command(binary: Path, workdir: Path, *,
             validate_worker_3mf(model_bytes,
                                 native_tool_count=len(palette) if palette else None,
                                 allow_native_modifier_fixture=native_modifiers,
-                                snapmaker_single_material=not palette and (workdir / "snapmaker-runtime.marker").is_file(),
-                                allow_snapmaker_semantics=bool(palette) and (workdir / "snapmaker-runtime.marker").is_file())
+                                snapmaker_single_material=not palette and (
+                                    (workdir / "snapmaker-runtime.marker").is_file()
+                                    or elegoo_multi_support or elegoo_multi_semantic
+                                    or elegoo_seam_modifier or elegoo_seam_negative
+                                    ),
+                                allow_snapmaker_semantics=bool(palette) and (workdir / "snapmaker-runtime.marker").is_file(),
+                                allow_elegoo_colour_layer_ranges=len(palette) in (2, 4) and
+                                    elegoo_colour_layers_marker.is_file(),
+                                allow_elegoo_research_colour_support=bool(palette) and (
+                                    workdir / "elegoo-colour-support-research.marker").is_file(),
+                                allow_elegoo_research_fuzzy_object=not palette and (
+                                    workdir / "elegoo-fuzzy-object-research.marker").is_file(),
+                                elegoo_research_colour_semantic=(
+                                    "paint_seam" if palette and
+                                    (workdir / "elegoo-colour-seam-research.marker").is_file()
+                                    else "paint_fuzzy_skin" if palette and
+                                    (workdir / "elegoo-colour-fuzzy-research.marker").is_file()
+                                    else None))
+        if elegoo_multi_semantic:
+            if palette or native_modifiers:
+                raise WorkerError("Elegoo grouped painting requires a single native material.")
+            from .elegoo_multi_semantic_validation import validate_elegoo_multi_semantic_3mf
+            validate_elegoo_multi_semantic_3mf(model_bytes)
+        if elegoo_multi_support:
+            if palette or native_modifiers or not is_project:
+                raise WorkerError("Elegoo multi-support research requires a single native material.")
+            from .elegoo_multi_support_research import validate_elegoo_multi_support_research
+            validate_elegoo_multi_support_research(model_bytes)
         # Inspect the manifest only after all archive bounds have been checked.
         with zipfile.ZipFile(io.BytesIO(model_bytes)) as archive:
             if "Metadata/model_settings.config" in archive.namelist():

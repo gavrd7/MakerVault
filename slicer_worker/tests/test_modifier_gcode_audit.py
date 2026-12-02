@@ -133,6 +133,27 @@ class ModifierGcodeCoverageTests(unittest.TestCase):
                 b"\n".join(outside), project, "orcaslicer",
                 translation_xy=(18.0, 18.0))
 
+    def test_elegoo_native_carriage_to_nozzle_translation_is_bounded(self):
+        # CC2 native G-code uses carriage Y = nozzle Y - 1.5 mm.
+        # The modifier auditor subtracts its argument to return to model XY.
+        program = [b"G90", b"M83", b"G1 Z5 F900"]
+        for i in range(20):
+            program.append(("G1 X%d Y%d E0.8" % (
+                2 + i % 4, 3 + i % 4)).encode())
+        code = b"\n".join(program)
+        result = audit_modifier_positive_e(
+            code, self.project, "elegooslicer", translation_xy=(0.0, -1.5))
+        self.assertGreater(result["modifier_region_paths"][0], 0)
+        for bad in ((0.0, -26.0), (0.0, float("nan")),
+                    (False, 0.0), ("0", -1.5)):
+            with self.subTest(bad=bad), self.assertRaisesRegex(
+                    WorkerError, "Unverified modifier audit coordinate translation"):
+                audit_modifier_positive_e(
+                    code, self.project, "elegooslicer", translation_xy=bad)
+        with self.assertRaisesRegex(WorkerError, "Unverified"):
+            audit_modifier_positive_e(
+                code, self.project, "orcaslicer", translation_xy=(0.0, -1.5))
+
     def test_conical_negative_does_not_reject_material_outside_actual_cut(self):
         from slicer_worker.tests.test_modifier_3mf_validation import NS
         ns = "{" + NS + "}"

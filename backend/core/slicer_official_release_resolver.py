@@ -39,6 +39,9 @@ _RELEASES = {
     "snapmakerorca": {
         "2.4.1": ("Snapmaker/OrcaSlicer", "v2.4.1"),
     },
+    "elegooslicer": {
+        "1.5.3.5": ("elegooofficial/ElegooSlicer", "v1.5.3.5"),
+    },
 }
 
 
@@ -51,6 +54,8 @@ def approved_catalogue_versions(engine):
 _DYNAMIC = {
     "crealityprint": ("CrealityOfficial/CrealityPrint", "Creality", r"[0-9]+\.[0-9]+\.[0-9]+"),
     "bambustudio": ("bambulab/BambuStudio", "BBL", r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"),
+    "snapmakerorca": ("Snapmaker/OrcaSlicer", "Snapmaker", r"[0-9]+\.[0-9]+\.[0-9]+"),
+    "elegooslicer": ("elegooofficial/ElegooSlicer", "Elegoo", r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"),
 }
 
 

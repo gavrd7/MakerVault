@@ -44,7 +44,7 @@ def resolve_native_material_palette(
     and structurally valid. Manual approval is not required. The resolved byte blobs are never persisted here.
     No assumption is made that the worker accepts more than one filament.
     """
-    if engine not in {"orcaslicer", "bambustudio", "snapmakerorca"}:
+    if engine not in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer"}:
         raise MaterialRoutingError("Native multi-filament palette is unavailable for this engine.")
     if (not isinstance(native_filament_profiles, (list, tuple))
             or not 2 <= len(native_filament_profiles) <= MAX_NATIVE_TOOLS):
@@ -138,42 +138,9 @@ def ordered_material_profile_ids(bindings, slot_profiles, *, main_profile_id):
 
 
 def native_colour_tool_maps(objects, *, printer_id, tool_bindings):
-    """Bind logical paint palette entries to explicit, verified slot→tool IDs.
-
-    Swatch colours and physical slot indices must never imply tool IDs. A
-    saved paint entry must reference the selected printer and an assigned,
-    available slot; no fallback to a similarly coloured filament is safe.
-    """
-    from .slicer_colour_painting import validate_colour_paint
-    maps = []
-    for item in objects:
-        painting = item.get("colour_paint")
-        if not painting or not (painting.get("regions") or painting.get("faces")):
-            maps.append({})
-            continue
-        data = validate_colour_paint(painting)
-        if data["version"] != 2:
-            raise MaterialRoutingError(
-                "Convert legacy face colour painting to surface-region painting before native slicing.")
-        used = {region["slot"] for region in data["regions"]}
-        if not used:
-            maps.append({})
-            continue
-        mapping = {}
-        for index in used:
-            swatch = data["palette"][index]
-            if str(swatch.get("printer_id")) != str(printer_id):
-                raise MaterialRoutingError("Assign every painted colour to a filament on this printer.")
-            slot_id = swatch.get("slot_id")
-            tool = tool_bindings.get(slot_id)
-            if tool is None:
-                raise MaterialRoutingError(
-                    "Painted colour slot has no verified native filament/tool binding.")
-            if isinstance(tool, bool) or not isinstance(tool, int) or not 0 <= tool < 16:
-                raise MaterialRoutingError("Painted colour references an invalid native tool.")
-            mapping[index] = tool
-        maps.append(mapping)
-    return tuple(maps)
+    """Compatibility wrapper for the shared ORM-free native colour binder."""
+    from .slicer_native_colour_bindings import native_colour_tool_maps as bind
+    return bind(objects, printer_id=printer_id, tool_bindings=tool_bindings)
 
 
 def prepare_multimaterial_plate(

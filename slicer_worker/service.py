@@ -34,7 +34,8 @@ def _native_modifier_version(engine, version):
     """Allow native project contracts for supported installed schema families."""
     if not isinstance(version, str):
         return False
-    return (engine == "snapmakerorca" and version == "2.4.1" or
+    return (engine == "elegooslicer" and version == "1.5.3.5" or
+            engine == "snapmakerorca" and version == "2.4.1" or
             engine == "orcaslicer" and version == "2.5.0" or
             engine == "crealityprint" and bool(re.fullmatch(r"7\.3\.[1-9][0-9]*", version)) or
             engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", version))
@@ -93,15 +94,22 @@ def _decode_payload(payload):
     }
     if not isinstance(payload, dict) or not expected.issubset(payload) or (
             set(payload) - expected - {"model_format", "filament_profiles", "creality_model_stls", "creality_tool_ids", "creality_native_project", "native_modifier_project", "prusa_placed_stl", "creality_placed_stl", "creality_model_raw_sha256", "prusa_offline_mmu", "prusa_offline_xl", "prusa_offline_colour", "prusa_offline_xl_colour", "prusa_offline_multi_colour",
-                "orca_streamed_plate", "orca_streamed_sha256", "slice_timeout_seconds", "snapmaker_painted_project"}):
+                "orca_streamed_plate", "orca_streamed_sha256", "slice_timeout_seconds", "snapmaker_painted_project", "elegoo_colour_support_project",
+                "elegoo_multi_support_project", "elegoo_multi_semantic_project", "elegoo_colour_semantic_project",
+                "elegoo_seam_modifier_project", "elegoo_colour_layer_project",
+                "elegoo_seam_negative_project"}):
         raise WorkerError("Invalid slicing job payload.")
     try:
         uuid.UUID(str(payload["job_id"]))
     except (TypeError, ValueError):
         raise WorkerError("Invalid job identifier.") from None
-    if payload["engine"] not in {"orcaslicer", "crealityprint", "prusaslicer", "bambustudio", "snapmakerorca"}:
+    if payload["engine"] not in {"orcaslicer", "crealityprint", "prusaslicer", "bambustudio", "snapmakerorca", "elegooslicer"}:
         raise WorkerError("Unsupported isolated worker engine.")
-    if payload["engine"] == "snapmakerorca" and payload["engine_version"] != "2.4.1":
+    if payload["engine"] == "elegooslicer" and (not isinstance(payload["engine_version"], str) or
+            not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", payload["engine_version"])):
+        raise WorkerError("Unsupported Elegoo Slicer native runtime version.")
+    if payload["engine"] == "snapmakerorca" and (not isinstance(payload["engine_version"], str) or
+            not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", payload["engine_version"])):
         raise WorkerError("Unsupported Snapmaker Orca native runtime version.")
     model_format = payload.get("model_format", "stl")
     if model_format not in {"stl", "3mf"}:
@@ -287,7 +295,7 @@ def _decode_payload(payload):
         files["prusa_placed_stl"] = True
     if "filament_profiles" in payload:
         palette = payload["filament_profiles"]
-        if (not ((payload["engine"] in {"orcaslicer", "bambustudio", "snapmakerorca"} and model_format == "3mf") or
+        if (not ((payload["engine"] in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer"} and model_format == "3mf") or
                  (payload["engine"] == "crealityprint" and (
                     (model_format == "stl" and "creality_model_stls" in payload) or
                     (model_format == "3mf" and payload.get("creality_native_project") is True))))
@@ -404,6 +412,29 @@ def _decode_payload(payload):
         files["creality_tool_ids"] = tools
     elif "creality_tool_ids" in payload:
         raise WorkerError("Creality tool assignments require native STL models.")
+    elegoo_seam_negative = payload.get("elegoo_seam_negative_project") is True
+    if "elegoo_seam_negative_project" in payload and (
+            not elegoo_seam_negative or payload["engine"] != "elegooslicer"
+            or payload["engine_version"] != "1.5.3.5"
+            or payload.get("native_modifier_project") is not True
+            or model_format != "3mf"
+            or any(key in payload for key in (
+                "filament_profiles", "elegoo_seam_modifier_project",
+                "elegoo_colour_layer_project", "elegoo_colour_support_project",
+                "elegoo_colour_semantic_project", "elegoo_multi_support_project",
+                "snapmaker_painted_project", "creality_native_project"))):
+        raise WorkerError("Unverified Elegoo seam/negative-volume worker contract.")
+    elegoo_seam_modifier = payload.get("elegoo_seam_modifier_project") is True
+    if "elegoo_seam_modifier_project" in payload and (
+            not elegoo_seam_modifier or payload["engine"] != "elegooslicer"
+            or payload["engine_version"] != "1.5.3.5"
+            or payload.get("native_modifier_project") is not True
+            or model_format != "3mf"
+            or any(key in payload for key in ("filament_profiles",
+                "elegoo_colour_support_project", "elegoo_colour_semantic_project",
+                "elegoo_multi_support_project", "snapmaker_painted_project",
+                "elegoo_seam_negative_project"))):
+        raise WorkerError("Unverified Elegoo seam/positive-modifier worker contract.")
     if "native_modifier_project" in payload:
         # This is a distinct single-material contract. Neither a 2+ tool
         # palette nor an arbitrary uploaded native project can request it.
@@ -420,8 +451,19 @@ def _decode_payload(payload):
             validate_creality_modifier_project(files["model"])
         else:
             validate_worker_3mf(files["model"], allow_native_modifier_fixture=True,
-                                snapmaker_single_material=payload["engine"] == "snapmakerorca")
+                                snapmaker_single_material=(payload["engine"] == "snapmakerorca"
+                                    or elegoo_seam_modifier or elegoo_seam_negative))
+            if elegoo_seam_modifier:
+                from .modifier_3mf_validation import validate_elegoo_seam_modifier_3mf
+                validate_elegoo_seam_modifier_3mf(files["model"])
+            if elegoo_seam_negative:
+                from .modifier_3mf_validation import validate_elegoo_seam_negative_3mf
+                validate_elegoo_seam_negative_3mf(files["model"])
         files["native_modifier_project"] = True
+        if elegoo_seam_modifier:
+            files["elegoo_seam_modifier_project"] = True
+        if elegoo_seam_negative:
+            files["elegoo_seam_negative_project"] = True
     if "snapmaker_painted_project" in payload:
         if (payload["snapmaker_painted_project"] is not True or
                 payload["engine"] != "snapmakerorca" or
@@ -439,6 +481,84 @@ def _decode_payload(payload):
         files["snapmaker_painted_project"] = True
         if project_kind in ("painted_region", "painted_multi_region"):
             files["snapmaker_painted_region"] = True
+    if "elegoo_multi_support_project" in payload:
+        if (payload["elegoo_multi_support_project"] is not True
+                or payload["engine"] != "elegooslicer"
+                or payload["engine_version"] != "1.5.3.5"
+                or model_format != "3mf"
+                or "filament_profiles" in files
+                or any(key in payload for key in (
+                    "native_modifier_project", "snapmaker_painted_project",
+                    "elegoo_colour_support_project", "creality_native_project",
+                    "orca_streamed_plate", "creality_model_stls",
+                    "creality_tool_ids"))):
+            raise WorkerError("Unsupported native Elegoo two-model support contract.")
+        try:
+            native_process = json.loads(files["process_profile"])
+        except (ValueError, UnicodeError):
+            raise WorkerError("Invalid Elegoo painted-support native process.") from None
+        if (not isinstance(native_process, dict)
+                or str(native_process.get("enable_support")) != "1"
+                or native_process.get("support_type") != "normal(manual)"):
+            raise WorkerError(
+                "Elegoo two-model support requires exact native manual-support process settings.")
+        files["elegoo_multi_support_project"] = True
+    if "elegoo_multi_semantic_project" in payload:
+        if (payload["elegoo_multi_semantic_project"] is not True
+                or payload["engine"] != "elegooslicer"
+                or payload["engine_version"] != "1.5.3.5"
+                or model_format != "3mf" or "filament_profiles" in files
+                or any(key in payload for key in (
+                    "native_modifier_project", "snapmaker_painted_project",
+                    "elegoo_multi_support_project", "elegoo_colour_support_project",
+                    "elegoo_colour_semantic_project", "elegoo_colour_layer_project",
+                    "elegoo_seam_modifier_project", "elegoo_seam_negative_project",
+                    "creality_native_project", "orca_streamed_plate",
+                    "creality_model_stls", "creality_tool_ids"))):
+            raise WorkerError("Unverified Elegoo independent multi-source semantic contract.")
+        # Set the signed eligibility mode first; common 3MF validation must
+        # enforce archive/member/geometry limits before paint XML inspection.
+        files["elegoo_multi_semantic_project"] = True
+    if "elegoo_colour_semantic_project" in payload:
+        mode = payload["elegoo_colour_semantic_project"]
+        if (mode not in ("seam", "fuzzy") or payload["engine"] != "elegooslicer"
+                or payload["engine_version"] != "1.5.3.5" or model_format != "3mf"
+                or len(files.get("filament_profiles", [])) != 2
+                or any(key in payload for key in ("native_modifier_project", "snapmaker_painted_project",
+                    "elegoo_colour_support_project", "elegoo_multi_support_project", "creality_native_project",
+                    "orca_streamed_plate", "creality_model_stls", "creality_tool_ids"))):
+            raise WorkerError("Unsupported native Elegoo CANVAS semantic contract.")
+        files["elegoo_colour_semantic_project"] = mode
+    if "elegoo_colour_layer_project" in payload:
+        if (payload["elegoo_colour_layer_project"] is not True
+                or payload["engine"] != "elegooslicer"
+                or payload["engine_version"] != "1.5.3.5"
+                or model_format != "3mf"
+                or len(files.get("filament_profiles", [])) not in (2, 4)
+                or any(key in payload for key in (
+                    "native_modifier_project", "snapmaker_painted_project",
+                    "elegoo_colour_support_project", "elegoo_colour_semantic_project",
+                    "elegoo_multi_support_project", "elegoo_seam_modifier_project",
+                    "creality_native_project", "orca_streamed_plate",
+                    "creality_model_stls", "creality_tool_ids"))):
+            raise WorkerError("Unsupported Elegoo colour variable-layer contract.")
+        if len(files["filament_profiles"]) == 4:
+            native_process = json.loads(files["process_profile"])
+            if not isinstance(native_process, dict) or str(native_process.get("enable_prime_tower")) != "0":
+                raise WorkerError("Elegoo four-colour variable layers require a disabled prime tower.")
+        files["elegoo_colour_layer_project"] = True
+    if "elegoo_colour_support_project" in payload:
+        if (payload["elegoo_colour_support_project"] is not True
+                or payload["engine"] != "elegooslicer"
+                or payload["engine_version"] != "1.5.3.5"
+                or model_format != "3mf"
+                or len(files.get("filament_profiles", [])) not in (2, 4)
+                or any(key in payload for key in (
+                    "native_modifier_project", "snapmaker_painted_project",
+                    "creality_native_project", "orca_streamed_plate",
+                    "creality_model_stls", "creality_tool_ids"))):
+            raise WorkerError("Unsupported native Elegoo combined colour/support contract.")
+        files["elegoo_colour_support_project"] = True
     if "creality_native_project" in payload:
         if (payload["creality_native_project"] is not True or
                 payload["engine"] != "crealityprint" or model_format != "3mf" or
@@ -464,7 +584,30 @@ def _decode_payload(payload):
                 options["allow_bambu_layer_ranges"] = True
         if payload["engine"] == "snapmakerorca":
             options["snapmaker_single_material" if "filament_profiles" not in files else "allow_snapmaker_semantics"] = True
+        if files.get("elegoo_colour_semantic_project"):
+            options["elegoo_research_colour_semantic"] = ("paint_seam" if files["elegoo_colour_semantic_project"] == "seam" else "paint_fuzzy_skin")
+        if files.get("elegoo_colour_support_project"):
+            options["allow_elegoo_research_colour_support"] = True
+        if files.get("elegoo_colour_layer_project"):
+            options["allow_elegoo_colour_layer_ranges"] = True
+        if files.get("elegoo_multi_support_project") or files.get("elegoo_multi_semantic_project"):
+            options["snapmaker_single_material"] = True
         validate_worker_3mf(files["model"], **options)
+        if files.get("elegoo_multi_semantic_project"):
+            from .elegoo_multi_semantic_validation import validate_elegoo_multi_semantic_3mf
+            kinds = validate_elegoo_multi_semantic_3mf(files["model"])
+            if "paint_supports" in kinds:
+                try:
+                    process = json.loads(files["process_profile"])
+                except (ValueError, UnicodeError):
+                    raise WorkerError("Invalid Elegoo multi-model native process.") from None
+                if (not isinstance(process, dict)
+                        or str(process.get("enable_support")) != "1"
+                        or process.get("support_type") != "normal(manual)"):
+                    raise WorkerError("Elegoo independent support requires native manual-support process.")
+        if files.get("elegoo_multi_support_project"):
+            from .elegoo_multi_support_research import validate_elegoo_multi_support_research
+            validate_elegoo_multi_support_research(files["model"])
     return files
 
 
@@ -537,7 +680,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise WorkerError("Unverified streamed Orca request envelope.")
             with tempfile.TemporaryDirectory(prefix="makervault-slice-") as tmp:
                 workdir = Path(tmp)
-                extension = ".json" if current["engine"] in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca"} else ".ini"
+                extension = ".json" if current["engine"] in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"} else ".ini"
                 for field, name in (
                     ("model", "input." + files["model_format"]), ("printer_profile", "printer" + extension),
                     ("filament_profile", "filament" + extension),
@@ -551,10 +694,28 @@ class Handler(BaseHTTPRequestHandler):
                     (workdir / "creality-native-project.marker").write_text("v1")
                 if files.get("native_modifier_project"):
                     (workdir / "native-modifier-project.marker").write_text("v1")
+                if files.get("elegoo_seam_modifier_project"):
+                    (workdir / "elegoo-seam-modifier.marker").write_bytes(b"v1")
+                if files.get("elegoo_seam_negative_project"):
+                    (workdir / "elegoo-seam-negative.marker").write_bytes(b"v1")
                 if current["engine"] == "snapmakerorca":
                     (workdir / "snapmaker-runtime.marker").write_text("v1")
                 if files.get("snapmaker_painted_project"):
                     (workdir / "snapmaker-painted-project.marker").write_text("v1")
+                if files.get("elegoo_multi_semantic_project"):
+                    (workdir / "elegoo-multi-semantic.marker").write_bytes(b"v1")
+                if files.get("elegoo_multi_support_project"):
+                    # This explicit server-side contract was validated above.
+                    # No untrusted caller can create markers in worker scratch.
+                    (workdir / "elegoo-multi-support-research.marker").write_bytes(b"v1")
+                if files.get("elegoo_colour_semantic_project"):
+                    (workdir / ("elegoo-colour-" + files["elegoo_colour_semantic_project"] + "-research.marker")).write_text("v1")
+                if files.get("elegoo_colour_layer_project"):
+                    (workdir / "elegoo-colour-layers.marker").write_bytes(b"v1")
+                if files.get("elegoo_colour_support_project"):
+                    # Only the authenticated, independently validated worker
+                    # contract may activate the existing strict native marker.
+                    (workdir / "elegoo-colour-support-research.marker").write_text("v1")
                 if files.get("creality_placed_stl"):
                     (workdir / "creality-placed-stl.marker").write_text("v1")
                 if files.get("orca_streamed_plate"):
@@ -582,6 +743,7 @@ class Handler(BaseHTTPRequestHandler):
                 stage = "running slicer engine"
                 runner = {"orcaslicer": run_orca,
                           "snapmakerorca": run_orca,
+                          "elegooslicer": run_orca,
                           "crealityprint": run_creality,
                           "prusaslicer": run_prusa,
                           "bambustudio": run_bambu}[current["engine"]]
@@ -738,6 +900,11 @@ class Handler(BaseHTTPRequestHandler):
                     # requested region was used in the generated toolpaths.
                     from .modifier_gcode_audit import audit_modifier_positive_e
                     translation_xy = (0.0, 0.0)
+                    if (files.get("elegoo_seam_modifier_project") or
+                            files.get("elegoo_seam_negative_project")):
+                        from .elegoo_modifier_offset import nozzle_to_modifier_translation
+                        translation_xy = nozzle_to_modifier_translation(
+                            files["printer_profile"])
                     if current["engine"] == "bambustudio":
                         from .bambu_runner import verified_bambu_modifier_shift
                         translation_xy = verified_bambu_modifier_shift(
@@ -908,6 +1075,19 @@ class Handler(BaseHTTPRequestHandler):
                 "Unsupported native 3MF triangle attributes.": "unsupported-native-facet-attributes",
                 "Unsupported native painted facet annotation.": "invalid-native-paint-facets",
                 "Combined native painting is not verified.": "combined-native-paint-not-supported",
+                "Elegoo colour/support research requires two or four independent native materials.": "native-palette-contract-invalid",
+                "Elegoo fuzzy object research requires a painted source mask.": "invalid-native-paint-facets",
+                "Elegoo fuzzy object research requires an isolated single-filament model.": "native-palette-contract-invalid",
+                "Elegoo object-fuzzy research permits one semantic channel only.": "combined-native-paint-not-supported",
+                "Elegoo research permits disjoint support and colour facets only.": "combined-native-paint-not-supported",
+                "Invalid isolated Elegoo CANVAS semantic research mode.": "native-palette-contract-invalid",
+                "Unverified Elegoo two-colour variable-layer project.": "native-palette-contract-invalid",
+                "Elegoo two-colour layers require original colour paint and layer bands.": "combined-native-paint-not-supported",
+                "Elegoo colour layers require original colour paint, complete native painted tools, and layer bands.": "combined-native-paint-not-supported",
+                "Unexpected Elegoo CANVAS semantic research facets.": "combined-native-paint-not-supported",
+                "Elegoo CANVAS research requires both selected paint channels.": "combined-native-paint-not-supported",
+                "Unsupported native Elegoo CANVAS semantic contract.": "combined-native-paint-not-supported",
+                "Elegoo research requires both native colour and support facets.": "combined-native-paint-not-supported",
                 "Combining seam and support paint is not verified.": "combined-native-paint-not-supported",
                 "Creality multi-channel painting needs a single object.": "combined-native-paint-not-supported",
                 "Creality painting extensions need exactly two native tools.": "native-palette-contract-invalid",

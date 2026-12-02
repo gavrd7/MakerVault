@@ -96,6 +96,7 @@ VERIFIED_NATIVE_MODIFIER_VERSIONS = {
     # Does NOT include negative, composite, mixed-material or arbitrary shape.
     "snapmakerorca": "2.4.1",
     "orcaslicer": "2.5.0",
+    "elegooslicer": "1.5.3.5",
     "crealityprint": "7.3.1",
     "bambustudio": "02.09.01.70",
 }
@@ -110,12 +111,14 @@ VERIFIED_NATIVE_MODIFIER_VERSIONS = {
 VERIFIED_NATIVE_COMPOSITE_VERSIONS = {
     "snapmakerorca": "2.4.1",
     "orcaslicer": "2.5.0",
+    "elegooslicer": "1.5.3.5",
     "crealityprint": "7.3.1",
     "bambustudio": "02.09.01.70",
 }
 VERIFIED_NATIVE_NEGATIVE_VERSIONS = {
     "snapmakerorca": "2.4.1",
     "orcaslicer": "2.5.0",
+    "elegooslicer": "1.5.3.5",
     "crealityprint": "7.3.1",
     "bambustudio": "02.09.01.70",
 }
@@ -176,6 +179,13 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
         raise ValueError("Composite native modifier slicing requires real-binary multi-model acceptance for this engine/version.")
     if not isinstance(settings, dict):
         raise ValueError("Invalid native modifier slicing request settings.")
+    from .slicer_elegoo_combined import eligible_elegoo_seam_modifier, eligible_elegoo_seam_negative
+    elegoo_seam_modifier = (engine == "elegooslicer"
+        and eligible_elegoo_seam_modifier(
+            plate, version=version, multimaterial=settings.get("multi_material_test")))
+    elegoo_seam_negative = (engine == "elegooslicer"
+        and eligible_elegoo_seam_negative(
+            plate, version=version, multimaterial=settings.get("multi_material_test")))
     painted_region = (engine == "snapmakerorca" and len(plate) <= 200
                       and settings.get("multi_material_test") is True
                       and any((row.get("colour_paint") or {}).get("regions") for row in plate)
@@ -194,6 +204,8 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
         admitted_paint = {"colour_paint", "seam_paint", "support_paint", "fuzzy_skin_paint", "variable_layer_profile"} if painted_region else set()
         if (engine == "snapmakerorca" and len(plate) == 1 and
                 not settings.get("multi_material_test") and (model.get("seam_paint") or {}).get("regions")):
+            admitted_paint.add("seam_paint")
+        if elegoo_seam_modifier or elegoo_seam_negative:
             admitted_paint.add("seam_paint")
         if any(model.get(field) for field in fields if field not in admitted_paint):
             raise ValueError("Native regions with other geometry extensions require separate verification.")

@@ -213,3 +213,73 @@ def audit_bambu_variable_layers(gcode, bands):
                         "target_layer_mm": wanted, "verified_layers": len(matched)})
     return {"verified_bands": results, "layer_markers": len(positions)}
 
+
+_NATIVE_MOTION = re.compile(r"^\s*(G0?0|G0?1|G90|G91|G92|M82|M83)(?=\s|$)", re.I)
+_NATIVE_AXIS = re.compile(r"(?:^|\s)([XYZE])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=\s|$)", re.I)
+
+
+def audit_native_positive_e_variable_layers(gcode, bands):
+    """Audit actual extruding layer heights in an Orca-family native G-code.
+
+    This is an engine-neutral, single-object spatial check used for the
+    unchanged official Elegoo binary. Unlike a profile-field or Z-travel
+    check, it requires deposited planar paths at the requested Z intervals.
+    """
+    if not isinstance(gcode, bytes) or not 0 < len(gcode) <= 90 * 1024 * 1024:
+        raise ValueError("Invalid native variable layer G-code.")
+    profile = validate_variable_layer_profile({"version": 1, "bands": bands})
+    x = y = z = e = 0.0
+    relative_xyz = relative_e = False
+    deposited = set()
+    for number, raw in enumerate(gcode.decode("utf-8", errors="strict").splitlines()):
+        if number >= 2_000_000:
+            raise ValueError("Native variable layer G-code exceeds move budget.")
+        line = raw.partition(";")[0].strip().upper()
+        matched = _NATIVE_MOTION.match(line)
+        if not matched:
+            continue
+        op = matched.group(1)
+        if op in ("G90", "G91"):
+            relative_xyz = op == "G91"
+            continue
+        if op in ("M82", "M83"):
+            relative_e = op == "M83"
+            continue
+        values = {key: float(value) for key, value in _NATIVE_AXIS.findall(line)}
+        if values and not all(math.isfinite(value) for value in values.values()):
+            raise ValueError("Native G-code contains a nonfinite layer coordinate.")
+        if op == "G92":
+            x, y, z, e = (values.get("X", x), values.get("Y", y),
+                          values.get("Z", z), values.get("E", e))
+            continue
+        nx = x + values["X"] if relative_xyz and "X" in values else values.get("X", x)
+        ny = y + values["Y"] if relative_xyz and "Y" in values else values.get("Y", y)
+        nz = z + values["Z"] if relative_xyz and "Z" in values else values.get("Z", z)
+        amount = values.get("E")
+        delta = ((amount if relative_e else amount - e)
+                 if amount is not None else 0.0)
+        if amount is not None:
+            e = e + amount if relative_e else amount
+        if (op in ("G1", "G01") and delta > 1e-6
+                and (nx != x or ny != y) and 0 < nz <= 1000):
+            deposited.add(round(nz, 4))
+        x, y, z = nx, ny, nz
+        if len(deposited) > 10000:
+            raise ValueError("Native variable layer count exceeds its limit.")
+    heights = sorted(deposited)
+    if len(heights) < 10:
+        raise ValueError("Native G-code lacks deposited layer changes.")
+    checks = []
+    for band in profile["bands"]:
+        start, end, target = (band[key] for key in ("from_mm", "to_mm", "layer_mm"))
+        steps = [round(high - low, 4) for low, high in zip(heights, heights[1:])
+                 if start + .5 < low < high < end - .5]
+        tolerance = max(.015, target * .10)
+        matched = sum(abs(step - target) <= tolerance for step in steps)
+        if (len(steps) < 4 or matched < 4 or matched < math.ceil(len(steps) * .60)):
+            raise ValueError("Native slicer did not deposit the requested layer height in "
+                             f"{start:.3f}–{end:.3f} mm.")
+        checks.append({"from_mm": start, "to_mm": end,
+                       "target_layer_mm": target, "matching_positive_e_steps": matched})
+    return {"verified_bands": checks, "deposited_layer_count": len(heights)}
+

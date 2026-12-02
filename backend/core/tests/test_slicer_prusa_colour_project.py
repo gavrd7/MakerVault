@@ -647,7 +647,14 @@ class PrusaNativeColourProjectTests(TestCase):
         project=build_prusa_colour_candidate(
             row,stl,printer_ini=printer,colour_tool_indices={1:1},
             bed_width=250,bed_depth=210,research_compound=True)
-        self.assertEqual(direct,project)
+        # ZIP entries include a creation timestamp: two independently
+        # generated archives can be byte-different despite identical,
+        # verified native project members. Compare signed 3MF content,
+        # not incidental ZIP filesystem metadata.
+        with zipfile.ZipFile(io.BytesIO(direct)) as left, zipfile.ZipFile(io.BytesIO(project)) as right:
+            self.assertEqual(set(left.namelist()), set(right.namelist()))
+            for member in left.namelist():
+                self.assertEqual(left.read(member), right.read(member))
         self.assertTrue(qualified_prusa_colour_fuzzy(project))
         with self.assertRaises(WorkerError):
             validate_prusa_material_candidate(
