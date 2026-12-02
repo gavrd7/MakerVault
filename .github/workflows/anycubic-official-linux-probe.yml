@@ -113,6 +113,11 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}
         run: python3 "$GITHUB_WORKSPACE/scripts/probe_anycubic_worker_runner.py"
+      - name: Verify actual installed Kobra X bundled native catalogues
+        working-directory: /tmp/anycubic-feasibility
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: python3 "$GITHUB_WORKSPACE/scripts/probe_anycubic_profile_bundle.py"
       - name: Compare MakerVault native 3MF with vendor exported project
         working-directory: /tmp/anycubic-feasibility
         env:
