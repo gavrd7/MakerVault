@@ -1,0 +1,124 @@
+"""Official GPG-authenticated Flathub distribution source for PrusaSlicer.
+
+Installer-only: network access and Flatpak's signed OSTree repository stay
+outside the worker. The catalogue advertises the publisher's immutable app
+commit as a selection token, not an invented tarball SHA-256. The worker
+is never allowed to choose a remote, a URL or a version-specific command.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import re
+import subprocess
+
+from .prusa_flatpak_identity import APP_REF, APP_ID, COLLECTION
+
+FLATHUB_REPO = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+FLATHUB_URL = "https://dl.flathub.org/repo/"
+FLATPAK = "/usr/bin/flatpak"
+HEX = re.compile(r"[0-9a-f]{64}\Z")
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\Z")
+
+
+def _field(source: str, key: str) -> str:
+    if not isinstance(source, str) or not 0 < len(source) < 16384:
+        raise ValueError("Official Prusa catalogue metadata is invalid.")
+    values = [line.partition(":")[2].strip() for line in source.splitlines()
+              if line.strip().startswith(key + ":")]
+    if len(values) != 1 or not values[0]:
+        raise ValueError("Official Prusa catalogue metadata is ambiguous.")
+    return values[0]
+
+
+def parse_official_prusa_release(text: str) -> dict:
+    """Validate a signed remote-info result for the stable AMD64 ref."""
+    ref = _field(text, "Ref")
+    version = _field(text, "Version")
+    commit = _field(text, "Commit")
+    collection = _field(text, "Collection")
+    if (ref != APP_REF or not VERSION.fullmatch(version)
+            or not HEX.fullmatch(commit) or collection != COLLECTION):
+        raise ValueError("Official Prusa upstream release identity is unapproved.")
+    return {
+        "engine": "prusaslicer", "version": version,
+        "bundle_sha256": commit,  # Signed OSTree commit ID, NOT tar archive digest.
+        "bundle_url": None, "source": "official-flathub",
+        "architecture": "linux/amd64", "asset_size": 0,
+        "notes": "PrusaSlicer " + version + " — official Flathub stable AMD64",
+    }
+
+
+def installer_flatpak_environment(store: Path) -> dict[str, str]:
+    """Create a private user installation owned exclusively by installer UID."""
+    store = Path(store)
+    home = store / ".prusa-flatpak-installer"
+    if store.is_symlink() or not store.is_dir() or home.is_symlink():
+        raise ValueError("Unsafe upstream Flatpak installer store.")
+    home.mkdir(mode=0o700, exist_ok=True)
+    if home.stat().st_mode & 0o077:
+        raise ValueError("Flatpak installer home must be private.")
+    env = {
+        "HOME": str(home), "XDG_DATA_HOME": str(home / ".local" / "share"),
+        "XDG_CONFIG_HOME": str(home / ".config"),
+        "XDG_CACHE_HOME": str(home / ".cache"),
+        "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8",
+        "PATH": "/usr/bin:/bin",
+    }
+    return env
+
+
+def run_flatpak(store: Path, args: list[str], *, timeout: int = 180) -> str:
+    """Run only caller-supplied internal command vectors, never a shell."""
+    if not isinstance(args, list) or not args or any(
+            not isinstance(value, str) or not value or len(value) > 300
+            for value in args):
+        raise ValueError("Invalid official Flatpak operation.")
+    if not isinstance(timeout, int) or timeout < 1 or timeout > 1800:
+        raise ValueError("Invalid Flatpak operation timeout.")
+    try:
+        result = subprocess.run(
+            [FLATPAK, "--user", *args],
+            env=installer_flatpak_environment(store), stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=timeout, check=False, text=True,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ValueError("Official Prusa upstream release operation failed.") from exc
+    if result.returncode != 0 or len(result.stdout) > 32768:
+        raise ValueError("Official Prusa upstream release operation failed.")
+    return result.stdout
+
+
+def ensure_flathub(store: Path) -> None:
+    run_flatpak(store, [
+        "remote-add", "--if-not-exists", "flathub", FLATHUB_REPO], timeout=65)
+    # Never silently honor an earlier local remote named "flathub" that
+    # points to an untrusted repository.
+    rows = run_flatpak(store, [
+        "remotes", "--columns=name,url"], timeout=15).splitlines()
+    remotes = [row.split() for row in rows if row.split() and row.split()[0] == "flathub"]
+    if len(remotes) != 1 or len(remotes[0]) < 2 or remotes[0][1] != FLATHUB_URL:
+        raise ValueError("Official Flathub repository origin changed.")
+
+
+def discover_official_prusa(store: Path) -> dict:
+    ensure_flathub(store)
+    raw = run_flatpak(store, ["remote-info", "flathub", APP_ID], timeout=90)
+    return parse_official_prusa_release(raw)
+
+
+def installed_official_prusa(store: Path) -> tuple[str, str, str, str]:
+    """Return strict installed app info, location, runtime ref and location."""
+    app_info = run_flatpak(store, ["info", APP_ID])
+    app_location = run_flatpak(store, ["info", "--show-location", APP_ID]).strip()
+    runtime_ref = run_flatpak(store, ["info", "--show-runtime", APP_ID]).strip()
+    if not re.fullmatch(r"org\.gnome\.Platform/x86_64/[0-9]+", runtime_ref):
+        raise ValueError("Official Prusa GNOME runtime identity is unsupported.")
+    platform, _, version = runtime_ref.partition("/")
+    branch = runtime_ref.rsplit("/", 1)[1]
+    ref = platform + "//" + branch
+    runtime_info = run_flatpak(store, ["info", ref])
+    runtime_location = run_flatpak(store, [
+        "info", "--show-location", ref]).strip()
+    return app_info, app_location, runtime_info, runtime_location
