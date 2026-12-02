@@ -5,7 +5,7 @@ import re
 
 from .slicer_anycubic_topology import inspect_native_topology, AnycubicTopologyError
 
-KOBRA_X = re.compile(r"^(?:anycubic\\s+)?kobra\\s+x(?:\\s+0\\.4\\s+nozzle)?$", re.I)
+KOBRA_X = re.compile(r"^(?:anycubic\s+)?kobra\s+x(?:\s+0\.4\s+nozzle)?$", re.I)
 
 
 class AnycubicMachineProfileError(ValueError):
