@@ -516,18 +516,8 @@ def _decode_payload(payload):
                     "creality_native_project", "orca_streamed_plate",
                     "creality_model_stls", "creality_tool_ids"))):
             raise WorkerError("Unverified Elegoo independent multi-source semantic contract.")
-        from .elegoo_multi_semantic_validation import validate_elegoo_multi_semantic_3mf
-        # Common archive and geometry limits run in the standard 3MF path below.
-        kinds = validate_elegoo_multi_semantic_3mf(files["model"])
-        if "paint_supports" in kinds:
-            try:
-                process = json.loads(files["process_profile"])
-            except (ValueError, UnicodeError):
-                raise WorkerError("Invalid Elegoo multi-model native process.") from None
-            if (not isinstance(process, dict)
-                    or str(process.get("enable_support")) != "1"
-                    or process.get("support_type") != "normal(manual)"):
-                raise WorkerError("Elegoo independent support requires native manual-support process.")
+        # Set the signed eligibility mode first; common 3MF validation must
+        # enforce archive/member/geometry limits before paint XML inspection.
         files["elegoo_multi_semantic_project"] = True
     if "elegoo_colour_semantic_project" in payload:
         mode = payload["elegoo_colour_semantic_project"]
@@ -603,6 +593,18 @@ def _decode_payload(payload):
         if files.get("elegoo_multi_support_project") or files.get("elegoo_multi_semantic_project"):
             options["snapmaker_single_material"] = True
         validate_worker_3mf(files["model"], **options)
+        if files.get("elegoo_multi_semantic_project"):
+            from .elegoo_multi_semantic_validation import validate_elegoo_multi_semantic_3mf
+            kinds = validate_elegoo_multi_semantic_3mf(files["model"])
+            if "paint_supports" in kinds:
+                try:
+                    process = json.loads(files["process_profile"])
+                except (ValueError, UnicodeError):
+                    raise WorkerError("Invalid Elegoo multi-model native process.") from None
+                if (not isinstance(process, dict)
+                        or str(process.get("enable_support")) != "1"
+                        or process.get("support_type") != "normal(manual)"):
+                    raise WorkerError("Elegoo independent support requires native manual-support process.")
         if files.get("elegoo_multi_support_project"):
             from .elegoo_multi_support_research import validate_elegoo_multi_support_research
             validate_elegoo_multi_support_research(files["model"])
