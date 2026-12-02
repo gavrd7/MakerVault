@@ -172,7 +172,7 @@ jobs:
         shell: bash
         run: |
           failed=0
-          for case in two-seam two-fuzzy mixed-models three-models rotated scaled; do
+          for case in two-seam two-fuzzy mixed-models three-models rotated scaled rotated-45 rotated-180 scaled-80 scaled-150; do
             echo "Research spatial paint: $case"
             PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_spatial_paint.py \
               --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
