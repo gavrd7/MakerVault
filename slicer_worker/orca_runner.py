@@ -305,6 +305,11 @@ def orca_command(binary: Path, workdir: Path, *,
     if palette and (not is_project or len(palette) < 2 or
                     profiles[1].read_bytes() != palette[0].read_bytes()):
         raise WorkerError("Multi-filament palette does not match the native 3MF job.")
+    if elegoo_colour_layers_marker.exists():
+        if len(palette) not in (2, 4):
+            raise WorkerError("Invalid Elegoo colour-layer palette.")
+        if len(palette) == 4 and str(json.loads(profiles[2].read_bytes()).get("enable_prime_tower")) != "0":
+            raise WorkerError("Elegoo four-colour variable layers require a disabled prime tower.")
     if is_project:
         model_bytes = model.read_bytes()
         # Validate the archive once, against the actual request topology.
@@ -335,7 +340,7 @@ def orca_command(binary: Path, workdir: Path, *,
                                     or elegoo_seam_modifier or elegoo_seam_negative
                                     ),
                                 allow_snapmaker_semantics=bool(palette) and (workdir / "snapmaker-runtime.marker").is_file(),
-                                allow_elegoo_colour_layer_ranges=len(palette) == 2 and
+                                allow_elegoo_colour_layer_ranges=len(palette) in (2, 4) and
                                     elegoo_colour_layers_marker.is_file(),
                                 allow_elegoo_research_colour_support=bool(palette) and (
                                     workdir / "elegoo-colour-support-research.marker").is_file(),
