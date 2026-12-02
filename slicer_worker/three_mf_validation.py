@@ -104,7 +104,7 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                         allow_elegoo_colour_layer_ranges=False,
                          elegoo_research_colour_semantic=None):
     if allow_elegoo_colour_layer_ranges and (
-            native_tool_count != 2 or allow_native_modifier_fixture
+            native_tool_count not in (2, 4) or allow_native_modifier_fixture
             or allow_snapmaker_semantics or snapmaker_single_material
             or allow_elegoo_research_colour_support
             or allow_elegoo_research_fuzzy_object
