@@ -121,6 +121,28 @@ jobs:
               --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
               --profiles "$ELEGOO_NATIVE_PROFILES" --kind negative --shape "$shape" --side 8
           done
+      - name: Research shape-size dependence of unresolved Elegoo seam modifier cases
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          # Distinguish actual native cutter/infill failure from a single
+          # unsuitable primitive size. Each run retains both independent
+          # source-seam and shape-aware deposited-G-code audits.
+          failed=0
+          for side in 6 10 12; do
+            echo "Research negative sphere side=$side"
+            PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_seam_modifier.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --kind negative --shape sphere --side "$side" || failed=1
+          done
+          for side in 12 20 24; do
+            echo "Research positive cone side=$side"
+            PYTHONPATH=.:backend timeout 240s python3 scripts/probe_elegoo_seam_modifier.py \
+              --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+              --profiles "$ELEGOO_NATIVE_PROFILES" --kind modifier --shape cone --side "$side" || failed=1
+          done
+          exit "$failed"
       - name: Research independent painted models and transformed sources
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
         continue-on-error: true
