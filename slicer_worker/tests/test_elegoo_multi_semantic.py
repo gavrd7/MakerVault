@@ -110,7 +110,9 @@ class ElegooIndependentPaintContractTests(TestCase):
     def test_support_requires_native_manual_mode(self):
         for kinds in (("support", "seam"), ("seam", "support", "fuzzy")):
             original = request(fixture(kinds), support=True)
-            self.assertTrue(_decode_payload(original)["elegoo_multi_semantic_project"])
+            with patch("slicer_worker.service.validate_worker_3mf") as validator:
+                self.assertTrue(_decode_payload(original)["elegoo_multi_semantic_project"])
+                validator.assert_called_once()
         original = request(fixture(("seam", "support", "fuzzy")), support=True)
         for process in (b'{}', b'{"enable_support":"0","support_type":"normal(manual)"}',
                         b'{"enable_support":"1","support_type":"normal(auto)"}'):
