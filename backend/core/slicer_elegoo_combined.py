@@ -327,8 +327,9 @@ def eligible_elegoo_seam_modifier(objects, *, version, multimaterial):
     return (len(volumes) == 1 and volumes[0]["kind"] == "modifier"
             and (volumes[0]["shape"] in ("box", "cylinder", "sphere") or
                  (volumes[0]["shape"] == "cone"
-                  and 20 <= volumes[0]["width_mm"] <= 24
-                  and 20 <= volumes[0]["depth_mm"] <= 24
+                  and volumes[0]["width_mm"] in (20, 24)
+                  and volumes[0]["depth_mm"] == volumes[0]["width_mm"]
+                  and volumes[0]["settings"].get("sparse_infill_density") == 50
                   and volumes[0]["height_mm"] == 8
                   and volumes[0]["x_mm"] == 0 and volumes[0]["y_mm"] == 0
                   and volumes[0]["z_mm"] == 14))
