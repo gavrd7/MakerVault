@@ -100,17 +100,38 @@ Subsequent native CI also passed:
 - The unchanged native Prusa CLI accepted all three individually flattened
   MakerVault profiles and deposited **3,737** audited positive-E XY moves.
 
-The first unprivileged, networkless, read-only Docker trial could not open
-the host Flatpak **user installation repository** due to permissions. A
-follow-up proved that an independent, worker-readable, read-only copy
-resolves that barrier, but the next attempt failed with a missing
-Flatpak session connection (`Could not connect: No such file or directory`).
-A new experiment starts a **private unprivileged D-Bus session** inside the
-same networkless, capability-dropped, read-only worker container. Until
-that test can deposit and audit actual G-code, do not enable the official
-Flatpak as a production worker backend. In particular, do not grant
-Docker privileges, mount the host system bus, use the host Docker socket,
-or loosen the worker's network isolation.
+The initial nested-Flatpak Docker launch was blocked by Flatpak's
+session-service and namespace requirements. These were **not** resolved by
+mounting its local user-store or adding a private D-Bus session.
+
+A later GitHub Actions native pass did find a genuinely compatible path:
+run the publisher's original PrusaSlicer ELF with its matching GNOME 50
+publisher runtime **dynamic loader** in MakerVault's existing generic
+worker container, without invoking the Flatpak sandbox itself. This passed
+with UID 10001, no network, dropped capabilities, a read-only container
+filesystem and 3,737 real positive-E XY extrusion moves. The same route
+also passed a version-staged runtime with recorded publisher app/OSTree
+identity (run 46837675933). Neither application nor GNOME runtime was
+rebuilt, patched or replaced by a MakerVault binary.
+
+The PR now contains `prusa_flatpak_distribution.py` for official signed
+Flathub discovery and installation metadata; `prusa_flatpak_staging.py`
+for private version-scoped publisher file publication; the native
+`prusa_flatpak_launcher.py` adapter in the existing Prusa worker; and
+`prusa_flatpak_native_acceptance.py` to require real G-code before activation.
+The current `engine_installer_service.py` offers the official stable OSTree
+commit and installs it through Flatpak using installer UID 10002. The worker
+only reads the staged publisher files. Any existing historical Prusa engine
+is preserved; a same-version installation is explicitly refused instead of
+overwriting the installed reviewed runtime.
+
+**Merge gates still required:** complete native staging/installer UID10002
+proof, all normal CI checks, actual published-version install/activate/rollback/
+uninstall, and full official binary MMU/XL/INDX and painting acceptance.
+The earlier opt-in archived-runtime workflow remains skipped because the
+deleted MakerVault custom archive is intentionally not used by this path.
+Do not weaken container capabilities or network policy to bypass a failing
+test.
 
 The accepted migration design must be a version-scoped, GPG-verified
 Flathub deployment readable by worker UID 10001 without requiring writes
@@ -124,9 +145,9 @@ non-stable branches, non-Flathub remote origin, non-x86_64 builds, invalid
 commit hashes and duplicate identity fields. It is **metadata admission only**;
 production must also verify the actual OSTree commit and remote signature.
 
-No changes to the production installer are authorized until the networkless
-unprivileged worker has passed, followed by native painting/MMU/XL and
-engine install/switch/rollback tests.
+The implementation is now staged in PR #223 rather than blocked on basic
+networkless worker execution. It is **not yet qualified for merge** until
+all official native painting/MMU/XL and installer lifecycle checks succeed.
 
 ## Status
 
