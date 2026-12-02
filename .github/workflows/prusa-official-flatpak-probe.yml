@@ -50,6 +50,36 @@ jobs:
             echo "::error::Official Flathub stable no longer supplies the pinned 2.9.7 target"
             exit 1
           fi
+      - name: Locate publisher's native Prusa vendor profiles inside official Flatpak
+        run: |
+          set -euo pipefail
+          location="$(flatpak info --user --show-location com.prusa3d.PrusaSlicer)"
+          test -d "$location/files"
+          echo "Flathub application installed at $location"
+          export PRUSA_APP_LOCATION="$location"
+          python3 - <<'PY'
+          import hashlib, os
+          from pathlib import Path
+          root = Path(os.environ["PRUSA_APP_LOCATION"]) / "files"
+          bundles = list(root.rglob("PrusaResearch.ini"))
+          if len(bundles) != 1:
+              raise SystemExit(f"Expected exactly one official PrusaResearch.ini, found {len(bundles)}")
+          p = bundles[0]
+          if p.is_symlink() or not p.is_file() or p.stat().st_size > 4 * 1024 * 1024:
+              raise SystemExit("Official Prusa vendor profile bundle is unsafe or oversized")
+          body = p.read_bytes()
+          print("Official native vendor bundle:", p.relative_to(root))
+          print("Vendor bundle SHA256:", hashlib.sha256(body).hexdigest())
+          from slicer_worker.prusa_vendor_profiles import flatten_prusa_vendor_preset
+          digest = hashlib.sha256(body).hexdigest()
+          for kind, name in (("printer", "Original Prusa i3 MK2S"),
+                             ("filament", "Generic PLA"), ("print", "0.20mm NORMAL")):
+              preset = flatten_prusa_vendor_preset(
+                  body, kind=kind, name=name, expected_sha256=digest)
+              if not preset:
+                  raise SystemExit("Official vendor bundle omitted an expected native profile")
+          print("Official upstream native Prusa profile inheritance accepted")
+          PY
       - name: Probe official slicer command-line availability without repackaging
         run: |
           set -euo pipefail
