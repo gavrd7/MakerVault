@@ -108,6 +108,11 @@ def ensure_flathub(store: Path) -> None:
 
 def discover_official_prusa(store: Path) -> dict:
     ensure_flathub(store)
+    # Flatpak's "Version" field comes from publisher AppStream metadata,
+    # not the OSTree commit itself. A fresh private installer home has no
+    # AppStream cache, so remote-info omits Version until it is updated.
+    # This fetch stays installer-only and remains GPG-authenticated.
+    run_flatpak(store, ["update", "--appstream", "flathub"], timeout=180)
     raw = run_flatpak(store, ["remote-info", "flathub", APP_ID], timeout=90)
     return parse_official_prusa_release(raw)
 
