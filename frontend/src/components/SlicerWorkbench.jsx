@@ -764,7 +764,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       ]);
       if (lifecycle) setEngineLifecyclePending(
         (lifecycle.operations || []).some(operation =>
-          ["queued", "running", "downloading", "installing", "activating"].includes(operation.status)));
+          ["queued", "downloading", "verifying", "staged", "activating"].includes(operation.status)));
       const nextEngines = catalogue.engines || [];
       setEngines(nextEngines);
       setCanVerifyProfiles(catalogue.can_verify_profiles === true);
