@@ -1,66 +1,68 @@
-# Recovering the reviewed PrusaSlicer 2.9.7 runtime (issue #221)
+# Issue #221: PrusaSlicer runtime should come from official Linux distribution
 
-The missing file is a **MakerVault-created, reviewed runtime archive**,
-not upstream PrusaSlicer source. The source can be retrieved separately,
-but rebuilding it would produce a *new* binary identity that must be reviewed
-and tested; do not relabel it with the old hash or release tag.
+## Architecture decision
 
-## Exact original release (preferred)
+MakerVault's normal slicer engines use downloaded publisher-maintained binaries.
+**OrcaSlicer is the sole MakerVault-specific binary exception**, currently
+required for a known native compatibility workaround. PrusaSlicer must
+not become a second bespoke MakerVault binary.
 
-The original reviewed release was `prusa-runtime-v2.9.7-450d70d`, with the
-single asset `prusa-2.9.7-headless-linux-amd64.tar.gz`:
+The deleted `prusa-runtime-v2.9.7-450d70d` asset was a separate
+MakerVault-packaged headless Linux bundle from upstream source.
+It was **not** the upstream source code, and restoring its deleted
+release would only re-establish the old, undesirable distribution model.
 
-- Exact archive size: **96094489 bytes**
-- Exact archive SHA-256: `963eb81fd972d50c5f8fe54c3adb6dce2eab39c9ab223534b917eae76973d913`
-- Original executable SHA-256: `4488d5b6ed97c818c4c19bef58b51704726e7a20407a8eda986bc88b3b13aa18`
+The official PrusaSlicer project states that since 2.9.x, Linux binaries
+are distributed via **Flathub**, not as Linux AppImages in GitHub releases.
+PrusaSlicer 2.9.7 is the stable Flathub build `com.prusa3d.PrusaSlicer`.
 
-Check host backups, any machine that originally prepared the reviewed
-archive, and locally downloaded GitHub release assets. An existing
-`slicer_engines` installation commonly contains the **unpacked** binary
-and resources, not the original compressed archive; it cannot be
-assumed to reproduce the byte-identical `.tar.gz`.
+Sources:
+- https://github.com/prusa3d/PrusaSlicer
+- https://flathub.org/apps/com.prusa3d.PrusaSlicer
+- https://github.com/flathub/com.prusa3d.PrusaSlicer
 
-Example on Linux (adjust directory to the actual backup path):
+## Proposed implementation (requires native qualification)
 
-```sh
-find /path/to/backups -type f -name 'prusa-2.9.7-headless-linux-amd64.tar.gz' -print
-sha256sum /path/to/recovered/prusa-2.9.7-headless-linux-amd64.tar.gz
-stat -c '%s' /path/to/recovered/prusa-2.9.7-headless-linux-amd64.tar.gz
-```
+Use the official upstream-approved Flathub app and its runtime dependencies,
+without rebuilding or repackaging its slicer binary. The container-bound
+install/upgrade and worker model must be adapted carefully:
 
-If and only if the recovered file matches both size and SHA-256:
+1. Resolve the `com.prusa3d.PrusaSlicer` x86_64 stable ref through a
+   GPG-verified Flathub repository and record its immutable OSTree commit,
+   reported app version, source repository and runtime dependencies.
+2. Create a private, versioned installation in MakerVault's engine-store
+   without requiring root writes at slicing time. Decide whether an
+   installation-only Flatpak invocation can export a trustworthy, read-only
+   runtime for the existing worker; **do not assume a Flatpak launcher
+   is interchangeable with a normal AppImage or executable**.
+3. Validate `flatpak run com.prusa3d.PrusaSlicer --help` and
+   `--export-gcode` on native test meshes with actual positive extrusion.
+   Test native 3MF painting and process settings, including the existing
+   Prusa parity fixtures, before enabling this as a production engine.
+4. Ensure network, sandbox, FUSE, UID 10001/10002, read-only mounts, model
+   transfer and output directory requirements are satisfied with no relaxed
+   worker privileges. The worker itself must remain network-isolated.
+5. Integrate installation, update, version switch, rollback and uninstall
+   into the **existing** MakerVault installer UI and signed engine-store
+   identity. Dynamic published versions must not be replaced with a single
+   hardcoded binary version.
+6. Preserve existing installed reviewed Prusa 2.9.7 engines through
+   migration until the official runtime is proven; never silently switch
+   users to an unverified runtime.
+7. Replace the missing-release installer catalogue and native CI references
+   only after the official runtime's actual CLI and worker acceptance pass.
 
-1. As a repository maintainer, upload the **unchanged original archive** to
-   a temporary GitHub release, for example `prusa-runtime-recovery-staging`.
-   Do not extract/recompress, rename the inner folder or substitute an
-   upstream AppImage.
-2. On **main**, run the manually dispatched
-   **Restore exact reviewed PrusaSlicer 2.9.7 release** workflow with
-   `source_release_tag=prusa-runtime-recovery-staging`.
-3. This workflow rechecks the pinned archive identity, safely unpacks it,
-   checks every manifest file and the binary digest, restores the expected
-   permanent release tag, and downloads the released asset again to verify.
-4. Run **PrusaSlicer reviewed bundle + isolated worker acceptance** from
-   GitHub Actions using `workflow_dispatch`. Require success through native
-   installer, worker, positive-extrusion and combined-feature acceptance
-   before closing issue #221.
-5. Independently test the normal UI's install, upgrade/switch, rollback and
-   uninstall operations, and update the issue's acceptance checklist.
+The legacy archive's SHA-256 and binary hash remain historical evidence,
+but are **not** valid pins for a Flatpak download or its OSTree commit.
 
-Do **not** close issue #221 merely because the recovery workflow itself
-exists. The restoration has not occurred until the permanent release asset
-is visible and its install and native CI checks pass.
+## Status
 
-## No byte-identical archive exists
+**Not yet resolved.** The existing source code and existing installed Prusa
+runtimes are not missing. The *distribution* for new installs is broken.
+A native official-Flatpak discovery/CLI probe is the first step; it is not
+itself a production installer repair. Issue #221 remains open until a fresh
+official-runtime install, worker-native slicer parity, full installer lifecycle
+and production catalog behaviour are validated.
 
-The existing pinned release cannot be restored from the source checkout or
-an installed executable alone. The alternative is to package a **new
-reviewed runtime** from a trusted upstream/runtime build with a **new
-release tag and new SHA-256 pins**. That requires independently checking the
-binary, profiles, executable dependencies and source provenance, then
-rerunning all pinned native acceptance and installer/update/rollback tests.
-Do not overwrite the old immutable `2.9.7/450d70d` identity.
-
-The ordinary worker contract and other slicer CI checks can remain active
-while recovery is outstanding. A successful worker-only run is not evidence
-that the broken native installer URL has been repaired.
+Do not close issue #221, merge a runtime change or declare parity from an
+upstream `--version` result alone.
