@@ -1,0 +1,73 @@
+name: PrusaSlicer official Flathub runtime feasibility
+
+# Experimental and intentionally separate from production installer/worker.
+# Verify how Prusa's current official Linux distribution behaves in CI
+# before migrating any installed engine or signed runtime identity.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/prusa-official-flatpak-probe.yml
+      - docs/development/PRUSA_221_RUNTIME_RECOVERY.md
+
+permissions:
+  contents: read
+
+jobs:
+  probe-official-prusa-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Flatpak tooling (not Prusa source build tooling)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends flatpak dbus-x11
+      - name: Install the official Flathub stable PrusaSlicer distribution
+        run: |
+          set -euo pipefail
+          flatpak remote-add --user --if-not-exists flathub \
+            https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive --assumeyes flathub \
+            com.prusa3d.PrusaSlicer
+      - name: Record publisher app version and immutable source commit
+        run: |
+          set -euo pipefail
+          app=com.prusa3d.PrusaSlicer
+          flatpak info --user "$app"
+          version="$(flatpak info --user --show-version "$app")"
+          commit="$(flatpak info --user --show-commit "$app")"
+          echo "Flathub app version: $version"
+          echo "Verified OSTree commit: $commit"
+          test -n "$commit"
+          # This test validates the 2.9.7 compatibility target only;
+          # dynamically discovering newer versions requires separate acceptance.
+          if [ "$version" != '2.9.7' ]; then
+            echo "::error::Official Flathub stable no longer supplies the pinned 2.9.7 target"
+            exit 1
+          fi
+      - name: Probe official slicer command-line availability without repackaging
+        run: |
+          set -euo pipefail
+          set +e
+          timeout 45s flatpak run --user --command=prusa-slicer \
+            com.prusa3d.PrusaSlicer --help > "$RUNNER_TEMP/prusa-help.txt" 2>&1
+          status=$?
+          set -e
+          head -c 6000 "$RUNNER_TEMP/prusa-help.txt"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::Official Flathub package did not provide a usable CLI in runner"
+            exit "$status"
+          fi
+          grep -q -- '--export-gcode' "$RUNNER_TEMP/prusa-help.txt" || {
+            echo "::error::Expected native slicing command not advertised"
+            exit 1
+          }
+      - name: Summarize integration boundary
+        run: |
+          echo 'Official Flathub deployment and CLI discovery passed.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'This is **NOT** a native slicing or signed worker acceptance result.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Before changing the production installer, qualify isolated read-only worker execution, real positive-E G-code, source painting, MMU/XL and version/rollback lifecycle.' >> "$GITHUB_STEP_SUMMARY"
