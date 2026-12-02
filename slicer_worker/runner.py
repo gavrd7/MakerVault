@@ -102,8 +102,14 @@ def prusa_command(binary: Path, workdir: Path) -> list[str]:
         raise WorkerError("Invalid placed-STL marker.")
     if placed.exists() and (not placed.is_file() or placed.read_bytes() != b"v1"):
         raise WorkerError("Invalid placed-STL marker.")
+    from .prusa_flatpak_launcher import (
+        PrusaFlatpakLaunchError, official_prusa_exec_prefix)
+    try:
+        executable = official_prusa_exec_prefix(binary)
+    except PrusaFlatpakLaunchError as exc:
+        raise WorkerError(str(exc)) from None
     return [
-        str(binary), "--load", str(profiles[0]), "--load", str(profiles[1]),
+        *executable, "--load", str(profiles[0]), "--load", str(profiles[1]),
         "--load", str(profiles[2]), "--export-gcode", "--output", str(output),
         *(["--dont-arrange"] if placed.exists() or model.suffix == ".3mf" else []), str(model),
     ]
