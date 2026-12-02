@@ -291,7 +291,6 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                 or model_format != "3mf" or filament_profiles is not None
                 or elegoo_seam_modifier_project or elegoo_colour_layer_project
                 or snapmaker_painted_project or elegoo_colour_support_project
-                or elegoo_seam_negative_project
                 or elegoo_colour_semantic_project is not None
                 or elegoo_multi_support_project or creality_native_project
                 or orca_streamed_plate or creality_model_stls is not None):
