@@ -21,7 +21,7 @@ class AnycubicWorkerContractTests(TestCase):
 
     def test_single_material_native_stl_is_admitted_to_shared_runner(self):
         decoded = _decode_payload(self.fixture())
-        self.assertEqual(decoded["engine"], "anycubicslicernext")
+        self.assertEqual(decoded["model"], b"fixture")
         self.assertEqual(decoded["model_format"], "stl")
 
     def test_rejects_unknown_version_and_unverified_combinations(self):
