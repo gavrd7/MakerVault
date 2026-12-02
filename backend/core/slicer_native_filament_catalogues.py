@@ -132,7 +132,7 @@ def search_native_filaments(engine, query="", *, brand="", version, offset=0,
         if not library_brand or (
             vendor == "OrcaFilamentLibrary" and
             row["sub_path"].startswith("filament/" + brand + "/"))
-        if not brand or vendor != "OrcaFilamentLibrary"
+        if generic_only or not brand or vendor != "OrcaFilamentLibrary"
         or library_brand or brand == "OrcaFilamentLibrary"
         or row["sub_path"].startswith("filament/" + brand + "/")
     ]
