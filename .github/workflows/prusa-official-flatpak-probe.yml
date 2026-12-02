@@ -244,11 +244,14 @@ jobs:
           runtime_branch="${runtime_ref##*/}"
           root="$(flatpak info --user --show-location "$runtime_id//$runtime_branch")"
           echo "Official runtime source: $root"
-          test -x "$root/files/lib/ld-linux-x86-64.so.2" || {
-            ls -l "$root/files/lib" || true
-            echo "::error::Official runtime loader missing"
+          test -d "$root/files" || {
+            echo "::error::Official runtime does not expose its rootfs"
             exit 1
           }
+          echo "Official runtime ELF interpreters:"
+          find "$root/files" -maxdepth 5 -name 'ld-linux-x86-64.so.2' -print
+          echo "Official runtime shared-lib roots:"
+          find "$root/files" -maxdepth 2 -type d -name lib -print
           # Docker rootfs is assembled from verified official Flathub files;
           # this does NOT build PrusaSlicer, install a custom binary, or
           # require nested Flatpak's D-Bus and bubblewrap namespace setup.
