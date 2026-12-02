@@ -261,10 +261,11 @@ def eligible_elegoo_paint_layers(objects, *, version, multimaterial):
 
 
 def eligible_elegoo_paint_infill(objects, *, version, multimaterial):
-    """Bounded real-CLI-qualified one-source paint + object infill setting.
+    """Bounded real-CLI-qualified single-channel paint + one object setting.
 
-    Official 1.5.3.5 A/B retained support, seam or fuzzy source-local paths
-    at both 5% and 60% infill. No other per-object process key is implied.
+    Native 1.5.3.5 A/B retained each painted effect at 5/60% infill and
+    wall_loops 1/5 while actual source extrusion changed. No mixed override
+    keys or additional painted channels are implied.
     """
     if (version != "1.5.3.5" or multimaterial is True
             or not isinstance(objects, (list, tuple)) or len(objects) != 1
@@ -279,7 +280,7 @@ def eligible_elegoo_paint_infill(objects, *, version, multimaterial):
             "support_paint", "seam_paint", "fuzzy_skin_paint"):
         return None
     overrides = obj.get("process_overrides")
-    if (not isinstance(overrides, dict) or set(overrides) != {"sparse_infill_density"}
+    if (not isinstance(overrides, dict) or set(overrides) not in ({"sparse_infill_density"}, {"wall_loops"})
             or obj.get("colour_paint") or obj.get("modifier_volumes")
             or obj.get("variable_layer_profile")):
         return None
@@ -295,7 +296,7 @@ def eligible_elegoo_paint_infill(objects, *, version, multimaterial):
         validated = validate_process_overrides(overrides)
     except (TypeError, ValueError, KeyError):
         return None
-    return channels[0] if set(validated) == {"sparse_infill_density"} else None
+    return channels[0] if set(validated) in ({"sparse_infill_density"}, {"wall_loops"}) else None
 
 
 def eligible_elegoo_seam_modifier(objects, *, version, multimaterial):
