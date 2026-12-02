@@ -37,7 +37,7 @@ def resolved_native_profile(profile, *, depth=0, seen=None):
         raise SlicerProfileError("Invalid native JSON profile.") from None
     if not isinstance(obj, dict):
         raise SlicerProfileError("Native profile must contain an object.")
-    _check_orca_json(raw.decode("utf-8-sig"))
+    _check_orca_json(raw.decode("utf-8-sig"), allow_inert_script_keys=profile.engine == "anycubicslicernext")
     parent_name = obj.get("inherits")
     if parent_name and (not isinstance(parent_name, str) or len(parent_name) > 200):
         raise SlicerProfileError("Native parent profile reference is invalid.")
@@ -63,7 +63,7 @@ def resolved_native_profile(profile, *, depth=0, seen=None):
     result = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     if len(result) > MAX_RESOLVED_BYTES:
         raise SlicerProfileError("Resolved native preset is too large.")
-    _check_orca_json(result.decode("utf-8"))
+    _check_orca_json(result.decode("utf-8"), allow_inert_script_keys=profile.engine == "anycubicslicernext")
     return result
 
 
