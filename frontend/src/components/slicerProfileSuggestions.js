@@ -114,8 +114,8 @@ export function suggestOfficialVendor(printer, vendors = []) {
  * Applies identically to every engine's manufacturer/model browser. */
 export function suggestOfficialModel(printer, models = []) {
   if (!printer || !Array.isArray(models) || !models.length) return "";
-  const normalized = value => words(value).replace(/\\b(?:combo|cfs|ams|bundle|printer)\\b/g, " ")
-    .replace(/\\s+/g, " ").trim();
+  const normalized = value => String(value || "").toLowerCase().replace(/[^a-z0-9.]+/g, " ").trim().replace(/\b(?:combo|cfs|ams|bundle|printer)\b/g, " ")
+    .replace(/\s+/g, " ").trim();
   const vendor = normalized(printer.manufacturer || printer.brand || "");
   const identity = normalized(printer.model || printer.name || "");
   if (!identity) return "";
@@ -131,9 +131,9 @@ export function suggestOfficialModel(printer, models = []) {
   const nozzle = Number(printer.nozzle_mm || printer.nozzle_diameter || 0.4);
   const candidates = models.filter(value => {
     const text = normalized(value);
-    const withoutNozzle = text.replace(/\\s+\\d+(?:\\.\\d+)?\\s*(?:mm\\s*)?nozzle\\b.*$/, "").trim();
-    const hasNozzle = /\\b\\d+(?:\\.\\d+)?\\s*(?:mm\\s*)?nozzle\\b/.test(text);
-    const declared = String(value).match(/\\b(\\d+(?:\\.\\d+)?)\\s*(?:mm\\s*)?nozzle\\b/i);
+    const withoutNozzle = text.replace(/\s+\d+(?:\.\d+)?\s*(?:mm\s*)?nozzle\b.*$/, "").trim();
+    const hasNozzle = /\b\d+(?:\.\d+)?\s*(?:mm\s*)?nozzle\b/.test(text);
+    const declared = String(value).match(/\b(\d+(?:\.\d+)?)\s*(?:mm\s*)?nozzle\b/i);
     return alternatives.includes(withoutNozzle) &&
       (!hasNozzle || (declared && Math.abs(Number(declared[1]) - nozzle) < 0.001));
   });
