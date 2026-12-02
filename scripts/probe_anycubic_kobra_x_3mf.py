@@ -9,11 +9,13 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import subprocess
+import shutil
 import zipfile
 from xml.etree import ElementTree as ET
 
 from probe_anycubic_kobra_x_slice import find_exact, resolved_preset
-from slicer_worker.orca_runner import run_orca
+from slicer_worker.orca_runner import run_orca, orca_command
 from slicer_worker.material_gcode_audit import verify_multi_material_output
 from slicer_worker.anycubic_material_audit import audit_kobra_x_four_object_deposition
 from slicer_worker.runner import WorkerError
@@ -108,6 +110,26 @@ def main():
             print("Anycubic 3MF runner finding:", type(exc).__name__,
                   str(exc)[:250], flush=True)
             accepted = False
+            # Research-only CLI diagnostics: rerun once with the same generated
+            # local test assets, capturing only known exit/validation markers.
+            # Do not widen production's fail-closed error reporting.
+            try:
+                shutil.rmtree(directory / "orca-output", ignore_errors=True)
+                command = orca_command(home / "squashfs-root/AppRun", directory,
+                                       native_family="anycubic")
+                trial = subprocess.run(command, cwd=directory,
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE, timeout=100, check=False)
+                print("Diagnostic 3MF CLI exit:", trial.returncode, flush=True)
+                lines = (trial.stderr + b"\\n" + trial.stdout).decode(
+                    "utf-8", errors="replace").splitlines()
+                allowed_words = ("error", "invalid", "3mf", "filament", "object",
+                                 "slice", "extruder", "plate", "preset", "config")
+                selected = [line.strip()[:280] for line in lines
+                            if any(w in line.lower() for w in allowed_words)]
+                print("3MF CLI validation markers:", selected[-12:], flush=True)
+            except (OSError, ValueError, WorkerError, subprocess.TimeoutExpired) as diagnostic:
+                print("3MF diagnostic unavailable:", type(diagnostic).__name__, flush=True)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
             summary.write("### Anycubic 4-material native MakerVault 3MF research\n\n")
             summary.write("- Unmodified community-packaged CLI; producer unapproved\n")
