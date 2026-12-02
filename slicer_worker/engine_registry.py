@@ -119,7 +119,9 @@ def configured_engines():
             continue
         if key == "snapmakerorca" and ((stored is None and version != "2.4.1") or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)):
             continue  # Legacy 2.4.1 remains supported; newer releases require installer provenance.
-        if key == "anycubicslicernext" and (stored is None or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", version)):\n            continue  # Only a separately verified managed store can admit the vendor runtime.\n        if key == "elegooslicer" and (stored is None or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", version)):
+        if key == "anycubicslicernext" and (stored is None or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", version)):
+            continue  # Only a separately verified managed store can admit the vendor runtime.
+        if key == "elegooslicer" and (stored is None or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", version)):
             continue  # Elegoo builds must originate from the verified installer store.
         if key == "bambustudio":
             if version == BAMBU_VERSION:
