@@ -85,3 +85,23 @@ The host installer currently assumes ELF AppImage extraction. An official
 DEB needs a distinct, audited extraction and resource-location adaptation,
 a versioned engine-store launcher, CLI acceptance fixtures and activation
 approval. Do not substitute a repackaged executable for this process.
+
+### Confirmed Linux CLI feasibility
+
+On GitHub Actions Ubuntu 24.04, the SHA-256-pinned community-packaged
+Anycubic Slicer Next **2.0.0.7** AppImage was extracted and its native
+`AppRun --help` command completed with **exit 0** using Xvfb. Actual output
+advertised `--slice`, `--load-settings`, `--load-filaments`,
+`--export-3mf`, `--paint-info`, `--arrange`, and `--ensure-on-bed`.
+This is direct evidence the **native CLI executable can start headlessly**,
+not evidence of a completed slice, Kobra X feature support or official
+distribution provenance.
+
+CI job run: https://github.com/gavrd7/MakerVault/actions/runs/46935073941
+
+Release checksum for the *community package*:
+`df56cbca6ff6a2b7c148b03e717e345ec2744285e4b841d7afc83ce8344ab5bf`.
+
+**Do not** add that community checksum to the official engine installer or
+mark this fork executable-verified until a SHA-pinned official vendor package
+is obtained and end-to-end native slicing fixtures pass.
