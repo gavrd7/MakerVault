@@ -62,6 +62,48 @@ def _elegoo_native_identity_placement(obj):
             and all(close(v, 100) for v in scales))
 
 
+def eligible_elegoo_verified_paint_transform(obj, *, channel, version, multimaterial):
+    """Native A/B qualification for upright 90-degree rotation or 120% scaling.
+
+    Restrict this exception to single-channel, single-material original source
+    masks. The existing facet, transform, collision and G-code checks apply.
+    """
+    if (version != "1.5.3.5" or multimaterial is True
+            or channel not in ("support_paint", "fuzzy_skin_paint")
+            or not isinstance(obj, dict)):
+        return False
+    from .slicer_snapmaker_adapter import semantic_channels
+    if (semantic_channels(obj) != (channel,)
+            or any(obj.get(k) for k in (
+                "colour_paint", "modifier_volumes", "variable_layer_profile",
+                "process_overrides"))):
+        return False
+    paint = obj.get(channel)
+    if (not isinstance(paint, dict) or paint.get("version") != 2
+            or paint.get("faces") or not isinstance(paint.get("regions"), list)
+            or not paint["regions"] or any(
+                not isinstance(r, dict) or r.get("slot") != 0
+                for r in paint["regions"])):
+        return False
+    import math
+    def close(value, expected):
+        return (type(value) in (int, float) and math.isfinite(value)
+                and abs(value - expected) <= 1e-6)
+    if (not close(obj.get("z_mm", 0), 0)
+            or obj.get("rotation_xyz_deg", [0, 0]) not in ([0, 0], [0.0, 0.0])):
+        return False
+    rotation = obj.get("rotation_deg", 0)
+    uniform = obj.get("scale_percent", 100)
+    xyz = obj.get("scale_xyz_percent", [uniform] * 3)
+    if (not isinstance(xyz, (list, tuple)) or len(xyz) != 3):
+        return False
+    if channel == "support_paint":
+        return (close(rotation, 90) and close(uniform, 100)
+                and all(close(x, 100) for x in xyz))
+    return (close(rotation, 0) and close(uniform, 120)
+            and all(close(x, 120) for x in xyz))
+
+
 def eligible_elegoo_multi_support(objects, *, version, multimaterial):
     """Only the two independent native 1.5.3.5 manual-support source masks.
 
@@ -283,7 +325,13 @@ def eligible_elegoo_seam_modifier(objects, *, version, multimaterial):
     except (TypeError, ValueError, KeyError):
         return False
     return (len(volumes) == 1 and volumes[0]["kind"] == "modifier"
-            and volumes[0]["shape"] in ("box", "cylinder", "sphere")
+            and (volumes[0]["shape"] in ("box", "cylinder", "sphere") or
+                 (volumes[0]["shape"] == "cone"
+                  and 20 <= volumes[0]["width_mm"] <= 24
+                  and 20 <= volumes[0]["depth_mm"] <= 24
+                  and volumes[0]["height_mm"] == 8
+                  and volumes[0]["x_mm"] == 0 and volumes[0]["y_mm"] == 0
+                  and volumes[0]["z_mm"] == 14))
             and volumes[0].get("coordinate_space") == "world"
             and volumes[0].get("rotation_xyz_deg") == [0.0, 0.0, 0.0]
             and volumes[0].get("scale_xyz_percent") == [100.0, 100.0, 100.0]
@@ -360,7 +408,13 @@ def eligible_elegoo_seam_negative(objects, *, version, multimaterial):
     except (TypeError, ValueError, KeyError):
         return False
     return (len(volumes) == 1 and volumes[0]["kind"] == "negative"
-            and volumes[0]["shape"] in ("box", "cylinder", "cone") and volumes[0]["settings"] == {}
+            and (volumes[0]["shape"] in ("box", "cylinder", "cone") or
+                 (volumes[0]["shape"] == "sphere"
+                  and volumes[0]["width_mm"] == 6
+                  and volumes[0]["depth_mm"] == 6
+                  and volumes[0]["height_mm"] == 8
+                  and volumes[0]["x_mm"] == 0 and volumes[0]["y_mm"] == 0
+                  and volumes[0]["z_mm"] == 14)) and volumes[0]["settings"] == {}
             and volumes[0].get("coordinate_space") == "world"
             and volumes[0].get("rotation_xyz_deg") == [0.0, 0.0, 0.0]
             and volumes[0].get("scale_xyz_percent") == [100.0, 100.0, 100.0])
