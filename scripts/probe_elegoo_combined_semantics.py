@@ -13,16 +13,39 @@ from core.slicer_material_gcode_audit import MaterialGcodeAuditError
 from core.slicer_plate_3mf import build_plate_3mf
 from core.slicer_snapmaker_semantic_process import apply_semantic_modes
 from scripts.build_snapmaker_semantic_fixture import make
+from core.slicer_plate_3mf import _triangles
 from scripts.probe_elegoo_native import native_profiles
 from slicer_worker.orca_runner import run_orca
 from slicer_worker.three_mf_validation import validate_worker_3mf
 
 BED = {"bed_width": 220, "bed_depth": 220}
 MODES = {"support-fuzzy": ("support_paint", "fuzzy_skin_paint"),
-         "seam-fuzzy": ("seam_paint", "fuzzy_skin_paint")}
+         "seam-fuzzy": ("seam_paint", "fuzzy_skin_paint"),
+         "support-seam": ("support_paint", "seam_paint"),
+         "support-seam-fuzzy": ("support_paint", "seam_paint", "fuzzy_skin_paint")}
 
 
 def combined_source(kind):
+    if kind in ("support-seam", "support-seam-fuzzy"):
+        _, (item, mesh) = make("support-fuzzy", preserve_native_placement=True,
+                               full_facet=True, return_source=True)
+        # The T-bracket source is centered in XY and starts at Z=0.
+        # Paint the back wall, independently of the right underside support
+        # mask and the existing front-wall fuzzy mask.
+        triangles = list(_triangles(mesh))
+        lower = [min(v[a] for tri in triangles for v in tri) for a in range(3)]
+        upper = [max(v[a] for tri in triangles for v in tri) for a in range(3)]
+        origin = ((lower[0]+upper[0])/2, (lower[1]+upper[1])/2, lower[2])
+        patches = [{"face": i, "polygon": [[v[a]-origin[a] for a in range(3)] for v in tri]}
+                   for i, tri in enumerate(triangles)
+                   if all(abs(v[1]-upper[1]) < 1e-6 for v in tri)]
+        if not patches:
+            raise ValueError("No independent back-wall seam facets.")
+        item["seam_paint"] = {"version": 2, "signature": item["support_paint"]["signature"],
+                              "regions": [{"slot": 0, "patches": patches}]}
+        if kind == "support-seam":
+            item.pop("fuzzy_skin_paint")
+        return item, mesh
     if kind == "support-fuzzy":
         return make(kind, preserve_native_placement=True, full_facet=True,
                     return_source=True)[1]
