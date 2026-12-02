@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from slicer_worker.prusa_flatpak_distribution import (
-    ensure_flathub, parse_official_prusa_release)
+    discover_official_prusa_versions, ensure_flathub, parse_official_prusa_release)
 
 
 def info(**replacements):
@@ -45,6 +45,34 @@ class OfficialPrusaCatalogueTests(unittest.TestCase):
             parse_official_prusa_release(info() + "\nVersion: 3.0.0")
         with self.assertRaises(ValueError):
             parse_official_prusa_release("")
+
+    def test_signed_commit_history_offers_distinct_published_versions(self):
+        current = parse_official_prusa_release(info())
+        old_commit = "c" * 64
+        old = parse_official_prusa_release(info(Version="2.9.6", Commit=old_commit))
+        history = ("Commit: " + current["bundle_sha256"] + "\\n"
+                   "Commit: " + old_commit + "\\n"
+                   "Commit: " + old_commit + "\\n")
+        with TemporaryDirectory() as temporary:
+            with patch("slicer_worker.prusa_flatpak_distribution.discover_official_prusa",
+                       return_value=current), patch(
+                       "slicer_worker.prusa_flatpak_distribution.run_flatpak") as invoke:
+                invoke.side_effect = [
+                    history, info(Version="2.9.6", Commit=old_commit)]
+                rows = discover_official_prusa_versions(Path(temporary))
+        self.assertEqual([row["version"] for row in rows], ["2.9.7", "2.9.6"])
+        self.assertEqual(rows[1]["bundle_sha256"], old_commit)
+        self.assertEqual(invoke.call_count, 2)
+
+    def test_missing_historical_commits_never_block_verified_current_version(self):
+        current = parse_official_prusa_release(info())
+        with TemporaryDirectory() as temporary:
+            with patch("slicer_worker.prusa_flatpak_distribution.discover_official_prusa",
+                       return_value=current), patch(
+                       "slicer_worker.prusa_flatpak_distribution.run_flatpak",
+                       side_effect=ValueError("pruned")):
+                rows = discover_official_prusa_versions(Path(temporary))
+        self.assertEqual(rows, [current])
 
     def test_existing_untrusted_flathub_remote_is_rejected(self):
         with TemporaryDirectory() as temporary:
