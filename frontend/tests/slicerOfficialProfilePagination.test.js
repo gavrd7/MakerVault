@@ -64,3 +64,16 @@ test("official profile search modal opens before slow installer discovery", () =
   assert.ok(open.indexOf('setProfileModal("search")') < open.indexOf('await apiFetch("/api/printing/slicer/engines/operations/")'));
   assert.match(workbench, /Checking the active slicer version and its matching profile catalogue/);
 });
+
+test("engine installs and removals refresh version, capability and native profile state", () => {
+  const manager=fs.readFileSync(path.resolve(dir,"../src/components/SlicerEngineManager.jsx"),"utf8");
+  assert.match(manager,/JSON\.stringify\(result\.installed_versions \|\| \{\}\)/);
+  assert.match(manager,/current !== lastInstalledSnapshot\.current/);
+  assert.match(manager,/onChanged\?\.\(\)/);
+  assert.match(workbench,/onChanged=\{refreshEngineInstallation\}/);
+  assert.match(workbench,/apiFetch\("\/api\/printing\/slicer\/engines\/"\)/);
+  assert.match(workbench,/apiFetch\("\/api\/printing\/slicer\/profiles\/"\)/);
+  assert.match(workbench,/setWorkerConfigured\(catalogue\.worker_configured === true\)/);
+  assert.match(workbench,/setProfiles\(native\.profiles \|\| \[\]\)/);
+  assert.match(workbench,/engine_version: active,/);
+});
