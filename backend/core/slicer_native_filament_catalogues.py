@@ -114,7 +114,7 @@ def search_native_filaments(engine, query="", *, brand="", version, offset=0,
                           item for item in vendors if item != GENERIC_FILAMENT_BRAND
                       ])
     has_library = "OrcaFilamentLibrary" in source_vendors
-    library_brand = bool(brand and brand not in source_vendors)
+    library_brand = bool(brand and not generic_only and brand not in source_vendors)
     chosen = (list(source_vendors) if generic_only else
               [("OrcaFilamentLibrary" if library_brand else brand)]
               if brand and (not has_library or library_brand) else
