@@ -5,19 +5,43 @@ import uuid
 from unittest import TestCase
 from unittest.mock import patch
 
-from scripts.probe_elegoo_spatial_paint import source
-from core.slicer_plate_3mf import build_plate_3mf
 from slicer_worker.elegoo_multi_semantic_validation import validate_elegoo_multi_semantic_3mf
 from slicer_worker.runner import WorkerError
 from slicer_worker.service import _decode_payload
 
 
 def fixture(kinds):
-    rows = [source(kind, index, (-42, 42)[index], {})[0]
-            for index, kind in enumerate(kinds)]
-    return build_plate_3mf(rows, bed_width=220, bed_depth=220,
-                           preserve_native_object_placement=True)
-
+    """Two tiny native-painted meshes, with no backend/Django test dependency."""
+    import io
+    import zipfile
+    from xml.etree import ElementTree as ET
+    from slicer_worker.three_mf_validation import CORE_NS
+    tags = {"seam": "paint_seam", "fuzzy": "paint_fuzzy_skin",
+            "support": "paint_supports"}
+    ET.register_namespace("", CORE_NS)
+    root = ET.Element("{%s}model" % CORE_NS, {"unit": "millimeter"})
+    resources = ET.SubElement(root, "{%s}resources" % CORE_NS)
+    build = ET.SubElement(root, "{%s}build" % CORE_NS)
+    for index, kind in enumerate(kinds):
+        element = ET.SubElement(resources, "{%s}object" % CORE_NS,
+                                {"id": str(index + 1), "type": "model"})
+        mesh = ET.SubElement(element, "{%s}mesh" % CORE_NS)
+        vertices = ET.SubElement(mesh, "{%s}vertices" % CORE_NS)
+        for x, y, z in ((0, 0, 0), (10, 0, 0), (0, 10, 0), (0, 0, 10)):
+            ET.SubElement(vertices, "{%s}vertex" % CORE_NS,
+                          {"x": str(x), "y": str(y), "z": str(z)})
+        triangles = ET.SubElement(mesh, "{%s}triangles" % CORE_NS)
+        ET.SubElement(triangles, "{%s}triangle" % CORE_NS,
+                      {"v1": "0", "v2": "1", "v3": "2", tags[kind]: "4"})
+        ET.SubElement(triangles, "{%s}triangle" % CORE_NS,
+                      {"v1": "0", "v2": "1", "v3": "3"})
+        ET.SubElement(build, "{%s}item" % CORE_NS,
+                      {"objectid": str(index + 1),
+                       "transform": "1 0 0 0 1 0 0 0 1 %s 110 0" % (60 + 80 * index)})
+    memory = io.BytesIO()
+    with zipfile.ZipFile(memory, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("3D/3dmodel.model", ET.tostring(root, encoding="utf-8"))
+    return memory.getvalue()
 
 def request(raw, *, support=False):
     enc = lambda data: base64.b64encode(data).decode()
@@ -51,9 +75,7 @@ class ElegooIndependentPaintContractTests(TestCase):
         for kinds in (("support", "support"), ("fuzzy", "seam")):
             with self.subTest(kinds=kinds), self.assertRaises(WorkerError):
                 validate_elegoo_multi_semantic_3mf(fixture(kinds))
-        one = source("seam", 0, -42, {})[0]
-        archive = build_plate_3mf([one], bed_width=220, bed_depth=220,
-                                  preserve_native_object_placement=True)
+        archive = fixture(("seam",))
         with self.assertRaises(WorkerError):
             validate_elegoo_multi_semantic_3mf(archive)
 
