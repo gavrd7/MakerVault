@@ -11,7 +11,7 @@ from slicer_worker.service import _decode_payload
 
 
 def fixture(kinds):
-    """Two tiny native-painted meshes, with no backend/Django test dependency."""
+    """Small independent painted meshes, without backend/Django dependencies."""
     import io
     import zipfile
     from xml.etree import ElementTree as ET
@@ -57,13 +57,14 @@ def request(raw, *, support=False):
 
 
 class ElegooIndependentPaintContractTests(TestCase):
-    def test_exact_three_paired_source_combinations_are_admitted(self):
+    def test_exact_source_pair_and_triple_combinations_are_admitted(self):
         for kinds in (("seam", "seam"), ("fuzzy", "fuzzy"),
-                      ("support", "seam"), ("seam", "support")):
+                      ("support", "seam"), ("seam", "support"),
+                      ("seam", "support", "fuzzy")):
             with self.subTest(kinds=kinds):
                 archive = fixture(kinds)
                 qualified = validate_elegoo_multi_semantic_3mf(archive)
-                self.assertEqual(len(qualified), 2)
+                self.assertEqual(len(qualified), len(kinds))
                 with patch("slicer_worker.service.validate_worker_3mf") as validator:
                     decoded = _decode_payload(request(
                         archive, support="support" in kinds))
@@ -72,7 +73,10 @@ class ElegooIndependentPaintContractTests(TestCase):
                     archive, native_tool_count=None, snapmaker_single_material=True)
 
     def test_single_source_and_unqualified_pair_do_not_enable_contract(self):
-        for kinds in (("support", "support"), ("fuzzy", "seam")):
+        for kinds in (("support", "support"), ("fuzzy", "seam"),
+                      ("support", "seam", "fuzzy"),
+                      ("fuzzy", "support", "seam"),
+                      ("seam", "support", "support")):
             with self.subTest(kinds=kinds), self.assertRaises(WorkerError):
                 validate_elegoo_multi_semantic_3mf(fixture(kinds))
         archive = fixture(("seam",))
@@ -92,7 +96,10 @@ class ElegooIndependentPaintContractTests(TestCase):
                 _decode_payload({**correct, **changes})
 
     def test_support_requires_native_manual_mode(self):
-        original = request(fixture(("support", "seam")), support=True)
+        for kinds in (("support", "seam"), ("seam", "support", "fuzzy")):
+            original = request(fixture(kinds), support=True)
+            self.assertTrue(_decode_payload(original)["elegoo_multi_semantic_project"])
+        original = request(fixture(("seam", "support", "fuzzy")), support=True)
         for process in (b'{}', b'{"enable_support":"0","support_type":"normal(manual)"}',
                         b'{"enable_support":"1","support_type":"normal(auto)"}'):
             with self.subTest(process=process), self.assertRaises(WorkerError):
