@@ -67,7 +67,7 @@ class ElegooFuzzySourceAuditTests(SimpleTestCase):
         item = {**item, "scale_percent": 120,
                 "scale_xyz_percent": [120, 120, 120]}
         original = gcode().decode()
-        scaled = re.sub(r"([XY])(-?\\d+(?:\\.\\d+)?)",
+        scaled = re.sub(r"([XY])(-?\d+(?:\.\d+)?)",
                         lambda m: m.group(1) + str(round(
                             110 + (float(m.group(2)) - 110) * 1.2, 4)),
                         original).encode()
