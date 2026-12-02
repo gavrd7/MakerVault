@@ -441,7 +441,7 @@ def _validate_plate_execution(job):
         )
     from .slicer_elegoo_combined import (
         eligible_canvas_colour_support, eligible_elegoo_multi_support,
-        eligible_elegoo_combined_semantics, eligible_canvas_colour_semantic,
+        eligible_elegoo_multi_semantic, eligible_elegoo_combined_semantics, eligible_canvas_colour_semantic,
         eligible_elegoo_paint_layers, eligible_elegoo_paint_infill,
         eligible_elegoo_seam_modifier, eligible_elegoo_colour_layers,
         eligible_elegoo_seam_negative)
@@ -456,6 +456,9 @@ def _validate_plate_execution(job):
         eligible_elegoo_multi_support(
             objects, version=job.engine_version,
             multimaterial=settings.get("multi_material_test")))
+    elegoo_multi_semantic = (job.engine == "elegooslicer" and
+        eligible_elegoo_multi_semantic(objects, version=job.engine_version,
+            multimaterial=settings.get("multi_material_test")))
     if job.engine == "elegooslicer" and objects:
         from .slicer_support_painting import validate_support_paint
         from .slicer_snapmaker_adapter import semantic_channels
@@ -467,7 +470,7 @@ def _validate_plate_execution(job):
                 continue
             try:
                 if (job.engine_version != "1.5.3.5" or
-                        (len(objects) != 1 and not elegoo_multi_support)
+                        (len(objects) != 1 and not (elegoo_multi_support or elegoo_multi_semantic))
                         or (settings.get("multi_material_test") is True
                             and not (elegoo_combined_colour_support or elegoo_canvas_semantic))
                         or (len(channels) != 1 and not eligible_elegoo_combined_semantics(
@@ -528,7 +531,7 @@ def _validate_plate_execution(job):
                                job.engine_version == "2.9.7" and
                                2 <= len(objects) <= 12)
         if ((len(objects) != 1 and not (
-                    prusa_multi_support or snapmaker_group or elegoo_multi_support)) or
+                    prusa_multi_support or snapmaker_group or elegoo_multi_support or elegoo_multi_semantic)) or
                 (settings.get("multi_material_test") and
                  job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"}
                  and not elegoo_combined_colour_support)):
@@ -541,7 +544,7 @@ def _validate_plate_execution(job):
             except (ValueError, TypeError) as exc:
                 raise SlicerExecutionError(str(exc)) from exc
         for item in (objects if (
-                prusa_multi_support or snapmaker_group or elegoo_multi_support)
+                prusa_multi_support or snapmaker_group or elegoo_multi_support or elegoo_multi_semantic)
                 else objects[:1]):
             overrides = item.get("process_overrides") or {}
             if overrides and job.engine != "snapmakerorca" and not (job.engine == "elegooslicer" and
@@ -577,14 +580,14 @@ def _validate_plate_execution(job):
         prusa_multi_seam = (job.engine == "prusaslicer" and
                             job.engine_version == "2.9.7" and
                             2 <= len(objects) <= 200)
-        if ((len(objects) != 1 and not (prusa_multi_seam or snapmaker_group)) or
+        if ((len(objects) != 1 and not (prusa_multi_seam or snapmaker_group or elegoo_multi_semantic)) or
                 (settings.get("multi_material_test") and
                  job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"} and not elegoo_canvas_semantic)):
             raise SlicerExecutionError(
                 "Seam painting requires one model (Prusa supports independent multi-model seam audit).")
         if job.engine == "prusaslicer":
             from .slicer_prusa_seam_audit import prusa_qualified_seam_direction
-        for item in (objects if prusa_multi_seam or snapmaker_group else objects[:1]):
+        for item in (objects if prusa_multi_seam or snapmaker_group or elegoo_multi_semantic else objects[:1]):
             if not (item.get("seam_paint") or {}).get("regions"):
                 continue
             if job.engine == "prusaslicer":
@@ -620,7 +623,7 @@ def _validate_plate_execution(job):
                 "Native fuzzy skin painting test requires OrcaSlicer 2.5.0 or Creality Print 7.3.x CFS test mode.")
         prusa_multi_fuzzy = (job.engine == "prusaslicer" and
                             job.engine_version == "2.9.7" and 2 <= len(objects) <= 200)
-        if ((len(objects) != 1 and not (prusa_multi_fuzzy or snapmaker_group)) or
+        if ((len(objects) != 1 and not (prusa_multi_fuzzy or snapmaker_group or elegoo_multi_semantic)) or
                 (settings.get("multi_material_test") and
                  job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"} and not elegoo_canvas_semantic)):
             raise SlicerExecutionError(
@@ -629,7 +632,7 @@ def _validate_plate_execution(job):
                                      for row in objects):
             raise SlicerExecutionError(
                 "Prusa 2.9.7 multi-model fuzzy skin requires at least one painted model.")
-        for item in (objects if prusa_multi_fuzzy or snapmaker_group else objects[:1]):
+        for item in (objects if prusa_multi_fuzzy or snapmaker_group or elegoo_multi_semantic else objects[:1]):
             if item.get("process_overrides") and job.engine != "snapmakerorca" and not (job.engine == "elegooslicer" and
                     eligible_elegoo_paint_infill(objects, version=job.engine_version,
                                                 multimaterial=settings.get("multi_material_test"))):
@@ -1107,7 +1110,7 @@ def process_queued_job(job_id):
             }
         from .slicer_elegoo_combined import (
             eligible_canvas_colour_support, eligible_elegoo_multi_support,
-            eligible_canvas_colour_semantic, eligible_elegoo_seam_modifier,
+            eligible_elegoo_multi_semantic, eligible_canvas_colour_semantic, eligible_elegoo_seam_modifier,
             eligible_elegoo_colour_layers, eligible_elegoo_seam_negative)
         elegoo_canvas_semantic = (eligible_canvas_colour_semantic(
             plate, version=job.engine_version, multimaterial=is_multi_test)
@@ -1120,6 +1123,9 @@ def process_queued_job(job_id):
             job.engine == "elegooslicer" and
             eligible_elegoo_multi_support(
                 plate, version=job.engine_version, multimaterial=is_multi_test))
+        elegoo_multi_semantic = (job.engine == "elegooslicer" and
+            eligible_elegoo_multi_semantic(plate, version=job.engine_version,
+                multimaterial=is_multi_test))
         elegoo_support = "support_paint" in elegoo_semantic_channels
         snapmaker_semantic = None
         if job.engine == "snapmakerorca" and plate:
@@ -1157,7 +1163,7 @@ def process_queued_job(job_id):
                         raise SlicerExecutionError("A plate STL has changed since import.")
                     verified_sources[asset_id] = raw
                 source_models.append((item, verified_sources[asset_id]))
-            if elegoo_multi_support:
+            if elegoo_multi_support or elegoo_multi_semantic:
                 # Two correct-looking support paths cannot independently
                 # certify masks that occupy the same physical source columns.
                 # Reuse MakerVault's exact transformed semantic target audit.
@@ -1702,6 +1708,7 @@ def process_queued_job(job_id):
                 eligible_elegoo_seam_negative(
                     plate, version=job.engine_version, multimaterial=is_multi_test)) else {}),
             **({"elegoo_multi_support_project": True} if elegoo_multi_support else {}),
+            **({"elegoo_multi_semantic_project": True} if elegoo_multi_semantic else {}),
             **({"prusa_placed_stl": True} if prusa_placed_stl else {}),
         )
         if material_result is not None:
@@ -1745,7 +1752,7 @@ def process_queued_job(job_id):
             stage = "auditing native Elegoo support paint source regions"
             width, depth = trusted_plate_dimensions(job.printer_profile)
             try:
-                for source in (source_models if elegoo_multi_support else source_models[:1]):
+                for source in (source_models if (elegoo_multi_support or elegoo_multi_semantic) else source_models[:1]):
                     blocked = {region["slot"] for region in
                                (source[0].get("support_paint") or {}).get("regions", [])} == {1}
                     if blocked:
@@ -1771,18 +1778,22 @@ def process_queued_job(job_id):
                     # Audit the *printed nozzle* location, not the firmware
                     # carriage coordinate; do not weaken the locality limit.
                     nozzle_offset = elegoo_seam_tool_offset(profiles[0])
-                    audit_elegoo_seam(
-                        output, source_models[0],
-                        bed_width=width, bed_depth=depth,
-                        nozzle_xy_offset=nozzle_offset,
-                        **({"base_tool": material_result["native_tool_indices"][0]} if elegoo_canvas_semantic else {}))
+                    for index, source in enumerate(source_models if elegoo_multi_semantic else source_models[:1]):
+                        if not (source[0].get("seam_paint") or {}).get("regions"):
+                            continue
+                        audit_elegoo_seam(
+                            output, source, bed_width=width, bed_depth=depth,
+                            nozzle_xy_offset=nozzle_offset,
+                            **({"base_tool": material_result["native_tool_indices"][index]} if elegoo_canvas_semantic else {}))
                 if "fuzzy_skin_paint" in elegoo_semantic_channels:
                     from .slicer_elegoo_fuzzy_audit import audit_elegoo_fuzzy_region
                     from .slicer_elegoo_seam_offset import elegoo_seam_tool_offset
-                    audit_elegoo_fuzzy_region(
-                        output, source_models[0],
-                        bed_width=width, bed_depth=depth,
-                        nozzle_xy_offset=elegoo_seam_tool_offset(profiles[0]))
+                    for source in source_models if elegoo_multi_semantic else source_models[:1]:
+                        if not (source[0].get("fuzzy_skin_paint") or {}).get("regions"):
+                            continue
+                        audit_elegoo_fuzzy_region(
+                            output, source, bed_width=width, bed_depth=depth,
+                            nozzle_xy_offset=elegoo_seam_tool_offset(profiles[0]))
             except (ValueError, MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError(
                     "Native Elegoo G-code failed the painted-source seam/fuzzy audit.") from exc
