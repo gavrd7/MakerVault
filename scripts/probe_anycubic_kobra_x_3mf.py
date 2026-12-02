@@ -15,6 +15,7 @@ from xml.etree import ElementTree as ET
 from probe_anycubic_kobra_x_slice import find_exact, resolved_preset
 from slicer_worker.orca_runner import run_orca
 from slicer_worker.material_gcode_audit import verify_multi_material_output
+from slicer_worker.anycubic_material_audit import audit_kobra_x_four_object_deposition
 from slicer_worker.runner import WorkerError
 
 NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
@@ -100,6 +101,8 @@ def main():
             audited = verify_multi_material_output(gcode, {0, 1, 2, 3})
             print("MakerVault native 3MF status:", result["status"], flush=True)
             print("Four-tool moving extrusion:", audited, flush=True)
+            per_model = audit_kobra_x_four_object_deposition(gcode)
+            print("Four source-local tool deposits:", per_model["model_tool_positive_moves"], flush=True)
             accepted = audited and len(gcode) > 1000
         except (WorkerError, OSError, ValueError) as exc:
             print("Anycubic 3MF runner finding:", type(exc).__name__,
