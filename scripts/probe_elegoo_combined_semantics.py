@@ -60,15 +60,20 @@ def combined_source(kind):
 
 
 def slice_case(runtime, presets, source, modes):
-    project = build_plate_3mf([source], **BED, preserve_native_object_placement=True)
-    validate_worker_3mf(project)
+    sources = source if isinstance(source, list) else [source]
+    grouped = len(sources) > 1
+    project = build_plate_3mf(sources, **BED, preserve_native_object_placement=True)
+    validate_worker_3mf(project, snapmaker_single_material=grouped)
     with tempfile.TemporaryDirectory(prefix="elegoo-combined-paint-") as tmp:
         folder = Path(tmp)
         (folder / "input.3mf").write_bytes(project)
+        if grouped:
+            # Offline-only reuse of the existing grouped native dialect.
+            (folder / "snapmaker-runtime.marker").write_bytes(b"v1")
         for kind, original in presets.items():
             profile = dict(original)
             if kind == "process":
-                apply_semantic_modes(profile, [source[0]], set(modes))
+                apply_semantic_modes(profile, [item for item, _ in sources], set(modes))
             (folder / (kind + ".json")).write_text(
                 json.dumps(profile, separators=(",", ":")), encoding="utf-8")
         result = run_orca(runtime, folder, timeout_seconds=180)
