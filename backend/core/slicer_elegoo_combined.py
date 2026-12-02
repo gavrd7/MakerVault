@@ -219,7 +219,7 @@ def eligible_elegoo_paint_infill(objects, *, version, multimaterial):
 
 
 def eligible_elegoo_seam_modifier(objects, *, version, multimaterial):
-    """Native-qualified single enforcer and positive world-space box modifier."""
+    """Native-qualified seam enforcer with box/cylinder/sphere infill modifier."""
     if (version != "1.5.3.5" or multimaterial is True
             or not isinstance(objects, (list, tuple)) or len(objects) != 1
             or not isinstance(objects[0], dict)):
@@ -245,7 +245,7 @@ def eligible_elegoo_seam_modifier(objects, *, version, multimaterial):
     except (TypeError, ValueError, KeyError):
         return False
     return (len(volumes) == 1 and volumes[0]["kind"] == "modifier"
-            and volumes[0]["shape"] == "box"
+            and volumes[0]["shape"] in ("box", "cylinder", "sphere")
             and volumes[0].get("coordinate_space") == "world"
             and volumes[0].get("rotation_xyz_deg") == [0.0, 0.0, 0.0]
             and volumes[0].get("scale_xyz_percent") == [100.0, 100.0, 100.0]
@@ -290,7 +290,7 @@ def eligible_elegoo_colour_layers(objects, *, version, multimaterial):
 
 
 def eligible_elegoo_seam_negative(objects, *, version, multimaterial):
-    """Conditional one-box negative seam path; post-slice audits must pass.
+    """Conditional box/cylinder/cone negative seam path; all post-slice audits must pass.
 
     Native v1.5.3.5 retained 88/89 original seams on an 8mm interior cut
     but only 49/89 on a larger cut. Do not promise universal seam placement.
@@ -322,7 +322,7 @@ def eligible_elegoo_seam_negative(objects, *, version, multimaterial):
     except (TypeError, ValueError, KeyError):
         return False
     return (len(volumes) == 1 and volumes[0]["kind"] == "negative"
-            and volumes[0]["shape"] == "box" and volumes[0]["settings"] == {}
+            and volumes[0]["shape"] in ("box", "cylinder", "cone") and volumes[0]["settings"] == {}
             and volumes[0].get("coordinate_space") == "world"
             and volumes[0].get("rotation_xyz_deg") == [0.0, 0.0, 0.0]
             and volumes[0].get("scale_xyz_percent") == [100.0, 100.0, 100.0])
