@@ -1113,16 +1113,40 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         (item.scale_xyz_percent||[100,100,100]).every(v=>Math.abs(Number(v)-100)<0.000001) &&
         (item.rotation_xyz_deg||[0,0]).every(v=>Math.abs(Number(v))<0.000001)
       );
+    const elegooMultiSemantic = sliceNow && !offlineMultiMaterial &&
+      form.engine==="elegooslicer" && form.engine_version==="1.5.3.5" &&
+      plateObjects.length===2 && (() => {
+        const channels=plateObjects.map(item=>["support_paint","seam_paint","fuzzy_skin_paint"]
+          .filter(key=>item[key]?.regions?.length));
+        const permitted=[
+          "seam_paint,seam_paint", "fuzzy_skin_paint,fuzzy_skin_paint",
+          "support_paint,seam_paint", "seam_paint,support_paint"];
+        return permitted.includes(channels.map(group=>group.join(",")).join(",")) &&
+          plateObjects.every((item,i)=>
+            item[channels[i][0]]?.version===2 &&
+            item[channels[i][0]].regions.every(region=>region.slot===0) &&
+            !Object.keys(item[channels[i][0]]?.faces||{}).length &&
+            !(item.colour_paint?.regions||[]).length &&
+            !Object.keys(item.colour_paint?.faces||{}).length &&
+            !(item.variable_layer_profile?.bands||[]).length &&
+            !(item.modifier_volumes||[]).length &&
+            !Object.keys(item.process_overrides||{}).length &&
+            Math.abs(Number(item.rotation_deg||0))<0.000001 &&
+            Math.abs(Number(item.z_mm||0))<0.000001 &&
+            Math.abs(Number(item.scale_percent??100)-100)<0.000001 &&
+            (item.scale_xyz_percent||[100,100,100]).every(v=>Math.abs(Number(v)-100)<0.000001) &&
+            (item.rotation_xyz_deg||[0,0]).every(v=>Math.abs(Number(v))<0.000001));
+      })();
     if (sliceNow && projectPlates.some(plate=>plate.objects.some(item=>item.support_paint?.regions?.length)) &&
         !((form.engine==="orcaslicer" && form.engine_version==="2.5.0") ||
           (form.engine==="elegooslicer" && form.engine_version==="1.5.3.5" &&
-            (elegooMultiSupport || (plateObjects.length===1 &&
+            (elegooMultiSupport || elegooMultiSemantic || (plateObjects.length===1 &&
               (!offlineMultiMaterial || elegooCombinedSupport)))) ||
           (form.engine==="crealityprint" && form.engine_version.startsWith("7.3.") &&
            crealityMaterialTest && plateObjects.length===1 &&
            (plateObjects[0].colour_paint?.regions || []).length>0) ||
           (form.engine==="prusaslicer" && prusaNativeOffline))) {
-      setError("Native painted-support slicing requires a qualified engine and supported material configuration. Elegoo Slicer 1.5.3.5 supports one source-painted model, two independent manual support-painted models, or one two-/four-colour model with a disjoint manual support enforcer. Other mixed paint configurations remain unqualified.");
+      setError("Native painted-support slicing requires a qualified engine and supported material configuration. Elegoo Slicer 1.5.3.5 supports one source-painted model, two independently painted seam/fuzzy models, one support-painted plus one seam-painted model, two independent manual support-painted models, or one two-/four-colour model with a disjoint manual support enforcer. Other mixed paint configurations remain unqualified.");
       return;
     }
     if (sliceNow && !offlineMultiMaterial && projectPlates.some(plate=>plate.objects.some(item=>
