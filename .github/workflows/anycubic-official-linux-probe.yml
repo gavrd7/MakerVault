@@ -6,7 +6,10 @@ on:
     paths:
       - "slicer_worker/anycubic_*.py"
       - "slicer_worker/tests/test_anycubic_*.py"
-      - "scripts/probe_anycubic_official_linux.py"
+      - "scripts/probe_anycubic_*.py"
+      - "slicer_worker/orca_runner.py"
+      - "slicer_worker/three_mf_validation.py"
+      - "slicer_worker/material_gcode_audit.py"
       - ".github/workflows/anycubic-official-linux-probe.yml"
 
 permissions:
