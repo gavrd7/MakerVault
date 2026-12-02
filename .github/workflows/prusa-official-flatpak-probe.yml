@@ -92,6 +92,7 @@ jobs:
           # Flatpak grants access only to the exact ephemeral fixture folder;
           # this does not modify production worker privileges or mounts.
           timeout 180s flatpak run --user \
+            --unshare=network --nofilesystem=home \
             --filesystem="$PRUSA_PROBE_DIR" \
             --command=prusa-slicer com.prusa3d.PrusaSlicer \
             --export-gcode --output "$PRUSA_PROBE_DIR/cube.gcode" \
@@ -100,17 +101,16 @@ jobs:
           python3 - <<'PY'
           import os
           from pathlib import Path
-          content=(Path(os.environ["PRUSA_PROBE_DIR"])/"cube.gcode").read_text(
-              encoding="utf-8",errors="replace")
-          moves=[row for row in content.splitlines()
-                 if row.startswith(("G1 ","G01 ")) and " E" in row]
-          if len(moves)<20:
-              raise SystemExit("Native Prusa runtime did not emit sufficient extrusion moves")
-          print("Official upstream Prusa produced native G-code with",len(moves),
-                "extrusion-containing motion commands")
+          from slicer_worker.prusa_gcode_audit import audit_prusa_positive_e
+          source = Path(os.environ["PRUSA_PROBE_DIR"]) / "cube.gcode"
+          result = audit_prusa_positive_e(source.read_bytes())
+          if result["positive_e_moves"] < 20:
+              raise SystemExit("Native Prusa runtime did not deposit sufficient positive-E material")
+          print("Official upstream Prusa generated", result["positive_e_moves"],
+                "strictly audited positive-E XY extrusion moves")
           PY
       - name: Summarize integration boundary
         run: |
-          echo 'Official Flathub deployment and CLI discovery passed.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Official Flathub 2.9.7 real STL slicing with restricted network and positive-E G-code audit passed.' >> "$GITHUB_STEP_SUMMARY"
           echo 'This is **NOT** a native slicing or signed worker acceptance result.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Before changing the production installer, qualify isolated read-only worker execution, real positive-E G-code, source painting, MMU/XL and version/rollback lifecycle.' >> "$GITHUB_STEP_SUMMARY"
