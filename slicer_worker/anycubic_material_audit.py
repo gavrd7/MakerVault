@@ -200,3 +200,64 @@ def audit_wipe_tower_footprint(raw, *, x, y, radius=25):
             z_levels.add(round(after[2], 2))
     return {"positive_moves": moves, "extrusion_length_mm": round(length, 2),
             "deposited_layers": len(z_levels)}
+
+
+def audit_stationary_flush_extrusion(raw):
+    """Quantify positive E-only commands, commonly used by purge macros.
+
+    This complements tower XY deposition; it never interprets machine macros
+    as verified physical flush paths. The tool-change and extrusion totals
+    are strictly offline evidence from bounded, unchanged native G-code.
+    """
+    if not isinstance(raw, bytes) or not 0 < len(raw) <= 64 * 1024 * 1024:
+        raise WorkerError("Invalid native flushing fixture G-code.")
+    try:
+        lines = raw.decode("utf-8").splitlines()
+    except UnicodeDecodeError:
+        raise WorkerError("Invalid native flushing G-code encoding.") from None
+    if len(lines) > 1_500_000:
+        raise WorkerError("Native flushing G-code exceeds audit line limit.")
+    axes = re.compile(r"(?<!\S)([XYZE])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=\s|$)", re.I)
+    relative_e = False
+    prev_e = 0.0
+    tool = None
+    totals = {}
+    stationary_commands = 0
+    changes = 0
+    for line in lines:
+        code = line.partition(";")[0].strip().upper()
+        if not code:
+            continue
+        selected = TOOL.fullmatch(code)
+        if selected:
+            next_tool = int(selected.group(1))
+            if tool is not None and next_tool != tool:
+                changes += 1
+            tool = next_tool
+            continue
+        op = code.split(None,1)[0]
+        if op == "M82":
+            relative_e = False
+        elif op == "M83":
+            relative_e = True
+        elif op in ("G92", "G0", "G00", "G1", "G01"):
+            coords = {axis:float(value) for axis,value in axes.findall(code)}
+            if "E" not in coords:
+                continue
+            amount = coords["E"]
+            if op == "G92":
+                prev_e = amount
+                continue
+            diff = amount if relative_e else amount-prev_e
+            prev_e = amount if not relative_e else prev_e + amount
+            if ("X" not in coords and "Y" not in coords
+                    and 0 < diff < 10000):
+                stationary_commands += 1
+                totals[tool] = totals.get(tool,0.0)+diff
+    return {
+        "stationary_positive_e_mm": round(sum(totals.values()),3),
+        "stationary_positive_e_commands": stationary_commands,
+        "toolchanges": changes,
+        "per_tool_mm": {str(k):round(v,3) for k,v in sorted(
+            totals.items(), key=lambda pair:str(pair[0]))},
+    }
