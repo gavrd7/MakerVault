@@ -27,6 +27,28 @@ Earlier verified advanced-feature reference: https://github.com/gavrd7/MakerVaul
 
 Status: **development only**. This is not an approved slicer runtime or a statement of hardware compatibility.
 
+## Latest official-source and scalable palette development
+
+The publisher CDN remains the only approved origin for Anycubic native binaries.
+The index parser now supports multiple distinct immutable DEB candidates with
+an exact SHA-256 selector (`select_official_package`). The manual official
+probe can use `ANYCUBIC_OFFICIAL_PACKAGE_SHA256` to target an index-listed
+release instead of incorrectly assuming there will always be one. When the
+index lists more than one version and the operator did not provide the digest,
+it deliberately fails closed. It now fails the CI job when the original vendor
+CLI cannot run, instead of merely printing the failure and returning success.
+This is **diagnostic selection**, not an enabled production installer or proof
+of APT repository signature verification.
+
+The shared `derive_native_tool_order` routine also supports an explicit
+`maximum_materials` limit (up to 64 only when a trusted caller explicitly
+supplies that capacity), so a future qualified 19-tool engine can reuse the
+existing feeder-ID-to-virtual-T mapping. **All current production call sites
+still default to 16; the Anycubic 2.0.0.7 backend/worker still admits no more
+than four.** Regression tests check default rejection of 19 and deliberate,
+separate 19-slot logical planning. This does not imply native T18 acceptance
+or permit printer submission.
+
 ## Community Linux packaging investigation (3 December 2026)
 
 The independently maintained [MineTech13 Linux packaging project](https://github.com/MineTech13/anycubic-slicer-next)
