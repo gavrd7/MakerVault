@@ -803,6 +803,16 @@ def _validate_plate_execution(job):
             raise SlicerExecutionError(
                 "Snapmaker 2.4.1 has offline deposition proof for two to four "
                 "native independent tools; additional tools need a pinned fixture.")
+    if job.engine == "anycubicslicernext" and settings.get("flush_settings") is not None:
+        # The native CLI can replace user-supplied flush matrices with
+        # colour-derived values. No per-job directional purge audit has
+        # yet established that user requests survive the actual slicer.
+        # Preserve the saved draft but never silently accept ignored edits.
+        raise SlicerExecutionError(
+            "Anycubic native CLI has not verified manual directional flushing "
+            "or flush multipliers. Clear custom flushing settings and use "
+            "the original native process until exact G-code effect auditing passes."
+        )
     if job.engine == "snapmakerorca":
         if settings.get("flush_settings") is not None:
             raise SlicerExecutionError(
