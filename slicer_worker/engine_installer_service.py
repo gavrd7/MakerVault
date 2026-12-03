@@ -129,6 +129,7 @@ LOCK = Lock()
 MAX_OPERATIONS = 50
 RELEASE_CACHE = {"time": 0.0, "items": []}
 RELEASE_CACHE_SECONDS = 600
+CATALOGUE_REFRESH_LOCK = Lock()
 OPERATION_FILE = STORE / "installer-operations.json"
 LOGGER = logging.getLogger("makervault.slicer.installer")
 
@@ -186,11 +187,17 @@ def _request(url, *, timeout=12):
 
 
 def release_catalogue():
+    """Coalesce concurrent refreshes, including empty upstream results."""
+    with CATALOGUE_REFRESH_LOCK:
+        return _refresh_release_catalogue()
+
+
+def _refresh_release_catalogue():
     """Return only official, digest-bearing Linux x86_64 AppImages."""
     if platform.machine() not in {"x86_64", "AMD64"}:
         return []
     with LOCK:
-        if RELEASE_CACHE["items"] and time.monotonic() - RELEASE_CACHE["time"] < RELEASE_CACHE_SECONDS:
+        if RELEASE_CACHE["time"] > 0 and time.monotonic() - RELEASE_CACHE["time"] < RELEASE_CACHE_SECONDS:
             return list(RELEASE_CACHE["items"])
     releases = []
     for engine, repo in SUPPORTED.items():
@@ -443,10 +450,15 @@ def release_catalogue():
                 })
             continue
         url = "https://api.github.com/repos/" + repo + "/releases?per_page=10"
-        with _request(url) as response:
-            data = json.load(response)
-        if not isinstance(data, list):
-            raise ValueError("Invalid upstream release catalogue.")
+        try:
+            with _request(url) as response:
+                data = json.load(response)
+            if not isinstance(data, list):
+                raise ValueError("Invalid upstream release catalogue.")
+        except (OSError, ValueError, urllib.error.URLError) as exc:
+            LOGGER.warning("Release discovery failed for %s (%s); continuing with other engines.",
+                           engine, type(exc).__name__)
+            continue
         for release in data:
             if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
                 continue
