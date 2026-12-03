@@ -36,7 +36,11 @@ def anycubic_native_3mf_qualified(version, *, status=None):
         return False
     if not isinstance(data, dict):
         return False
-    installed = data.get("installed_versions", {}).get("anycubicslicernext")
+    inventories = data.get("installed_versions")
+    compatibility = data.get("compatibility")
+    if not isinstance(inventories, dict) or not isinstance(compatibility, dict):
+        return False
+    installed = inventories.get("anycubicslicernext")
     if not isinstance(installed, list):
         return False
     active = [row for row in installed if isinstance(row, dict)
@@ -46,7 +50,10 @@ def anycubic_native_3mf_qualified(version, *, status=None):
     digest = active[0]["binary_sha256"]
     if not HEX.fullmatch(digest):
         return False
-    receipt = data.get("compatibility", {}).get("anycubicslicernext", {}).get(version)
+    engine_receipts = compatibility.get("anycubicslicernext")
+    if not isinstance(engine_receipts, dict):
+        return False
+    receipt = engine_receipts.get(version)
     if (not isinstance(receipt, dict) or receipt.get("engine") != "anycubicslicernext"
             or receipt.get("version") != version
             or receipt.get("binary_sha256") != digest
