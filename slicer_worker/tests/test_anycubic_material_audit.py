@@ -59,4 +59,4 @@ class AnycubicSourceLocalDepositionTests(TestCase):
         self.assertEqual(proof["model_tool_positive_moves"],(8,)*8)
         self.assertFalse(proof["hardware_mapping_verified"])
         with self.assertRaisesRegex(WorkerError,"exclusive"):
-            audit_kobra_x_four_object_deposition(raw)
+            audit_kobra_x_four_object_deposition(raw.replace(b"T7", b"T6"), grid_rows=2)
