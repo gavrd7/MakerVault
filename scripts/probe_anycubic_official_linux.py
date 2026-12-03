@@ -15,6 +15,7 @@ from slicer_worker.anycubic_release_index import (
     parse_packages_index, select_official_package, validate_official_package_url,
 )
 from slicer_worker.anycubic_deb_inspection import inspect_official_deb
+from slicer_worker.anycubic_native_staging import stage_verified_official_deb
 
 PACKAGES_URL = ("https://cdn-universe-slicer.anycubic.com/prod/"
                 "dists/noble/main/binary-amd64/Packages")
@@ -71,37 +72,38 @@ def main():
         deb.unlink()
     download_exact(release["download_url"], deb, release["size_bytes"],
                    release["package_sha256"])
+    # Exercise the very same immutable, unmodified-vendor candidate layout
+    # that the managed installer would later use. Never approve activation
+    # merely because this one manual diagnostic succeeds.
     meta = inspect_official_deb(deb, expected_sha256=release["package_sha256"])
-    extracted = root / "extracted"
-    extracted.mkdir(exist_ok=True)
-    subprocess.run(["dpkg-deb", "--extract", str(deb), str(extracted)],
-                   timeout=90, check=True)
-    resource_dir = extracted / "usr/share/AnycubicSlicerNext/resources"
-    version_file = resource_dir / "build-version.txt"
-    if not version_file.is_file():
-        raise ValueError("Vendor package did not include required resources/build-version.txt.")
-    app_version = version_file.read_text(encoding="utf-8").strip()
-    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2,4}", app_version):
-        raise ValueError("Vendor resource version is malformed.")
-    executable = extracted / "usr/bin/AnycubicSlicerNext"
-    if not executable.is_file() or executable.is_symlink():
-        raise ValueError("Vendor native executable missing.")
+    candidate_dir = root / "candidate"
+    if candidate_dir.exists() or candidate_dir.is_symlink():
+        raise ValueError("Candidate probe destination must be fresh.")
+    candidate = stage_verified_official_deb(
+        deb, candidate_dir, expected_sha256=release["package_sha256"])
+    app_version = candidate["application_version"]
+    executable = candidate_dir / "bin/AnycubicSlicerNext"
+    launcher = candidate_dir / "AppRun"
+    if not launcher.is_file() or not os.access(launcher, os.X_OK):
+        raise ValueError("Official DEB candidate launcher is not executable.")
+    if not re.fullmatch(r"[0-9]+(?:\\.[0-9]+){3}", app_version):
+        raise ValueError("Vendor resource version is incompatible with managed engine identity.")
     print("Actual slicer application version:", app_version, flush=True)
+    print("Staged native binary SHA-256:", candidate["binary_sha256"], flush=True)
     env = dict(os.environ)
     env.update({"HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"),
                 "XDG_CACHE_HOME": str(root / "cache"), "LC_ALL": "C",
                 "GDK_BACKEND": "x11", "WEBKIT_DISABLE_DMABUF_RENDERER": "1"})
-    libraries = [str(p) for p in (extracted / "usr/lib", extracted / "usr/lib/AnycubicSlicerNext",
-                                  extracted / "usr/lib/x86_64-linux-gnu")
-                 if p.is_dir()]
+    libraries = [str(p) for p in (
+        candidate_dir / "lib", candidate_dir / "lib/AnycubicSlicerNext",
+        candidate_dir / "lib/x86_64-linux-gnu", candidate_dir / "bin",
+    ) if p.is_dir()]
     env["LD_LIBRARY_PATH"] = ":".join(libraries + [env.get("LD_LIBRARY_PATH", "")])
-    cwd = extracted / "usr/share/AnycubicSlicerNext"
-    if not cwd.is_dir():
-        cwd = executable.parent
+    cwd = candidate_dir
     _, ldd = command_report("Shared-library dependencies", ["ldd", str(executable)],
                             cwd=root, env=env, timeout=15)
-    code, cli = command_report("Native --help via virtual display",
-                               ["xvfb-run", "-a", str(executable), "--help"],
+    code, cli = command_report("Staged official native --help via virtual display",
+                               ["xvfb-run", "-a", str(launcher), "--help"],
                                cwd=cwd, env=env, timeout=40)
     print("Probe conclusion: package verified, CLI {} (not runtime approved).".format(
           "responded" if code == 0 else "requires further adaptation"), flush=True)
