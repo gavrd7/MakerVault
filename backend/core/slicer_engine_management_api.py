@@ -74,6 +74,7 @@ def engine_operations(request):
     if request.method == "GET":
         releases, connected, rollback_available = [], False, False
         installed = {}
+        catalogue_status = "not_checked"
         if enabled:
             try:
                 report = installer_request("GET", "/status")
@@ -85,10 +86,13 @@ def engine_operations(request):
                 pass
             if connected:
                 try:
-                    releases = installer_request("GET", "/catalog").get("releases", [])
+                    catalogue = installer_request("GET", "/catalog")
+                    releases = catalogue.get("releases", [])
+                    catalogue_status = "available" if releases else "empty"
                 except EngineInstallerUnavailable:
                     # GitHub may be offline without the local installer failing.
                     releases = []
+                    catalogue_status = "unavailable"
         releases = [row for row in releases if isinstance(row, dict)
                     and isinstance(row.get("engine"), str)
                     and isinstance(row.get("version"), str)
@@ -101,6 +105,8 @@ def engine_operations(request):
             "operations": [_serialize(op) for op in
                            SlicerEngineOperation.objects.order_by("-created_at")[:30]],
             "host_updater_connected": connected,
+            "installer_configured": enabled,
+            "catalogue_status": catalogue_status,
             "installation_available": bool(connected and releases),
             "rollback_available": bool(connected and rollback_available),
             "installation_note": "Downloads and integrity checks run automatically. New installations and updates require a matching reviewed official profile catalogue.",
