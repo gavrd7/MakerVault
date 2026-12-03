@@ -94,3 +94,41 @@ def validate_official_package_url(url):
             or not PATH.fullmatch(parts.path[1:])):
         raise AnycubicReleaseIndexError("Not an official indexed Anycubic package URL.")
     return url
+
+
+def select_official_package(candidates, *, package_sha256=None):
+    """Choose an exact indexed DEB, never infer 'latest' from Debian versions.
+
+    APT indices legitimately contain multiple releases, and the Debian package
+    version can differ from the native application build-version.txt. For a
+    multi-release index require a deliberately selected immutable SHA-256.
+    This is source selection only, not publisher signing or runtime approval.
+    """
+    if not isinstance(candidates, list) or not candidates:
+        raise AnycubicReleaseIndexError("No official Anycubic Linux package candidates.")
+    if package_sha256 is not None and (
+            not isinstance(package_sha256, str) or not HEX.fullmatch(package_sha256)):
+        raise AnycubicReleaseIndexError("Invalid selected Anycubic package checksum.")
+    if package_sha256 is None:
+        if len(candidates) != 1:
+            raise AnycubicReleaseIndexError(
+                "Select an exact indexed Anycubic package SHA-256 when multiple releases exist.")
+        chosen = candidates[0]
+    else:
+        matches = [candidate for candidate in candidates
+                   if isinstance(candidate, dict)
+                   and candidate.get("package_sha256") == package_sha256.lower()]
+        if len(matches) != 1:
+            raise AnycubicReleaseIndexError(
+                "Selected Anycubic package checksum is missing or ambiguous.")
+        chosen = matches[0]
+    if (not isinstance(chosen, dict) or chosen.get("engine") != ENGINE
+            or chosen.get("architecture") != "linux/amd64"
+            or chosen.get("runtime_approved") is not False
+            or not isinstance(chosen.get("size_bytes"), int)
+            or not 0 < chosen["size_bytes"] <= 1024 * 1024 * 1024
+            or not isinstance(chosen.get("package_sha256"), str)
+            or not HEX.fullmatch(chosen["package_sha256"])):
+        raise AnycubicReleaseIndexError("Invalid selected Anycubic package identity.")
+    validate_official_package_url(chosen.get("download_url"))
+    return chosen
