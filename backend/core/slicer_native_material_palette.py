@@ -15,6 +15,13 @@ MAX_NATIVE_TOOLS = 16
 MAX_PALETTE_BYTES = 8 * 1024 * 1024
 
 
+def _qualified_tool_limit(limit):
+    """Validate a trusted, internal version-qualified tool count override."""
+    if type(limit) is not int or not 2 <= limit <= 64:
+        raise MaterialRoutingError("Invalid qualified native palette limit.")
+    return limit
+
+
 def _single_positive_diameter(profile_json):
     """Return the native declared diameter, or None when unavailable."""
     value = profile_json.get("filament_diameter")
@@ -32,7 +39,7 @@ def _single_positive_diameter(profile_json):
 def resolve_native_material_palette(
     objects, *, printer_id, owner_id, engine, engine_version,
     topology, tool_bindings, native_filament_profiles,
-    resolver=resolved_native_profile,
+    resolver=resolved_native_profile, maximum_tools=MAX_NATIVE_TOOLS,
 ):
     """Prepare validated palette bytes in exact zero-based native tool order.
 
@@ -46,9 +53,10 @@ def resolve_native_material_palette(
     """
     if engine not in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"}:
         raise MaterialRoutingError("Native multi-filament palette is unavailable for this engine.")
+    limit = _qualified_tool_limit(maximum_tools)
     if (not isinstance(native_filament_profiles, (list, tuple))
-            or not 2 <= len(native_filament_profiles) <= MAX_NATIVE_TOOLS):
-        raise MaterialRoutingError("Select two to sixteen ordered native filament presets.")
+            or not 2 <= len(native_filament_profiles) <= limit):
+        raise MaterialRoutingError("Select two to %d ordered native filament presets." % limit)
     routes = plan_material_routes(
         objects, printer_id=printer_id, topology=topology,
         tool_bindings=tool_bindings,
@@ -103,12 +111,15 @@ def resolve_native_material_palette(
     }
 
 
-def ordered_material_profile_ids(bindings, slot_profiles, *, main_profile_id):
+def ordered_material_profile_ids(bindings, slot_profiles, *, main_profile_id,
+                                 maximum_tools=MAX_NATIVE_TOOLS):
     """Return native filament preset IDs in exact tool order, not bay order."""
+    limit = _qualified_tool_limit(maximum_tools)
     if (not isinstance(bindings, list) or not isinstance(slot_profiles, list)
-            or not 2 <= len(bindings) <= MAX_NATIVE_TOOLS
+            or not 2 <= len(bindings) <= limit
             or len(slot_profiles) != len(bindings)):
-        raise MaterialRoutingError("Choose 2–16 mapped tools and matching native filament presets.")
+        raise MaterialRoutingError(
+            "Choose 2–%d mapped tools and matching native filament presets." % limit)
     mapping = {}
     for row in bindings:
         if (not isinstance(row, dict) or set(row) != {"slot_id", "tool_index"}
