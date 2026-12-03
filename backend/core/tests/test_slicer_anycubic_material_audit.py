@@ -50,6 +50,45 @@ class AnycubicSourceLocalMaterialAuditTests(SimpleTestCase):
             with self.subTest(data=data[:50]), self.assertRaises(MaterialGcodeAuditError):
                 audit_anycubic_native_plate(data,self.sources,(0,1),**self.kwargs)
 
+    def test_three_and_four_materials_require_model_local_deposition(self):
+        """The G-code audit uses logical tool IDs, not physical ACE bay IDs."""
+        for count in (3, 4):
+            with self.subTest(count=count):
+                models = []
+                positions = []
+                for index, offset in enumerate((-60, -20, 20, 60)[:count]):
+                    item = {"instance_id": str(index), "x_mm": offset,
+                            "y_mm": 0, "rotation_deg": 0,
+                            "scale_percent": 100}
+                    models.append((item, fixture_stl()))
+                    xmin, xmax, ymin, ymax, zmin, zmax = _bounds(item, 220, 220)
+                    positions.append(((xmin+xmax)/2, (ymin+ymax)/2, (zmin+zmax)/2))
+                lines = ["G90", "M83"]
+                for index, (x, y, z) in enumerate(positions):
+                    lines.append("T%d" % index)
+                    lines.append("G0 X%.4f Y%.4f Z%.4f" % (x-.1, y, z))
+                    for step in range(30):
+                        lines.append("G1 X%.4f Y%.4f E0.18" %
+                                     (x + (.1 if step%2 == 0 else -.1), y))
+                raw = ("\\n".join(lines) + "\\n").encode()
+                kwargs = {
+                    **self.kwargs, "tool_bindings": {
+                        "virtual-%d" % tool: tool for tool in range(count)},
+                }
+                result = audit_anycubic_native_plate(
+                    raw, models, tuple(range(count)), **kwargs)
+                self.assertEqual(len(result), count)
+                for source in result:
+                    self.assertEqual(sum(source["model_positive_e_moves_by_tool"].values()),
+                                     30)
+                # Replacing one tool with its neighbour cannot be accepted,
+                # even though all other tools still deposit positive E.
+                corrupted = raw.replace(("T%d\\n" % (count-1)).encode(),
+                                        ("T%d\\n" % (count-2)).encode(), 1)
+                with self.assertRaises(MaterialGcodeAuditError):
+                    audit_anycubic_native_plate(
+                        corrupted, models, tuple(range(count)), **kwargs)
+
     def test_unqualified_version_or_virtual_tool_is_rejected(self):
         with self.assertRaisesRegex(MaterialGcodeAuditError,"qualified"):
             audit_anycubic_native_plate(self.gcode(),self.sources,(0,1),
