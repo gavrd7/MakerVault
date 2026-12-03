@@ -34,6 +34,7 @@ def parse_packages_index(raw):
     except UnicodeDecodeError as exc:
         raise AnycubicReleaseIndexError("Invalid official package index encoding.") from exc
     entries = []
+    indexed_paths = {}
     for paragraph in re.split(r"\n\s*\n", content.strip()):
         fields = {}
         for line in paragraph.splitlines():
@@ -63,6 +64,16 @@ def parse_packages_index(raw):
         # only those two fixed shapes, never an arbitrary package path.
         relative_filename = filename[5:] if filename.startswith("prod/") else filename
         download_path = "prod/" + relative_filename
+        # A filename must identify one immutable package. A conflicting duplicate
+        # stanza (including the two accepted root-relative spellings) could make
+        # the installer choose an arbitrary digest for the same download URL.
+        identity = (sha.lower(), int(size), version)
+        prior = indexed_paths.get(download_path)
+        if prior is not None:
+            if prior != identity:
+                raise AnycubicReleaseIndexError("Conflicting Anycubic package index entries.")
+            continue  # Identical duplicate entry, not a second release.
+        indexed_paths[download_path] = identity
         entries.append({
             "engine": ENGINE, "package_version": version, "architecture": "linux/amd64",
             "filename": filename, "download_url": APT_ORIGIN + "/" + download_path,
