@@ -80,7 +80,7 @@ class SlicerCapabilityTests(SimpleTestCase):
         with patch("core.slicer_api.verified_installation", return_value={
                 "anycubicslicernext": {
                     "version": "2.0.0.8", "binary_sha256": "a" * 64}}), patch(
-                "core.slicer_native_version_qualification.installer_request",
+                "core.slicer_api.installer_request",
                 return_value={
                     "installed_versions": {"anycubicslicernext": [{
                         "version": "2.0.0.8", "active": True,
