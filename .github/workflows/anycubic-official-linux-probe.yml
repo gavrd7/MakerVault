@@ -45,7 +45,8 @@ jobs:
             slicer_worker.tests.test_anycubic_native_staging \
             slicer_worker.tests.test_anycubic_release_index \
             slicer_worker.tests.test_anycubic_official_distribution \
-            slicer_worker.tests.test_anycubic_deb_inspection
+            slicer_worker.tests.test_anycubic_deb_inspection \
+            slicer_worker.tests.test_native_suite_evidence
   official-native-probe:
     # Vendor CDN currently returns HTTP 403 from GitHub-hosted runners.
     # Keep the authoritative test manually available without making every
@@ -67,6 +68,14 @@ jobs:
           PYTHONPATH: .
           ANYCUBIC_OFFICIAL_PACKAGE_SHA256: ${{ inputs.package_sha256 }}
         run: python3 scripts/probe_anycubic_official_linux.py
+      - name: Retain exact-version feature evidence for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: anycubic-official-native-compatibility
+          path: anycubic-official-native-evidence.json
+          if-no-files-found: ignore
+          retention-days: 14
 
   community-binary-diagnostic:
     # Independent feasibility probe only: this AppImage is NOT an Anycubic
