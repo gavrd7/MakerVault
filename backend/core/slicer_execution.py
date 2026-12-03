@@ -1690,10 +1690,20 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "Snapmaker painted project could not map owned native components: "
                     + str(exc)) from exc
-        if job.engine == "anycubicslicernext" and (model_format != "stl" or is_multi_test
-                or has_native_modifiers):
-            raise SlicerExecutionError(
-                "Anycubic native 3MF and multi-material projects require additional real-binary qualification.")
+        if job.engine == "anycubicslicernext" and model_format == "3mf":
+            # Admission is scoped to the software-qualified native 2.0.0.7
+            # schema; other published engine versions remain installable but
+            # need their own native 3MF qualification before using this route.
+            # The isolated worker independently checks the signed-internal
+            # request contract and refuses arbitrary vendor 3MF uploads.
+            if job.engine_version != "2.0.0.7":
+                raise SlicerExecutionError(
+                    "This Anycubic version has not passed native 3MF qualification.")
+            if has_native_modifiers and (is_multi_test or len(plate or []) != 1):
+                raise SlicerExecutionError(
+                    "Anycubic combined multi-tool/composite modifier projects require separate qualification.")
+        elif job.engine == "anycubicslicernext" and is_multi_test:
+            raise SlicerExecutionError("Anycubic multi-material jobs require a native 3MF source plate.")
         if model_format == "stl" and not (prusa_placed_stl or creality_placed_stl) and job.input_asset.sha256 and hashlib.sha256(model).hexdigest() != job.input_asset.sha256:
             raise SlicerExecutionError("Model contents changed since the job was prepared.")
         stage = "executing the isolated slicer worker"
@@ -1713,6 +1723,11 @@ def process_queued_job(job_id):
             creality_native_project=(material_result is not None and
                                      job.engine == "crealityprint"),
             native_modifier_project=has_native_modifiers and not snapmaker_painted and job.engine != "prusaslicer",
+            anycubic_native_project=(job.engine == "anycubicslicernext" and model_format == "3mf"),
+            anycubic_region_seam_project=(job.engine == "anycubicslicernext"
+                and has_native_modifiers and any(
+                    (row.get("seam_paint") or {}).get("regions")
+                    for row in (plate or []) if isinstance(row, dict))),
             snapmaker_painted_project=snapmaker_painted,
             **({"elegoo_colour_semantic_project": elegoo_canvas_semantic} if elegoo_canvas_semantic else {}),
             **({"elegoo_colour_support_project": True} if elegoo_combined_colour_support else {}),
