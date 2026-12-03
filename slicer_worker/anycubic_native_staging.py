@@ -64,7 +64,7 @@ def prepare_official_anycubic_candidate(extracted, destination):
             "#!/bin/sh",
             "set -eu",
             'ROOT="$(dirname "$(readlink -f "$0")")"',
-            'export LD_LIBRARY_PATH="$ROOT/lib:$ROOT/bin"',
+            'export LD_LIBRARY_PATH="$ROOT/lib:$ROOT/lib/AnycubicSlicerNext:$ROOT/lib/x86_64-linux-gnu:$ROOT/bin"',
             'export ANYCUBIC_RESOURCES_PATH="$ROOT/resources"',
             "export LC_ALL=C",
             'exec "$ROOT/bin/AnycubicSlicerNext" "$@"',
