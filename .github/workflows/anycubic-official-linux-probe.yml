@@ -44,6 +44,7 @@ jobs:
             slicer_worker.tests.test_anycubic_installer_lifecycle \
             slicer_worker.tests.test_anycubic_native_staging \
             slicer_worker.tests.test_anycubic_release_index \
+            slicer_worker.tests.test_anycubic_official_distribution \
             slicer_worker.tests.test_anycubic_deb_inspection
   official-native-probe:
     # Vendor CDN currently returns HTTP 403 from GitHub-hosted runners.
