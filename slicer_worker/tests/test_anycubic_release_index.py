@@ -40,6 +40,25 @@ class AnycubicReleaseIndexTests(unittest.TestCase):
         self.assertEqual(result["download_url"],
                          "https://cdn-universe-slicer.anycubic.com/" + FILENAME)
 
+    def test_duplicate_index_entries_must_have_one_immutable_identity(self):
+        # The vendor index may contain both /prod-relative and root-relative
+        # descriptions of the exact same package. Do not show it twice.
+        self.assertEqual(len(parse_packages_index(record() + record())), 1)
+        self.assertEqual(len(parse_packages_index(
+            record() + record(Filename=FILENAME.removeprefix("prod/")))), 1)
+        for conflicting in (
+            {"SHA256": "b" * 64},
+            {"Size": "120000001"},
+            {"Version": "2.0.0.7"},
+        ):
+            with self.subTest(conflicting=conflicting), self.assertRaises(
+                    AnycubicReleaseIndexError):
+                parse_packages_index(record() + record(**conflicting))
+        # Distinct immutable filenames are valid side-by-side releases.
+        other = FILENAME.replace("v2.0.0.6", "v2.0.0.7")
+        self.assertEqual(len(parse_packages_index(
+            record() + record(Filename=other, Version="2.0.0.7"))), 2)
+
     def test_rejects_malicious_metadata(self):
         for overrides in (
             {"Filename": "../evil.deb"},
