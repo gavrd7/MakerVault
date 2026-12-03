@@ -50,6 +50,33 @@ class MultiMaterialPreflightTests(SimpleTestCase):
 
     @patch("core.slicer_multimaterial_execution.SlicerProfile.objects.filter")
     @patch("core.slicer_multimaterial_execution.PrinterConnection.objects.filter")
+    @patch("core.slicer_native_resolution.resolved_native_profile")
+    def test_anycubic_kobra_x_offline_logical_palette_without_live_connection(
+            self, native, sources, profiles):
+        # This is not a verified feeder slot map, only independently numbered
+        # logical T0/T1 for an exact machine/version native slicing fixture.
+        import json
+        self.job.engine = "anycubicslicernext"
+        self.job.engine_version = "2.0.0.7"
+        self.job.printer_profile = SimpleNamespace(kind="printer")
+        self.presets = [SimpleNamespace(**{**vars(p), "engine":"anycubicslicernext",
+                            "engine_version":"2.0.0.7"}) for p in self.presets]
+        native.side_effect = lambda profile: json.dumps({
+            "name":"Anycubic Kobra X 0.4 nozzle",
+            "nozzle_diameter":["0.4"],"single_extruder_multi_material":"1",
+        }).encode() if profile is self.job.printer_profile else b'{"filament_diameter":["1.75"]}'
+        sources.return_value = []
+        profiles.return_value = self.presets
+        topology, bindings, palette = plan_native_multimaterial(self.job)
+        self.assertEqual(topology,"single_nozzle_changer")
+        self.assertEqual(bindings,{"cfs-bay-1":0,"cfs-bay-4":1})
+        self.assertEqual([p.pk for p in palette],["red","blue"])
+        self.job.engine_version = "2.0.0.8"
+        with self.assertRaisesRegex(MaterialRoutingError,"verified offline material palette"):
+            plan_native_multimaterial(self.job)
+
+    @patch("core.slicer_multimaterial_execution.SlicerProfile.objects.filter")
+    @patch("core.slicer_multimaterial_execution.PrinterConnection.objects.filter")
     def test_material_mapping_is_derived_from_main_filament_not_cfs_slot_order(self, sources, profiles):
         sources.return_value = [self.connection]
         profiles.return_value = self.presets
