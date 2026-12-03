@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from core.slicer_native_version_qualification import (
     ANYCUBIC_3MF_FEATURES, anycubic_native_3mf_qualified,
+    anycubic_native_prime_tower_qualified,
 )
 
 
@@ -40,6 +41,20 @@ class ReviewedAnycubicVersionTests(unittest.TestCase):
         bad = status()
         bad["installed_versions"]["anycubicslicernext"][0]["version"] = "2.0.0.9"
         self.assertFalse(anycubic_native_3mf_qualified("2.0.0.8", status=bad))
+
+    def test_prime_tower_needs_independent_a_b_proof(self):
+        self.assertTrue(anycubic_native_prime_tower_qualified("2.0.0.7", status={}))
+        approved = status()
+        self.assertFalse(anycubic_native_prime_tower_qualified(
+            "2.0.0.8", status=approved))
+        approved["compatibility"]["anycubicslicernext"]["2.0.0.8"]["features"][
+            "prime_tower_position"] = "passed"
+        self.assertTrue(anycubic_native_prime_tower_qualified(
+            "2.0.0.8", status=approved))
+        approved["compatibility"]["anycubicslicernext"]["2.0.0.8"]["features"][
+            "combined_features"] = "not_tested"
+        self.assertFalse(anycubic_native_prime_tower_qualified(
+            "2.0.0.8", status=approved))
 
     def test_installer_unreachable_fails_closed(self):
         from core.slicer_engine_installer_client import EngineInstallerUnavailable
