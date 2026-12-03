@@ -57,6 +57,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+      # Allow crash recovery on busy hosts before Compose declares startup failed.
+      start_period: 30m
 
   redis:
     image: redis:8.10.1-alpine
