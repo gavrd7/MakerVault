@@ -68,7 +68,7 @@ class OfficialAnycubicVersionLifecycleTests(TestCase):
                           "prod/pool/main/a/anycubicslicernext/"
                           "AnycubicSlicerNext_linux-v" + version + "-20261126040754.deb",
             "asset_size": 100000000, "source": "official-anycubic-apt",
-            "architecture": "linux/amd64",
+            "architecture": "linux/amd64", "package_version": "1:" + version,
         }
 
     def test_catalogue_versions_select_exact_sha_not_arbitrary_version(self):
@@ -159,6 +159,34 @@ class OfficialAnycubicVersionLifecycleTests(TestCase):
                     read_qualification(store, "anycubicslicernext", "2.0.0.8", digest))
                 self.assertIsNone(
                     read_qualification(store, "anycubicslicernext", "2.0.0.8", "f" * 64))
+
+    def test_official_deb_control_mismatch_never_publishes_version(self):
+        for changed in ("package_version", "package_sha256"):
+            with self.subTest(changed=changed), TemporaryDirectory() as tmp:
+                store = Path(tmp)
+                (store / "versions/anycubicslicernext").mkdir(parents=True)
+                events = []
+                def downloaded(release, target, progress):
+                    target.write_bytes(b"official-package")
+                def staged(package, target, *, expected_sha256):
+                    return {
+                        "application_version": "2.0.0.7",
+                        "package_version": "1:2.0.0.7",
+                        "package_sha256": "a" * 64,
+                    } | ({changed: "1:2.0.0.6" if changed == "package_version"
+                          else "b" * 64})
+                with (
+                    patch("slicer_worker.engine_installer_service.STORE", store),
+                    patch("slicer_worker.engine_installer_service._write_operation",
+                          side_effect=lambda _, **kw: events.append(kw)),
+                    patch("slicer_worker.engine_installer_service.download_official_anycubic_deb",
+                          side_effect=downloaded),
+                    patch("slicer_worker.engine_installer_service.stage_verified_official_deb",
+                          side_effect=staged),
+                ):
+                    _install_official_anycubic("changed-control", self.release("2.0.0.7"))
+                self.assertEqual(events[-1]["status"], "failed")
+                self.assertFalse((store / "versions/anycubicslicernext/2.0.0.7").exists())
 
     def test_native_version_mismatch_never_activates_or_overwrites(self):
         with TemporaryDirectory() as tmp:
