@@ -381,15 +381,21 @@ def probe_flush_matrix_controls(home, machine, process, candidates, version):
                 verify_multi_material_output(raw,{0,1,2,3})
                 audit_kobra_x_four_object_deposition(raw)
                 tower = audit_wipe_tower_footprint(raw,x=30,y=30)
-                measurements[flush] = {"gcode_bytes":len(raw),**tower}
+                from slicer_worker.anycubic_material_audit import audit_stationary_flush_extrusion
+                stationary = audit_stationary_flush_extrusion(raw)
+                measurements[flush] = {"gcode_bytes":len(raw),**tower,**stationary}
                 print("Anycubic requested flush matrix diagnostic:",
                       flush,receipt["status"],measurements[flush],flush=True)
             except (WorkerError,OSError,ValueError) as exc:
                 print("Anycubic native flush matrix rejected:",flush,
                       type(exc).__name__,str(exc)[:200],flush=True)
                 return False
-    changed = abs(measurements[80]["extrusion_length_mm"] -
-                  measurements[260]["extrusion_length_mm"]) >= 20
+    # Requested purge may occur in stationary E-only commands rather than
+    # the prime tower's XY extrusion. Quantify both independently.
+    changed = (abs(measurements[80]["extrusion_length_mm"] -
+                   measurements[260]["extrusion_length_mm"]) >= 20
+               or abs(measurements[80]["stationary_positive_e_mm"] -
+                      measurements[260]["stationary_positive_e_mm"]) >= 20)
     print("Anycubic directional flush native effect:",changed,measurements,flush=True)
     return changed
 
