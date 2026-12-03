@@ -32,3 +32,19 @@ class AnycubicNativeProcessMappingTests(SimpleTestCase):
         }).encode()
         with self.assertRaisesRegex(SlicerExecutionError, "does not recognise"):
             _execution_printer_profile(printer, machine, process)
+
+    def test_shared_painted_support_mapping_matches_verified_manual_native_mode(self):
+        from core.slicer_snapmaker_semantic_process import apply_semantic_modes
+        process = {"enable_support":"0","support_type":"normal(auto)"}
+        plate = [{"support_paint":{"regions":[{"slot":0}]}}]
+        apply_semantic_modes(process, plate, {"support_paint"})
+        self.assertEqual(process["enable_support"],"1")
+        self.assertEqual(process["support_type"],"normal(manual)")
+
+    def test_shared_painted_support_keeps_blocker_aware_automatic_mode(self):
+        from core.slicer_snapmaker_semantic_process import apply_semantic_modes
+        process = {"enable_support":"0","support_type":"normal(manual)"}
+        plate = [{"support_paint":{"regions":[{"slot":1}]}}]
+        apply_semantic_modes(process, plate, {"support_paint"})
+        self.assertEqual(process["enable_support"],"1")
+        self.assertEqual(process["support_type"],"normal(auto)")
