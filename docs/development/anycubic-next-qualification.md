@@ -40,10 +40,11 @@ CLI cannot run, instead of merely printing the failure and returning success.
 This is **diagnostic selection**, not an enabled production installer or proof
 of APT repository signature verification.
 
-The shared `derive_native_tool_order` routine also supports an explicit
-`maximum_materials` limit (up to 64 only when a trusted caller explicitly
-supplies that capacity), so a future qualified 19-tool engine can reuse the
-existing feeder-ID-to-virtual-T mapping. **All current production call sites
+The shared `derive_native_tool_order` routine supports an explicit
+`maximum_materials` limit and native-preset ordering and resolution support
+an explicit `maximum_tools` limit (up to 64 only when a trusted caller
+supplies the qualified capacity), so a future qualified 19-tool engine can
+reuse existing feeder-ID-to-virtual-T-to-preset mapping. **All current production call sites
 still default to 16; the Anycubic 2.0.0.7 backend/worker still admits no more
 than four.** Regression tests check default rejection of 19 and deliberate,
 separate 19-slot logical planning. This does not imply native T18 acceptance
