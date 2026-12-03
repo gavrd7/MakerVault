@@ -1764,6 +1764,23 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "Multi-colour test G-code did not pass the native tool/extrusion audit."
                 ) from exc
+        if material_result is not None and job.engine == "anycubicslicernext":
+            # A tool appearing in G-code or on the purge tower is not proof
+            # that its assigned owner-model actually prints with that tool.
+            # Reuse the existing source-local, positive-E spatial auditor.
+            stage = "auditing native Anycubic per-model logical filament deposition"
+            from .slicer_anycubic_material_audit import audit_anycubic_native_plate
+            width, depth = trusted_plate_dimensions(job.printer_profile)
+            try:
+                audit_anycubic_native_plate(
+                    output, source_models, material_result["native_tool_indices"],
+                    version=job.engine_version, bed_width=width, bed_depth=depth,
+                    tool_bindings=material_result["tool_bindings"],
+                    printer_id=job.printer_id)
+            except (ValueError, MaterialGcodeAuditError) as exc:
+                raise SlicerExecutionError(
+                    "Anycubic native G-code did not deposit each selected "
+                    "logical filament within the assigned model.") from exc
         if material_result is not None and job.engine == "elegooslicer":
             stage = "auditing native Elegoo CANVAS per-model filament deposition"
             from .slicer_elegoo_material_audit import audit_elegoo_canvas_plate
