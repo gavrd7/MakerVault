@@ -60,3 +60,14 @@ class AnycubicSourceLocalDepositionTests(TestCase):
         self.assertFalse(proof["hardware_mapping_verified"])
         with self.assertRaisesRegex(WorkerError,"exclusive"):
             audit_kobra_x_four_object_deposition(raw.replace(b"T7", b"T6"), grid_rows=2)
+
+    def test_flush_audit_counts_only_positive_stationary_extrusion(self):
+        from slicer_worker.anycubic_material_audit import audit_stationary_flush_extrusion
+        code = ("G90\nM83\nT0\nG1 E5\nG1 X30 E2\n"
+                "G1 E-2\nT1\nG1 E3\nG92 E0\nM82\n"
+                "G1 E5\nG1 E4\n").encode()
+        report = audit_stationary_flush_extrusion(code)
+        self.assertEqual(report["toolchanges"],1)
+        self.assertEqual(report["stationary_positive_e_commands"],3)
+        self.assertEqual(report["stationary_positive_e_mm"],13.0)
+        self.assertEqual(report["per_tool_mm"],{"0":5.0,"1":8.0})
