@@ -8,6 +8,7 @@ from slicer_worker.engine_registry import SUPPORTED
 from slicer_worker.engine_compatibility_qualification import (
     FEATURES, qualification_record, write_qualification,
     read_qualification, installed_qualification_reports, FILENAME,
+    ANYCUBIC_REVIEWED_NATIVE_3MF, installed_native_features_pass,
 )
 
 
@@ -22,6 +23,37 @@ class NativeEngineCompatibilityTests(TestCase):
                 self.assertEqual(set(receipt["features"].values()), {"not_tested"})
                 self.assertFalse(receipt["complete_feature_parity"])
                 self.assertEqual(receipt["cli_startup"], "passed")
+
+    def test_worker_admits_only_reviewed_active_version_binary(self):
+        with TemporaryDirectory() as folder:
+            store = Path(folder)
+            version = "2.0.0.8"
+            stage = store / "versions/anycubicslicernext" / version
+            stage.mkdir(parents=True)
+            receipt = qualification_record(
+                "anycubicslicernext", version, "a" * 64,
+                cli_passed=True, single_material_gcode=True,
+                feature_results={feature: "passed"
+                    for feature in ANYCUBIC_REVIEWED_NATIVE_3MF
+                    if feature != "single_material_gcode"})
+            write_qualification(stage, receipt)
+            active = {"anycubicslicernext": {
+                "version": version, "binary_sha256": "a" * 64}}
+            self.assertTrue(installed_native_features_pass(
+                store, active, "anycubicslicernext", version,
+                ANYCUBIC_REVIEWED_NATIVE_3MF))
+            self.assertFalse(installed_native_features_pass(
+                store, active, "anycubicslicernext", "2.0.0.9",
+                ANYCUBIC_REVIEWED_NATIVE_3MF))
+            self.assertFalse(installed_native_features_pass(
+                store, {"anycubicslicernext": {
+                    "version": version, "binary_sha256": "b" * 64}},
+                "anycubicslicernext", version, ANYCUBIC_REVIEWED_NATIVE_3MF))
+            receipt["features"]["negative_volumes"] = "not_tested"
+            (stage / FILENAME).write_text(json.dumps(receipt))
+            self.assertFalse(installed_native_features_pass(
+                store, active, "anycubicslicernext", version,
+                ANYCUBIC_REVIEWED_NATIVE_3MF))
 
     def test_real_extrusion_requires_explicit_evidence(self):
         passed = qualification_record(
