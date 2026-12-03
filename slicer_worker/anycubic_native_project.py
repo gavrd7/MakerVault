@@ -142,6 +142,19 @@ def pack_anycubic_project(source, printer, process, filaments, *, version, seman
         if options.find("metadata[@key='extruder']") is None:
             metadata(options, "extruder", 1)
         for offset, (source_object, source_part) in enumerate(source_parts):
+            # The real Anycubic CLI rejects modifiers whose source mesh
+            # crosses below Z=0 (native exit 156), while an otherwise
+            # identical in-bed modifier slices successfully. The common
+            # single-assembly fixture has identity part/build transforms,
+            # enforced by validate_modifier_fixture_3mf above. Do not
+            # silently translate the user's modifier or alter their model.
+            if modifier_research and source_part is not None and source_part.get("subtype") == "modifier_part":
+                source_mesh = source_object.find(f"{{{NS}}}mesh")
+                if source_mesh is None or any(
+                    float(vertex.attrib["z"]) < -1e-5
+                    for vertex in source_mesh.findall(f"./{{{NS}}}vertices/{{{NS}}}vertex")
+                ):
+                    raise WorkerError("Anycubic modifier volume extends below build plate.")
             part_id = str(int(object_id) - len(source_parts) + offset)
             part_name = "model-%s.stl" % part_id
             member = "3D/Objects/%s.model" % part_name
