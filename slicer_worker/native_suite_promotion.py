@@ -96,6 +96,9 @@ def promote_reviewed_suite_evidence(store, report, *, reviewed=False):
     filename = base / FILENAME
     fd, temp_name = tempfile.mkstemp(prefix=".native-compat-", dir=base)
     try:
+        # Installer creates the reviewed receipt; the separate worker UID
+        # needs read-only access to feature reporting, never write access.
+        os.fchmod(fd, 0o644)
         with os.fdopen(fd, "w", encoding="utf-8") as output:
             json.dump(expected, output, separators=(",", ":"), sort_keys=True)
             output.flush()
