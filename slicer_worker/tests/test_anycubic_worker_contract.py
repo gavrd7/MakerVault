@@ -49,6 +49,9 @@ class AnycubicWorkerContractTests(TestCase):
         decoded = _decode_payload(sample)
         self.assertTrue(decoded["anycubic_native_project"])
         self.assertEqual(len(decoded["filament_profiles"]), 2)
+        with self.assertRaisesRegex(WorkerError,"two to sixteen"):
+            _decode_payload({**sample,"filament_profiles":
+                             [sample["filament_profile"]]*5})
         with self.assertRaises(WorkerError):
             _decode_payload({**sample,"engine_version":"2.0.0.8"})
         with self.assertRaises(WorkerError):
