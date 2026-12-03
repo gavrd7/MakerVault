@@ -3,7 +3,7 @@ import unittest
 
 from core.slicer_anycubic_topology import (
     AnycubicTopologyError, inspect_native_topology, validate_virtual_materials, known_ace_family,
-    qualified_kobra_x_offline_palette,
+    qualified_kobra_x_offline_palette, documented_kobra_x_material_capacity,
 )
 
 
@@ -50,6 +50,19 @@ class AnycubicTopologyTests(unittest.TestCase):
         self.assertFalse(second["physical_mapping_verified"])
         self.assertIsNone(known_ace_family("Kobra 3", "ACE 2 Pro")["compatible"])
 
+
+    def test_documented_expandable_capacity_is_not_native_approval(self):
+        for units, expected in ((0, 3), (1, 7), (2, 11), (3, 15), (4, 19)):
+            with self.subTest(units=units):
+                result = documented_kobra_x_material_capacity(units)
+                self.assertEqual(result["documented_maximum_materials"], expected)
+                self.assertEqual(result["external_feeder_units"], units)
+                self.assertFalse(result["native_slicer_capacity_verified"])
+                self.assertFalse(result["physical_slot_mapping_verified"])
+                self.assertFalse(result["printer_submission_verified"])
+        for units in (-1, 5, True, 1.5, "4", None):
+            with self.subTest(invalid=units), self.assertRaises(AnycubicTopologyError):
+                documented_kobra_x_material_capacity(units)
 
     def test_exact_native_kobra_x_allows_offline_tools_without_ace_mapping(self):
         native = {"name":"Anycubic Kobra X 0.4 nozzle",
