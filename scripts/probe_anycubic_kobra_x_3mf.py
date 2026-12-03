@@ -132,6 +132,56 @@ def probe_painted_cube(home, machine, process, candidates, version, *, semantic=
             summary.write("- Shared worker painted cube {} source-local audit: {}\n".format(label, "PASS" if passed else "FAIL"))
         return passed
 
+
+def probe_support_enforcer(home, machine, process, filaments, version):
+    """Compare real underside support paths, not just successful CLI exit."""
+    import io
+    from scripts.probe_bambu_multicolour import make_bambu_support_overhang_fixture
+    from slicer_worker.anycubic_material_audit import deposited_segments
+    measurements = {}
+    for enforcer in (False, True):
+        with zipfile.ZipFile(io.BytesIO(make_bambu_support_overhang_fixture(enforcer=enforcer))) as package:
+            members = {name:package.read(name) for name in package.namelist()
+                       if name != "Metadata/project_settings.config"}
+        data = io.BytesIO()
+        with zipfile.ZipFile(data,"w",compression=zipfile.ZIP_DEFLATED) as output:
+            for name, content in members.items():
+                output.writestr(name,content)
+        with tempfile.TemporaryDirectory(prefix="anycubic-support-") as scratch:
+            work = Path(scratch)
+            (work/"input.3mf").write_bytes(data.getvalue())
+            for name, native in (("printer",machine),("process",process),
+                                 ("filament",filaments[0]),("filament-0",filaments[0]),
+                                 ("filament-1",filaments[1])):
+                profile = resolved_preset(native)
+                if name == "process":
+                    profile["enable_support"] = "1"
+                    profile["support_type"] = "normal(manual)"
+                (work/(name+".json")).write_text(json.dumps(profile,ensure_ascii=False))
+            try:
+                receipt = run_orca(home/"squashfs-root/AppRun",work,timeout_seconds=140,
+                                   native_family="anycubic",anycubic_project_version=version,
+                                   anycubic_semantic_research=True)
+                raw = (work/"output.gcode").read_bytes()
+                verify_painted_cube_tool_regions(raw)
+                wing_mm = 0.0
+                for a,b,_ in deposited_segments(raw):
+                    x,y,z = b
+                    if (1 < z < 11 and 59 < x < 91 and 94 < y < 126
+                            and not (70 <= x <= 80 and 105 <= y <= 115)
+                            and abs(a[2]-z) < 1e-5):
+                        wing_mm += ((b[0]-a[0])**2+(b[1]-a[1])**2)**0.5
+                measurements[enforcer] = round(wing_mm,2)
+                print("Anycubic painted underside support extrusion:",enforcer,
+                      receipt["status"],measurements[enforcer],flush=True)
+            except (WorkerError,OSError,ValueError) as exc:
+                print("Anycubic underside support diagnostic:",enforcer,
+                      type(exc).__name__,str(exc)[:200],flush=True)
+                return False
+    changed = measurements[True] > measurements[False] + 100
+    print("Anycubic manual support paint differential:",changed,measurements,flush=True)
+    return changed
+
 def region_project(negative=False, density="50%", *, seam=False, walls=False, contained=False):
     """Common MakerVault assembly: a printable cube and a nonprinting region."""
     import io
@@ -331,6 +381,7 @@ def main():
                      ("paint_seam", "paint_supports", "paint_fuzzy_skin")):
         proofs.append(probe_painted_cube(home, machine, process, candidates, version, semantic=channels, layers=True))
     regions_passed = probe_regions(home,machine,process,candidates[0],version)
+    probe_support_enforcer(home,machine,process,candidates[:2],version)
     if not (accepted and all(proofs) and regions_passed):
         print("Anycubic required native CLI acceptance failed.", flush=True)
         return 1
