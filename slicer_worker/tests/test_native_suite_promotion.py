@@ -30,10 +30,13 @@ class ReviewedNativePromotionTests(TestCase):
         write_qualification(path, qualification_record(
             engine, version, digest, cli_passed=True))
         if engine == "anycubicslicernext":
+            native = path / "runtime/bin/AnycubicSlicerNext"
+            native.parent.mkdir(parents=True)
+            native.write_bytes(b"\\x7fELFmock-official-native")
             (path / "anycubic-origin.json").write_text(json.dumps({
                 "source": "official-anycubic-apt",
                 "application_version": version,
-                "native_elf_sha256": "b" * 64,
+                "native_elf_sha256": hashlib.sha256(native.read_bytes()).hexdigest(),
                 "package_sha256": "c" * 64,
             }))
         return path, digest
@@ -47,7 +50,8 @@ class ReviewedNativePromotionTests(TestCase):
             "qualification": native_suite_receipt(
                 "anycubicslicernext", version, digest, suites),
             "suite_results": suites,
-            "source_binary_sha256": "b" * 64,
+            "source_binary_sha256": hashlib.sha256(
+                b"\\x7fELFmock-official-native").hexdigest(),
             "official_package_sha256": "c" * 64,
             "installation_approved": False,
         }
@@ -71,6 +75,15 @@ class ReviewedNativePromotionTests(TestCase):
                 read_qualification(store, "anycubicslicernext", "2.0.0.8", digest),
                 result)
             self.assertTrue(stat.S_IMODE((root / FILENAME).stat().st_mode) & stat.S_IROTH)
+            # Even after an authentic suite, a changed publisher ELF cannot
+            # inherit its prior native feature qualification.
+            (root / "runtime/bin/AnycubicSlicerNext").write_bytes(
+                b"\\x7fELFaltered-native-runtime")
+            with patch("slicer_worker.native_suite_promotion.installed_versions",
+                       return_value={"anycubicslicernext": [{
+                           "version": "2.0.0.8", "binary_sha256": digest}]}):
+                with self.assertRaisesRegex(ValueError, "vendor executable provenance"):
+                    promote_reviewed_suite_evidence(store, report, reviewed=True)
 
     def test_forged_or_wrong_version_evidence_never_promotes(self):
         with TemporaryDirectory() as directory:
