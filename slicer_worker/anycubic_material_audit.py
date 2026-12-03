@@ -15,7 +15,7 @@ FOOTPRINTS = ((54.0, 76.0), (94.0, 116.0),
               (134.0, 156.0), (174.0, 196.0))
 
 
-def audit_kobra_x_four_object_deposition(raw, *, min_moves=5, grid_rows=1):
+def audit_kobra_x_four_object_deposition(raw, *, min_moves=5, grid_rows=1, tool_count=None):
     """Require each fixture model's nozzle moves to use its expected tool."""
     if (not isinstance(raw, bytes) or not 0 < len(raw) <= 64 * 1024 * 1024
             or type(min_moves) is not int or not 1 <= min_moves <= 1000
@@ -32,8 +32,11 @@ def audit_kobra_x_four_object_deposition(raw, *, min_moves=5, grid_rows=1):
     absolute_e = True
     coords = {"X": 0.0, "Y": 0.0}
     prior_e = {}
-    hits = [0] * (4 * grid_rows)
-    incorrect = [0] * (4 * grid_rows)
+    total = 4 * grid_rows if tool_count is None else tool_count
+    if type(total) is not int or not 1 <= total <= 4 * grid_rows:
+        raise WorkerError("Invalid Anycubic fixture virtual tool count.")
+    hits = [0] * total
+    incorrect = [0] * total
     for rawline in lines:
         line = rawline.partition(";")[0].strip().upper()
         if not line:
@@ -80,7 +83,7 @@ def audit_kobra_x_four_object_deposition(raw, *, min_moves=5, grid_rows=1):
             for row in range(grid_rows):
                 for column, (lower, upper) in enumerate(FOOTPRINTS):
                     index = row * 4 + column
-                    if (lower <= coords["X"] <= upper and
+                    if (index < total and lower <= coords["X"] <= upper and
                             90 + 60 * row <= coords["Y"] <= 110 + 60 * row):
                         if tool == index:
                             hits[index] += 1
