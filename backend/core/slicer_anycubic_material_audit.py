@@ -10,9 +10,10 @@ from .slicer_elegoo_material_audit import audit_elegoo_canvas_plate
 
 
 def audit_anycubic_native_plate(output, sources, tools, *, version,
-                               bed_width, bed_depth, tool_bindings, printer_id):
-    if version != "2.0.0.7":
-        raise MaterialGcodeAuditError("Anycubic native material audit requires qualified 2.0.0.7.")
+                               bed_width, bed_depth, tool_bindings, printer_id,
+                               reviewed_schema=False):
+    if version != "2.0.0.7" and reviewed_schema is not True:
+        raise MaterialGcodeAuditError("Anycubic native material audit requires a reviewed exact version.")
     if (not isinstance(tools,(list,tuple)) or not 1 <= len(tools) <= 12
             or any(type(tool) is not int or not 0 <= tool < 4 for tool in tools)
             or not isinstance(tool_bindings,dict)
