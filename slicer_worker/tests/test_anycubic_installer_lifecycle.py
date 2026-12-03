@@ -54,6 +54,9 @@ class OfficialAnycubicVersionLifecycleTests(TestCase):
             op = start_install("anycubicslicernext", "2.0.0.8", "b" * 64)
             self.assertEqual(op["version"], "2.0.0.8")
             thread.return_value.start.assert_called_once()
+        with patch("slicer_worker.engine_installer_service.release_catalogue",
+                   return_value=[first, second]), patch(
+                   "slicer_worker.engine_installer_service.OPERATIONS", {}):
             with self.assertRaisesRegex(ValueError, "not in the approved"):
                 start_install("anycubicslicernext", "2.0.0.8", "a" * 64)
 
