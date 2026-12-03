@@ -73,6 +73,8 @@ class AnycubicWorkerTransportTests(SimpleTestCase):
         with self.assertRaisesRegex(SlicerWorkerError,"conversion contract"):
             call()
         self.assertEqual(call(anycubic_native_project=True),gcode)
+        with self.assertRaisesRegex(SlicerWorkerError,"Multiple native filaments"):
+            call(anycubic_native_project=True,filament_profiles=(b"filament",)*5)
         request=json.loads(session.return_value.post.call_args.kwargs["data"])
         self.assertTrue(request["anycubic_native_project"])
         self.assertEqual(request["model_format"],"3mf")
