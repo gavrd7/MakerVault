@@ -59,6 +59,53 @@ class SlicerCapabilityTests(SimpleTestCase):
         self.assertTrue(all(row["status"] == "unverified"
                        for row in native_capabilities("anycubicslicernext","2.0.0.8").values()))
 
+    def test_promoted_anycubic_version_gets_exact_offline_capabilities(self):
+        reviewed = native_capabilities(
+            "anycubicslicernext", "2.0.0.8",
+            reviewed_anycubic_native=True)
+        self.assertTrue(all(row["status"] == "test_only"
+                            for row in reviewed.values()))
+        self.assertTrue(all(row["status"] == "unverified"
+                            for row in native_capabilities(
+                                "anycubicslicernext", "2.0.0.8").values()))
+
+    def test_engine_api_advertises_only_active_reviewed_new_version(self):
+        from unittest.mock import patch
+        from django.test import RequestFactory
+        from core.slicer_api import engines
+        import json
+        request = RequestFactory().get("/api/printing/slicer/engines/")
+        request.user = type("User", (), {
+            "is_authenticated": True, "is_superuser": False})()
+        with patch("core.slicer_api.verified_installation", return_value={
+                "anycubicslicernext": {
+                    "version": "2.0.0.8", "binary_sha256": "a" * 64}}), patch(
+                "core.slicer_native_version_qualification.installer_request",
+                return_value={
+                    "installed_versions": {"anycubicslicernext": [{
+                        "version": "2.0.0.8", "active": True,
+                        "binary_sha256": "a" * 64}]},
+                    "compatibility": {"anycubicslicernext": {"2.0.0.8": {
+                        "engine": "anycubicslicernext", "version": "2.0.0.8",
+                        "binary_sha256": "a" * 64, "cli_startup": "passed",
+                        "features": {key: "passed" for key in (
+                            "single_material_gcode", "multi_material_gcode",
+                            "colour_painting", "seam_painting", "support_painting",
+                            "fuzzy_painting", "variable_layers", "positive_modifiers",
+                            "negative_volumes", "combined_features")},
+                    }}}}):
+            response = engines(request)
+        self.assertEqual(response.status_code, 200)
+        row = next(row for row in json.loads(response.content)["engines"]
+                   if row["key"] == "anycubicslicernext")
+        self.assertTrue(row["native_3mf_reviewed"])
+        self.assertEqual(
+            row["feature_capabilities"]["2.0.0.8"]["support_paint"]["status"],
+            "test_only")
+        self.assertEqual(
+            row["feature_capabilities"]["default"]["support_paint"]["status"],
+            "unverified")
+
     def test_creality_colour_paint_experimental_only_on_native_73(self):
         caps = native_capabilities("crealityprint", "7.3.1")
         self.assertEqual(caps["colour_paint"]["status"], "test_only")
