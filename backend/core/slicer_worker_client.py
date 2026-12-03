@@ -340,7 +340,8 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                   ((model_format == "stl" and creality_model_stls is not None) or
                    (model_format == "3mf" and creality_native_project is True))))
                 or not isinstance(filament_profiles, (list, tuple))
-                or not 2 <= len(filament_profiles) <= 16):
+                or not 2 <= len(filament_profiles) <= 16
+                or (engine == "anycubicslicernext" and len(filament_profiles) > 4)):
             raise SlicerWorkerError("Multiple native filaments require an Orca 3MF or Creality multi-STL job.")
         if any(not isinstance(profile, bytes) for profile in filament_profiles):
             raise SlicerWorkerError("Invalid native filament palette.")
