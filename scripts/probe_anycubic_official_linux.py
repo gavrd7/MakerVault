@@ -142,7 +142,7 @@ def main():
             report.write("- Application: {}\n".format(app_version))
             report.write("- CLI exit: {}\n".format(code))
             report.write("- Verified worker fixture exit: {}\n".format(worker_code))
-            report.write("- Advanced native 3MF feature suite exit: {}\n".format(feature_code)
+            report.write("- Advanced native 3MF feature suite exit: {}\n".format(feature_code))
             report.write("- Missing libraries: {}\n".format(
                 ", ".join(x for x in ldd.splitlines() if "not found" in x) or "none reported"))
             report.write("- Runtime activation: **not approved**\n")
