@@ -1,4 +1,5 @@
 """Anycubic candidate runtime retains original native ELF and isolates resources."""
+import hashlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -44,6 +45,12 @@ class AnycubicNativeStagingTests(TestCase):
             self.assertIn("$ROOT/lib/AnycubicSlicerNext", launcher)
             self.assertIn("$ROOT/lib/x86_64-linux-gnu", launcher)
             self.assertEqual(result["application_version"], "2.0.0.7")
+            self.assertEqual(
+                result["binary_sha256"], hashlib.sha256(original.read_bytes()).hexdigest())
+            self.assertEqual(
+                result["candidate_entrypoint_sha256"],
+                hashlib.sha256((candidate / "AppRun").read_bytes()).hexdigest())
+            self.assertNotEqual(result["binary_sha256"], result["candidate_entrypoint_sha256"])
             self.assertFalse(result["activation_approved"])
             self.assertFalse(result["cli_verified"])
 
