@@ -649,7 +649,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setMaterialProfileMatches({ material: materialHint, loading: true });
     const params = new URLSearchParams({
       engine: form.engine, kind: "filament",
-      vendor: form.engine === "orcaslicer" ? "OrcaFilamentLibrary" : form.engine === "bambustudio" ? "BBL" : form.engine === "snapmakerorca" ? "Snapmaker" : form.engine === "elegooslicer" ? "Elegoo" : "Creality",
+      vendor: form.engine === "orcaslicer" ? "OrcaFilamentLibrary" : form.engine === "bambustudio" ? "BBL" : form.engine === "snapmakerorca" ? "Snapmaker" : form.engine === "elegooslicer" ? "Elegoo" : form.engine === "anycubicslicernext" ? "Anycubic" : "Creality",
       version: form.engine_version, q: materialHint,
     });
     apiFetch("/api/printing/slicer/official-profiles/?" + params)
@@ -2088,7 +2088,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         <strong>Filament match: {materialHint}</strong>
         <p>The selected spool is {materialHint}. Matching native filament presets are preferred; other materials won't be auto-selected.</p>
         {materialProfileMatches?.results && <p>
-          {materialProfileMatches.results.total_matches} official {materialHint} candidates found for {form.engine === "crealityprint" ? "Creality Print" : form.engine === "snapmakerorca" ? "Snapmaker Orca" : form.engine === "elegooslicer" ? "Elegoo Slicer" : "OrcaSlicer"}.
+          {materialProfileMatches.results.total_matches} official {materialHint} candidates found for {form.engine === "crealityprint" ? "Creality Print" : form.engine === "snapmakerorca" ? "Snapmaker Orca" : form.engine === "elegooslicer" ? "Elegoo Slicer" : form.engine === "anycubicslicernext" ? "Anycubic Slicer Next" : "OrcaSlicer"}.
         </p>}
         <button type="button" disabled={materialProfileMatches?.loading}
           onClick={() => openOfficialSearch("filament")}>
