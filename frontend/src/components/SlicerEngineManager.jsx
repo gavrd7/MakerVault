@@ -177,6 +177,7 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
         : !state ? "Checking installation service…"
         : state.installer_configured ? "Installer unreachable. Check service connectivity; installed engines have not been removed."
         : "Installer not configured on this server."}</p>
+      {state?.catalogue_status === "refreshing" && <p role="status">Checking official releases… verified packages will appear as they become available.</p>}
       {state?.catalogue_status === "unavailable" && <p role="alert">Release catalogue temporarily unavailable. Existing installed versions remain accessible.</p>}
       {state?.catalogue_status === "empty" && <p role="status">No release packages returned. Check upstream availability or retry later.</p>}
       {operation && <p role="status"><strong>{operation.engine} {operation.version}</strong> ·
