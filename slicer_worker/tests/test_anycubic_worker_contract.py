@@ -1,6 +1,7 @@
 """Anycubic native worker protocol is strict until advanced fixtures pass."""
 import base64
 from unittest import TestCase
+from unittest.mock import patch
 import uuid
 
 from slicer_worker.service import _decode_payload
@@ -58,6 +59,33 @@ class AnycubicWorkerContractTests(TestCase):
             _decode_payload({**sample,"anycubic_native_project":False})
         with self.assertRaises(WorkerError):
             _decode_payload({**sample,"snapmaker_painted_project":True})
+
+    def test_reviewed_new_version_uses_exact_worker_feature_gate(self):
+        from slicer_worker.tests.test_anycubic_native_project import fixture as native_fixture
+        sample = self.fixture()
+        sample.update({
+            "engine_version": "2.0.0.8",
+            "model_format": "3mf", "anycubic_native_project": True,
+            "model": base64.b64encode(native_fixture()).decode(),
+            "filament_profiles": [sample["filament_profile"],
+                base64.b64encode(b'{"type":"filament","name":"T1"}').decode()],
+        })
+        with patch("slicer_worker.service._anycubic_native_3mf_qualified",
+                   return_value=False):
+            with self.assertRaisesRegex(WorkerError, "Unverified Anycubic"):
+                _decode_payload(sample)
+        with patch("slicer_worker.service._anycubic_native_3mf_qualified",
+                   return_value=True):
+            decoded = _decode_payload(sample)
+        self.assertTrue(decoded["anycubic_native_project"])
+        self.assertEqual(len(decoded["filament_profiles"]), 2)
+        # Review of a native project is not permission for untested five-
+        # material palette admission, even when its source can represent more.
+        with patch("slicer_worker.service._anycubic_native_3mf_qualified",
+                   return_value=True):
+            with self.assertRaisesRegex(WorkerError, "two to sixteen"):
+                _decode_payload({**sample, "filament_profiles":
+                    [sample["filament_profile"]] * 5})
 
     def test_native_modifier_and_seam_keep_separate_single_material_contract(self):
         from slicer_worker.tests.test_modifier_3mf_validation import fixture as region_fixture
