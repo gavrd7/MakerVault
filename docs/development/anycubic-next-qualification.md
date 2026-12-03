@@ -42,10 +42,14 @@ The isolated installer downloads only from
 checks SHA-256 and exact size, validates DEB control metadata, extracts without
 running package scripts, and retains the vendor ELF unchanged. Its native
 launcher must pass a headless CLI check. The stage is then renamed into
-`versions/anycubicslicernext/<app-version>/` and activated through the
+`versions/anycubicslicernext/<app-version>/` and offered for activation through the
 existing atomic store manifest. Older versions stay installed and can be
-reactivated; uninstall remains the shared lifecycle. Failed download, staging,
-version mismatch or CLI checks leave the active version untouched. This is
+reactivated; uninstall remains the shared lifecycle. If an Anycubic release is
+already active, installing a **newer unqualified schema** preserves that
+known-working active version rather than automatically switching away from
+working MakerVault features. A reviewed version can be activated explicitly
+through installed-version management. Failed download, staging, version
+mismatch or CLI checks leave the active version untouched. This is
 a **new code path**, not yet verified against an accessible live vendor DEB
 from the production environment. HTTP 403 may still prevent discovery.
 
