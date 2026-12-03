@@ -1216,9 +1216,22 @@ def engines(request):
                 versions.add(version)
             row.update({"available": True, "enabled": True, "status": "validated",
                         "installed_version": version})
+        # Native 3MF updates need exact-version test evidence. Report the
+        # review for the selected *active* executable only: saved projects
+        # targeting a different version must remain unqualified.
+        reviewed_anycubic = False
+        if key == "anycubicslicernext" and key in installed:
+            from .slicer_native_version_qualification import anycubic_native_3mf_qualified
+            reviewed_anycubic = anycubic_native_3mf_qualified(
+                installed[key]["version"])
+            row["native_3mf_reviewed"] = reviewed_anycubic
         row["feature_capabilities"] = {
             "default": native_capabilities(key, ""),
-            **{version: native_capabilities(key, version)
+            **{version: native_capabilities(
+                key, version,
+                reviewed_anycubic_native=bool(
+                    reviewed_anycubic and
+                    version == installed.get(key, {}).get("version")))
                for version in sorted(versions)},
         }
     return JsonResponse({
