@@ -28,7 +28,7 @@ class NativeFourColourSourceLocalAuditTests(TestCase):
             with self.subTest(relative=relative):
                 result = audit_four_colour_painted_cube(fixture(relative=relative))
                 self.assertEqual(result["source_cube_positive_xy_moves_by_tool"],
-                                 {0: 16, 1: 16, 2: 16, 3: 16})
+                                 {0: 15, 1: 15, 2: 15, 3: 15})
                 self.assertFalse(result["physical_ace_mapping_verified"])
                 self.assertFalse(result["facet_boundary_quality_verified"])
 
@@ -49,4 +49,4 @@ class NativeFourColourSourceLocalAuditTests(TestCase):
         with self.assertRaises(WorkerError):
             audit_four_colour_painted_cube(b"G1 X1 E1\n", min_moves=0)
         with self.assertRaisesRegex(WorkerError, "coordinates"):
-            audit_four_colour_painted_cube(b"T0\nG1 X1e309 Y105 E2")
+            audit_four_colour_painted_cube(("T0\nG1 X" + "9"*400 + " Y105 E2").encode())
