@@ -96,7 +96,7 @@ def deposited_segments(raw):
     """Yield actual linear positive-extrusion segments, including Z, not comments."""
     if not isinstance(raw, bytes) or not 0 < len(raw) <= 64 * 1024 * 1024:
         raise WorkerError("Invalid Anycubic fixture G-code.")
-    axes = re.compile(r"(?<!\\S)([XYZE])([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))(?=\\s|$)", re.I)
+    axes = re.compile(r"(?<!\S)([XYZE])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=\s|$)", re.I)
     position = dict.fromkeys("XYZ", 0.0)
     absolute_xyz = absolute_e = True
     e = 0.0
