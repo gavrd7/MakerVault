@@ -157,6 +157,11 @@ class AnycubicNativeProjectTests(unittest.TestCase):
         triangles[1].set("paint_supports", "8")
         triangles[2].set("paint_fuzzy_skin", "4")
         members["3D/3dmodel.model"] = ET.tostring(model)
+        members["Metadata/layer_config_ranges.xml"] = (
+            b'<objects><object id="1">'
+            b'<range min_z="0" max_z="5"><option opt_key="layer_height">0.10</option></range>'
+            b'<range min_z="5" max_z="10"><option opt_key="layer_height">0.20</option></range>'
+            b'</object></objects>')
         stream = io.BytesIO()
         with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for name, data in members.items():
@@ -184,6 +189,10 @@ class AnycubicNativeProjectTests(unittest.TestCase):
             self.assertEqual(json.loads(
                 archive.read("Metadata/project_settings.config")
             )["filament_colour"], list(colours))
+            ranges = ET.fromstring(archive.read("Metadata/layer_config_ranges.xml"))
+            self.assertEqual([item.get("id") for item in ranges], ["1"])
+            self.assertEqual([node.text for node in ranges.iter("option")],
+                             ["0.10", "0.20"])
 
     def test_external_archive_cannot_be_resubmitted(self):
         with self.assertRaises(WorkerError):
