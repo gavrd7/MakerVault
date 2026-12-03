@@ -143,6 +143,47 @@ class AnycubicNativeProjectTests(unittest.TestCase):
                         if name.startswith("3D/Objects/")
                     ]), total)
 
+    def test_four_tool_combined_colour_and_semantic_facets_preserve_exact_states(self):
+        """Do not drop native seam/support/fuzzy masks while copying colour paint."""
+        source = fixture(painted=True)
+        with zipfile.ZipFile(io.BytesIO(source)) as archive:
+            members = {name: archive.read(name) for name in archive.namelist()}
+        model = ET.fromstring(members["3D/3dmodel.model"])
+        triangles = list(model.iter(NS + "triangle"))
+        triangles[0].set("paint_color", "0C")
+        triangles[0].set("paint_seam", "4")
+        triangles[1].set("paint_color", "1C")
+        triangles[1].set("paint_supports", "8")
+        triangles[2].set("paint_fuzzy_skin", "4")
+        members["3D/3dmodel.model"] = ET.tostring(model)
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for name, data in members.items():
+                archive.writestr(name, data)
+        colours = ("#123456", "#ABCDEF", "#19AF37", "#EFAC12")
+        palette = [dict(self.filaments[i]) if i < 2 else {
+            "name": "Material %s" % i, "filament_type": ["PLA"],
+            "filament_diameter": ["1.75"], "filament_id": "PLA%s" % i,
+            "filament_colour": [colours[i]],
+        } for i in range(4)]
+        converted = pack_anycubic_project(
+            stream.getvalue(), self.printer, self.process, palette,
+            version="2.0.0.7", semantic_research=True)
+        with zipfile.ZipFile(io.BytesIO(converted)) as archive:
+            members = [name for name in archive.namelist()
+                       if name.startswith("3D/Objects/")]
+            self.assertEqual(len(members), 1)
+            native = ET.fromstring(archive.read(members[0]))
+            faces = list(native.iter(NS + "triangle"))
+            self.assertEqual([face.get("paint_color") for face in faces],
+                             ["0C", "1C", "8", "8"])
+            self.assertEqual(faces[0].get("paint_seam"), "4")
+            self.assertEqual(faces[1].get("paint_supports"), "8")
+            self.assertEqual(faces[2].get("paint_fuzzy_skin"), "4")
+            self.assertEqual(json.loads(
+                archive.read("Metadata/project_settings.config")
+            )["filament_colour"], list(colours))
+
     def test_external_archive_cannot_be_resubmitted(self):
         with self.assertRaises(WorkerError):
             self.convert(self.convert(fixture()))
