@@ -112,6 +112,38 @@ def native_capabilities(engine, version):
                            "ordinary single-filament Creality slicing and "
                            "printer submission are not approved for this mode."),
             }
+    if engine == "anycubicslicernext" and version == "2.0.0.7":
+        # Actual native CLI on checksum-pinned diagnostic runtime:
+        # T0-T3 source-local colour deposits, layer-height 0.10/0.30 mm
+        # bands, seam toolpath changes, fuzzy geometry, and support enforcer
+        # extrusion. Pending official binary provenance and per-job audits,
+        # these are explicit offline test abilities, not hardware approval.
+        reasons = {
+            "colour_paint": (
+                "Native Kobra X 2.0.0.7 four-tool model-local colour deposits and "
+                "single-model painted facets passed real offline G-code tests. "
+                "MakerVault keeps virtual tools separate from physical ACE slots."),
+            "support_paint": (
+                "Native Kobra X 2.0.0.7 manual support enforcer on a genuine "
+                "overhang generated 2,266.94 mm of support-region extrusion "
+                "versus zero without painting. Currently limited to one source "
+                "model; mixed multi-model support remains unqualified."),
+            "seam_paint": (
+                "Native seam-painted facets caused measured toolpath changes "
+                "with colour and variable layer heights. Precise per-face seam "
+                "location and blocker fidelity require separate production audits."),
+            "fuzzy_skin_paint": (
+                "Selective fuzzy painting changed native regional toolpath counts "
+                "and retained multi-colour model deposition. Localized texture "
+                "placement and physical finish require further qualification."),
+            "variable_layer_profile": (
+                "Native layer ranges generated actual 0.10 and 0.30 mm positive-E "
+                "deposited Z steps on an upright model, including combinations "
+                "with colour, support, seam and fuzzy paint. Independent "
+                "multi-model layer schedules remain unqualified."),
+        }
+        for feature, detail in reasons.items():
+            result[feature] = {"status":"test_only", "reason":detail}
     if engine == "snapmakerorca" and version == "2.4.1":
         for key, reason in {
             "seam_paint": "Paint seam enforcers and blockers on upright models, including models rotated on the bed. Seam enforcers can share a model with support and texture painting, height bands or plate-space cutters. MakerVault checks outer-wall starts on the base material.",
