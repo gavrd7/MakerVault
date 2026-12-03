@@ -60,7 +60,9 @@ def qualification_record(engine, version, binary_sha256, *,
             if state not in STATES or not isinstance(state, str):
                 raise ValueError("Invalid native feature result.")
             if key == "single_material_gcode" and (
-                    state != checks[key]):
+                    (state == "passed" and not single_material_gcode)
+                    or (single_material_gcode and state != "passed")
+                    or (not single_material_gcode and state not in ("failed", "not_tested"))):
                 raise ValueError("Cannot substitute feature metadata for actual G-code proof.")
             checks[key] = state
     return {
