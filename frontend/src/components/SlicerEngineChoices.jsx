@@ -51,7 +51,7 @@ export default function SlicerEngineChoices({
       const verified = engine.available === true || engine.status === "validated";
       const status = verified
         ? "Installed · " + (engine.installed_version || "ready")
-        : "Not installed";
+        : engine.status === "unknown" ? "Installation status unavailable" : "Not installed";
       const body = <>
         <SlicerEngineLogo engine={engine.key} label={engine.label} />
         <span className="slicerEngineChoiceText">
@@ -71,7 +71,7 @@ export default function SlicerEngineChoices({
           {body}
           <small className="slicerEngineInstallHint">{verified
             ? "Installed and ready for slicing with compatible native profiles"
-            : "Not installed — install from Engine Installations when available"}</small>
+            : engine.status === "unknown" ? "Worker unavailable or not ready — check service configuration" : "Not installed — install from Engine Installations when available"}</small>
         </div>;
     })}
   </div>;
