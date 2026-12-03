@@ -37,7 +37,7 @@ class AnycubicSourceLocalMaterialAuditTests(SimpleTestCase):
             for index in range(30):
                 xdelta=.1 if index%2==0 else -.1
                 rows.append("G1 X%.4f Y%.4f E0.18" % (x+xdelta,y))
-        return ("\\n".join(rows)+"\\n").encode()
+        return ("\n".join(rows)+"\n").encode()
 
     def test_two_models_have_exclusive_source_local_positive_extrusion(self):
         proof=audit_anycubic_native_plate(
