@@ -27,6 +27,56 @@ Earlier verified advanced-feature reference: https://github.com/gavrd7/MakerVaul
 
 Status: **development only**. This is not an approved slicer runtime or a statement of hardware compatibility.
 
+## Community Linux packaging investigation (3 December 2026)
+
+The independently maintained [MineTech13 Linux packaging project](https://github.com/MineTech13/anycubic-slicer-next)
+does **not** compile a separate slicing engine. Its documented pipeline reads
+Anycubic's official Ubuntu 24.04 APT `Packages` index, downloads the versioned
+DEB with the index SHA-256, extracts the vendor binary and companion resources,
+reads `resources/build-version.txt` (distinct from the DEB package version),
+then repackages the files in AppImage/Flatpak runtimes. Its tests check library
+resolution and GUI startup under Xvfb; **those do not establish MakerVault CLI
+slicing acceptance or official distribution approval**.
+
+The community packaging notes identify practical runtime constraints: Ubuntu
+24.04-linked glibc (AppImage documentation says 2.38+), GTK, WebKit2GTK 4.1,
+GStreamer, and the correct runtime resource paths. The Flatpak's bundled GNOME
+runtime is not a suitable substitute for MakerVault's isolated worker engine
+store. Inspect only the launcher environment and native library/resource layout,
+not a community runtime as the publisher's approved download source.
+
+The existing MakerVault official probe already targets the same APT
+`.../prod/dists/noble/main/binary-amd64/Packages` endpoint, validates the
+DEB SHA-256, extracts package data without executing post-install scripts and
+inspects the actual build-version file. **The community workflow does not yet
+explain or solve the HTTP 403 experienced by the MakerVault GitHub-hosted probe**.
+Do not bypass CDN access controls, trust a community checksum as vendor signing,
+or promote a community AppImage to a production release. Record a successful
+official origin fetch and exact versioned CLI acceptance before enabling managed
+installation.
+
+## Cross-engine chained-feeder audit (3 December 2026)
+
+- `PrinterFilamentSlot` identifies a bay by
+  `(printer, system, unit_index, slot_index)`; equal local bay indexes on
+  separate feeder units remain different database records.
+- The common routing layer maps stable `slot_id` values to zero-based native
+  logical tool indices; printer/feeder physical addresses never directly
+  become slicing T codes.
+- `derive_native_tool_order`, `MAX_NATIVE_TOOLS` and
+  `ordered_material_profile_ids` currently limit general Orca-family palette
+  preparation to **16** unique materials. This is a shared ceiling, not a
+  printer model's guaranteed capability.
+- Creality multi-STL execution currently qualifies **two** logical materials;
+  other engines also have distinct profile, version, feature-combination and
+  hardware gates. No generic 16-slot physical submission guarantee exists.
+- The Kobra X documented 19-channel configuration must eventually use a
+  separately qualified extension of shared palette limits. Its 2.0.0.7
+  four-tool admission remains active after five/eight-tool diagnostic failure.
+- Regression coverage now checks four simulated feeder units each with
+  local slots 0–3, including reordered T0 bindings, and rejects a seventeenth
+  material under the existing shared limit.
+
 ## Upstream and distribution
 
 - Source: https://github.com/ANYCUBIC-3D/AnycubicSlicerNext (AGPL-3.0, OrcaSlicer-derived).
