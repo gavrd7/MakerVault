@@ -99,6 +99,9 @@ VERIFIED_NATIVE_MODIFIER_VERSIONS = {
     "elegooslicer": "1.5.3.5",
     "crealityprint": "7.3.1",
     "bambustudio": "02.09.01.70",
+    # Native 2.0.0.7 community-binary fixture: verified contained modifier
+    # wall loops and 25%/50% infill effect; official provenance remains gated.
+    "anycubicslicernext": "2.0.0.7",
 }
 
 # Exact pinned real-binary two-model acceptance passed for all three
@@ -121,6 +124,8 @@ VERIFIED_NATIVE_NEGATIVE_VERSIONS = {
     "elegooslicer": "1.5.3.5",
     "crealityprint": "7.3.1",
     "bambustudio": "02.09.01.70",
+    # Native 2.0.0.7 G-code cutout audit, with and without original seam paint.
+    "anycubicslicernext": "2.0.0.7",
 }
 MAX_NATIVE_COMPOSITE_MODELS = 12
 
@@ -206,6 +211,10 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
                 not settings.get("multi_material_test") and (model.get("seam_paint") or {}).get("regions")):
             admitted_paint.add("seam_paint")
         if elegoo_seam_modifier or elegoo_seam_negative:
+            admitted_paint.add("seam_paint")
+        if engine == "anycubicslicernext" and len(plate) == 1 and not settings.get("multi_material_test"):
+            # Software-only native 2.0.0.7 fixture covers seam + contained
+            # modifier and seam + negative cutter. No colour/region mix yet.
             admitted_paint.add("seam_paint")
         if any(model.get(field) for field in fields if field not in admitted_paint):
             raise ValueError("Native regions with other geometry extensions require separate verification.")
