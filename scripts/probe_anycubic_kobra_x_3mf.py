@@ -37,8 +37,14 @@ def resolved_test_preset(preset):
 
 
 
-def project_four_tools():
-    """Build the same common geometry and metadata passed by MakerVault."""
+def project_four_tools(count=4):
+    """Build the same common geometry and metadata passed by MakerVault.
+
+    Three and four tool variants verify that the native CLI honours the
+    selected logical palette size instead of silently padding to four.
+    """
+    if type(count) is not int or count not in (3, 4):
+        raise ValueError("Only fixed three/four-material Kobra X fixtures are approved.")
     import io
     root = ET.Element(f"{{{NS}}}model", {"unit": "millimeter"})
     resources = ET.SubElement(root, f"{{{NS}}}resources")
@@ -46,7 +52,7 @@ def project_four_tools():
     config = ET.Element("config")
     plate = ET.Element("plate")
     ET.SubElement(plate, "metadata", {"key": "plater_id", "value": "1"})
-    for i, x in enumerate((65, 105, 145, 185), 1):
+    for i, x in enumerate((65, 105, 145, 185)[:count], 1):
         ident = str(i)
         obj = ET.SubElement(resources, f"{{{NS}}}object", {"id": ident, "type": "model"})
         mesh = ET.SubElement(obj, f"{{{NS}}}mesh")
@@ -121,6 +127,39 @@ def project_eight_virtual_tools(count=8):
         for name,value in members.items():
             archive.writestr(name,value)
     return output.getvalue()
+
+
+def probe_three_virtual_tools(home, machine, process, candidates, version):
+    """Exercise the native three-material path, independent of four-tool success.
+
+    Tool selection alone never passes: all T0..T2 must deposit inside
+    their three model footprints using the existing source-local audit.
+    """
+    with tempfile.TemporaryDirectory(prefix="anycubic-three-tools-") as scratch:
+        work = Path(scratch)
+        (work / "input.3mf").write_bytes(project_four_tools(count=3))
+        for name, preset in (("printer", machine), ("process", process),
+                             ("filament", candidates[0]),
+                             *((f"filament-{i}", p)
+                               for i, p in enumerate(candidates[:3]))):
+            (work / (name + ".json")).write_text(
+                json.dumps(resolved_test_preset(preset), ensure_ascii=False))
+        try:
+            result = run_orca(
+                home / "squashfs-root/AppRun", work, timeout_seconds=140,
+                native_family="anycubic", anycubic_project_version=version,
+                experimental_no_arrange=True)
+            raw = (work / "output.gcode").read_bytes()
+            verify_multi_material_output(raw, {0, 1, 2})
+            proof = audit_kobra_x_four_object_deposition(raw, tool_count=3)
+            print("Anycubic native three-tool source-local deposition:",
+                  result["status"], proof["model_tool_positive_moves"],
+                  flush=True)
+            return all(value >= 5 for value in proof["model_tool_positive_moves"])
+        except (WorkerError, OSError, ValueError) as exc:
+            print("Anycubic three-tool native rejection:",
+                  type(exc).__name__, str(exc)[:220], flush=True)
+            return False
 
 
 def probe_eight_virtual_tools(home, machine, process, candidates, version):
@@ -595,6 +634,8 @@ def main():
         # Research report must never be misrepresented as production parity;
         # keep the diagnostic job passing while reporting individual failures.
         pass
+    three_tool_passed = probe_three_virtual_tools(
+        home, machine, process, candidates, version)
     reports = {}
     proofs = [probe_painted_cube(home, machine, process, candidates, version, reports=reports)]
     for channels in (("paint_seam",), ("paint_supports",), ("paint_fuzzy_skin",),
@@ -634,7 +675,8 @@ def main():
                plain.get("base_tool_model_deposits",100000)+100,
            "fuzzy_facet_changed": bool(fuzzy) and fuzzy.get("painted_tool_model_deposits",0) >
                plain.get("painted_tool_model_deposits",100000)*1.4},flush=True)
-    if not (accepted and all(proofs) and regions_passed and support_passed and semantic_effects):
+    if not (accepted and three_tool_passed and all(proofs)
+            and regions_passed and support_passed and semantic_effects):
         print("Anycubic required native CLI acceptance failed.", flush=True)
         return 1
     return 0
