@@ -70,6 +70,8 @@ class AnycubicWorkerTransportTests(SimpleTestCase):
             uuid.uuid4(),"anycubicslicernext","2.0.0.7",
             b"bounded maker project",b"machine",b"filament",b"process",
             model_format="3mf",**opts)
+        with self.assertRaisesRegex(SlicerWorkerError,"conversion contract"):
+            call()
         self.assertEqual(call(anycubic_native_project=True),gcode)
         request=json.loads(session.return_value.post.call_args.kwargs["data"])
         self.assertTrue(request["anycubic_native_project"])
