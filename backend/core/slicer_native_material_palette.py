@@ -62,7 +62,8 @@ def resolve_native_material_palette(
         tool_bindings=tool_bindings,
     )
     colour_maps = native_colour_tool_maps(
-        objects, printer_id=printer_id, tool_bindings=tool_bindings)
+        objects, printer_id=printer_id, tool_bindings=tool_bindings,
+        maximum_tools=limit)
     painted_tools = {tool for mapping in colour_maps for tool in mapping.values()}
     all_used_tools = {route.tool_index for route in routes} | painted_tools
     if not routes or len(all_used_tools) < 2:
@@ -148,10 +149,12 @@ def ordered_material_profile_ids(bindings, slot_profiles, *, main_profile_id,
     return ordered
 
 
-def native_colour_tool_maps(objects, *, printer_id, tool_bindings):
+def native_colour_tool_maps(objects, *, printer_id, tool_bindings,
+                            maximum_tools=MAX_NATIVE_TOOLS):
     """Compatibility wrapper for the shared ORM-free native colour binder."""
     from .slicer_native_colour_bindings import native_colour_tool_maps as bind
-    return bind(objects, printer_id=printer_id, tool_bindings=tool_bindings)
+    return bind(objects, printer_id=printer_id, tool_bindings=tool_bindings,
+                maximum_tools=maximum_tools)
 
 
 def prepare_multimaterial_plate(
@@ -184,7 +187,8 @@ def prepare_multimaterial_plate(
         resolver=resolver, maximum_tools=maximum_tools,
     )
     colour_tools = native_colour_tool_maps(
-        objects, printer_id=printer_id, tool_bindings=tool_bindings)
+        objects, printer_id=printer_id, tool_bindings=tool_bindings,
+        maximum_tools=maximum_tools)
     builder = build_plate_3mf
     if engine == "snapmakerorca" and any(obj.get("modifier_volumes") for obj in objects):
         from .slicer_modifier_3mf import export_modifier_3mf_fixture
