@@ -31,3 +31,17 @@ class AnycubicSourceLocalDepositionTests(TestCase):
         )
         with self.assertRaisesRegex(WorkerError, "footprints"):
             audit_kobra_x_four_object_deposition(gcode)
+
+    def test_wipe_tower_audit_counts_real_deposition_not_comment_or_retraction(self):
+        from slicer_worker.anycubic_material_audit import audit_wipe_tower_footprint
+        code = ("G90\nM83\n; G1 X30 Y30 E100\n"
+                "G1 X29 Y29 Z2\nG1 X30 Y30 E0.8\n"
+                "G1 X31 Y31 E0.7\nG1 X31 Y31 E-0.4\n"
+                "G1 X220 Y205 E0.0\nG1 X221 Y205 E0.5\n").encode()
+        local = audit_wipe_tower_footprint(code, x=30, y=30)
+        remote = audit_wipe_tower_footprint(code, x=220, y=205)
+        self.assertEqual(local["positive_moves"], 2)
+        self.assertEqual(remote["positive_moves"], 1)
+        self.assertGreater(local["extrusion_length_mm"], remote["extrusion_length_mm"])
+        with self.assertRaisesRegex(WorkerError, "tower audit target"):
+            audit_wipe_tower_footprint(code, x=300, y=30)
