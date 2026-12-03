@@ -229,13 +229,17 @@ def offline_material_system(connections, *, printer=None):
 
 
 def derive_native_tool_order(objects, *, printer_id, topology, preferred_slot_id=None,
-                             painted_slot_ids=()):
+                             painted_slot_ids=(), maximum_materials=16):
     """Assign logical Orca filament indices by first model use, not tray position.
 
     Adapter-specific hardware routing is intentionally not emitted here.
     """
     if topology not in TOPOLOGIES:
         raise MaterialRoutingError("Unsupported material changeover system.")
+    # Callers must supply a verified engine/version capacity before increasing
+    # the legacy 16-material ceiling. This is NOT a user-supplied plate option.
+    if type(maximum_materials) is not int or not 2 <= maximum_materials <= 64:
+        raise MaterialRoutingError("Invalid qualified material limit.")
     if not isinstance(objects, list) or not 1 <= len(objects) <= 200:
         raise MaterialRoutingError("Multi-material assignment needs at least one model.")
     unique_slots = []
@@ -260,8 +264,9 @@ def derive_native_tool_order(objects, *, printer_id, topology, preferred_slot_id
             raise MaterialRoutingError("Invalid painted filament slot.")
         if slot_id not in unique_slots:
             unique_slots.append(slot_id)
-    if not 2 <= len(unique_slots) <= 16:
-        raise MaterialRoutingError("Choose between two and sixteen different filaments.")
+    if not 2 <= len(unique_slots) <= maximum_materials:
+        raise MaterialRoutingError(
+            "Choose between two and %d different filaments." % maximum_materials)
     if preferred_slot_id is not None:
         if preferred_slot_id not in unique_slots:
             raise MaterialRoutingError(
