@@ -131,7 +131,7 @@ def probe_painted_cube(home, machine, process, candidates, version, *, semantic=
         with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as summary:
             summary.write("- Shared worker painted cube {} source-local audit: {}\n".format(label, "PASS" if passed else "FAIL"))
 
-def region_project(negative=False, density="50%", *, seam=False, walls=False):
+def region_project(negative=False, density="50%", *, seam=False, walls=False, contained=False):
     """Common MakerVault assembly: a printable cube and a nonprinting region."""
     import io
     import copy
@@ -157,7 +157,7 @@ def region_project(negative=False, density="50%", *, seam=False, walls=False):
         x, y, z = (float(vertex.get(k)) for k in ("x","y","z"))
         vertex.set("x", str(75+(x-75)*0.4))
         vertex.set("y", str(110+(y-110)*0.4))
-        vertex.set("z", str(z*1.1-1))
+        vertex.set("z", str(2+z*0.8 if contained else z*1.1-1))
     parent = ET.Element(tag("object"), {"id":"1","type":"model"})
     components = ET.SubElement(parent, tag("components"))
     identity = "1 0 0 0 1 0 0 0 1 0 0 0"
@@ -186,11 +186,11 @@ def region_project(negative=False, density="50%", *, seam=False, walls=False):
 
 
 def probe_regions(home,machine,process,filament,version):
-    for negative, density, seam, walls in ((False,"50%",False,False),(False,"25%",False,False),(False,"50%",False,True),(True,"50%",False,False),(True,"50%",True,False),(False,"50%",True,True)):
-        label=("negative volume" if negative else "positive modifier "+("walls" if walls else density)) + (" + seam" if seam else "")
+    for negative, density, seam, walls, contained in ((False,"50%",False,False,False),(False,"25%",False,False,False),(False,"50%",False,True,False),(True,"50%",False,False,False),(True,"50%",True,False,False),(False,"50%",True,True,False),(False,"50%",False,True,True),(False,"50%",False,False,True)):
+        label=("negative volume" if negative else "positive modifier "+("walls" if walls else density)) + (" + seam" if seam else "") + (" contained" if contained else "")
         with tempfile.TemporaryDirectory(prefix="anycubic-region-") as scratch:
             work=Path(scratch)
-            (work/"input.3mf").write_bytes(region_project(negative,density,seam=seam,walls=walls))
+            (work/"input.3mf").write_bytes(region_project(negative,density,seam=seam,walls=walls,contained=contained))
             (work/"native-modifier-project.marker").write_bytes(b"v1")
             for name,preset in (("printer",machine),("process",process),("filament",filament)):
                 (work/(name+".json")).write_text(json.dumps(resolved_preset(preset),ensure_ascii=False))
@@ -204,6 +204,14 @@ def probe_regions(home,machine,process,filament,version):
                 print("Anycubic region deposition proof:",label,audit_region_cube(raw,negative=negative),flush=True)
             except (WorkerError,OSError,ValueError) as exc:
                 print("Anycubic region rejected:",label,type(exc).__name__,str(exc)[:200],flush=True)
+                # Only locally constructed diagnostic fixtures reach this path.
+                report = work/"orca-output"/"result.json"
+                if report.is_file() and not report.is_symlink() and report.stat().st_size <= 65536:
+                    try:
+                        details = json.loads(report.read_text())
+                        print("Anycubic generated fixture result:", json.dumps(details,ensure_ascii=True)[:3000],flush=True)
+                    except (ValueError,OSError):
+                        print("Anycubic fixture result unreadable",flush=True)
 
 
 def main():
