@@ -97,6 +97,33 @@ class AnycubicNativeCommandTests(TestCase):
             self.assertEqual(completed["status"], "completed")
             self.assertIn(b"G1", (work / "output.gcode").read_bytes())
 
+    def test_native_runner_uses_private_virtual_display_not_host_x11(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            binary = work / "emulated-native-cli"
+            binary.write_text("#!/bin/sh\nexit 0\n")
+            binary.chmod(0o700)
+            (work / "input.stl").write_bytes(
+                (Path(__file__).resolve().parents[1] /
+                 "fixtures/tetrahedron.stl").read_bytes())
+            for name in ("printer", "filament", "process"):
+                (work / (name + ".json")).write_text(
+                    json.dumps({"name": name}))
+            with patch("slicer_worker.orca_runner.subprocess.Popen",
+                       side_effect=OSError("fixed test exit")) as launch:
+                with self.assertRaisesRegex(WorkerError, "could not run"):
+                    run_orca(binary, work, timeout_seconds=10,
+                             native_family="anycubic")
+            args, kwargs = launch.call_args
+            self.assertEqual(args[0][:4], [
+                "/usr/bin/xvfb-run", "-a", "-s",
+                "-screen 0 1024x768x24"])
+            self.assertEqual(args[0][4], str(binary))
+            self.assertEqual(kwargs["env"]["QT_QPA_PLATFORM"], "xcb")
+            self.assertEqual(kwargs["env"]["GDK_BACKEND"], "x11")
+            self.assertNotIn("DISPLAY", kwargs["env"])
+            self.assertEqual(kwargs["cwd"], str(work))
+
     def test_orca_still_rejects_anycubic_specific_companion(self):
         import json
         with tempfile.TemporaryDirectory() as directory:
