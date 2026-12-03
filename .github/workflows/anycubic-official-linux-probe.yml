@@ -2,6 +2,11 @@ name: Anycubic official Linux binary diagnostic
 
 on:
   workflow_dispatch:
+    inputs:
+      package_sha256:
+        description: 'Exact SHA-256 from the official Anycubic APT Packages index (required if multiple releases)'
+        required: false
+        type: string
   pull_request:
     paths:
       - "slicer_worker/anycubic_*.py"
@@ -59,6 +64,7 @@ jobs:
       - name: Verify vendor package identity, extract, and diagnose real CLI
         env:
           PYTHONPATH: .
+          ANYCUBIC_OFFICIAL_PACKAGE_SHA256: ${{ inputs.package_sha256 }}
         run: python3 scripts/probe_anycubic_official_linux.py
 
   community-binary-diagnostic:
