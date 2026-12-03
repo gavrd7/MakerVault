@@ -92,3 +92,31 @@ def known_ace_family(printer_model, feeder_family):
                     "reason": "Vendor-family compatibility only; slot mapping remains unverified."}
     return {"compatible": None, "physical_mapping_verified": False,
             "reason": "No verified printer-feeder compatibility record."}
+
+
+def qualified_kobra_x_offline_palette(machine, version, *, material_count=None):
+    """Only Kobra X 2.0.0.7 four-tool *offline slicing* is qualified.
+
+    A vendor preset identifies the machine geometry but cannot identify a
+    physical ACE bay or prove firmware changeovers. Return the shared
+    single-nozzle logical slicer routing type, never printer-submission
+    permission, a discovered connection or a hardware slot map.
+    """
+    import re
+    if version != "2.0.0.7" or not isinstance(machine, dict):
+        raise AnycubicTopologyError("Anycubic offline tools require the qualified native runtime.")
+    name = machine.get("name")
+    if (not isinstance(name, str) or not re.fullmatch(
+            r"(?:Anycubic\s+)?Kobra\s+X(?:\s+0\.4\s+nozzle)?",
+            " ".join(name.split()), re.I)):
+        raise AnycubicTopologyError("Only the Kobra X native offline tool palette is qualified.")
+    inspect_native_topology(machine)
+    if material_count is not None and (
+            type(material_count) is not int or not 2 <= material_count <= 4):
+        raise AnycubicTopologyError("Kobra X offline validation permits two to four logical tools.")
+    return {
+        "topology": "single_nozzle_changer",
+        "maximum_virtual_tools": 4,
+        "physical_slot_mapping_verified": False,
+        "printer_submission_verified": False,
+    }
