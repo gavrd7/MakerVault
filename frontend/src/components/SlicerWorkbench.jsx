@@ -1182,7 +1182,11 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     if (sliceNow && projectPlates.some(plate=>plate.objects.some(item=>item.support_paint?.regions?.length)) &&
         !((form.engine==="orcaslicer" && form.engine_version==="2.5.0") ||
           (form.engine==="anycubicslicernext" &&
-            form.engine_version==="2.0.0.7" && plateObjects.length===1) ||
+            (form.engine_version==="2.0.0.7" || engines.some(entry =>
+              entry.key==="anycubicslicernext" &&
+              entry.installed_version===form.engine_version &&
+              entry.native_3mf_reviewed===true)) &&
+            plateObjects.length===1) ||
           (form.engine==="elegooslicer" && form.engine_version==="1.5.3.5" &&
             (elegooMultiSupport || elegooMultiSemantic || (plateObjects.length===1 &&
               (!offlineMultiMaterial || elegooCombinedSupport)))) ||
@@ -1190,7 +1194,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
            crealityMaterialTest && plateObjects.length===1 &&
            (plateObjects[0].colour_paint?.regions || []).length>0) ||
           (form.engine==="prusaslicer" && prusaNativeOffline))) {
-      setError("Native painted-support slicing requires a qualified engine and supported material configuration. Anycubic Slicer Next 2.0.0.7 currently supports one painted source model, including colour/variable-layer combinations; multi-model painted support requires separate qualification. Elegoo Slicer 1.5.3.5 supports its qualified single- and multi-model CANVAS combinations. Other mixed configurations remain unqualified.");
+      setError("Native painted-support slicing requires a qualified engine and supported material configuration. Reviewed Anycubic versions currently support one painted source model, including qualified colour/variable-layer combinations; multi-model painted support requires separate qualification. Elegoo Slicer 1.5.3.5 supports its qualified single- and multi-model CANVAS combinations. Other mixed configurations remain unqualified.");
       return;
     }
     if (sliceNow && !offlineMultiMaterial && projectPlates.some(plate=>plate.objects.some(item=>
