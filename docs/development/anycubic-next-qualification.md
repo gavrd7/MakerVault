@@ -27,6 +27,37 @@ Earlier verified advanced-feature reference: https://github.com/gavrd7/MakerVaul
 
 Status: **development only**. This is not an approved slicer runtime or a statement of hardware compatibility.
 
+## Cross-engine update lifecycle audit (3 December 2026)
+
+The engine store, version identities, installed-version activation, rollback,
+uninstall and printer-independent worker authorization are shared across
+OrcaSlicer, Creality Print, Bambu Studio, PrusaSlicer, Snapmaker Orca,
+Elegoo Slicer and Anycubic Slicer Next. Their official *distribution*
+mechanisms necessarily differ (GitHub AppImage, reviewed Orca binaries,
+official signed Prusa Flatpak, and Anycubic APT DEB). Version-specific
+native acceptance also differs: installed binary identity or `--help`
+is **not** comprehensive feature-parity qualification. Some engines have
+more extensive real-output acceptance fixtures; the explicit native project
+gates in the backend and worker remain engine/version scoped.
+
+The installer now shares the same update-activation rule for all seven:
+**first installation of a new engine activates it; installing a different
+version of an already active engine leaves the working version active.**
+The newly staged version remains available through the common installed
+version selector for an explicit switch and rollback. This avoids a newer
+unqualified slicer silently replacing a known working engine, regardless
+of its upstream distribution format. Only an independently tested
+version-specific feature contract may enable native painting, modifiers,
+multi-material and other advanced combinations. This rule does not
+automatically guarantee all features on future publisher versions.
+
+Outstanding parity work for all engines: consolidate capability evidence
+and version-qualified native feature tests into a common source of truth,
+then execute the real-output fixture suite against *each newly published*
+official engine version before promoting its advanced feature support.
+Do not infer new-version compatibility merely from an unchanged CLI,
+distributor checksum, profile schema or successful installation.
+
 ## Managed official versions and future-feature qualification (3 December 2026)
 
 The Anycubic engine manager now has an **official-only, dynamic DEB lifecycle**
