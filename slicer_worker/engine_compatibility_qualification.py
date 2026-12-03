@@ -141,3 +141,34 @@ def installed_qualification_reports(store, versions):
         }
         for engine, rows in versions.items()
     }
+
+
+# The Anycubic 3MF native fixture asserts all of these separately. A successful
+# generic STL slice or CLI --help must never authorize this richer job format.
+ANYCUBIC_REVIEWED_NATIVE_3MF = frozenset((
+    "single_material_gcode", "multi_material_gcode", "colour_painting",
+    "seam_painting", "support_painting", "fuzzy_painting",
+    "variable_layers", "positive_modifiers", "negative_volumes",
+    "combined_features",
+))
+
+
+def installed_native_features_pass(store, configured, engine, version, required):
+    """Worker-side approval: feature evidence matches its exact active binary.
+
+    `configured` must be the worker's independently SHA-verified engine
+    registry, never a client payload. Installer-controlled per-version
+    receipts cannot relax the worker's separate project input validators.
+    """
+    if (not isinstance(configured, dict) or engine not in SUPPORTED
+            or not isinstance(version, str)
+            or not isinstance(required, (tuple, list, frozenset))
+            or not required or not set(required).issubset(FEATURES)):
+        return False
+    active = configured.get(engine)
+    if not isinstance(active, dict) or active.get("version") != version:
+        return False
+    digest = active.get("binary_sha256")
+    receipt = read_qualification(store, engine, version, digest)
+    return bool(receipt and all(
+        receipt["features"].get(feature) == "passed" for feature in required))
