@@ -8,6 +8,7 @@ import subprocess
 
 from slicer_worker.engine_installer_service import (
     SUPPORTED, start_install, start_lifecycle, _install_official_anycubic,
+    release_catalogue,
 )
 
 
@@ -21,6 +22,33 @@ class AnycubicManagedInstallTests(TestCase):
                 start_install("anycubicslicernext", "2.0.0.7", "a" * 64)
         with self.assertRaisesRegex(ValueError, "Unknown engine release"):
             start_install("anycubicslicernext", "2.0.0", "a" * 64)
+
+    def test_manager_lists_only_versioned_official_candidates(self):
+        candidates = [
+            {"engine": "anycubicslicernext", "version": "2.0.0.7",
+             "source": "official-anycubic-apt", "bundle_sha256": "a" * 64},
+            {"engine": "anycubicslicernext", "version": "2.0.0.8",
+             "source": "official-anycubic-apt", "bundle_sha256": "b" * 64},
+        ]
+        with patch("slicer_worker.engine_installer_service.SUPPORTED",
+                   {"anycubicslicernext": "ANYCUBIC-3D/AnycubicSlicerNext"}), patch(
+                   "slicer_worker.engine_installer_service.RELEASE_CACHE",
+                   {"time": 0.0, "items": []}), patch(
+                   "slicer_worker.engine_installer_service.platform.machine",
+                   return_value="x86_64"), patch(
+                   "slicer_worker.engine_installer_service.discover_official_anycubic_versions",
+                   return_value=candidates):
+            self.assertEqual([v["version"] for v in release_catalogue()],
+                             ["2.0.0.7", "2.0.0.8"])
+        with patch("slicer_worker.engine_installer_service.SUPPORTED",
+                   {"anycubicslicernext": "ANYCUBIC-3D/AnycubicSlicerNext"}), patch(
+                   "slicer_worker.engine_installer_service.RELEASE_CACHE",
+                   {"time": 0.0, "items": []}), patch(
+                   "slicer_worker.engine_installer_service.platform.machine",
+                   return_value="x86_64"), patch(
+                   "slicer_worker.engine_installer_service.discover_official_anycubic_versions",
+                   side_effect=OSError("vendor APT unavailable")):
+            self.assertEqual(release_catalogue(), [])
 
     def test_installed_four_component_versions_use_existing_lifecycle(self):
         with patch("slicer_worker.engine_installer_service.installed_versions",
