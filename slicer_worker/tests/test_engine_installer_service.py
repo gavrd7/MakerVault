@@ -72,6 +72,8 @@ class InstallerTests(unittest.TestCase):
              patch.object(installer, "_request",
                           return_value=io.BytesIO(json.dumps(invalid).encode())):
             self.assertEqual(installer.release_catalogue(), [])
+        installer.RELEASE_CACHE["items"] = []
+        installer.RELEASE_CACHE["time"] = 0
         invalid = release()
         invalid[0]["assets"][0]["digest"] = None
         with patch.object(installer, "_request",
