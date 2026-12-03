@@ -167,3 +167,29 @@ def audit_region_cube(raw, *, negative):
     if outside < 100 or (negative and inside > 0.1):
         raise WorkerError("Anycubic region deposition did not satisfy fixture geometry.")
     return {"interior_mm":round(inside,3),"model_mm":round(outside,3)}
+
+
+def audit_wipe_tower_footprint(raw, *, x, y, radius=25):
+    """Measure deposited extrusion near a requested native wipe-tower position.
+
+    The reference Kobra X tetrahedra occupy Y=90..110; neither test tower
+    target (Y=30 or Y=210) overlaps a printable model. This checks deposited
+    geometry, not G-code comments, T commands, or a source preset value.
+    """
+    import math
+    if not (0 <= x <= 260 and 0 <= y <= 260 and 10 <= radius <= 35):
+        raise WorkerError("Invalid Anycubic tower audit target.")
+    moves = 0
+    length = 0.0
+    z_levels = set()
+    for before, after, _ in deposited_segments(raw):
+        if (1 < after[2] < 20 and abs(before[2] - after[2]) < 1e-5
+                and x-radius <= before[0] <= x+radius
+                and y-radius <= before[1] <= y+radius
+                and x-radius <= after[0] <= x+radius
+                and y-radius <= after[1] <= y+radius):
+            moves += 1
+            length += math.dist(before[:2], after[:2])
+            z_levels.add(round(after[2], 2))
+    return {"positive_moves": moves, "extrusion_length_mm": round(length, 2),
+            "deposited_layers": len(z_levels)}
