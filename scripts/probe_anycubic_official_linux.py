@@ -105,8 +105,26 @@ def main():
     code, cli = command_report("Staged official native --help via virtual display",
                                ["xvfb-run", "-a", str(launcher), "--help"],
                                cwd=cwd, env=env, timeout=40)
-    print("Probe conclusion: package verified, CLI {} (not runtime approved).".format(
-          "responded" if code == 0 else "requires further adaptation"), flush=True)
+    # Unlike the community-repackaged feasibility run, this executes the
+    # pristine *publisher* ELF through MakerVault's native worker runner with
+    # native Kobra X presets. A successful --help is not slicing qualification.
+    worker_code = None
+    if code == 0:
+        scratch_link = root / "squashfs-root"
+        if scratch_link.exists() or scratch_link.is_symlink():
+            raise ValueError("Official native qualification scratch is not fresh.")
+        scratch_link.symlink_to(candidate_dir, target_is_directory=True)
+        fixture = Path(os.environ["GITHUB_WORKSPACE"]) / "scripts/probe_anycubic_worker_runner.py"
+        if not fixture.is_file():
+            raise ValueError("MakerVault native runner acceptance fixture is missing.")
+        native_env = dict(env)
+        native_env["PYTHONPATH"] = os.environ["GITHUB_WORKSPACE"]
+        worker_code, _ = command_report(
+            "Original official Anycubic ELF via MakerVault worker and real G-code",
+            [sys.executable, str(fixture)], cwd=root, env=native_env, timeout=235)
+    print("Probe conclusion: native staged CLI {}, actual worker slice {}.".format(
+          code, worker_code), flush=True)
+
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as report:
@@ -120,7 +138,7 @@ def main():
     # This manual official-binary diagnostic must not report a green run when
     # the original publisher executable could not start. Never interpret a
     # community-packaged CLI result as a substitute.
-    return 0 if code == 0 else 1
+    return 0 if code == 0 and worker_code == 0 else 1
 
 
 if __name__ == "__main__":
