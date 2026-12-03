@@ -32,7 +32,8 @@ def _native_modifier_version(engine, version):
     """Match the isolated worker native-project schema gate."""
     if not isinstance(version, str):
         return False
-    return (engine == "elegooslicer" and version == "1.5.3.5" or
+    return (engine == "anycubicslicernext" and version == "2.0.0.7" or
+            engine == "elegooslicer" and version == "1.5.3.5" or
             engine == "snapmakerorca" and version == "2.4.1" or
             engine == "orcaslicer" and version == "2.5.0" or
             engine == "crealityprint" and bool(re.fullmatch(r"7\.3\.[1-9][0-9]*", version)) or
@@ -112,6 +113,7 @@ def _encode(raw, limit):
 def run_remote_job(job_id, engine, version, model, printer_profile, filament_profile, process_profile, *, timeout_seconds=900, native_timeout_seconds=300, orca_streamed_plate=False, creality_placed_stl=False, model_format="stl", filament_profiles=None,
                    creality_model_stls=None, creality_tool_ids=None,
                    creality_native_project=False, native_modifier_project=False, prusa_placed_stl=False,
+                   anycubic_native_project=False, anycubic_region_seam_project=False,
                    snapmaker_painted_project=False, elegoo_colour_support_project=False,
                    elegoo_multi_support_project=False, elegoo_multi_semantic_project=False, elegoo_colour_semantic_project=None, elegoo_seam_modifier_project=False,
                     elegoo_colour_layer_project=False, elegoo_seam_negative_project=False,
@@ -306,6 +308,21 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                 or elegoo_multi_support_project):
             raise SlicerWorkerError("Unverified Elegoo seam/positive-modifier transport.")
         payload["elegoo_seam_modifier_project"] = True
+    if anycubic_native_project:
+        if (anycubic_native_project is not True or engine != "anycubicslicernext"
+                or version != "2.0.0.7" or model_format != "3mf"
+                or creality_native_project or snapmaker_painted_project
+                or orca_streamed_plate or creality_model_stls is not None
+                or creality_tool_ids is not None):
+            raise SlicerWorkerError("Unverified Anycubic native 3MF transport.")
+        payload["anycubic_native_project"] = True
+        if anycubic_region_seam_project:
+            if (anycubic_region_seam_project is not True
+                    or not native_modifier_project or filament_profiles is not None):
+                raise SlicerWorkerError("Unverified Anycubic seam and region transport.")
+            payload["anycubic_region_seam_project"] = True
+    elif anycubic_region_seam_project:
+        raise SlicerWorkerError("Anycubic region seam requires native 3MF transport.")
     if native_modifier_project:
         approved = _native_modifier_version(engine, version)
         if (native_modifier_project is not True or model_format != "3mf"
@@ -316,7 +333,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
             raise SlicerWorkerError("Unverified native modifier execution contract.")
         payload["native_modifier_project"] = True
     if filament_profiles is not None:
-        if (not ((engine in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer"} and model_format == "3mf") or
+        if (not ((engine in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"} and model_format == "3mf") or
                  (engine == "crealityprint" and
                   ((model_format == "stl" and creality_model_stls is not None) or
                    (model_format == "3mf" and creality_native_project is True))))
