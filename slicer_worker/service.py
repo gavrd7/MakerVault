@@ -1074,6 +1074,7 @@ class Handler(BaseHTTPRequestHandler):
                 "G-code exceeded size limit.": "output-too-large",
                 "Isolated worker could not run OrcaSlicer.": "engine-launch-failed",
                 "Modifier fixtures cannot activate other native project extensions.": "invalid-3mf",
+                "Anycubic modifier volume extends below build plate.": "native-volume-out-of-bed",
                 "Anycubic semantic research cannot combine engine-specific admission modes.": "invalid-3mf",
                 "3MF input exceeds worker limits.": "invalid-3mf",
                 "3MF triangle count exceeds worker limit.": "invalid-3mf",
