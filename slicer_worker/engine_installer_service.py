@@ -32,6 +32,7 @@ from .engine_store_admin import (
 )
 from .engine_store_lifecycle import installed_versions, activate_installed, uninstall_engine, preserve_active_identities, IDENTITY
 from .engine_registry import SUPPORTED as INSTALLED_ENGINE_TYPES, BAMBU_VERSION, BAMBU_RUNTIME_SHA256
+from .engine_update_policy import automatically_activate_installed_engine
 from .engine_store_permissions import make_runtime_worker_readable
 from .prusa_flatpak_distribution import (
     discover_official_prusa, discover_official_prusa_versions,
@@ -683,7 +684,13 @@ def _install(op_id, release):
             "binary": str(target / "squashfs-root" / "AppRun"),
             "version": version, "binary_sha256": binary_hash,
         }
-        # Keep other engines, including the existing Orca runtime, untouched.
+        # Install but do not silently replace any already active slicer.
+        # This is shared across AppImage, Prusa Flatpak and Anycubic DEB.
+        if not automatically_activate_installed_engine(existing, engine):
+            _write_operation(op_id, status="completed", progress=100,
+                             message="New version installed; existing engine version remains active",
+                             binary_sha256=binary_hash)
+            return
         new_manifest = {"schema_version": 1,
                         "engines": {**existing, engine: new_record}}
         if existing:
@@ -794,12 +801,10 @@ def _install_official_anycubic(op_id, release):
         current = _manifest(STORE)
         record = {"binary": str(target / "runtime" / "AppRun"),
                   "version": version, "binary_sha256": digest}
-        # A newer official DEB can pass --help yet change 3MF semantics,
-        # material vectors, paint masks or prime tower behaviour. Installing
-        # it must not silently replace a working feature-qualified version.
-        # The 2.0.0.7 schema has native fixture evidence; newer schemas must
-        # be promoted through the official full-feature acceptance workflow.
-        if engine in current["engines"] and version != "2.0.0.7":
+        # The shared update policy applies to Anycubic exactly as it does
+        # to every other engine. An installed update remains selectable, but
+        # never silently replaces a working active runtime.
+        if not automatically_activate_installed_engine(current["engines"], engine):
             _write_operation(
                 op_id, status="completed", progress=100,
                 message="Official version installed; prior engine remains active until native feature qualification",
@@ -895,8 +900,13 @@ def _install_official_prusa(op_id, release):
         os.rename(stage, target)
         stage = None
         _write_operation(op_id, status="activating", progress=94,
-                         message="Activating official verified PrusaSlicer version")
+                         message="Checking official PrusaSlicer version activation")
         current = _manifest(STORE)
+        if not automatically_activate_installed_engine(current["engines"], engine):
+            _write_operation(op_id, status="completed", progress=100,
+                             message="New version installed; existing engine version remains active",
+                             binary_sha256=metadata["binary_sha256"])
+            return
         if current["engines"]:
             preserve_active_identities(STORE)
             (STORE / "previous.json").write_text(
