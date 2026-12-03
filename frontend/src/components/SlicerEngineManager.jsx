@@ -49,7 +49,7 @@ function EngineReleasePicker({engine, releases, installedVersions, installed, di
       {!current ? <button type="button" disabled={disabled}
         onClick={()=>onRequest(engine.key, chosen.version,
           chosen.local ? "activate" : installed ? "update" : "install",chosen.digest)}>
-        {chosen.local ? "Switch" : installed ? "Update" : "Install"}
+        {chosen.local ? "Switch" : installed ? "Install version" : "Install"}
       </button> : installed ? <span aria-hidden="true"/> : null}
       {installed && <button type="button" disabled={disabled} className="secondary"
         onClick={()=>onRequest(engine.key,"all","uninstall","")}>
@@ -107,7 +107,7 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
       : action==="activate"
         ? "Switch "+label+" to the already installed version "+version+"? Active slicing jobs must finish first."
         : action==="update"
-          ? "Change "+label+" to "+version+"? Active slicing jobs must finish first. Older installed versions will remain available."
+          ? "Install "+label+" "+version+" alongside the current version? Your active version stays selected until you explicitly switch. Existing jobs and versions are preserved."
           : "Install "+label+" "+version+"? MakerVault will verify the official download and compatibility.";
     if(!window.confirm(question))return;
     setBusy(true);setError("");setNotice("");
@@ -129,7 +129,7 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
     <div className="slicerEngineManagerHeading">
       <div>
         <h4>Installed engines and versions</h4>
-        <p>Install, change versions or uninstall individual engines. Official downloads and compatibility are verified before activation.</p>
+        <p>Install, change versions or uninstall individual engines. An update installs alongside the active version; switch to it separately after its compatibility checks are reviewed.</p>
       </div>
       <button type="button" onClick={refresh} disabled={busy}>Refresh</button>
     </div>
