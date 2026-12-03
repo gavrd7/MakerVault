@@ -157,7 +157,7 @@ def native_colour_tool_maps(objects, *, printer_id, tool_bindings):
 def prepare_multimaterial_plate(
     objects_with_stl, *, bed_width, bed_depth, printer_id, owner_id,
     engine, engine_version, topology, tool_bindings, native_filament_profiles,
-    resolver=resolved_native_profile,
+    resolver=resolved_native_profile, maximum_tools=MAX_NATIVE_TOOLS,
 ):
     """Prepare a native multi-filament 3MF and ordered palette for offline review.
 
@@ -181,7 +181,7 @@ def prepare_multimaterial_plate(
         engine=engine, engine_version=engine_version,
         topology=topology, tool_bindings=tool_bindings,
         native_filament_profiles=native_filament_profiles,
-        resolver=resolver,
+        resolver=resolver, maximum_tools=maximum_tools,
     )
     colour_tools = native_colour_tool_maps(
         objects, printer_id=printer_id, tool_bindings=tool_bindings)
