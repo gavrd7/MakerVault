@@ -47,7 +47,8 @@ def plan_native_multimaterial(job, *, settings=None):
         printer_id=job.printer_id, enabled=True,
     )
     if job.engine == "anycubicslicernext":
-        # Exactly the native 2.0.0.7 Kobra X offline palette has passed the
+        from .slicer_native_version_qualification import anycubic_native_3mf_qualified
+        # Existing version 2.0.0.7 remains reviewed; newer official versions
         # shared real-binary T0–T3 source-local test. No printer connection,
         # ACE feeder count or physical bay-to-tool mapping is inferred.
         from .slicer_anycubic_topology import (
@@ -59,6 +60,7 @@ def plan_native_multimaterial(job, *, settings=None):
             qualified = qualified_kobra_x_offline_palette(
                 json.loads(resolved_native_profile(job.printer_profile)),
                 job.engine_version,
+                reviewed_schema=anycubic_native_3mf_qualified(job.engine_version),
             )
             topology = qualified["topology"]
         except (AnycubicTopologyError, ValueError, TypeError, OSError) as exc:
@@ -135,7 +137,8 @@ def plan_native_multimaterial(job, *, settings=None):
         try:
             qualified_kobra_x_offline_palette(
                 json.loads(resolved_native_profile(job.printer_profile)),
-                job.engine_version, material_count=len(bindings))
+                job.engine_version, material_count=len(bindings),
+                reviewed_schema=anycubic_native_3mf_qualified(job.engine_version))
         except (AnycubicTopologyError, ValueError, TypeError, OSError) as exc:
             raise MaterialRoutingError(
                 "Anycubic Kobra X permits two to four independently mapped virtual filaments.") from exc
