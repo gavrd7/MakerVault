@@ -4,6 +4,13 @@ import { connectCameraWebRTC } from "./cameraWebRTC";
 import { apiFetch } from "../api";
 import { startFrameLoop, cameraRequest, cameraHlsUrl, shouldFallbackToNativeHls, videoFrameHealth, videoFrameDiagnostic, isIOSWebKit } from "./cameraPlayback";
 
+// Shared labels for saved sources and discovery results on every viewport.
+const LABELS = {
+  snapshot: "JPEG / PNG snapshot",
+  mjpeg: "MJPEG (refreshed images)",
+  creality_webrtc: "Creality WebRTC",
+};
+
 function endpointLabel(url) {
   try {
     const parsed = new URL(url);
@@ -50,8 +57,9 @@ export default function PrinterCamera({ printerId, connection, canEdit, activeCa
     setBusy(true); setError(""); setNotice(""); setWarnings([]);
     try {
       const result = await apiFetch(root + "discover/", { method: "POST", body: {} });
-      setCandidates(result.candidates); setWarnings(result.warnings || []);
-      if (!result.candidates.length) setNotice("No supported camera URLs were found. You can enter one below.");
+      const discovered = Array.isArray(result.candidates) ? result.candidates : [];
+      setCandidates(discovered); setWarnings(Array.isArray(result.warnings) ? result.warnings : []);
+      if (!discovered.length) setNotice("No supported camera URLs were found. You can enter one below.");
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
@@ -128,7 +136,7 @@ export default function PrinterCamera({ printerId, connection, canEdit, activeCa
           </div>
         </div>)}
       </div>}
-      {!!candidates.length && <label className="full">Discovered sources / presets<select value="" onChange={e => { const item = candidates[Number(e.target.value)]; if (item) setForm(item); }}><option value="" disabled>Choose a source to configure</option>{candidates.map((item, index) => <option key={item.id} value={index}>{item.name} · {LABELS[item.mode]} · {endpointLabel(item.url)}</option>)}</select><small>Presets are candidates; saving does not confirm playback.</small></label>}
+      {!!candidates.length && <label className="full">Discovered sources / presets<select value="" onChange={e => { const item = candidates[Number(e.target.value)]; if (item) setForm(item); }}><option value="" disabled>Choose a source to configure</option>{candidates.map((item, index) => <option key={item.id} value={index}>{item.name} · {LABELS[item.mode] || item.mode} · {endpointLabel(item.url)}</option>)}</select><small>Presets are candidates; saving does not confirm playback.</small></label>}
       <label>Name<input required maxLength={100} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
       <label>Feed type<select value={form.mode} onChange={e => setForm({ ...form, mode: e.target.value })}><option value="snapshot">JPEG / PNG snapshot</option><option value="mjpeg">MJPEG (refreshed images)</option>{connection.adapter === "creality_local" && <option value="creality_webrtc">Creality WebRTC (experimental)</option>}</select></label>
       <label className="full">Camera URL<input required type="url" value={form.url} onChange={e => setForm({ ...form, url: e.target.value })} placeholder="http://printer-address:8080/?action=snapshot" /><small>Use the same host as this printer source. Include the camera port and path. Embedded usernames and passwords are unsupported.</small></label>
