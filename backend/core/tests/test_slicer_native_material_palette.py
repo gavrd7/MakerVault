@@ -240,3 +240,23 @@ class OrderedMaterialProfileTests(SimpleTestCase):
                     ordered_material_profile_ids(bindings, profiles, main_profile_id="red")
         with self.assertRaisesRegex(MaterialRoutingError, "Logical tool 0"):
             ordered_material_profile_ids(self.bindings, self.profiles, main_profile_id="blue")
+
+    def test_extended_native_ordering_is_explicitly_opt_in(self):
+        # An approved future 19-material version may reuse the shared
+        # ordering; existing engines still default to at most 16.
+        bindings = [{"slot_id": "unit-%d:bay-%d" % divmod(i, 4),
+                     "tool_index": i} for i in range(19)]
+        profiles = [{"slot_id": row["slot_id"], "profile_id": "filament-%d" % i}
+                    for i, row in enumerate(bindings)]
+        with self.assertRaises(MaterialRoutingError):
+            ordered_material_profile_ids(
+                bindings, profiles, main_profile_id="filament-0")
+        ordered = ordered_material_profile_ids(
+            list(reversed(bindings)), list(reversed(profiles)),
+            main_profile_id="filament-0", maximum_tools=19)
+        self.assertEqual(ordered, tuple("filament-%d" % i for i in range(19)))
+        for invalid in (True, 1, 65, "19"):
+            with self.subTest(invalid=invalid), self.assertRaises(MaterialRoutingError):
+                ordered_material_profile_ids(
+                    bindings[:2], profiles[:2], main_profile_id="filament-0",
+                    maximum_tools=invalid)
