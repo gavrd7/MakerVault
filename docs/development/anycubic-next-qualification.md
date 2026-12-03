@@ -6,12 +6,15 @@
 
 - The checksum-pinned **community-repackaged** 2.0.0.7 executable sliced four independently mapped materials, multi-channel painting, and correct 0.10/0.30 mm deposited layer-height bands, including combined paint + layers. None establishes official package provenance or hardware compatibility.
 - Negative volumes and seam-painted negative volumes produced zero extrusion inside the cutout fixture.
-- Native positive modifiers are feasible: earlier exit 156 fixtures reached below the bed; fully contained wall-count and 50% infill modifiers both sliced successfully with actual regional deposition. Regional override *effects* and mixed combinations still need quantitative validation.
+- Native positive modifiers are now **effect-verified** using the unchanged community-packaged CLI: identical contained region with 25% native infill produced 2,175.626 mm of source-local regional extrusion versus 3,849.15 mm at 50%. Wall-loop modifiers also sliced; native seam + contained modifier sliced. Previous native exit 156 was a below-bed modifier geometry issue, now detected before CLI execution with an actionable rejection.
+- Native manual support-paint enforcers now have **actual geometry evidence**: the same watertight overhang fixture produced 0 mm of below-cap support-region extrusion without the enforcer and 2,266.94 mm with painted underside enforcers. Both used the same native preset and manual-support settings.
 - These are **research-only native conversion** paths. Deployed Anycubic admission still rejects multi-tool 3MF and modifier projects. Do not enable production solely on fixture evidence.
-- The dedicated Anycubic contract workflow now includes native converter regressions; the core real-binary test will fail CI on regression of the previously demonstrated native projects, materials, layer heights, or contained modifier volume.
+- The dedicated Anycubic contract workflow now includes native converter regressions. The core real-binary job requires confirmed project/material/layer/cutter/contained modifier evidence, regional infill-density *effect*, seam + region acceptance and actual support enforcer extrusion changes (the exact verified fixtures).
 - **Outstanding merge gates:** publisher-verified binary and supported version lifecycle; safe worker/backend admission and UI plumbing; feature-specific seam/support/fuzzy placement checks; positive modifier override effects and combined modifier/painting; prime tower and flushing; printer submission; Kobra X/ACE topology; latest-head CI and conflict checks. Hardware validation must be tracked separately.
 
-Verified advanced-feature reference: https://github.com/gavrd7/MakerVault/actions/runs/47006068859
+Verified feature-specific support and modifier evidence: https://github.com/gavrd7/MakerVault/actions/runs/47028374017
+
+Earlier verified advanced-feature reference: https://github.com/gavrd7/MakerVault/actions/runs/47006068859
 
 **Merge criteria:** passing native tests and ordinary CI; safe version-scoped production admission with bounded inputs; genuine parity or precisely justified feature gates; publisher provenance; no unverified physical compatibility claims.
 
