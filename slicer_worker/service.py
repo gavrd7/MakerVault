@@ -30,11 +30,30 @@ from .resource_budget import model_input_budget, gcode_output_budget
 from .material_gcode_audit import expected_native_tools, verify_multi_material_output
 
 
+def _anycubic_native_3mf_qualified(version):
+    """Native schema gates for old reviewed and newly reviewed installed versions.
+
+    No feature metadata from the slicing request is trusted: new versions
+    require the installer's reviewed receipt for the *active* SHA-verified
+    worker executable. Physical printer submission remains an independent gate.
+    """
+    if version == "2.0.0.7":
+        return True
+    from .engine_registry import ENGINE_STORE
+    from .engine_compatibility_qualification import (
+        ANYCUBIC_REVIEWED_NATIVE_3MF, installed_native_features_pass,
+    )
+    return installed_native_features_pass(
+        ENGINE_STORE, configured_engines(), "anycubicslicernext", version,
+        ANYCUBIC_REVIEWED_NATIVE_3MF,
+    )
+
+
 def _native_modifier_version(engine, version):
     """Allow native project contracts for supported installed schema families."""
     if not isinstance(version, str):
         return False
-    return (engine == "anycubicslicernext" and version == "2.0.0.7" or
+    return (engine == "anycubicslicernext" and _anycubic_native_3mf_qualified(version) or
             engine == "elegooslicer" and version == "1.5.3.5" or
             engine == "snapmakerorca" and version == "2.4.1" or
             engine == "orcaslicer" and version == "2.5.0" or
@@ -124,7 +143,7 @@ def _decode_payload(payload):
         if "anycubic_native_project" in payload and not project:
             raise WorkerError("Invalid Anycubic native project transport flag.")
         if project:
-            if (payload["engine_version"] != "2.0.0.7"
+            if (not _anycubic_native_3mf_qualified(payload["engine_version"])
                     or payload.get("model_format") != "3mf"):
                 raise WorkerError("Unverified Anycubic native project schema.")
         elif payload.get("model_format", "stl") != "stl":
