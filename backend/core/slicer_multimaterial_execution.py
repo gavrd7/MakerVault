@@ -19,7 +19,7 @@ from .slicer_native_material_palette import (
 def plan_native_multimaterial(job, *, settings=None):
     settings = (job.settings or {}) if settings is None else settings
     objects = settings.get("plate_objects") or []
-    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"} or not 1 <= len(objects) <= (200 if job.engine == "snapmakerorca" else 12):
+    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"} or not 1 <= len(objects) <= (200 if job.engine == "snapmakerorca" else 12):
         raise MaterialRoutingError("Multi-colour slicing requires a compatible native 3MF engine.")
     if any(not isinstance(item, dict) for item in objects):
         raise MaterialRoutingError("Multi-colour models are invalid.")
@@ -46,7 +46,26 @@ def plan_native_multimaterial(job, *, settings=None):
     connections = PrinterConnection.objects.filter(
         printer_id=job.printer_id, enabled=True,
     )
-    if job.engine == "elegooslicer":
+    if job.engine == "anycubicslicernext":
+        # Exactly the native 2.0.0.7 Kobra X offline palette has passed the
+        # shared real-binary T0–T3 source-local test. No printer connection,
+        # ACE feeder count or physical bay-to-tool mapping is inferred.
+        from .slicer_anycubic_topology import (
+            qualified_kobra_x_offline_palette, AnycubicTopologyError,
+        )
+        from .slicer_native_resolution import resolved_native_profile
+        import json
+        try:
+            qualified = qualified_kobra_x_offline_palette(
+                json.loads(resolved_native_profile(job.printer_profile)),
+                job.engine_version,
+            )
+            topology = qualified["topology"]
+        except (AnycubicTopologyError, ValueError, TypeError, OSError) as exc:
+            raise MaterialRoutingError(
+                "The selected Anycubic native machine has no verified offline material palette: "
+                + str(exc)) from exc
+    elif job.engine == "elegooslicer":
         # CANVAS is an offline native logical-material system. The official
         # resolved machine profile, not a required LAN connection, determines
         # whether multiple filament tools can be prepared. No physical slot
@@ -112,6 +131,14 @@ def plan_native_multimaterial(job, *, settings=None):
         preferred_slot_id=preferred_slot,
         painted_slot_ids=painted_slot_ids,
     )
+    if job.engine == "anycubicslicernext":
+        try:
+            qualified_kobra_x_offline_palette(
+                json.loads(resolved_native_profile(job.printer_profile)),
+                job.engine_version, material_count=len(bindings))
+        except (AnycubicTopologyError, ValueError, TypeError, OSError) as exc:
+            raise MaterialRoutingError(
+                "Anycubic Kobra X permits two to four independently mapped virtual filaments.") from exc
     rows = [{"slot_id": slot_id, "tool_index": index}
             for slot_id, index in bindings.items()]
     # The printer may have 4+ loaded filaments while a plate uses only two.
@@ -162,7 +189,7 @@ def plan_native_multimaterial(job, *, settings=None):
 
 
 def prepare_job_multimaterial(job, source_models, *, bed_width, bed_depth):
-    if job.engine not in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer"}:
+    if job.engine not in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"}:
         raise MaterialRoutingError("Native 3MF palette preparation requires an Orca-family or Bambu engine.")
     topology, bindings, profiles = plan_native_multimaterial(job)
     result = prepare_multimaterial_plate(
