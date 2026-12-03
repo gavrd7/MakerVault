@@ -335,7 +335,8 @@ def _decode_payload(payload):
                  (payload["engine"] == "crealityprint" and (
                     (model_format == "stl" and "creality_model_stls" in payload) or
                     (model_format == "3mf" and payload.get("creality_native_project") is True))))
-                or not isinstance(palette, list) or not 2 <= len(palette) <= 16):
+                or not isinstance(palette, list) or not 2 <= len(palette) <= 16
+                or (payload["engine"] == "anycubicslicernext" and len(palette) > 4)):
             raise WorkerError("Multi-filament requests require native 3MF and two to sixteen presets.")
         decoded = []
         for entry in palette:
