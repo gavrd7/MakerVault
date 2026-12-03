@@ -88,6 +88,15 @@ class NativeEngineCompatibilityTests(TestCase):
             feature_results=values)
         self.assertTrue(receipt["complete_feature_parity"])
         self.assertEqual(receipt["features"]["printer_submission"], "passed")
+        # Passing every offline feature is not the same as qualified printer
+        # submission, regardless of the number of native slicer versions.
+        values["printer_submission"] = "not_tested"
+        offline_only = qualification_record(
+            "elegooslicer", "1.5.3.5", "f" * 64,
+            cli_passed=True, single_material_gcode=True,
+            feature_results=values)
+        self.assertFalse(offline_only["complete_feature_parity"])
+        values["printer_submission"] = "passed"
         values["flush_volume_effect"] = "failed"
         receipt = qualification_record(
             "elegooslicer", "1.5.3.5", "f" * 64,
