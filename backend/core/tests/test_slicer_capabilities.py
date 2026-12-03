@@ -71,6 +71,24 @@ class SlicerCapabilityTests(SimpleTestCase):
             "unverified",
         )
 
+    def test_engine_api_advertises_installed_anycubic_offline_painting(self):
+        from unittest.mock import patch
+        from django.test import RequestFactory
+        from core.slicer_api import engines
+        import json
+        request = RequestFactory().get("/api/printing/slicer/engines/")
+        request.user = type("User",(),{"is_authenticated":True,"is_superuser":False})()
+        with patch("core.slicer_api.verified_installation",return_value={
+            "anycubicslicernext":{"version":"2.0.0.7","binary_sha256":"a"*64}
+        }):
+            response = engines(request)
+        self.assertEqual(response.status_code,200)
+        rows = json.loads(response.content)["engines"]
+        anycubic = next(row for row in rows if row["key"]=="anycubicslicernext")
+        caps = anycubic["feature_capabilities"]["2.0.0.7"]
+        self.assertTrue(all(item["status"]=="test_only" for item in caps.values()))
+        self.assertEqual(anycubic["installed_version"],"2.0.0.7")
+
     def test_engine_api_advertises_installed_creality_colour_paint(self):
         from unittest.mock import patch
         from django.test import RequestFactory
