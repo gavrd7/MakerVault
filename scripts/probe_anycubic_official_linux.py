@@ -146,7 +146,12 @@ def main():
             })
         evidence_path = Path(os.environ["GITHUB_WORKSPACE"]) / "anycubic-official-native-evidence.json"
         evidence_path.write_text(json.dumps({
-            **report,
+            "qualification": report,
+            "suite_results": {
+                "anycubic-kobra-x-worker-stl": worker_code == 0,
+                **({"anycubic-kobra-x-3mf": feature_code == 0}
+                   if feature_code is not None else {}),
+            },
             "source_binary_sha256": candidate["binary_sha256"],
             "official_package_sha256": candidate["package_sha256"],
             "installation_approved": False,
