@@ -73,8 +73,10 @@ def project_four_tools():
 
 
 
-def project_eight_virtual_tools():
-    """Two separated rows of the existing four-tetrahedron native 3MF fixture."""
+def project_eight_virtual_tools(count=8):
+    """Five to eight independent materials, building on the proven four-tool plate."""
+    if type(count) is not int or not 5 <= count <= 8:
+        raise ValueError("Invalid Anycubic virtual-tool probe count.")
     import io
     import copy
     with zipfile.ZipFile(io.BytesIO(project_four_tools())) as archive:
@@ -85,7 +87,7 @@ def project_eight_virtual_tools():
     build = root.find(tag("build"))
     manifest = ET.fromstring(members["Metadata/model_settings.config"])
     plate = manifest.find("plate")
-    for i in range(4):
+    for i in range(count - 4):
         source = resources[i]
         clone = copy.deepcopy(source)
         clone.set("id",str(i+5))
@@ -122,34 +124,52 @@ def project_eight_virtual_tools():
 
 
 def probe_eight_virtual_tools(home, machine, process, candidates, version):
-    """Research whether native eight-tool logical palette survives correct model deposition.
+    """Distinguish a fifth-tool ceiling from a general eight-tool fixture issue.
 
-    Repeated material presets do not establish eight physical ACE slots.
+    The real binary may limit a Kobra X profile to four materials. Never
+    infer physical feeder capacity or relax production routing on this probe.
     """
-    colours = [candidates[i % len(candidates)] for i in range(8)]
-    with tempfile.TemporaryDirectory(prefix="anycubic-eight-") as scratch:
-        work = Path(scratch)
-        (work/"input.3mf").write_bytes(project_eight_virtual_tools())
-        for name, preset in (("printer",machine),("process",process),
-                             ("filament",colours[0]),
-                             *((f"filament-{i}",p) for i,p in enumerate(colours))):
-            (work/(name+".json")).write_text(
-                json.dumps(resolved_test_preset(preset),ensure_ascii=False))
-        try:
-            receipt = run_orca(home/"squashfs-root/AppRun",work,
-                               native_family="anycubic",anycubic_project_version=version,
-                               experimental_no_arrange=True,timeout_seconds=140)
-            raw = (work/"output.gcode").read_bytes()
-            verify_multi_material_output(raw,set(range(8)))
-            from slicer_worker.anycubic_material_audit import audit_kobra_x_four_object_deposition
-            proof = audit_kobra_x_four_object_deposition(raw,grid_rows=2)
-            print("Anycubic eight virtual material model-local deposition:",
-                  receipt["status"],proof,flush=True)
-            return True
-        except (WorkerError,OSError,ValueError) as exc:
-            print("Anycubic eight virtual material diagnostic:",
-                  type(exc).__name__,str(exc)[:220],flush=True)
-            return False
+    from slicer_worker.anycubic_material_audit import audit_kobra_x_four_object_deposition
+    passed = {}
+    for count in (5, 8):
+        colours = [candidates[i % len(candidates)] for i in range(count)]
+        with tempfile.TemporaryDirectory(prefix="anycubic-virtual-") as scratch:
+            work = Path(scratch)
+            (work/"input.3mf").write_bytes(project_eight_virtual_tools(count))
+            for name, preset in (("printer",machine),("process",process),
+                                 ("filament",colours[0]),
+                                 *((f"filament-{i}",p) for i,p in enumerate(colours))):
+                (work/(name+".json")).write_text(
+                    json.dumps(resolved_test_preset(preset),ensure_ascii=False))
+            try:
+                receipt = run_orca(home/"squashfs-root/AppRun",work,
+                                   native_family="anycubic",anycubic_project_version=version,
+                                   experimental_no_arrange=True,timeout_seconds=140)
+                raw = (work/"output.gcode").read_bytes()
+                verify_multi_material_output(raw,set(range(count)))
+                proof = audit_kobra_x_four_object_deposition(
+                    raw,grid_rows=2,tool_count=count)
+                print("Anycubic virtual material model-local deposition:",
+                      count,receipt["status"],proof,flush=True)
+                passed[count] = True
+            except (WorkerError,OSError,ValueError) as exc:
+                print("Anycubic virtual material rejection:",
+                      count,type(exc).__name__,str(exc)[:220],flush=True)
+                # Native result metadata is authored by the test executable in
+                # a private scratch directory, not forwarded to application users.
+                result = work/"orca-output"/"result.json"
+                if result.is_file() and not result.is_symlink() and result.stat().st_size <= 16384:
+                    try:
+                        doc = json.loads(result.read_text("utf-8"))
+                        if isinstance(doc, dict):
+                            print("Anycubic virtual material native result:",count,
+                                  json.dumps({k:doc[k] for k in ("code","error","reason","message")
+                                              if k in doc},ensure_ascii=True)[:600],flush=True)
+                    except (ValueError,UnicodeError,OSError):
+                        pass
+                passed[count] = False
+    print("Anycubic virtual tool native acceptance by count:",passed,flush=True)
+    return passed
 
 
 def painted_cube_project(*, semantic=None, layers=False):
