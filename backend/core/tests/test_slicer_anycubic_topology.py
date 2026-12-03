@@ -3,6 +3,7 @@ import unittest
 
 from core.slicer_anycubic_topology import (
     AnycubicTopologyError, inspect_native_topology, validate_virtual_materials, known_ace_family,
+    qualified_kobra_x_offline_palette,
 )
 
 
@@ -48,6 +49,25 @@ class AnycubicTopologyTests(unittest.TestCase):
         self.assertTrue(second["compatible"])
         self.assertFalse(second["physical_mapping_verified"])
         self.assertIsNone(known_ace_family("Kobra 3", "ACE 2 Pro")["compatible"])
+
+
+    def test_exact_native_kobra_x_allows_offline_tools_without_ace_mapping(self):
+        native = {"name":"Anycubic Kobra X 0.4 nozzle",
+                  "nozzle_diameter":["0.4"],"single_extruder_multi_material":"1"}
+        result = qualified_kobra_x_offline_palette(
+            native,"2.0.0.7",material_count=4)
+        self.assertEqual(result["topology"],"single_nozzle_changer")
+        self.assertEqual(result["maximum_virtual_tools"],4)
+        self.assertFalse(result["physical_slot_mapping_verified"])
+        self.assertFalse(result["printer_submission_verified"])
+        for version in ("2.0.0.8","2.0.0"):
+            with self.subTest(version=version), self.assertRaises(AnycubicTopologyError):
+                qualified_kobra_x_offline_palette(native,version,material_count=2)
+        with self.assertRaisesRegex(AnycubicTopologyError,"two to four"):
+            qualified_kobra_x_offline_palette(native,"2.0.0.7",material_count=5)
+        with self.assertRaisesRegex(AnycubicTopologyError,"Only the Kobra X"):
+            qualified_kobra_x_offline_palette(
+                {**native,"name":"Anycubic Kobra S1"},"2.0.0.7",material_count=2)
 
 
 if __name__ == "__main__":
