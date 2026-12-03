@@ -54,7 +54,7 @@ class AnycubicSourceLocalDepositionTests(TestCase):
                 rows.append("T%d" % idx)
                 for n in range(8):
                     rows.append("G1 X%.2f Y%.2f E0.16" % (x+n*.15,y+n*.15))
-        raw = "\\n".join(rows).encode()
+        raw = "\n".join(rows).encode()
         proof = audit_kobra_x_four_object_deposition(raw,grid_rows=2)
         self.assertEqual(proof["model_tool_positive_moves"],(8,)*8)
         self.assertFalse(proof["hardware_mapping_verified"])
