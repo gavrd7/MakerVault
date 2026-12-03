@@ -5,6 +5,7 @@ T0-T3 must occur at the corresponding source model footprint. This makes no
 claims about ACE feeder IDs, colour accuracy or physical printer submission.
 """
 import re
+import math
 
 from .runner import WorkerError
 
@@ -261,3 +262,73 @@ def audit_stationary_flush_extrusion(raw):
         "per_tool_mm": {str(k):round(v,3) for k,v in sorted(
             totals.items(), key=lambda pair:str(pair[0]))},
     }
+
+
+def audit_four_colour_painted_cube(raw, *, min_moves=10):
+    """Require T0–T3 to deposit within the source cube, not merely the tower.
+
+    This verifies actual logical-tool presence and local deposition, not face
+    boundary accuracy or the physical feeder mapping. The fixed fixture cube
+    occupies X=65..85, Y=100..120, Z=0..20.
+    """
+    if (not isinstance(raw, bytes) or not 0 < len(raw) <= 64 * 1024 * 1024
+            or type(min_moves) is not int or not 1 <= min_moves <= 1000):
+        raise WorkerError("Invalid four-colour Anycubic native G-code.")
+    try:
+        lines = raw.decode("utf-8").splitlines()
+    except UnicodeDecodeError as exc:
+        raise WorkerError("Anycubic four-colour output is not UTF-8.") from exc
+    if len(lines) > 1_500_000:
+        raise WorkerError("Anycubic four-colour output exceeds line limit.")
+    active = None
+    absolute_xy = absolute_e = True
+    x = y = 0.0
+    last_e = {}
+    hits = {tool: 0 for tool in range(4)}
+    for rawline in lines:
+        code = rawline.partition(";")[0].strip().upper()
+        selected = TOOL.fullmatch(code)
+        if selected:
+            active = int(selected.group(1))
+            continue
+        command = code.split(None, 1)[0] if code else ""
+        if command == "G90":
+            absolute_xy = True
+        elif command == "G91":
+            absolute_xy = False
+        elif command == "M82":
+            absolute_e = True
+        elif command == "M83":
+            absolute_e = False
+        elif command in ("G92", "G0", "G00", "G1", "G01"):
+            axes = {name: float(value) for name, value in AXIS.findall(code)}
+            if any(not math.isfinite(value) for value in axes.values()):
+                raise WorkerError("Anycubic four-colour coordinates are invalid.")
+            if command == "G92":
+                x, y = axes.get("X", x), axes.get("Y", y)
+                if "E" in axes and active is not None:
+                    last_e[active] = axes["E"]
+                continue
+            before_x, before_y = x, y
+            if "X" in axes:
+                x = axes["X"] if absolute_xy else x + axes["X"]
+            if "Y" in axes:
+                y = axes["Y"] if absolute_xy else y + axes["Y"]
+            if active is None or "E" not in axes:
+                continue
+            extrusion = axes["E"]
+            previous = last_e.get(active, 0.0)
+            if absolute_e:
+                last_e[active] = extrusion
+            delta = extrusion - previous if absolute_e else extrusion
+            if (active in hits and 0 < delta < 1000
+                    and abs(x-before_x) + abs(y-before_y) >= 0.01
+                    and all(65 <= px <= 85 for px in (x, before_x))
+                    and all(100 <= py <= 120 for py in (y, before_y))):
+                hits[active] += 1
+    if any(moves < min_moves for moves in hits.values()):
+        raise WorkerError(
+            "Anycubic native four-colour G-code lacks all four source-local deposits.")
+    return {"source_cube_positive_xy_moves_by_tool": hits,
+            "physical_ace_mapping_verified": False,
+            "facet_boundary_quality_verified": False}
