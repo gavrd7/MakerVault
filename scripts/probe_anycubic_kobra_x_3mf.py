@@ -232,6 +232,54 @@ def probe_prime_tower_position(home, machine, process, candidates, version):
     return success
 
 
+
+def probe_flush_matrix_controls(home, machine, process, candidates, version):
+    """A/B requested per-direction flush settings without rewriting G-code.
+
+    Anycubic's upstream CLI may recompute a project flush matrix from selected
+    filament colours. This test reports whether a user-requested matrix
+    actually changes source-independent extrusion. It is NOT proof of the
+    physical Kobra X/ACE waste path or suitability for printer submission.
+    """
+    from slicer_worker.anycubic_material_audit import audit_wipe_tower_footprint
+    measurements = {}
+    for flush in (80, 260):
+        with tempfile.TemporaryDirectory(prefix="anycubic-flush-") as scratch:
+            work = Path(scratch)
+            (work/"input.3mf").write_bytes(project_four_tools())
+            for name, preset in (("printer", machine), ("process", process),
+                                 ("filament", candidates[0]),
+                                 *((f"filament-{i}", p) for i,p in enumerate(candidates))):
+                doc = resolved_preset(preset)
+                if name == "process":
+                    doc["flush_volumes_matrix"] = [
+                        str(0 if i == j else flush)
+                        for i in range(4) for j in range(4)]
+                    doc["enable_prime_tower"] = "1"
+                    doc["wipe_tower_x"] = ["30"]
+                    doc["wipe_tower_y"] = ["30"]
+                (work/(name+".json")).write_text(json.dumps(doc,ensure_ascii=False))
+            try:
+                receipt = run_orca(home/"squashfs-root/AppRun",work,
+                                   native_family="anycubic",anycubic_project_version=version,
+                                   experimental_no_arrange=True,timeout_seconds=140)
+                raw = (work/"output.gcode").read_bytes()
+                verify_multi_material_output(raw,{0,1,2,3})
+                audit_kobra_x_four_object_deposition(raw)
+                tower = audit_wipe_tower_footprint(raw,x=30,y=30)
+                measurements[flush] = {"gcode_bytes":len(raw),**tower}
+                print("Anycubic requested flush matrix diagnostic:",
+                      flush,receipt["status"],measurements[flush],flush=True)
+            except (WorkerError,OSError,ValueError) as exc:
+                print("Anycubic native flush matrix rejected:",flush,
+                      type(exc).__name__,str(exc)[:200],flush=True)
+                return False
+    changed = abs(measurements[80]["extrusion_length_mm"] -
+                  measurements[260]["extrusion_length_mm"]) >= 20
+    print("Anycubic directional flush native effect:",changed,measurements,flush=True)
+    return changed
+
+
 def region_project(negative=False, density="50%", *, seam=False, walls=False, contained=False):
     """Common MakerVault assembly: a printable cube and a nonprinting region."""
     import io
@@ -439,6 +487,7 @@ def main():
     regions_passed = probe_regions(home,machine,process,candidates[0],version)
     support_passed = probe_support_enforcer(home,machine,process,candidates[:2],version)
     probe_prime_tower_position(home,machine,process,candidates,version)
+    probe_flush_matrix_controls(home,machine,process,candidates,version)
     # A facet attribute silently ignored by the native executable must not
     # pass merely because colour painting still deposits both materials.
     plain = reports.get("colour only", {})
