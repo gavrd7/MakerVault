@@ -117,7 +117,8 @@ def documented_kobra_x_material_capacity(ace_2_pro_units):
     }
 
 
-def qualified_kobra_x_offline_palette(machine, version, *, material_count=None):
+def qualified_kobra_x_offline_palette(machine, version, *, material_count=None,
+                                     reviewed_schema=False):
     """Only Kobra X 2.0.0.7 four-tool *offline slicing* is qualified.
 
     A vendor preset identifies the machine geometry but cannot identify a
@@ -126,7 +127,7 @@ def qualified_kobra_x_offline_palette(machine, version, *, material_count=None):
     permission, a discovered connection or a hardware slot map.
     """
     import re
-    if version != "2.0.0.7" or not isinstance(machine, dict):
+    if (version != "2.0.0.7" and reviewed_schema is not True) or not isinstance(machine, dict):
         raise AnycubicTopologyError("Anycubic offline tools require the qualified native runtime.")
     name = machine.get("name")
     if (not isinstance(name, str) or not re.fullmatch(
