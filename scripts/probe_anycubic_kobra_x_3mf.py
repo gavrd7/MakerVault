@@ -258,6 +258,70 @@ def painted_cube_project(*, semantic=None, layers=False):
     return out.getvalue()
 
 
+def four_colour_painted_cube_project(*, combined=False):
+    """One source cube with four logical colour regions and optional semantics.
+
+    Real native G-code must prove T0..T3 deposit inside the original cube.
+    Colour region intent is authored in MakerVault's common 3MF; no external
+    vendor archive is imported and no hardware feeder count is implied.
+    """
+    import io
+    source = painted_cube_project(
+        semantic=("paint_seam", "paint_supports", "paint_fuzzy_skin")
+        if combined else None, layers=combined)
+    with zipfile.ZipFile(io.BytesIO(source)) as archive:
+        members = {name: archive.read(name) for name in archive.namelist()}
+    model = ET.fromstring(members["3D/3dmodel.model"])
+    triangles = list(model.iter("{" + NS + "}triangle"))
+    for index in (6, 7):
+        triangles[index].set("paint_color", "0C")
+    for index in (8, 9):
+        triangles[index].set("paint_color", "1C")
+    members["3D/3dmodel.model"] = ET.tostring(model)
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, data in members.items():
+            archive.writestr(name, data)
+    return out.getvalue()
+
+
+def probe_four_colour_painted_cube(home, machine, process, candidates,
+                                   version, *, combined=False):
+    """Real official native four-colour fixture, not a schema-only assertion."""
+    from slicer_worker.anycubic_material_audit import audit_four_colour_painted_cube
+    with tempfile.TemporaryDirectory(prefix="anycubic-four-paint-") as scratch:
+        work = Path(scratch)
+        (work / "input.3mf").write_bytes(
+            four_colour_painted_cube_project(combined=combined))
+        for name, preset in (("printer", machine), ("process", process),
+                             ("filament", candidates[0]),
+                             *((f"filament-{i}", p)
+                               for i, p in enumerate(candidates[:4]))):
+            (work / (name + ".json")).write_text(
+                json.dumps(resolved_test_preset(preset), ensure_ascii=False))
+        label = "four-colour + semantics + variable layers" if combined else "four-colour"
+        try:
+            result = run_orca(
+                home / "squashfs-root/AppRun", work, timeout_seconds=140,
+                native_family="anycubic",
+                anycubic_project_version=version,
+                anycubic_semantic_research=True)
+            raw = (work / "output.gcode").read_bytes()
+            verify_multi_material_output(raw, {0, 1, 2, 3})
+            proof = audit_four_colour_painted_cube(raw)
+            print("Anycubic native four-colour model-local proof:",
+                  label, result["status"], proof, flush=True)
+            if combined:
+                from slicer_worker.anycubic_material_audit import audit_variable_layer_cube
+                print("Anycubic four-colour variable layers:",
+                      audit_variable_layer_cube(raw), flush=True)
+            return result["status"] == "completed"
+        except (WorkerError, OSError, ValueError) as exc:
+            print("Anycubic native four-colour rejection:",
+                  label, type(exc).__name__, str(exc)[:240], flush=True)
+            return False
+
+
 def probe_painted_cube(home, machine, process, candidates, version, *, semantic=None, layers=False, reports=None):
     label = "+".join([*(semantic or ()), *(["variable layers"] if layers else [])]) or "colour only"
     with tempfile.TemporaryDirectory(prefix="anycubic-painted-") as scratch:
@@ -636,6 +700,10 @@ def main():
         pass
     three_tool_passed = probe_three_virtual_tools(
         home, machine, process, candidates, version)
+    four_colour_passed = probe_four_colour_painted_cube(
+        home, machine, process, candidates, version)
+    four_colour_combined_passed = probe_four_colour_painted_cube(
+        home, machine, process, candidates, version, combined=True)
     reports = {}
     proofs = [probe_painted_cube(home, machine, process, candidates, version, reports=reports)]
     for channels in (("paint_seam",), ("paint_supports",), ("paint_fuzzy_skin",),
@@ -675,7 +743,8 @@ def main():
                plain.get("base_tool_model_deposits",100000)+100,
            "fuzzy_facet_changed": bool(fuzzy) and fuzzy.get("painted_tool_model_deposits",0) >
                plain.get("painted_tool_model_deposits",100000)*1.4},flush=True)
-    if not (accepted and three_tool_passed and all(proofs)
+    if not (accepted and three_tool_passed and four_colour_passed
+            and four_colour_combined_passed and all(proofs)
             and regions_passed and support_passed and semantic_effects):
         print("Anycubic required native CLI acceptance failed.", flush=True)
         return 1
