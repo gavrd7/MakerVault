@@ -56,15 +56,17 @@ def native_project_settings(printer, process, filaments, *, version):
 NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
 
 
-def pack_anycubic_project(source, printer, process, filaments, *, version, semantic_research=False, modifier_research=False):
+def pack_anycubic_project(source, printer, process, filaments, *, version, semantic_research=False, modifier_research=False, region_seam_research=False):
     """Research-only conversion of a validated common mesh project.
     Never accepts a vendor archive or arbitrary project settings.
     """
+    if region_seam_research and not modifier_research:
+        raise WorkerError("Anycubic region seam research requires a region project.")
     if modifier_research:
         if semantic_research or len(filaments) != 1:
             raise WorkerError("Anycubic modifier research requires one material.")
         from .modifier_3mf_validation import validate_modifier_fixture_3mf
-        validate_modifier_fixture_3mf(source)
+        validate_modifier_fixture_3mf(source, allow_base_seam=region_seam_research)
     else:
         validate_worker_3mf(source, native_tool_count=len(filaments) if len(filaments)>1 else None,
                             allow_anycubic_semantics=semantic_research)
