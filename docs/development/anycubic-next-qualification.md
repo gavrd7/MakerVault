@@ -64,6 +64,23 @@ publisher-binary acceptance workflow and production installation,
 but it **does not** replace an actual runtime acceptance run.
 The publisher's Linux DEB remains the only approved source.
 
+## Real native four-colour painting admission
+
+The official Anycubic CLI acceptance now constructs a *single source cube*
+with native colour facet states for T0, T1, T2 and T3. The existing native
+runner must generate G-code where **all four tools deposit moving positive-E
+segments inside the original model footprint**. Prime-tower extrusion and
+tool-change commands alone cannot count. A second run exercises the same
+four-colour source with seam, support and fuzzy masks plus variable layer
+heights; its output must also pass the deposited-layer-height audit.
+
+This is a stronger distinction between a valid 3MF archive and native
+feature *effects*. Until the original publisher executable is accessible
+and passes both fixtures, four-colour combined painting remains
+**unqualified on any new version**, and the hardware ACE feeder map
+remains unverified. The added local audit checks logical tool and model
+footprint, not visual fidelity of colour boundaries or print quality.
+
 ## Offline three-/four-tool and combined-feature regression coverage
 
 The Anycubic project adapter now has additional structural tests for three
