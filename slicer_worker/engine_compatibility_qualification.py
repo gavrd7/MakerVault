@@ -70,9 +70,10 @@ def qualification_record(engine, version, binary_sha256, *,
         "binary_sha256": binary_sha256,
         "cli_startup": "passed",
         "features": checks,
+        # All MakerVault features includes printer submission. An offline
+        # slice/painting receipt must never claim full end-to-end parity.
         "complete_feature_parity": all(
-            checks[feature] == "passed"
-            for feature in FEATURES if feature != "printer_submission"),
+            checks[feature] == "passed" for feature in FEATURES),
     }
 
 
@@ -121,8 +122,7 @@ def read_qualification(store, engine, version, binary_sha256):
                        for state in features.values())
                 or type(data["complete_feature_parity"]) is not bool
                 or data["complete_feature_parity"] != all(
-                    features[feature] == "passed"
-                    for feature in FEATURES if feature != "printer_submission")):
+                    features[feature] == "passed" for feature in FEATURES)):
             return None
         return data
     except (OSError, UnicodeError, ValueError, TypeError):
