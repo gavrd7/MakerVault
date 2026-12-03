@@ -159,3 +159,10 @@ class AnycubicNativeProjectTests(unittest.TestCase):
         with self.assertRaisesRegex(WorkerError,"extends below build plate"):
             pack_anycubic_project(stream.getvalue(),self.printer,self.process,
                                   self.filaments[:1],version="2.0.0.7",modifier_research=True)
+
+    def test_missing_selected_filament_colour_never_becomes_vendor_orange(self):
+        filaments = [dict(f) for f in self.filaments]
+        filaments[0].pop("filament_colour")
+        with self.assertRaisesRegex(WorkerError,"native preset value"):
+            pack_anycubic_project(fixture(),self.printer,self.process,filaments,
+                                  version="2.0.0.7")
