@@ -39,6 +39,10 @@ from .prusa_flatpak_distribution import (
 from .prusa_flatpak_identity import parse_official_prusa_info
 from .prusa_flatpak_staging import stage_official_prusa
 from .prusa_flatpak_native_acceptance import verify_official_prusa_native
+from .anycubic_official_distribution import (
+    discover_official_anycubic_versions, download_official_anycubic_deb,
+)
+from .anycubic_native_staging import stage_verified_official_deb
 
 STORE = Path(os.environ.get("SLICER_ENGINE_STORE", "/opt/engine-store"))
 TOKEN = os.environ.get("SLICER_INSTALLER_TOKEN", "")
@@ -196,9 +200,15 @@ def release_catalogue():
     releases = []
     for engine, repo in SUPPORTED.items():
         if engine == "anycubicslicernext":
-            # Vendor serves versioned DEBs from its own CDN (currently HTTP 403
-            # for hosted CI), not GitHub releases. Never substitute a community
-            # AppImage or advertise an unreviewed package for installation.
+            # Only Anycubic's published Ubuntu APT index supplies exact DEB
+            # URL + package SHA. Every version undergoes native CLI staging
+            # before activation; advanced features remain version-qualified.
+            try:
+                releases.extend(discover_official_anycubic_versions())
+            except (OSError, ValueError, urllib.error.URLError):
+                # Do not block catalogues for the other six engines when
+                # Anycubic's CDN returns a transient HTTP 403.
+                LOGGER.warning("Official Anycubic APT catalogue is unavailable.")
             continue
         if engine == "prusaslicer":
             # This is a signed OSTree commit identity, not an archive hash.
@@ -526,6 +536,8 @@ def _write_operation(op_id, **changes):
 
 def _install(op_id, release):
     engine, version = release["engine"], release["version"]
+    if engine == "anycubicslicernext":
+        return _install_official_anycubic(op_id, release)
     if engine == "prusaslicer":
         # Existing legacy installations remain active through engine_store
         # identity and version management. New installations use only the
@@ -690,6 +702,112 @@ def _install(op_id, release):
         )
         LOGGER.error("Engine installation %s %s failed: %s", engine, version, reason[:180])
         _write_operation(op_id, status="failed", message=reason[:180], progress=0)
+    finally:
+        if stage is not None:
+            shutil.rmtree(stage, ignore_errors=True)
+
+
+def _install_official_anycubic(op_id, release):
+    """Install an unchanged official DEB, preserving all other engine versions.
+
+    The official publisher APT URL and SHA originate in our authenticated
+    catalogue, never in the user's request. Native CLI acceptance is mandatory
+    for *every* version before the atomic manifest activation. Advanced
+    painting and material combinations have separate per-version gates.
+    """
+    engine, version = "anycubicslicernext", release["version"]
+    base = STORE / "versions" / engine
+    target = base / version
+    stage = None
+    try:
+        if (release.get("source") != "official-anycubic-apt"
+                or not ELEGOO_RELEASE_VERSION.fullmatch(version)
+                or release.get("architecture") != "linux/amd64"):
+            raise ValueError("Anycubic selection does not identify an official Linux release.")
+        _write_operation(op_id, status="downloading", progress=2,
+                         message="Downloading checksum-identified official Anycubic DEB")
+        if any(node.is_symlink() for node in (STORE, STORE / "versions", base, target)):
+            raise ValueError("Unsafe Anycubic engine store path.")
+        base.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            raise ValueError("This Anycubic engine version is already installed.")
+        stage = Path(tempfile.mkdtemp(prefix=".stage-", dir=base))
+        package = stage / "official-anycubic.deb"
+        download_official_anycubic_deb(
+            release, package, lambda percent: _write_operation(op_id, progress=percent))
+        _write_operation(op_id, status="verifying", progress=69,
+                         message="Validating the untouched official Anycubic package")
+        candidate = stage_verified_official_deb(
+            package, stage / "runtime", expected_sha256=release["bundle_sha256"])
+        if candidate["application_version"] != version:
+            raise ValueError("Official Anycubic application version differs from the selected release.")
+        package.unlink()  # Never expose unnecessary vendor installation scripts to worker.
+        launcher = stage / "runtime" / "AppRun"
+        if not launcher.is_file() or launcher.is_symlink() or not os.access(launcher, os.X_OK):
+            raise ValueError("Official Anycubic candidate is not executable.")
+        _write_operation(op_id, status="staged", progress=85,
+                         message="Checking native Anycubic CLI compatibility")
+        env = {
+            "HOME": str(stage), "TMPDIR": str(stage),
+            "XDG_CONFIG_HOME": str(stage / "config"),
+            "XDG_CACHE_HOME": str(stage / "cache"),
+            "PATH": "/usr/bin:/bin", "LC_ALL": "C",
+            "QT_QPA_PLATFORM": "offscreen", "DISPLAY": "",
+            "WEBKIT_DISABLE_DMABUF_RENDERER": "1",
+        }
+        try:
+            probe = subprocess.run(
+                [str(launcher), "--help"], cwd=stage / "runtime", env=env,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE, timeout=45, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ValueError("Official Anycubic native CLI did not start.") from exc
+        if probe.returncode != 0:
+            raise ValueError("Official Anycubic native CLI compatibility check failed.")
+        digest = _sha256(launcher)
+        if digest != candidate["candidate_entrypoint_sha256"]:
+            raise ValueError("Anycubic staged launcher changed after extraction.")
+        # Keep publisher-origin evidence separately from the active manifest's
+        # launcher identity; neither a successful --help nor a DEB checksum
+        # automatically qualifies all native 3MF/painting features.
+        (stage / "anycubic-origin.json").write_text(json.dumps({
+            "source": "official-anycubic-apt",
+            "package_sha256": candidate["package_sha256"],
+            "package_version": candidate["package_version"],
+            "native_elf_sha256": candidate["binary_sha256"],
+            "application_version": version,
+            "advanced_features_qualified": False,
+        }, separators=(",", ":")), encoding="utf-8")
+        (stage / IDENTITY).write_text(json.dumps({
+            "engine": engine, "version": version,
+            "binary": str(target / "runtime" / "AppRun"),
+            "binary_sha256": digest,
+        }, separators=(",", ":")), encoding="utf-8")
+        make_runtime_worker_readable(
+            stage / "runtime", required_executables=("bin/AnycubicSlicerNext",))
+        stage.chmod(0o755)
+        os.rename(stage, target)
+        stage = None
+        _write_operation(op_id, status="activating", progress=94,
+                         message="Activating the validated official Anycubic version")
+        current = _manifest(STORE)
+        record = {"binary": str(target / "runtime" / "AppRun"),
+                  "version": version, "binary_sha256": digest}
+        if current["engines"]:
+            preserve_active_identities(STORE)
+            previous = STORE / "previous.json"
+            previous.write_text(json.dumps(current, separators=(",", ":")), encoding="utf-8")
+        _write(STORE, {"schema_version": 1,
+                       "engines": {**current["engines"], engine: record}})
+        _write_operation(op_id, status="completed", progress=100,
+                         message="Official Anycubic version installed; advanced features require qualification",
+                         binary_sha256=digest)
+    except Exception as exc:
+        reason = str(exc) if isinstance(exc, ValueError) else (
+            "Official Anycubic installation failed (" + type(exc).__name__ + ").")
+        LOGGER.error("Anycubic install %s failed: %s", version, reason[:180])
+        _write_operation(op_id, status="failed", progress=0, message=reason[:180])
     finally:
         if stage is not None:
             shutil.rmtree(stage, ignore_errors=True)
