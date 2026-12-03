@@ -28,6 +28,32 @@ class InstallerTests(unittest.TestCase):
         installer.RELEASE_CACHE["items"] = []
         installer.RELEASE_CACHE["time"] = 0
 
+    def test_rate_limited_github_does_not_hide_independent_prusa(self):
+        from urllib.error import HTTPError
+        prusa = {"engine": "prusaslicer", "version": "2.9.7",
+                 "bundle_sha256": "a" * 64, "source": "official-flathub"}
+        def rate_limited(url, **kwargs):
+            raise HTTPError(url, 403, "API rate limit exceeded", {}, None)
+        with patch.object(installer.platform, "machine", return_value="x86_64"), \
+             patch.object(installer, "_reviewed_orca_release", return_value=None), \
+             patch.object(installer, "discover_official_prusa_versions",
+                          return_value=[prusa]), \
+             patch.object(installer, "_request", side_effect=rate_limited):
+            self.assertEqual(installer.release_catalogue(), [prusa])
+
+    def test_empty_catalogue_is_cached_during_upstream_outage(self):
+        from urllib.error import URLError
+        with patch.object(installer.platform, "machine", return_value="x86_64"), \
+             patch.object(installer, "_reviewed_orca_release", return_value=None), \
+             patch.object(installer, "discover_official_prusa_versions",
+                          return_value=[]), \
+             patch.object(installer, "_request", side_effect=URLError("offline")) as request:
+            self.assertEqual(installer.release_catalogue(), [])
+            count = request.call_count
+            self.assertGreater(count, 0)
+            self.assertEqual(installer.release_catalogue(), [])
+            self.assertEqual(request.call_count, count)
+
     def test_official_github_release_digest_is_required(self):
         with patch.object(installer.platform, "machine", return_value="x86_64"), \
              patch.object(installer, "_request",
