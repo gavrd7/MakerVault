@@ -606,8 +606,17 @@ def main():
         proofs.append(probe_painted_cube(home, machine, process, candidates, version, semantic=channels, layers=True, reports=reports))
     regions_passed = probe_regions(home,machine,process,candidates[0],version)
     support_passed = probe_support_enforcer(home,machine,process,candidates[:2],version)
-    probe_prime_tower_position(home,machine,process,candidates,version)
-    probe_flush_matrix_controls(home,machine,process,candidates,version)
+    tower_effect = probe_prime_tower_position(home,machine,process,candidates,version)
+    flush_effect = probe_flush_matrix_controls(home,machine,process,candidates,version)
+    # Record these separately from broad 3MF acceptance. A false effect is
+    # explicit negative evidence, but must never misclassify all colour,
+    # modifier and layer tests as failing.
+    from slicer_worker.anycubic_native_effects import effect_report
+    (home / "anycubic-native-effect-results.json").write_text(
+        json.dumps(effect_report(
+            version, prime_tower_position=tower_effect,
+            flush_volume_effect=flush_effect), separators=(",", ":")),
+        encoding="utf-8")
     probe_eight_virtual_tools(home,machine,process,candidates,version)
     # A facet attribute silently ignored by the native executable must not
     # pass merely because colour painting still deposits both materials.
