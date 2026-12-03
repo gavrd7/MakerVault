@@ -1221,10 +1221,23 @@ def engines(request):
         # targeting a different version must remain unqualified.
         reviewed_anycubic = False
         if key == "anycubicslicernext" and key in installed:
-            from .slicer_native_version_qualification import anycubic_native_3mf_qualified
+            from .slicer_native_version_qualification import (
+                anycubic_native_3mf_qualified,
+                anycubic_native_prime_tower_qualified,
+            )
+            from .slicer_engine_installer_client import (
+                installer_request, EngineInstallerUnavailable,
+            )
+            try:
+                review_status = installer_request("GET", "/status")
+            except (EngineInstallerUnavailable, ValueError, TypeError, OSError):
+                review_status = {}
+            active_version = installed[key]["version"]
             reviewed_anycubic = anycubic_native_3mf_qualified(
-                installed[key]["version"])
+                active_version, status=review_status)
             row["native_3mf_reviewed"] = reviewed_anycubic
+            row["native_prime_tower_reviewed"] = anycubic_native_prime_tower_qualified(
+                active_version, status=review_status)
         row["feature_capabilities"] = {
             "default": native_capabilities(key, ""),
             **{version: native_capabilities(
