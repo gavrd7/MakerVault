@@ -122,8 +122,17 @@ def main():
         worker_code, _ = command_report(
             "Original official Anycubic ELF via MakerVault worker and real G-code",
             [sys.executable, str(fixture)], cwd=root, env=native_env, timeout=235)
-    print("Probe conclusion: native staged CLI {}, actual worker slice {}.".format(
-          code, worker_code), flush=True)
+    feature_code = None
+    if worker_code == 0:
+        features = Path(os.environ["GITHUB_WORKSPACE"]) / "scripts/probe_anycubic_kobra_x_3mf.py"
+        if not features.is_file():
+            raise ValueError("Anycubic comprehensive native feature fixtures are missing.")
+        feature_code, _ = command_report(
+            "Official Anycubic Kobra X four-colour, painting, region and layer acceptance",
+            [sys.executable, str(features)], cwd=root,
+            env=native_env, timeout=1650)
+    print("Probe conclusion: native CLI {}, worker STL {}, advanced 3MF {}.".format(
+          code, worker_code, feature_code), flush=True)
 
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
@@ -133,13 +142,14 @@ def main():
             report.write("- Application: {}\n".format(app_version))
             report.write("- CLI exit: {}\n".format(code))
             report.write("- Verified worker fixture exit: {}\n".format(worker_code))
+            report.write("- Advanced native 3MF feature suite exit: {}\n".format(feature_code)
             report.write("- Missing libraries: {}\n".format(
                 ", ".join(x for x in ldd.splitlines() if "not found" in x) or "none reported"))
             report.write("- Runtime activation: **not approved**\n")
     # This manual official-binary diagnostic must not report a green run when
     # the original publisher executable could not start. Never interpret a
     # community-packaged CLI result as a substitute.
-    return 0 if code == 0 and worker_code == 0 else 1
+    return 0 if code == 0 and worker_code == 0 and feature_code == 0 else 1
 
 
 if __name__ == "__main__":
