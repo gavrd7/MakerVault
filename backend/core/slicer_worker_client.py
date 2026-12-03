@@ -308,6 +308,8 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                 or elegoo_multi_support_project):
             raise SlicerWorkerError("Unverified Elegoo seam/positive-modifier transport.")
         payload["elegoo_seam_modifier_project"] = True
+    if engine == "anycubicslicernext" and model_format == "3mf" and not anycubic_native_project:
+        raise SlicerWorkerError("Anycubic native 3MF requires the verified conversion contract.")
     if anycubic_native_project:
         if (anycubic_native_project is not True or engine != "anycubicslicernext"
                 or version != "2.0.0.7" or model_format != "3mf"
