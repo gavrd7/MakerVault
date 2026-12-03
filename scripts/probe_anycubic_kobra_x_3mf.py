@@ -274,16 +274,21 @@ def probe_regions(home,machine,process,filament,version):
 
     expected = ("negative volume", "negative volume + seam",
                 "positive modifier walls contained", "positive modifier 50% contained")
-    # The extra density comparison and seam combination are diagnostics until
-    # they have a passing real-native baseline. Do not call a global green run
-    # full parity: only the explicit required acceptance set gates this job.
-    if all(required.get(label) for label in ("positive modifier 50% contained",
-                                             "positive modifier 25% contained")):
-        a = regional_deposits["positive modifier 50% contained"]
-        b = regional_deposits["positive modifier 25% contained"]
-        print("Anycubic native regional density comparison:", {"50%": a, "25%": b,
-              "changed": abs(a-b) > 100}, flush=True)
-    return all(required.get(label) is True for label in expected)
+    # Native regional G-code must demonstrate that distinct verified overrides
+    # change actual geometry, not merely that the CLI accepts the project.
+    required_regions = ("negative volume", "negative volume + seam",
+                        "positive modifier walls contained",
+                        "positive modifier 50% contained",
+                        "positive modifier 25% contained",
+                        "positive modifier walls + seam contained")
+    if not all(required.get(label) is True for label in required_regions):
+        return False
+    high = regional_deposits["positive modifier 50% contained"]
+    low = regional_deposits["positive modifier 25% contained"]
+    changed = high > low + 100
+    print("Anycubic native regional density comparison:",
+          {"50%":high, "25%":low, "changed":changed},flush=True)
+    return changed
 
 
 def main():
@@ -381,8 +386,8 @@ def main():
                      ("paint_seam", "paint_supports", "paint_fuzzy_skin")):
         proofs.append(probe_painted_cube(home, machine, process, candidates, version, semantic=channels, layers=True))
     regions_passed = probe_regions(home,machine,process,candidates[0],version)
-    probe_support_enforcer(home,machine,process,candidates[:2],version)
-    if not (accepted and all(proofs) and regions_passed):
+    support_passed = probe_support_enforcer(home,machine,process,candidates[:2],version)
+    if not (accepted and all(proofs) and regions_passed and support_passed):
         print("Anycubic required native CLI acceptance failed.", flush=True)
         return 1
     return 0
