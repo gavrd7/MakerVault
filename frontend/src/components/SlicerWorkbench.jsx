@@ -1918,6 +1918,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       selectedPlateType={ORCA_PLATE_TYPES.find(([id]) => id === form.plate)?.[1] || "Native / profile default"}
       workerConfigured={workerConfigured && engines.some(engine => engine.key === form.engine && engine.available)}
       engineCapabilities={engines.find(item => item.key === form.engine)?.feature_capabilities?.[form.engine_version] || engines.find(item => item.key === form.engine)?.feature_capabilities?.default || {}}
+      anycubicNativeTowerQualified={engines.some(item =>
+        item.key==="anycubicslicernext" &&
+        item.installed_version===form.engine_version &&
+        item.native_prime_tower_reviewed===true)}
       processOverrides={processOverrides} onProcessOverridesChange={setProcessOverrides}
       flushSettings={flushSettings} onFlushSettingsChange={setFlushSettings}
       slotFilamentProfiles={slotFilamentProfiles} onSlotFilamentProfilesChange={setSlotFilamentProfiles}
