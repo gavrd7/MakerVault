@@ -142,7 +142,10 @@ class OfficialAnycubicVersionLifecycleTests(TestCase):
                 self.assertEqual(operations[-1]["status"], "completed")
                 self.assertTrue((first / "runtime/AppRun").exists())
                 self.assertTrue((store / "versions/anycubicslicernext/2.0.0.8/runtime/AppRun").exists())
-                self.assertEqual(current["engines"]["anycubicslicernext"]["version"], "2.0.0.8")
+                self.assertEqual(
+                    current["engines"]["anycubicslicernext"]["version"],
+                    "2.0.0.7")
+                self.assertIn("prior engine remains active", operations[-1]["message"])
 
     def test_native_version_mismatch_never_activates_or_overwrites(self):
         with TemporaryDirectory() as tmp:
