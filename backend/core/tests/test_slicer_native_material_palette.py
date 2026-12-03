@@ -130,6 +130,33 @@ class NativeMaterialPaletteTests(SimpleTestCase):
             if meta.attrib["key"] == "extruder"
         ], ["2", "1"])
 
+    def test_anycubic_uses_common_versioned_palette_and_independent_source_models(self):
+        profiles = [SimpleNamespace(**{**vars(profile),
+                    "engine":"anycubicslicernext","engine_version":"2.0.0.7"})
+                    for profile in self.profiles]
+        settings = {**self.payload,"engine":"anycubicslicernext",
+                    "engine_version":"2.0.0.7",
+                    "native_filament_profiles":profiles}
+        sources = [
+            ({**self.objects[0],"x_mm":-30,"y_mm":0,
+              "rotation_deg":0,"scale_percent":100},fixture_stl()),
+            ({**self.objects[1],"x_mm":30,"y_mm":0,
+              "rotation_deg":0,"scale_percent":100},fixture_stl()),
+        ]
+        result = prepare_multimaterial_plate(
+            sources,bed_width=220,bed_depth=220,
+            **settings,resolver=self.resolve)
+        self.assertEqual(result["native_tool_indices"],(1,0))
+        self.assertFalse(result["printer_submission_verified"])
+        self.assertEqual(len(result["filament_profiles"]),2)
+        with zipfile.ZipFile(io.BytesIO(result["model_3mf"])) as archive:
+            manifest = ET.fromstring(archive.read("Metadata/model_settings.config"))
+        assignments = [entry.get("value")
+                       for object_ in manifest.findall("object")
+                       for entry in object_.findall("metadata")
+                       if entry.get("key") == "extruder"]
+        self.assertEqual(assignments,["2","1"])
+
     def test_elegoo_uses_shared_material_preset_order_and_native_3mf(self):
         # The engine-specific upstream preset stays Elegoo-owned; the
         # material-slot semantics are the common MakerVault routing contract.
