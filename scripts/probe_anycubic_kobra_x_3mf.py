@@ -130,6 +130,7 @@ def probe_painted_cube(home, machine, process, candidates, version, *, semantic=
             print("Anycubic native colour paint rejected:", type(exc).__name__, label, str(exc)[:200], flush=True)
         with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as summary:
             summary.write("- Shared worker painted cube {} source-local audit: {}\n".format(label, "PASS" if passed else "FAIL"))
+        return passed
 
 def region_project(negative=False, density="50%", *, seam=False, walls=False, contained=False):
     """Common MakerVault assembly: a printable cube and a nonprinting region."""
@@ -186,6 +187,7 @@ def region_project(negative=False, density="50%", *, seam=False, walls=False, co
 
 
 def probe_regions(home,machine,process,filament,version):
+    required = {}
     for negative, density, seam, walls, contained in ((False,"50%",False,False,False),(False,"25%",False,False,False),(False,"50%",False,True,False),(True,"50%",False,False,False),(True,"50%",True,False,False),(False,"50%",True,True,False),(False,"50%",False,True,True),(False,"50%",False,False,True)):
         label=("negative volume" if negative else "positive modifier "+("walls" if walls else density)) + (" + seam" if seam else "") + (" contained" if contained else "")
         with tempfile.TemporaryDirectory(prefix="anycubic-region-") as scratch:
@@ -201,9 +203,14 @@ def probe_regions(home,machine,process,filament,version):
                 raw=(work/"output.gcode").read_bytes()
                 print("Anycubic region native acceptance:",label,result["status"],len(raw),flush=True)
                 from slicer_worker.anycubic_material_audit import audit_region_cube
-                print("Anycubic region deposition proof:",label,audit_region_cube(raw,negative=negative),flush=True)
+                geometry = audit_region_cube(raw,negative=negative)
+                print("Anycubic region deposition proof:",label,geometry,flush=True)
+                if contained and not negative and geometry["interior_mm"] <= 100:
+                    raise WorkerError("Contained positive modifier did not generate regional extrusion.")
+                required[label] = True
             except (WorkerError,OSError,ValueError) as exc:
                 print("Anycubic region rejected:",label,type(exc).__name__,str(exc)[:200],flush=True)
+                required[label] = False
                 # Only locally constructed diagnostic fixtures reach this path.
                 report = work/"orca-output"/"result.json"
                 if report.is_file() and not report.is_symlink() and report.stat().st_size <= 65536:
@@ -212,6 +219,10 @@ def probe_regions(home,machine,process,filament,version):
                         print("Anycubic generated fixture result:", json.dumps(details,ensure_ascii=True)[:3000],flush=True)
                     except (ValueError,OSError):
                         print("Anycubic fixture result unreadable",flush=True)
+
+    expected = ("negative volume", "negative volume + seam",
+                "positive modifier walls contained", "positive modifier 50% contained")
+    return all(required.get(label) is True for label in expected)
 
 
 def main():
@@ -300,15 +311,18 @@ def main():
         # Research report must never be misrepresented as production parity;
         # keep the diagnostic job passing while reporting individual failures.
         pass
-    probe_painted_cube(home, machine, process, candidates, version)
+    proofs = [probe_painted_cube(home, machine, process, candidates, version)]
     for channels in (("paint_seam",), ("paint_supports",), ("paint_fuzzy_skin",),
                      ("paint_seam", "paint_supports", "paint_fuzzy_skin")):
-        probe_painted_cube(home, machine, process, candidates, version, semantic=channels)
-    probe_painted_cube(home, machine, process, candidates, version, layers=True)
+        proofs.append(probe_painted_cube(home, machine, process, candidates, version, semantic=channels))
+    proofs.append(probe_painted_cube(home, machine, process, candidates, version, layers=True))
     for channels in (("paint_seam",), ("paint_supports",), ("paint_fuzzy_skin",),
                      ("paint_seam", "paint_supports", "paint_fuzzy_skin")):
-        probe_painted_cube(home, machine, process, candidates, version, semantic=channels, layers=True)
-    probe_regions(home,machine,process,candidates[0],version)
+        proofs.append(probe_painted_cube(home, machine, process, candidates, version, semantic=channels, layers=True))
+    regions_passed = probe_regions(home,machine,process,candidates[0],version)
+    if not (accepted and all(proofs) and regions_passed):
+        print("Anycubic required native CLI acceptance failed.", flush=True)
+        return 1
     return 0
 
 
