@@ -52,3 +52,31 @@ class AnycubicWorkerTransportTests(SimpleTestCase):
         with self.assertRaisesRegex(SlicerWorkerError, "Unsupported"):
             run_remote_job(uuid.uuid4(), "anycubicslicernext", "../../2",
                            b"stl", b"machine", b"filament", b"process")
+
+    @patch("core.slicer_worker_client._session")
+    @patch("core.slicer_worker_client.worker_settings",
+           return_value=("http://slicer-worker:8088", "x" * 40))
+    def test_native_common_3mf_transport_requires_explicit_approved_schema(self, _settings, session):
+        gcode=b"; 3MF fixture\\nG1 X1 Y1 E1\\n"
+        response=Mock()
+        response.status_code=200
+        response.headers={"Content-Length":"500"}
+        response.iter_content.return_value=[json.dumps({
+            "status":"completed","gcode":base64.b64encode(gcode).decode(),
+            "bytes":len(gcode),"sha256":hashlib.sha256(gcode).hexdigest()
+        }).encode()]
+        session.return_value.post.return_value=response
+        call=lambda **opts: run_remote_job(
+            uuid.uuid4(),"anycubicslicernext","2.0.0.7",
+            b"bounded maker project",b"machine",b"filament",b"process",
+            model_format="3mf",**opts)
+        self.assertEqual(call(anycubic_native_project=True),gcode)
+        request=json.loads(session.return_value.post.call_args.kwargs["data"])
+        self.assertTrue(request["anycubic_native_project"])
+        self.assertEqual(request["model_format"],"3mf")
+        with self.assertRaisesRegex(SlicerWorkerError,"Anycubic"):
+            call(anycubic_region_seam_project=True)
+        with self.assertRaisesRegex(SlicerWorkerError,"Anycubic"):
+            call(anycubic_native_project=True,anycubic_region_seam_project=True)
+        with self.assertRaisesRegex(SlicerWorkerError,"Anycubic"):
+            call(anycubic_native_project=True,snapmaker_painted_project=True)
