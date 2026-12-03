@@ -70,7 +70,7 @@ class AnycubicSourceLocalMaterialAuditTests(SimpleTestCase):
                     for step in range(30):
                         lines.append("G1 X%.4f Y%.4f E0.18" %
                                      (x + (.1 if step%2 == 0 else -.1), y))
-                raw = ("\\n".join(lines) + "\\n").encode()
+                raw = ("\n".join(lines) + "\n").encode()
                 kwargs = {
                     **self.kwargs, "tool_bindings": {
                         "virtual-%d" % tool: tool for tool in range(count)},
@@ -83,8 +83,8 @@ class AnycubicSourceLocalMaterialAuditTests(SimpleTestCase):
                                      30)
                 # Replacing one tool with its neighbour cannot be accepted,
                 # even though all other tools still deposit positive E.
-                corrupted = raw.replace(("T%d\\n" % (count-1)).encode(),
-                                        ("T%d\\n" % (count-2)).encode(), 1)
+                corrupted = raw.replace(("T%d\n" % (count-1)).encode(),
+                                        ("T%d\n" % (count-2)).encode(), 1)
                 with self.assertRaises(MaterialGcodeAuditError):
                     audit_anycubic_native_plate(
                         corrupted, models, tuple(range(count)), **kwargs)
