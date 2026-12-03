@@ -88,7 +88,10 @@ def engine_operations(request):
                 try:
                     catalogue = installer_request("GET", "/catalog")
                     releases = catalogue.get("releases", [])
-                    catalogue_status = "available" if releases else "empty"
+                    reported_status = catalogue.get("status")
+                    catalogue_status = (reported_status if reported_status in
+                                        {"refreshing", "available", "empty", "unavailable"}
+                                        else "available" if releases else "empty")
                 except EngineInstallerUnavailable:
                     # GitHub may be offline without the local installer failing.
                     releases = []
