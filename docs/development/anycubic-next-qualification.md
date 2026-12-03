@@ -45,6 +45,32 @@ Status: **development only**. This is not an approved slicer runtime or a statem
 - Official **v2.0.0.7** updates Kobra X-compatible PETG High Speed, PETG Translucent and PLA Wood presets: https://wiki.anycubic.com/en/software-and-app/new-page-anycubic-slicer-beta(orca-version)/anycubic-slicer-next-(orca-version)-update-record/v2-0-0-7
 - Version-matched printer presets may be installed or downloaded by the desktop application instead of being present in the older GitHub source. Capture and hash the actual official distribution resources and inheritance before enabling MakerVault imports.
 
+## Expandable material capacity (architecture versus executable qualification)
+
+MakerVault must not equate one feeder, one extruder, one virtual tool or one
+physical filament channel. Multiple connected feeder units require a stable
+`(feeder family, unit ID, slot ID)` identity, separate from the slicer's
+zero-based logical T numbers. The existing common native palette currently has
+a 16-tool ceiling; that is **not** sufficient for every documented machine.
+Any future expansion must update shared producer, backend, worker and user
+interface limits together with version-scoped native fixture coverage.
+
+- Creality's supported CFS configurations can reach **16** material channels;
+  the actual installed feeder count and printer model determine availability.
+- Anycubic documents **19** Kobra X channels in the expanded configuration:
+  three integrated channels plus four ACE 2 Pro units of four channels each.
+  `documented_kobra_x_material_capacity` records this as manufacturer
+  capacity *without approving slicing or hardware communication*.
+- Anycubic 2.0.0.7 has presently passed **two–four** logical material offline
+  tests only. Real five- and eight-material diagnostics rejected those jobs.
+  Do not lift the per-version four-tool admission gate or conflate documented
+  hardware capacity with binary support.
+- Larger configurations need independent native-profile topology inspection,
+  T0–Tn source-local positive-extrusion verification, distinct colour/purge
+  checks and finally physical printer/feeder mapping validation.
+- Other manufacturers, including AMS variants, must use their own verified
+  model and feeder-family capacities rather than inheriting CFS/ACE limits.
+
 ## Native integration contract
 
 1. Extend the existing installer/release discovery and isolated engine-store flows with a separate `anycubicslicernext` engine key. Install, update, rollback, and uninstall must remain version-driven, never pinned to a single release.
