@@ -184,6 +184,54 @@ def probe_support_enforcer(home, machine, process, filaments, version):
     print("Anycubic manual support paint differential:",changed,measurements,flush=True)
     return changed
 
+
+def probe_prime_tower_position(home, machine, process, candidates, version):
+    """Native relocation A/B; research-only until both source-local and tower audits pass."""
+    from slicer_worker.anycubic_material_audit import audit_wipe_tower_footprint
+    targets = ((30, 30), (220, 205))
+    audits = {}
+    for x, y in targets:
+        with tempfile.TemporaryDirectory(prefix="anycubic-tower-") as scratch:
+            work = Path(scratch)
+            (work/"input.3mf").write_bytes(project_four_tools())
+            for name, preset in (("printer",machine),("process",process),
+                                 ("filament",candidates[0]),
+                                 *((f"filament-{i}", p) for i,p in enumerate(candidates))):
+                doc = resolved_preset(preset)
+                if name == "process":
+                    doc["enable_prime_tower"] = "1"
+                    doc["wipe_tower_x"] = [str(x)]
+                    doc["wipe_tower_y"] = [str(y)]
+                (work/(name+".json")).write_text(json.dumps(doc,ensure_ascii=False))
+            try:
+                receipt = run_orca(home/"squashfs-root/AppRun", work,
+                                   native_family="anycubic",
+                                   anycubic_project_version=version,
+                                   experimental_no_arrange=True,timeout_seconds=140)
+                raw = (work/"output.gcode").read_bytes()
+                verify_multi_material_output(raw,{0,1,2,3})
+                audit_kobra_x_four_object_deposition(raw)
+                audits[(x,y)] = {point:audit_wipe_tower_footprint(raw,x=point[0],y=point[1])
+                                 for point in targets}
+                print("Anycubic native prime-tower target:",(x,y),receipt["status"],
+                      audits[(x,y)],flush=True)
+            except (WorkerError,OSError,ValueError) as exc:
+                print("Anycubic native prime-tower research rejected:",(x,y),
+                      type(exc).__name__,str(exc)[:200],flush=True)
+                return False
+    def significant(report):
+        return (report["positive_moves"] >= 20
+                and report["extrusion_length_mm"] >= 100
+                and report["deposited_layers"] >= 3)
+    success = all(significant(audits[target][target]) and
+                  audits[target][other]["extrusion_length_mm"] < 0.2 *
+                  audits[target][target]["extrusion_length_mm"]
+                  for target, other in ((targets[0],targets[1]),
+                                        (targets[1],targets[0])))
+    print("Anycubic native prime-tower relocation differential:",success,flush=True)
+    return success
+
+
 def region_project(negative=False, density="50%", *, seam=False, walls=False, contained=False):
     """Common MakerVault assembly: a printable cube and a nonprinting region."""
     import io
@@ -390,6 +438,7 @@ def main():
         proofs.append(probe_painted_cube(home, machine, process, candidates, version, semantic=channels, layers=True, reports=reports))
     regions_passed = probe_regions(home,machine,process,candidates[0],version)
     support_passed = probe_support_enforcer(home,machine,process,candidates[:2],version)
+    probe_prime_tower_position(home,machine,process,candidates,version)
     # A facet attribute silently ignored by the native executable must not
     # pass merely because colour painting still deposits both materials.
     plain = reports.get("colour only", {})
