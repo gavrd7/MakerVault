@@ -132,6 +132,29 @@ class EngineManagementAPITests(TestCase):
         self.assertIsNotNone(record.completed_at)
 
     @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
+    def test_catalogue_outage_preserves_installed_inventory(self):
+        from core.slicer_engine_installer_client import EngineInstallerUnavailable
+        self.client.force_login(self.user)
+        inventory = {"orcaslicer": [{"version": "2.5.0", "active": True}]}
+        def installer(method, path, payload=None):
+            if path == "/status":
+                return {"installed_versions": inventory}
+            raise EngineInstallerUnavailable("upstream unavailable")
+        with patch("core.slicer_engine_management_api.installer_request", side_effect=installer):
+            result = self.client.get(self.endpoint).json()
+        self.assertTrue(result["installer_configured"])
+        self.assertTrue(result["host_updater_connected"])
+        self.assertEqual(result["catalogue_status"], "unavailable")
+        self.assertEqual(result["installed_versions"], inventory)
+        self.assertFalse(result["installation_available"])
+        with patch("core.slicer_engine_management_api.installer_request",
+                   side_effect=EngineInstallerUnavailable("DNS failed")):
+            result = self.client.get(self.endpoint).json()
+        self.assertTrue(result["installer_configured"])
+        self.assertFalse(result["host_updater_connected"])
+        self.assertEqual(result["catalogue_status"], "not_checked")
+
+    @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
     def test_installed_versions_are_visible_without_new_release_catalogue(self):
         self.client.force_login(self.user)
         def installer(method, path, payload=None):
