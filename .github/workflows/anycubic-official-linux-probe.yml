@@ -30,6 +30,7 @@ jobs:
           python3 -m compileall -q slicer_worker
           python3 -m unittest -v \
             slicer_worker.tests.test_anycubic_worker_contract \
+            slicer_worker.tests.test_anycubic_native_project \
             slicer_worker.tests.test_anycubic_native_command \
             slicer_worker.tests.test_anycubic_inert_scripts \
             slicer_worker.tests.test_anycubic_material_audit \
