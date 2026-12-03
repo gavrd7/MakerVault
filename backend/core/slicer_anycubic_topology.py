@@ -94,6 +94,29 @@ def known_ace_family(printer_model, feeder_family):
             "reason": "No verified printer-feeder compatibility record."}
 
 
+
+def documented_kobra_x_material_capacity(ace_2_pro_units):
+    """Vendor-documented capacity, NOT permission to slice or submit G-code.
+
+    Kobra X's three integrated material channels coexist with up to four
+    four-slot ACE 2 Pro units. Physical configuration, addressing, and native
+    tool indices must still be verified independently; see the qualified
+    offline palette for the currently accepted 2.0.0.7 subset.
+    """
+    if type(ace_2_pro_units) is not int or not 0 <= ace_2_pro_units <= 4:
+        raise AnycubicTopologyError("Kobra X supports zero to four ACE 2 Pro units.")
+    return {
+        "printer_model": "Anycubic Kobra X",
+        "integrated_material_channels": 3,
+        "external_feeder_units": ace_2_pro_units,
+        "external_channels_per_unit": 4,
+        "documented_maximum_materials": 3 + 4 * ace_2_pro_units,
+        "native_slicer_capacity_verified": False,
+        "physical_slot_mapping_verified": False,
+        "printer_submission_verified": False,
+    }
+
+
 def qualified_kobra_x_offline_palette(machine, version, *, material_count=None):
     """Only Kobra X 2.0.0.7 four-tool *offline slicing* is qualified.
 
