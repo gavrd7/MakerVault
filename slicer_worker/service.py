@@ -113,6 +113,9 @@ def _decode_payload(payload):
     if payload["engine"] == "snapmakerorca" and (not isinstance(payload["engine_version"], str) or
             not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", payload["engine_version"])):
         raise WorkerError("Unsupported Snapmaker Orca native runtime version.")
+    if payload["engine"] != "anycubicslicernext" and any(key in payload for key in (
+            "anycubic_native_project", "anycubic_region_seam_project")):
+        raise WorkerError("Anycubic native project flags cannot target another engine.")
     if payload["engine"] == "anycubicslicernext":
         if (not isinstance(payload["engine_version"], str) or not
                 re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", payload["engine_version"])):
@@ -1105,6 +1108,7 @@ class Handler(BaseHTTPRequestHandler):
                 "Modifier fixtures cannot activate other native project extensions.": "invalid-3mf",
                 "Anycubic modifier volume extends below build plate.": "native-volume-out-of-bed",
                 "Invalid Anycubic native project transport flag.": "invalid-3mf",
+                "Anycubic native project flags cannot target another engine.": "invalid-3mf",
                 "Unverified Anycubic native project schema.": "invalid-3mf",
                 "Anycubic 3MF requires verified native project transport.": "invalid-3mf",
                 "Invalid Anycubic native project transport combination.": "invalid-3mf",
