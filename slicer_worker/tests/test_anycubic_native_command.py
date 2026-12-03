@@ -110,3 +110,45 @@ class AnycubicNativeCommandTests(TestCase):
                 (work / (name + ".json")).write_text(json.dumps({"name": name}))
             with self.assertRaisesRegex(WorkerError, "exactly one G-code"):
                 run_orca(binary, work, timeout_seconds=10)
+
+    def test_native_project_command_uses_internal_converter_not_uploaded_vendor_archive(self):
+        import zipfile
+        from slicer_worker.tests.test_anycubic_native_project import fixture
+        with tempfile.TemporaryDirectory() as dirname:
+            work = Path(dirname)
+            binary = work / "native-cli"
+            binary.write_text("#!/bin/sh\\nexit 0\\n")
+            binary.chmod(0o700)
+            (work/"input.3mf").write_bytes(fixture())
+            for name, obj in (
+                ("printer", {"name":"Anycubic Test Machine","printer_model":"Test",
+                             "printable_height":"250","printable_area":["0x0","250x0","250x250","0x250"],
+                             "nozzle_diameter":["0.4"]}),
+                ("process", {"name":"0.20mm Standard @Anycubic Test Machine"}),
+                ("filament",{"name":"PLA 1","filament_type":["PLA"],"filament_diameter":["1.75"],
+                             "filament_colour":["#123456"]})):
+                (work/(name+".json")).write_text(json.dumps(obj))
+            for index in (0,1):
+                raw = json.loads((work/"filament.json").read_text())
+                raw["name"] = "PLA "+str(index+1)
+                (work/("filament-"+str(index)+".json")).write_text(json.dumps(raw))
+            (work/"filament.json").write_bytes((work/"filament-0.json").read_bytes())
+            command = orca_command(binary,work,native_family="anycubic",
+                                   anycubic_project_version="2.0.0.7")
+            self.assertIn(str(work/"anycubic-native.3mf"),command)
+            self.assertNotIn(str(work/"input.3mf"),command)
+            with zipfile.ZipFile(work/"anycubic-native.3mf") as archive:
+                self.assertIn("Metadata/project_settings.config",archive.namelist())
+                self.assertEqual(len([n for n in archive.namelist()
+                                      if n.startswith("3D/Objects/")]),2)
+            self.assertIn("--allow-multicolor-oneplate",command)
+            with self.assertRaises(WorkerError):
+                orca_command(binary,work,native_family="orca",
+                             anycubic_project_version="2.0.0.7")
+
+    def test_semantic_project_flag_cannot_activate_without_selected_native_version(self):
+        with tempfile.TemporaryDirectory() as dirname:
+            work = Path(dirname)
+            with self.assertRaises(WorkerError):
+                orca_command(work/"missing",work,native_family="anycubic",
+                             anycubic_semantic_research=True)
