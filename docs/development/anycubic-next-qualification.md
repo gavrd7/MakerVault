@@ -1,5 +1,22 @@
 # Anycubic Slicer Next integration qualification
 
+## Current merge-readiness snapshot (3 December 2026)
+
+**Status: draft; not production-ready.** Consult native CLI logs for feature evidence, not overall green workflow status alone.
+
+- The checksum-pinned **community-repackaged** 2.0.0.7 executable sliced four independently mapped materials, multi-channel painting, and correct 0.10/0.30 mm deposited layer-height bands, including combined paint + layers. None establishes official package provenance or hardware compatibility.
+- Negative volumes and seam-painted negative volumes produced zero extrusion inside the cutout fixture.
+- Native positive modifiers are feasible: earlier exit 156 fixtures reached below the bed; fully contained wall-count and 50% infill modifiers both sliced successfully with actual regional deposition. Regional override *effects* and mixed combinations still need quantitative validation.
+- These are **research-only native conversion** paths. Deployed Anycubic admission still rejects multi-tool 3MF and modifier projects. Do not enable production solely on fixture evidence.
+- The dedicated Anycubic contract workflow now includes native converter regressions; the core real-binary test will fail CI on regression of the previously demonstrated native projects, materials, layer heights, or contained modifier volume.
+- **Outstanding merge gates:** publisher-verified binary and supported version lifecycle; safe worker/backend admission and UI plumbing; feature-specific seam/support/fuzzy placement checks; positive modifier override effects and combined modifier/painting; prime tower and flushing; printer submission; Kobra X/ACE topology; latest-head CI and conflict checks. Hardware validation must be tracked separately.
+
+Verified advanced-feature reference: https://github.com/gavrd7/MakerVault/actions/runs/47006068859
+
+**Merge criteria:** passing native tests and ordinary CI; safe version-scoped production admission with bounded inputs; genuine parity or precisely justified feature gates; publisher provenance; no unverified physical compatibility claims.
+
+---
+
 Status: **development only**. This is not an approved slicer runtime or a statement of hardware compatibility.
 
 ## Upstream and distribution
