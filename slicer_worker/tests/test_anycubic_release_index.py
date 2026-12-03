@@ -3,6 +3,7 @@ import unittest
 
 from slicer_worker.anycubic_release_index import (
     AnycubicReleaseIndexError, parse_packages_index, validate_official_package_url,
+    select_official_package,
 )
 
 FILENAME = "prod/pool/main/a/anycubicslicernext/AnycubicSlicerNext_linux-v2.0.0.6-20261030105113.deb"
@@ -58,6 +59,22 @@ class AnycubicReleaseIndexTests(unittest.TestCase):
         other = FILENAME.replace("v2.0.0.6", "v2.0.0.7")
         self.assertEqual(len(parse_packages_index(
             record() + record(Filename=other, Version="2.0.0.7"))), 2)
+
+    def test_selects_one_immutable_package_without_guessing_latest(self):
+        second = FILENAME.replace("v2.0.0.6", "v2.0.0.7")
+        entries = parse_packages_index(record() + record(
+            Filename=second, Version="2.0.0.7", SHA256="b" * 64))
+        with self.assertRaisesRegex(AnycubicReleaseIndexError, "multiple releases"):
+            select_official_package(entries)
+        self.assertEqual(
+            select_official_package(entries, package_sha256="B" * 64)["package_sha256"],
+            "b" * 64)
+        for bad in (None, "c" * 64, "not-a-sha", "a" * 63):
+            with self.subTest(bad=bad), self.assertRaises(AnycubicReleaseIndexError):
+                select_official_package(entries, package_sha256=bad)
+        self.assertEqual(select_official_package(entries[:1])["package_sha256"], SHA)
+        with self.assertRaises(AnycubicReleaseIndexError):
+            select_official_package([])
 
     def test_rejects_malicious_metadata(self):
         for overrides in (
