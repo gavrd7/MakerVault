@@ -49,7 +49,8 @@ jobs:
             slicer_worker.tests.test_native_suite_evidence \
             slicer_worker.tests.test_anycubic_native_effects \
             slicer_worker.tests.test_anycubic_single_material_audit \
-            slicer_worker.tests.test_anycubic_native_identity
+            slicer_worker.tests.test_anycubic_native_identity \
+            slicer_worker.tests.test_anycubic_native_probe_shapes
   official-native-probe:
     # Vendor CDN currently returns HTTP 403 from GitHub-hosted runners.
     # Keep the authoritative test manually available without making every
