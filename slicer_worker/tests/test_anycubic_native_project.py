@@ -142,3 +142,20 @@ class AnycubicNativeProjectTests(unittest.TestCase):
                              ET.fromstring(archive.read(name)).iter(NS+"triangle"))
                          for name in parts]
             self.assertEqual(annotated, [True, False])
+
+    def test_out_of_bed_modifier_has_actionable_error_without_repositioning(self):
+        from slicer_worker.tests.test_modifier_3mf_validation import fixture as region_fixture
+        source = region_fixture()
+        with zipfile.ZipFile(io.BytesIO(source)) as archive:
+            members = {name:archive.read(name) for name in archive.namelist()}
+        root = ET.fromstring(members["3D/3dmodel.model"])
+        modifier = root.find("./"+NS+"resources/"+NS+"object[@id='3']")
+        modifier.find("./"+NS+"mesh/"+NS+"vertices/"+NS+"vertex").set("z","-1")
+        members["3D/3dmodel.model"] = ET.tostring(root)
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream,"w",compression=zipfile.ZIP_DEFLATED) as archive:
+            for name, data in members.items():
+                archive.writestr(name,data)
+        with self.assertRaisesRegex(WorkerError,"extends below build plate"):
+            pack_anycubic_project(stream.getvalue(),self.printer,self.process,
+                                  self.filaments[:1],version="2.0.0.7",modifier_research=True)
