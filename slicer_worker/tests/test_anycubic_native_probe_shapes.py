@@ -45,6 +45,35 @@ class AnycubicThreeFourMaterialFixtureTests(TestCase):
                 self.assertEqual(len(manifest.find("plate").findall(
                     "model_instance")), count)
 
+    def test_four_colour_native_project_keeps_all_painted_tools_and_semantics(self):
+        script = Path(__file__).resolve().parents[2] / "scripts"
+        with patch.object(sys, "path", [str(script), *sys.path]):
+            project = runpy.run_path(str(script / "probe_anycubic_kobra_x_3mf.py"))[
+                "four_colour_painted_cube_project"]
+        for combined in (False, True):
+            with self.subTest(combined=combined):
+                source = project(combined=combined)
+                self.assertTrue(validate_worker_3mf(
+                    source, native_tool_count=4, allow_anycubic_semantics=True))
+                with zipfile.ZipFile(io.BytesIO(source)) as archive:
+                    model = ET.fromstring(archive.read("3D/3dmodel.model"))
+                    metadata = archive.namelist()
+                    faces = list(model.iter(
+                        "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}triangle"))
+                    states = {face.get("paint_color") for face in faces
+                              if face.get("paint_color") is not None}
+                    self.assertEqual(states, {"8", "0C", "1C"})
+                    if combined:
+                        self.assertIn("Metadata/layer_config_ranges.xml", metadata)
+                        self.assertTrue(any(face.get("paint_seam") == "4"
+                                            for face in faces))
+                        self.assertTrue(any(face.get("paint_supports") == "4"
+                                            for face in faces))
+                        self.assertTrue(any(face.get("paint_fuzzy_skin") == "4"
+                                            for face in faces))
+                    else:
+                        self.assertNotIn("Metadata/layer_config_ranges.xml", metadata)
+
     def test_other_counts_are_not_accidentally_accepted_as_qualified(self):
         builder = self.project_builder()
         for count in (0, 1, 2, 5, 8, True, None, "4"):
