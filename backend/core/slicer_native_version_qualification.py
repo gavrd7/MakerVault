@@ -62,3 +62,25 @@ def anycubic_native_3mf_qualified(version, *, status=None):
     features = receipt.get("features")
     return bool(isinstance(features, dict) and all(
         features.get(name) == "passed" for name in ANYCUBIC_3MF_FEATURES))
+
+
+
+def anycubic_native_prime_tower_qualified(version, *, status=None):
+    """Expose a future version's actual tower A/B proof, not its 3MF startup.
+
+    Existing 2.0.0.7 editing behaviour stays unchanged; later versions
+    require a reviewed native 3MF suite AND a separate tower-position test.
+    """
+    if version == "2.0.0.7":
+        return True
+    if not isinstance(version, str) or not VERSION.fullmatch(version):
+        return False
+    if status is None:
+        try:
+            status = installer_request("GET", "/status")
+        except (EngineInstallerUnavailable, ValueError, TypeError, OSError):
+            return False
+    if not anycubic_native_3mf_qualified(version, status=status):
+        return False
+    return (status["compatibility"]["anycubicslicernext"][version]
+            ["features"].get("prime_tower_position") == "passed")
