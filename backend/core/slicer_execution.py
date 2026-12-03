@@ -1777,7 +1777,8 @@ def process_queued_job(job_id):
                     output, source_models, material_result["native_tool_indices"],
                     version=job.engine_version, bed_width=width, bed_depth=depth,
                     tool_bindings=material_result["tool_bindings"],
-                    printer_id=job.printer_id)
+                    printer_id=job.printer_id,
+                    reviewed_schema=anycubic_native_3mf_qualified(job.engine_version))
             except (ValueError, MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError(
                     "Anycubic native G-code did not deposit each selected "
