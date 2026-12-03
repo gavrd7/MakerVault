@@ -1,7 +1,8 @@
 """Real native Anycubic CLI through MakerVault's existing Orca worker runner.
 
-Diagnostic-only: executable comes from checksum-pinned community AppImage.
-Does not activate the installed engine store or send printer commands.
+Diagnostic-only: executable comes from the caller-selected staging runtime.
+The official probe stages an unchanged checksum-verified vendor DEB; no
+community binary qualifies the installer or approves printer submission.
 """
 import json
 import os
@@ -10,6 +11,7 @@ import tempfile
 
 from probe_anycubic_kobra_x_slice import find_exact, resolved_preset
 from slicer_worker.orca_runner import run_orca
+from slicer_worker.anycubic_single_material_audit import verify_single_material_deposition
 from slicer_worker.runner import WorkerError
 
 
@@ -35,11 +37,12 @@ def main():
                 root / "squashfs-root/AppRun", work,
                 timeout_seconds=150, native_family="anycubic")
             output = (work / "output.gcode").read_bytes()
-            valid = (receipt.get("status") == "completed" and len(output) > 1024
-                     and b"G1 " in output and b"\x00" not in output[:4096])
+            proof = verify_single_material_deposition(output)
+            valid = receipt.get("status") == "completed" and len(output) > 1024
             print("MakerVault native runner status:", receipt["status"], flush=True)
             print("Generated output bytes:", len(output), flush=True)
-            print("Validated G-code:", valid, flush=True)
+            print("Actual positive-E XY deposition:", proof, flush=True)
+            print("Validated native G-code:", valid, flush=True)
         except (OSError, ValueError, WorkerError) as exc:
             outdir = work / "orca-output"
             if outdir.is_dir():
