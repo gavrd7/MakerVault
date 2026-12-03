@@ -1,4 +1,4 @@
-"""Anycubic native project conversion candidate (not enabled for submitted jobs)."""
+"""Validated Anycubic 3MF component adapter for version-qualified worker jobs."""
 import io
 import json
 import re
@@ -26,7 +26,9 @@ def native_project_settings(printer, process, filaments, *, version):
             raise WorkerError("Invalid Anycubic native preset vector.")
         return [scalar(v) for v in value]
     names = [scalar(f.get("name")) for f in filaments]
-    colours = [scalar(f.get("filament_colour", ["#F2754E"])) for f in filaments]
+    # Preserve the exact selected native filament colour. A missing colour
+    # must not silently revert to the vendor's unrelated orange sample.
+    colours = [scalar(f.get("filament_colour")) for f in filaments]
     if any(not re.fullmatch(r"#[0-9a-fA-F]{6}", c) for c in colours):
         raise WorkerError("Invalid native filament colour.")
     return {
@@ -57,7 +59,7 @@ NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
 
 
 def pack_anycubic_project(source, printer, process, filaments, *, version, semantic_research=False, modifier_research=False, region_seam_research=False):
-    """Research-only conversion of a validated common mesh project.
+    """Convert a validated common mesh project for a qualified native version.
     Never accepts a vendor archive or arbitrary project settings.
     """
     if region_seam_research and not modifier_research:
