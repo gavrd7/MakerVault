@@ -27,6 +27,45 @@ Earlier verified advanced-feature reference: https://github.com/gavrd7/MakerVaul
 
 Status: **development only**. This is not an approved slicer runtime or a statement of hardware compatibility.
 
+## Managed official versions and future-feature qualification (3 December 2026)
+
+The Anycubic engine manager now has an **official-only, dynamic DEB lifecycle**
+wired into its existing `/catalog` and `/install` APIs. It reads Anycubic's
+published Ubuntu 24.04 `Packages` index over TLS and supports multiple indexed
+application versions. It takes the actual **application version from the
+vendor filename**, not Debian's unrelated package `Version`; staging checks
+the embedded `resources/build-version.txt` exactly before activation.
+The selected indexed SHA-256, URL, byte count and version must all agree.
+
+The isolated installer downloads only from
+`cdn-universe-slicer.anycubic.com`, rejects redirect and alternative origins,
+checks SHA-256 and exact size, validates DEB control metadata, extracts without
+running package scripts, and retains the vendor ELF unchanged. Its native
+launcher must pass a headless CLI check. The stage is then renamed into
+`versions/anycubicslicernext/<app-version>/` and activated through the
+existing atomic store manifest. Older versions stay installed and can be
+reactivated; uninstall remains the shared lifecycle. Failed download, staging,
+version mismatch or CLI checks leave the active version untouched. This is
+a **new code path**, not yet verified against an accessible live vendor DEB
+from the production environment. HTTP 403 may still prevent discovery.
+
+**Feature parity is never assumed from a successful version download.** On
+each future update the official native qualification workflow now exercises
+the *actual vendor ELF* with (1) a real STL-to-G-code worker fixture and
+(2) the rigorous Kobra X 3MF acceptance suite for four materials, painted
+colour/seam/support/fuzzy, layers, modifier effects and key combinations.
+The fixture must return failure if those checks regress. Version-specific
+backend and worker admission remains limited to explicitly qualified native
+schemas (currently 2.0.0.7); newly installed versions can execute their
+basic native STL flow but do **not** automatically inherit untested 3MF or
+physical ACE submission permissions. Promote a newer version's feature
+capabilities only after official-binary tests pass and its specific admission
+rules have been reviewed. Existing older versions provide rollback.
+
+The official APT index metadata is bound to the vendor's HTTPS hostname and
+download checksum; this does **not** constitute an independently verified
+APT GPG signature. Do not describe it as publisher-signature verified.
+
 ## Distribution mirror research
 
 The MineTech13 packaging script lists two Anycubic-branded APT origins:
