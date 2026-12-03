@@ -58,6 +58,86 @@ def project_four_tools():
     return out.getvalue()
 
 
+
+def project_eight_virtual_tools():
+    """Two separated rows of the existing four-tetrahedron native 3MF fixture."""
+    import io
+    import copy
+    with zipfile.ZipFile(io.BytesIO(project_four_tools())) as archive:
+        members = {name:archive.read(name) for name in archive.namelist()}
+    root = ET.fromstring(members["3D/3dmodel.model"])
+    tag = lambda name: "{"+NS+"}"+name
+    resources = root.find(tag("resources"))
+    build = root.find(tag("build"))
+    manifest = ET.fromstring(members["Metadata/model_settings.config"])
+    plate = manifest.find("plate")
+    for i in range(4):
+        source = resources[i]
+        clone = copy.deepcopy(source)
+        clone.set("id",str(i+5))
+        resources.append(clone)
+        source_item = build[i]
+        item = copy.deepcopy(source_item)
+        item.set("objectid",str(i+5))
+        transform = item.get("transform").split()
+        if len(transform) != 12:
+            raise ValueError("Invalid source fixture transform.")
+        transform[10] = "160"
+        item.set("transform"," ".join(transform))
+        build.append(item)
+        old_config = manifest.findall("object")[i]
+        new_config = copy.deepcopy(old_config)
+        new_config.set("id",str(i+5))
+        for prop in new_config.findall("metadata"):
+            if prop.get("key") == "extruder":
+                prop.set("value",str(i+5))
+        manifest.insert(i+4,new_config)
+        old_instance = plate.findall("model_instance")[i]
+        new_instance = copy.deepcopy(old_instance)
+        for prop in new_instance.findall("metadata"):
+            if prop.get("key") in ("object_id","identify_id"):
+                prop.set("value",str(i+5))
+        plate.append(new_instance)
+    members["3D/3dmodel.model"] = ET.tostring(root)
+    members["Metadata/model_settings.config"] = ET.tostring(manifest)
+    output=io.BytesIO()
+    with zipfile.ZipFile(output,"w",compression=zipfile.ZIP_DEFLATED) as archive:
+        for name,value in members.items():
+            archive.writestr(name,value)
+    return output.getvalue()
+
+
+def probe_eight_virtual_tools(home, machine, process, candidates, version):
+    """Research whether native eight-tool logical palette survives correct model deposition.
+
+    Repeated material presets do not establish eight physical ACE slots.
+    """
+    colours = [candidates[i % len(candidates)] for i in range(8)]
+    with tempfile.TemporaryDirectory(prefix="anycubic-eight-") as scratch:
+        work = Path(scratch)
+        (work/"input.3mf").write_bytes(project_eight_virtual_tools())
+        for name, preset in (("printer",machine),("process",process),
+                             ("filament",colours[0]),
+                             *((f"filament-{i}",p) for i,p in enumerate(colours))):
+            (work/(name+".json")).write_text(
+                json.dumps(resolved_preset(preset),ensure_ascii=False))
+        try:
+            receipt = run_orca(home/"squashfs-root/AppRun",work,
+                               native_family="anycubic",anycubic_project_version=version,
+                               experimental_no_arrange=True,timeout_seconds=140)
+            raw = (work/"output.gcode").read_bytes()
+            verify_multi_material_output(raw,set(range(8)))
+            from slicer_worker.anycubic_material_audit import audit_kobra_x_four_object_deposition
+            proof = audit_kobra_x_four_object_deposition(raw,grid_rows=2)
+            print("Anycubic eight virtual material model-local deposition:",
+                  receipt["status"],proof,flush=True)
+            return True
+        except (WorkerError,OSError,ValueError) as exc:
+            print("Anycubic eight virtual material diagnostic:",
+                  type(exc).__name__,str(exc)[:220],flush=True)
+            return False
+
+
 def painted_cube_project(*, semantic=None, layers=False):
     """Single 20mm cube: distinct tool on right/top faces; no second model."""
     import io
@@ -488,6 +568,7 @@ def main():
     support_passed = probe_support_enforcer(home,machine,process,candidates[:2],version)
     probe_prime_tower_position(home,machine,process,candidates,version)
     probe_flush_matrix_controls(home,machine,process,candidates,version)
+    probe_eight_virtual_tools(home,machine,process,candidates,version)
     # A facet attribute silently ignored by the native executable must not
     # pass merely because colour painting still deposits both materials.
     plain = reports.get("colour only", {})
