@@ -107,3 +107,31 @@ def promote_reviewed_suite_evidence(store, report, *, reviewed=False):
     finally:
         Path(temp_name).unlink(missing_ok=True)
     return expected
+
+
+def main(argv=None):
+    """Installer-UID command, intentionally not exposed as a web/API action."""
+    import argparse
+    parser = argparse.ArgumentParser(
+        description="Apply manually reviewed real native-slicer CI evidence")
+    parser.add_argument("--store", default="/opt/engine-store")
+    parser.add_argument("--evidence", required=True,
+                        help="Local downloaded official suite artifact JSON")
+    parser.add_argument("--reviewed", action="store_true",
+                        help="Explicitly attest that the exact-native fixture evidence was reviewed")
+    options = parser.parse_args(argv)
+    report_path = Path(options.evidence)
+    if (report_path.is_symlink() or not report_path.is_file()
+            or not 0 < report_path.stat().st_size <= 8192):
+        parser.error("Missing or oversized native acceptance evidence.")
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    result = promote_reviewed_suite_evidence(
+        options.store, report, reviewed=options.reviewed)
+    # Do not output vendor paths, private G-code, per-user material presets,
+    # or the whole binary identity to the console.
+    print("Reviewed native compatibility evidence promoted:",
+          result["engine"], result["version"])
+
+
+if __name__ == "__main__":
+    main()
