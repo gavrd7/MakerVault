@@ -68,6 +68,7 @@ export default function SlicerPrepareWorkspace({
   defaultColor, onManualColorChange, canEdit, busy, error, notice,
   onChangeProfiles, onOpenDevice, onSaveDraft, onSaveProject, onExportProject, onImportProject, onSlice, onSliceAll, engine, printer,
   selectedProfiles, workerConfigured, engineCapabilities = {}, printerId, nativeToolTopology = null,
+  anycubicNativeTowerQualified = false,
   processOverrides = {}, onProcessOverridesChange, onSaveCustomProcessProfile,
   flushSettings = null, onFlushSettingsChange,
   prusaNativeTools = null, onPrusaNativeToolsChange, onUsePrusaSingleMaterial, prusaProfileTopology = null,
@@ -2735,7 +2736,8 @@ export default function SlicerPrepareWorkspace({
           onLocalAssetsChange={onLocalAssetsChange} onPlateIssuesChange={onPlateIssuesChange} validationRefreshKey={validationRefreshKey} objects={objects} onChange={updatePlate}
           primeTower={primeTower} onPrimeTowerChange={onPrimeTowerChange}
           primeTowerEnabled={((["orcaslicer","crealityprint"].includes(activeEngine)) ||
-            (activeEngine==="anycubicslicernext" && activeEngineVersion==="2.0.0.7") ||
+            (activeEngine==="anycubicslicernext" &&
+              (activeEngineVersion==="2.0.0.7" || anycubicNativeTowerQualified)) ||
             (activeEngine==="snapmakerorca" && activeEngineVersion==="2.4.1" &&
               (snapmakerMultiReady || snapmakerPaintReady))) &&
             requiredMultiSlots.length>1 &&
