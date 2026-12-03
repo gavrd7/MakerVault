@@ -1,0 +1,48 @@
+"""Future Anycubic versions require reviewer-promoted exact runtime evidence."""
+import unittest
+from unittest.mock import patch
+
+from core.slicer_native_version_qualification import (
+    ANYCUBIC_3MF_FEATURES, anycubic_native_3mf_qualified,
+)
+
+
+def status(version="2.0.0.8", sha="a" * 64):
+    return {
+        "installed_versions": {"anycubicslicernext": [
+            {"version": version, "binary_sha256": sha, "active": True}]},
+        "compatibility": {"anycubicslicernext": {version: {
+            "engine": "anycubicslicernext", "version": version,
+            "binary_sha256": sha, "cli_startup": "passed",
+            "features": {feature: "passed" for feature in ANYCUBIC_3MF_FEATURES},
+        }}},
+    }
+
+
+class ReviewedAnycubicVersionTests(unittest.TestCase):
+    def test_legacy_native_version_unchanged(self):
+        self.assertTrue(anycubic_native_3mf_qualified("2.0.0.7", status={}))
+        self.assertFalse(anycubic_native_3mf_qualified("../../tmp", status={}))
+
+    def test_newer_version_needs_exact_active_sha_and_all_features(self):
+        self.assertTrue(anycubic_native_3mf_qualified("2.0.0.8", status=status()))
+        bad = status()
+        bad["compatibility"]["anycubicslicernext"]["2.0.0.8"]["features"][
+            "combined_features"] = "not_tested"
+        self.assertFalse(anycubic_native_3mf_qualified("2.0.0.8", status=bad))
+        bad = status()
+        bad["installed_versions"]["anycubicslicernext"][0]["active"] = False
+        self.assertFalse(anycubic_native_3mf_qualified("2.0.0.8", status=bad))
+        bad = status()
+        bad["compatibility"]["anycubicslicernext"]["2.0.0.8"][
+            "binary_sha256"] = "b" * 64
+        self.assertFalse(anycubic_native_3mf_qualified("2.0.0.8", status=bad))
+        bad = status()
+        bad["installed_versions"]["anycubicslicernext"][0]["version"] = "2.0.0.9"
+        self.assertFalse(anycubic_native_3mf_qualified("2.0.0.8", status=bad))
+
+    def test_installer_unreachable_fails_closed(self):
+        from core.slicer_engine_installer_client import EngineInstallerUnavailable
+        with patch("core.slicer_native_version_qualification.installer_request",
+                   side_effect=EngineInstallerUnavailable("offline")):
+            self.assertFalse(anycubic_native_3mf_qualified("2.0.0.8"))
