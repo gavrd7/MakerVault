@@ -61,7 +61,7 @@ class AnycubicSourceLocalMaterialAuditTests(SimpleTestCase):
                             "y_mm": 0, "rotation_deg": 0,
                             "scale_percent": 100}
                     models.append((item, fixture_stl()))
-                    xmin, xmax, ymin, ymax, zmin, zmax = _bounds(item, 220, 220)
+                    xmin, xmax, ymin, ymax, zmin, zmax = _bounds((item, fixture_stl()), 220, 220)
                     positions.append(((xmin+xmax)/2, (ymin+ymax)/2, (zmin+zmax)/2))
                 lines = ["G90", "M83"]
                 for index, (x, y, z) in enumerate(positions):
