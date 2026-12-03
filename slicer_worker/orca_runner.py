@@ -21,6 +21,9 @@ from .resource_budget import model_input_budget, gcode_output_budget
 from .stl_validation import StlValidationError, validate_stl
 from .three_mf_validation import validate_worker_3mf
 from .headless_env import slicing_environment
+from .anycubic_display_runtime import (
+    anycubic_display_command, anycubic_display_environment,
+)
 from .runner import (
     DEFAULT_TIMEOUT_SECONDS, MAX_NATIVE_SLICE_TIMEOUT_SECONDS, MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PROFILE_BYTES,
     WorkerError, _regular_file, _output_path,
@@ -457,10 +460,17 @@ def run_orca(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIME
                            anycubic_project_version=anycubic_project_version,
                            anycubic_semantic_research=anycubic_semantic_research,
                            anycubic_region_seam_research=anycubic_region_seam_research)
+    environment = slicing_environment(workdir)
+    if native_family == "anycubic":
+        # Official native Linux acceptance uses a real virtual X display.
+        # Keep it isolated per slice instead of inheriting host DISPLAY or
+        # relying on a different offscreen Qt plugin in production.
+        command = anycubic_display_command(command, workdir=workdir)
+        environment = anycubic_display_environment(environment)
     try:
         proc = subprocess.Popen(
             command, cwd=str(workdir),
-            env=slicing_environment(workdir),
+            env=environment,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
         )
         # Orca can report CLI/config failures to stdout rather than stderr.
