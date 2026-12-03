@@ -45,3 +45,18 @@ class AnycubicSourceLocalDepositionTests(TestCase):
         self.assertGreater(local["extrusion_length_mm"], remote["extrusion_length_mm"])
         with self.assertRaisesRegex(WorkerError, "tower audit target"):
             audit_wipe_tower_footprint(code, x=300, y=30)
+
+    def test_eight_virtual_tool_grid_requires_source_local_deposits(self):
+        rows = ["G90", "M83"]
+        for row, y in enumerate((100, 160)):
+            for column, x in enumerate((65, 105, 145, 185)):
+                idx = row * 4 + column
+                rows.append("T%d" % idx)
+                for n in range(8):
+                    rows.append("G1 X%.2f Y%.2f E0.16" % (x+n*.15,y+n*.15))
+        raw = "\\n".join(rows).encode()
+        proof = audit_kobra_x_four_object_deposition(raw,grid_rows=2)
+        self.assertEqual(proof["model_tool_positive_moves"],(8,)*8)
+        self.assertFalse(proof["hardware_mapping_verified"])
+        with self.assertRaisesRegex(WorkerError,"exclusive"):
+            audit_kobra_x_four_object_deposition(raw)
