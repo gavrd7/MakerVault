@@ -59,5 +59,5 @@ def native_suite_receipt(engine, version, executable_sha256, results):
         engine, version, executable_sha256, cli_passed=True,
         single_material_gcode=single_material,
         feature_results={k: v for k, v in evidence.items()
-                         if k != "single_material_gcode"},
+                         if k != "single_material_gcode" or v == "failed"},
     )
