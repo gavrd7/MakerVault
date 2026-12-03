@@ -137,6 +137,13 @@ class OfficialAnycubicVersionLifecycleTests(TestCase):
                 self.assertEqual(operations[-1]["status"], "completed")
                 first = store / "versions/anycubicslicernext/2.0.0.7"
                 self.assertTrue((first / "runtime/AppRun").exists())
+                from slicer_worker.engine_compatibility_qualification import (
+                    read_qualification, FEATURES,
+                )
+                expected = hashlib.sha256((first / "runtime/AppRun").read_bytes()).hexdigest()
+                proof = read_qualification(store, "anycubicslicernext", "2.0.0.7", expected)
+                self.assertEqual(set(proof["features"]), set(FEATURES))
+                self.assertEqual(proof["features"]["colour_painting"], "not_tested")
                 package_version[0] = "2.0.0.8"
                 _install_official_anycubic("test-second", self.release("2.0.0.8"))
                 self.assertEqual(operations[-1]["status"], "completed")
@@ -146,6 +153,12 @@ class OfficialAnycubicVersionLifecycleTests(TestCase):
                     current["engines"]["anycubicslicernext"]["version"],
                     "2.0.0.7")
                 self.assertIn("prior engine remains active", operations[-1]["message"])
+                second = store / "versions/anycubicslicernext/2.0.0.8"
+                digest = hashlib.sha256((second / "runtime/AppRun").read_bytes()).hexdigest()
+                self.assertIsNotNone(
+                    read_qualification(store, "anycubicslicernext", "2.0.0.8", digest))
+                self.assertIsNone(
+                    read_qualification(store, "anycubicslicernext", "2.0.0.8", "f" * 64))
 
     def test_native_version_mismatch_never_activates_or_overwrites(self):
         with TemporaryDirectory() as tmp:
