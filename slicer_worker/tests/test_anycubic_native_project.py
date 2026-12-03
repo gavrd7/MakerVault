@@ -103,7 +103,8 @@ class AnycubicNativeProjectTests(unittest.TestCase):
                         "objectid": str(index),
                         "transform": "1 0 0 0 1 0 0 0 1 %d 100 0" % (40*index),
                     })
-                    options = ET.SubElement(config, "object", {"id": str(index)})
+                    options = ET.Element("object", {"id": str(index)})
+                    config.insert(len(config)-1, options)  # Final plate must remain last.
                     ET.SubElement(options, "metadata", {
                         "key": "extruder", "value": str(index),
                     })
