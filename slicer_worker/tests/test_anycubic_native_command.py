@@ -3,6 +3,7 @@ import json
 import tempfile
 from pathlib import Path
 from unittest import TestCase
+from unittest.mock import patch
 
 from slicer_worker.orca_runner import orca_command, run_orca
 from slicer_worker.runner import WorkerError
@@ -86,7 +87,13 @@ class AnycubicNativeCommandTests(TestCase):
             )
             for name in ("printer", "filament", "process"):
                 (work / (name + ".json")).write_text(json.dumps({"name": name}))
-            completed = run_orca(binary, work, timeout_seconds=10, native_family="anycubic")
+            # Metadata-contract tests run on all development platforms.
+            # Isolated virtual-display selection is tested separately;
+            # official runtime tests exercise real Xvfb with the vendor ELF.
+            with patch("slicer_worker.orca_runner.anycubic_display_command",
+                       side_effect=lambda argv, **_: argv):
+                completed = run_orca(
+                    binary, work, timeout_seconds=10, native_family="anycubic")
             self.assertEqual(completed["status"], "completed")
             self.assertIn(b"G1", (work / "output.gcode").read_bytes())
 
