@@ -48,9 +48,9 @@ def plan_native_multimaterial(job, *, settings=None):
     )
     if job.engine == "anycubicslicernext":
         from .slicer_native_version_qualification import anycubic_native_3mf_qualified
-        # Existing version 2.0.0.7 remains reviewed; newer official versions
-        # shared real-binary T0–T3 source-local test. No printer connection,
-        # ACE feeder count or physical bay-to-tool mapping is inferred.
+        # Existing version 2.0.0.7 remains reviewed; newer official
+        # versions need a promoted exact-binary 3MF test suite. None of
+        # these results establishes physical ACE feeder addressing.
         from .slicer_anycubic_topology import (
             qualified_kobra_x_offline_palette, AnycubicTopologyError,
         )
