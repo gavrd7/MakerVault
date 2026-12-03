@@ -27,6 +27,37 @@ Earlier verified advanced-feature reference: https://github.com/gavrd7/MakerVaul
 
 Status: **development only**. This is not an approved slicer runtime or a statement of hardware compatibility.
 
+## Shared seven-engine feature-evidence contract (3 December 2026)
+
+The installer now writes `native-compatibility.json` inside each installed
+engine/version folder, for **all seven engines**, in addition to the existing
+immutable installed executable identity. The receipt binds the exact
+`engine`, `version`, and installed `binary_sha256`, and tracks the same
+feature categories: real single/multi-material G-code, colour/seam/support/
+fuzzy painting, variable layers, positive/negative modifiers, prime-tower
+placement, flush-volume *effect*, combinations and physical submission.
+
+Every feature has the same `passed`, `failed`, `not_tested`, or
+`not_applicable` vocabulary. **No unknown test is silently passed.**
+AppImage and Anycubic installers currently record successful CLI startup,
+not real G-code acceptance; the existing Prusa native install fixture can
+also record demonstrated single-material extrusion. Extra categories remain
+`not_tested` until a concrete engine/version real-output fixture supplies
+verified evidence. The authenticated installer status returns read-only
+compatibility receipts for the exact installed binaries; absent or tampered
+receipts are reported as unknown (legacy installations do not lose their
+existing manually qualified features). Reporting receipts do not override
+backend/worker native-project admission and do not authorize printer I/O.
+
+The dedicated shared compatibility contract workflow checks all seven engine
+keys, identical feature names, default fail-closed results, Prusa's separate
+extrusion evidence, exact hash/version invalidation and path tampering. The
+existing engine-specific native workflows remain the source of substantive
+feature-effect proof; they still need wiring into a reviewed, per-version
+promotion workflow before future releases automatically acquire feature
+capability entries. No deployment should treat an installation receipt as a
+full-parity certificate.
+
 ## Cross-engine update lifecycle audit (3 December 2026)
 
 The engine store, version identities, installed-version activation, rollback,
