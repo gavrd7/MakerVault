@@ -10,11 +10,10 @@ class SharedEngineUpdatePolicyTests(unittest.TestCase):
         for engine in SUPPORTED:
             with self.subTest(engine=engine):
                 self.assertTrue(automatically_activate_installed_engine({}, engine))
-                self.assertTrue(automatically_activate_installed_engine(
-                    {"orcaslicer": {"version": "2.5.3"}}, engine)
-                    if engine != "orcaslicer" else
-                    not automatically_activate_installed_engine(
-                        {"orcaslicer": {"version": "2.5.3"}}, engine))
+                self.assertEqual(
+                    automatically_activate_installed_engine(
+                        {"orcaslicer": {"version": "2.5.3"}}, engine),
+                    engine != "orcaslicer")
 
     def test_updates_never_silently_replace_existing_engine(self):
         for engine in SUPPORTED:
