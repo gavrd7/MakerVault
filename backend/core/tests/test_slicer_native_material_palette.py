@@ -51,6 +51,52 @@ class NativeMaterialPaletteTests(SimpleTestCase):
         self.assertEqual(data["topology"], "single_nozzle_changer")
         self.assertEqual(len(data["routes"]), 2)
 
+    def test_qualified_extended_palette_reaches_shared_3mf_without_unlocked_runtime(self):
+        # A hypothetical version-qualified 19-tool profile set can be packed
+        # by the common worker-neutral preflight. Current execution still uses
+        # the default 16-tool limit and Anycubic 2.0.0.7 remains capped at four.
+        profiles = [
+            SimpleNamespace(owner_id="user-1", engine="orcaslicer",
+                            engine_version="future-qualified", kind="filament",
+                            status="verified", name="Filament %d" % index)
+            for index in range(19)
+        ]
+        items = [
+            ({"instance_id": "low", "material_slot": {
+                "printer_id": "printer-1", "slot_id": "unit-0-bay-0", "slot_index": 0},
+              "x_mm": -35, "y_mm": 0, "rotation_deg": 0,
+              "scale_percent": 100}, fixture_stl()),
+            ({"instance_id": "high", "material_slot": {
+                "printer_id": "printer-1", "slot_id": "unit-4-bay-2", "slot_index": 2},
+              "x_mm": 35, "y_mm": 0, "rotation_deg": 0,
+              "scale_percent": 100}, fixture_stl()),
+        ]
+        bindings = {"unit-0-bay-0": 0, "unit-4-bay-2": 18}
+        # Each of the 19 logical presets is explicitly identified; not every
+        # loaded material must be deposited by this two-object fixture.
+        bindings.update({"unused-%d" % index: index for index in range(1, 18)})
+        inputs = {**self.payload, "engine_version": "future-qualified",
+                  "tool_bindings": bindings, "native_filament_profiles": profiles}
+        with self.assertRaises(MaterialRoutingError):
+            prepare_multimaterial_plate(
+                items, bed_width=220, bed_depth=220,
+                **inputs, resolver=self.resolve)
+        result = prepare_multimaterial_plate(
+            items, bed_width=220, bed_depth=220,
+            **inputs, resolver=self.resolve, maximum_tools=19)
+        self.assertEqual(result["native_tool_indices"], (0, 18))
+        self.assertEqual(result["expected_tools"], (0, 18))
+        self.assertEqual(len(result["filament_profiles"]), 19)
+        self.assertFalse(result["printer_submission_verified"])
+        with zipfile.ZipFile(io.BytesIO(result["model_3mf"])) as package:
+            config = ET.fromstring(package.read("Metadata/model_settings.config"))
+        extruders = [
+            field.get("value")
+            for obj in config.findall("object")
+            for field in obj.findall("metadata") if field.get("key") == "extruder"
+        ]
+        self.assertEqual(extruders, ["1", "19"])
+
     def test_independent_heads_use_the_same_native_palette(self):
         data = resolve_native_material_palette(
             self.objects, **{**self.payload, "topology": "independent_toolheads"},
