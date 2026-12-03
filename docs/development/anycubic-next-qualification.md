@@ -27,6 +27,38 @@ Earlier verified advanced-feature reference: https://github.com/gavrd7/MakerVaul
 
 Status: **development only**. This is not an approved slicer runtime or a statement of hardware compatibility.
 
+## Reviewed exact-version native 3MF promotion
+
+The official Anycubic probe emits a version- and launcher-SHA-bound CI
+evidence artifact after executing the real publisher ELF through MakerVault's
+native STL and 3MF fixture suites. Fixture exit codes, names, original ELF
+SHA-256 and official package digest are retained. Its results do **not**
+automatically change runtime permission.
+
+The installer-UID-only `slicer_worker.native_suite_promotion` command
+requires an explicit reviewed artifact and checks its named suites,
+original official DEB provenance, unchanged installed launcher identity
+and existing qualification receipt before atomically recording the
+confirmed feature outcomes. It is not exposed through the web API.
+
+The backend and isolated worker each gate newer Anycubic native 3MF projects
+against the **exact active executable SHA-256 and promoted full native
+fixture feature evidence**. The Kobra X offline planner, worker 3MF
+envelope, shared source-local spatial G-code auditor and editor capability
+advertisement now respect this version-scoped qualification. The existing
+2.0.0.7 offline schema remains available. Neither path permits more than
+four Kobra X virtual tools, automatic ACE physical addressing or printer
+submission.
+
+The same versioned evidence schema exists for all seven engines; the
+Prusa installer already records real single-material extrusion. Native
+fixture adapters for the other engines are represented in the shared suite
+catalogue, but must still emit individually tested, version- and
+binary-bound CI artifacts before advanced capabilities can be promoted.
+This remains a real integration gap, not evidence that every future
+upstream version is automatically compatible. Details:
+`docs/development/slicer-version-compatibility.md`.
+
 ## Shared seven-engine feature-evidence contract (3 December 2026)
 
 The installer now writes `native-compatibility.json` inside each installed
