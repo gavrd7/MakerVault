@@ -43,6 +43,14 @@ The single `docker-compose.yml` starts MakerVault, PostgreSQL, Redis and the sep
 
 **Existing installations do not need to rename their Compose service.** `slicer-worker` remains a valid user-chosen service key, and the previously published Compose file continues to work. The name `makervault-slicer` is simply the new default in the repository's example file. User-managed service keys may differ as long as the internal worker/installer URLs resolve to the service's name or Docker-network alias. The new example supplies the legacy `slicer-worker` DNS alias as well.
 
+**If all engines disappear after editing a custom Compose file:** verify both `MAKERVAULT_SLICER_WORKER_URL` and `MAKERVAULT_SLICER_INSTALLER_URL` in the main container. For a service named `makervault-slicer`, use `http://makervault-slicer:8088` and `http://makervault-slicer:8091` respectively, or retain the old hostname as a network alias on the shared network. A healthy slicer container does not prove that these application URLs resolve. Back up the Compose file, correct both URLs, validate with `docker compose config --quiet`, then run `docker compose up -d --force-recreate --no-deps makervault`. Do not uninstall engines or delete the engine store to repair DNS. Verify installed engines reappear and submit a small test slice.
+
+```bash
+docker compose exec makervault python3 -c 'import urllib.request; print(urllib.request.urlopen("http://makervault-slicer:8088/health", timeout=30).read().decode())'
+```
+
+Use the actual worker hostname in custom deployments. A healthy response lists the verified installed engines.
+
 **Only if you voluntarily replace your existing Compose file with the renamed example:** Docker Compose considers the new service key a different service, even though `container_name: makervault-slicer` is unchanged. Finish active slicing jobs first, then remove the old container by name (`docker rm -f makervault-slicer`) and run `docker compose up -d --remove-orphans` from your deployment directory. This is a one-time container recreation, **not** a data/volume migration; never use `down -v`. Run `docker compose logs <your-service-key>` using whichever name your Compose file defines.
 
 The combined slicer container has two isolated processes with different credentials and filesystem permissions:
