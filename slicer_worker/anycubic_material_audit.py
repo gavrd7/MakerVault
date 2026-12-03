@@ -15,10 +15,11 @@ FOOTPRINTS = ((54.0, 76.0), (94.0, 116.0),
               (134.0, 156.0), (174.0, 196.0))
 
 
-def audit_kobra_x_four_object_deposition(raw, *, min_moves=5):
+def audit_kobra_x_four_object_deposition(raw, *, min_moves=5, grid_rows=1):
     """Require each fixture model's nozzle moves to use its expected tool."""
     if (not isinstance(raw, bytes) or not 0 < len(raw) <= 64 * 1024 * 1024
-            or type(min_moves) is not int or not 1 <= min_moves <= 1000):
+            or type(min_moves) is not int or not 1 <= min_moves <= 1000
+            or type(grid_rows) is not int or grid_rows not in (1, 2)):
         raise WorkerError("Invalid bounded Anycubic four-object G-code.")
     try:
         lines = raw.decode("utf-8").splitlines()
@@ -31,8 +32,8 @@ def audit_kobra_x_four_object_deposition(raw, *, min_moves=5):
     absolute_e = True
     coords = {"X": 0.0, "Y": 0.0}
     prior_e = {}
-    hits = [0, 0, 0, 0]
-    incorrect = [0, 0, 0, 0]
+    hits = [0] * (4 * grid_rows)
+    incorrect = [0] * (4 * grid_rows)
     for rawline in lines:
         line = rawline.partition(";")[0].strip().upper()
         if not line:
@@ -76,15 +77,18 @@ def audit_kobra_x_four_object_deposition(raw, *, min_moves=5):
             depositing = (amount > previous + 1e-6 if absolute_e else amount > 1e-6)
             if not depositing:
                 continue
-            for index, (lower, upper) in enumerate(FOOTPRINTS):
-                if lower <= coords["X"] <= upper and 90 <= coords["Y"] <= 110:
-                    if tool == index:
-                        hits[index] += 1
-                    else:
-                        incorrect[index] += 1
-                    break
+            for row in range(grid_rows):
+                for column, (lower, upper) in enumerate(FOOTPRINTS):
+                    index = row * 4 + column
+                    if (lower <= coords["X"] <= upper and
+                            90 + 60 * row <= coords["Y"] <= 110 + 60 * row):
+                        if tool == index:
+                            hits[index] += 1
+                        else:
+                            incorrect[index] += 1
+                        break
     if min(hits) < min_moves or any(incorrect):
-        raise WorkerError("Kobra X native model footprints lack correct, exclusive T0-T3 extrusion.")
+        raise WorkerError("Kobra X native model footprints lack correct, exclusive virtual-tool extrusion.")
     return {
         "model_tool_positive_moves": tuple(hits),
         "incorrect_tool_moves": tuple(incorrect),
