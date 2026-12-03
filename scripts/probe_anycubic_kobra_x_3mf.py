@@ -131,7 +131,7 @@ def probe_painted_cube(home, machine, process, candidates, version, *, semantic=
         with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as summary:
             summary.write("- Shared worker painted cube {} source-local audit: {}\n".format(label, "PASS" if passed else "FAIL"))
 
-def region_project(negative=False, density="50%"):
+def region_project(negative=False, density="50%", *, seam=False, walls=False):
     """Common MakerVault assembly: a printable cube and a nonprinting region."""
     import io
     import copy
@@ -149,6 +149,10 @@ def region_project(negative=False, density="50%"):
         face.attrib.pop("paint_color", None)
     region = copy.deepcopy(printable)
     region.set("id", "3")
+    if seam:
+        for i, face in enumerate(printable.iter(tag("triangle"))):
+            if i in (6, 7):
+                face.set("paint_seam", "4")
     for vertex in region.iter(tag("vertex")):
         x, y, z = (float(vertex.get(k)) for k in ("x","y","z"))
         vertex.set("x", str(75+(x-75)*0.4))
@@ -171,7 +175,7 @@ def region_project(negative=False, density="50%"):
         for key,value in (("name","region-"+ident),("matrix","1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1")):
             ET.SubElement(part,"metadata",{"key":key,"value":value})
         if subtype=="modifier_part":
-            ET.SubElement(part,"metadata",{"key":"sparse_infill_density","value":density})
+            ET.SubElement(part,"metadata",{"key":"wall_loops" if walls else "sparse_infill_density","value":"4" if walls else density})
     entries["3D/3dmodel.model"]=ET.tostring(root)
     entries["Metadata/model_settings.config"]=ET.tostring(config)
     out=io.BytesIO()
@@ -182,17 +186,18 @@ def region_project(negative=False, density="50%"):
 
 
 def probe_regions(home,machine,process,filament,version):
-    for negative, density in ((False,"50%"),(False,"25%"),(True,"50%")):
-        label="negative volume" if negative else "positive modifier "+density
+    for negative, density, seam, walls in ((False,"50%",False,False),(False,"25%",False,False),(False,"50%",False,True),(True,"50%",False,False),(True,"50%",True,False),(False,"50%",True,True)):
+        label=("negative volume" if negative else "positive modifier "+("walls" if walls else density)) + (" + seam" if seam else "")
         with tempfile.TemporaryDirectory(prefix="anycubic-region-") as scratch:
             work=Path(scratch)
-            (work/"input.3mf").write_bytes(region_project(negative,density))
+            (work/"input.3mf").write_bytes(region_project(negative,density,seam=seam,walls=walls))
             (work/"native-modifier-project.marker").write_bytes(b"v1")
             for name,preset in (("printer",machine),("process",process),("filament",filament)):
                 (work/(name+".json")).write_text(json.dumps(resolved_preset(preset),ensure_ascii=False))
             try:
                 result=run_orca(home/"squashfs-root/AppRun",work,timeout_seconds=140,
-                                native_family="anycubic",anycubic_project_version=version)
+                                native_family="anycubic",anycubic_project_version=version,
+                                anycubic_region_seam_research=seam)
                 raw=(work/"output.gcode").read_bytes()
                 print("Anycubic region native acceptance:",label,result["status"],len(raw),flush=True)
                 from slicer_worker.anycubic_material_audit import audit_region_cube
