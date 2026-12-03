@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from django.test import SimpleTestCase
 
 from core.slicer_material_routing import MaterialRoutingError
-from core.slicer_native_material_palette import resolve_native_material_palette, prepare_multimaterial_plate, ordered_material_profile_ids
+from core.slicer_native_material_palette import resolve_native_material_palette, prepare_multimaterial_plate, ordered_material_profile_ids, native_colour_tool_maps
 
 
 class NativeMaterialPaletteTests(SimpleTestCase):
@@ -96,6 +96,35 @@ class NativeMaterialPaletteTests(SimpleTestCase):
             for field in obj.findall("metadata") if field.get("key") == "extruder"
         ]
         self.assertEqual(extruders, ["1", "19"])
+
+    def test_painted_high_tool_requires_exact_qualified_capacity(self):
+        printer = "11111111-1111-4111-8111-111111111111"
+        slot_id = "unit-4-bay-2"
+        objects = [{"instance_id": "painted", "colour_paint": {
+            "version": 2, "signature": "1:abcdef12",
+            "palette": [{
+                "label": "Last native filament", "color": "#abcdef",
+                "printer_id": printer, "slot_id": slot_id, "slot_index": 2,
+            }],
+            "regions": [{
+                "slot": 0, "patches": [{"face": 0, "polygon": [
+                    [0, 0, 0], [1, 0, 0], [0, 1, 0],
+                ]}],
+            }],
+        }}]
+        with self.assertRaisesRegex(MaterialRoutingError, "invalid native tool"):
+            native_colour_tool_maps(
+                objects, printer_id=printer, tool_bindings={slot_id: 18})
+        self.assertEqual(
+            native_colour_tool_maps(
+                objects, printer_id=printer, tool_bindings={slot_id: 18},
+                maximum_tools=19),
+            ({0: 18},))
+        for limit in (True, 1, 65, "19"):
+            with self.subTest(limit=limit), self.assertRaises(MaterialRoutingError):
+                native_colour_tool_maps(
+                    objects, printer_id=printer, tool_bindings={slot_id: 18},
+                    maximum_tools=limit)
 
     def test_independent_heads_use_the_same_native_palette(self):
         data = resolve_native_material_palette(
