@@ -13,6 +13,7 @@ import urllib.request
 
 import json
 from slicer_worker.native_suite_evidence import native_suite_receipt
+from slicer_worker.anycubic_native_effects import parse_effect_report
 
 from slicer_worker.anycubic_release_index import (
     parse_packages_index, select_official_package, validate_official_package_url,
@@ -134,6 +135,15 @@ def main():
             "Official Anycubic Kobra X four-colour, painting, region and layer acceptance",
             [sys.executable, str(features)], cwd=root,
             env=native_env, timeout=1650)
+    # Native A/B tests produce separate effect evidence. A broad 3MF
+    # suite success must never imply flush-volume or prime-tower changes.
+    effect_suites = {}
+    if feature_code == 0:
+        effect_file = root / "anycubic-native-effect-results.json"
+        if not effect_file.is_file() or effect_file.is_symlink():
+            raise ValueError("Required Anycubic effect-proof report was not produced.")
+        effect_suites = parse_effect_report(
+            effect_file.read_bytes(), expected_version=app_version)
     # Emit a bounded, exact-runtime review artifact directly from subprocess
     # return codes. This file does not grant installer or worker feature access.
     if code == 0 and worker_code is not None:
@@ -143,6 +153,7 @@ def main():
                 "anycubic-kobra-x-worker-stl": worker_code == 0,
                 **({"anycubic-kobra-x-3mf": feature_code == 0}
                    if feature_code is not None else {}),
+                **effect_suites,
             })
         evidence_path = Path(os.environ["GITHUB_WORKSPACE"]) / "anycubic-official-native-evidence.json"
         evidence_path.write_text(json.dumps({
@@ -151,6 +162,7 @@ def main():
                 "anycubic-kobra-x-worker-stl": worker_code == 0,
                 **({"anycubic-kobra-x-3mf": feature_code == 0}
                    if feature_code is not None else {}),
+                **effect_suites,
             },
             "source_binary_sha256": candidate["binary_sha256"],
             "official_package_sha256": candidate["package_sha256"],
