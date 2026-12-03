@@ -105,7 +105,7 @@ def painted_cube_project(*, semantic=None, layers=False):
     return out.getvalue()
 
 
-def probe_painted_cube(home, machine, process, candidates, version, *, semantic=None, layers=False):
+def probe_painted_cube(home, machine, process, candidates, version, *, semantic=None, layers=False, reports=None):
     label = "+".join([*(semantic or ()), *(["variable layers"] if layers else [])]) or "colour only"
     with tempfile.TemporaryDirectory(prefix="anycubic-painted-") as scratch:
         work = Path(scratch)
@@ -122,6 +122,8 @@ def probe_painted_cube(home, machine, process, candidates, version, *, semantic=
             verify_multi_material_output(raw,{0,1})
             proof = verify_painted_cube_tool_regions(raw)
             print("Anycubic native colour paint model-local proof:", label, proof, flush=True)
+            if reports is not None:
+                reports[label] = proof
             if layers:
                 from slicer_worker.anycubic_material_audit import audit_variable_layer_cube
                 print("Anycubic variable-layer proof:", audit_variable_layer_cube(raw), flush=True)
@@ -377,17 +379,34 @@ def main():
         # Research report must never be misrepresented as production parity;
         # keep the diagnostic job passing while reporting individual failures.
         pass
-    proofs = [probe_painted_cube(home, machine, process, candidates, version)]
+    reports = {}
+    proofs = [probe_painted_cube(home, machine, process, candidates, version, reports=reports)]
     for channels in (("paint_seam",), ("paint_supports",), ("paint_fuzzy_skin",),
                      ("paint_seam", "paint_supports", "paint_fuzzy_skin")):
-        proofs.append(probe_painted_cube(home, machine, process, candidates, version, semantic=channels))
-    proofs.append(probe_painted_cube(home, machine, process, candidates, version, layers=True))
+        proofs.append(probe_painted_cube(home, machine, process, candidates, version, semantic=channels, reports=reports))
+    proofs.append(probe_painted_cube(home, machine, process, candidates, version, layers=True, reports=reports))
     for channels in (("paint_seam",), ("paint_supports",), ("paint_fuzzy_skin",),
                      ("paint_seam", "paint_supports", "paint_fuzzy_skin")):
-        proofs.append(probe_painted_cube(home, machine, process, candidates, version, semantic=channels, layers=True))
+        proofs.append(probe_painted_cube(home, machine, process, candidates, version, semantic=channels, layers=True, reports=reports))
     regions_passed = probe_regions(home,machine,process,candidates[0],version)
     support_passed = probe_support_enforcer(home,machine,process,candidates[:2],version)
-    if not (accepted and all(proofs) and regions_passed and support_passed):
+    # A facet attribute silently ignored by the native executable must not
+    # pass merely because colour painting still deposits both materials.
+    plain = reports.get("colour only", {})
+    seam = reports.get("paint_seam", {})
+    fuzzy = reports.get("paint_fuzzy_skin", {})
+    semantic_effects = (
+        seam.get("base_tool_model_deposits", 0) >
+            plain.get("base_tool_model_deposits", 100000) + 100
+        and fuzzy.get("painted_tool_model_deposits", 0) >
+            plain.get("painted_tool_model_deposits", 100000) * 1.4
+    )
+    print("Anycubic native seam/fuzzy toolpath change:",
+          {"seam_facet_changed": bool(seam) and seam.get("base_tool_model_deposits",0) >
+               plain.get("base_tool_model_deposits",100000)+100,
+           "fuzzy_facet_changed": bool(fuzzy) and fuzzy.get("painted_tool_model_deposits",0) >
+               plain.get("painted_tool_model_deposits",100000)*1.4},flush=True)
+    if not (accepted and all(proofs) and regions_passed and support_passed and semantic_effects):
         print("Anycubic required native CLI acceptance failed.", flush=True)
         return 1
     return 0
