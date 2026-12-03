@@ -98,3 +98,47 @@ class AnycubicNativeProjectTests(unittest.TestCase):
             root = ET.fromstring(archive.read(member))
             self.assertEqual([f.get("paint_color") for f in root.iter(NS+"triangle")],
                              [None,None,"8","8"])
+
+    def test_native_positive_and_negative_volumes_remain_nonprinting(self):
+        from slicer_worker.tests.test_modifier_3mf_validation import fixture as region_fixture
+        from slicer_worker.tests.test_modifier_3mf_validation import composite_fixture
+        for source, expected in ((region_fixture(), ["normal_part", "modifier_part"]),
+                                 (composite_fixture(negative=True),
+                                  ["normal_part", "normal_part", "negative_part"])):
+            with self.subTest(expected=expected):
+                converted = pack_anycubic_project(
+                    source, self.printer, self.process, self.filaments[:1],
+                    version="2.0.0.7", modifier_research=True)
+                with zipfile.ZipFile(io.BytesIO(converted)) as archive:
+                    config = ET.fromstring(archive.read("Metadata/model_settings.config"))
+                    parts = config.find("object").findall("part")
+                    self.assertEqual([part.get("subtype") for part in parts], expected)
+                    self.assertEqual(len([n for n in archive.namelist()
+                                          if n.startswith("3D/Objects/")]), len(expected))
+                    self.assertEqual(len(ET.fromstring(
+                        archive.read("3D/3dmodel.model")).findall(
+                            "./"+NS+"build/"+NS+"item")), 1)
+                    for part in parts:
+                        if part.get("subtype") == "modifier_part":
+                            values = {entry.get("key"):entry.get("value") for entry in part.findall("metadata")}
+                            self.assertEqual(values.get("sparse_infill_density"), "50%")
+                        if part.get("subtype") == "negative_part":
+                            self.assertFalse(any(entry.get("key") in
+                                ("wall_loops","sparse_infill_density") for entry in part.findall("metadata")))
+
+    def test_seam_paint_is_preserved_in_modifier_combinations(self):
+        from slicer_worker.tests.test_modifier_3mf_validation import ElegooPaintedPositiveModifierContractTests
+        source = ElegooPaintedPositiveModifierContractTests.seam_project()
+        with self.assertRaises(WorkerError):
+            pack_anycubic_project(source, self.printer, self.process, self.filaments[:1],
+                                  version="2.0.0.7", modifier_research=True)
+        converted = pack_anycubic_project(
+            source, self.printer, self.process, self.filaments[:1],
+            version="2.0.0.7", modifier_research=True, region_seam_research=True)
+        with zipfile.ZipFile(io.BytesIO(converted)) as archive:
+            parts = sorted(n for n in archive.namelist() if n.startswith("3D/Objects/"))
+            self.assertEqual(len(parts), 2)
+            annotated = [any(t.get("paint_seam") == "4" for t in
+                             ET.fromstring(archive.read(name)).iter(NS+"triangle"))
+                         for name in parts]
+            self.assertEqual(annotated, [True, False])
