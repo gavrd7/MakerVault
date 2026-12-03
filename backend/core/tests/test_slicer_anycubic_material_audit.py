@@ -1,0 +1,58 @@
+"""Anycubic native logical material G-code must deposit on the source models.
+
+No printer connection, ACE bay map or firmware command is part of this audit.
+"""
+from django.test import SimpleTestCase
+
+from core.slicer_approval import fixture_stl
+from core.slicer_material_gcode_audit import MaterialGcodeAuditError
+from core.slicer_anycubic_material_audit import audit_anycubic_native_plate
+from core.slicer_prusa_spatial_layers import _bounds
+
+
+class AnycubicSourceLocalMaterialAuditTests(SimpleTestCase):
+    def setUp(self):
+        mesh=fixture_stl()
+        self.sources=[
+            ({"instance_id":"a","x_mm":-35,"y_mm":0,
+              "rotation_deg":0,"scale_percent":100},mesh),
+            ({"instance_id":"b","x_mm":35,"y_mm":0,
+              "rotation_deg":0,"scale_percent":100},mesh),
+        ]
+        self.kwargs={"version":"2.0.0.7","bed_width":220,"bed_depth":220,
+                     "printer_id":"printer",
+                     "tool_bindings":{"virtual-a":0,"virtual-b":1}}
+        self.centres=[]
+        for source in self.sources:
+            xmin,xmax,ymin,ymax,zmin,zmax=_bounds(source,220,220)
+            self.centres.append(((xmin+xmax)/2,(ymin+ymax)/2,(zmin+zmax)/2))
+
+    def gcode(self, *, misrouted=False, purge_only=False):
+        rows=["G90","M83"]
+        for tool,(x,y,z) in enumerate(self.centres):
+            rows.append("T%d" % (1 if misrouted and tool==0 else tool))
+            if purge_only and tool==1:
+                x,y=190,200
+            rows.append("G0 X%.4f Y%.4f Z%.4f" % (x-.1,y,z))
+            for index in range(30):
+                xdelta=.1 if index%2==0 else -.1
+                rows.append("G1 X%.4f Y%.4f E0.18" % (x+xdelta,y))
+        return ("\\n".join(rows)+"\\n").encode()
+
+    def test_two_models_have_exclusive_source_local_positive_extrusion(self):
+        proof=audit_anycubic_native_plate(
+            self.gcode(),self.sources,(0,1),**self.kwargs)
+        self.assertEqual([list(row["model_positive_e_moves_by_tool"].values())
+                          for row in proof],[[30],[30]])
+
+    def test_foreign_tool_and_purge_only_are_not_counted_as_model_material(self):
+        for data in (self.gcode(misrouted=True),self.gcode(purge_only=True)):
+            with self.subTest(data=data[:50]), self.assertRaises(MaterialGcodeAuditError):
+                audit_anycubic_native_plate(data,self.sources,(0,1),**self.kwargs)
+
+    def test_unqualified_version_or_virtual_tool_is_rejected(self):
+        with self.assertRaisesRegex(MaterialGcodeAuditError,"qualified"):
+            audit_anycubic_native_plate(self.gcode(),self.sources,(0,1),
+                **{**self.kwargs,"version":"2.0.0.8"})
+        with self.assertRaisesRegex(MaterialGcodeAuditError,"mappings"):
+            audit_anycubic_native_plate(self.gcode(),self.sources,(0,4),**self.kwargs)
