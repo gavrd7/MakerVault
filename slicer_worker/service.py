@@ -34,7 +34,8 @@ def _native_modifier_version(engine, version):
     """Allow native project contracts for supported installed schema families."""
     if not isinstance(version, str):
         return False
-    return (engine == "elegooslicer" and version == "1.5.3.5" or
+    return (engine == "anycubicslicernext" and version == "2.0.0.7" or
+            engine == "elegooslicer" and version == "1.5.3.5" or
             engine == "snapmakerorca" and version == "2.4.1" or
             engine == "orcaslicer" and version == "2.5.0" or
             engine == "crealityprint" and bool(re.fullmatch(r"7\.3\.[1-9][0-9]*", version)) or
@@ -97,7 +98,8 @@ def _decode_payload(payload):
                 "orca_streamed_plate", "orca_streamed_sha256", "slice_timeout_seconds", "snapmaker_painted_project", "elegoo_colour_support_project",
                 "elegoo_multi_support_project", "elegoo_multi_semantic_project", "elegoo_colour_semantic_project",
                 "elegoo_seam_modifier_project", "elegoo_colour_layer_project",
-                "elegoo_seam_negative_project"}):
+                "elegoo_seam_negative_project", "anycubic_native_project",
+                "anycubic_region_seam_project"}):
         raise WorkerError("Invalid slicing job payload.")
     try:
         uuid.UUID(str(payload["job_id"]))
@@ -115,18 +117,33 @@ def _decode_payload(payload):
         if (not isinstance(payload["engine_version"], str) or not
                 re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", payload["engine_version"])):
             raise WorkerError("Unsupported Anycubic native runtime version.")
-        # Only the single-material STL fixture has genuine native CLI evidence.
-        # Other features remain research paths, not silently ignored controls.
-        if payload.get("model_format", "stl") != "stl" or any(key in payload for key in (
-                "filament_profiles", "creality_native_project", "native_modifier_project",
-                "snapmaker_painted_project", "orca_streamed_plate", "orca_streamed_sha256",
-                "creality_model_stls", "prusa_placed_stl", "prusa_offline_mmu",
-                "prusa_offline_xl", "prusa_offline_colour", "prusa_offline_xl_colour",
+        project = payload.get("anycubic_native_project") is True
+        if "anycubic_native_project" in payload and not project:
+            raise WorkerError("Invalid Anycubic native project transport flag.")
+        if project:
+            if (payload["engine_version"] != "2.0.0.7"
+                    or payload.get("model_format") != "3mf"):
+                raise WorkerError("Unverified Anycubic native project schema.")
+        elif payload.get("model_format", "stl") != "stl":
+            raise WorkerError("Anycubic 3MF requires verified native project transport.")
+        if any(key in payload for key in (
+                "creality_native_project", "snapmaker_painted_project",
+                "orca_streamed_plate", "orca_streamed_sha256", "creality_model_stls",
+                "prusa_placed_stl", "prusa_offline_mmu", "prusa_offline_xl",
+                "prusa_offline_colour", "prusa_offline_xl_colour",
                 "prusa_offline_multi_colour", "elegoo_colour_support_project",
                 "elegoo_multi_support_project", "elegoo_multi_semantic_project",
                 "elegoo_colour_semantic_project", "elegoo_seam_modifier_project",
-                "elegoo_colour_layer_project", "elegoo_seam_negative_project")):
-            raise WorkerError("Anycubic advanced native project contract is not yet fixture-qualified.")
+                "elegoo_colour_layer_project", "elegoo_seam_negative_project")
+                or (not project and any(key in payload for key in (
+                    "filament_profiles", "native_modifier_project",
+                    "anycubic_region_seam_project")))):
+            raise WorkerError("Invalid Anycubic native project transport combination.")
+        if "anycubic_region_seam_project" in payload and (
+                payload["anycubic_region_seam_project"] is not True
+                or not project or payload.get("native_modifier_project") is not True
+                or "filament_profiles" in payload):
+            raise WorkerError("Invalid Anycubic seam/region combination.")
     model_format = payload.get("model_format", "stl")
     if model_format not in {"stl", "3mf"}:
         raise WorkerError("Unsupported model input format.")
@@ -311,7 +328,7 @@ def _decode_payload(payload):
         files["prusa_placed_stl"] = True
     if "filament_profiles" in payload:
         palette = payload["filament_profiles"]
-        if (not ((payload["engine"] in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer"} and model_format == "3mf") or
+        if (not ((payload["engine"] in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"} and model_format == "3mf") or
                  (payload["engine"] == "crealityprint" and (
                     (model_format == "stl" and "creality_model_stls" in payload) or
                     (model_format == "3mf" and payload.get("creality_native_project") is True))))
@@ -468,7 +485,8 @@ def _decode_payload(payload):
         else:
             validate_worker_3mf(files["model"], allow_native_modifier_fixture=True,
                                 snapmaker_single_material=(payload["engine"] == "snapmakerorca"
-                                    or elegoo_seam_modifier or elegoo_seam_negative))
+                                    or elegoo_seam_modifier or elegoo_seam_negative
+                                    or payload.get("anycubic_region_seam_project") is True))
             if elegoo_seam_modifier:
                 from .modifier_3mf_validation import validate_elegoo_seam_modifier_3mf
                 validate_elegoo_seam_modifier_3mf(files["model"])
@@ -598,6 +616,8 @@ def _decode_payload(payload):
             if "filament_profiles" in files:
                 options["allow_bambu_combined_paint"] = True
                 options["allow_bambu_layer_ranges"] = True
+        if payload["engine"] == "anycubicslicernext" and payload.get("anycubic_native_project") is True:
+            options["allow_anycubic_semantics"] = True
         if payload["engine"] == "snapmakerorca":
             options["snapmaker_single_material" if "filament_profiles" not in files else "allow_snapmaker_semantics"] = True
         if files.get("elegoo_colour_semantic_project"):
@@ -624,6 +644,10 @@ def _decode_payload(payload):
         if files.get("elegoo_multi_support_project"):
             from .elegoo_multi_support_research import validate_elegoo_multi_support_research
             validate_elegoo_multi_support_research(files["model"])
+    if payload.get("anycubic_native_project") is True:
+        files["anycubic_native_project"] = True
+    if payload.get("anycubic_region_seam_project") is True:
+        files["anycubic_region_seam_project"] = True
     return files
 
 
@@ -783,7 +807,12 @@ class Handler(BaseHTTPRequestHandler):
                     receipt = runner(current["binary"], workdir,
                                      timeout_seconds=files["slice_timeout_seconds"],
                                      **({"version": current["version"]} if current["engine"] == "bambustudio" else
-                                        {"native_family": "anycubic"} if current["engine"] == "anycubicslicernext" else {}))
+                                        ({"native_family": "anycubic",
+                                          **({"anycubic_project_version": current["version"],
+                                              "anycubic_semantic_research": not files.get("native_modifier_project"),
+                                              "anycubic_region_seam_research": bool(files.get("anycubic_region_seam_project"))}
+                                             if files.get("anycubic_native_project") else {})}
+                                         if current["engine"] == "anycubicslicernext" else {})))
                     data = (workdir / "output.gcode").read_bytes()
                     if not data or len(data) > gcode_output_budget():
                         raise WorkerError("Generated G-code exceeded the output size limit.")
