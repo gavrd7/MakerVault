@@ -77,6 +77,72 @@ class AnycubicNativeProjectTests(unittest.TestCase):
             self.assertEqual([o.find("metadata[@key='extruder']").get("value") for o in config.findall("object")],["1","2"])
             self.assertEqual(len([n for n in archive.namelist() if n.startswith("3D/Objects/")]),2)
 
+    def test_three_and_four_material_project_preserves_each_tool_and_mesh(self):
+        """Schema parity: all colours reach the native component project.
+
+        This proves structural mapping only; actual Anycubic CLI toolpaths
+        remain subject to the independent official-binary acceptance suite.
+        """
+        for total in (3, 4):
+            with self.subTest(total=total):
+                source = fixture()
+                with zipfile.ZipFile(io.BytesIO(source)) as archive:
+                    members = {name: archive.read(name) for name in archive.namelist()}
+                model = ET.fromstring(members["3D/3dmodel.model"])
+                resources = model.find(NS + "resources")
+                build = model.find(NS + "build")
+                config = ET.fromstring(members["Metadata/model_settings.config"])
+                plate = config.find("plate")
+                template = resources.findall(NS + "object")[0]
+                for index in range(3, total + 1):
+                    import copy
+                    obj = copy.deepcopy(template)
+                    obj.set("id", str(index))
+                    resources.append(obj)
+                    ET.SubElement(build, NS + "item", {
+                        "objectid": str(index),
+                        "transform": "1 0 0 0 1 0 0 0 1 %d 100 0" % (40*index),
+                    })
+                    options = ET.SubElement(config, "object", {"id": str(index)})
+                    ET.SubElement(options, "metadata", {
+                        "key": "extruder", "value": str(index),
+                    })
+                    instance = ET.SubElement(plate, "model_instance")
+                    for key, value in (("object_id", str(index)),
+                                       ("instance_id", "0"),
+                                       ("identify_id", str(index))):
+                        ET.SubElement(instance, "metadata", {
+                            "key": key, "value": value,
+                        })
+                members["3D/3dmodel.model"] = ET.tostring(model)
+                members["Metadata/model_settings.config"] = ET.tostring(config)
+                source_file = io.BytesIO()
+                with zipfile.ZipFile(source_file, "w", zipfile.ZIP_DEFLATED) as archive:
+                    for name, data in members.items():
+                        archive.writestr(name, data)
+                colours = ("#123456", "#ABCDEF", "#19AF37", "#EFAC12")
+                palette = [dict(self.filaments[index]) if index < 2 else {
+                    "name": "Material %s" % index, "filament_type": ["PLA"],
+                    "filament_diameter": ["1.75"], "filament_id": "PLA%s" % index,
+                    "filament_colour": [colours[index]],
+                } for index in range(total)]
+                converted = pack_anycubic_project(
+                    source_file.getvalue(), self.printer, self.process,
+                    palette, version="2.0.0.7", semantic_research=True)
+                with zipfile.ZipFile(io.BytesIO(converted)) as archive:
+                    project = json.loads(archive.read("Metadata/project_settings.config"))
+                    self.assertEqual(project["filament_colour"], list(colours[:total]))
+                    self.assertEqual(len(project["filament_settings_id"]), total)
+                    config_out = ET.fromstring(archive.read("Metadata/model_settings.config"))
+                    self.assertEqual([
+                        obj.find("metadata[@key='extruder']").get("value")
+                        for obj in config_out.findall("object")
+                    ], [str(index) for index in range(1, total + 1)])
+                    self.assertEqual(len([
+                        name for name in archive.namelist()
+                        if name.startswith("3D/Objects/")
+                    ]), total)
+
     def test_external_archive_cannot_be_resubmitted(self):
         with self.assertRaises(WorkerError):
             self.convert(self.convert(fixture()))
