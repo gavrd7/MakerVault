@@ -23,6 +23,20 @@ from slicer_worker.runner import WorkerError
 NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
 
 
+def resolved_test_preset(preset):
+    """Give fixture materials an explicit known colour when vendor preset omits it.
+
+    Production converter *must* receive the caller's selected palette and
+    never invent an orange fallback. These diagnostic-only jobs make the
+    previous fixture colour explicit, preserving like-for-like toolpath A/Bs.
+    """
+    doc = resolved_preset(preset)
+    if "filament_type" in doc and not doc.get("filament_colour"):
+        doc["filament_colour"] = ["#F2754E"]
+    return doc
+
+
+
 def project_four_tools():
     """Build the same common geometry and metadata passed by MakerVault."""
     import io
@@ -120,7 +134,7 @@ def probe_eight_virtual_tools(home, machine, process, candidates, version):
                              ("filament",colours[0]),
                              *((f"filament-{i}",p) for i,p in enumerate(colours))):
             (work/(name+".json")).write_text(
-                json.dumps(resolved_preset(preset),ensure_ascii=False))
+                json.dumps(resolved_test_preset(preset),ensure_ascii=False))
         try:
             receipt = run_orca(home/"squashfs-root/AppRun",work,
                                native_family="anycubic",anycubic_project_version=version,
@@ -192,7 +206,7 @@ def probe_painted_cube(home, machine, process, candidates, version, *, semantic=
         (work/"input.3mf").write_bytes(painted_cube_project(semantic=semantic, layers=layers))
         for name, preset in (("printer",machine),("process",process),("filament",candidates[0]),
                              ("filament-0",candidates[0]),("filament-1",candidates[1])):
-            (work/(name+".json")).write_text(json.dumps(resolved_preset(preset),ensure_ascii=False))
+            (work/(name+".json")).write_text(json.dumps(resolved_test_preset(preset),ensure_ascii=False))
         passed = False
         try:
             result = run_orca(home/"squashfs-root/AppRun", work, timeout_seconds=140,
@@ -235,7 +249,7 @@ def probe_support_enforcer(home, machine, process, filaments, version):
             for name, native in (("printer",machine),("process",process),
                                  ("filament",filaments[0]),("filament-0",filaments[0]),
                                  ("filament-1",filaments[1])):
-                profile = resolved_preset(native)
+                profile = resolved_test_preset(native)
                 if name == "process":
                     profile["enable_support"] = "1"
                     profile["support_type"] = "normal(manual)"
@@ -277,7 +291,7 @@ def probe_prime_tower_position(home, machine, process, candidates, version):
             for name, preset in (("printer",machine),("process",process),
                                  ("filament",candidates[0]),
                                  *((f"filament-{i}", p) for i,p in enumerate(candidates))):
-                doc = resolved_preset(preset)
+                doc = resolved_test_preset(preset)
                 if name == "process":
                     doc["enable_prime_tower"] = "1"
                     doc["wipe_tower_x"] = [str(x)]
@@ -330,7 +344,7 @@ def probe_flush_matrix_controls(home, machine, process, candidates, version):
             for name, preset in (("printer", machine), ("process", process),
                                  ("filament", candidates[0]),
                                  *((f"filament-{i}", p) for i,p in enumerate(candidates))):
-                doc = resolved_preset(preset)
+                doc = resolved_test_preset(preset)
                 if name == "process":
                     doc["flush_volumes_matrix"] = [
                         str(0 if i == j else flush)
@@ -424,7 +438,7 @@ def probe_regions(home,machine,process,filament,version):
             (work/"input.3mf").write_bytes(region_project(negative,density,seam=seam,walls=walls,contained=contained))
             (work/"native-modifier-project.marker").write_bytes(b"v1")
             for name,preset in (("printer",machine),("process",process),("filament",filament)):
-                (work/(name+".json")).write_text(json.dumps(resolved_preset(preset),ensure_ascii=False))
+                (work/(name+".json")).write_text(json.dumps(resolved_test_preset(preset),ensure_ascii=False))
             try:
                 result=run_orca(home/"squashfs-root/AppRun",work,timeout_seconds=140,
                                 native_family="anycubic",anycubic_project_version=version,
@@ -488,10 +502,10 @@ def main():
         for name, preset in (("printer", machine), ("process", process),
                              ("filament", candidates[0])):
             (directory / (name + ".json")).write_text(
-                json.dumps(resolved_preset(preset), ensure_ascii=False))
+                json.dumps(resolved_test_preset(preset), ensure_ascii=False))
         for i, preset in enumerate(candidates):
             (directory / ("filament-" + str(i) + ".json")).write_text(
-                json.dumps(resolved_preset(preset), ensure_ascii=False))
+                json.dumps(resolved_test_preset(preset), ensure_ascii=False))
         try:
             result = run_orca(home / "squashfs-root/AppRun", directory,
                               timeout_seconds=140, native_family="anycubic",
