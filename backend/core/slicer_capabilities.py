@@ -19,7 +19,7 @@ FEATURES = {
 ORCA_DRAFT_VERSIONS = frozenset({"2.4.2", "2.5.0"})
 
 
-def native_capabilities(engine, version):
+def native_capabilities(engine, version, *, reviewed_anycubic_native=False):
     if engine == "orcaslicer" and version in ORCA_DRAFT_VERSIONS:
         state = "draft_only"
         reason = ("Editable in MakerVault drafts; native Orca export is not "
@@ -144,6 +144,21 @@ def native_capabilities(engine, version):
         }
         for feature, detail in reasons.items():
             result[feature] = {"status":"test_only", "reason":detail}
+    if (engine == "anycubicslicernext" and version != "2.0.0.7"
+            and reviewed_anycubic_native is True):
+        # Official exact-version feature evidence is checked independently by
+        # the authenticated installer, backend and isolated native worker.
+        # Runtime permissions remain limited to validated offline 3MF
+        # workflows; this is never printer/ACE submission approval.
+        for feature in FEATURES:
+            result[feature] = {
+                "status": "test_only",
+                "reason": (
+                    "This installed Anycubic version passed reviewed "
+                    "exact-binary native 3MF feature acceptance for offline "
+                    "MakerVault slicing. Hardware submission and broader "
+                    "unverified combinations remain restricted."),
+            }
     if engine == "snapmakerorca" and version == "2.4.1":
         for key, reason in {
             "seam_paint": "Paint seam enforcers and blockers on upright models, including models rotated on the bed. Seam enforcers can share a model with support and texture painting, height bands or plate-space cutters. MakerVault checks outer-wall starts on the base material.",
