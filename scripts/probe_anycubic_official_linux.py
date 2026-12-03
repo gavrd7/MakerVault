@@ -11,6 +11,9 @@ import subprocess
 import sys
 import urllib.request
 
+import json
+from slicer_worker.native_suite_evidence import native_suite_receipt
+
 from slicer_worker.anycubic_release_index import (
     parse_packages_index, select_official_package, validate_official_package_url,
 )
@@ -131,6 +134,24 @@ def main():
             "Official Anycubic Kobra X four-colour, painting, region and layer acceptance",
             [sys.executable, str(features)], cwd=root,
             env=native_env, timeout=1650)
+    # Emit a bounded, exact-runtime review artifact directly from subprocess
+    # return codes. This file does not grant installer or worker feature access.
+    if code == 0 and worker_code is not None:
+        report = native_suite_receipt(
+            "anycubicslicernext", app_version,
+            candidate["candidate_entrypoint_sha256"], {
+                "anycubic-kobra-x-worker-stl": worker_code == 0,
+                **({"anycubic-kobra-x-3mf": feature_code == 0}
+                   if feature_code is not None else {}),
+            })
+        evidence_path = Path(os.environ["GITHUB_WORKSPACE"]) / "anycubic-official-native-evidence.json"
+        evidence_path.write_text(json.dumps({
+            **report,
+            "source_binary_sha256": candidate["binary_sha256"],
+            "official_package_sha256": candidate["package_sha256"],
+            "installation_approved": False,
+        }, indent=2), encoding="utf-8")
+        print("Exact-version native evidence report written (review only).", flush=True)
     print("Probe conclusion: native CLI {}, worker STL {}, advanced 3MF {}.".format(
           code, worker_code, feature_code), flush=True)
 
