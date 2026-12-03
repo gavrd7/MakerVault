@@ -27,6 +27,31 @@ Earlier verified advanced-feature reference: https://github.com/gavrd7/MakerVaul
 
 Status: **development only**. This is not an approved slicer runtime or a statement of hardware compatibility.
 
+## Continuation: official staging and higher-index material auditing
+
+- The isolated manual official-DEB probe now calls
+  `stage_verified_official_deb` and launches the **staged candidate AppRun**,
+  not merely the originally extracted `usr/bin/AnycubicSlicerNext`. This
+  exercises MakerVault's resource relocation and real vendor library paths
+  while still refusing automatic activation.
+- Staging records **two separate hashes**: the original publisher ELF digest
+  for binary provenance, and the generated worker entrypoint digest for the
+  engine-store identity that would eventually be activated. These must never
+  be substituted for each other.
+- The common native material-palette resolver, ordered preset mapping and
+  shared plate-preparation adapter now accept an explicit, internally
+  qualified maximum of up to 64. The paint-slot binding adapter also uses
+  the supplied limit, so tool index 18 is not incorrectly refused as a
+  universal 16-colour maximum. Regression coverage independently tests
+  logical T18 on a synthetic 19-preset plate and a painted material index.
+- No engine's request handler currently supplies a larger limit. The
+  Anycubic 2.0.0.7 app/worker still requires **at most four** material
+  presets, and unqualified printers cannot submit multi-material jobs.
+  Expanding the shared code is architectural preparation only.
+- A prior full backend CI failure was traced to changing the established
+  default validation error text from "sixteen" to "16"; that contract is
+  restored, while higher explicitly qualified counts have dynamic wording.
+
 ## Latest official-source and scalable palette development
 
 The publisher CDN remains the only approved origin for Anycubic native binaries.
