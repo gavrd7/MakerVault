@@ -143,6 +143,11 @@ def configured_engines():
                 continue
             if _hash_binary(str(path), stat.st_size, stat.st_mtime_ns, stat.st_ino) != digest:
                 continue
+            if key == "anycubicslicernext":
+                from .anycubic_native_identity import verify_anycubic_native_elf
+                if not verify_anycubic_native_elf(
+                        ENGINE_STORE, version, path, digest_file=_hash_binary):
+                    continue
         except (OSError, ValueError):
             continue
         result[key] = {"engine": key, "binary": path, "version": version,
