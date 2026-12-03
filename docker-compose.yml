@@ -11,6 +11,8 @@ services:
       # The user's .env provides application settings; only the internal
       # slicer endpoints and container-local backup path are fixed here.
       MAKERVAULT_BACKUP_ROOT: /app/backups
+      # If renaming this service in a custom Compose file, update both URLs
+      # below or retain the old hostname as a network alias.
       MAKERVAULT_SLICER_WORKER_URL: http://makervault-slicer:8088
       MAKERVAULT_SLICER_INSTALLER_URL: http://makervault-slicer:8091
       # The published MakerVault application image already carries the
@@ -101,9 +103,9 @@ services:
           # scripts that still use the legacy DNS name.
           - slicer-worker
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request,socket,json,sys; d=json.load(urllib.request.urlopen('http://127.0.0.1:8088/health',timeout=2)); s=socket.create_connection(('127.0.0.1',8091),timeout=2); s.close(); sys.exit(0 if isinstance(d.get('ready'),bool) else 1)"]
+      test: ["CMD", "python3", "-c", "import urllib.request,socket,json,sys; d=json.load(urllib.request.urlopen('http://127.0.0.1:8088/health',timeout=15)); s=socket.create_connection(('127.0.0.1',8091),timeout=2); s.close(); sys.exit(0 if isinstance(d.get('ready'),bool) else 1)"]
       interval: 30s
-      timeout: 5s
+      timeout: 20s
       retries: 3
       start_period: 120s
 
