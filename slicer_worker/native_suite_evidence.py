@@ -9,9 +9,8 @@ from .engine_compatibility_qualification import (
 )
 
 # Suite -> (engine, features actually asserted by the suite).
-# Keep uncertain effect-only diagnostics out of this list. In particular,
-# Anycubic prime-tower position and flushing are research diagnostics and
-# must remain not_tested even if its 3MF suite exits successfully.
+# Each effect-only diagnostic has its own explicitly reported A/B G-code
+# result. Passing a broader 3MF suite does not imply tower or flush passed.
 SUITE_COVERAGE = {
     "anycubic-kobra-x-worker-stl": (
         "anycubicslicernext", ("single_material_gcode",)),
@@ -21,6 +20,12 @@ SUITE_COVERAGE = {
             "support_painting", "fuzzy_painting", "variable_layers",
             "positive_modifiers", "negative_volumes", "combined_features",
         )),
+    # These two effect-only suites run A/B native G-code audits, not
+    # merely a configured process option or generated prime tower.
+    "anycubic-prime-tower-position": (
+        "anycubicslicernext", ("prime_tower_position",)),
+    "anycubic-directional-flush": (
+        "anycubicslicernext", ("flush_volume_effect",)),
     "prusa-native-extrusion": ("prusaslicer", ("single_material_gcode",)),
     "orca-native-stl": ("orcaslicer", ("single_material_gcode",)),
     "creality-native-stl": ("crealityprint", ("single_material_gcode",)),
