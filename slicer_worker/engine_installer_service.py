@@ -33,6 +33,9 @@ from .engine_store_admin import (
 from .engine_store_lifecycle import installed_versions, activate_installed, uninstall_engine, preserve_active_identities, IDENTITY
 from .engine_registry import SUPPORTED as INSTALLED_ENGINE_TYPES, BAMBU_VERSION, BAMBU_RUNTIME_SHA256
 from .engine_update_policy import automatically_activate_installed_engine
+from .engine_compatibility_qualification import (
+    qualification_record, write_qualification, installed_qualification_reports,
+)
 from .engine_store_permissions import make_runtime_worker_readable
 from .prusa_flatpak_distribution import (
     discover_official_prusa, discover_official_prusa_versions,
@@ -664,6 +667,8 @@ def _install(op_id, release):
             "binary": str(target / "squashfs-root" / "AppRun"),
             "binary_sha256": binary_hash,
         }, separators=(",", ":")), encoding="utf-8")
+        write_qualification(stage, qualification_record(
+            engine, version, binary_hash, cli_passed=True))
         # mkdtemp creates a 0700 staging root. The installer (UID 10002)
         # can inspect it, but the worker (UID 10001) cannot traverse a
         # published version directory unless the root is made searchable.
@@ -791,6 +796,8 @@ def _install_official_anycubic(op_id, release):
             "binary": str(target / "runtime" / "AppRun"),
             "binary_sha256": digest,
         }, separators=(",", ":")), encoding="utf-8")
+        write_qualification(stage, qualification_record(
+            engine, version, digest, cli_passed=True))
         make_runtime_worker_readable(
             stage / "runtime", required_executables=("bin/AnycubicSlicerNext",))
         stage.chmod(0o755)
@@ -896,6 +903,9 @@ def _install_official_prusa(op_id, release):
         positive = verify_official_prusa_native(stage)
         if positive < 20:
             raise ValueError("Native Prusa release did not pass G-code acceptance.")
+        write_qualification(stage, qualification_record(
+            engine, version, metadata["binary_sha256"],
+            cli_passed=True, single_material_gcode=True))
         stage.chmod(0o755)
         os.rename(stage, target)
         stage = None
@@ -1062,8 +1072,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(503, {"error": "Official engine releases are unavailable."})
         if self.path == "/status":
             with LOCK:
+                versions = installed_versions(STORE)
                 return self.respond(200, {"operations": list(OPERATIONS.values())[-30:],
-                                          "installed_versions": installed_versions(STORE),
+                                          "installed_versions": versions,
+                                          "compatibility": installed_qualification_reports(STORE, versions),
                                           "rollback_available": (STORE / "previous.json").is_file()})
         return self.respond(404, {"error": "Not found"})
     def do_POST(self):
