@@ -794,6 +794,17 @@ def _install_official_anycubic(op_id, release):
         current = _manifest(STORE)
         record = {"binary": str(target / "runtime" / "AppRun"),
                   "version": version, "binary_sha256": digest}
+        # A newer official DEB can pass --help yet change 3MF semantics,
+        # material vectors, paint masks or prime tower behaviour. Installing
+        # it must not silently replace a working feature-qualified version.
+        # The 2.0.0.7 schema has native fixture evidence; newer schemas must
+        # be promoted through the official full-feature acceptance workflow.
+        if engine in current["engines"] and version != "2.0.0.7":
+            _write_operation(
+                op_id, status="completed", progress=100,
+                message="Official version installed; prior engine remains active until native feature qualification",
+                binary_sha256=digest)
+            return
         if current["engines"]:
             preserve_active_identities(STORE)
             previous = STORE / "previous.json"
