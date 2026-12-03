@@ -156,7 +156,20 @@ class ModifierDraftContractTests(SimpleTestCase):
             "bambustudio": "02.09.01.70",
         }
         self.assertEqual(VERIFIED_NATIVE_COMPOSITE_VERSIONS, versions)
-        self.assertEqual(VERIFIED_NATIVE_NEGATIVE_VERSIONS, versions)
+        self.assertEqual(VERIFIED_NATIVE_NEGATIVE_VERSIONS,
+                         {**versions, "anycubicslicernext": "2.0.0.7"})
+        # Anycubic native 2.0.0.7 currently proves a single-region 3MF,
+        # not the independently qualified two-model composite contracts.
+        self.assertNotIn("anycubicslicernext", VERIFIED_NATIVE_COMPOSITE_VERSIONS)
+        single = [{"modifier_volumes": [box(
+            kind="negative", settings={}, coordinate_space="world",
+            rotation_xyz_deg=[0,0,0], scale_xyz_percent=[100,100,100])]}]
+        self.assertTrue(validate_native_modifier_execution(
+            single, engine="anycubicslicernext", version="2.0.0.7", settings={}))
+        with self.assertRaisesRegex(ValueError, "Composite"):
+            validate_native_modifier_execution(
+                single + [{"modifier_volumes":[]}],
+                engine="anycubicslicernext", version="2.0.0.7", settings={})
         for engine, version in versions.items():
             negative = box(kind="negative", settings={}, coordinate_space="world",
                            rotation_xyz_deg=[0, 0, 0],
