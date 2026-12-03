@@ -78,10 +78,14 @@ def promote_reviewed_suite_evidence(store, report, *, reviewed=False):
         if origin.is_symlink() or not origin.is_file() or origin.stat().st_size > 4096:
             raise ValueError("Original official Anycubic package evidence is absent.")
         provenance = json.loads(origin.read_text(encoding="utf-8"))
+        native_elf = base / "runtime/bin/AnycubicSlicerNext"
         if (provenance.get("source") != "official-anycubic-apt"
                 or provenance.get("native_elf_sha256") != report["source_binary_sha256"]
                 or provenance.get("package_sha256") != report["official_package_sha256"]
-                or provenance.get("application_version") != version):
+                or provenance.get("application_version") != version
+                or native_elf.is_symlink() or not native_elf.is_file()
+                or not native_elf.resolve(strict=True).is_relative_to(base.resolve(strict=True))
+                or _sha256(native_elf) != provenance.get("native_elf_sha256")):
             raise ValueError("Official native vendor executable provenance does not match.")
 
     # Never turn a prior failed test into passed without explicit new suite
