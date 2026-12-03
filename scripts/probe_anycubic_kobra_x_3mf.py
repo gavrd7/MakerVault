@@ -293,12 +293,25 @@ def probe_four_colour_painted_cube(home, machine, process, candidates,
         work = Path(scratch)
         (work / "input.3mf").write_bytes(
             four_colour_painted_cube_project(combined=combined))
-        for name, preset in (("printer", machine), ("process", process),
-                             ("filament", candidates[0]),
-                             *((f"filament-{i}", p)
-                               for i, p in enumerate(candidates[:4]))):
+        # The native four-tool test must use four *distinct* selected
+        # colours. A set of vendor PLA profiles which default to the same
+        # orange would otherwise hide a broken colour->material mapping.
+        # These are fixture-only explicit user selections, not a production
+        # fallback that changes the user's real filament presets.
+        fixture_colours = ("#7C7D7E", "#FADD4D", "#19AF37", "#123ABC")
+        profiles = (("printer", machine), ("process", process),
+                    ("filament", candidates[0]),
+                    *((f"filament-{i}", p)
+                      for i, p in enumerate(candidates[:4])))
+        for name, preset in profiles:
+            selected = resolved_test_preset(preset)
+            if name.startswith("filament-"):
+                selected["filament_colour"] = [
+                    fixture_colours[int(name.split("-")[-1])]]
+            elif name == "filament":
+                selected["filament_colour"] = [fixture_colours[0]]
             (work / (name + ".json")).write_text(
-                json.dumps(resolved_test_preset(preset), ensure_ascii=False))
+                json.dumps(selected, ensure_ascii=False))
         label = "four-colour + semantics + variable layers" if combined else "four-colour"
         try:
             result = run_orca(
