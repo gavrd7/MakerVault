@@ -1,0 +1,52 @@
+"""The official-only CLI fixture must verify a real three-material plate.
+
+This is an offline shape regression; success does not itself constitute a
+publisher-binary run or any physical ACE feeder verification.
+"""
+import io
+from pathlib import Path
+import runpy
+import sys
+from unittest import TestCase
+from unittest.mock import patch
+import zipfile
+from xml.etree import ElementTree as ET
+
+from slicer_worker.three_mf_validation import validate_worker_3mf
+
+
+class AnycubicThreeFourMaterialFixtureTests(TestCase):
+    def project_builder(self):
+        script = Path(__file__).resolve().parents[2] / "scripts"
+        with patch.object(sys, "path", [str(script), *sys.path]):
+            return runpy.run_path(str(script / "probe_anycubic_kobra_x_3mf.py"))[
+                "project_four_tools"]
+
+    def test_exact_three_and_four_tool_fixture_shapes(self):
+        builder = self.project_builder()
+        core = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
+        for count in (3, 4):
+            with self.subTest(count=count):
+                project = builder(count)
+                self.assertTrue(validate_worker_3mf(
+                    project, native_tool_count=count))
+                with zipfile.ZipFile(io.BytesIO(project)) as archive:
+                    model = ET.fromstring(archive.read("3D/3dmodel.model"))
+                    manifest = ET.fromstring(
+                        archive.read("Metadata/model_settings.config"))
+                self.assertEqual(len(model.findall(
+                    "./" + core + "resources/" + core + "object")), count)
+                self.assertEqual(len(model.findall(
+                    "./" + core + "build/" + core + "item")), count)
+                self.assertEqual(
+                    [o.find("metadata[@key='extruder']").get("value")
+                     for o in manifest.findall("object")],
+                    [str(i) for i in range(1, count + 1)])
+                self.assertEqual(len(manifest.find("plate").findall(
+                    "model_instance")), count)
+
+    def test_other_counts_are_not_accidentally_accepted_as_qualified(self):
+        builder = self.project_builder()
+        for count in (0, 1, 2, 5, 8, True, None, "4"):
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                builder(count)
