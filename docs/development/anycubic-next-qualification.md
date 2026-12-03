@@ -27,6 +27,25 @@ Earlier verified advanced-feature reference: https://github.com/gavrd7/MakerVaul
 
 Status: **development only**. This is not an approved slicer runtime or a statement of hardware compatibility.
 
+## Distribution mirror research
+
+The MineTech13 packaging script lists two Anycubic-branded APT origins:
+`https://cdn-universe-slicer.anycubic.com/prod` and
+`https://cdn-platform-slicer.anycubicloud.com/prod`. It falls back to the
+second if the first is unavailable. This may explain why that project can
+retrieve native DEBs when our first-origin GitHub runner receives HTTP 403.
+**The second hostname has not been independently established as a
+publisher-authorised source by this audit**. Accordingly MakerVault does
+not add it to its approved installer origins or substitute a community
+published DEB checksum for authenticated upstream metadata.
+
+Before enabling a second official download origin, confirm its ownership
+through an Anycubic-published reference or a trusted repository signature;
+verify matching index and immutable DEB digests across origins where possible.
+Only then qualify the actual vendor ELF through the staged launcher. The
+official-origin restriction is intentional, not a reason to rely on
+community-repackaged AppImages.
+
 ## Continuation: official staging and higher-index material auditing
 
 - The isolated manual official-DEB probe now calls
