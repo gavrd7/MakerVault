@@ -126,7 +126,7 @@ class AnycubicNativeCommandTests(TestCase):
                              "nozzle_diameter":["0.4"]}),
                 ("process", {"name":"0.20mm Standard @Anycubic Test Machine"}),
                 ("filament",{"name":"PLA 1","filament_type":["PLA"],"filament_diameter":["1.75"],
-                             "filament_colour":["#123456"]})):
+                             "filament_colour":["#123456"],"filament_id":"GFPLA"})):
                 (work/(name+".json")).write_text(json.dumps(obj))
             for index in (0,1):
                 raw = json.loads((work/"filament.json").read_text())
