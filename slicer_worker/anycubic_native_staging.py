@@ -4,6 +4,7 @@ No vendor code is built or rewritten. The binary and libs stay verbatim;
 only the execution wrapper and resource layout are added around the package.
 No network, package maintainer scripts, worker activation, or printer dispatch.
 """
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -78,7 +79,11 @@ def prepare_official_anycubic_candidate(extracted, destination):
             "engine": "anycubicslicernext",
             "application_version": identity["application_version"],
             "binary_sha256": identity["binary_sha256"],
+            # The managed engine registry hashes the selected entrypoint,
+            # while native-origin evidence hashes the original vendor ELF.
+            # These are different files and must never be conflated.
             "candidate_entrypoint": str(launcher),
+            "candidate_entrypoint_sha256": hashlib.sha256(launcher.read_bytes()).hexdigest(),
             "cli_verified": False,
             "activation_approved": False,
         }
