@@ -86,7 +86,7 @@ def main():
     launcher = candidate_dir / "AppRun"
     if not launcher.is_file() or not os.access(launcher, os.X_OK):
         raise ValueError("Official DEB candidate launcher is not executable.")
-    if not re.fullmatch(r"[0-9]+(?:\\.[0-9]+){3}", app_version):
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", app_version):
         raise ValueError("Vendor resource version is incompatible with managed engine identity.")
     print("Actual slicer application version:", app_version, flush=True)
     print("Staged native binary SHA-256:", candidate["binary_sha256"], flush=True)
