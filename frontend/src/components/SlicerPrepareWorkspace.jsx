@@ -2650,7 +2650,12 @@ export default function SlicerPrepareWorkspace({
           </div>,document.body)}
           <p role="status">{materialMessage}</p>
           {slotOfficialError && <p role="alert">{slotOfficialError}</p>}
-          {activeEngine === "snapmakerorca" ? <div><p>Independent toolheads use native Prime volume and Enable prime tower in Process settings, not a shared-nozzle flushing matrix.</p>{flushSettings && <button type="button" disabled={!canEdit || busy} onClick={()=>onFlushSettingsChange?.(null)}>Clear incompatible flushing settings</button>}</div> : <SlicerFlushVolumes slots={liveMaterials} value={flushSettings}
+          {activeEngine === "snapmakerorca" ? <div><p>Independent toolheads use native Prime volume and Enable prime tower in Process settings, not a shared-nozzle flushing matrix.</p>{flushSettings && <button type="button" disabled={!canEdit || busy} onClick={()=>onFlushSettingsChange?.(null)}>Clear incompatible flushing settings</button>}</div> :
+          activeEngine === "anycubicslicernext" ? <div>
+            <p>Anycubic Slicer Next calculates purge amounts from native filament colours. Manual directional flushing and flush multipliers are not yet verified by real G-code effects, so MakerVault preserves the original native process rather than silently ignoring your requested amounts. Prime tower placement is controlled separately.</p>
+            {flushSettings && <button type="button" disabled={!canEdit || busy}
+              onClick={()=>onFlushSettingsChange?.(null)}>Clear unverified custom flushing</button>}
+          </div> : <SlicerFlushVolumes slots={liveMaterials} value={flushSettings}
             processProfileId={selectedProfiles?.process_id} engine={activeEngine}
             assignedSlotIds={requiredMultiSlots}
             onChange={onFlushSettingsChange} disabled={!canEdit || busy} />}
