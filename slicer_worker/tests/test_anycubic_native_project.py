@@ -194,6 +194,60 @@ class AnycubicNativeProjectTests(unittest.TestCase):
             self.assertEqual([node.text for node in ranges.iter("option")],
                              ["0.10", "0.20"])
 
+    def test_two_models_three_tools_combined_paint_and_layer_ranges(self):
+        """Keep model-local paint and layers distinct from a third tool model."""
+        with zipfile.ZipFile(io.BytesIO(fixture())) as archive:
+            members = {name: archive.read(name) for name in archive.namelist()}
+        model = ET.fromstring(members["3D/3dmodel.model"])
+        first = model.find("./" + NS + "resources/" + NS + "object[@id='1']")
+        faces = list(first.iter(NS + "triangle"))
+        faces[2].set("paint_color", "8")
+        faces[2].set("paint_seam", "4")
+        faces[3].set("paint_supports", "8")
+        config = ET.fromstring(members["Metadata/model_settings.config"])
+        second = config.find("object[@id='2']/metadata[@key='extruder']")
+        second.set("value", "3")
+        members["3D/3dmodel.model"] = ET.tostring(model)
+        members["Metadata/model_settings.config"] = ET.tostring(config)
+        members["Metadata/layer_config_ranges.xml"] = (
+            b'<objects><object id="1">'
+            b'<range min_z="0" max_z="10">'
+            b'<option opt_key="layer_height">0.20</option>'
+            b'</range></object></objects>')
+        src = io.BytesIO()
+        with zipfile.ZipFile(src, "w", zipfile.ZIP_DEFLATED) as archive:
+            for name, data in members.items():
+                archive.writestr(name, data)
+        palette = [
+            self.filaments[0], self.filaments[1], {
+                "name": "Third", "filament_type": ["PLA"],
+                "filament_diameter": ["1.75"], "filament_id": "PLA3",
+                "filament_colour": ["#456789"]},
+        ]
+        output = pack_anycubic_project(
+            src.getvalue(), self.printer, self.process, palette,
+            version="2.0.0.7", semantic_research=True)
+        with zipfile.ZipFile(io.BytesIO(output)) as archive:
+            config = ET.fromstring(archive.read("Metadata/model_settings.config"))
+            self.assertEqual(
+                [item.find("metadata[@key='extruder']").get("value")
+                 for item in config.findall("object")], ["1", "3"])
+            members = sorted(name for name in archive.namelist()
+                             if name.startswith("3D/Objects/"))
+            self.assertEqual(len(members), 2)
+            first = ET.fromstring(archive.read(members[0]))
+            annotated = list(first.iter(NS + "triangle"))
+            self.assertTrue(any(face.get("paint_color") == "8"
+                                and face.get("paint_seam") == "4"
+                                for face in annotated))
+            self.assertTrue(any(face.get("paint_supports") == "8"
+                                for face in annotated))
+            layers = ET.fromstring(archive.read("Metadata/layer_config_ranges.xml"))
+            self.assertEqual([item.get("id") for item in layers], ["1"])
+            self.assertEqual(json.loads(
+                archive.read("Metadata/project_settings.config")
+            )["filament_colour"], ["#123456", "#ABCDEF", "#456789"])
+
     def test_external_archive_cannot_be_resubmitted(self):
         with self.assertRaises(WorkerError):
             self.convert(self.convert(fixture()))
