@@ -11,7 +11,9 @@ import subprocess
 import sys
 import urllib.request
 
-from slicer_worker.anycubic_release_index import parse_packages_index, validate_official_package_url
+from slicer_worker.anycubic_release_index import (
+    parse_packages_index, select_official_package, validate_official_package_url,
+)
 from slicer_worker.anycubic_deb_inspection import inspect_official_deb
 
 PACKAGES_URL = ("https://cdn-universe-slicer.anycubic.com/prod/"
@@ -60,9 +62,9 @@ def main():
             raise ValueError("APT index redirected.")
         raw = response.read(8 * 1024 * 1024 + 1)
     candidates = parse_packages_index(raw)
-    if len(candidates) != 1:
-        raise ValueError("Expected exactly one official Anycubic Linux package in APT index.")
-    release = candidates[0]
+    release = select_official_package(
+        candidates, package_sha256=os.environ.get("ANYCUBIC_OFFICIAL_PACKAGE_SHA256") or None)
+    print("APT candidates:", len(candidates), flush=True)
     print("Official package:", release["package_version"], release["filename"], flush=True)
     deb = root / "official-anycubic.deb"
     if deb.exists():
@@ -113,8 +115,10 @@ def main():
             report.write("- Missing libraries: {}\n".format(
                 ", ".join(x for x in ldd.splitlines() if "not found" in x) or "none reported"))
             report.write("- Runtime activation: **not approved**\n")
-    # Diagnostic-only job. Nonzero process status is retained in the summary.
-    return 0
+    # This manual official-binary diagnostic must not report a green run when
+    # the original publisher executable could not start. Never interpret a
+    # community-packaged CLI result as a substitute.
+    return 0 if code == 0 else 1
 
 
 if __name__ == "__main__":
