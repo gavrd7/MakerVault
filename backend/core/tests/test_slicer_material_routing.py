@@ -74,6 +74,31 @@ class MaterialRoutingTests(SimpleTestCase):
                 topology="single_nozzle_changer",
             )
 
+    def test_expanded_palette_requires_explicit_qualified_ceiling(self):
+        # This exercises the reusable routing primitive, not an approval for
+        # Anycubic 2.0.0.7 (whose native executable currently rejects T4+).
+        objects = [
+            {"instance_id": "model-%d" % index, "material_slot": {
+                "printer_id": "printer-1", "slot_id": "channel-%d" % index,
+                "slot_index": index % 4,
+            }} for index in range(19)
+        ]
+        with self.assertRaises(MaterialRoutingError):
+            derive_native_tool_order(
+                objects, printer_id="printer-1", topology="single_nozzle_changer")
+        bindings = derive_native_tool_order(
+            objects, printer_id="printer-1", topology="single_nozzle_changer",
+            maximum_materials=19)
+        self.assertEqual(set(bindings.values()), set(range(19)))
+        self.assertEqual(len(plan_material_routes(
+            objects, printer_id="printer-1", topology="single_nozzle_changer",
+            tool_bindings=bindings)), 19)
+        for invalid in (True, "19", 1, 65):
+            with self.subTest(invalid=invalid), self.assertRaises(MaterialRoutingError):
+                derive_native_tool_order(
+                    objects, printer_id="printer-1", topology="single_nozzle_changer",
+                    maximum_materials=invalid)
+
     def test_independent_heads_cannot_reuse_one_tool_for_two_physical_slots(self):
         with self.assertRaisesRegex(MaterialRoutingError, "one independent printhead"):
             plan_material_routes(
