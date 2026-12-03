@@ -41,6 +41,8 @@ class AnycubicNativeStagingTests(TestCase):
             launcher = (candidate / "AppRun").read_text()
             self.assertIn("ANYCUBIC_RESOURCES_PATH", launcher)
             self.assertIn("LD_LIBRARY_PATH", launcher)
+            self.assertIn("$ROOT/lib/AnycubicSlicerNext", launcher)
+            self.assertIn("$ROOT/lib/x86_64-linux-gnu", launcher)
             self.assertEqual(result["application_version"], "2.0.0.7")
             self.assertFalse(result["activation_approved"])
             self.assertFalse(result["cli_verified"])
