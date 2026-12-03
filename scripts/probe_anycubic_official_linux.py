@@ -14,6 +14,9 @@ import urllib.request
 import json
 from slicer_worker.native_suite_evidence import native_suite_receipt
 from slicer_worker.anycubic_native_effects import parse_effect_report
+from slicer_worker.anycubic_display_runtime import (
+    anycubic_display_command, anycubic_display_environment,
+)
 
 from slicer_worker.anycubic_release_index import (
     parse_packages_index, select_official_package, validate_official_package_url,
@@ -103,11 +106,13 @@ def main():
         candidate_dir / "lib/x86_64-linux-gnu", candidate_dir / "bin",
     ) if p.is_dir()]
     env["LD_LIBRARY_PATH"] = ":".join(libraries + [env.get("LD_LIBRARY_PATH", "")])
+    env = anycubic_display_environment(env)
     cwd = candidate_dir
     _, ldd = command_report("Shared-library dependencies", ["ldd", str(executable)],
                             cwd=root, env=env, timeout=15)
     code, cli = command_report("Staged official native --help via virtual display",
-                               ["xvfb-run", "-a", str(launcher), "--help"],
+                               anycubic_display_command(
+                                   [str(launcher), "--help"], workdir=cwd),
                                cwd=cwd, env=env, timeout=40)
     # Unlike the community-repackaged feasibility run, this executes the
     # pristine *publisher* ELF through MakerVault's native worker runner with
