@@ -47,6 +47,9 @@ from .anycubic_official_distribution import (
     discover_official_anycubic_versions, download_official_anycubic_deb,
 )
 from .anycubic_native_staging import stage_verified_official_deb
+from .anycubic_display_runtime import (
+    anycubic_display_command, anycubic_display_environment,
+)
 
 STORE = Path(os.environ.get("SLICER_ENGINE_STORE", "/opt/engine-store"))
 TOKEN = os.environ.get("SLICER_INSTALLER_TOKEN", "")
@@ -768,12 +771,15 @@ def _install_official_anycubic(op_id, release):
             "XDG_CONFIG_HOME": str(stage / "config"),
             "XDG_CACHE_HOME": str(stage / "cache"),
             "PATH": "/usr/bin:/bin", "LC_ALL": "C",
-            "QT_QPA_PLATFORM": "offscreen", "DISPLAY": "",
+            "QT_QPA_PLATFORM": "offscreen",
             "WEBKIT_DISABLE_DMABUF_RENDERER": "1",
         }
+        env = anycubic_display_environment(env)
         try:
             probe = subprocess.run(
-                [str(launcher), "--help"], cwd=stage / "runtime", env=env,
+                anycubic_display_command(
+                    [str(launcher), "--help"], workdir=stage / "runtime"),
+                cwd=stage / "runtime", env=env,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE, timeout=45, check=False,
             )
