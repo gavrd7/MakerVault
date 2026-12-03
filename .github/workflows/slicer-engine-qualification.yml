@@ -1,0 +1,41 @@
+name: Shared slicer engine compatibility contract
+
+on:
+  pull_request:
+    paths:
+      - "slicer_worker/engine_compatibility_qualification.py"
+      - "slicer_worker/engine_installer_service.py"
+      - "slicer_worker/engine_store_lifecycle.py"
+      - "slicer_worker/engine_update_policy.py"
+      - "slicer_worker/tests/test_engine_compatibility_qualification.py"
+      - "slicer_worker/tests/test_engine_update_policy.py"
+      - "slicer_worker/tests/test_engine_installer_service.py"
+      - "slicer_worker/tests/test_anycubic_installer_lifecycle.py"
+      - ".github/workflows/slicer-engine-qualification.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shared-slicer-compatibility-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  common-qualification-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate shared installer, update and evidence contracts across seven engines
+        run: |
+          python3 -m compileall -q slicer_worker
+          python3 -m unittest -v \
+            slicer_worker.tests.test_engine_compatibility_qualification \
+            slicer_worker.tests.test_engine_update_policy \
+            slicer_worker.tests.test_engine_installer_service \
+            slicer_worker.tests.test_anycubic_installer_lifecycle
+      - name: Document qualification scope
+        run: |
+          echo 'Common contracts check installed-version evidence and fail-closed capability reporting.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'They do NOT substitute for engine/version-specific real G-code and advanced-feature validation.' >> "$GITHUB_STEP_SUMMARY"
