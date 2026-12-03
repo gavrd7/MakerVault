@@ -251,3 +251,26 @@ def validate_elegoo_seam_negative_3mf(data):
             or not any(face.get("paint_seam") == "4" for face in normal)
             or any(face.get("paint_seam") is not None for face in negative)):
         raise WorkerError("Elegoo negative volume must preserve original seam facets.")
+
+
+def validate_anycubic_seam_region_3mf(data):
+    """Exact admitted common assembly: seam annotations on printable mesh only.
+
+    Reject a forged request flag with no painted source mesh. The ordinary
+    native region validator already excludes arbitrary settings and painted
+    annotations on negative or modifier volumes.
+    """
+    validate_modifier_fixture_3mf(data, allow_base_seam=True)
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        model = ET.fromstring(archive.read("3D/3dmodel.model"))
+        manifest = ET.fromstring(archive.read("Metadata/model_settings.config"))
+    root = manifest.find("object")
+    printable_ids = {part.get("id") for part in root.findall("part")
+                     if part.get("subtype") == "normal_part"}
+    for obj in model.findall(NS + "resources/" + NS + "object"):
+        if obj.get("id") not in printable_ids:
+            continue
+        if any(triangle.get("paint_seam") in ("4", "8")
+               for triangle in obj.findall(NS + "mesh/" + NS + "triangles/" + NS + "triangle")):
+            return True
+    raise WorkerError("Anycubic seam/region requires painted printable facets.")
