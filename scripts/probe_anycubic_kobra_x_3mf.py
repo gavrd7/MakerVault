@@ -106,7 +106,7 @@ def painted_cube_project(*, semantic=None, layers=False):
 
 
 def probe_painted_cube(home, machine, process, candidates, version, *, semantic=None, layers=False):
-    label = "+".join(semantic or ()) or ("variable layers" if layers else "colour only")
+    label = "+".join([*(semantic or ()), *(["variable layers"] if layers else [])]) or "colour only"
     with tempfile.TemporaryDirectory(prefix="anycubic-painted-") as scratch:
         work = Path(scratch)
         (work/"input.3mf").write_bytes(painted_cube_project(semantic=semantic, layers=layers))
@@ -292,6 +292,9 @@ def main():
                      ("paint_seam", "paint_supports", "paint_fuzzy_skin")):
         probe_painted_cube(home, machine, process, candidates, version, semantic=channels)
     probe_painted_cube(home, machine, process, candidates, version, layers=True)
+    for channels in (("paint_seam",), ("paint_supports",), ("paint_fuzzy_skin",),
+                     ("paint_seam", "paint_supports", "paint_fuzzy_skin")):
+        probe_painted_cube(home, machine, process, candidates, version, semantic=channels, layers=True)
     probe_regions(home,machine,process,candidates[0],version)
     return 0
 
