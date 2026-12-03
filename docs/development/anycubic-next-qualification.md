@@ -27,6 +27,30 @@ Earlier verified advanced-feature reference: https://github.com/gavrd7/MakerVaul
 
 Status: **development only**. This is not an approved slicer runtime or a statement of hardware compatibility.
 
+## Official-source-only release gates
+
+The original community-repackaged AppImage CI job has been retired from the
+automatic Anycubic workflow. Those historic experiments remain recorded for
+development comparison, but **no community executable is downloaded or run
+by the active engine integration CI**. Ordinary PR validation now checks
+source contracts and installer permissions without executing unofficial
+binaries; the manual, exact-checksum official-DEB workflow is the only
+vendor-binary qualification mechanism. Its publisher CDN access issue
+remains unresolved.
+
+The installer additionally verifies both the APT-listed package SHA-256 and
+Debian control `Version` against the package actually staged before it can
+publish an engine version. The embedded application build version is checked
+separately because it can differ from the Debian control version.
+
+Native Kobra X prime-tower placement and directional flush-volume effects
+have separate A/B G-code diagnostics. A successful broad native 3MF fixture
+does not imply either effect works. The official diagnostic writes each
+effect's true/false result in a bounded, exact-version report and maps those
+results into the common compatibility schema. This keeps the proven
+prime-tower movement separate from the outstanding flush-volume effect
+investigation. Neither establishes ACE physical feed routing.
+
 ## Reviewed exact-version native 3MF promotion
 
 The official Anycubic probe emits a version- and launcher-SHA-bound CI
