@@ -188,7 +188,8 @@ def region_project(negative=False, density="50%", *, seam=False, walls=False, co
 
 def probe_regions(home,machine,process,filament,version):
     required = {}
-    for negative, density, seam, walls, contained in ((False,"50%",False,False,False),(False,"25%",False,False,False),(False,"50%",False,True,False),(True,"50%",False,False,False),(True,"50%",True,False,False),(False,"50%",True,True,False),(False,"50%",False,True,True),(False,"50%",False,False,True)):
+    regional_deposits = {}
+    for negative, density, seam, walls, contained in ((False,"50%",False,False,False),(False,"25%",False,False,False),(False,"50%",False,True,False),(True,"50%",False,False,False),(True,"50%",True,False,False),(False,"50%",True,True,False),(False,"50%",False,True,True),(False,"50%",False,False,True),(False,"25%",False,False,True),(False,"50%",True,True,True)):
         label=("negative volume" if negative else "positive modifier "+("walls" if walls else density)) + (" + seam" if seam else "") + (" contained" if contained else "")
         with tempfile.TemporaryDirectory(prefix="anycubic-region-") as scratch:
             work=Path(scratch)
@@ -208,6 +209,7 @@ def probe_regions(home,machine,process,filament,version):
                 if contained and not negative and geometry["interior_mm"] <= 100:
                     raise WorkerError("Contained positive modifier did not generate regional extrusion.")
                 required[label] = True
+                regional_deposits[label] = geometry["interior_mm"]
             except (WorkerError,OSError,ValueError) as exc:
                 print("Anycubic region rejected:",label,type(exc).__name__,str(exc)[:200],flush=True)
                 required[label] = False
@@ -222,6 +224,15 @@ def probe_regions(home,machine,process,filament,version):
 
     expected = ("negative volume", "negative volume + seam",
                 "positive modifier walls contained", "positive modifier 50% contained")
+    # The extra density comparison and seam combination are diagnostics until
+    # they have a passing real-native baseline. Do not call a global green run
+    # full parity: only the explicit required acceptance set gates this job.
+    if all(required.get(label) for label in ("positive modifier 50% contained",
+                                             "positive modifier 25% contained")):
+        a = regional_deposits["positive modifier 50% contained"]
+        b = regional_deposits["positive modifier 25% contained"]
+        print("Anycubic native regional density comparison:", {"50%": a, "25%": b,
+              "changed": abs(a-b) > 100}, flush=True)
     return all(required.get(label) is True for label in expected)
 
 
