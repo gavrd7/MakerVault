@@ -265,8 +265,12 @@ def derive_native_tool_order(objects, *, printer_id, topology, preferred_slot_id
         if slot_id not in unique_slots:
             unique_slots.append(slot_id)
     if not 2 <= len(unique_slots) <= maximum_materials:
-        raise MaterialRoutingError(
-            "Choose between two and %d different filaments." % maximum_materials)
+        # Retain the historical validation message for existing clients and
+        # tests; expanded version-qualified palettes identify their own limit.
+        message = ("Choose between two and sixteen different filaments."
+                   if maximum_materials == 16 else
+                   "Choose between two and %d different filaments." % maximum_materials)
+        raise MaterialRoutingError(message)
     if preferred_slot_id is not None:
         if preferred_slot_id not in unique_slots:
             raise MaterialRoutingError(
