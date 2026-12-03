@@ -753,6 +753,10 @@ def _install_official_anycubic(op_id, release):
             package, stage / "runtime", expected_sha256=release["bundle_sha256"])
         if candidate["application_version"] != version:
             raise ValueError("Official Anycubic application version differs from the selected release.")
+        if candidate["package_version"] != release.get("package_version"):
+            raise ValueError("Official Anycubic DEB control version differs from the indexed release.")
+        if candidate["package_sha256"] != release["bundle_sha256"]:
+            raise ValueError("Official Anycubic DEB checksum differs from the indexed release.")
         package.unlink()  # Never expose unnecessary vendor installation scripts to worker.
         launcher = stage / "runtime" / "AppRun"
         if not launcher.is_file() or launcher.is_symlink() or not os.access(launcher, os.X_OK):
