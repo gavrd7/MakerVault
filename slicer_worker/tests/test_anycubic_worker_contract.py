@@ -37,3 +37,38 @@ class AnycubicWorkerContractTests(TestCase):
         ):
             with self.subTest(mutation=mutation), self.assertRaises(WorkerError):
                 _decode_payload({**fixture, **mutation})
+
+    def test_explicit_native_3mf_contract_admits_common_multitool_not_vendor_archive(self):
+        from slicer_worker.tests.test_anycubic_native_project import fixture as project_fixture
+        sample = self.fixture()
+        sample["model_format"] = "3mf"
+        sample["model"] = base64.b64encode(project_fixture()).decode()
+        sample["filament_profiles"] = [sample["filament_profile"],
+                                       base64.b64encode(b'{"type":"filament","name":"T1"}').decode()]
+        sample["anycubic_native_project"] = True
+        decoded = _decode_payload(sample)
+        self.assertTrue(decoded["anycubic_native_project"])
+        self.assertEqual(len(decoded["filament_profiles"]), 2)
+        with self.assertRaises(WorkerError):
+            _decode_payload({**sample,"engine_version":"2.0.0.8"})
+        with self.assertRaises(WorkerError):
+            _decode_payload({**sample,"anycubic_native_project":False})
+        with self.assertRaises(WorkerError):
+            _decode_payload({**sample,"snapmaker_painted_project":True})
+
+    def test_native_modifier_and_seam_keep_separate_single_material_contract(self):
+        from slicer_worker.tests.test_modifier_3mf_validation import fixture as region_fixture
+        from slicer_worker.tests.test_modifier_3mf_validation import ElegooPaintedPositiveModifierContractTests
+        sample=self.fixture()
+        sample.update({"model_format":"3mf","anycubic_native_project":True,
+                       "native_modifier_project":True})
+        sample["model"] = base64.b64encode(region_fixture()).decode()
+        self.assertTrue(_decode_payload(sample)["native_modifier_project"])
+        sample["anycubic_region_seam_project"] = True
+        with self.assertRaises(WorkerError):
+            _decode_payload(sample)
+        sample["model"] = base64.b64encode(
+            ElegooPaintedPositiveModifierContractTests.seam_project()).decode()
+        self.assertTrue(_decode_payload(sample)["anycubic_region_seam_project"])
+        with self.assertRaises(WorkerError):
+            _decode_payload({**sample,"filament_profiles":[sample["filament_profile"]]*2})
