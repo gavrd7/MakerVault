@@ -496,6 +496,9 @@ def _decode_payload(payload):
             if elegoo_seam_negative:
                 from .modifier_3mf_validation import validate_elegoo_seam_negative_3mf
                 validate_elegoo_seam_negative_3mf(files["model"])
+        if payload.get("anycubic_region_seam_project") is True:
+            from .modifier_3mf_validation import validate_anycubic_seam_region_3mf
+            validate_anycubic_seam_region_3mf(files["model"])
         files["native_modifier_project"] = True
         if elegoo_seam_modifier:
             files["elegoo_seam_modifier_project"] = True
@@ -1109,6 +1112,7 @@ class Handler(BaseHTTPRequestHandler):
                 "Anycubic modifier volume extends below build plate.": "native-volume-out-of-bed",
                 "Invalid Anycubic native project transport flag.": "invalid-3mf",
                 "Anycubic native project flags cannot target another engine.": "invalid-3mf",
+                "Anycubic seam/region requires painted printable facets.": "invalid-native-paint-facets",
                 "Unverified Anycubic native project schema.": "invalid-3mf",
                 "Anycubic 3MF requires verified native project transport.": "invalid-3mf",
                 "Invalid Anycubic native project transport combination.": "invalid-3mf",
