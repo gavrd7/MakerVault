@@ -121,13 +121,15 @@ def native_capabilities(engine, version, *, reviewed_anycubic_native=False):
         reasons = {
             "colour_paint": (
                 "Native Kobra X 2.0.0.7 four-tool model-local colour deposits and "
-                "single-model painted facets passed real offline G-code tests. "
-                "MakerVault keeps virtual tools separate from physical ACE slots."),
+                "separate independently painted two-model toolpaths passed real "
+                "offline G-code tests, including one scoped per-object infill "
+                "setting. Logical tools are not physical ACE slot addresses."),
             "support_paint": (
-                "Native Kobra X 2.0.0.7 manual support enforcer on a genuine "
-                "overhang generated 2,266.94 mm of support-region extrusion "
-                "versus zero without painting. Currently limited to one source "
-                "model; mixed multi-model support remains unqualified."),
+                "Native Kobra X 2.0.0.7 painted support enforcers generate "
+                "support extrusion. In an automatic-support A/B, blocking "
+                "both overhang wings removed both supports, while mixed "
+                "enforcer/blocker facets preserved the permitted wing. "
+                "Combined multi-model support remains unqualified."),
             "seam_paint": (
                 "Native seam-painted facets caused measured toolpath changes "
                 "with colour and variable layer heights. Precise per-face seam "
@@ -138,9 +140,10 @@ def native_capabilities(engine, version, *, reviewed_anycubic_native=False):
                 "placement and physical finish require further qualification."),
             "variable_layer_profile": (
                 "Native layer ranges generated actual 0.10 and 0.30 mm positive-E "
-                "deposited Z steps on an upright model, including combinations "
-                "with colour, support, seam and fuzzy paint. Independent "
-                "multi-model layer schedules remain unqualified."),
+                "Z steps. Two independently painted models also passed "
+                "different 0.10/0.30 and 0.30/0.10 mm schedules only "
+                "with the prime tower explicitly disabled; enabling "
+                "the tower fails native CLI validation 205."),
         }
         for feature, detail in reasons.items():
             result[feature] = {"status":"test_only", "reason":detail}
