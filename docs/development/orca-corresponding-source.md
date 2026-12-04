@@ -1,0 +1,21 @@
+# MakerVault reviewed OrcaSlicer source and build information
+
+OrcaSlicer is an independent AGPL-3.0 project. MakerVault's compatibility builds modify only the upper bound of `retraction_distances_when_cut` in `src/libslic3r/PrintConfig.cpp`, from 18 to 30 mm; the original profiles and other validation remain intact.
+
+| Binary | Exact upstream source | SHA-256 |
+| --- | --- | --- |
+| 2.5.0-mv1 | [40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19](https://github.com/OrcaSlicer/OrcaSlicer/tree/40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19) | `b30b0ae933e653692cf85a493287a949215ae4c14d547a00203d16dfcadb8054` |
+| 2.5.3-mv1 | [40c05129f566f3aef354ef4f9a6b3761fc678365](https://github.com/OrcaSlicer/OrcaSlicer/tree/40c05129f566f3aef354ef4f9a6b3761fc678365) | `ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b` |
+
+## Source modifications and build
+
+- [2.5.0 patch script](../../scripts/orca_compatibility_patch.py), [build workflow at original run revision](https://github.com/gavrd7/MakerVault/blob/6f13b5cacf41795e0da20a790680e9269fffad5c/.github/workflows/orca-reviewed-compatibility.yml), [successful run](https://github.com/gavrd7/MakerVault/actions/runs/43789319270). The workflow explicitly checked out a separate tooling branch; its exact checkout revision still needs confirmation from the original job logs.
+- [2.5.3 patch script at original run revision](https://github.com/gavrd7/MakerVault/blob/242478fb2178c25bc4a88c688cc7ef396c786dfe/scripts/orca_253_compatibility_patch.py), [build workflow](https://github.com/gavrd7/MakerVault/blob/242478fb2178c25bc4a88c688cc7ef396c786dfe/.github/workflows/orca-253-reviewed-compatibility.yml), [successful run](https://github.com/gavrd7/MakerVault/actions/runs/46809657946).
+- On Ubuntu 24.04, check out the exact upstream commit, apply the matching patch script to a clean checkout, then run upstream `./build_linux.sh -g -r -j 2 -d` followed by `./build_linux.sh -g -r -j 2 -si`. The upstream source contains the dependency and packaging recipes; see the original workflow for validation and staging details. This describes source reconstruction, not a promise of bit-for-bit reproducible builds.
+- [2.5.0 worker packaging workflow](../../.github/workflows/publish-orca-worker.yml), [bundle Dockerfile](../../slicer_worker/Dockerfile.bundle), [combined Dockerfile](../../slicer_worker/Dockerfile.generic), [2.5.3 publication workflow](../../.github/workflows/publish-orca-253-reviewed.yml).
+
+## Distribution and durable source
+
+The combined GHCR image inherits the reviewed 2.5.0 AppImage and extracted runtime from `ghcr.io/gavrd7/makervault-slicer-orca@sha256:7f12df990d059d6a5e889c3cff6ebacd3a7c627fee28ff75e8696bee9c3423f4`. The 2.5.3 AppImage is published at [orcaslicer-2.5.3-mv1](https://github.com/gavrd7/MakerVault/releases/tag/orcaslicer-2.5.3-mv1).
+
+The exact source links and patch scripts above are a source reconstruction record. They do not by themselves certify complete Corresponding Source availability. Before redistribution, provide durable downloadable source for both builds, including required build/install scripts, non-system dependencies and applicable notices. Do not rely on expiring CI artifacts. Preserve source availability for older distributed binaries as well. See [AGPL section 6](https://www.gnu.org/licenses/agpl-3.0.html#section6) and the [licensing audit](slicer-licensing-audit.md).
