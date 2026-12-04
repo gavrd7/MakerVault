@@ -415,6 +415,78 @@ def probe_support_enforcer(home, machine, process, filaments, version):
     return changed
 
 
+
+def support_blocker_project(mode):
+    """Generate the same overhang with no, full or mixed support masks."""
+    import io
+    from scripts.probe_bambu_multicolour import make_bambu_support_overhang_fixture
+    if mode not in ("auto", "blocked", "mixed"):
+        raise ValueError("Unknown support fixture mode.")
+    with zipfile.ZipFile(io.BytesIO(make_bambu_support_overhang_fixture(enforcer=True))) as source:
+        members = {n: source.read(n) for n in source.namelist()
+                   if n != "Metadata/project_settings.config"}
+    root = ET.fromstring(members["3D/3dmodel.model"])
+    tag = lambda n: "{" + NS + "}" + n
+    mesh = root.find("./" + tag("resources") + "/" + tag("object") + "/" + tag("mesh"))
+    vertices = list(mesh.find(tag("vertices")))
+    for face in mesh.find(tag("triangles")):
+        if face.get("paint_supports") != "4":
+            continue
+        xs = [float(vertices[int(face.get(k))].get("x")) for k in ("v1", "v2", "v3")]
+        if mode == "auto":
+            face.attrib.pop("paint_supports")
+        elif mode == "blocked" or max(xs) <= 70:
+            face.set("paint_supports", "8")
+        elif min(xs) < 80:
+            face.attrib.pop("paint_supports")
+    members["3D/3dmodel.model"] = ET.tostring(root)
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as package:
+        for name, value in members.items():
+            package.writestr(name, value)
+    return out.getvalue()
+
+
+def probe_support_blockers(home, machine, process, filaments, version):
+    """Measure opposite wing support independently, with an automatic baseline."""
+    from slicer_worker.anycubic_material_audit import deposited_segments
+    results = {}
+    for mode in ("auto", "blocked", "mixed"):
+        with tempfile.TemporaryDirectory(prefix="anycubic-support-block-") as scratch:
+            work = Path(scratch)
+            (work / "input.3mf").write_bytes(support_blocker_project(mode))
+            for name, native in (("printer", machine), ("process", process),
+                                 ("filament", filaments[0]), ("filament-0", filaments[0]),
+                                 ("filament-1", filaments[1])):
+                profile = resolved_test_preset(native)
+                if name == "process":
+                    profile.update(enable_support="1", support_type="normal(auto)")
+                (work / (name + ".json")).write_text(json.dumps(profile, ensure_ascii=False))
+            try:
+                receipt = run_orca(home / "squashfs-root/AppRun", work, timeout_seconds=140,
+                                   native_family="anycubic", anycubic_project_version=version,
+                                   anycubic_semantic_research=True)
+                raw = (work / "output.gcode").read_bytes()
+                verify_painted_cube_tool_regions(raw)
+                wings = [0.0, 0.0]
+                for a, b, _ in deposited_segments(raw):
+                    if not (1 < b[2] < 11 and abs(a[2]-b[2]) < 1e-5):
+                        continue
+                    for index, (lo, hi) in enumerate(((61, 69), (81, 89))):
+                        if all(lo < pt[0] < hi and 96 < pt[1] < 124 for pt in (a, b)):
+                            wings[index] += ((b[0]-a[0])**2+(b[1]-a[1])**2)**0.5
+                results[mode] = [round(v, 2) for v in wings]
+                print("Anycubic support blocker wing proof:", mode, receipt["status"], results[mode], flush=True)
+            except (WorkerError, OSError, ValueError) as exc:
+                print("Anycubic support blocker diagnostic:", mode, str(exc)[:240], flush=True)
+                return False
+    auto, blocked, mixed = (results[k] for k in ("auto", "blocked", "mixed"))
+    passed = (min(auto) > 100 and all(b < a * .25 for a, b in zip(auto, blocked))
+              and mixed[0] < auto[0] * .25 and mixed[1] > auto[1] * .5)
+    print("Anycubic support blocker differential:", passed, results, flush=True)
+    return passed
+
+
 def probe_prime_tower_position(home, machine, process, candidates, version):
     """Native relocation A/B; research-only until both source-local and tower audits pass."""
     from slicer_worker.anycubic_material_audit import audit_wipe_tower_footprint
@@ -755,6 +827,9 @@ def main():
         proofs.append(probe_painted_cube(home, machine, process, candidates, version, semantic=channels, layers=True, reports=reports))
     regions_passed = probe_regions(home,machine,process,candidates[0],version)
     support_passed = probe_support_enforcer(home,machine,process,candidates[:2],version)
+    blocker_effect = probe_support_blockers(home,machine,process,candidates[:2],version)
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+        summary.write("- Native automatic/full/mixed support blocker differential: {}\n".format("PASS" if blocker_effect else "FAIL (research)"))
     tower_effect = probe_prime_tower_position(home,machine,process,candidates,version)
     flush_effect = probe_flush_matrix_controls(home,machine,process,candidates,version)
     # Record these separately from broad 3MF acceptance. A false effect is
