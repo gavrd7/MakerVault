@@ -27,6 +27,26 @@ Earlier verified advanced-feature reference: https://github.com/gavrd7/MakerVaul
 
 Status: **development only**. This is not an approved slicer runtime or a statement of hardware compatibility.
 
+## Alternate flush matrix placement experiment
+
+The reviewed upstream Anycubic CLI source recalculates
+`flush_volumes_matrix` when selected filament-colour overrides are present
+or when no matrix is loaded from the 3MF project. The official native test
+now compares the existing process-setting A/B of 80 versus 260 mm³ with
+a second **isolated research-only** A/B that embeds the exact, bounded
+directional matrix inside `Metadata/project_settings.config` before
+calling the unmodified vendor executable.
+
+The alternate variant requires an internal `v1` marker, a 2–4-material
+palette, finite 0–800 mm³ values and zero self-flush entries. No production
+request, browser control or printed job can enable the experiment. Its
+results are logged independently: only an effective *production-equivalent
+process* test counts toward the current `flush_volume_effect` promotion
+gate. If the embedded project matrix has a measurable effect where the
+process override does not, MakerVault can subsequently implement a
+safe per-job adapter and directional extrusion audit before exposing manual
+flush controls. These native tests are pending accessible original DEBs.
+
 ## Directional flush-volume native source investigation
 
 The published Anycubic `src/OrcaSlicer.cpp` CLI code contains a
