@@ -135,7 +135,7 @@ def deposited_segments(raw):
                 yield before, after, delta
 
 
-def audit_variable_layer_cube(raw, *, x_offset=0):
+def audit_variable_layer_cube(raw, *, x_offset=0, reversed_bands=False):
     """Measure deposited layer spacings inside the 20mm fixture, not Z hops."""
     levels = sorted({round(b[2], 4) for a, b, _ in deposited_segments(raw)
                      if abs(a[2]-b[2]) < 1e-5
@@ -145,7 +145,10 @@ def audit_variable_layer_cube(raw, *, x_offset=0):
     upper = [round(b-a, 3) for a,b in zip(levels,levels[1:]) if 10 <= a < b <= 19.5]
     report = {"deposited_levels": len(levels), "lower_0.10": lower.count(.1),
               "upper_0.30": upper.count(.3), "lower_total": len(lower), "upper_total": len(upper)}
-    if len(lower)<20 or len(upper)<10 or lower.count(.1)<.8*len(lower) or upper.count(.3)<.8*len(upper):
+    expected_lower, expected_upper = (.3, .1) if reversed_bands else (.1, .3)
+    report["expected_lower"] = expected_lower
+    report["expected_upper"] = expected_upper
+    if len(lower)<20 or len(upper)<10 or lower.count(expected_lower)<.8*len(lower) or upper.count(expected_upper)<.8*len(upper):
         raise WorkerError("Anycubic deposited layer bands differ from requested heights: "+str(report))
     return report
 
