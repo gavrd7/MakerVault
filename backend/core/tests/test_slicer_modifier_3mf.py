@@ -54,6 +54,53 @@ class NativeModifierProjectTests(SimpleTestCase):
                 self.assertGreater(len(mesh.findall(f"./{ns}triangles/{ns}triangle")), 0)
 
 
+    def test_anycubic_two_colour_positive_modifier_preserves_source_facet_and_region(self):
+        """Research candidate: common editor model and modifier are not competing exports.
+
+        2.0.0.7 native A/B proves two-colour painting plus contained positive
+        infill has a regional effect, but production admission stays closed
+        until the backend/worker output audit can verify both simultaneously.
+        """
+        from core.slicer_plate_3mf import _triangles
+        raw = fixture_stl()
+        triangle = next(_triangles(raw))
+        parent = item(x=0, y=0, z=5, infill=25)
+        parent["colour_paint"] = {
+            "version": 2, "signature": "12:abcdef01",
+            "palette": [
+                {"label": "Base", "color": "#7c7d7e"},
+                {"label": "Painted", "color": "#fadd4d"},
+            ],
+            "regions": [{"slot": 1, "patches": [{
+                "face": 0, "polygon": [list(point) for point in triangle],
+            }]}],
+        }
+        result = export_modifier_3mf_fixture(
+            [(parent, raw)], bed_width=220, bed_depth=220,
+            native_tool_indices=(0,), native_colour_tools=({1: 1},))
+        with zipfile.ZipFile(io.BytesIO(result)) as package:
+            root = ET.fromstring(package.read("3D/3dmodel.model"))
+            manifest = ET.fromstring(package.read("Metadata/model_settings.config"))
+        ns = "{" + NS + "}"
+        self.assertEqual(len(root.findall(f"./{ns}build/{ns}item")), 1)
+        parts = manifest.findall("./object/part")
+        self.assertEqual([part.get("subtype") for part in parts],
+                         ["normal_part", "modifier_part"])
+        self.assertEqual(
+            [m.get("value") for m in parts[1].findall("metadata")
+             if m.get("key") == "sparse_infill_density"], ["25.0%"])
+        mesh_objects = root.findall(f"./{ns}resources/{ns}object")
+        by_id = {node.get("id"): node for node in mesh_objects}
+        base = by_id[parts[0].get("id")]
+        region = by_id[parts[1].get("id")]
+        painted_faces = base.findall(f"./{ns}mesh/{ns}triangles/{ns}triangle")
+        self.assertTrue(any(face.get("paint_color") == "8" for face in painted_faces))
+        self.assertFalse(any(
+            face.get("paint_color") is not None
+            for face in region.findall(f"./{ns}mesh/{ns}triangles/{ns}triangle")))
+        # This check inspects only research source geometry, not G-code.
+        # Native command approval remains separate from the exporter.
+
     def test_modifier_respects_rotated_anisotropic_parent_and_bed_elevation(self):
         # A modifier follows the same local->bed transform as the preview,
         # never the parent's rotated world-space bounding-box midpoint.
