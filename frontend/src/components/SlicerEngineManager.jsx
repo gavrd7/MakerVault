@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {apiFetch} from "../api";
+import {GitHubTokenSettings} from "./GitHubTokenSettings";
 import {SlicerEngineLogo} from "./SlicerEngineChoices";
 
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);
@@ -64,9 +65,6 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
-  const [githubToken,setGithubToken] = useState("");
-  const [tokenBusy,setTokenBusy] = useState(false);
-  const [tokenNotice,setTokenNotice] = useState("");
   const lastInstalledSnapshot = useRef(null);
   const refreshing = useRef(false);
 
@@ -105,19 +103,6 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
   const releases=state?.approved_releases||[];
   const canManage=state?.can_manage !== false;
   const canOperate=!!state?.host_updater_connected && !busy && !operation && canManage;
-
-  const saveGithubToken=async(value)=>{
-    setTokenBusy(true);setError("");setTokenNotice("");
-    try {
-      await apiFetch("/api/printing/slicer/engines/operations/",{
-        method:"POST",body:{github_token:value},
-      });
-      setGithubToken("");
-      setTokenNotice(value ? "GitHub token saved. Discovery will retry automatically." : "GitHub token removed.");
-      await refresh();
-    } catch(e){setError(e.message);}
-    finally {setTokenBusy(false);}
-  };
 
   const request=async(engine,version,action,digest)=>{
     if(!canOperate || (action!=="activate" && action!=="uninstall" && !state?.installation_available))return;
@@ -197,26 +182,7 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
       {state?.github_retry_at && <p role="status">GitHub API rate limit reached. Previously verified releases remain usable. MakerVault will retry automatically after {new Date(state.github_retry_at * 1000).toLocaleTimeString()}.</p>}
       {!state?.github_retry_at && state?.catalogue_status === "unavailable" && <p role="alert">Release catalogue temporarily unavailable. Existing installed versions remain accessible.</p>}
       {state?.catalogue_status === "empty" && <p role="status">No release packages returned. Check upstream availability or retry later.</p>}
-      {state?.can_manage_github_token && <details>
-        <summary>Optional GitHub API access</summary>
-        <p>MakerVault normally discovers official engine releases without a GitHub account.
-          A personal access token can increase the API allowance when several installations share an internet connection.
-          Create a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">fine-grained personal access token</a> with an expiry date and public read-only access; no private repository or write permissions are needed.</p>
-        {state.github_token_environment ? <p>Configured through MAKERVAULT_GITHUB_TOKEN in the server environment. Change or remove it there.</p> :
-          <>
-            <p>{state.github_token_configured ? "A token is configured." : "No token configured; anonymous discovery is active."}</p>
-            <label>GitHub personal access token
-              <input type="password" autoComplete="off" value={githubToken}
-                onChange={event=>setGithubToken(event.target.value)} maxLength={255}/>
-            </label>
-            <button type="button" disabled={tokenBusy || !githubToken.trim() || !state.host_updater_connected}
-              onClick={()=>saveGithubToken(githubToken.trim())}>Save token</button>
-            {state.github_token_configured && <button type="button" className="secondary"
-              disabled={tokenBusy || !state.host_updater_connected}
-              onClick={()=>saveGithubToken("")}>Remove token</button>}
-          </>}
-        {tokenNotice && <p role="status">{tokenNotice}</p>}
-      </details>}
+      {state?.can_manage_github_token && <GitHubTokenSettings state={state} onChanged={refresh} />}
       {operation && <p role="status"><strong>{operation.engine} {operation.version}</strong> ·
         {" "+operation.action+" · "+operation.status+" · "+operation.progress+"%"}
         {operation.message && " · "+operation.message}</p>}
