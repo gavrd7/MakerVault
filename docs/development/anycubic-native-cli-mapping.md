@@ -69,6 +69,14 @@ enable a capability in the slicer UI:
   prime-tower states tested. The initial prime-tower-on case exited native
   print validation 205. Retaining a shared schedule is currently the only
   production-admitted two-model path.
+- Per-object sparse infill on exactly two independently painted models.
+  The 2.0.0.7 real G-code A/B increased the second cube's measured
+  extrusion from 34,986.85 mm to 61,664.65 mm when requesting 15% versus
+  55%, while the first cube stayed at 35,232.44 mm. The backend and
+  workbench now admit an override on the **second model only** with
+  `sparse_infill_density` and no variable-layer, support, modifier or
+  extra per-object settings. This is native process metadata inside the
+  shared 3MF model, not re-slicing or synthetic G-code.
 - Two-colour source painting plus a contained 25%/50% infill modifier. This
   uses an internal exact marker, an independent two-preset palette, strict
   printable-only facet validation and a true source-local G-code differential.
