@@ -8,10 +8,15 @@ The reviewed research executable also deposited all four requested virtual
 materials across **two separately painted models**, preserving model-local
 seam/fuzzy annotations and matching 0.10/0.30 mm layer bands. The verified
 software combination is now wired through backend admission and the editor.
-A distinct two-model layer schedule failed native print validation 205 with
-the tower enabled. The next diagnostic compares it with the tower disabled;
-neither condition is production-admitted until genuine source-local Z-step
-proof passes.
+A distinct two-model layer schedule fails native print validation 205 with
+the tower enabled, but the otherwise identical plate **successfully sliced
+with the tower disabled**. Its native output deposited the reversed 0.30/0.10 mm
+bands on the second model and the original 0.10/0.30 mm bands on the first,
+while all four logical tools extruded in their respective model footprints.
+The 2.0.0.7 backend and workbench now admit this exact two-model painted
+combination only when the user explicitly selects
+`enable_prime_tower=0` in the native process overrides. It does not
+automatically disable the tower or generalize to future binaries.
 
 The research track now uses separate effect tests for support blockers
 (with a manual positive control and clipped support geometry), regional
