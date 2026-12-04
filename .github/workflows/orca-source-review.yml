@@ -81,6 +81,29 @@ jobs:
           (cd review/source && find . -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'copyright*' \) | LC_ALL=C sort) > review/build/notice-inventory.txt
           test -s review/build/dependency-source-references.txt
           test -s review/build/notice-inventory.txt
+          # Distribute two large, explicitly pinned non-system dependency
+          # source archives rather than merely pointing at the build recipes.
+          # Preserve the upstream SHA-256 values from each exact Orca revision.
+          mkdir -p review/external-sources
+          grep -Fq 'https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n7.0.3.tar.gz' review/source/deps/FFMPEG/FFMPEG.cmake
+          grep -Fq 'URL_HASH SHA256=DEEDCABE339165214A3637DF4C86A507AEF0D793CF8774FF68735F4737E8DDBC' review/source/deps/FFMPEG/FFMPEG.cmake
+          grep -Fq 'set(_python_version "3.12.13")' review/source/deps/python3/python3.cmake
+          grep -Fq 'c08bc65a81971c1dd5783182826503369466c7e67374d1646519adf05207b684' review/source/deps/python3/python3.cmake
+          curl -fLsS --retry 3 --retry-all-errors --connect-timeout 30 --max-time 240 \
+            'https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n7.0.3.tar.gz' \
+            -o review/external-sources/ffmpeg-n7.0.3.tar.gz
+          curl -fLsS --retry 3 --retry-all-errors --connect-timeout 30 --max-time 240 \
+            'https://www.python.org/ftp/python/3.12.13/Python-3.12.13.tar.xz' \
+            -o review/external-sources/Python-3.12.13.tar.xz
+          (
+            cd review/external-sources
+            printf '%s  %s\n' \
+              DEEDCABE339165214A3637DF4C86A507AEF0D793CF8774FF68735F4737E8DDBC ffmpeg-n7.0.3.tar.gz \
+              c08bc65a81971c1dd5783182826503369466c7e67374d1646519adf05207b684 Python-3.12.13.tar.xz \
+              > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
+          printf '%s\n' 'The two pinned dependency source archives are supplied as review evidence. Their inclusion does not prove all bundled/statically linked dependency source is complete.' > review/external-sources/README.txt
           printf 'version=%s\nupstream=%s\ntooling=%s\nworkflow=%s\nbinary_sha256=%s\n' "$VERSION" "$UPSTREAM" "$TOOLING" "$RECIPE" "$BINARY_SHA" > review/build/identity.txt
           printf '%s\n' 'Source reconstruction candidate only. Audit external dependency source, build/install requirements and notices before publishing as complete Corresponding Source.' > review/REVIEW_REQUIRED.txt
           mkdir -p output
