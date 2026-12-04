@@ -3,9 +3,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+from subprocess import CompletedProcess
 
 from slicer_worker.prusa_flatpak_distribution import (
-    discover_official_prusa_versions, ensure_flathub, parse_official_prusa_release)
+    discover_official_prusa_versions, ensure_flathub, parse_official_prusa_release, run_flatpak)
 
 
 def info(**replacements):
@@ -20,6 +21,21 @@ def info(**replacements):
 
 
 class OfficialPrusaCatalogueTests(unittest.TestCase):
+    def test_flatpak_runs_in_private_dbus_session(self):
+        with TemporaryDirectory() as temporary:
+            with patch("slicer_worker.prusa_flatpak_distribution.subprocess.run",
+                       return_value=CompletedProcess([], 0, stdout="", stderr="")) as invoke:
+                run_flatpak(Path(temporary), ["install", "--noninteractive", "--assumeyes",
+                                              "flathub", "com.prusa3d.PrusaSlicer"], timeout=1200)
+            args, kwargs = invoke.call_args
+            self.assertEqual(args[0][:4], ["/usr/bin/dbus-run-session", "--", "/usr/bin/flatpak", "--user"])
+            runtime = Path(kwargs["env"]["XDG_RUNTIME_DIR"])
+            self.assertTrue(runtime.is_relative_to(Path(temporary)))
+            self.assertEqual(runtime.stat().st_mode & 0o777, 0o700)
+            self.assertNotIn("DBUS_SESSION_BUS_ADDRESS", kwargs["env"])
+            self.assertNotIn("DBUS_SYSTEM_BUS_ADDRESS", kwargs["env"])
+            self.assertEqual(kwargs["timeout"], 1200)
+
     def test_signed_official_amd64_stable_commit_is_selection_token(self):
         result = parse_official_prusa_release(info())
         self.assertEqual(result["engine"], "prusaslicer")
