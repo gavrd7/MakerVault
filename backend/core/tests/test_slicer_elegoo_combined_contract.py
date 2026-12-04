@@ -372,6 +372,11 @@ class NativeElegooColourVariableLayerEligibilityTests(SimpleTestCase):
             with self.subTest(change=change):
                 self.assertFalse(check({**row, **change}))
         self.assertFalse(check(row, multi=False))
-        self.assertFalse(check(row, version="1.5.3.4"))
+        for version in ("1.5.3.4", "1.5.3.5", "1.5.3.6"):
+            with self.subTest(version=version):
+                self.assertTrue(check(row, version=version))
+                self.assertTrue(check(four, version=version))
+                self.assertFalse(check(row, version=version, multi=False))
+                self.assertFalse(check({**row, "variable_layer_profile": {"version": 1, "bands": []}}, version=version))
         self.assertFalse(eligible_elegoo_colour_layers(
             [row, row], version="1.5.3.5", multimaterial=True))
