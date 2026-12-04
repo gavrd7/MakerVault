@@ -308,8 +308,9 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
     if engine == "anycubicslicernext" and model_format == "3mf" and not anycubic_native_project:
         raise SlicerWorkerError("Anycubic native 3MF requires the verified conversion contract.")
     if anycubic_native_project:
+        from .slicer_native_version_qualification import anycubic_native_3mf_qualified
         if (anycubic_native_project is not True or engine != "anycubicslicernext"
-                or version != "2.0.0.7" or model_format != "3mf"
+                or not anycubic_native_3mf_qualified(version) or model_format != "3mf"
                 or creality_native_project or snapmaker_painted_project
                 or orca_streamed_plate or creality_model_stls is not None
                 or creality_tool_ids is not None):
