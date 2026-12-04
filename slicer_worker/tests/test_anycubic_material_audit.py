@@ -79,3 +79,20 @@ class AnycubicSourceLocalDepositionTests(TestCase):
             rows.extend(["G1 X%d Y100 E0.22" % x] * 10)
         with self.assertRaisesRegex(WorkerError, "footprints"):
             audit_kobra_x_four_object_deposition("\n".join(rows).encode())
+
+    def test_multi_painted_cubes_require_disjoint_local_palettes(self):
+        from slicer_worker.anycubic_material_audit import audit_multi_painted_cubes
+        rows = ["G90", "M83"]
+        for tool, x in enumerate((75, 75, 165, 165)):
+            rows.extend(["T%d" % tool, "G0 X%d Y110" % x])
+            rows.extend("G1 X%.2f Y110 E0.2" % (x + (i+1)*.1)
+                        for i in range(12))
+        raw = "\n".join(rows).encode()
+        proof = audit_multi_painted_cubes(raw)
+        self.assertEqual(proof["model_tool_positive_moves"],
+                         [{0: 12, 1: 12}, {2: 12, 3: 12}])
+        self.assertFalse(proof["physical_ace_mapping_verified"])
+        with self.assertRaisesRegex(WorkerError, "Unexpected logical material"):
+            audit_multi_painted_cubes(raw.replace(b"T3", b"T1"))
+        with self.assertRaisesRegex(WorkerError, "Missing native"):
+            audit_multi_painted_cubes(raw.replace(b"E0.2", b"E0"))
