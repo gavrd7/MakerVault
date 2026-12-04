@@ -25,7 +25,26 @@ For each redistributed engine/version, record the binary digest, exact upstream 
 
 - About acknowledgements, README, and third-party notices are present; direct licence links are implemented. Asset-specific evidence and link validation remain to be checked.
 - The main, generic worker and standalone bundle Dockerfiles package additional notices; validate the resulting images.
-- The two reviewed Orca binary digests and exact build revisions are documented in [Orca source information](orca-corresponding-source.md). The source-review workflow reconstructs both patched trees without rebuilding the binaries and produces checksummed review archives. These expiring CI artifacts are not durable corresponding-source distribution. Neither existing publication workflow provides a durable complete-source archive. Do not mark the source gate complete until this is independently verified.
+- The two reviewed Orca binary digests and exact build revisions are documented in [Orca source information](orca-corresponding-source.md). The source-review workflow reconstructs both patched trees without rebuilding the binaries and produces checksummed review archives. These expiring CI artifacts are not durable corresponding-source distribution. A controlled source publication workflow exists, but no durable complete-source archive has been published yet. Do not mark the source gate complete until this is independently verified.
+
+## Verified upstream licence evidence
+
+The following root licence files were retrieved and their text inspected. Blob identities permit subsequent verification; this establishes the project-level licence, not separate rights for every bundled resource.
+
+| Project | Revision inspected | File | Git blob | Licence |
+| --- | --- | --- | --- | --- |
+| Orca 2.5.0 | 40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19 | LICENSE.txt | dba13ed2ddf783ee8118c6a581dbf75305f816a3 | AGPL-3.0 |
+| Orca 2.5.3 | 40c05129f566f3aef354ef4f9a6b3761fc678365 | LICENSE.txt | dba13ed2ddf783ee8118c6a581dbf75305f816a3 | AGPL-3.0 |
+| Creality Print | 6262848e302b8c0d593f2b341cd01310aa2f58a1 | LICENSE.txt | f23ede7e4a57a42d4afea20c01b244991fa344a5 | AGPL-3.0 |
+| Bambu Studio | 23a33758933e712c6041e1f8f135f7d6b50004aa | LICENSE | dba13ed2ddf783ee8118c6a581dbf75305f816a3 | AGPL-3.0 |
+| PrusaSlicer | version_2.9.7 | LICENSE | 70eec1ee036bb3d375349df21457cb1d149731d5 | AGPL-3.0 |
+| Snapmaker Orca | v2.4.1 | LICENSE.txt | dba13ed2ddf783ee8118c6a581dbf75305f816a3 | AGPL-3.0 |
+| ElegooSlicer | 3f1042e9e44c4ad10a721d7c9432c8fe15205202 | LICENSE.txt | dba13ed2ddf783ee8118c6a581dbf75305f816a3 | AGPL-3.0 |
+| Anycubic Slicer Next | 6103ed8b511609658d00d0538cc7f0609cdb57da | LICENSE.txt | dba13ed2ddf783ee8118c6a581dbf75305f816a3 | AGPL-3.0 |
+| Cura | main (planned integration) | LICENSE | 07b1d92c0e9e07904bdf81c332b69a7df54bf127 | LGPL-3.0 |
+| CuraEngine | main (planned integration) | LICENSE | dba13ed2ddf783ee8118c6a581dbf75305f816a3 | AGPL-3.0 |
+
+The Elegoo SVG and Anycubic embedded PNG have been matched against exact upstream resources; see THIRD_PARTY_NOTICES.md for provenance and limitations. The corrected Orca source inventory workflow [passed for both versions](https://github.com/gavrd7/MakerVault/actions/runs/47436005220). Permanent publication and dependency coverage are still outstanding.
 
 ## Initial findings
 
