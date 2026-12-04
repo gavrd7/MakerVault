@@ -400,7 +400,7 @@ class AnycubicNativeProjectTests(unittest.TestCase):
                 colours.append([face.get("paint_color") for face in
                                 obj.iter(NS + "triangle")])
             self.assertEqual(sum(face == "8" for faces in colours for face in faces), 1)
-            self.assertEqual(sum(face is not None for face in colours[1:] for face in faces), 0)
+            self.assertEqual(sum(face is not None for faces in colours[1:] for face in faces), 0)
         with self.assertRaises(WorkerError):
             pack_anycubic_project(source, self.printer, self.process, self.filaments,
                                   version="2.0.0.7", modifier_research=True,
