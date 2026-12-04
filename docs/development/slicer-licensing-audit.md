@@ -13,8 +13,8 @@ Review OrcaSlicer, Creality Print, Bambu Studio, PrusaSlicer, Snapmaker Orca, El
 - [x] Add upstream acknowledgements to README and expand THIRD_PARTY_NOTICES.md to cover all engines, artwork and profile sources. Preserve MakerVault's own AGPL licence and distinguish third-party terms.
 - [ ] Audit both current and historic MakerVault-distributed Orca binaries (including 2.5.0 and 2.5.3), GHCR layers, release assets and build workflows. Establish exact corresponding source, modifications, build/install scripts, notices and durable source availability for each distributed version; remediate gaps.
 - [ ] Check the distinction between upstream-direct downloads and MakerVault redistribution, including copied/extracted runtimes and any bundled third-party components. Include applicable full licence texts and notices where required.
-- [ ] Review logo provenance and trademark usage, including assets embedded by the frontend build. No endorsement implied.
-- [ ] Update documentation and release checklist so new engines and versions retain required source references and notices; coordinate with the separate docs repository.
+- [x] Review logo provenance and trademark usage, including assets embedded by the frontend build. No endorsement implied. (Upstream artwork byte matching and non-endorsement notices are documented; review of any additional asset-specific permissions remains an independent open gate below.)
+- [x] Update documentation and release checklist so new engines and versions retain required source references and notices; coordinate with the separate docs repository. ([Release checklist](slicer-redistribution-release-checklist.md); [companion user-guide PR #46](https://github.com/gavrd7/MakerVault-docs/pull/46) — pending merge.)
 - [ ] Verify About links, packaged notices, source/build correspondence and CI. Record unresolved questions for maintainer review before merging.
 
 ## Release acceptance gate
@@ -25,7 +25,13 @@ For each redistributed engine/version, record the binary digest, exact upstream 
 
 - About acknowledgements, README, and third-party notices are present; direct licence links are implemented. Asset-specific evidence and link validation remain to be checked.
 - The main, generic worker and standalone bundle Dockerfiles package additional notices; validate the resulting images.
-- The two reviewed Orca binary digests and exact build revisions are documented in [Orca source information](orca-corresponding-source.md). The source-review workflow reconstructs both patched trees without rebuilding the binaries and produces checksummed review archives. These expiring CI artifacts are not durable corresponding-source distribution. A controlled source publication workflow exists, but no durable complete-source archive has been published yet. Do not mark the source gate complete until this is independently verified.
+- The two reviewed Orca binary digests and exact build revisions are documented in [Orca source information](orca-corresponding-source.md). The source-review workflow reconstructs both patched trees without rebuilding the binaries and produces checksummed review archives. The new source archives also contain checksum-verified FFmpeg n7.0.3 and CPython 3.12.13 source candidates. These expiring CI artifacts are not durable corresponding-source distribution. A controlled source publication workflow exists, but no durable complete-source archive has been published yet. Do not mark the source gate complete until this is independently verified.
+
+## Implementation handoff
+
+The separate [MakerVault-docs PR #46](https://github.com/gavrd7/MakerVault-docs/pull/46) contains current-tense slicer upstream attribution for the user guide. The [evergreen slicer redistribution release checklist](slicer-redistribution-release-checklist.md) requires exact identity, binary-content review, dependency-source availability, appropriate copyright notices and durable source links for future releases. Neither action clears the pending historic source-distribution obligations.
+
+The exact Orca source review with included FFmpeg/CPython source archives [passed for both versions](https://github.com/gavrd7/MakerVault/actions/runs/47443002030). The source review is a positive verification of the two referenced tarball checksums only, not complete correspondence for the shipped payloads.
 
 ## Verified upstream licence evidence
 
