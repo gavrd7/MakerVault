@@ -41,6 +41,12 @@ These are *strong, version-specific source candidates*, **not** proof of corresp
 
 These hash comparisons establish **binary byte identity only**. Do not infer the applicable licence, source commit, configuration or applicable system-library exception from matching hashes.
 
+## Upstream host-vs-bundled library policy
+
+Both exact Orca source revisions contain the **same** [AppImage library policy](https://github.com/OrcaSlicer/OrcaSlicer/blob/40c05129f566f3aef354ef4f9a6b3761fc678365/scripts/appimage_lib_policy.sh) (Git blob `81936d83c68936d187d45aaf1672eafda4a2e620`). The policy deliberately resolves glibc, graphics/Wayland, WebKit/GTK, GStreamer, font and several other host-specific libraries **from the host**, while the AppImage includes the smaller `lib/orca-runtime` set. Upstream [check_appimage_libs.sh](https://github.com/OrcaSlicer/OrcaSlicer/blob/40c05129f566f3aef354ef4f9a6b3761fc678365/scripts/check_appimage_libs.sh) audits direct ELF dependencies against that policy.
+
+The original executable's `DT_NEEDED` list includes many host-only libraries; **a referenced host library must not be confused with a library bundled inside the distributed AppImage**. The extracted file inventory, not `DT_NEEDED` alone, establishes which shared libraries were actually shipped. This narrows the concrete source/notice review, although the formal licence-specific system-library exception must still be evaluated and any statically linked code remains in scope.
+
 ## Outstanding evidence to obtain
 
 1. Match dynamic ELF dependencies and bundled Python distributions to the actual dependency source revisions, licence notices and build flags. The updated binary audit emits ELF DT_NEEDED/RPATH/RUNPATH and packaged Python metadata to support this review.
