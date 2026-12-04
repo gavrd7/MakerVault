@@ -13,6 +13,8 @@ from .slicer_filament_brand_filter import GENERIC_FILAMENT_BRAND, is_generic_fil
 
 import requests
 import os
+import json
+import re
 from urllib.parse import urlsplit
 
 from .slicer_profiles import SlicerProfileError, _check_orca_json
@@ -47,6 +49,29 @@ class OfficialProfileError(ValueError):
 
 
 def _get_json(url, maximum):
+    # The installer owns the encrypted GUI credential. Share only public
+    # release/tag metadata, never the credential itself.
+    parsed = urlsplit(url)
+    match = re.fullmatch(
+        r"/repos/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/((?:releases/tags/|git/ref/tags/)(?:v|version_)[0-9]+(?:\.[0-9]+){2,3}|git/tags/[a-f0-9]{40})",
+        parsed.path)
+    if parsed.scheme == "https" and parsed.netloc == "api.github.com" and match and not parsed.query and not parsed.fragment:
+        from .slicer_engine_installer_client import _connection, installer_request, EngineInstallerUnavailable
+        try:
+            _connection()
+        except EngineInstallerUnavailable:
+            # Profile browsing is supported without a configured installer.
+            pass
+        else:
+            try:
+                value = installer_request("POST", "/profile-metadata",
+                    {"source": match.group(1), "resource": match.group(2)})
+            except EngineInstallerUnavailable as exc:
+                raise OfficialProfileError("Official profile metadata is temporarily unavailable.") from exc
+            raw = json.dumps(value, separators=(",", ":")).encode("utf-8")
+            if len(raw) > maximum:
+                raise OfficialProfileError("Official profile source exceeds its size limit.")
+            return value, raw
     headers = {"Accept": "application/json", "User-Agent": "MakerVault-OfficialProfileBrowser/1"}
     token = os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip()
     if token and urlsplit(url).netloc == "api.github.com" and urlsplit(url).scheme == "https":
