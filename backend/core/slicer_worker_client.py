@@ -32,13 +32,10 @@ def _native_modifier_version(engine, version):
     """Match the isolated worker native-project schema gate."""
     if not isinstance(version, str):
         return False
-    return (engine == "anycubicslicernext" and version == "2.0.0.7" or
-            engine == "elegooslicer" and version == "1.5.3.5" or
-            engine == "snapmakerorca" and version == "2.4.1" or
-            engine == "orcaslicer" and version == "2.5.0" or
-            engine == "crealityprint" and bool(re.fullmatch(r"7\.3\.[1-9][0-9]*", version)) or
-            engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", version))
-            and tuple(map(int, version.split("."))) >= (2, 9, 1, 70))
+    from .slicer_native_version_qualification import anycubic_native_3mf_qualified
+    return (engine == "anycubicslicernext" and anycubic_native_3mf_qualified(version)
+            or engine in {"elegooslicer", "snapmakerorca", "orcaslicer",
+                          "crealityprint", "bambustudio"} and bool(version))
 
 
 class SlicerWorkerError(ValueError):
