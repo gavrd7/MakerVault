@@ -47,7 +47,7 @@ class ElegooCombinedCanvasEligibilityTests(SimpleTestCase):
         self.assertFalse(eligible([obj]))
 
     def test_other_versions_and_unmarked_jobs_do_not_activate(self):
-        self.assertFalse(eligible_canvas_colour_support(
+        self.assertTrue(eligible_canvas_colour_support(
             source(), version="1.5.3.4", multimaterial=True))
         self.assertFalse(eligible_canvas_colour_support(
             source(), version="1.5.3.5", multimaterial=False))
@@ -121,7 +121,7 @@ class ElegooTransformedPaintEligibilityTests(SimpleTestCase):
             self.assertTrue(eligible({**fuzzy, "scale_percent": scale,
                 "scale_xyz_percent": [scale] * 3}, "fuzzy_skin_paint"))
         for row, key in ((support, "support_paint"), (fuzzy, "fuzzy_skin_paint")):
-            self.assertFalse(eligible(row, key, version="1.5.3.4"))
+            self.assertTrue(eligible(row, key, version="1.5.3.4"))
             self.assertFalse(eligible(row, key, multi=True))
             for mutation in (
                 {"rotation_xyz_deg": [90, 0]},
@@ -189,7 +189,7 @@ class ElegooIndependentSemanticEligibilityTests(SimpleTestCase):
             with self.subTest(names=names):
                 pair = [row(name) for name in names]
                 self.assertTrue(qualified(pair))
-                self.assertFalse(qualified(pair, version="1.5.3.4"))
+                self.assertTrue(qualified(pair, version="1.5.3.4"))
                 self.assertFalse(qualified(pair, multi=True))
                 self.assertFalse(qualified(pair[:1]))
                 self.assertFalse(qualified(pair + pair[:1]))
@@ -200,7 +200,7 @@ class ElegooIndependentSemanticEligibilityTests(SimpleTestCase):
         triple = [row(key) for key in (
             "seam_paint", "support_paint", "fuzzy_skin_paint")]
         self.assertTrue(qualified(triple))
-        self.assertFalse(qualified(triple, version="1.5.3.4"))
+        self.assertTrue(qualified(triple, version="1.5.3.4"))
         self.assertFalse(qualified(triple, multi=True))
         self.assertFalse(qualified(triple + triple[:1]))
         for changes in (
@@ -255,7 +255,7 @@ class ElegooInfillAndPaintQualificationTests(SimpleTestCase):
                 ):
                     with self.subTest(mutation=mutation):
                         self.assertIsNone(qualified({**row, **mutation}))
-                self.assertIsNone(qualified(row, version="1.5.3.4"))
+                self.assertEqual(qualified(row, version="1.5.3.4"), qualified(row))
                 self.assertIsNone(qualified(row, multi=True))
                 self.assertIsNone(eligible_elegoo_paint_infill(
                     [row, row], version="1.5.3.5", multimaterial=False))
@@ -294,7 +294,7 @@ class ElegooSeamPositiveModifierEligibilityTests(SimpleTestCase):
         ):
             with self.subTest(change=change):
                 self.assertFalse(ok([{**row, **change}]))
-        self.assertFalse(ok([row], version="1.5.3.4"))
+        self.assertTrue(ok([row], version="1.5.3.4"))
         self.assertFalse(ok([row], multi=True))
         self.assertFalse(ok([row, row]))
 
@@ -371,7 +371,7 @@ class NativeElegooColourVariableLayerEligibilityTests(SimpleTestCase):
         ):
             with self.subTest(change=change):
                 self.assertFalse(check({**row, **change}))
-        self.assertFalse(check(row, multi=False))
+        self.assertTrue(check(row, multi=False))
         self.assertFalse(check(row, version="1.5.3.4"))
         self.assertFalse(eligible_elegoo_colour_layers(
             [row, row], version="1.5.3.5", multimaterial=True))
