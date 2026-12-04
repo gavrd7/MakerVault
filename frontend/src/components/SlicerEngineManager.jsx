@@ -29,7 +29,7 @@ function EngineReleasePicker({engine, releases, installedVersions, installed, di
     available.find(row=>row.version===activeVersion) || available[0];
 
   if (!chosen) return engine.key === "anycubicslicernext"
-    ? <small role="status">Official Anycubic Linux versions are unavailable from the publisher's APT catalogue. MakerVault does not install unofficial replacements. <a href="https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/issues/21" target="_blank" rel="noopener noreferrer">Publisher repository issue</a></small>
+    ? <small role="status">No supported official Anycubic Linux release is currently available. The publisher's APT service may be inaccessible, or this host may not be supported (official packages target Ubuntu 24.04 x86_64). MakerVault does not install unofficial replacements. <a href="https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/issues/21" target="_blank" rel="noopener noreferrer">Publisher repository issue</a></small>
     : <small>Installation package not yet available.</small>;
   const current = installed && chosen.version === activeVersion;
   const canSelect = available.length>1 || !current;
