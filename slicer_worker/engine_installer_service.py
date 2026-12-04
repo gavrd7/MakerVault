@@ -234,7 +234,11 @@ def _request(url, *, timeout=12):
             raise OSError("Unsafe release cache directory.")
         if not path.is_symlink() and path.is_file() and path.stat().st_size <= maximum:
             cached = path.read_bytes()
-            if time.time() - path.stat().st_mtime < RELEASE_CACHE_SECONDS:
+            try:
+                json.loads(cached)
+            except ValueError:
+                cached = None
+            if cached is not None and time.time() - path.stat().st_mtime < RELEASE_CACHE_SECONDS:
                 return io.BytesIO(cached)
     except OSError:
         cached = None
@@ -244,8 +248,12 @@ def _request(url, *, timeout=12):
         if len(raw) > maximum:
             raise ValueError("Upstream release metadata exceeds size limit.")
         json.loads(raw)
-    except (OSError, ValueError):
-        if cached is not None:
+    except (OSError, ValueError) as exc:
+        # Do not resurrect an explicitly removed release or a forbidden origin.
+        transient = (not isinstance(exc, urllib.error.HTTPError)
+                     or exc.code == 429 or exc.code >= 500
+                     or (exc.code == 403 and exc.headers.get("X-RateLimit-Remaining") == "0"))
+        if cached is not None and transient:
             LOGGER.warning("Using cached official release metadata for %s.", url)
             return io.BytesIO(cached)
         raise
@@ -335,7 +343,14 @@ def _refresh_release_catalogue():
             # This is a signed OSTree commit identity, not an archive hash.
             # Never advertise the deleted MakerVault-built Prusa release.
             try:
-                releases.extend(discover_official_prusa_versions(STORE))
+                def publish_prusa(row):
+                    with CATALOGUE_HTTP_LOCK:
+                        if CATALOGUE_REFRESHING:
+                            CATALOGUE_PARTIAL[:] = [
+                                old for old in CATALOGUE_PARTIAL
+                                if (old["engine"], old["version"]) != (row["engine"], row["version"])
+                            ] + [row]
+                releases.extend(discover_official_prusa_versions(STORE, on_release=publish_prusa))
             except (OSError, ValueError) as exc:
                 failed_engines.add(engine)
                 LOGGER.warning("Prusa release discovery failed (%s): %s", type(exc).__name__, str(exc)[:180])
