@@ -845,6 +845,47 @@ def probe_regions(home,machine,process,filament,version):
 
 
 
+
+def probe_colour_negative_region(home, machine, process, filaments, version):
+    """Research two-colour painted printable with a central native negative.
+
+    Preserve both tool regions and require no deposited XY extrusion in the
+    cutter's footprint, not merely a successful native command.
+    """
+    from slicer_worker.anycubic_material_audit import audit_region_cube
+    with tempfile.TemporaryDirectory(prefix="anycubic-negative-colour-") as scratch:
+        work = Path(scratch)
+        (work/"input.3mf").write_bytes(region_project(
+            negative=True, contained=True, colour=True))
+        (work/"native-modifier-project.marker").write_bytes(b"v1")
+        (work/"anycubic-modifier-colour-research.marker").write_bytes(b"v1")
+        for name, preset in (("printer", machine), ("process", process),
+                             ("filament", filaments[0]),
+                             ("filament-0", filaments[0]),
+                             ("filament-1", filaments[1])):
+            profile = resolved_test_preset(preset)
+            if name == "filament-1":
+                profile["filament_colour"] = ["#FADD4D"]
+            (work/(name+".json")).write_text(
+                json.dumps(profile, ensure_ascii=False))
+        try:
+            receipt = run_orca(home/"squashfs-root/AppRun", work,
+                               timeout_seconds=180,
+                               native_family="anycubic",
+                               anycubic_project_version=version,
+                               anycubic_modifier_colour_research=True)
+            raw = (work/"output.gcode").read_bytes()
+            materials = verify_painted_cube_tool_regions(raw)
+            negative = audit_region_cube(raw, negative=True)
+            print("Anycubic painted negative native toolpaths:",
+                  receipt["status"], materials, negative, flush=True)
+            return receipt["status"] == "completed"
+        except (WorkerError, OSError, ValueError) as exc:
+            print("Anycubic painted negative research rejected:",
+                  type(exc).__name__, str(exc)[:250], flush=True)
+            return False
+
+
 def probe_colour_modifier_regions(home, machine, process, filaments, version):
     """Research-only two-material painted cube with contained positive infill modifier.
 
@@ -1060,6 +1101,8 @@ def main():
     regions_passed = probe_regions(home,machine,process,candidates[0],version)
     coloured_modifier_effect = probe_colour_modifier_regions(
         home, machine, process, candidates[:2], version)
+    coloured_negative_effect = probe_colour_negative_region(
+        home, machine, process, candidates[:2], version)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
         summary.write("- Two-material painted positive modifier infill effect: {}\n".format(
             "PASS" if coloured_modifier_effect else "FAIL (research)"))
@@ -1067,6 +1110,9 @@ def main():
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
         summary.write("- Mixed seam enforcer/blocker spatial effect: {}\n".format(
             "PASS" if seam_effect else "FAIL (research)"))
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+        summary.write("- Two-material painted native negative-volume cutter: {}\n".format(
+            "PASS" if coloured_negative_effect else "FAIL (research)"))
     support_passed = probe_support_enforcer(home,machine,process,candidates[:2],version)
     blocker_effect = probe_support_blockers(home,machine,process,candidates[:2],version)
     multi_paint = probe_multi_painted_cubes(home,machine,process,candidates,version)
