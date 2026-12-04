@@ -188,9 +188,23 @@ ALLOWED_DOWNLOAD_HOSTS = {"github.com", "release-assets.githubusercontent.com",
                           "objects.githubusercontent.com"}
 
 
+GITHUB_TOKEN_MAGIC = b"MVGH1"
+
+
+def _github_token_cipher():
+    # Domain-separated key from the existing high-entropy installer secret,
+    # which is supplied separately from the persistent engine volume.
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    if len(TOKEN) < 32:
+        raise ValueError("Installer encryption key is unavailable.")
+    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=None,
+               info=b"MakerVault/installer/github-token/v1").derive(TOKEN.encode("utf-8"))
+    return AESGCM(key)
+
+
 def _github_token():
-    # The environment takes precedence. A UI-managed credential is private
-    # to the installer UID and never returned by an HTTP response.
     configured = os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip()
     if configured:
         return configured
@@ -200,8 +214,15 @@ def _github_token():
             return ""
         if path.stat().st_size > 512:
             return ""
-        return path.read_text(encoding="ascii").strip()
-    except (OSError, UnicodeError):
+        raw = path.read_bytes()
+        if not raw.startswith(GITHUB_TOKEN_MAGIC):
+            return ""
+        offset = len(GITHUB_TOKEN_MAGIC)
+        value = _github_token_cipher().decrypt(
+            raw[offset:offset + 12], raw[offset + 12:], GITHUB_TOKEN_MAGIC).decode("ascii")
+        return value if re.fullmatch(r"[A-Za-z0-9_]{20,255}", value) else ""
+    except Exception:
+        # Never disclose credential material, including decryption failures.
         return ""
 
 
@@ -216,10 +237,13 @@ def _set_github_token(value):
     with CATALOGUE_REFRESH_LOCK:
         path = STORE / ".github-api-token"
         if value:
+            nonce = os.urandom(12)
+            encrypted = GITHUB_TOKEN_MAGIC + nonce + _github_token_cipher().encrypt(
+                nonce, value.encode("ascii"), GITHUB_TOKEN_MAGIC)
             with tempfile.NamedTemporaryFile(dir=STORE, delete=False) as handle:
                 temp = Path(handle.name)
                 try:
-                    handle.write(value.encode("ascii"))
+                    handle.write(encrypted)
                     handle.flush()
                     os.fsync(handle.fileno())
                     os.replace(temp, path)
@@ -231,6 +255,19 @@ def _set_github_token(value):
         with LOCK:
             RELEASE_CACHE["time"] = 0
             RELEASE_CACHE["retry_at"] = 0
+
+
+def _discard_legacy_plaintext_github_token():
+    # Earlier draft builds stored plaintext. Do not retain or migrate it
+    # silently; an administrator can re-enter it using encrypted storage.
+    path = STORE / ".github-api-token"
+    if path.is_symlink() or not path.is_file():
+        return
+    with path.open("rb") as handle:
+        prefix = handle.read(len(GITHUB_TOKEN_MAGIC))
+    if prefix != GITHUB_TOKEN_MAGIC:
+        path.unlink()
+        LOGGER.warning("Removed obsolete unencrypted GitHub credential; re-enter it if needed.")
 
 
 def _upstream_request(url, *, timeout=12):
@@ -1365,6 +1402,7 @@ def main():
         bootstrap_existing_orca()
     repair_active_bambu_runtime_permissions()
     _restore_operations()
+    _discard_legacy_plaintext_github_token()
     server = ThreadingHTTPServer(("0.0.0.0", 8091), Handler)
     Thread(target=_catalogue_recovery_loop, daemon=True).start()
     server.serve_forever()
