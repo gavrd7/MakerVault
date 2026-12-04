@@ -39,7 +39,7 @@ class AnycubicNativeCommandTests(TestCase):
         with tempfile.TemporaryDirectory() as name:
             work = Path(name)
             binary = work / "native-cli"
-            binary.write_text("#!/bin/sh\\nexit 0\\n")
+            binary.write_text("#!/bin/sh\nexit 0\n")
             binary.chmod(0o700)
             with zipfile.ZipFile(work / "input.3mf", "w") as archive:
                 archive.writestr("3D/3dmodel.model", "<model/>")
@@ -61,6 +61,35 @@ class AnycubicNativeCommandTests(TestCase):
             self.assertNotIn("--allow-multicolor-oneplate", ordinary)
             self.assertNotIn("--load-filament-ids", ordinary)
 
+    def test_flush_matrix_research_requires_private_exact_marker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            executable = work / "native-cli"
+            executable.write_text("#!/bin/sh\nexit 0\n")
+            executable.chmod(0o700)
+            marker = work / "anycubic-flush-matrix-research.marker"
+            with self.assertRaisesRegex(WorkerError, "flush matrix research"):
+                orca_command(
+                    executable, work, native_family="anycubic",
+                    anycubic_project_version="2.0.0.7",
+                    anycubic_flush_matrix_research=True)
+            marker.write_bytes(b"unverified")
+            with self.assertRaisesRegex(WorkerError, "flush matrix research"):
+                orca_command(
+                    executable, work, native_family="anycubic",
+                    anycubic_project_version="2.0.0.7",
+                    anycubic_flush_matrix_research=True)
+            marker.write_bytes(b"v1")
+            with self.assertRaisesRegex(WorkerError, "flush research marker"):
+                orca_command(executable, work, native_family="anycubic")
+            marker.unlink()
+            marker.symlink_to("/etc/passwd")
+            with self.assertRaisesRegex(WorkerError, "flush matrix research"):
+                orca_command(
+                    executable, work, native_family="anycubic",
+                    anycubic_project_version="2.0.0.7",
+                    anycubic_flush_matrix_research=True)
+
     def test_unrecognized_native_family_is_rejected(self):
         with tempfile.TemporaryDirectory() as name:
             with self.assertRaises(WorkerError):
@@ -76,7 +105,7 @@ class AnycubicNativeCommandTests(TestCase):
             binary.write_text(
                 "#!/bin/sh\n"
                 "mkdir -p orca-output\n"
-                "printf 'G90\\\\nG1 X1 Y1 E1\\\\n' > orca-output/plate_1.gcode\n"
+                "printf 'G90\\\nG1 X1 Y1 E1\\\n' > orca-output/plate_1.gcode\n"
                 "printf 'unread native metadata' > orca-output/plate_1.gcode.metadata\n"
                 "printf '{}' > orca-output/result.json\n"
                 "exit 0\n"
@@ -132,7 +161,7 @@ class AnycubicNativeCommandTests(TestCase):
             binary.write_text(
                 "#!/bin/sh\n"
                 "mkdir -p orca-output\n"
-                "printf 'G1 X1 Y1 E1\\\\n' > orca-output/plate_1.gcode\n"
+                "printf 'G1 X1 Y1 E1\\\n' > orca-output/plate_1.gcode\n"
                 "printf 'native metadata' > orca-output/plate_1.gcode.metadata\n"
                 "exit 0\n"
             )
@@ -151,7 +180,7 @@ class AnycubicNativeCommandTests(TestCase):
         with tempfile.TemporaryDirectory() as dirname:
             work = Path(dirname)
             binary = work / "native-cli"
-            binary.write_text("#!/bin/sh\\nexit 0\\n")
+            binary.write_text("#!/bin/sh\nexit 0\n")
             binary.chmod(0o700)
             (work/"input.3mf").write_bytes(fixture())
             for name, obj in (
