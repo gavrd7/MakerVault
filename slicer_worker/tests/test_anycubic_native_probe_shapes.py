@@ -142,3 +142,32 @@ class AnycubicThreeFourMaterialFixtureTests(TestCase):
                                  [left, left])
         with self.assertRaises(ValueError):
             fixture("arbitrary")
+
+    def test_painted_two_model_infill_override_affects_only_second_object_metadata(self):
+        script = Path(__file__).resolve().parents[2] / "scripts"
+        with patch.object(sys, "path", [str(script), *sys.path]):
+            create = runpy.run_path(str(script / "probe_anycubic_kobra_x_3mf.py"))[
+                "multi_painted_object_density_project"]
+        geometry = None
+        for density in ("15%", "55%"):
+            with self.subTest(density=density):
+                source = create(density)
+                self.assertTrue(validate_worker_3mf(
+                    source, native_tool_count=4,
+                    allow_anycubic_semantics=True))
+                with zipfile.ZipFile(io.BytesIO(source)) as archive:
+                    model = archive.read("3D/3dmodel.model")
+                    config = ET.fromstring(
+                        archive.read("Metadata/model_settings.config"))
+                self.assertIsNone(config.find(
+                    "object[@id='1']/metadata[@key='sparse_infill_density']"))
+                second = config.find(
+                    "object[@id='2']/metadata[@key='sparse_infill_density']")
+                self.assertIsNotNone(second)
+                self.assertEqual(second.get("value"), density)
+                if geometry is None:
+                    geometry = model
+                else:
+                    self.assertEqual(model, geometry)
+        with self.assertRaises(ValueError):
+            create("900%")
