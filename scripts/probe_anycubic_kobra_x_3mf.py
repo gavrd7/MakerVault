@@ -519,8 +519,10 @@ def probe_flush_matrix_controls(home, machine, process, candidates, version):
                     print("Anycubic flush experiment unavailable:",
                           placement, flush, type(exc).__name__, str(exc)[:200],
                           flush=True)
-                    if placement == "process":
-                        return False
+                    # Failure of the existing process-level injection is
+                    # precisely why the alternate project-level encoding
+                    # deserves testing. Record failure, then continue with
+                    # that independent experiment.
                     break
         if len(measurements) != 2:
             continue
