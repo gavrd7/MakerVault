@@ -625,8 +625,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            # A health probe may disconnect while cold engine verification runs.
+            # The registry checks still complete; do not emit a socket traceback.
+            return
 
     def do_GET(self):
         if self.path != "/health":

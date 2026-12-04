@@ -794,6 +794,27 @@ class SliceJobApiTests(TestCase):
                 self.assertTrue(response.json()["deployment_enabled"])
                 self.assertTrue(response.json()["worker_configured"])
 
+    def test_engine_inventory_distinguishes_unreachable_worker_from_empty_worker(self):
+        from unittest.mock import patch
+        self.client.force_login(self.owner)
+        url = "/api/printing/slicer/engines/"
+        digest = "sha256:" + "a" * 64
+        with patch.dict("os.environ", {
+            "MAKERVAULT_SLICER_WORKER_URL": "http://slicer-worker:8088",
+            "MAKERVAULT_SLICER_WORKER_IMAGE": digest,
+            "MAKERVAULT_SLICER_ENGINE_IMAGE_DIGEST": digest,
+            "MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091",
+        }):
+            with patch("core.slicer_execution.health", side_effect=ValueError("DNS failed")):
+                result = self.client.get(url).json()
+                self.assertEqual(result["worker_status"], "unreachable")
+                self.assertTrue(all(row["status"] == "unknown" for row in result["engines"]))
+            with patch("core.slicer_execution.health", return_value={"ready": True, "engines": {}}):
+                result = self.client.get(url).json()
+                self.assertEqual(result["worker_status"], "ready")
+                self.assertFalse(result["worker_configured"])
+                self.assertTrue(all(row["status"] != "unknown" for row in result["engines"]))
+
     def test_read_only_mesh_inspection_requires_ownership_and_valid_stl(self):
         from django.core.files.base import ContentFile
         stl = (b"solid sample\nfacet normal 0 0 1\nouter loop\n"

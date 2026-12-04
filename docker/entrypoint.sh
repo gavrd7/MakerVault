@@ -171,6 +171,9 @@ fi
 
 cd /app/backend
 
+# Docker daemon restarts do not re-evaluate Compose dependency health gates.
+gosu makervault python manage.py wait_for_database
+
 echo "Applying database migrations..."
 gosu makervault python manage.py migrate --noinput
 gosu makervault python manage.py seed_roles

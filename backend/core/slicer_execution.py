@@ -159,13 +159,15 @@ def _execution_printer_profile(printer_profile, resolved_printer, resolved_proce
     ).encode("utf-8")
 
 
-def verified_installation():
+def verified_installation(*, diagnostic=None):
     """Fail closed for each independently approved engine in the shared worker.
 
     Legacy single-engine settings remain supported. Multi-engine approval requires
     a pinned image reference (registry digest or local image ID) and exact hashes.
     The API only reports an engine available when that exact entry is healthy.
     """
+    if diagnostic is not None:
+        diagnostic["status"] = "configuration_invalid"
     digest = os.environ.get("MAKERVAULT_SLICER_ENGINE_IMAGE_DIGEST", "")
     image_ref = os.environ.get("MAKERVAULT_SLICER_WORKER_IMAGE", "")
     if (
@@ -196,9 +198,15 @@ def verified_installation():
     try:
         worker = health()
     except (ValueError, SlicerWorkerError):
+        if diagnostic is not None:
+            diagnostic["status"] = "unreachable"
         return {}
     if not worker.get("ready"):
+        if diagnostic is not None:
+            diagnostic["status"] = "not_ready"
         return {}
+    if diagnostic is not None:
+        diagnostic["status"] = "ready"
     health_engines = worker.get("engines") or {}
     # Compatible with the original single-engine health response.
     if not health_engines and worker.get("engine") and worker.get("version"):

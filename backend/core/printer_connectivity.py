@@ -1033,6 +1033,9 @@ def poll_creality_local(endpoint_url: str, config: dict | None = None) -> dict:
     del config
     try:
         payload = asyncio.run(_fetch_creality_status(endpoint_url))
+    except PrinterConnectionError:
+        # Preserve the adapter's actionable network/protocol diagnostic.
+        raise
     except RuntimeError as exc:
         raise PrinterConnectionError("MakerVault could not start the Creality telemetry reader.") from exc
     return normalise_creality_snapshot(payload)

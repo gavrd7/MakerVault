@@ -194,3 +194,14 @@ test("WebRTC camera recreates its session when Safari returns from background", 
   assert.match(player, /window\.removeEventListener\("focus", restart\)/);
   assert.match(player, /now - lastResume < 1500/);
 });
+
+
+test("camera setup renders labels for discovered and saved camera modes", () => {
+  const source = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src/components/PrinterCamera.jsx"), "utf8");
+  const declaration = source.match(/const LABELS = (\{[^}]+\});/);
+  assert.ok(declaration, "Camera mode labels must be defined before rendering");
+  const labels = JSON.parse(declaration[1].replace(/(\w+):/g, '"$1":').replace(/,\s*}/, "}"));
+  for (const mode of ["snapshot", "mjpeg", "creality_webrtc"]) assert.ok(labels[mode]);
+  assert.match(source, /candidates\.map[\s\S]*?LABELS\[item\.mode\] \|\| item\.mode/);
+  assert.match(source, /Array\.isArray\(result\.candidates\)/);
+});
