@@ -9,6 +9,7 @@ import { threeMfGeometryToStl } from "./slicer3mfGeometry";
 import SlicerPrepareWorkspace from "./SlicerPrepareWorkspace";
 import {movePrintablesPreservingVolumes} from "./slicerPlateVolumeTransfers.js";
 import {canonicalPlate, hydratePlateObjects, updateCanonicalPlate} from "./slicerPlateVolumes.js";
+import {anycubicIndependentLayerSchedules} from "./slicerAnycubicLayers.js";
 import SlicerEngineChoices from "./SlicerEngineChoices";
 import SlicerEngineManager from "./SlicerEngineManager";
 import SlicerBedTypePicker from "./SlicerBedTypePicker";
@@ -1108,6 +1109,17 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           objects.some(item=>item.colour_paint?.palette?.length===3 &&
             item.variable_layer_profile?.bands?.length))) {
       setError("Elegoo four-colour variable layers require Prime tower to be disabled in Process settings.");
+      return;
+    }
+    // Mirror the worker's explicit-off qualification for two painted Kobra X
+    // models with independent variable-layer schedules. This is guidance,
+    // never an automatic mutation of the selected user's process preset.
+    if (sliceNow && offlineMultiMaterial && form.engine==="anycubicslicernext" &&
+        (mode==="all" ? projectPlates.map(plate=>plate.objects) : [plateObjects]).some(models =>
+          models.length===2 && models.every(model=>model.colour_paint?.regions?.length) &&
+          anycubicIndependentLayerSchedules(models)) &&
+        String(processOverrides.enable_prime_tower ?? "")!=="0") {
+      setError("Anycubic independently painted models with different layer heights require Enable prime tower = Off in Process settings before slicing.");
       return;
     }
     const elegooCombinedSupport = offlineMultiMaterial &&
