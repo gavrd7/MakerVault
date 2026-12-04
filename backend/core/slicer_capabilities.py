@@ -244,6 +244,18 @@ def native_capabilities(engine, version):
                        "single-model test slices. Printer upload is disabled until "
                        "real G-code layer transitions are verified."),
         }
+    # Historical real-binary evidence is not proof for a different release.
+    # Alternate versions may attempt the same native contracts, with the
+    # existing per-job output audits, but must not inherit verified status.
+    evidence_versions = {"prusaslicer": "2.9.7", "snapmakerorca": "2.4.1",
+                         "elegooslicer": "1.5.3.5"}
+    if engine in evidence_versions and version != evidence_versions[engine]:
+        for entry in result.values():
+            if entry["status"] == "verified":
+                entry["status"] = "test_only"
+                entry["reason"] = ("Native contract available for this release; "
+                                   "exact-release acceptance remains outstanding. "
+                                   + entry["reason"])
     return result
 
 
