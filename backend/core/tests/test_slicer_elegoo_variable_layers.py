@@ -62,8 +62,8 @@ class NativeElegooCombinedPaintAndVariableLayerEligibilityTests(SimpleTestCase):
                         self.assertIsNone(eligible_elegoo_paint_layers(
                             [{**item, **change}], version="1.5.3.5",
                             multimaterial=False))
-                self.assertIsNone(eligible_elegoo_paint_layers(
-                    [item], version="1.5.3.4", multimaterial=False))
+                self.assertEqual(eligible_elegoo_paint_layers(
+                    [item], version="1.5.3.4", multimaterial=False), channel)
                 self.assertIsNone(eligible_elegoo_paint_layers(
                     [item], version="1.5.3.5", multimaterial=True))
                 self.assertIsNone(eligible_elegoo_paint_layers(
