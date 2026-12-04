@@ -285,6 +285,7 @@ def audit_four_colour_painted_cube(raw, *, min_moves=10):
     x = y = 0.0
     last_e = {}
     hits = {tool: 0 for tool in range(4)}
+    unexpected_model_tool_moves = 0
     for rawline in lines:
         code = rawline.partition(";")[0].strip().upper()
         selected = TOOL.fullmatch(code)
@@ -321,11 +322,19 @@ def audit_four_colour_painted_cube(raw, *, min_moves=10):
             if absolute_e:
                 last_e[active] = extrusion
             delta = extrusion - previous if absolute_e else extrusion
-            if (active in hits and 0 < delta < 1000
+            if (0 < delta < 1000
                     and abs(x-before_x) + abs(y-before_y) >= 0.01
                     and all(65 <= px <= 85 for px in (x, before_x))
                     and all(100 <= py <= 120 for py in (y, before_y))):
-                hits[active] += 1
+                if active in hits:
+                    hits[active] += 1
+                else:
+                    # A surprise T4/T5+ inside the model is not harmless:
+                    # correct T0..T3 extrusion does not erase a fifth material.
+                    unexpected_model_tool_moves += 1
+    if unexpected_model_tool_moves:
+        raise WorkerError(
+            "Anycubic native four-colour output contains an unexpected model material.")
     if any(moves < min_moves for moves in hits.values()):
         raise WorkerError(
             "Anycubic native four-colour G-code lacks all four source-local deposits.")
