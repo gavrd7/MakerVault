@@ -128,7 +128,10 @@ OPERATIONS = {}
 LOCK = Lock()
 MAX_OPERATIONS = 50
 RELEASE_CACHE = {"time": 0.0, "items": []}
-RELEASE_CACHE_SECONDS = 600
+RELEASE_CACHE_SECONDS = 6 * 60 * 60
+RELEASE_FAILURE_CACHE_SECONDS = 15 * 60
+APPIMAGE_EXTRACTION_TIMEOUT = 900
+ENGINE_CLI_TIMEOUT = 180
 CATALOGUE_REFRESH_LOCK = Lock()
 CATALOGUE_HTTP_LOCK = Lock()
 CATALOGUE_REFRESHING = False
@@ -203,7 +206,7 @@ def _request(url, *, timeout=12):
             except (TypeError, ValueError):
                 reset, retry = 0, 0
             now = time.time()
-            GITHUB_RETRY_AT = now + min(3600, max(60, reset - now, retry))
+            GITHUB_RETRY_AT = now + max(60, reset - now, retry)
             LOGGER.warning("GitHub release discovery rate limited; pausing API requests.")
         raise
 
@@ -219,9 +222,14 @@ def _catalogue_background_refresh():
         # Cache a failed attempt briefly rather than spawn a thread per poll.
         with LOCK:
             RELEASE_CACHE["time"] = time.monotonic()
+            RELEASE_CACHE["failed"] = True
     finally:
         with CATALOGUE_HTTP_LOCK:
             CATALOGUE_REFRESHING = False
+
+
+def _catalogue_cache_seconds():
+    return RELEASE_FAILURE_CACHE_SECONDS if RELEASE_CACHE.get("failed") else RELEASE_CACHE_SECONDS
 
 
 def catalogue_response():
@@ -230,7 +238,7 @@ def catalogue_response():
     with CATALOGUE_HTTP_LOCK:
         with LOCK:
             fresh = (RELEASE_CACHE["time"] > 0 and
-                     time.monotonic() - RELEASE_CACHE["time"] < RELEASE_CACHE_SECONDS)
+                     time.monotonic() - RELEASE_CACHE["time"] < _catalogue_cache_seconds())
             rows = list(RELEASE_CACHE["items"])
             failed = RELEASE_CACHE.get("failed", False)
         if not fresh and not CATALOGUE_REFRESHING:
@@ -241,7 +249,7 @@ def catalogue_response():
         if CATALOGUE_REFRESHING:
             return {"releases": list(CATALOGUE_PARTIAL), "status": "refreshing"}
         return {"releases": rows, "status": (
-            "unavailable" if CATALOGUE_REFRESH_FAILED or failed else "available" if rows else "empty")}
+            "available" if rows else "unavailable" if CATALOGUE_REFRESH_FAILED or failed else "empty")}
 
 
 def release_catalogue():
@@ -255,7 +263,7 @@ def _refresh_release_catalogue():
     if platform.machine() not in {"x86_64", "AMD64"}:
         return []
     with LOCK:
-        if RELEASE_CACHE["time"] > 0 and time.monotonic() - RELEASE_CACHE["time"] < RELEASE_CACHE_SECONDS:
+        if RELEASE_CACHE["time"] > 0 and time.monotonic() - RELEASE_CACHE["time"] < _catalogue_cache_seconds():
             return list(RELEASE_CACHE["items"])
     releases = []
     failed_engines = set()
@@ -265,7 +273,9 @@ def _refresh_release_catalogue():
     for engine, repo in sorted(SUPPORTED.items(), key=lambda item: item[0] == "prusaslicer"):
         with CATALOGUE_HTTP_LOCK:
             if CATALOGUE_REFRESHING:
-                CATALOGUE_PARTIAL[:] = releases
+                identities = {(row["engine"], row["version"]) for row in releases}
+                CATALOGUE_PARTIAL[:] = releases + [row for row in previous
+                    if (row["engine"], row["version"]) not in identities]
         if engine == "prusaslicer":
             # This is a signed OSTree commit identity, not an archive hash.
             # Never advertise the deleted MakerVault-built Prusa release.
@@ -686,9 +696,9 @@ def _install(op_id, release):
                     cwd=stage, env={"HOME": str(stage), "TMPDIR": str(stage),
                                     "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                    stderr=subprocess.PIPE, timeout=180, check=False)
+                    stderr=subprocess.PIPE, timeout=APPIMAGE_EXTRACTION_TIMEOUT, check=False)
         except subprocess.TimeoutExpired as exc:
-            raise ValueError("AppImage extraction timed out after 180 seconds.") from exc
+            raise ValueError(f"AppImage extraction timed out after {APPIMAGE_EXTRACTION_TIMEOUT} seconds.") from exc
         except OSError as exc:
             raise ValueError(
                 f"AppImage extraction could not start ({type(exc).__name__}, errno {exc.errno})."
@@ -719,9 +729,9 @@ def _install(op_id, release):
                      "SSL_CERT_FILE": "/etc/ssl/certs/ca-certificates.crt"},
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
-                timeout=45 if engine == "bambustudio" else 18, check=False)
+                timeout=ENGINE_CLI_TIMEOUT, check=False)
         except subprocess.TimeoutExpired as exc:
-            raise ValueError("Engine CLI headless check timed out.") from exc
+            raise ValueError(f"Engine CLI headless check timed out after {ENGINE_CLI_TIMEOUT} seconds.") from exc
         except OSError as exc:
             raise ValueError(
                 f"Engine CLI could not start ({type(exc).__name__}, errno {exc.errno})."
