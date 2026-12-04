@@ -24,6 +24,7 @@ on:
       - "slicer_worker/tests/test_anycubic_*.py"
       - "scripts/probe_anycubic_*.py"
       - "slicer_worker/orca_runner.py"
+      - "slicer_worker/modifier_3mf_validation.py"
       - "slicer_worker/three_mf_validation.py"
       - "slicer_worker/material_gcode_audit.py"
       - ".github/workflows/anycubic-official-linux-probe.yml"
@@ -48,6 +49,7 @@ jobs:
             slicer_worker.tests.test_anycubic_worker_contract \
             slicer_worker.tests.test_anycubic_process_contract \
             slicer_worker.tests.test_anycubic_native_project \
+            slicer_worker.tests.test_anycubic_painted_modifier_validator \
             slicer_worker.tests.test_anycubic_native_command \
             slicer_worker.tests.test_anycubic_inert_scripts \
             slicer_worker.tests.test_anycubic_material_audit \
