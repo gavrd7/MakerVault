@@ -128,7 +128,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
             not 1 <= native_timeout_seconds <= 10800):
         raise SlicerWorkerError("Invalid native slice timeout.")
     if orca_streamed_plate and (orca_streamed_plate is not True
-            or engine != "orcaslicer" or version != "2.5.0"
+            or engine != "orcaslicer"
             or model_format != "3mf" or any((
                 filament_profiles is not None,
                 creality_model_stls is not None,
@@ -176,7 +176,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
             prusa_offline_multi_colour)) > 1:
         raise SlicerWorkerError("Conflicting native Prusa worker contracts.")
     if prusa_offline_xl is not None:
-        if (engine != "prusaslicer" or version != "2.9.7" or
+        if (engine != "prusaslicer" or
                 model_format != "3mf" or not isinstance(prusa_offline_xl, dict)
                 or set(prusa_offline_xl) != {"tools"} or
                 prusa_offline_mmu is not None or
@@ -192,7 +192,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
             raise SlicerWorkerError("Invalid offline Prusa XL material tool selection.")
         payload["prusa_offline_xl"]={"tools":list(tools)}
     if prusa_offline_mmu is not None:
-        if (engine != "prusaslicer" or version != "2.9.7" or
+        if (engine != "prusaslicer" or
                 model_format != "3mf" or not isinstance(prusa_offline_mmu, dict)
                 or set(prusa_offline_mmu) != {"tools", "tower"}
                 or prusa_offline_xl is not None
@@ -217,7 +217,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         if details is None:
             continue
         required = set() if independent else {"tower"}
-        if (engine != "prusaslicer" or version != "2.9.7" or
+        if (engine != "prusaslicer" or
                 model_format != "3mf" or not isinstance(details, dict) or
                 set(details) not in (required | {"tool"}, required | {"tools"}) or
                 any((filament_profiles is not None, creality_model_stls is not None,
@@ -248,7 +248,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         payload[field] = selection
     if prusa_offline_multi_colour is not None:
         selected=prusa_offline_multi_colour
-        if (engine!="prusaslicer" or version!="2.9.7" or
+        if (engine!="prusaslicer" or
                 model_format!="3mf" or not isinstance(selected,dict) or
                 set(selected)!={"tools","tower"} or
                 not isinstance(selected["tools"],(tuple,list)) or
@@ -271,7 +271,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
             "tools":list(selected["tools"]),"tower":list(selected["tower"]) if selected["tower"] is not None else None}
     if creality_placed_stl:
         if (creality_placed_stl is not True or engine != "crealityprint"
-                or not re.fullmatch(r"7\.3\.[1-9][0-9]*", version) or model_format != "stl"
+                or model_format != "stl"
                 or any((filament_profiles is not None, creality_model_stls is not None,
                         creality_tool_ids is not None, creality_native_project,
                         native_modifier_project, prusa_placed_stl,
@@ -282,7 +282,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         payload["creality_model_raw_sha256"] = hashlib.sha256(model).hexdigest()
     if prusa_placed_stl:
         if (prusa_placed_stl is not True or engine != "prusaslicer"
-                or version != "2.9.7" or model_format != "stl"
+                or model_format != "stl"
                 or filament_profiles is not None or native_modifier_project
                 or creality_native_project or creality_model_stls is not None
                 or creality_tool_ids is not None):
@@ -290,7 +290,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         payload["prusa_placed_stl"] = True
     if elegoo_seam_negative_project:
         if (elegoo_seam_negative_project is not True or not native_modifier_project
-                or engine != "elegooslicer" or version != "1.5.3.5"
+                or engine != "elegooslicer"
                 or model_format != "3mf" or filament_profiles is not None
                 or elegoo_seam_modifier_project or elegoo_colour_layer_project
                 or snapmaker_painted_project or elegoo_colour_support_project
@@ -301,7 +301,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         payload["elegoo_seam_negative_project"] = True
     if elegoo_seam_modifier_project:
         if (elegoo_seam_modifier_project is not True or not native_modifier_project
-                or engine != "elegooslicer" or version != "1.5.3.5"
+                or engine != "elegooslicer"
                 or model_format != "3mf" or filament_profiles is not None
                 or snapmaker_painted_project or elegoo_colour_support_project
                 or elegoo_colour_semantic_project is not None
@@ -352,7 +352,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         ]
     if snapmaker_painted_project:
         if (snapmaker_painted_project is not True or engine != "snapmakerorca"
-                or version != "2.4.1" or model_format != "3mf"
+                or model_format != "3mf"
                 or not isinstance(filament_profiles,(list,tuple))
                 or not 2 <= len(filament_profiles) <= 4
                 or creality_native_project or native_modifier_project
@@ -361,7 +361,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         payload["snapmaker_painted_project"] = True
     if elegoo_multi_support_project:
         if (elegoo_multi_support_project is not True
-                or engine != "elegooslicer" or version != "1.5.3.5"
+                or engine != "elegooslicer"
                 or model_format != "3mf" or filament_profiles is not None
                 or native_modifier_project or snapmaker_painted_project
                 or elegoo_colour_support_project or creality_native_project
@@ -371,7 +371,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         payload["elegoo_multi_support_project"] = True
     if elegoo_multi_semantic_project:
         if (elegoo_multi_semantic_project is not True
-                or engine != "elegooslicer" or version != "1.5.3.5"
+                or engine != "elegooslicer"
                 or model_format != "3mf" or filament_profiles is not None
                 or native_modifier_project or snapmaker_painted_project
                 or elegoo_multi_support_project or elegoo_colour_support_project
@@ -384,7 +384,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         payload["elegoo_multi_semantic_project"] = True
     if elegoo_colour_semantic_project is not None:
         if (elegoo_colour_semantic_project not in ("seam", "fuzzy")
-                or engine != "elegooslicer" or version != "1.5.3.5"
+                or engine != "elegooslicer"
                 or model_format != "3mf" or not isinstance(filament_profiles, (list, tuple))
                 or len(filament_profiles) != 2 or native_modifier_project or snapmaker_painted_project
                 or elegoo_colour_support_project or elegoo_multi_support_project
@@ -393,7 +393,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         payload["elegoo_colour_semantic_project"] = elegoo_colour_semantic_project
     if elegoo_colour_layer_project:
         if (elegoo_colour_layer_project is not True
-                or engine != "elegooslicer" or version != "1.5.3.5"
+                or engine != "elegooslicer"
                 or model_format != "3mf"
                 or not isinstance(filament_profiles, (list, tuple))
                 or len(filament_profiles) not in (2, 4) or native_modifier_project
@@ -406,7 +406,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         payload["elegoo_colour_layer_project"] = True
     if elegoo_colour_support_project:
         if (elegoo_colour_support_project is not True
-                or engine != "elegooslicer" or version != "1.5.3.5"
+                or engine != "elegooslicer"
                 or model_format != "3mf"
                 or not isinstance(filament_profiles, (tuple, list))
                 or len(filament_profiles) not in (2, 4)
