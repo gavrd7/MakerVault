@@ -39,7 +39,7 @@ def report(first: dict[str, str], second: dict[str, str]) -> str:
     for path in libraries:
         a, b = first.get(path), second.get(path)
         state = "identical" if a and b and a == b else ("different" if a and b else "one version only")
-        lines.append(f"| \`{path}\` | {a or 'absent'} | {b or 'absent'} | {state} |")
+        lines.append(f"| `{path}` | {a or 'absent'} | {b or 'absent'} | {state} |")
     lines.extend([
         "",
         "The absence of an explicit licence-named file is **not** proof that a",
