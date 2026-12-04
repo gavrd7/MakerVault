@@ -85,6 +85,7 @@ def engine_operations(request):
         releases, connected, rollback_available = [], False, False
         installed = {}
         catalogue_status = "not_checked"
+        github_retry_at = None
         if enabled:
             try:
                 report = installer_request("GET", "/status")
@@ -98,6 +99,9 @@ def engine_operations(request):
                 try:
                     catalogue = installer_request("GET", "/catalog")
                     releases = catalogue.get("releases", [])
+                    reset = catalogue.get("github_retry_at")
+                    if type(reset) is int and 0 < reset < 4102444800:
+                        github_retry_at = reset
                     reported_status = catalogue.get("status")
                     catalogue_status = (reported_status if reported_status in
                                         {"refreshing", "available", "empty", "unavailable"}
@@ -120,6 +124,7 @@ def engine_operations(request):
             "host_updater_connected": connected,
             "installer_configured": enabled,
             "catalogue_status": catalogue_status,
+            "github_retry_at": github_retry_at,
             "installation_available": bool(connected and releases),
             "rollback_available": bool(connected and rollback_available),
             "installation_note": "Downloads and integrity checks run automatically. New installations and updates require a matching reviewed official profile catalogue.",
