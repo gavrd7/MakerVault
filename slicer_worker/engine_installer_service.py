@@ -231,16 +231,17 @@ def catalogue_response():
         with LOCK:
             fresh = (RELEASE_CACHE["time"] > 0 and
                      time.monotonic() - RELEASE_CACHE["time"] < RELEASE_CACHE_SECONDS)
-            rows = list(RELEASE_CACHE["items"]) if fresh else []
+            rows = list(RELEASE_CACHE["items"])
+            failed = RELEASE_CACHE.get("failed", False)
         if not fresh and not CATALOGUE_REFRESHING:
-            CATALOGUE_PARTIAL.clear()
+            CATALOGUE_PARTIAL[:] = rows
             CATALOGUE_REFRESH_FAILED = False
             CATALOGUE_REFRESHING = True
             Thread(target=_catalogue_background_refresh, daemon=True).start()
         if CATALOGUE_REFRESHING:
             return {"releases": list(CATALOGUE_PARTIAL), "status": "refreshing"}
         return {"releases": rows, "status": (
-            "unavailable" if CATALOGUE_REFRESH_FAILED else "available" if rows else "empty")}
+            "unavailable" if CATALOGUE_REFRESH_FAILED or failed else "available" if rows else "empty")}
 
 
 def release_catalogue():
@@ -257,6 +258,9 @@ def _refresh_release_catalogue():
         if RELEASE_CACHE["time"] > 0 and time.monotonic() - RELEASE_CACHE["time"] < RELEASE_CACHE_SECONDS:
             return list(RELEASE_CACHE["items"])
     releases = []
+    failed_engines = set()
+    with LOCK:
+        previous = list(RELEASE_CACHE["items"])
     # Slow signed Flathub history must not hide independent GitHub releases.
     for engine, repo in sorted(SUPPORTED.items(), key=lambda item: item[0] == "prusaslicer"):
         with CATALOGUE_HTTP_LOCK:
@@ -268,6 +272,7 @@ def _refresh_release_catalogue():
             try:
                 releases.extend(discover_official_prusa_versions(STORE))
             except (OSError, ValueError):
+                failed_engines.add(engine)
                 # Other slicer engines remain discoverable if Flathub is
                 # temporarily offline or the supported Flatpak is absent.
                 pass
@@ -280,13 +285,16 @@ def _refresh_release_catalogue():
                 with _request(url) as response:
                     raw = response.read(8 * 1024 * 1024 + 1)
                 if len(raw) > 8 * 1024 * 1024:
+                    failed_engines.add(engine)
                     continue
                 documents = json.loads(raw)
             except (OSError, ValueError, urllib.error.URLError):
+                failed_engines.add(engine)
                 continue
             if isinstance(documents, dict):
                 documents = [documents]
             if not isinstance(documents, list):
+                failed_engines.add(engine)
                 continue
             for release in documents[:30]:
                 if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
@@ -335,11 +343,14 @@ def _refresh_release_catalogue():
                 with _request(f"https://api.github.com/repos/{repo}/releases?per_page=100") as response:
                     raw = response.read(8 * 1024 * 1024 + 1)
                 if len(raw) > 8 * 1024 * 1024:
+                    failed_engines.add(engine)
                     continue
                 documents = json.loads(raw)
             except (OSError, ValueError, urllib.error.URLError):
+                failed_engines.add(engine)
                 continue
             if not isinstance(documents, list):
+                failed_engines.add(engine)
                 continue
             seen_versions = set()
             for release in documents:
@@ -390,11 +401,14 @@ def _refresh_release_catalogue():
                 with _request(f"https://api.github.com/repos/{repo}/releases?per_page=100") as response:
                     raw = response.read(8 * 1024 * 1024 + 1)
                 if len(raw) > 8 * 1024 * 1024:
+                    failed_engines.add(engine)
                     continue
                 documents = json.loads(raw)
             except (OSError, ValueError, urllib.error.URLError):
+                failed_engines.add(engine)
                 continue
             if not isinstance(documents, list):
+                failed_engines.add(engine)
                 continue
             seen_versions = set()
             for release in documents:
@@ -480,6 +494,7 @@ def _refresh_release_catalogue():
                             "source": "makervault-reviewed-release",
                         })
             except (OSError, ValueError, urllib.error.URLError):
+                failed_engines.add(engine)
                 pass
             for version, approved_digest in APPROVED_ORCA.items():
                 tag = "v" + version
@@ -489,6 +504,7 @@ def _refresh_release_catalogue():
                     with _request(url) as response:
                         release = json.load(response)
                 except (OSError, ValueError, urllib.error.URLError):
+                    failed_engines.add(engine)
                     continue
                 if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
                     continue
@@ -517,6 +533,7 @@ def _refresh_release_catalogue():
             if not isinstance(data, list):
                 raise ValueError("Invalid upstream release catalogue.")
         except (OSError, ValueError, urllib.error.URLError) as exc:
+            failed_engines.add(engine)
             LOGGER.warning("Release discovery failed for %s (%s); continuing with other engines.",
                            engine, type(exc).__name__)
             continue
@@ -547,7 +564,12 @@ def _refresh_release_catalogue():
                     "asset_size": asset["size"],
                 })
                 break
+    # Retain previously verified identities only for providers that failed.
+    identities = {(row["engine"], row["version"]) for row in releases}
+    releases.extend(row for row in previous if row["engine"] in failed_engines
+                    and (row["engine"], row["version"]) not in identities)
     with LOCK:
+        RELEASE_CACHE["failed"] = bool(failed_engines)
         RELEASE_CACHE["items"] = list(releases)
         RELEASE_CACHE["time"] = time.monotonic()
     return releases
