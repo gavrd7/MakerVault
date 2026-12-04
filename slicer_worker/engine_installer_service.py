@@ -478,6 +478,12 @@ def _reviewed_rate_limit_fallback():
         ("crealityprint", "7.3.2", "v7.3.2",
          "CrealityPrint-V7.3.2.6412-x86_64-Release.AppImage",
          "8bb5dc45a8dc5a3cbc8def89cfb8e36fcd19c839b77e9e8b622d97624b0ff05a", 194304504),
+        ("bambustudio", "02.08.02.61", "v02.08.02.61",
+         "BambuStudio_ubuntu24.04-v02.08.02.61-20260820225108.AppImage",
+         "d501b103fac5424513ec0e8d6bc145fb30719de2c7d94d7320d723740c81a7fd", 230025720),
+        ("bambustudio", "02.09.02.62", "v02.09.02.62",
+         "BambuStudio_ubu24-v02.09.02.62-20261124164959.AppImage",
+         "01a9d25179df6495ecb3d402628232b31a10cff1f8991f052988383adf680eea", 188738040),
         ("bambustudio", BAMBU_VERSION, "v" + BAMBU_VERSION,
          BAMBU_ASSET, BAMBU_APPIMAGE_SHA256, 255822328),
         ("orcaslicer", "2.4.2", "v2.4.2",
@@ -485,8 +491,14 @@ def _reviewed_rate_limit_fallback():
          APPROVED_ORCA["2.4.2"], 137759224),
         ("orcaslicer", REVIEWED_ORCA_253_VERSION, REVIEWED_ORCA_253_TAG,
          REVIEWED_ORCA_253_ASSET, REVIEWED_ORCA_253_SHA256, 215177720),
+        ("snapmakerorca", "2.4.0", "v2.4.0",
+         "Snapmaker_Orca_Linux_AppImage_Ubuntu2404_V2.4.0.AppImage",
+         "410338565babf59640d082fae39c1c327034eb98883b597d740eaa587c89b75e", 131983864),
         ("snapmakerorca", SNAPMAKER_VERSION, "v" + SNAPMAKER_VERSION,
          SNAPMAKER_ASSET, SNAPMAKER_SHA256, SNAPMAKER_SIZE),
+        ("elegooslicer", "1.5.3.4", "v1.5.3.4",
+         "ElegooSlicer_Linux_V1.5.3.4.AppImage",
+         "5f7a31d6da5700f75d9b6aa0c8135a8cffdb210afd7f0eb59de7930104c5b323", 153848312),
         ("elegooslicer", ELEGOO_VERSION, "v" + ELEGOO_VERSION,
          ELEGOO_ASSET, ELEGOO_SHA256, ELEGOO_SIZE),
     )
@@ -497,7 +509,7 @@ def _reviewed_rate_limit_fallback():
         row = {
             "engine": engine, "version": version, "bundle_sha256": digest,
             "bundle_url": f"https://github.com/{repo}/releases/download/{tag}/{asset}",
-            "binary_sha256": (BAMBU_RUNTIME_SHA256 if engine == "bambustudio"
+            "binary_sha256": (BAMBU_RUNTIME_SHA256 if engine == "bambustudio" and version == BAMBU_VERSION
                               else digest if engine in {"orcaslicer", "crealityprint"} else None),
             "architecture": "linux/amd64", "asset_size": size,
             "notes": "Reviewed release metadata (GitHub rate-limit fallback)",
@@ -589,7 +601,7 @@ def _refresh_release_catalogue():
                         continue
                     name = item.get("name", "")
                     if not isinstance(name, str) or not re.fullmatch(
-                            r"BambuStudio_ubu24-v" + re.escape(version) + r"-[0-9]{8,14}\.AppImage", name):
+                            r"BambuStudio_(?:ubu24|ubuntu-?24\\.04)[-_]v" + re.escape(version) + r"-[0-9]{8,14}\.AppImage", name):
                         continue
                     digest = item.get("digest")
                     expected_url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
