@@ -135,11 +135,11 @@ def deposited_segments(raw):
                 yield before, after, delta
 
 
-def audit_variable_layer_cube(raw):
+def audit_variable_layer_cube(raw, *, x_offset=0):
     """Measure deposited layer spacings inside the 20mm fixture, not Z hops."""
     levels = sorted({round(b[2], 4) for a, b, _ in deposited_segments(raw)
                      if abs(a[2]-b[2]) < 1e-5
-                     and all(65 <= p[0] <= 85 and 100 <= p[1] <= 120 for p in (a,b))
+                     and all(65 + x_offset <= p[0] <= 85 + x_offset and 100 <= p[1] <= 120 for p in (a,b))
                      and 0 < b[2] <= 20.01})
     lower = [round(b-a, 3) for a,b in zip(levels,levels[1:]) if 1 <= a < b <= 8.5]
     upper = [round(b-a, 3) for a,b in zip(levels,levels[1:]) if 10 <= a < b <= 19.5]
@@ -342,3 +342,57 @@ def audit_four_colour_painted_cube(raw, *, min_moves=10):
     return {"source_cube_positive_xy_moves_by_tool": hits,
             "physical_ace_mapping_verified": False,
             "facet_boundary_quality_verified": False}
+
+def audit_multi_painted_cubes(raw, *, min_moves=10):
+    """Require actual model-local XY motion from each disjoint two-tool palette."""
+    if (not isinstance(raw, bytes) or not 0 < len(raw) <= 64 * 1024 * 1024
+            or type(min_moves) is not int or not 1 <= min_moves <= 1000):
+        raise WorkerError("Invalid native multi-painted fixture.")
+    try:
+        lines = raw.decode("utf-8").splitlines()
+    except UnicodeDecodeError as exc:
+        raise WorkerError("Invalid native multi-painted G-code encoding.") from exc
+    if len(lines) > 1_500_000:
+        raise WorkerError("Native multi-painted G-code exceeds line limit.")
+    active = None
+    absolute_xy = absolute_e = True
+    x = y = e = 0.0
+    hits = [{0: 0, 1: 0}, {2: 0, 3: 0}]
+    for line in lines:
+        code = line.partition(";")[0].strip().upper()
+        selected = TOOL.fullmatch(code)
+        if selected:
+            active = int(selected.group(1))
+            continue
+        op = code.split(None, 1)[0] if code else ""
+        if op == "G90":
+            absolute_xy = True
+        elif op == "G91":
+            absolute_xy = False
+        elif op == "M82":
+            absolute_e = True
+        elif op == "M83":
+            absolute_e = False
+        elif op in ("G92", "G0", "G00", "G1", "G01"):
+            vals = {key: float(value) for key, value in AXIS.findall(code)}
+            if any(not math.isfinite(v) for v in vals.values()):
+                raise WorkerError("Invalid native multi-painted coordinates.")
+            before = (x, y)
+            if "X" in vals:
+                x = vals["X"] if absolute_xy or op == "G92" else x + vals["X"]
+            if "Y" in vals:
+                y = vals["Y"] if absolute_xy or op == "G92" else y + vals["Y"]
+            delta = 0.0
+            if "E" in vals:
+                delta = vals["E"] - e if absolute_e else vals["E"]
+                e = vals["E"] if absolute_e or op == "G92" else e + vals["E"]
+            if op == "G92" or not 0 < delta < 1000 or math.dist(before, (x,y)) < .01:
+                continue
+            for i, (lo, hi) in enumerate(((65,85),(155,175))):
+                if all(lo <= px <= hi and 100 <= py <= 120 for px,py in (before,(x,y))):
+                    if active not in hits[i]:
+                        raise WorkerError("Unexpected logical material in painted model footprint.")
+                    hits[i][active] += 1
+    if any(count < min_moves for group in hits for count in group.values()):
+        raise WorkerError("Missing native painted model-local material deposition.")
+    return {"model_tool_positive_moves": hits, "physical_ace_mapping_verified": False}
