@@ -1,0 +1,76 @@
+name: Publish reviewed Orca source archives
+
+# Explicit maintainer approval only. Never replace engine binaries or deploy.
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Enter PUBLISH-REVIEWED-ORCA-SOURCE after reviewing dependency source and notices'
+        required: true
+        type: string
+      review_run:
+        description: 'Successful Review Orca source archives run ID'
+        required: true
+        type: string
+      review_record:
+        description: 'Public URL to the corresponding-source review record'
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: orca-source-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: inputs.confirmation == 'PUBLISH-REVIEWED-ORCA-SOURCE' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Validate review and download source candidates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.review_run }}
+          REVIEW_RECORD: ${{ inputs.review_record }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$REVIEW_RECORD" =~ ^https://github\.com/gavrd7/MakerVault/ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          jq -e --arg repo "$GITHUB_REPOSITORY" '.conclusion == "success" and .name == "Review Orca source archives" and .head_repository.full_name == $repo and .head_branch == "main" and (.path | startswith(".github/workflows/orca-source-review.yml"))' run.json
+          for version in 2.5.0 2.5.3; do
+            dir="review-$version"
+            gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "orca-$version-source-review" --dir "$dir"
+            archive="orca-$version-mv1-source-review.tar.gz"
+            (cd "$dir" && sha256sum -c "$archive.sha256")
+            tar -xOf "$dir/$archive" ./build/identity.txt > "$dir/identity.txt"
+            grep -Fx "version=$version" "$dir/identity.txt"
+            case "$version" in
+              2.5.0)
+                grep -Fx 'upstream=40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19' "$dir/identity.txt"
+                grep -Fx 'binary_sha256=b30b0ae933e653692cf85a493287a949215ae4c14d547a00203d16dfcadb8054' "$dir/identity.txt"
+                ;;
+              2.5.3)
+                grep -Fx 'upstream=40c05129f566f3aef354ef4f9a6b3761fc678365' "$dir/identity.txt"
+                grep -Fx 'binary_sha256=ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b' "$dir/identity.txt"
+                ;;
+            esac
+          done
+      - name: Publish dedicated source-only release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.review_run }}
+          REVIEW_RECORD: ${{ inputs.review_record }}
+        run: |
+          set -euo pipefail
+          tag="orca-reviewed-source-mv1"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Source release already exists; refusing to overwrite assets."
+            exit 1
+          fi
+          printf 'Patched Orca source reconstruction archives for MakerVault 2.5.0-mv1 and 2.5.3-mv1. See the review record for dependency source and build/install information.\n\nReview: %s\nSource review run: https://github.com/%s/actions/runs/%s\n' "$REVIEW_RECORD" "$GITHUB_REPOSITORY" "$RUN_ID" > notes.md
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Reviewed Orca source archives" --notes-file notes.md --latest=false \
+            review-2.5.0/*.tar.gz review-2.5.0/*.sha256 review-2.5.3/*.tar.gz review-2.5.3/*.sha256
