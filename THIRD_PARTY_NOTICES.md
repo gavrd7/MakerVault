@@ -79,3 +79,9 @@ The following original engine artwork is bundled locally in the MakerVault front
 
 OrcaSlicer and Creality Print names and logos identify their respective upstream products. They are not MakerVault marks, and their inclusion does not imply endorsement, sponsorship or a verified engine installation. These files retain their upstream rights and attribution; no ownership or trademark rights are asserted.
 
+
+## Bundled fonts and build-plate artwork
+
+The slicer font assets are accompanied by the MAGENTA font licence in `frontend/src/assets/slicer-fonts/LICENSE`; preserve this text with redistributed typefaces. The Creality K1/K2 starter bed textures originate from OrcaSlicer v2.4.2; see [bed asset provenance](https://github.com/gavrd7/MakerVault/blob/main/frontend/public/slicer-bed-art/README.md). Native cached bed assets retain their original source and rights. MakerVault's own artwork is separate.
+
+The bundled Orca, Creality and Prusa engine icon Git blobs match their respective upstream files at Orca commit `40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19`, Creality `v7.3.0` and Prusa `version_2.9.7`. This confirms provenance, not a blanket trademark permission. Other engine icon provenance and asset-specific terms remain under review.
