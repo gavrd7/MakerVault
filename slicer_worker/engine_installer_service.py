@@ -134,6 +134,7 @@ RELEASE_FAILURE_CACHE_SECONDS = 15 * 60
 APPIMAGE_EXTRACTION_TIMEOUT = 900
 ENGINE_CLI_TIMEOUT = 180
 CATALOGUE_REFRESH_LOCK = Lock()
+GITHUB_METADATA_LOCK = Lock()
 CATALOGUE_HTTP_LOCK = Lock()
 CATALOGUE_REFRESHING = False
 CATALOGUE_PARTIAL = []
@@ -232,9 +233,8 @@ def _set_github_token(value):
         raise ValueError("GitHub token is managed by the server environment.")
     if not isinstance(value, str) or (value and not re.fullmatch(r"[A-Za-z0-9_]{20,255}", value)):
         raise ValueError("Invalid GitHub token format.")
-    # Serialize credential changes with catalogue discovery so an in-flight
-    # anonymous rate-limit response cannot overwrite the new retry state.
-    with CATALOGUE_REFRESH_LOCK:
+    # Serialize with GitHub requests, not the potentially slow Prusa history.
+    with GITHUB_METADATA_LOCK:
         path = STORE / ".github-api-token"
         if value:
             nonce = os.urandom(12)
@@ -306,6 +306,11 @@ def _upstream_request(url, *, timeout=12):
 
 
 def _request(url, *, timeout=12):
+    with GITHUB_METADATA_LOCK:
+        return _cached_request(url, timeout=timeout)
+
+
+def _cached_request(url, *, timeout=12):
     """Persist bounded upstream metadata, re-run all release admission checks.
 
     Never cache executable bytes or accept a URL from a browser. The cache
@@ -341,7 +346,8 @@ def _request(url, *, timeout=12):
         # Do not resurrect an explicitly removed release or a forbidden origin.
         transient = (not isinstance(exc, urllib.error.HTTPError)
                      or exc.code == 429 or exc.code >= 500
-                     or (exc.code == 403 and exc.headers.get("X-RateLimit-Remaining") == "0"))
+                     or (exc.code == 403 and (exc.headers.get("X-RateLimit-Remaining") == "0"
+                                              or exc.headers.get("Retry-After"))))
         if cached is not None and transient:
             LOGGER.warning("Using cached official release metadata for %s.", url)
             return io.BytesIO(cached)
@@ -365,15 +371,14 @@ def _request(url, *, timeout=12):
 
 def _profile_metadata(source, resource):
     # Only exact official release/tag lookups, never an arbitrary proxy URL.
-    if source not in SUPPORTED.values() or not isinstance(resource, str):
+    if not isinstance(source, str) or source not in SUPPORTED.values() or not isinstance(resource, str) or len(resource) > 100:
         raise ValueError("Unsupported profile metadata source.")
     if not re.fullmatch(
             r"(?:releases/tags/|git/ref/tags/)(?:v|version_)[0-9]+(?:\\.[0-9]+){2,3}|git/tags/[a-f0-9]{40}",
             resource):
         raise ValueError("Unsupported profile metadata resource.")
-    with CATALOGUE_REFRESH_LOCK:
-        with _request(f"https://api.github.com/repos/{source}/{resource}") as response:
-            raw = response.read(2 * 1024 * 1024 + 1)
+    with _request(f"https://api.github.com/repos/{source}/{resource}") as response:
+        raw = response.read(2 * 1024 * 1024 + 1)
     if len(raw) > 2 * 1024 * 1024:
         raise ValueError("Profile metadata exceeds size limit.")
     value = json.loads(raw)
@@ -522,6 +527,18 @@ def _refresh_release_catalogue():
                 CATALOGUE_PARTIAL[:] = releases + [row for row in previous
                     if (row["engine"], row["version"]) not in identities]
         if engine == "prusaslicer":
+            # Show reviewed fallback choices before slow independent history.
+            if time.time() < GITHUB_RETRY_AT:
+                identities = {(row["engine"], row["version"]) for row in releases}
+                fallback = [row for row in _reviewed_rate_limit_fallback()
+                            if row["engine"] in failed_engines
+                            and (row["engine"], row["version"]) not in identities]
+                releases.extend(fallback)
+                with CATALOGUE_HTTP_LOCK:
+                    if CATALOGUE_REFRESHING:
+                        known = {(row["engine"], row["version"]) for row in CATALOGUE_PARTIAL}
+                        CATALOGUE_PARTIAL.extend(row for row in fallback
+                            if (row["engine"], row["version"]) not in known)
             # This is a signed OSTree commit identity, not an archive hash.
             # Never advertise the deleted MakerVault-built Prusa release.
             try:
