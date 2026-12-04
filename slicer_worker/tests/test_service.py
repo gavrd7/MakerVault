@@ -31,7 +31,7 @@ class SlicerWorkerProtocolTests(TestCase):
             with self.subTest(seconds=seconds), self.assertRaises(WorkerError):
                 _decode_payload({**payload, "slice_timeout_seconds": seconds})
 
-    def test_creality_placed_stl_is_version_scoped_and_integrity_bound(self):
+    def test_creality_placed_stl_is_engine_scoped_and_integrity_bound(self):
         import struct
         import zlib
         import hashlib
@@ -52,7 +52,7 @@ class SlicerWorkerProtocolTests(TestCase):
             {"model": base64.b64encode(zlib.compress(raw) + b"extra").decode()},
             {"creality_placed_stl": False},
             {"engine": "orcaslicer"},
-            {"engine_version": "7.3.0"},
+            {"engine_version": ""},
             {"model_format": "3mf"},
             {"native_modifier_project": True},
         ):
@@ -127,7 +127,7 @@ class SlicerWorkerProtocolTests(TestCase):
                 _decode_payload(payload)
             legacy.assert_not_called()
         for change in (
-            {"engine_version": "2.9.6"},
+            {"engine_version": ""},
             {"prusa_placed_stl": True},
             {"native_modifier_project": True},
             {"creality_native_project": True},
@@ -136,15 +136,16 @@ class SlicerWorkerProtocolTests(TestCase):
             with self.subTest(change=change), self.assertRaises(WorkerError):
                 _decode_payload({**payload, **change})
 
-    def test_prusa_placed_stl_is_opt_in_and_exactly_engine_version_scoped(self):
+    def test_prusa_placed_stl_is_opt_in_and_engine_scoped(self):
         payload = {**self.payload(), "prusa_placed_stl": True}
         decoded = _decode_payload(payload)
         self.assertTrue(decoded["prusa_placed_stl"])
+        self.assertTrue(_decode_payload({**payload, "engine_version":"2.9.8"})["prusa_placed_stl"])
         for change in (
             {"prusa_placed_stl": False},
             {"prusa_placed_stl": 1},
             {"engine": "orcaslicer"},
-            {"engine_version": "2.9.6"},
+            {"engine_version": ""},
             {"model_format": "3mf"},
             {"filament_profiles": [payload["filament_profile"]] * 2},
             {"creality_native_project": True},
@@ -154,7 +155,7 @@ class SlicerWorkerProtocolTests(TestCase):
                 with self.assertRaises(WorkerError):
                     _decode_payload({**payload, **change})
 
-    def test_creality_placed_stl_is_explicitly_version_and_engine_scoped(self):
+    def test_creality_placed_stl_is_explicitly_engine_scoped(self):
         import struct
         stl = b"fixture".ljust(80, b" ") + struct.pack(
             "<I12fH", 1, 0, 0, 1, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0)
@@ -175,7 +176,7 @@ class SlicerWorkerProtocolTests(TestCase):
             {"model": base64.b64encode(zlib.compress(stl)[:-2]).decode()},
             {"creality_placed_stl": False},
             {"engine": "orcaslicer"},
-            {"engine_version": "7.3.0"},
+            {"engine_version": ""},
             {"creality_placed_stl": 1},
             {"model_format": "3mf"},
             {"native_modifier_project": True},
