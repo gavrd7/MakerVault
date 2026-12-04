@@ -12,3 +12,9 @@
 !THIRD_PARTY_NOTICES.md
 !docs/development/orca-corresponding-source.md
 !frontend/src/assets/slicer-fonts/LICENSE
+!docker/
+!docker/licenses/
+!docker/licenses/ffmpeg-7.0.3-LICENSE.md
+!docker/licenses/ffmpeg-7.0.3-COPYING.LGPLv2.1
+!docker/licenses/ffmpeg-7.0.3-COPYING.GPLv2
+!docker/licenses/python-3.12.13-LICENSE
