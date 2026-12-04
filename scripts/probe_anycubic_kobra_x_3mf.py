@@ -1007,10 +1007,14 @@ def probe_colour_negative_region(home, machine, process, filaments, version):
                                anycubic_modifier_colour_research=True)
             raw = (work/"output.gcode").read_bytes()
             materials = verify_painted_cube_tool_regions(raw)
-            negative = audit_region_cube(raw, negative=True)
+            # Preserve quantitative evidence even when the cutter fails:
+            # a native CLI can report success yet deposit inside a hole.
+            negative = audit_region_cube(raw, negative=False)
+            negative_ok = negative["interior_mm"] <= 0.1
             print("Anycubic painted negative native toolpaths:",
-                  receipt["status"], materials, negative, flush=True)
-            return receipt["status"] == "completed"
+                  receipt["status"], materials, negative,
+                  {"empty_cutter_qualified": negative_ok}, flush=True)
+            return receipt["status"] == "completed" and negative_ok
         except (WorkerError, OSError, ValueError) as exc:
             print("Anycubic painted negative research rejected:",
                   type(exc).__name__, str(exc)[:250], flush=True)
