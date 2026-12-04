@@ -105,6 +105,32 @@ class AnycubicNativeProjectTests(unittest.TestCase):
             self.assertEqual([o.find("metadata[@key='extruder']").get("value") for o in config.findall("object")],["1","2"])
             self.assertEqual(len([n for n in archive.namelist() if n.startswith("3D/Objects/")]),2)
 
+    def test_second_object_infill_survives_into_native_component_config(self):
+        """The official project adapter must retain model-local density."""
+        with zipfile.ZipFile(io.BytesIO(fixture())) as original:
+            members = {name: original.read(name) for name in original.namelist()}
+        config = ET.fromstring(members["Metadata/model_settings.config"])
+        first, second = config.findall("object")
+        ET.SubElement(second, "metadata", {
+            "key": "sparse_infill_density", "value": "55%"})
+        members["Metadata/model_settings.config"] = ET.tostring(config)
+        source = io.BytesIO()
+        with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED) as output:
+            for name, value in members.items():
+                output.writestr(name, value)
+        converted = self.convert(source.getvalue())
+        with zipfile.ZipFile(io.BytesIO(converted)) as archive:
+            native = ET.fromstring(archive.read("Metadata/model_settings.config"))
+        objects = native.findall("object")
+        self.assertEqual(len(objects), 2)
+        self.assertIsNone(objects[0].find("metadata[@key='sparse_infill_density']"))
+        self.assertEqual(
+            objects[1].find("metadata[@key='sparse_infill_density']").get("value"),
+            "55%")
+        self.assertEqual([
+            obj.find("metadata[@key='extruder']").get("value")
+            for obj in objects], ["1", "2"])
+
     def test_three_and_four_material_project_preserves_each_tool_and_mesh(self):
         """Schema parity: all colours reach the native component project.
 
