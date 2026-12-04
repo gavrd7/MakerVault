@@ -27,6 +27,40 @@ class InstallerTests(unittest.TestCase):
     def setUp(self):
         installer.RELEASE_CACHE["items"] = []
         installer.RELEASE_CACHE["time"] = 0
+        installer.RELEASE_CACHE["failed"] = False
+
+    def test_catalogue_refresh_is_coalesced_and_recovers(self):
+        from urllib.error import URLError
+        previous = {"engine": "crealityprint", "version": "7.3.1"}
+        installer.RELEASE_CACHE["items"] = [previous]
+        with patch.object(installer, "CATALOGUE_REFRESHING", False), \
+             patch.object(installer, "CATALOGUE_REFRESH_FAILED", False), \
+             patch.object(installer, "CATALOGUE_PARTIAL", []), \
+             patch.object(installer, "Thread") as thread, \
+             patch.object(installer.platform, "machine", return_value="x86_64"), \
+             patch.object(installer, "_reviewed_orca_release", return_value=None), \
+             patch.object(installer, "discover_official_prusa_versions", return_value=[]), \
+             patch.object(installer, "_request", side_effect=URLError("offline")) as request:
+            for _ in range(3):
+                self.assertEqual(installer.catalogue_response(),
+                                 {"releases": [previous], "status": "refreshing"})
+            thread.assert_called_once()
+            request.assert_not_called()
+            installer._catalogue_background_refresh()
+            self.assertFalse(installer.CATALOGUE_REFRESHING)
+            self.assertEqual(installer.catalogue_response(),
+                             {"releases": [previous], "status": "unavailable"})
+            installer.RELEASE_CACHE["time"] = 0
+            self.assertEqual(installer.catalogue_response()["status"], "refreshing")
+            self.assertEqual(thread.call_count, 2)
+            request.side_effect = None
+            request.return_value = io.BytesIO(b"[]")
+            # Each provider gets a fresh response stream.
+            request.side_effect = lambda *args, **kwargs: io.BytesIO(b"[]")
+            installer._catalogue_background_refresh()
+            self.assertFalse(installer.CATALOGUE_REFRESHING)
+            self.assertEqual(installer.catalogue_response(),
+                             {"releases": [], "status": "empty"})
 
     def test_rate_limited_github_does_not_hide_independent_prusa(self):
         from urllib.error import HTTPError
