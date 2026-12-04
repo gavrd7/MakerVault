@@ -240,7 +240,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         payload[field] = selection
     if prusa_offline_multi_colour is not None:
         selected=prusa_offline_multi_colour
-        if (engine!="prusaslicer" or version!="2.9.7" or
+        if (engine!="prusaslicer" or
                 model_format!="3mf" or not isinstance(selected,dict) or
                 set(selected)!={"tools","tower"} or
                 not isinstance(selected["tools"],(tuple,list)) or
