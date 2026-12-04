@@ -4,6 +4,14 @@
 
 **Status: draft; not production-ready.** Consult native CLI logs for feature evidence, not overall green workflow status alone.
 
+Latest reviewed diagnostic (4 December, [run 47436463720](https://github.com/gavrd7/MakerVault/actions/runs/47436463720)):
+- Two independently painted models deposited all four virtual tools into their respective source footprints. Different 0.10/0.30 and 0.30/0.10 mm layer schedules sliced with the shared prime tower disabled.
+- The backend now independently validates that the final ephemeral native process still has `enable_prime_tower=0` for differing two-model schedules. It refuses a contradictory explicit tower request rather than silently changing user settings. Identical schedules retain their existing native process unchanged.
+- Manual 80/260 directional purge requests, both in process settings and project metadata, had identical 6,251.8 mm measured tower extrusion and 860.8 mm stationary positive-E extrusion. The 0.5/2.0 multiplier A/B was also unchanged; user editing remains blocked.
+- Five- and eight-virtual-tool native CLI probes both exited unsuccessfully. The tested 2.0.0.7 offline route therefore remains limited to four logical tools, regardless of the Kobra X's documented physical feeder capacity. No physical ACE mapping or printer submission is approved.
+- All workflows passed on commit `17fdbeb` before the subsequent independent-layer contract commits. The later commits need their own latest-head CI verdict; green research diagnostics are not production binary approval.
+
+
 The reviewed research executable also deposited all four requested virtual
 materials across **two separately painted models**, preserving model-local
 seam/fuzzy annotations and matching 0.10/0.30 mm layer bands. The verified
