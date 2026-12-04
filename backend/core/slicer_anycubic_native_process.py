@@ -18,7 +18,7 @@ def map_anycubic_native_semantics(process_bytes, plate_objects, *, multi_model_q
     Source transforms, regional overrides and layer schedules remain subject
     to the caller's independent admission and output audits.
     """
-    if not isinstance(plate_objects, list) or len(plate_objects) > (2 if multi_model_qualified is True else 1) or any(
+    if not isinstance(plate_objects, list) or any(
             not isinstance(row, dict) for row in plate_objects):
         raise ValueError("Anycubic semantic mapping requires one native source model.")
     channels = set()
@@ -26,6 +26,8 @@ def map_anycubic_native_semantics(process_bytes, plate_objects, *, multi_model_q
         channels.update(semantic_channels(row))
     if not channels:
         return process_bytes
+    if len(plate_objects) > (2 if multi_model_qualified is True else 1):
+        raise ValueError("Anycubic semantic mapping requires one native source model or a qualified two-model plate.")
     try:
         native = json.loads(process_bytes)
     except (TypeError, ValueError, UnicodeError) as exc:
