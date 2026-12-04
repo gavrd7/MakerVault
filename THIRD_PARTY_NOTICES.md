@@ -70,6 +70,14 @@ MakerVault acknowledges the developers and contributors of Slic3r, PrusaSlicer, 
 
 The upstream code licences above do not automatically determine the terms of every logo, font, proprietary extension or packaged dependency. Imported native profiles retain their original source and version; their upstream notices and asset-specific terms continue to apply. Local extraction of user-requested official downloads is distinct from MakerVault publishing a binary. The modified Orca AppImages and the GHCR layers containing them are redistribution.
 
+## Bundled dependencies in MakerVault-reviewed Orca AppImages
+
+The redistributed reviewed Orca 2.5.0 and 2.5.3 AppImages contain third-party runtime libraries and a Python distribution in addition to OrcaSlicer itself. The exact [binary inventories](https://github.com/gavrd7/MakerVault/blob/main/docs/development/orca-distributed-binary-audit.md) identify copies of FFmpeg libraries, CPython, pip, SQLite, zlib, bzip2, liblzma, ncurses and related components. The upstream build recipes for *both* reviewed Orca revisions pin [FFmpeg n7.0.3](https://github.com/FFmpeg/FFmpeg/tree/n7.0.3) and [CPython 3.12.13](https://github.com/python/cpython/tree/v3.12.13); those source candidates and their published SHA-256 checksums are included in MakerVault's source review archives. The binary audit alone does not prove the exact compilation provenance of every copied library.
+
+FFmpeg's [licensing statement](https://github.com/FFmpeg/FFmpeg/blob/n7.0.3/LICENSE.md) describes LGPL-2.1-or-later for its default configuration, with optional components that may trigger GPL requirements. Its [LGPL licence](https://github.com/FFmpeg/FFmpeg/blob/n7.0.3/COPYING.LGPLv2.1) and [GPL licence](https://github.com/FFmpeg/FFmpeg/blob/n7.0.3/COPYING.GPLv2) remain applicable as appropriate. The upstream Orca Linux recipe requests shared FFmpeg libraries without explicitly enabling GPL components, but the exact shipped build configuration still needs independent confirmation; this notice does **not** categorically certify the binary as LGPL-only. CPython remains subject to the [Python Software Foundation licence and historical notices](https://github.com/python/cpython/blob/v3.12.13/LICENSE). Other shipped components retain their respective terms and full notice requirements.
+
+The reconstructed Orca source tree and selected dependency source candidates are **not** yet a complete corresponding-source compliance certification. See the [source audit](https://github.com/gavrd7/MakerVault/blob/main/docs/development/orca-corresponding-source.md) for the exact binary identities and remaining checks.
+
 ## Optional slicer engine logos
 
 The following original engine artwork is bundled locally in the MakerVault frontend and displayed solely to identify independently developed slicer engines:
