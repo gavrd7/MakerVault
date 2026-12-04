@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.7.6 — Resilient engine management and print submission
+
+- Improve official release discovery with persistent verified catalogue caching, provider-specific recovery and GitHub rate-limit backoff. An optional GitHub token can be configured in Settings or the engine manager, or supplied through `MAKERVAULT_GITHUB_TOKEN`; anonymous operation remains supported.
+- Improve AppImage extraction and native runtime checks, retain compatible historical releases, and preserve existing installed engines during catalogue outages.
+- Repair official signed PrusaSlicer Flatpak installation, including isolated D-Bus setup, serialized discovery and installation, and private runtime cleanup on uninstall.
+- Preserve baked worker image approval when a local Compose image tag overrides the runtime image reference.
+- Enable shared native transport and feature eligibility across compatible installed engine versions, including OrcaSlicer 2.5.3 multi-model plates. Exact binary identity, native profile matching, geometry/material constraints and applicable G-code audits remain mandatory; historical feature verification is not automatically transferred to other releases.
+- Hide internal parent presets from official profile search while retaining inheritance resolution, and prefill the selected printer model in filament searches.
+- Fix printer submission from ordinary LAN HTTP origins using secure UUID generation and reliable error handling without weakening duplicate-dispatch protection.
+
+Maintainer staging confirmed Prusa installation, Orca 2.5.3 multi-model slicing, parent-profile filtering, automatic filament model filtering and K1 HTTP print submission. PR [#230](https://github.com/gavrd7/MakerVault/pull/230) passed all 13 checks before release preparation. See the [v1.7.6 release and upgrade guide](docs/V1_7_6_RELEASE_GUIDE.md).
+
 ## v1.7.5 — Production stability hotfix
 
 - Keep engine management responsive with asynchronous, coalesced release discovery, rate-limit backoff, cached verified releases and explicit outage reporting. Installed engine inventory remains independent of upstream availability.
