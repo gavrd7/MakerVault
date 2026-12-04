@@ -1163,8 +1163,9 @@ export default function SlicerPrepareWorkspace({
         objects.length === 2 && objects.every(item =>
         item.colour_paint?.regions?.length && !item.support_paint?.regions?.length &&
         !Object.keys(item.process_overrides || {}).length) &&
-        JSON.stringify(objects[0].variable_layer_profile?.bands || []) ===
-        JSON.stringify(objects[1].variable_layer_profile?.bands || [])));
+        (JSON.stringify(objects[0].variable_layer_profile?.bands || []) ===
+         JSON.stringify(objects[1].variable_layer_profile?.bands || []) ||
+         String(processOverrides.enable_prime_tower ?? "") === "0")));
   const multiMaterialReadyForExport = anycubicMultiReady || snapmakerMultiReady || snapmakerPaintReady ||
     activeEngine === "orcaslicer"
     && activeEngineVersion === "2.5.0"
