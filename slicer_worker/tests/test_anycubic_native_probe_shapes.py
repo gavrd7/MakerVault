@@ -79,3 +79,31 @@ class AnycubicThreeFourMaterialFixtureTests(TestCase):
         for count in (0, 1, 2, 5, 8, True, None, "4"):
             with self.subTest(count=count), self.assertRaises(ValueError):
                 builder(count)
+
+    def test_support_blocker_fixture_preserves_geometry_and_colour_paint(self):
+        script = Path(__file__).resolve().parents[2] / "scripts"
+        with patch.object(sys, "path", [str(script), *sys.path]):
+            builder = runpy.run_path(str(script / "probe_anycubic_kobra_x_3mf.py"))[
+                "support_blocker_project"]
+        core = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
+        baseline = None
+        for mode, expected in (("auto", set()), ("blocked", {"8"}),
+                               ("mixed", {"4", "8"})):
+            with self.subTest(mode=mode):
+                source = builder(mode)
+                self.assertTrue(validate_worker_3mf(
+                    source, native_tool_count=2, allow_anycubic_semantics=True))
+                with zipfile.ZipFile(io.BytesIO(source)) as archive:
+                    model = ET.fromstring(archive.read("3D/3dmodel.model"))
+                faces = list(model.iter(core + "triangle"))
+                self.assertEqual({f.get("paint_supports") for f in faces
+                                  if f.get("paint_supports") is not None}, expected)
+                for face in faces:
+                    face.attrib.pop("paint_supports", None)
+                geometry = ET.tostring(model)
+                if baseline is None:
+                    baseline = geometry
+                else:
+                    self.assertEqual(geometry, baseline)
+        with self.assertRaises(ValueError):
+            builder("unknown")
