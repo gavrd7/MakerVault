@@ -1004,6 +1004,13 @@ class Handler(BaseHTTPRequestHandler):
                     audit_modifier_positive_e(
                         data, files["model"], current["engine"],
                         translation_xy=translation_xy)
+                if files.get("anycubic_painted_modifier_research"):
+                    # Supplement the existing source-region positive-E audit.
+                    # Two tool selections can otherwise be satisfied by
+                    # depositing only on a purge tower, not the painted model.
+                    from .anycubic_painted_modifier_audit import (
+                        audit_anycubic_painted_modifier_model)
+                    audit_anycubic_painted_modifier_model(data, files["model"])
                 if "filament_profiles" in files:
                     expected = (set(tool - 1 for tool in files["creality_tool_ids"])
                                 if "creality_tool_ids" in files
