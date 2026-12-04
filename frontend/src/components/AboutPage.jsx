@@ -6,43 +6,51 @@ const slicerCredits = [
   [
     "OrcaSlicer",
     "OrcaSlicer/OrcaSlicer",
-    "AGPL-3.0"
+    "AGPL-3.0",
+    "40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19/LICENSE.txt"
   ],
   [
     "Creality Print",
     "CrealityOfficial/CrealityPrint",
-    "AGPL-3.0"
+    "AGPL-3.0",
+    "6262848e302b8c0d593f2b341cd01310aa2f58a1/LICENSE.txt"
   ],
   [
     "Bambu Studio",
     "bambulab/BambuStudio",
-    "AGPL-3.0"
+    "AGPL-3.0",
+    "23a33758933e712c6041e1f8f135f7d6b50004aa/LICENSE"
   ],
   [
     "PrusaSlicer",
     "prusa3d/PrusaSlicer",
-    "AGPL-3.0"
+    "AGPL-3.0",
+    "version_2.9.7/LICENSE"
   ],
   [
     "Snapmaker Orca",
     "Snapmaker/OrcaSlicer",
-    "AGPL-3.0"
+    "AGPL-3.0",
+    "v2.4.1/LICENSE.txt"
   ],
   [
     "ElegooSlicer",
     "elegooofficial/ElegooSlicer",
-    "AGPL-3.0"
+    "AGPL-3.0",
+    "v1.5.3.5/LICENSE.txt"
   ],
   [
     "Anycubic Slicer Next",
     "ANYCUBIC-3D/AnycubicSlicerNext",
     "AGPL-3.0",
+    "main/LICENSE.txt",
     "Planned"
   ],
   [
     "UltiMaker Cura",
     "Ultimaker/Cura",
     "LGPL-3.0",
+    "main/LICENSE",
     "Planned"
   ]
 ];
@@ -79,7 +87,7 @@ export default function AboutPage({ config }) {
     <section className="panel legalPolicy">
       <h3>Slicer acknowledgements</h3>
       <p>MakerVault integrates independently developed slicers and their native profiles. Thank you to the upstream maintainers and contributors, including the Slic3r, PrusaSlicer, Bambu Studio and OrcaSlicer communities. Names identify their respective projects; no endorsement is implied.</p>
-      <ul>{slicerCredits.map(([name, repo, license, status]) => <li key={repo}><a href={`https://github.com/${repo}`} target="_blank" rel="noreferrer">{name}</a> — {license}{status ? ` · ${status}` : " · Integrated"}</li>)}</ul>
+      <ul>{slicerCredits.map(([name, repo, license, licensePath, status]) => <li key={repo}><a href={`https://github.com/${repo}`} target="_blank" rel="noreferrer">{name}</a> — <a href={`https://github.com/${repo}/blob/${licensePath}`} target="_blank" rel="noreferrer">{license}</a>{status ? ` · ${status}` : " · Integrated"}</li>)}</ul>
       <p>Reviewed MakerVault OrcaSlicer builds include a cut-retraction validation correction. See <a href="https://github.com/gavrd7/MakerVault/blob/main/docs/development/orca-corresponding-source.md" target="_blank" rel="noreferrer">exact source and build information</a> and <a href={config?.third_party_notices_url || "/legal/third-party-notices/"} target="_blank" rel="noreferrer">third-party licence notices</a>.</p>
     </section>
 
