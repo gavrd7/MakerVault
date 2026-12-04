@@ -535,10 +535,22 @@ def _validate_plate_execution(job):
     if job.engine == "anycubicslicernext":
         from .slicer_native_version_qualification import anycubic_native_3mf_qualified
         anycubic_qualified = anycubic_native_3mf_qualified(job.engine_version)
+    # The reviewed native two-cube fixture uses distinct painted materials,
+    # seam/fuzzy facets and matching layer bands. Support and different
+    # layer schedules have not yet passed that combined native experiment.
+    anycubic_group = (
+        anycubic_qualified and job.engine_version == "2.0.0.7"
+        and len(objects) == 2 and settings.get("multi_material_test") is True
+        and all((row.get("colour_paint") or {}).get("regions")
+                and not (row.get("support_paint") or {}).get("regions")
+                and not row.get("modifier_volumes") and not row.get("process_overrides")
+                for row in objects)
+        and (objects[0].get("variable_layer_profile") or {}).get("bands", [])
+            == (objects[1].get("variable_layer_profile") or {}).get("bands", []))
     anycubic_painted_palette = (
-        anycubic_qualified and len(objects) == 1
-        and settings.get("multi_material_test") is True
-        and bool((objects[0].get("colour_paint") or {}).get("regions")))
+        anycubic_qualified and settings.get("multi_material_test") is True
+        and (anycubic_group or (len(objects) == 1
+             and bool((objects[0].get("colour_paint") or {}).get("regions")))))
     snapmaker_group = job.engine == "snapmakerorca" and job.engine_version == "2.4.1" and 2 <= len(objects) <= 200
     if any(isinstance(item, dict) and isinstance(item.get("support_paint"), dict)
            and item["support_paint"].get("regions") for item in objects):
@@ -611,14 +623,14 @@ def _validate_plate_execution(job):
         prusa_multi_seam = (job.engine == "prusaslicer" and
                             job.engine_version == "2.9.7" and
                             2 <= len(objects) <= 200)
-        if ((len(objects) != 1 and not (prusa_multi_seam or snapmaker_group or elegoo_multi_semantic)) or
+        if ((len(objects) != 1 and not (prusa_multi_seam or snapmaker_group or elegoo_multi_semantic or anycubic_group)) or
                 (settings.get("multi_material_test") and
                  job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"} and not (elegoo_canvas_semantic or anycubic_painted_palette))):
             raise SlicerExecutionError(
                 "Seam painting requires one model (Prusa supports independent multi-model seam audit).")
         if job.engine == "prusaslicer":
             from .slicer_prusa_seam_audit import prusa_qualified_seam_direction
-        for item in (objects if prusa_multi_seam or snapmaker_group or elegoo_multi_semantic else objects[:1]):
+        for item in (objects if prusa_multi_seam or snapmaker_group or elegoo_multi_semantic or anycubic_group else objects[:1]):
             if not (item.get("seam_paint") or {}).get("regions"):
                 continue
             if job.engine == "prusaslicer":
@@ -655,7 +667,7 @@ def _validate_plate_execution(job):
                 "Native fuzzy skin painting test requires OrcaSlicer 2.5.0 or Creality Print 7.3.x CFS test mode.")
         prusa_multi_fuzzy = (job.engine == "prusaslicer" and
                             job.engine_version == "2.9.7" and 2 <= len(objects) <= 200)
-        if ((len(objects) != 1 and not (prusa_multi_fuzzy or snapmaker_group or elegoo_multi_semantic)) or
+        if ((len(objects) != 1 and not (prusa_multi_fuzzy or snapmaker_group or elegoo_multi_semantic or anycubic_group)) or
                 (settings.get("multi_material_test") and
                  job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"} and not (elegoo_canvas_semantic or anycubic_painted_palette))):
             raise SlicerExecutionError(
@@ -664,7 +676,7 @@ def _validate_plate_execution(job):
                                      for row in objects):
             raise SlicerExecutionError(
                 "Prusa 2.9.7 multi-model fuzzy skin requires at least one painted model.")
-        for item in (objects if prusa_multi_fuzzy or snapmaker_group or elegoo_multi_semantic else objects[:1]):
+        for item in (objects if prusa_multi_fuzzy or snapmaker_group or elegoo_multi_semantic or anycubic_group else objects[:1]):
             if item.get("process_overrides") and job.engine != "snapmakerorca" and not (job.engine == "elegooslicer" and
                     eligible_elegoo_paint_infill(objects, version=job.engine_version,
                                                 multimaterial=settings.get("multi_material_test"))):
@@ -697,7 +709,7 @@ def _validate_plate_execution(job):
             raise SlicerExecutionError(
                 "Variable layer slicing requires OrcaSlicer 2.5.0, Snapmaker Orca 2.4.1, PrusaSlicer 2.9.7, or another verified native engine and profile.")
         prusa_native = job.engine == "prusaslicer" and job.engine_version == "2.9.7"
-        independent_layers = prusa_native or job.engine == "snapmakerorca"
+        independent_layers = prusa_native or job.engine == "snapmakerorca" or anycubic_group
         if (len(objects) != 1 and (not independent_layers or len(objects) > 200)) or (
                 settings.get("multi_material_test") and
                 job.engine not in {"crealityprint", "bambustudio"} and not anycubic_painted_palette and not (
@@ -1486,7 +1498,9 @@ def process_queued_job(job_id):
                 # Admission is still exact-version and single-source gated.
                 from .slicer_anycubic_native_process import map_anycubic_native_semantics
                 try:
-                    profiles[2] = map_anycubic_native_semantics(profiles[2], plate)
+                    profiles[2] = map_anycubic_native_semantics(
+                        profiles[2], plate, multi_model_qualified=(
+                            job.engine_version == "2.0.0.7" and is_multi_test and len(plate) == 2))
                 except ValueError as exc:
                     raise SlicerExecutionError(str(exc)) from exc
             # Orca CLI otherwise exits 205 without identifying the conflicting
