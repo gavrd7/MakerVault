@@ -1144,6 +1144,20 @@ export default function SlicerPrepareWorkspace({
             requiredMultiSlots.includes(String(swatch.slot_id));
         });
     });
+  // An actual 2.0.0.7 native A/B changed only the second painted model's
+  // sparse infill. Do not let this waive the separate layer/support gates.
+  const anycubicObjectInfillReady = activeEngine === "anycubicslicernext" &&
+    activeEngineVersion === "2.0.0.7" && objects.length === 2 &&
+    !Object.keys(objects[0].process_overrides || {}).length &&
+    Object.keys(objects[1].process_overrides || {}).length === 1 &&
+    Object.prototype.hasOwnProperty.call(
+      objects[1].process_overrides || {}, "sparse_infill_density") &&
+    typeof objects[1].process_overrides.sparse_infill_density === "number" &&
+    Number.isFinite(objects[1].process_overrides.sparse_infill_density) &&
+    objects[1].process_overrides.sparse_infill_density >= 0 &&
+    objects[1].process_overrides.sparse_infill_density <= 100 &&
+    objects.every(item => !(item.variable_layer_profile?.bands || []).length &&
+      !(item.support_paint?.regions || []).length && !item.modifier_volumes?.length);
   // Anycubic's reviewed offline palette is logical, not physical ACE routing.
   const anycubicMultiReady = activeEngine === "anycubicslicernext" &&
     (activeEngineVersion === "2.0.0.7" || anycubicNative3mfQualified) &&
@@ -1162,7 +1176,7 @@ export default function SlicerPrepareWorkspace({
       (activeEngineVersion === "2.0.0.7" &&
         objects.length === 2 && objects.every(item =>
         item.colour_paint?.regions?.length && !item.support_paint?.regions?.length &&
-        !Object.keys(item.process_overrides || {}).length) &&
+        (!Object.keys(item.process_overrides || {}).length || anycubicObjectInfillReady)) &&
         (JSON.stringify(objects[0].variable_layer_profile?.bands || []) ===
          JSON.stringify(objects[1].variable_layer_profile?.bands || []) ||
          String(processOverrides.enable_prime_tower ?? "") === "0")));
