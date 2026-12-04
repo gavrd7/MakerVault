@@ -26,6 +26,19 @@ combination only when the user explicitly selects
 `enable_prime_tower=0` in the native process overrides. It does not
 automatically disable the tower or generalize to future binaries.
 
+### Reviewed future-version two-model parity
+
+The two-painted-model seam/fuzzy/layer route now accepts **either** the
+specifically researched 2.0.0.7 schema **or** a newly installed official
+version with an active, exact-binary, passed native 3MF feature receipt.
+Previously, a hard-coded 2.0.0.7 comparison prevented a future qualified
+version from reaching the shared editor and semantic-process mapper. Backend
+plate admission, frontend readiness and native process mapping now use the
+same qualification contract. A binary merely being downloadable, installed
+or able to launch does not pass the gate; an unreviewed update remains
+restricted. The narrow 2.0.0.7 per-object infill test does not automatically
+transfer to a new release, and the physical feeder/transport gate is unchanged.
+
 ### MakerVault editor parity and two-model Z validation
 
 The shared Prepare workspace and desktop/mobile submission path now use the
