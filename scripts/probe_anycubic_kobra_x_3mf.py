@@ -490,7 +490,7 @@ def probe_support_blockers(home, machine, process, filaments, version):
 
 
 
-def multi_painted_cube_project(*, layers=False):
+def multi_painted_cube_project(*, layers=False, independent=False):
     """Two separated cubes use disjoint logical palettes and different masks."""
     import copy
     import io
@@ -520,6 +520,9 @@ def multi_painted_cube_project(*, layers=False):
         ranges = ET.fromstring(members["Metadata/layer_config_ranges.xml"])
         second_ranges = copy.deepcopy(ranges[0])
         second_ranges.set("id", "2")
+        if independent:
+            for band in second_ranges.findall("range"):
+                band.find("option").text = "0.30" if band.get("min_z") == "0" else "0.10"
         ranges.append(second_ranges)
         members["Metadata/layer_config_ranges.xml"] = ET.tostring(ranges)
     members["3D/3dmodel.model"] = ET.tostring(root)
@@ -535,10 +538,10 @@ def probe_multi_painted_cubes(home, machine, process, candidates, version):
     """Test separated four-material models, then the shared layer schedule."""
     from slicer_worker.anycubic_material_audit import audit_multi_painted_cubes, audit_variable_layer_cube
     results = {}
-    for layers in (False, True):
+    for layers, independent in ((False, False), (True, False), (True, True)):
         with tempfile.TemporaryDirectory(prefix="anycubic-multi-paint-") as scratch:
             work = Path(scratch)
-            (work / "input.3mf").write_bytes(multi_painted_cube_project(layers=layers))
+            (work / "input.3mf").write_bytes(multi_painted_cube_project(layers=layers, independent=independent))
             colours = ("#7C7D7E", "#FADD4D", "#19AF37", "#123ABC")
             for name, preset in (("printer", machine), ("process", process),
                                  ("filament", candidates[0]),
@@ -558,11 +561,11 @@ def probe_multi_painted_cubes(home, machine, process, candidates, version):
                 proof = audit_multi_painted_cubes(raw)
                 if layers:
                     proof["first_layers"] = audit_variable_layer_cube(raw)
-                    proof["second_layers"] = audit_variable_layer_cube(raw, x_offset=90)
-                results[layers] = receipt["status"] == "completed"
+                    proof["second_layers"] = audit_variable_layer_cube(raw, x_offset=90, reversed_bands=independent)
+                results[(layers, independent)] = receipt["status"] == "completed"
                 print("Anycubic multi-painted cube proof:", layers, proof, flush=True)
             except (WorkerError, OSError, ValueError) as exc:
-                results[layers] = False
+                results[(layers, independent)] = False
                 print("Anycubic multi-painted cube diagnostic:", layers, str(exc)[:240], flush=True)
     return results
 
@@ -910,8 +913,8 @@ def main():
     blocker_effect = probe_support_blockers(home,machine,process,candidates[:2],version)
     multi_paint = probe_multi_painted_cubes(home,machine,process,candidates,version)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-        for layers, passed in multi_paint.items():
-            summary.write("- Two painted models, four tools, variable layers={}: {}\n".format(layers, "PASS" if passed else "FAIL (research)"))
+        for (layers, independent), passed in multi_paint.items():
+            summary.write("- Two painted models, four tools, variable layers={}, independent={}: {}\n".format(layers, independent, "PASS" if passed else "FAIL (research)"))
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
         summary.write("- Native automatic/full/mixed support blocker differential: {}\n".format("PASS" if blocker_effect else "FAIL (research)"))
     tower_effect = probe_prime_tower_position(home,machine,process,candidates,version)
