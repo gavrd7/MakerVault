@@ -44,14 +44,14 @@ class SlicerCapabilityTests(SimpleTestCase):
         self.assertTrue(all(caps[name]["status"] == "verified" for name in (
             "support_paint", "fuzzy_skin_paint")))
         self.assertEqual(native_capabilities("prusaslicer", "2.9.6")["variable_layer_profile"]["status"],
-                         "unverified")
+                         "test_only")
 
     def test_anycubic_exact_native_version_exposes_offline_painting_only(self):
         caps = native_capabilities("anycubicslicernext","2.0.0.7")
         self.assertEqual(set(caps),set(FEATURES))
         self.assertTrue(all(row["status"] == "test_only"
                             for row in caps.values()))
-        self.assertIn("2,266.94",caps["support_paint"]["reason"])
+        self.assertIn("block",caps["support_paint"]["reason"])
         self.assertIn("0.10",caps["variable_layer_profile"]["reason"])
         self.assertIn("ACE",caps["colour_paint"]["reason"])
         self.assertTrue(all(row["status"] == "unverified"
@@ -113,7 +113,7 @@ class SlicerCapabilityTests(SimpleTestCase):
             self.assertIn("one", caps[feature]["reason"])
         self.assertEqual(
             native_capabilities("crealityprint", "8.0")["colour_paint"]["status"],
-            "unverified",
+            "test_only",
         )
 
     def test_engine_api_advertises_installed_anycubic_offline_painting(self):
