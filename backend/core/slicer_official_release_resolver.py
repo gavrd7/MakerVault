@@ -151,9 +151,14 @@ def default_catalogue_version(engine):
     values = approved_catalogue_versions(engine)
     if len(values) == 1:
         return values[0]
-    if engine == "crealityprint":
-        return "7.3.1"  # Preserve existing callers; UI sends installed version.
-    if engine == "orcaslicer":
-        # Preserve old Orca endpoint default; UI always sends a chosen version.
-        return "2.4.2"
+    # Preserve the legacy no-version API contract independently of how many
+    # reviewed releases are added. Explicit selections always resolve exactly.
+    legacy_defaults = {
+        "crealityprint": "7.3.1", "orcaslicer": "2.4.2",
+        "bambustudio": "02.09.01.70", "snapmakerorca": "2.4.1",
+        "elegooslicer": "1.5.3.5",
+    }
+    default = legacy_defaults.get(engine)
+    if default in values:
+        return default
     raise OfficialProfileError("Select an exact supported catalogue version.")
