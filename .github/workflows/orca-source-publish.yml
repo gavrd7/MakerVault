@@ -89,3 +89,12 @@ jobs:
           printf 'Patched Orca source reconstruction archives for MakerVault 2.5.0-mv1 and 2.5.3-mv1. See the review record for dependency source and build/install information.\n\nReview: %s\nSource review run: https://github.com/%s/actions/runs/%s\n' "$REVIEW_RECORD" "$GITHUB_REPOSITORY" "$RUN_ID" > notes.md
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Reviewed Orca source archives" --notes-file notes.md --latest=false \
             review-2.5.0/*.tar.gz review-2.5.0/*.sha256 review-2.5.3/*.tar.gz review-2.5.3/*.sha256
+          # Link the durable source offer from the already published 2.5.3
+          # binary release. Never overwrite the original binary notes/assets.
+          binary_tag=orcaslicer-2.5.3-mv1
+          gh release view "$binary_tag" --repo "$GITHUB_REPOSITORY" --json body -q .body > binary-notes.md
+          source_url="https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
+          if ! grep -Fq "$source_url" binary-notes.md; then
+            printf '\n\n### Source and third-party notices\nReviewed Orca 2.5.3 source and verified source archive checksums: %s\nSee the review record for dependency correspondence and build/install details.\n' "$source_url" >> binary-notes.md
+            gh release edit "$binary_tag" --repo "$GITHUB_REPOSITORY" --notes-file binary-notes.md
+          fi
