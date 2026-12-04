@@ -26,6 +26,24 @@ combination only when the user explicitly selects
 `enable_prime_tower=0` in the native process overrides. It does not
 automatically disable the tower or generalize to future binaries.
 
+### New-release modifier and negative-volume qualification
+
+The common modifier validator no longer permanently restricts Anycubic
+single-model positive modifiers and negative volumes to the diagnostic
+2.0.0.7 schema. An exact new official engine release is eligible only
+after the active, SHA-matched installed binary has a *passed native 3MF
+feature receipt* (including positive and negative volume coverage) under
+the existing installer/backend/worker qualification contract. A missing,
+unreviewed, failed or mismatched receipt refuses execution. The original
+2.0.0.7 offline qualification remains in place; it does not certify
+publisher authenticity.
+
+This change does **not** qualify or unlock multi-model composite volumes,
+multi-tool modifier plus painting combinations, nonstandard geometry
+combinations, ACE physical tool routing, or printer submission. Those still
+need independently demonstrated native regional effects before the relevant
+admission and worker gates can be lifted.
+
 ### Two-model independent layer G-code approval
 
 The 2.0.0.7 offline diagnostic has genuine model-local T0–T3
