@@ -32,11 +32,12 @@ def prepare_prusa_offline_mmu_candidate(
             printer_profile.kind != "printer" or
             process_profile.kind != "process" or
             printer_profile.engine != "prusaslicer" or
-            process_profile.engine != "prusaslicer"):
+            process_profile.engine != "prusaslicer" or
+            process_profile.engine_version != printer_profile.engine_version):
         raise SlicerProfileError("Prusa MMU candidate requires privately owned matching profiles.")
     if (not isinstance(filament_profiles, (tuple, list)) or
             any(p.owner_id != owner_id or p.kind != "filament" or
-                p.engine != "prusaslicer" for p in filament_profiles)):
+                p.engine != "prusaslicer" or p.engine_version != printer_profile.engine_version for p in filament_profiles)):
         raise SlicerProfileError("Every Prusa MMU filament preset must be owned and native.")
     if (not isinstance(rows, (tuple, list)) or not isinstance(tools, (tuple, list)) or
             len(rows) != len(tools) or not 2 <= len(rows) <= 200 or
@@ -92,9 +93,10 @@ def prepare_prusa_offline_xl_candidate(
             process_profile.kind != "process" or
             printer_profile.engine != "prusaslicer" or
             process_profile.engine != "prusaslicer" or
+            process_profile.engine_version != printer_profile.engine_version or
             not isinstance(filament_profiles, (tuple, list)) or
             any(p.owner_id != owner_id or p.kind != "filament" or
-                p.engine != "prusaslicer" for p in filament_profiles)):
+                p.engine != "prusaslicer" or p.engine_version != printer_profile.engine_version for p in filament_profiles)):
         raise SlicerProfileError("Prusa XL/INDX candidate requires privately owned native profiles.")
     if (not isinstance(rows, (tuple, list)) or not isinstance(tools, (tuple, list)) or
             len(rows) != len(tools) or not 2 <= len(rows) <= 200 or
@@ -135,7 +137,7 @@ def slice_prusa_offline_mmu_candidate(job_id, **prepared_settings):
     from slicer_worker.prusa_material_gcode_audit import audit_prusa_material_model_gcode
     candidate = prepare_prusa_offline_mmu_candidate(**prepared_settings)
     output = run_remote_job(
-        job_id, "prusaslicer", "2.9.7",
+        job_id, "prusaslicer", prepared_settings["printer_profile"].engine_version,
         candidate["model"], candidate["printer"], candidate["filament"],
         candidate["process"], model_format="3mf",
         prusa_offline_mmu={"tools":list(prepared_settings["tools"]),
@@ -161,7 +163,7 @@ def slice_prusa_offline_xl_candidate(job_id, **prepared_settings):
     from slicer_worker.prusa_material_gcode_audit import audit_prusa_material_model_gcode
     candidate=prepare_prusa_offline_xl_candidate(**prepared_settings)
     output=run_remote_job(
-        job_id,"prusaslicer","2.9.7",
+        job_id,"prusaslicer",prepared_settings["printer_profile"].engine_version,
         candidate["model"],candidate["printer"],candidate["filament"],
         candidate["process"],model_format="3mf",
         prusa_offline_xl={"tools":list(prepared_settings["tools"])})
@@ -224,12 +226,12 @@ def prepare_prusa_offline_colour_candidate(
     for kind,profile in (("printer",printer_profile),("process",process_profile)):
         if (profile.owner_id!=owner_id or profile.kind!=kind or
                 profile.engine!="prusaslicer" or
-                profile.engine_version!="2.9.7"):
+                profile.engine_version!=printer_profile.engine_version):
             raise SlicerProfileError("Prusa painted native printer or process profile is not owned.")
     if (not isinstance(filament_profiles,(list,tuple)) or
             any(profile.owner_id!=owner_id or profile.kind!="filament" or
                 profile.engine!="prusaslicer" or
-                profile.engine_version!="2.9.7" for profile in filament_profiles)):
+                profile.engine_version!=printer_profile.engine_version for profile in filament_profiles)):
         raise SlicerProfileError("Every Prusa painted filament must be owned.")
     row,model=rows[0]
     if not isinstance(row,dict) or not isinstance(model,bytes):
@@ -373,7 +375,7 @@ def slice_prusa_offline_colour_candidate(job_id, **prepared):
     selection=({"tools":list(candidate["tools"])} if multi
                else {"tool":candidate["tool"]})
     output=run_remote_job(
-        job_id,"prusaslicer","2.9.7",
+        job_id,"prusaslicer",prepared["printer_profile"].engine_version,
         candidate["model"],candidate["printer"],candidate["filament"],
         candidate["process"],model_format="3mf",
         prusa_offline_colour={**selection,"tower":list(candidate["tower"])})
@@ -445,13 +447,13 @@ def prepare_prusa_offline_xl_colour_candidate(
             len(set(colour_tool_indices.values()))!=len(colour_tool_indices)):
         raise SlicerProfileError("Prusa XL colour requires one T0 model and distinct native wall tools.")
     if any(profile is None or profile.owner_id!=owner_id or
-           profile.engine!="prusaslicer" or profile.engine_version!="2.9.7" or
+           profile.engine!="prusaslicer" or profile.engine_version!=printer_profile.engine_version or
            profile.kind!=kind for kind,profile in (
                ("printer",printer_profile),("process",process_profile))):
         raise SlicerProfileError("Prusa XL native profiles must be privately owned.")
     if not isinstance(filament_profiles,(list,tuple)) or any(
             profile.owner_id!=owner_id or profile.engine!="prusaslicer" or
-            profile.engine_version!="2.9.7" or profile.kind!="filament"
+            profile.engine_version!=printer_profile.engine_version or profile.kind!="filament"
             for profile in filament_profiles):
         raise SlicerProfileError("Prusa XL requires privately owned native filaments.")
     row,raw=rows[0]
@@ -551,7 +553,7 @@ def slice_prusa_offline_xl_colour_candidate(job_id, **prepared):
     selection=({"tools":candidate["tools"]} if "tools" in candidate
                else {"tool":candidate["tool"]})
     output=run_remote_job(
-        job_id,"prusaslicer","2.9.7",
+        job_id,"prusaslicer",prepared["printer_profile"].engine_version,
         candidate["model"],candidate["printer"],candidate["filament"],
         candidate["process"],model_format="3mf",
         prusa_offline_xl_colour=selection)
@@ -634,12 +636,12 @@ def prepare_prusa_offline_multi_colour_candidate(
     for kind,profile in (("printer",printer_profile),("process",process_profile)):
         if (profile.owner_id!=owner_id or profile.kind!=kind or
                 profile.engine!="prusaslicer" or
-                profile.engine_version!="2.9.7"):
+                profile.engine_version!=printer_profile.engine_version):
             raise SlicerProfileError("Prusa native coloured model profile is not owned.")
     if (not isinstance(filament_profiles,(tuple,list)) or
             any(profile.owner_id!=owner_id or profile.kind!="filament" or
                 profile.engine!="prusaslicer" or
-                profile.engine_version!="2.9.7" for profile in filament_profiles)):
+                profile.engine_version!=printer_profile.engine_version for profile in filament_profiles)):
         raise SlicerProfileError("Prusa independent colour filament profile is unowned.")
     printer=resolved_prusa_profile(printer_profile)
     topology=prusa_machine_topology(printer)
@@ -758,7 +760,7 @@ def slice_prusa_offline_multi_colour_candidate(job_id, **prepared):
     from slicer_worker.prusa_multi_colour import audit_prusa_multi_colour_gcode
     candidate=prepare_prusa_offline_multi_colour_candidate(**prepared)
     output=run_remote_job(
-        job_id,"prusaslicer","2.9.7",
+        job_id,"prusaslicer",prepared["printer_profile"].engine_version,
         candidate["model"],candidate["printer"],candidate["filament"],
         candidate["process"],model_format="3mf",
         prusa_offline_multi_colour={"tools":candidate["colour_tools"],
