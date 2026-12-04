@@ -271,32 +271,38 @@ def _discard_legacy_plaintext_github_token():
 
 
 def _upstream_request(url, *, timeout=12):
-    req = urllib.request.Request(url, headers={
-        "User-Agent": "MakerVault-Slicer-Installer/1",
-        "Accept": "application/vnd.github+json",
-    })
     global GITHUB_RETRY_AT
-    github_api = urllib.parse.urlsplit(url).hostname == "api.github.com"
-    token = _github_token()
-    if github_api and token:
-        # Unredirected headers are never copied onto a redirected request.
-        req.add_unredirected_header("Authorization", "Bearer " + token)
+    parsed = urllib.parse.urlsplit(url)
+    github_api = parsed.scheme == "https" and parsed.netloc == "api.github.com"
+    token = _github_token() if github_api else ""
     if github_api and time.time() < GITHUB_RETRY_AT:
         raise urllib.error.URLError("GitHub API rate limit backoff")
-    try:
-        return urllib.request.urlopen(req, timeout=timeout)
-    except urllib.error.HTTPError as exc:
-        if github_api and (exc.code == 429 or (
-                exc.code == 403 and exc.headers.get("X-RateLimit-Remaining") == "0")):
-            try:
-                reset = float(exc.headers.get("X-RateLimit-Reset", "0"))
-                retry = float(exc.headers.get("Retry-After", "0"))
-            except (TypeError, ValueError):
-                reset, retry = 0, 0
-            now = time.time()
-            GITHUB_RETRY_AT = now + max(60, reset - now, retry)
-            LOGGER.warning("GitHub release discovery rate limited; pausing API requests.")
-        raise
+    for credential in ([token, ""] if token else [""]):
+        req = urllib.request.Request(url, headers={
+            "User-Agent": "MakerVault-Slicer-Installer/1",
+            "Accept": "application/vnd.github+json",
+        })
+        if credential:
+            req.add_unredirected_header("Authorization", "Bearer " + credential)
+        try:
+            return urllib.request.urlopen(req, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            if credential and exc.code == 401:
+                exc.close()
+                LOGGER.warning("GitHub credential rejected; retrying anonymously.")
+                continue
+            if github_api and (exc.code == 429 or (
+                    exc.code == 403 and (exc.headers.get("X-RateLimit-Remaining") == "0"
+                                         or exc.headers.get("Retry-After")))):
+                try:
+                    reset = float(exc.headers.get("X-RateLimit-Reset", "0"))
+                    retry = float(exc.headers.get("Retry-After", "0"))
+                except (TypeError, ValueError):
+                    reset, retry = 0, 0
+                now = time.time()
+                GITHUB_RETRY_AT = now + max(60, reset - now, retry)
+                LOGGER.warning("GitHub release discovery rate limited; pausing API requests.")
+            raise
 
 
 def _request(url, *, timeout=12):
@@ -355,6 +361,26 @@ def _request(url, *, timeout=12):
     except OSError:
         LOGGER.warning("Could not persist official release metadata.")
     return io.BytesIO(raw)
+
+
+def _profile_metadata(source, resource):
+    # Only exact official release/tag lookups, never an arbitrary proxy URL.
+    if source not in SUPPORTED.values() or not isinstance(resource, str):
+        raise ValueError("Unsupported profile metadata source.")
+    if not re.fullmatch(
+            r"(?:releases/tags/|git/ref/tags/)(?:v|version_)[0-9]+(?:\\.[0-9]+){2,3}|git/tags/[a-f0-9]{40}",
+            resource):
+        raise ValueError("Unsupported profile metadata resource.")
+    with CATALOGUE_REFRESH_LOCK:
+        with _request(f"https://api.github.com/repos/{source}/{resource}") as response:
+            raw = response.read(2 * 1024 * 1024 + 1)
+    if len(raw) > 2 * 1024 * 1024:
+        raise ValueError("Profile metadata exceeds size limit.")
+    value = json.loads(raw)
+    if not isinstance(value, dict):
+        raise ValueError("Invalid profile metadata.")
+    # Return only the fields the resolver uses, not the entire release body.
+    return {key: value[key] for key in ("tag_name", "draft", "prerelease", "object") if key in value}
 
 
 def _catalogue_background_refresh():
@@ -1265,7 +1291,7 @@ class Handler(BaseHTTPRequestHandler):
                                           "rollback_available": (STORE / "previous.json").is_file()})
         return self.respond(404, {"error": "Not found"})
     def do_POST(self):
-        if self.path not in {"/install", "/rollback", "/activate", "/uninstall", "/github-token"} or not self.authenticated():
+        if self.path not in {"/install", "/rollback", "/activate", "/uninstall", "/github-token", "/profile-metadata"} or not self.authenticated():
             return self.respond(403, {"error": "Unauthorized"})
         if self.path == "/rollback":
             try:
@@ -1279,6 +1305,10 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if not isinstance(data, dict):
                 raise ValueError("Invalid engine selection.")
+            if self.path == "/profile-metadata":
+                if set(data) != {"source", "resource"}:
+                    raise ValueError("Invalid profile metadata request.")
+                return self.respond(200, _profile_metadata(data["source"], data["resource"]))
             if self.path == "/github-token":
                 if set(data) != {"token"}:
                     raise ValueError("Invalid credential request.")
