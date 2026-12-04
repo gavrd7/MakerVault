@@ -1065,7 +1065,7 @@ def main():
             "PASS" if coloured_modifier_effect else "FAIL (research)"))
     seam_effect = probe_seam_masks(home, machine, process, candidates[:2], version)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-        summary.write("- Mixed seam enforcer/blocker spatial effect: {}\\n".format(
+        summary.write("- Mixed seam enforcer/blocker spatial effect: {}\n".format(
             "PASS" if seam_effect else "FAIL (research)"))
     support_passed = probe_support_enforcer(home,machine,process,candidates[:2],version)
     blocker_effect = probe_support_blockers(home,machine,process,candidates[:2],version)
