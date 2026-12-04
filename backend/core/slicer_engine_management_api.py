@@ -86,11 +86,15 @@ def engine_operations(request):
         installed = {}
         catalogue_status = "not_checked"
         github_retry_at = None
+        github_token_configured = False
+        github_token_environment = False
         if enabled:
             try:
                 report = installer_request("GET", "/status")
                 _sync_operations(report.get("operations", []))
                 rollback_available = report.get("rollback_available") is True
+                github_token_configured = report.get("github_token_configured") is True
+                github_token_environment = report.get("github_token_environment") is True
                 installed = report.get("installed_versions", {})
                 connected = True
             except EngineInstallerUnavailable:
@@ -125,6 +129,9 @@ def engine_operations(request):
             "installer_configured": enabled,
             "catalogue_status": catalogue_status,
             "github_retry_at": github_retry_at,
+            "can_manage_github_token": request.user.is_superuser,
+            "github_token_configured": github_token_configured if request.user.is_superuser else False,
+            "github_token_environment": github_token_environment if request.user.is_superuser else False,
             "installation_available": bool(connected and releases),
             "rollback_available": bool(connected and rollback_available),
             "installation_note": "Downloads and integrity checks run automatically. New installations and updates require a matching reviewed official profile catalogue.",
@@ -136,6 +143,17 @@ def engine_operations(request):
         data = json.loads(request.body)
     except (ValueError, UnicodeError):
         return JsonResponse({"error": "Invalid engine request."}, status=400)
+    if isinstance(data, dict) and set(data) == {"github_token"}:
+        if not request.user.is_superuser:
+            return JsonResponse({"error": "Administrator access required."}, status=403)
+        value = data["github_token"]
+        if not isinstance(value, str) or (value and not re.fullmatch(r"[A-Za-z0-9_]{20,255}", value)):
+            return JsonResponse({"error": "Invalid GitHub token format."}, status=400)
+        try:
+            result = installer_request("POST", "/github-token", {"token": value})
+        except EngineInstallerUnavailable:
+            return JsonResponse({"error": "Could not change the installer token. Check environment configuration or try again."}, status=503)
+        return JsonResponse({"github_token_configured": result.get("configured") is True})
     if not isinstance(data, dict) or set(data) != {
             "engine", "version", "action", "release_sha256"}:
         return JsonResponse({"error": "Invalid engine request."}, status=400)
