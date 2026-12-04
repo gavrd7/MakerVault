@@ -498,8 +498,7 @@ def _validate_plate_execution(job):
             if not channels:
                 continue
             try:
-                if (job.engine_version != "1.5.3.5" or
-                        (len(objects) != 1 and not (elegoo_multi_support or elegoo_multi_semantic))
+                if ((len(objects) != 1 and not (elegoo_multi_support or elegoo_multi_semantic))
                         or (settings.get("multi_material_test") is True
                             and not (elegoo_combined_colour_support or elegoo_canvas_semantic))
                         or (len(channels) != 1 and not eligible_elegoo_combined_semantics(
@@ -544,20 +543,19 @@ def _validate_plate_execution(job):
                         raise ValueError("Unsupported Elegoo semantic paint channel.")
             except (ValueError, TypeError, KeyError, MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError("Elegoo native painted source: " + str(exc)) from exc
-    snapmaker_group = job.engine == "snapmakerorca" and job.engine_version == "2.4.1" and 2 <= len(objects) <= 200
+    snapmaker_group = job.engine == "snapmakerorca" and 2 <= len(objects) <= 200
     if any(isinstance(item, dict) and isinstance(item.get("support_paint"), dict)
            and item["support_paint"].get("regions") for item in objects):
         # Native support enforcers have genuine Elegoo 1.5.3.5 spatial A/B evidence.
-        if not ((job.engine == "elegooslicer" and job.engine_version == "1.5.3.5") or (job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
-                (job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
-                (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
-                (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
-                (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
+        if not ((job.engine == "elegooslicer") or (job.engine == "prusaslicer") or
+                (job.engine == "orcaslicer") or
+                (job.engine == "snapmakerorca") or
+                (job.engine == "bambustudio") or
+                (job.engine == "crealityprint" and
                  settings.get("multi_material_test") is True)):
             raise SlicerExecutionError(
                 "Native support painting test requires OrcaSlicer 2.5.0 or Creality Print 7.3.x CFS test mode.")
         prusa_multi_support = (job.engine == "prusaslicer" and
-                               job.engine_version == "2.9.7" and
                                2 <= len(objects) <= 12)
         if ((len(objects) != 1 and not (
                     prusa_multi_support or snapmaker_group or elegoo_multi_support or elegoo_multi_semantic)) or
@@ -603,16 +601,15 @@ def _validate_plate_execution(job):
                     "Support painting test requires an unscaled model.")
     if any(isinstance(item, dict) and isinstance(item.get("seam_paint"), dict)
            and item["seam_paint"].get("regions") for item in objects):
-        if not ((job.engine == "elegooslicer" and job.engine_version == "1.5.3.5") or
-                (job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
-                (job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
-                (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
-                (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
-                (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
+        if not ((job.engine == "elegooslicer") or
+                (job.engine == "prusaslicer") or
+                (job.engine == "orcaslicer") or
+                (job.engine == "snapmakerorca") or
+                (job.engine == "bambustudio") or
+                (job.engine == "crealityprint" and
                  settings.get("multi_material_test") is True)):
-            raise SlicerExecutionError("Native seam painting test requires PrusaSlicer 2.9.7, OrcaSlicer 2.5.0, or a verified native Creality/Bambu engine.")
+            raise SlicerExecutionError("Native seam painting requires a compatible native engine and material configuration.")
         prusa_multi_seam = (job.engine == "prusaslicer" and
-                            job.engine_version == "2.9.7" and
                             2 <= len(objects) <= 200)
         if ((len(objects) != 1 and not (prusa_multi_seam or snapmaker_group or elegoo_multi_semantic)) or
                 (settings.get("multi_material_test") and
@@ -646,17 +643,17 @@ def _validate_plate_execution(job):
         # Orca 2.5 saves painted fuzzy regions in paint_fuzzy_skin and uses
         # fuzzy_skin=none ("Painted only") to activate them. The distinct
         # disabled_fuzzy value turns the effect off entirely.
-        if not ((job.engine == "elegooslicer" and job.engine_version == "1.5.3.5") or
-                (job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
-                (job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
-                (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
-                (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
-                (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
+        if not ((job.engine == "elegooslicer") or
+                (job.engine == "prusaslicer") or
+                (job.engine == "orcaslicer") or
+                (job.engine == "snapmakerorca") or
+                (job.engine == "bambustudio") or
+                (job.engine == "crealityprint" and
                  settings.get("multi_material_test") is True)):
             raise SlicerExecutionError(
                 "Native fuzzy skin painting test requires OrcaSlicer 2.5.0 or Creality Print 7.3.x CFS test mode.")
         prusa_multi_fuzzy = (job.engine == "prusaslicer" and
-                            job.engine_version == "2.9.7" and 2 <= len(objects) <= 200)
+                            2 <= len(objects) <= 200)
         if ((len(objects) != 1 and not (prusa_multi_fuzzy or snapmaker_group or elegoo_multi_semantic)) or
                 (settings.get("multi_material_test") and
                  job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"} and not elegoo_canvas_semantic)):
@@ -688,16 +685,16 @@ def _validate_plate_execution(job):
         # Native Orca layer_config_ranges.xml export is available for an
         # explicitly offline, single upright model experiment only. Real
         # G-code and firmware checks are still needed for print approval.
-        if not ((job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
-                (job.engine == "elegooslicer" and job.engine_version == "1.5.3.5") or
-                (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
-                (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
-                (job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
-                (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
+        if not ((job.engine == "orcaslicer") or
+                (job.engine == "elegooslicer") or
+                (job.engine == "snapmakerorca") or
+                (job.engine == "bambustudio") or
+                (job.engine == "prusaslicer") or
+                (job.engine == "crealityprint" and
                  settings.get("multi_material_test") is True)):
             raise SlicerExecutionError(
-                "Variable layer slicing requires OrcaSlicer 2.5.0, Snapmaker Orca 2.4.1, PrusaSlicer 2.9.7, or another verified native engine and profile.")
-        prusa_native = job.engine == "prusaslicer" and job.engine_version == "2.9.7"
+                "Variable layer slicing requires a compatible native engine and profile.")
+        prusa_native = job.engine == "prusaslicer"
         independent_layers = prusa_native or job.engine == "snapmakerorca"
         if (len(objects) != 1 and (not independent_layers or len(objects) > 200)) or (
                 settings.get("multi_material_test") and
@@ -738,7 +735,7 @@ def _validate_plate_execution(job):
             if kinds:
                 colour_semantic = (settings.get("multi_material_test") is True and
                                 bool((obj.get("colour_paint") or {}).get("regions")))
-                if (job.engine_version != "2.4.1" or len(objects) > 200 or
+                if (len(objects) > 200 or
                         (settings.get("multi_material_test") and not (colour_semantic or snapmaker_group)) or
                         settings.get("flush_settings") is not None or
                         (obj.get("modifier_volumes") and not colour_semantic and kinds != ("seam_paint",)) or
@@ -833,7 +830,6 @@ def _validate_plate_execution(job):
                 "Snapmaker U1 independent-head custom flushing has no verified "
                 "native mapping; retain the selected original U1 process.")
         if settings.get("prime_tower") is not None and (
-                job.engine_version != "2.4.1" or
                 settings.get("multi_material_test") is not True):
             raise SlicerExecutionError(
                 "Snapmaker user-positioned native tower is verified only for "
@@ -876,10 +872,10 @@ def _validate_plate_execution(job):
                 if elegoo_combined_colour_support and len(_palette) not in (2, 4):
                     raise ValueError(
                         "Combined Elegoo CANVAS support and colour requires two or four native filaments.")
-                if job.engine_version != "1.5.3.5" or topology != "single_nozzle_changer":
+                if topology != "single_nozzle_changer":
                     raise ValueError(
-                        "Native Elegoo CANVAS execution is qualified on 1.5.3.5 "
-                        "with a single-nozzle MMS printer.")
+                        "Native Elegoo CANVAS execution requires "
+                        "a single-nozzle MMS printer.")
             else:
                 # Preserve the existing planner call contract for the other
                 # engines; their admission tests may use independently mocked
@@ -951,7 +947,7 @@ def _validate_plate_execution(job):
         if not isinstance(overrides, dict):
             raise SlicerExecutionError("Invalid per-object process settings.")
         allowed_object_keys = (VERIFIED_OBJECT_PROCESS_KEYS | {"enable_support"}
-                               if job.engine == "snapmakerorca" and job.engine_version == "2.4.1"
+                               if job.engine == "snapmakerorca"
                                else VERIFIED_OBJECT_PROCESS_KEYS)
         if job.engine == "snapmakerorca":
             from .slicer_process_settings import validate_process_overrides
