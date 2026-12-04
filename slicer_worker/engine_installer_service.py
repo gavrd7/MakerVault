@@ -8,6 +8,7 @@ queried, and the GitHub release API SHA-256 digest is mandatory.
 No arbitrary paths, URLs, archives, commands or arguments come from clients.
 """
 import hashlib
+import io
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -186,13 +187,17 @@ ALLOWED_DOWNLOAD_HOSTS = {"github.com", "release-assets.githubusercontent.com",
                           "objects.githubusercontent.com"}
 
 
-def _request(url, *, timeout=12):
+def _upstream_request(url, *, timeout=12):
     req = urllib.request.Request(url, headers={
         "User-Agent": "MakerVault-Slicer-Installer/1",
         "Accept": "application/vnd.github+json",
     })
     global GITHUB_RETRY_AT
     github_api = urllib.parse.urlsplit(url).hostname == "api.github.com"
+    token = os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip()
+    if github_api and token:
+        # Unredirected headers are never copied onto a redirected request.
+        req.add_unredirected_header("Authorization", "Bearer " + token)
     if github_api and time.time() < GITHUB_RETRY_AT:
         raise urllib.error.URLError("GitHub API rate limit backoff")
     try:
@@ -209,6 +214,56 @@ def _request(url, *, timeout=12):
             GITHUB_RETRY_AT = now + max(60, reset - now, retry)
             LOGGER.warning("GitHub release discovery rate limited; pausing API requests.")
         raise
+
+
+def _request(url, *, timeout=12):
+    """Persist bounded upstream metadata, re-run all release admission checks.
+
+    Never cache executable bytes or accept a URL from a browser. The cache
+    is private to the installer UID and is keyed by the exact upstream URL.
+    """
+    if urllib.parse.urlsplit(url).hostname != "api.github.com":
+        return _upstream_request(url, timeout=timeout)
+    directory = STORE / ".release-metadata"
+    path = directory / (hashlib.sha256(url.encode()).hexdigest() + ".json")
+    maximum = 8 * 1024 * 1024
+    cached = None
+    try:
+        directory.mkdir(mode=0o700, exist_ok=True)
+        if directory.is_symlink() or directory.stat().st_mode & 0o077:
+            raise OSError("Unsafe release cache directory.")
+        if not path.is_symlink() and path.is_file() and path.stat().st_size <= maximum:
+            cached = path.read_bytes()
+            if time.time() - path.stat().st_mtime < RELEASE_CACHE_SECONDS:
+                return io.BytesIO(cached)
+    except OSError:
+        cached = None
+    try:
+        with _upstream_request(url, timeout=timeout) as response:
+            raw = response.read(maximum + 1)
+        if len(raw) > maximum:
+            raise ValueError("Upstream release metadata exceeds size limit.")
+        json.loads(raw)
+    except (OSError, ValueError):
+        if cached is not None:
+            LOGGER.warning("Using cached official release metadata for %s.", url)
+            return io.BytesIO(cached)
+        raise
+    try:
+        if directory.is_symlink() or directory.stat().st_mode & 0o077:
+            raise OSError("Unsafe release cache directory.")
+        with tempfile.NamedTemporaryFile(dir=directory, delete=False) as handle:
+            temp = Path(handle.name)
+            try:
+                handle.write(raw)
+                handle.flush()
+                os.fsync(handle.fileno())
+                os.replace(temp, path)
+            finally:
+                temp.unlink(missing_ok=True)
+    except OSError:
+        LOGGER.warning("Could not persist official release metadata.")
+    return io.BytesIO(raw)
 
 
 def _catalogue_background_refresh():
