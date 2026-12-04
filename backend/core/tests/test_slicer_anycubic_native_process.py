@@ -2,7 +2,9 @@
 import json
 from unittest import TestCase
 
-from core.slicer_anycubic_native_process import map_anycubic_native_semantics
+from core.slicer_anycubic_native_process import (
+    map_anycubic_native_semantics, map_anycubic_independent_layer_tower,
+)
 
 
 class AnycubicNativeProcessMappings(TestCase):
@@ -46,6 +48,31 @@ class AnycubicNativeProcessMappings(TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid native"):
             map_anycubic_native_semantics(b'bad-json', [
                 {"seam_paint": {"regions": [{"slot": 0}]}}])
+
+    def test_independent_native_layer_schedules_disable_only_shared_tower(self):
+        first = {"variable_layer_profile": {"version": 1, "bands": [
+            {"from_mm": 0, "to_mm": 8, "layer_mm": 0.1}]}}
+        second = {"variable_layer_profile": {"version": 1, "bands": [
+            {"from_mm": 0, "to_mm": 8, "layer_mm": 0.3}]}}
+        original = b'{"name":"Native process","enable_prime_tower":"1","layer_height":"0.2"}'
+        mapped = json.loads(map_anycubic_independent_layer_tower(
+            original, [first, second]))
+        self.assertEqual(mapped["enable_prime_tower"], "0")
+        self.assertEqual(mapped["name"], "Native process")
+        self.assertEqual(mapped["layer_height"], "0.2")
+        self.assertEqual(json.loads(original)["enable_prime_tower"], "1")
+        with self.assertRaisesRegex(ValueError, "cannot use a shared prime tower"):
+            map_anycubic_independent_layer_tower(
+                original, [first, second], explicit_tower=True)
+
+    def test_matching_native_layer_schedules_leave_tower_unchanged(self):
+        profile = {"variable_layer_profile": {"version": 1, "bands": [
+            {"from_mm": 0, "to_mm": 8, "layer_mm": 0.1}]}}
+        original = b'{"enable_prime_tower":"1"}'
+        self.assertIs(map_anycubic_independent_layer_tower(
+            original, [profile, profile]), original)
+        with self.assertRaisesRegex(ValueError, "two native source"):
+            map_anycubic_independent_layer_tower(original, [profile])
 
     def test_plain_multi_model_plate_preserves_process(self):
         incoming = b'{"name":"Native process","seam_position":"aligned"}'
