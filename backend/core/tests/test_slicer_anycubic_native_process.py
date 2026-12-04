@@ -42,7 +42,20 @@ class AnycubicNativeProcessMappings(TestCase):
 
     def test_rejects_multi_model_semantics_and_invalid_process(self):
         with self.assertRaisesRegex(ValueError, "one native source"):
-            map_anycubic_native_semantics(b'{}', [{}, {}])
+            map_anycubic_native_semantics(b'{}', [{"seam_paint": {"regions": [{"slot": 0}]}}, {}])
         with self.assertRaisesRegex(ValueError, "Invalid native"):
             map_anycubic_native_semantics(b'bad-json', [
                 {"seam_paint": {"regions": [{"slot": 0}]}}])
+
+    def test_plain_multi_model_plate_preserves_process(self):
+        incoming = b'{"name":"Native process","seam_position":"aligned"}'
+        self.assertIs(map_anycubic_native_semantics(incoming, [{}, {}, {}]), incoming)
+
+    def test_qualified_two_model_plate_maps_both_semantic_channels(self):
+        plate = [{"seam_paint": {"regions": [{"slot": 0}]}},
+                 {"fuzzy_skin_paint": {"regions": [{"slot": 0}]}}]
+        result = json.loads(map_anycubic_native_semantics(
+            b'{"name":"Native process"}', plate, multi_model_qualified=True))
+        self.assertEqual(result["seam_position"], "random")
+        self.assertEqual(result["fuzzy_skin"], "none")
+        self.assertEqual(result["fuzzy_skin_thickness"], "0.25")
