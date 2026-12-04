@@ -159,6 +159,23 @@ def _execution_printer_profile(printer_profile, resolved_printer, resolved_proce
     ).encode("utf-8")
 
 
+def approved_worker_image(environ=None):
+    """Use the immutable build approval for paired images, not Compose's tag."""
+    from pathlib import Path
+    env = os.environ if environ is None else environ
+    if env.get("MAKERVAULT_SLICER_INSTALLER_URL"):
+        try:
+            lines = Path("/app/slicer-image-approval").read_text(encoding="ascii").splitlines()
+        except FileNotFoundError:
+            lines = []
+        except (OSError, UnicodeError):
+            return "", ""
+        if len(lines) == 2 and any(lines):
+            return lines[0], lines[1]
+    return (env.get("MAKERVAULT_SLICER_WORKER_IMAGE", ""),
+            env.get("MAKERVAULT_SLICER_ENGINE_IMAGE_DIGEST", ""))
+
+
 def verified_installation(*, diagnostic=None):
     """Fail closed for each independently approved engine in the shared worker.
 
@@ -168,8 +185,7 @@ def verified_installation(*, diagnostic=None):
     """
     if diagnostic is not None:
         diagnostic["status"] = "configuration_invalid"
-    digest = os.environ.get("MAKERVAULT_SLICER_ENGINE_IMAGE_DIGEST", "")
-    image_ref = os.environ.get("MAKERVAULT_SLICER_WORKER_IMAGE", "")
+    image_ref, digest = approved_worker_image()
     if (
         not digest.startswith("sha256:") or len(digest) != 71
         or any(c not in "0123456789abcdef" for c in digest[7:])
@@ -482,8 +498,7 @@ def _validate_plate_execution(job):
             if not channels:
                 continue
             try:
-                if (job.engine_version != "1.5.3.5" or
-                        (len(objects) != 1 and not (elegoo_multi_support or elegoo_multi_semantic))
+                if ((len(objects) != 1 and not (elegoo_multi_support or elegoo_multi_semantic))
                         or (settings.get("multi_material_test") is True
                             and not (elegoo_combined_colour_support or elegoo_canvas_semantic))
                         or (len(channels) != 1 and not eligible_elegoo_combined_semantics(
@@ -772,7 +787,7 @@ def _validate_plate_execution(job):
             if kinds:
                 colour_semantic = (settings.get("multi_material_test") is True and
                                 bool((obj.get("colour_paint") or {}).get("regions")))
-                if (job.engine_version != "2.4.1" or len(objects) > 200 or
+                if (len(objects) > 200 or
                         (settings.get("multi_material_test") and not (colour_semantic or snapmaker_group)) or
                         settings.get("flush_settings") is not None or
                         (obj.get("modifier_volumes") and not colour_semantic and kinds != ("seam_paint",)) or
@@ -872,7 +887,6 @@ def _validate_plate_execution(job):
                 "Snapmaker U1 independent-head custom flushing has no verified "
                 "native mapping; retain the selected original U1 process.")
         if settings.get("prime_tower") is not None and (
-                job.engine_version != "2.4.1" or
                 settings.get("multi_material_test") is not True):
             raise SlicerExecutionError(
                 "Snapmaker user-positioned native tower is verified only for "
@@ -915,10 +929,10 @@ def _validate_plate_execution(job):
                 if elegoo_combined_colour_support and len(_palette) not in (2, 4):
                     raise ValueError(
                         "Combined Elegoo CANVAS support and colour requires two or four native filaments.")
-                if job.engine_version != "1.5.3.5" or topology != "single_nozzle_changer":
+                if topology != "single_nozzle_changer":
                     raise ValueError(
-                        "Native Elegoo CANVAS execution is qualified on 1.5.3.5 "
-                        "with a single-nozzle MMS printer.")
+                        "Native Elegoo CANVAS execution requires "
+                        "a single-nozzle MMS printer.")
             else:
                 # Preserve the existing planner call contract for the other
                 # engines; their admission tests may use independently mocked
@@ -990,7 +1004,7 @@ def _validate_plate_execution(job):
         if not isinstance(overrides, dict):
             raise SlicerExecutionError("Invalid per-object process settings.")
         allowed_object_keys = (VERIFIED_OBJECT_PROCESS_KEYS | {"enable_support"}
-                               if job.engine == "snapmakerorca" and job.engine_version == "2.4.1"
+                               if job.engine == "snapmakerorca"
                                else VERIFIED_OBJECT_PROCESS_KEYS)
         if job.engine == "snapmakerorca":
             from .slicer_process_settings import validate_process_overrides
