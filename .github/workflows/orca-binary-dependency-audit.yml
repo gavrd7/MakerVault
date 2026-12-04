@@ -58,6 +58,42 @@ jobs:
                 -print0 | sort -z | xargs -0 -r sha256sum > "../evidence/$version-library-and-notice-digests.txt"
               grep -Ei '(^|/)(lib[^/]+\.so([.]|$)|[^/]*(licen[cs]e|copying|notice|copyright)[^/]*)' \
                 "../evidence/$version-file-list.txt" > "../evidence/$version-library-and-notice-paths.txt" || true
+              # Inventory packaged Python distributions and their metadata,
+              # not just matching *.so and LICENSE filenames.
+              find squashfs-root/lib/python -type f \\
+                \\( -path '*/dist-info/METADATA' -o -path '*/dist-info/RECORD' -o -path '*/dist-info/LICENSE*' \\) \\
+                -print0 | sort -z | xargs -0 -r sha256sum > "../evidence/$version-python-distribution-digests.txt"
+              # Extract dynamic ELF dependencies, including executable files
+              # with no .so suffix. This cannot reveal statically linked code.
+              python3 - "../evidence/$version-elf-needed.txt" <<'PY'
+import pathlib
+import subprocess
+import sys
+root = pathlib.Path("squashfs-root")
+out = pathlib.Path(sys.argv[1])
+with out.open("w", encoding="utf-8") as stream:
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or path.is_symlink():
+            continue
+        try:
+            with path.open("rb") as file:
+                if file.read(4) != b"\\x7fELF":
+                    continue
+            result = subprocess.run(
+                ["readelf", "-d", str(path)], text=True,
+                capture_output=True, check=False
+            )
+            needed = [
+                line.strip() for line in result.stdout.splitlines()
+                if "(NEEDED)" in line or "(RPATH)" in line or "(RUNPATH)" in line
+            ]
+            if needed:
+                stream.write(f"{path.relative_to(root)}\\n")
+                stream.writelines(f"  {line}\\n" for line in needed)
+        except (OSError, ValueError) as exc:
+            stream.write(f"ERROR {path.relative_to(root)}: {exc}\\n")
+PY
+              test -s "../evidence/$version-elf-needed.txt"
               test -s "../evidence/$version-file-list.txt"
               test -s "../evidence/$version-library-and-notice-digests.txt"
             )
