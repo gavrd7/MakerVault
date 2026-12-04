@@ -87,8 +87,8 @@ class AnycubicThreeFourMaterialFixtureTests(TestCase):
                 "support_blocker_project"]
         core = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
         baseline = None
-        for mode, expected in (("auto", set()), ("blocked", {"8"}),
-                               ("mixed", {"4", "8"})):
+        for mode, expected in (("enforced", {"4"}), ("auto", set()),
+                               ("blocked", {"8"}), ("mixed", {"4", "8"})):
             with self.subTest(mode=mode):
                 source = builder(mode)
                 self.assertTrue(validate_worker_3mf(
@@ -107,3 +107,15 @@ class AnycubicThreeFourMaterialFixtureTests(TestCase):
                     self.assertEqual(geometry, baseline)
         with self.assertRaises(ValueError):
             builder("unknown")
+
+    def test_support_wing_audit_clips_crossing_extrusion(self):
+        script = Path(__file__).resolve().parents[2] / "scripts"
+        with patch.object(sys, "path", [str(script), *sys.path]):
+            measure = runpy.run_path(str(script / "probe_anycubic_kobra_x_3mf.py"))[
+                "_support_segment_in_box"]
+        self.assertAlmostEqual(measure((50, 110, 5), (100, 110, 5),
+                                       60, 70, 100, 120), 10.0)
+        self.assertAlmostEqual(measure((65, 90, 5), (65, 130, 5),
+                                       60, 70, 100, 120), 20.0)
+        self.assertEqual(measure((50, 90, 5), (55, 90, 5),
+                                 60, 70, 100, 120), 0.0)
