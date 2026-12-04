@@ -47,6 +47,24 @@ Both exact Orca source revisions contain the **same** [AppImage library policy](
 
 The original executable's `DT_NEEDED` list includes many host-only libraries; **a referenced host library must not be confused with a library bundled inside the distributed AppImage**. The extracted file inventory, not `DT_NEEDED` alone, establishes which shared libraries were actually shipped. This narrows the concrete source/notice review, although the formal licence-specific system-library exception must still be evaluated and any statically linked code remains in scope.
 
+## Exact redistributed runtime-library scope
+
+The successful [binary audit run 47445270944](https://github.com/gavrd7/MakerVault/actions/runs/47445270944) compared the SHA-256 of every regular file under `lib/orca-runtime` in the two *verified* AppImages. There are **13 distinct library paths**, not an unknown number of dynamically packaged runtime libraries. This is a narrower scope than the full static-linkage/dependency audit:
+
+| Component group | Shipped binary paths | Comparison | Source / notice status |
+| --- | --- | --- | --- |
+| FFmpeg | `libavcodec.so.61.3.100`, `libavformat.so.61.1.100`, `libavutil.so.59.8.100` | Different SHA-256 values | FFmpeg n7.0.3 is pinned in both upstream build recipes; source tarball included in the source review, full LGPL/GPL texts now packaged, **build configuration not yet independently evidenced** |
+| FFmpeg scaler | `libswscale.so.8.1.100` | Identical | Same upstream source candidate, licence and build-configuration caveat |
+| CPython | `libpython3.12.so.1.0` | Different | CPython 3.12.13 pinned in both recipes; source tarball included, PSF licence now packaged; exact binary build flags remain to be reconciled |
+| SQLite | `libsqlite3.so.0.8.6` | Different | Source version not yet proven from embedded library or original build dependencies |
+| bzip2 | `libbz2.so.1.0.4` | Identical | Exact packaged binary recorded; source and copyright correspondence still to verify |
+| XZ | `liblzma.so.5.4.5` | Identical | Exact packaged binary recorded; source and copyright correspondence still to verify |
+| ncurses | `libncursesw.so.6.4`, `libpanelw.so.6.4`, `libtinfo.so.6.4` | Identical | Exact packaged binaries recorded; source and copyright correspondence still to verify |
+| zlib | `libz.so.1.3` | Identical | Exact packaged binary recorded; source and copyright correspondence still to verify |
+| Expat | `libexpat.so.1.9.1` | Only 2.5.0 | Exact packaged binary recorded; source and copyright correspondence still to verify |
+
+The 2.5.0 and 2.5.3 AppImage runtime-library differences are verified by the `runtime-library-comparison.md` artifact. The full Python standard library, Python wheels, packaged data, source-level static dependencies and any other ELF executables are **additional scope**; thirteen is not a count of *all* third-party works in the AppImage. The explicit pending source/notice rows above must be investigated rather than silently treating host-resolved-library policy as a licence exception for copies bundled inside the AppImage.
+
 ## Outstanding evidence to obtain
 
 1. Match dynamic ELF dependencies and bundled Python distributions to the actual dependency source revisions, licence notices and build flags. The updated binary audit emits ELF DT_NEEDED/RPATH/RUNPATH and packaged Python metadata to support this review.
