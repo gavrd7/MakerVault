@@ -368,6 +368,30 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
         job.settings["plate_objects"] = [first, {**second, "support_paint": painted}]
         with self.assertRaises(SlicerExecutionError):
             _validate_plate_execution(job)
+        # The native A/B qualified one *second-model* sparse infill override
+        # on the separate painted two-object plate, not arbitrary settings.
+        clean_first = {**first, "variable_layer_profile": {"version": 1, "bands": []}}
+        clean_second = {**second, "variable_layer_profile": {"version": 1, "bands": []},
+                        "process_overrides": {"sparse_infill_density": 55}}
+        job.settings["plate_objects"] = [clean_first, clean_second]
+        job.settings.pop("process_overrides", None)
+        self.assertTrue(_validate_plate_execution(job))
+        job.settings["plate_objects"] = [
+            {**clean_first, "process_overrides": {"sparse_infill_density": 30}}, clean_second]
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
+        job.settings["plate_objects"] = [
+            clean_first, {**clean_second, "process_overrides": {"wall_loops": 4}}]
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
+        job.settings["plate_objects"] = [
+            clean_first, {**clean_second, "process_overrides": {"sparse_infill_density": 150}}]
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
+        job.settings["plate_objects"] = [
+            first, {**clean_second, "variable_layer_profile": first["variable_layer_profile"]}]
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
 
     @patch("core.slicer_execution.plan_native_multimaterial",
            return_value=("single_nozzle_changer", {"slot-a": 0, "slot-b": 1}, ()))
