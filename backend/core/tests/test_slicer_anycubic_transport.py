@@ -84,3 +84,33 @@ class AnycubicWorkerTransportTests(SimpleTestCase):
             call(anycubic_native_project=True,anycubic_region_seam_project=True)
         with self.assertRaisesRegex(SlicerWorkerError,"Anycubic"):
             call(anycubic_native_project=True,snapmaker_painted_project=True)
+
+    @patch("core.slicer_worker_client._session")
+    @patch("core.slicer_worker_client.worker_settings",
+           return_value=("http://slicer-worker:8088", "x" * 40))
+    def test_future_native_3mf_transport_requires_exact_installed_binary_receipt(
+            self, _settings, session):
+        sample = b"; offline qualified 3MF fixture\nG1 X1 Y1 E1\n"
+        response = Mock(status_code=200, headers={"Content-Length": "500"})
+        response.iter_content.return_value = [json.dumps({
+            "status": "completed", "gcode": base64.b64encode(sample).decode(),
+            "bytes": len(sample), "sha256": hashlib.sha256(sample).hexdigest(),
+        }).encode()]
+        session.return_value.post.return_value = response
+        def send():
+            return run_remote_job(
+                uuid.uuid4(), "anycubicslicernext", "2.0.0.8",
+                b"native 3MF", b"machine", b"filament", b"process",
+                model_format="3mf", anycubic_native_project=True)
+        with patch("core.slicer_native_version_qualification.anycubic_native_3mf_qualified",
+                   return_value=False):
+            with self.assertRaisesRegex(SlicerWorkerError, "Unverified Anycubic"):
+                send()
+            session.return_value.post.assert_not_called()
+        with patch("core.slicer_native_version_qualification.anycubic_native_3mf_qualified",
+                   return_value=True):
+            self.assertEqual(send(), sample)
+        sent = json.loads(session.return_value.post.call_args.kwargs["data"])
+        self.assertEqual(sent["engine_version"], "2.0.0.8")
+        self.assertIs(sent["anycubic_native_project"], True)
+
