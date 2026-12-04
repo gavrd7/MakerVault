@@ -1988,7 +1988,10 @@ def process_queued_job(job_id):
         if variable_test:
             stage = "auditing native variable layer height"
             try:
-                if job.engine == "elegooslicer":
+                if job.engine in {"elegooslicer", "anycubicslicernext"}:
+                    # Verify deposited Z intervals, not merely ;LAYER_CHANGE
+                    # comments. Anycubic's real CLI has its own native 3MF
+                    # layer ranges and must demonstrate actual geometry changes.
                     from .slicer_variable_layers import audit_native_positive_e_variable_layers
                     audit_native_positive_e_variable_layers(output, variable_test)
                 elif job.engine == "bambustudio":
