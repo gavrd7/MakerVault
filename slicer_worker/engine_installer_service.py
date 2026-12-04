@@ -9,6 +9,7 @@ No arbitrary paths, URLs, archives, commands or arguments come from clients.
 """
 import hashlib
 import hmac
+import io
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
@@ -128,7 +129,11 @@ OPERATIONS = {}
 LOCK = Lock()
 MAX_OPERATIONS = 50
 RELEASE_CACHE = {"time": 0.0, "items": []}
-RELEASE_CACHE_SECONDS = 600
+RELEASE_CACHE_SECONDS = 6 * 60 * 60
+RELEASE_FAILURE_CACHE_SECONDS = 10 * 60
+RELEASE_METADATA_MAX_AGE = 7 * 24 * 60 * 60
+RELEASE_METADATA_MAX_BYTES = 8 * 1024 * 1024
+GITHUB_METADATA_STALE = False
 CATALOGUE_REFRESH_LOCK = Lock()
 CATALOGUE_HTTP_LOCK = Lock()
 CATALOGUE_REFRESHING = False
@@ -183,11 +188,84 @@ ALLOWED_DOWNLOAD_HOSTS = {"github.com", "release-assets.githubusercontent.com",
                           "objects.githubusercontent.com"}
 
 
+def _release_metadata_path(url):
+    return STORE / ("release-metadata-" + hashlib.sha256(url.encode()).hexdigest() + ".json")
+
+
+def _cached_release_metadata(url):
+    """Cache upstream metadata, not admission decisions; revalidate on every use."""
+    path = _release_metadata_path(url)
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        age = time.time() - path.stat().st_mtime
+        if not 0 <= age <= RELEASE_METADATA_MAX_AGE:
+            return None
+        with path.open("rb") as handle:
+            raw = handle.read(RELEASE_METADATA_MAX_BYTES + 1)
+        if len(raw) > RELEASE_METADATA_MAX_BYTES or not isinstance(json.loads(raw), (list, dict)):
+            return None
+        return age, raw
+    except (OSError, ValueError):
+        return None
+
+
+def _persist_release_metadata(url, raw):
+    path = _release_metadata_path(url)
+    temp = path.with_name("." + path.name + "-" + uuid.uuid4().hex)
+    try:
+        with temp.open("xb") as handle:
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
+    except OSError:
+        LOGGER.warning("Could not persist release metadata; continuing without disk cache.")
+    finally:
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def _request(url, *, timeout=12):
+    """Reuse bounded official API metadata across polls and container restarts."""
+    global GITHUB_METADATA_STALE
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https" or parsed.netloc != "api.github.com":
+        raise ValueError("Release metadata must use the official GitHub API.")
+    cached = _cached_release_metadata(url)
+    if cached and cached[0] < RELEASE_CACHE_SECONDS:
+        return io.BytesIO(cached[1])
+    try:
+        with _github_request(url, timeout=timeout) as response:
+            raw = response.read(RELEASE_METADATA_MAX_BYTES + 1)
+        if len(raw) > RELEASE_METADATA_MAX_BYTES or not isinstance(json.loads(raw), (list, dict)):
+            raise ValueError("Invalid or oversized release metadata.")
+    except (OSError, ValueError) as exc:
+        # Do not resurrect an explicitly removed release or use stale data for
+        # authentication errors. Network failures and throttling are transient.
+        if isinstance(exc, urllib.error.HTTPError) and not (
+                exc.code == 429 or exc.code >= 500 or
+                (exc.code == 403 and exc.headers.get("X-RateLimit-Remaining") == "0")):
+            raise
+        if cached is None:
+            raise
+        GITHUB_METADATA_STALE = True
+        return io.BytesIO(cached[1])
+    _persist_release_metadata(url, raw)
+    return io.BytesIO(raw)
+
+
+def _github_request(url, *, timeout=12):
     req = urllib.request.Request(url, headers={
         "User-Agent": "MakerVault-Slicer-Installer/1",
         "Accept": "application/vnd.github+json",
     })
+    # Unredirected headers are never forwarded to an asset or other host.
+    github_token = os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip()
+    if github_token and urllib.parse.urlsplit(url).netloc == "api.github.com":
+        req.add_unredirected_header("Authorization", "Bearer " + github_token)
     global GITHUB_RETRY_AT
     github_api = urllib.parse.urlsplit(url).hostname == "api.github.com"
     if github_api and time.time() < GITHUB_RETRY_AT:
@@ -219,6 +297,7 @@ def _catalogue_background_refresh():
         # Cache a failed attempt briefly rather than spawn a thread per poll.
         with LOCK:
             RELEASE_CACHE["time"] = time.monotonic()
+            RELEASE_CACHE["failed"] = True
     finally:
         with CATALOGUE_HTTP_LOCK:
             CATALOGUE_REFRESHING = False
@@ -230,7 +309,8 @@ def catalogue_response():
     with CATALOGUE_HTTP_LOCK:
         with LOCK:
             fresh = (RELEASE_CACHE["time"] > 0 and
-                     time.monotonic() - RELEASE_CACHE["time"] < RELEASE_CACHE_SECONDS)
+                     time.monotonic() - RELEASE_CACHE["time"] < (
+                         RELEASE_FAILURE_CACHE_SECONDS if RELEASE_CACHE.get("failed") else RELEASE_CACHE_SECONDS))
             rows = list(RELEASE_CACHE["items"])
             failed = RELEASE_CACHE.get("failed", False)
         if not fresh and not CATALOGUE_REFRESHING:
@@ -257,6 +337,8 @@ def _refresh_release_catalogue():
     with LOCK:
         if RELEASE_CACHE["time"] > 0 and time.monotonic() - RELEASE_CACHE["time"] < RELEASE_CACHE_SECONDS:
             return list(RELEASE_CACHE["items"])
+    global GITHUB_METADATA_STALE
+    GITHUB_METADATA_STALE = False
     releases = []
     failed_engines = set()
     with LOCK:
@@ -569,7 +651,7 @@ def _refresh_release_catalogue():
     releases.extend(row for row in previous if row["engine"] in failed_engines
                     and (row["engine"], row["version"]) not in identities)
     with LOCK:
-        RELEASE_CACHE["failed"] = bool(failed_engines)
+        RELEASE_CACHE["failed"] = bool(failed_engines) or GITHUB_METADATA_STALE
         RELEASE_CACHE["items"] = list(releases)
         RELEASE_CACHE["time"] = time.monotonic()
     return releases
@@ -686,9 +768,9 @@ def _install(op_id, release):
                     cwd=stage, env={"HOME": str(stage), "TMPDIR": str(stage),
                                     "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                    stderr=subprocess.PIPE, timeout=180, check=False)
+                    stderr=subprocess.PIPE, timeout=900, check=False)
         except subprocess.TimeoutExpired as exc:
-            raise ValueError("AppImage extraction timed out after 180 seconds.") from exc
+            raise ValueError("AppImage extraction timed out after 900 seconds.") from exc
         except OSError as exc:
             raise ValueError(
                 f"AppImage extraction could not start ({type(exc).__name__}, errno {exc.errno})."
