@@ -28,13 +28,69 @@ class InstallerTests(unittest.TestCase):
         installer.RELEASE_CACHE["items"] = []
         installer.RELEASE_CACHE["time"] = 0
         installer.RELEASE_CACHE["failed"] = False
-        # Generic catalogue tests must not access the independent official
-        # Anycubic publisher CDN. Exact-index / official-DEB tests exercise
-        # that origin separately with pinned fixtures.
-        origin = patch.object(installer, "discover_official_anycubic_versions",
-                              return_value=[])
-        origin.start()
-        self.addCleanup(origin.stop)
+        installer.RELEASE_CACHE["retry_at"] = 0
+        # The general GitHub catalogue tests must never call the official
+        # Anycubic publisher CDN. Dedicated distribution tests cover it.
+        publisher = patch.object(installer, "discover_official_anycubic_versions",
+                                 return_value=[])
+        publisher.start()
+        self.addCleanup(publisher.stop)
+
+    def test_gui_token_is_encrypted_and_authenticated(self):
+        token = "github_pat_" + "a" * 48
+        with TemporaryDirectory() as tmp, \
+             patch.object(installer, "STORE", Path(tmp)), \
+             patch.object(installer, "TOKEN", "installer-secret-" + "b" * 48), \
+             patch.dict("os.environ", {"MAKERVAULT_GITHUB_TOKEN": ""}), \
+             patch.object(installer, "GITHUB_RETRY_AT", 0):
+            installer._set_github_token(token)
+            path = Path(tmp) / ".github-api-token"
+            first = path.read_bytes()
+            self.assertTrue(first.startswith(installer.GITHUB_TOKEN_MAGIC))
+            self.assertNotIn(token.encode(), first)
+            self.assertEqual(path.stat().st_mode & 0o077, 0)
+            self.assertEqual(installer._github_token(), token)
+            installer._set_github_token(token)
+            self.assertNotEqual(first, path.read_bytes())
+            with patch.object(installer, "TOKEN", "different-secret-" + "c" * 48):
+                self.assertEqual(installer._github_token(), "")
+            raw = path.read_bytes()
+            path.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+            self.assertEqual(installer._github_token(), "")
+            installer._set_github_token("")
+            self.assertFalse(path.exists())
+
+    def test_legacy_plaintext_is_not_used(self):
+        with TemporaryDirectory() as tmp, \
+             patch.object(installer, "STORE", Path(tmp)), \
+             patch.dict("os.environ", {"MAKERVAULT_GITHUB_TOKEN": ""}):
+            path = Path(tmp) / ".github-api-token"
+            path.write_text("github_pat_" + "a" * 48)
+            path.chmod(0o600)
+            self.assertEqual(installer._github_token(), "")
+            installer._discard_legacy_plaintext_github_token()
+            self.assertFalse(path.exists())
+
+    def test_rate_limit_reset_invalidates_even_recent_catalogue(self):
+        installer.RELEASE_CACHE.update(time=100, failed=True, retry_at=200)
+        with patch.object(installer.time, "monotonic", return_value=101), \
+             patch.object(installer.time, "time", return_value=199):
+            self.assertTrue(installer._catalogue_is_fresh())
+        with patch.object(installer.time, "monotonic", return_value=102), \
+             patch.object(installer.time, "time", return_value=200):
+            self.assertFalse(installer._catalogue_is_fresh())
+            with patch.object(installer, "CATALOGUE_REFRESHING", False), \
+                 patch.object(installer, "CATALOGUE_PARTIAL", []), \
+                 patch.object(installer, "Thread") as thread:
+                self.assertEqual(installer.catalogue_response()["status"], "refreshing")
+                thread.assert_called_once()
+
+    def test_recovery_scheduler_does_not_need_browser(self):
+        with patch.object(installer, "catalogue_response") as refresh, \
+             patch.object(installer.time, "sleep", side_effect=InterruptedError):
+            with self.assertRaises(InterruptedError):
+                installer._catalogue_recovery_loop()
+            refresh.assert_called_once()
 
     def test_catalogue_refresh_is_coalesced_and_recovers(self):
         from urllib.error import URLError
@@ -56,7 +112,7 @@ class InstallerTests(unittest.TestCase):
             installer._catalogue_background_refresh()
             self.assertFalse(installer.CATALOGUE_REFRESHING)
             self.assertEqual(installer.catalogue_response(),
-                             {"releases": [previous], "status": "unavailable"})
+                             {"releases": [previous], "status": "available"})
             installer.RELEASE_CACHE["time"] = 0
             self.assertEqual(installer.catalogue_response()["status"], "refreshing")
             self.assertEqual(thread.call_count, 2)
@@ -88,7 +144,6 @@ class InstallerTests(unittest.TestCase):
              patch.object(installer, "_reviewed_orca_release", return_value=None), \
              patch.object(installer, "discover_official_prusa_versions",
                           return_value=[]), \
-             patch.object(installer, "discover_official_anycubic_versions", return_value=[]), \
              patch.object(installer, "_request", side_effect=URLError("offline")) as request:
             self.assertEqual(installer.release_catalogue(), [])
             count = request.call_count
@@ -129,7 +184,7 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(installer.release_catalogue(), installer.release_catalogue())
             # Only native-qualified release providers are polled; the
             # Snapmaker fork remains gated after its real CLI crash.
-            # Prusa uses official Flathub/OSTree, not the GitHub releases API.\n            # Anycubic publishes vendor DEBs, not GitHub AppImages; do not poll it.
+            # Prusa uses official Flathub/OSTree, not the GitHub releases API.
             qualified = len(installer.SUPPORTED) - 2 - int(not installer.SNAPMAKER_NATIVE_VERIFIED)
             self.assertEqual(request.call_count, qualified + 1)  # One pinned MakerVault 2.5.3 release lookup.
 
