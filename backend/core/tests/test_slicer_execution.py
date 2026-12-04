@@ -349,6 +349,18 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
             printer_profile_id="profile", printer_profile=SimpleNamespace(),
         )
         self.assertTrue(_validate_plate_execution(job))
+        # An exact-installed-binary native 3MF receipt is the future-version
+        # compatibility gate. Newer releases are not automatically denied by
+        # a hard-coded 2.0.0.7 UI/adapter branch, nor implicitly trusted.
+        job.engine_version = "2.0.0.8"
+        with patch("core.slicer_native_version_qualification.anycubic_native_3mf_qualified",
+                   return_value=False):
+            with self.assertRaises(SlicerExecutionError):
+                _validate_plate_execution(job)
+        with patch("core.slicer_native_version_qualification.anycubic_native_3mf_qualified",
+                   return_value=True):
+            self.assertTrue(_validate_plate_execution(job))
+        job.engine_version = "2.0.0.7"
         # The same Z schedule in a different editor order must not require
         # an unrelated tower override or be rejected by the native gate.
         bands = [
