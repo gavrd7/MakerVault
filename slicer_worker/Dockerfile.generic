@@ -20,7 +20,7 @@ RUN sed -i -e 's|http://archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubu
     && apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update -o APT::Update::Error-Mode=any \
     && apt-get -o Acquire::Retries=3 -o Acquire::https::Timeout=30 install -y --no-install-recommends \
       libgstreamer-plugins-base1.0-0 libwebkit2gtk-4.1-0 \
-      libjavascriptcoregtk-4.1-0 libopengl0 libglu1-mesa libtiff6 ca-certificates python3-defusedxml \
+      libjavascriptcoregtk-4.1-0 libopengl0 libglu1-mesa libtiff6 ca-certificates python3-defusedxml python3-cryptography \
       flatpak dbus-x11 xvfb xauth \
     && rm -rf /var/lib/apt/lists/*
 COPY --chown=10001:10001 slicer_worker/ /opt/makervault-slicer/slicer_worker/
