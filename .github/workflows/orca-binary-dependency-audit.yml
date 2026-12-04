@@ -1,0 +1,78 @@
+name: Audit distributed Orca binary dependencies
+
+# Collect evidence from the ACTUAL distributed binaries; no rebuilding or publishing.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/orca-binary-dependency-audit.yml'
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  distribution-inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Retrieve immutable GHCR Orca 2.5.0 binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          image="ghcr.io/gavrd7/makervault-slicer-orca@sha256:7f12df990d059d6a5e889c3cff6ebacd3a7c627fee28ff75e8696bee9c3423f4"
+          docker pull "$image"
+          container=$(docker create "$image")
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+          mkdir -p binary-2.5.0
+          docker cp "$container:/opt/engines/orcaslicer.AppImage" binary-2.5.0/OrcaSlicer.AppImage
+          echo 'b30b0ae933e653692cf85a493287a949215ae4c14d547a00203d16dfcadb8054  binary-2.5.0/OrcaSlicer.AppImage' | sha256sum -c -
+      - name: Retrieve published Orca 2.5.3 binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p binary-2.5.3
+          gh release download orcaslicer-2.5.3-mv1 --repo "$GITHUB_REPOSITORY" \
+            --pattern 'OrcaSlicer_Linux_V2.5.3_MakerVault.AppImage' \
+            --dir binary-2.5.3
+          mv binary-2.5.3/OrcaSlicer_Linux_V2.5.3_MakerVault.AppImage binary-2.5.3/OrcaSlicer.AppImage
+          echo 'ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b  binary-2.5.3/OrcaSlicer.AppImage' | sha256sum -c -
+      - name: Extract payloads and collect shipped file identities
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          for version in 2.5.0 2.5.3; do
+            (
+              cd "binary-$version"
+              chmod +x OrcaSlicer.AppImage
+              ./OrcaSlicer.AppImage --appimage-extract >/dev/null
+              test -x squashfs-root/AppRun
+              printf 'version=%s\n' "$version" > "../evidence/$version-identity.txt"
+              sha256sum OrcaSlicer.AppImage >> "../evidence/$version-identity.txt"
+              find squashfs-root -type f -printf '%P\n' | LC_ALL=C sort > "../evidence/$version-file-list.txt"
+              find squashfs-root -type f \
+                \( -name '*.so' -o -name '*.so.*' -o -iname '*licen[cs]e*' -o -iname '*copying*' -o -iname '*notice*' -o -iname '*copyright*' \) \
+                -print0 | sort -z | xargs -0 -r sha256sum > "../evidence/$version-library-and-notice-digests.txt"
+              grep -Ei '(^|/)(lib[^/]+\.so([.]|$)|[^/]*(licen[cs]e|copying|notice|copyright)[^/]*)' \
+                "../evidence/$version-file-list.txt" > "../evidence/$version-library-and-notice-paths.txt" || true
+              test -s "../evidence/$version-file-list.txt"
+              test -s "../evidence/$version-library-and-notice-digests.txt"
+            )
+          done
+          cat > evidence/README.txt <<'EOF'
+          Evidence inventory of the shipped, SHA-256-verified AppImage payloads.
+          This does NOT establish that all dependencies are dynamically linked,
+          or that bundled/static dependencies have complete corresponding source.
+          Compare these inventories against the source dependency recipes, build
+          logs, package metadata, licences, and any libraries linked statically.
+          The workflow does not republish or modify the engine binaries.
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orca-distributed-binary-inventories
+          path: evidence/
+          retention-days: 14
+          if-no-files-found: error
