@@ -40,6 +40,24 @@ class NativeFourColourSourceLocalAuditTests(TestCase):
         with self.assertRaisesRegex(WorkerError, "source-local deposits"):
             audit_four_colour_painted_cube(fixture(purge_only=True))
 
+    def test_unexpected_fifth_tool_inside_painted_model_is_rejected(self):
+        original = fixture()
+        # Every expected tool still deposits, but an unrequested extra
+        # material also enters the model. Global T0..T3 counts are not enough.
+        extra = (
+            b"T4\nG92 E0\nG0 X70 Y105\n"
+            + b"".join(
+                ("G1 X%.3f Y105 E%.3f\n" % (70+i*.2, (i+1)*.1)).encode()
+                for i in range(16))
+        )
+        with self.assertRaisesRegex(WorkerError, "unexpected model material"):
+            audit_four_colour_painted_cube(original + extra)
+        # A stray unsupported tool outside the source cube does not
+        # masquerade as a fifth colour painted on the model.
+        outside = b"T4\nG92 E0\nG0 X150 Y150\nG1 X151 Y150 E1\n"
+        proof = audit_four_colour_painted_cube(original + outside)
+        self.assertEqual(len(proof["source_cube_positive_xy_moves_by_tool"]), 4)
+
     def test_comments_invalid_data_and_stationary_moves_fail(self):
         bad = b";T0 G1 X75 Y105 E1\nT0\nG0 X75 Y105\n"
         with self.assertRaises(WorkerError):
