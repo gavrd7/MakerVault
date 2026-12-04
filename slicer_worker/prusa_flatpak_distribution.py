@@ -8,12 +8,14 @@ is never allowed to choose a remote, a URL or a version-specific command.
 from __future__ import annotations
 
 import os
+import logging
 from pathlib import Path
 import re
 import subprocess
 
 from .prusa_flatpak_identity import APP_REF, APP_ID, COLLECTION
 
+LOGGER = logging.getLogger(__name__)
 FLATHUB_REPO = "https://dl.flathub.org/repo/flathub.flatpakrepo"
 FLATHUB_URL = "https://dl.flathub.org/repo/"
 FLATPAK = "/usr/bin/flatpak"
@@ -85,13 +87,20 @@ def run_flatpak(store: Path, args: list[str], *, timeout: int = 180) -> str:
         result = subprocess.run(
             [FLATPAK, "--user", *args],
             env=installer_flatpak_environment(store), stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             timeout=timeout, check=False, text=True,
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise ValueError("Official Prusa upstream release operation failed.") from exc
-    if result.returncode != 0 or len(result.stdout) > 32768:
-        raise ValueError("Official Prusa upstream release operation failed.")
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError(f"Prusa Flatpak {args[0]} timed out after {timeout}s.") from exc
+    except OSError as exc:
+        raise ValueError(f"Prusa Flatpak {args[0]} could not start.") from exc
+    if result.returncode != 0:
+        detail = " ".join((result.stderr or "").split())[-1200:]
+        LOGGER.warning("Prusa Flatpak %s failed (exit %s): %s",
+                       args[0], result.returncode, detail)
+        raise ValueError(f"Prusa Flatpak {args[0]} failed (exit {result.returncode}); see installer logs.")
+    if len(result.stdout) > 32768 and args[0] not in {"install", "update"}:
+        raise ValueError(f"Prusa Flatpak {args[0]} metadata exceeds size limit.")
     return result.stdout
 
 
