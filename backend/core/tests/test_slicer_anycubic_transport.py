@@ -152,5 +152,9 @@ class AnycubicWorkerTransportTests(SimpleTestCase):
         ):
             with self.subTest(changes=changes), self.assertRaises(SlicerWorkerError):
                 send(**{"anycubic_painted_modifier_research": True, **changes})
-        with self.assertRaises(SlicerWorkerError):
-            send("2.0.0.8", anycubic_painted_modifier_research=True)
+        with patch("core.slicer_native_version_qualification.anycubic_native_3mf_qualified",
+                   return_value=True):
+            # Even after normal native-3MF approval, the research-only
+            # painted modifier request remains exact-fixture version scoped.
+            with self.assertRaises(SlicerWorkerError):
+                send("2.0.0.8", anycubic_painted_modifier_research=True)
