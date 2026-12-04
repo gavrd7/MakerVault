@@ -62,11 +62,13 @@ class NativeModifierProjectTests(SimpleTestCase):
         until the backend/worker output audit can verify both simultaneously.
         """
         from core.slicer_plate_3mf import _triangles
+        from core.slicer_native_support_paint import _fingerprint
         raw = fixture_stl()
-        triangle = next(_triangles(raw))
+        triangles = list(_triangles(raw))
+        triangle = triangles[0]
         parent = item(x=0, y=0, z=5, infill=25)
         parent["colour_paint"] = {
-            "version": 2, "signature": "12:abcdef01",
+            "version": 2, "signature": _fingerprint(triangles),
             "palette": [
                 {"label": "Base", "color": "#7c7d7e"},
                 {"label": "Painted", "color": "#fadd4d"},
