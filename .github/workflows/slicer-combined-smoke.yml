@@ -14,7 +14,7 @@ permissions:
 jobs:
   combined-container:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
       - name: Build verified, immutable-source combined slicer image
@@ -72,6 +72,77 @@ jobs:
           docker exec -u 10002 mv-ci-combined python3 -c \
             'from pathlib import Path; p=Path("/opt/engine-store/.installer-write-check"); p.write_text("ok"); p.unlink()'
           docker inspect --format '{{.State.Status}}' mv-ci-combined | grep -qx running
+      - name: Install official Prusa through actual restricted installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker volume create mv-ci-prusa-store
+          docker run -d --name mv-ci-prusa --network bridge \
+            --read-only --init --cap-drop ALL \
+            --cap-add SETUID --cap-add SETGID --cap-add KILL \
+            --security-opt no-new-privileges:true \
+            --tmpfs /tmp:rw,nosuid,size=1g,mode=1777 \
+            -v mv-ci-prusa-store:/opt/engine-store:rw \
+            -e SLICER_WORKER_TOKEN=0123456789012345678901234567890123456789 \
+            -e SLICER_INSTALLER_TOKEN=9876543210987654321098765432109876543210 \
+            -e 'SLICER_ENGINES_JSON={}' \
+            makervault-slicer-combined:ci
+          for n in {1..80}; do
+            if docker exec mv-ci-prusa python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",8091),2); s.close()' >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec -i mv-ci-prusa python3 - <<'PY'
+          import json, time, urllib.request
+          base = "http://127.0.0.1:8091"
+          headers = {"Authorization": "Bearer 9876543210987654321098765432109876543210",
+                     "Content-Type": "application/json"}
+          def api(path, data=None):
+              body = None if data is None else json.dumps(data).encode()
+              with urllib.request.urlopen(urllib.request.Request(base+path, data=body, headers=headers), timeout=30) as response:
+                  return json.load(response)
+          def wait_operation(operation):
+              deadline = time.monotonic()+2100
+              while time.monotonic()<deadline:
+                  status = api("/status")
+                  row = next((x for x in status["operations"] if x["id"] == operation["id"]), None)
+                  if row and row["status"] in {"completed", "failed"}:
+                      print(json.dumps(row), flush=True)
+                      assert row["status"] == "completed", row
+                      return row
+                  time.sleep(5)
+              raise AssertionError("Installer operation did not finish")
+          deadline = time.monotonic()+600
+          release = None
+          while time.monotonic()<deadline:
+              catalogue = api("/catalog")
+              rows = catalogue if isinstance(catalogue,list) else catalogue.get("releases", catalogue.get("items", []))
+              release = next((x for x in rows if x["engine"] == "prusaslicer"), None)
+              if release:
+                  break
+              time.sleep(5)
+          assert release, "No signed Prusa release discovered"
+          selection = {key:release[key] for key in ("engine","version","bundle_sha256")}
+          def health():
+              with urllib.request.urlopen("http://127.0.0.1:8088/health",timeout=30) as response:
+                  return json.load(response)["engines"]
+          other = {key:value for key,value in health().items() if key != "prusaslicer"}
+          wait_operation(api("/install",selection)["operation"])
+          assert health()["prusaslicer"]["ready"]
+          removed = wait_operation(api("/uninstall",{"engine":"prusaslicer","version":"all"})["operation"])
+          assert "deferred" not in removed["message"], removed
+          assert "prusaslicer" not in health()
+          assert health() == other
+          wait_operation(api("/install",selection)["operation"])
+          assert health()["prusaslicer"]["ready"]
+          assert {key:value for key,value in health().items() if key != "prusaslicer"} == other
+          print("PASS: signed Prusa install, native acceptance, uninstall and reinstall via production API")
+          PY
+      - name: Cleanup restricted Prusa installation test
+        if: always()
+        run: |
+          docker logs mv-ci-prusa 2>&1 | tail -200 || true
+          docker rm -f mv-ci-prusa 2>/dev/null || true
+          docker volume rm mv-ci-prusa-store 2>/dev/null || true
       - name: Cleanup temporary CI container and isolated volume
         if: always()
         run: |
