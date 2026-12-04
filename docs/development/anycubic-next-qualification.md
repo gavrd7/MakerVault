@@ -1,8 +1,25 @@
 # Anycubic Slicer Next integration qualification
 
-## Current merge-readiness snapshot (3 December 2026)
+## Current merge-readiness snapshot (4 December 2026)
 
 **Status: draft; not production-ready.** Consult native CLI logs for feature evidence, not overall green workflow status alone.
+
+The reviewed research executable also deposited all four requested virtual
+materials across **two separately painted models**, preserving model-local
+seam/fuzzy annotations and matching 0.10/0.30 mm layer bands. The verified
+software combination is now wired through backend admission and the editor.
+A distinct two-model layer schedule failed native print validation 205 with
+the tower enabled. The next diagnostic compares it with the tower disabled;
+neither condition is production-admitted until genuine source-local Z-step
+proof passes.
+
+The research track now uses separate effect tests for support blockers
+(with a manual positive control and clipped support geometry), regional
+seam enforcer/blocker starts, and a two-colour contained positive modifier
+that measures both tool deposition and 25%/50% regional infill. These are
+not yet promoted as working user-facing features. In particular, the zero
+automatic-support baseline does not prove a support blocker works.
+
 
 - The checksum-pinned **community-repackaged** 2.0.0.7 executable sliced four independently mapped materials, multi-channel painting, and correct 0.10/0.30 mm deposited layer-height bands, including combined paint + layers. None establishes official package provenance or hardware compatibility.
 - Negative volumes and seam-painted negative volumes produced zero extrusion inside the cutout fixture.
@@ -162,14 +179,15 @@ publisher distribution becomes accessible.
 
 ## Official-source-only release gates
 
-The original community-repackaged AppImage CI job has been retired from the
-automatic Anycubic workflow. Those historic experiments remain recorded for
-development comparison, but **no community executable is downloaded or run
-by the active engine integration CI**. Ordinary PR validation now checks
-source contracts and installer permissions without executing unofficial
-binaries; the manual, exact-checksum official-DEB workflow is the only
-vendor-binary qualification mechanism. Its publisher CDN access issue
-remains unresolved.
+The **community-feature-diagnostic** CI job executes a SHA-256-pinned
+third-party repackage for isolated development experiments only. Its
+source-local material, support, seam, modifier and layer results can guide
+feature development, but do not satisfy the official-binary promotion gate.
+No community executable is offered for install, passed to the production
+runtime or treated as a publisher-authenticated build. The separate
+manual official-DEB workflow remains the sole publisher provenance and
+native executable qualification route. Its CDN access issue remains
+unresolved.
 
 The installer additionally verifies both the APT-listed package SHA-256 and
 Debian control `Version` against the package actually staged before it can
