@@ -31,7 +31,19 @@ RUN python3 -m compileall -q /opt/makervault-slicer/slicer_worker && \
 # Docker initialises a NEW named volume from this pre-owned mountpoint.
 # The installer can write; the worker UID 10001 can only read.
 # Existing volumes with legacy ownership must be migrated explicitly.
-RUN install -d -o 10002 -g 10002 -m 0755 /opt/engine-store
+# D-Bus resolves the actual process UID through NSS, not HOME or USER.
+# Preserve the existing numeric ownership and separation of the two services.
+RUN set -eux; \
+    if ! getent group 10002 >/dev/null; then groupadd --gid 10002 makervault-installer; fi; \
+    if ! getent passwd 10002 >/dev/null; then \
+      useradd --uid 10002 --gid 10002 --no-create-home \
+        --home-dir /opt/engine-store/.prusa-flatpak-installer \
+        --shell /usr/sbin/nologin makervault-installer; \
+    fi; \
+    test "$(getent passwd 10002 | cut -d: -f4)" = 10002; \
+    install -d -o 10002 -g 10002 -m 0755 /opt/engine-store; \
+    setpriv --reuid=10002 --regid=10002 --clear-groups \
+      dbus-run-session -- python3 -c 'import os,pwd; assert pwd.getpwuid(os.getuid()).pw_uid == 10002; assert os.environ.get("DBUS_SESSION_BUS_ADDRESS")'
 LABEL org.opencontainers.image.title="MakerVault Slicer" \
       org.opencontainers.image.description="One worker runtime with independent verified engine installations" \
       org.opencontainers.image.version="0.1.0"
