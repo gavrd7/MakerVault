@@ -66,7 +66,8 @@ class AnycubicNativeCommandTests(TestCase):
         from xml.etree import ElementTree as ET
         from slicer_worker.tests.test_anycubic_painted_modifier_validator import painted_modifier
         from slicer_worker.tests.test_anycubic_native_project import AnycubicNativeProjectTests
-        preset = AnycubicNativeProjectTests()
+        preset = AnycubicNativeProjectTests(
+            "test_native_project_preserves_placement_and_palette")
         preset.setUp()
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
