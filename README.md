@@ -5,7 +5,7 @@
 <h1 align="center">MakerVault</h1>
 <p align="center"><strong>Your workshop, organised.</strong></p>
 <p align="center">A self-hosted workspace for electronics, making and 3D printing — from the parts you own to the things you build.</p>
-<p align="center"><strong>Application version: v1.7.4</strong></p>
+<p align="center"><strong>Application version: v1.7.5</strong></p>
 <p align="center">
   <a href="https://gavrd7.github.io/MakerVault-docs/">User guide</a> ·
   <a href="https://gavrd7.github.io/MakerVault-docs/slicer/">Slicer guide</a> ·
@@ -70,7 +70,9 @@ For detailed instructions, see the [Linux installation guide](docs/guide/getting
 | **Connected Devices** | Certificate-verified HTTPS pairing, device permissions and heartbeats; with **MakerVault Terminal v1.0**, browse records, create MakerTags, scan filament RFID tags and identify physical spools from the handheld |
 | **Search and administration** | Universal search, role-based access, optional OIDC/MFA, account quotas, backups, guarded restore and catalogue-maintenance tools |
 
-**New in v1.7.4:** Snapmaker Orca and Elegoo Slicer join the shared workbench; the independently published, reviewed OrcaSlicer 2.5.3 binary is available alongside 2.5.0. PrusaSlicer installation now uses official GPG-verified Flathub/OSTree releases. Engine installation and version switching refresh the profile browser automatically; known printers suggest native catalogue models, and the **Generic** filament filter searches real upstream catalogues across engines. The example Compose service is now `makervault-slicer` while retaining the legacy `slicer-worker` DNS alias. Read the [v1.7.4 release and upgrade guide](docs/V1_7_4_RELEASE_GUIDE.md) for all merged PRs, upgrade checks and important software/hardware compatibility boundaries.
+**Production reliability:** The engine manager discovers releases asynchronously, retains verified catalogue entries during temporary upstream failures and distinguishes unavailable services from uninstalled engines. See the [v1.7.5 release and upgrade guide](docs/V1_7_5_RELEASE_GUIDE.md).
+
+**Introduced in v1.7.4:** Snapmaker Orca and Elegoo Slicer join the shared workbench; the independently published, reviewed OrcaSlicer 2.5.3 binary is available alongside 2.5.0. PrusaSlicer installation now uses official GPG-verified Flathub/OSTree releases. Engine installation and version switching refresh the profile browser automatically; known printers suggest native catalogue models, and the **Generic** filament filter searches real upstream catalogues across engines. The example Compose service is now `makervault-slicer` while retaining the legacy `slicer-worker` DNS alias. Read the [v1.7.4 release and upgrade guide](docs/V1_7_4_RELEASE_GUIDE.md) for all merged PRs, upgrade checks and important software/hardware compatibility boundaries.
 
 **PrusaSlicer qualification:** The existing native 2.9.7 software acceptance includes MMU, XL and INDX-style tool topologies, independently coloured models, painted modifiers and supported colour/support/seam/fuzzy combinations. The MMU multi-material object-specific variable-layer incompatibility remains blocked. The v1.7.4 installer now obtains unmodified publisher binaries from Flathub rather than building or repackaging a separate Prusa app. Physical PrusaLink toolchange and print-start acknowledgement remain unverified. See [Prusa native acceptance](docs/development/prusa-makervault-parity.md), [#213](https://github.com/gavrd7/MakerVault/pull/213) and [#223](https://github.com/gavrd7/MakerVault/pull/223).
 
