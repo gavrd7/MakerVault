@@ -627,7 +627,8 @@ def multi_painted_object_density_project(second_density):
 def probe_multi_painted_object_density(home, machine, process, candidates, version):
     """Research per-object infill without altering the original other model."""
     import math
-    from slicer_worker.anycubic_material_audit import deposited_segments
+    from slicer_worker.anycubic_material_audit import (
+        audit_multi_painted_cubes, deposited_segments)
     evidence = {}
     for density in ("15%", "55%"):
         with tempfile.TemporaryDirectory(prefix="anycubic-painted-density-") as scratch:
@@ -649,10 +650,7 @@ def probe_multi_painted_object_density(home, machine, process, candidates, versi
                                    anycubic_project_version=version,
                                    anycubic_semantic_research=True)
                 raw = (work/"output.gcode").read_bytes()
-                audit_multi = __import__(
-                    "slicer_worker.anycubic_material_audit", fromlist=[
-                        "audit_multi_painted_cubes"]).audit_multi_painted_cubes
-                audit_multi(raw)
+                audit_multi_painted_cubes(raw)
                 lengths = [0.0, 0.0]
                 for a, b, _ in deposited_segments(raw):
                     if not (1 < b[2] < 19 and abs(a[2]-b[2]) < 1e-5):
