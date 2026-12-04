@@ -2063,10 +2063,17 @@ def process_queued_job(job_id):
         if variable_test:
             stage = "auditing native variable layer height"
             try:
-                if job.engine in {"elegooslicer", "anycubicslicernext"}:
-                    # Verify deposited Z intervals, not merely ;LAYER_CHANGE
-                    # comments. Anycubic's real CLI has its own native 3MF
-                    # layer ranges and must demonstrate actual geometry changes.
+                if job.engine == "anycubicslicernext" and len(source_models) == 2:
+                    # Global Z intervals can falsely approve a two-model
+                    # project when only the first object's layers were
+                    # honoured. Audit positive extrusion in both footprints.
+                    from .slicer_anycubic_layer_audit import audit_anycubic_multi_object_layers
+                    width, depth = trusted_plate_dimensions(job.printer_profile)
+                    audit_anycubic_multi_object_layers(
+                        output, source_models, bed_width=width, bed_depth=depth,
+                        base_layer_mm=float(json.loads(profiles[2])["layer_height"]))
+                elif job.engine in {"elegooslicer", "anycubicslicernext"}:
+                    # Single-object deposited-Z audit, not CLI comments.
                     from .slicer_variable_layers import audit_native_positive_e_variable_layers
                     audit_native_positive_e_variable_layers(output, variable_test)
                 elif job.engine == "bambustudio":
@@ -2095,6 +2102,7 @@ def process_queued_job(job_id):
                 engine_name = ("Bambu Studio" if job.engine == "bambustudio"
                                else "PrusaSlicer" if job.engine == "prusaslicer"
                                else "Elegoo Slicer" if job.engine == "elegooslicer"
+                               else "Anycubic Slicer Next" if job.engine == "anycubicslicernext"
                                else "Orca")
                 raise SlicerExecutionError(
                     engine_name + " did not produce the requested variable layer "
