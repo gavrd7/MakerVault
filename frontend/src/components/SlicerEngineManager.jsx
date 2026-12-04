@@ -67,23 +67,27 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
   const lastInstalledSnapshot = useRef(null);
+  const refreshing = useRef(false);
 
   const refresh=useCallback(async()=>{
+    if (refreshing.current) return;
+    refreshing.current = true;
     try {
       const result=await apiFetch("/api/printing/slicer/engines/operations/");
       setState(result);setError("");
       if (TERMINAL.has(result.operations?.[0]?.status)) setNotice("");
       return result;
     } catch(e){setError(e.message);}
+    finally { refreshing.current = false; }
   },[]);
   useEffect(()=>{
     refresh().then(result => {
-      if (result && lastInstalledSnapshot.current === null)
+      if (result?.host_updater_connected && lastInstalledSnapshot.current === null)
         lastInstalledSnapshot.current = JSON.stringify(result.installed_versions || {});
     });
     const timer=window.setInterval(async()=>{
       const result = await refresh();
-      if (!result) return;
+      if (!result?.host_updater_connected) return;
       const current = JSON.stringify(result.installed_versions || {});
       if (lastInstalledSnapshot.current === null) {
         lastInstalledSnapshot.current = current;
@@ -156,7 +160,7 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
             <div><strong>{engine.label}</strong>
               <small>{installed
                 ? "Installed · "+(engine.installed_version||versions.find(row=>row.active)?.version||"Current")
-                : "Not installed"}</small>
+                : !state?.host_updater_connected || engine.status === "unknown" ? "Installation status unavailable" : "Not installed"}</small>
             </div>
           </div>
           {matching && <div role="status" className="slicerEngineManagerRelease">
@@ -172,7 +176,12 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
       <h4>Installation service</h4>
       <p>{state?.host_updater_connected
         ? "Installer connected."
-        : "Installer not configured on this server. Existing engines remain usable."}</p>
+        : !state ? "Checking installation service…"
+        : state.installer_configured ? "Installer unreachable. Check service connectivity; installed engines have not been removed."
+        : "Installer not configured on this server."}</p>
+      {state?.catalogue_status === "refreshing" && <p role="status">Checking official releases… verified packages will appear as they become available.</p>}
+      {state?.catalogue_status === "unavailable" && <p role="alert">Release catalogue temporarily unavailable. Existing installed versions remain accessible.</p>}
+      {state?.catalogue_status === "empty" && <p role="status">No release packages returned. Check upstream availability or retry later.</p>}
       {operation && <p role="status"><strong>{operation.engine} {operation.version}</strong> ·
         {" "+operation.action+" · "+operation.status+" · "+operation.progress+"%"}
         {operation.message && " · "+operation.message}</p>}
