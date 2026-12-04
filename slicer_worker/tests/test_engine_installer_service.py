@@ -30,6 +30,41 @@ class InstallerTests(unittest.TestCase):
         installer.RELEASE_CACHE["failed"] = False
         installer.RELEASE_CACHE["retry_at"] = 0
 
+    def test_gui_token_is_encrypted_and_authenticated(self):
+        token = "github_pat_" + "a" * 48
+        with TemporaryDirectory() as tmp, \
+             patch.object(installer, "STORE", Path(tmp)), \
+             patch.object(installer, "TOKEN", "installer-secret-" + "b" * 48), \
+             patch.dict("os.environ", {"MAKERVAULT_GITHUB_TOKEN": ""}), \
+             patch.object(installer, "GITHUB_RETRY_AT", 0):
+            installer._set_github_token(token)
+            path = Path(tmp) / ".github-api-token"
+            first = path.read_bytes()
+            self.assertTrue(first.startswith(installer.GITHUB_TOKEN_MAGIC))
+            self.assertNotIn(token.encode(), first)
+            self.assertEqual(path.stat().st_mode & 0o077, 0)
+            self.assertEqual(installer._github_token(), token)
+            installer._set_github_token(token)
+            self.assertNotEqual(first, path.read_bytes())
+            with patch.object(installer, "TOKEN", "different-secret-" + "c" * 48):
+                self.assertEqual(installer._github_token(), "")
+            raw = path.read_bytes()
+            path.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+            self.assertEqual(installer._github_token(), "")
+            installer._set_github_token("")
+            self.assertFalse(path.exists())
+
+    def test_legacy_plaintext_is_not_used(self):
+        with TemporaryDirectory() as tmp, \
+             patch.object(installer, "STORE", Path(tmp)), \
+             patch.dict("os.environ", {"MAKERVAULT_GITHUB_TOKEN": ""}):
+            path = Path(tmp) / ".github-api-token"
+            path.write_text("github_pat_" + "a" * 48)
+            path.chmod(0o600)
+            self.assertEqual(installer._github_token(), "")
+            installer._discard_legacy_plaintext_github_token()
+            self.assertFalse(path.exists())
+
     def test_rate_limit_reset_invalidates_even_recent_catalogue(self):
         installer.RELEASE_CACHE.update(time=100, failed=True, retry_at=200)
         with patch.object(installer.time, "monotonic", return_value=101), \
