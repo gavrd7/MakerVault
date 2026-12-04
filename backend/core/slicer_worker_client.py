@@ -111,6 +111,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                    creality_model_stls=None, creality_tool_ids=None,
                    creality_native_project=False, native_modifier_project=False, prusa_placed_stl=False,
                    anycubic_native_project=False, anycubic_region_seam_project=False,
+                   anycubic_painted_modifier_research=False,
                    snapmaker_painted_project=False, elegoo_colour_support_project=False,
                    elegoo_multi_support_project=False, elegoo_multi_semantic_project=False, elegoo_colour_semantic_project=None, elegoo_seam_modifier_project=False,
                     elegoo_colour_layer_project=False, elegoo_seam_negative_project=False,
@@ -323,11 +324,24 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
             payload["anycubic_region_seam_project"] = True
     elif anycubic_region_seam_project:
         raise SlicerWorkerError("Anycubic region seam requires native 3MF transport.")
+    if anycubic_painted_modifier_research:
+        # Strictly a manually invoked internal research contract; ordinary
+        # MakerVault queue admission never sets this flag. The community
+        # 2.0.0.7 probe proved a positive infill differential only, not a
+        # native negative cutout or an official publisher release.
+        if (anycubic_painted_modifier_research is not True
+                or engine != "anycubicslicernext" or version != "2.0.0.7"
+                or not anycubic_native_project or not native_modifier_project
+                or model_format != "3mf" or anycubic_region_seam_project
+                or not isinstance(filament_profiles, (tuple, list))
+                or len(filament_profiles) != 2):
+            raise SlicerWorkerError("Unverified Anycubic painted modifier research transport.")
+        payload["anycubic_painted_modifier_research"] = True
     if native_modifier_project:
         approved = _native_modifier_version(engine, version)
         if (native_modifier_project is not True or model_format != "3mf"
                 or not approved
-                or filament_profiles is not None
+                or (filament_profiles is not None and not anycubic_painted_modifier_research)
                 or creality_native_project or creality_model_stls is not None
                 or creality_tool_ids is not None):
             raise SlicerWorkerError("Unverified native modifier execution contract.")
