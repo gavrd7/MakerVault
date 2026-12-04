@@ -114,3 +114,43 @@ class AnycubicWorkerTransportTests(SimpleTestCase):
         self.assertEqual(sent["engine_version"], "2.0.0.8")
         self.assertIs(sent["anycubic_native_project"], True)
 
+
+    @patch("core.slicer_worker_client._session")
+    @patch("core.slicer_worker_client.worker_settings",
+           return_value=("http://slicer-worker:8088", "x" * 40))
+    def test_painted_modifier_research_transport_is_opt_in_only(
+            self, _settings, session):
+        output = b"; bounded painted modifier test\nG1 X1 Y1 E1\n"
+        response = Mock(status_code=200, headers={"Content-Length": "500"})
+        response.iter_content.return_value = [json.dumps({
+            "status": "completed",
+            "gcode": base64.b64encode(output).decode(),
+            "bytes": len(output), "sha256": hashlib.sha256(output).hexdigest(),
+        }).encode()]
+        session.return_value.post.return_value = response
+        request = dict(model_format="3mf", anycubic_native_project=True,
+                       native_modifier_project=True,
+                       filament_profiles=(b"filament", b"paint"))
+        def send(version="2.0.0.7", **changes):
+            return run_remote_job(
+                uuid.uuid4(), "anycubicslicernext", version,
+                b"source verified model", b"machine", b"filament", b"process",
+                **{**request, **changes})
+        with self.assertRaisesRegex(SlicerWorkerError, "modifier"):
+            send()
+        session.return_value.post.assert_not_called()
+        self.assertEqual(send(anycubic_painted_modifier_research=True), output)
+        recorded = json.loads(session.return_value.post.call_args.kwargs["data"])
+        self.assertIs(recorded["anycubic_painted_modifier_research"], True)
+        self.assertEqual(len(recorded["filament_profiles"]), 2)
+        for changes in (
+            {"native_modifier_project": False},
+            {"anycubic_region_seam_project": True},
+            {"filament_profiles": (b"filament",)},
+            {"filament_profiles": (b"filament", b"paint", b"other")},
+            {"anycubic_painted_modifier_research": "true"},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(SlicerWorkerError):
+                send(anycubic_painted_modifier_research=True, **changes)
+        with self.assertRaises(SlicerWorkerError):
+            send("2.0.0.8", anycubic_painted_modifier_research=True)
