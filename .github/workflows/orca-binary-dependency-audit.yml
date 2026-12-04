@@ -70,6 +70,8 @@ jobs:
               test -s "../evidence/$version-library-and-notice-digests.txt"
             )
           done
+          python3 scripts/orca_binary_manifest_report.py evidence > evidence/runtime-library-comparison.md
+          test -s evidence/runtime-library-comparison.md
           cat > evidence/README.txt <<'EOF'
           Evidence inventory of the shipped, SHA-256-verified AppImage payloads.
           This does NOT establish that all dependencies are dynamically linked,
