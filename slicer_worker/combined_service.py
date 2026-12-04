@@ -95,6 +95,7 @@ def supervise():
         ) from exc
     worker_env = os.environ.copy()
     worker_env.pop("SLICER_INSTALLER_TOKEN", None)
+    worker_env.pop("MAKERVAULT_GITHUB_TOKEN", None)
     installer_env = os.environ.copy()
     installer_env.pop("SLICER_WORKER_TOKEN", None)
     installer_env.pop("SLICER_ENGINES_JSON", None)
