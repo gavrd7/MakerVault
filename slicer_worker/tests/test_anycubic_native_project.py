@@ -365,3 +365,49 @@ class AnycubicNativeProjectTests(unittest.TestCase):
         with self.assertRaisesRegex(WorkerError,"native preset value"):
             pack_anycubic_project(fixture(),self.printer,self.process,filaments,
                                   version="2.0.0.7")
+
+    def test_research_only_two_colour_positive_modifier_preserves_nonprinting_region(self):
+        """An isolated experiment must not enable production modifier palettes."""
+        from slicer_worker.tests.test_modifier_3mf_validation import fixture as region_fixture
+        with zipfile.ZipFile(io.BytesIO(region_fixture())) as archive:
+            members = {name: archive.read(name) for name in archive.namelist()}
+        model = ET.fromstring(members["3D/3dmodel.model"])
+        printable = model.find("./" + NS + "resources/" + NS + "object[@id='2']")
+        base_faces = list(printable.iter(NS + "triangle"))
+        base_faces[0].set("paint_color", "8")
+        members["3D/3dmodel.model"] = ET.tostring(model)
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for name, data in members.items():
+                archive.writestr(name, data)
+        source = stream.getvalue()
+        with self.assertRaises(WorkerError):
+            pack_anycubic_project(source, self.printer, self.process, self.filaments,
+                                  version="2.0.0.7", modifier_research=True)
+        converted = pack_anycubic_project(
+            source, self.printer, self.process, self.filaments, version="2.0.0.7",
+            modifier_research=True, modifier_colour_research=True)
+        with zipfile.ZipFile(io.BytesIO(converted)) as archive:
+            config = ET.fromstring(archive.read("Metadata/model_settings.config"))
+            self.assertEqual([p.get("subtype") for p in
+                              config.find("object").findall("part")],
+                             ["normal_part", "modifier_part"])
+            native_members = sorted(name for name in archive.namelist()
+                                    if name.startswith("3D/Objects/"))
+            colours = []
+            for member in native_members:
+                obj = ET.fromstring(archive.read(member))
+                colours.append([face.get("paint_color") for face in
+                                obj.iter(NS + "triangle")])
+            self.assertEqual(sum(face == "8" for faces in colours for face in faces), 1)
+            self.assertEqual(sum(face is not None for face in colours[1:] for face in faces), 0)
+        with self.assertRaises(WorkerError):
+            pack_anycubic_project(source, self.printer, self.process, self.filaments,
+                                  version="2.0.0.7", modifier_research=True,
+                                  modifier_colour_research=True,
+                                  semantic_research=True)
+        with self.assertRaises(WorkerError):
+            pack_anycubic_project(source, self.printer, self.process, self.filaments[:1],
+                                  version="2.0.0.7", modifier_research=True,
+                                  modifier_colour_research=True)
+
