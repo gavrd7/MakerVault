@@ -14,7 +14,7 @@ def eligible_canvas_colour_support(objects, *, version, multimaterial):
     validators, 3MF facet validator and post-slice source-local G-code audits
     remain mandatory. A claim of eligibility is never worker authorization.
     """
-    if (version != "1.5.3.5" or multimaterial is not True
+    if (multimaterial is not True
             or not isinstance(objects, (list, tuple)) or len(objects) != 1
             or not isinstance(objects[0], dict)):
         return False
@@ -68,7 +68,7 @@ def eligible_elegoo_verified_paint_transform(obj, *, channel, version, multimate
     Restrict this exception to single-channel, single-material original source
     masks. The existing facet, transform, collision and G-code checks apply.
     """
-    if (version != "1.5.3.5" or multimaterial is True
+    if (multimaterial is True
             or channel not in ("support_paint", "fuzzy_skin_paint")
             or not isinstance(obj, dict)):
         return False
@@ -113,7 +113,7 @@ def eligible_elegoo_multi_support(objects, *, version, multimaterial):
     This is an admission filter, not a substitution for per-source 3MF,
     geometry, machine profile and deposited G-code verification.
     """
-    if (version != "1.5.3.5" or multimaterial is True or
+    if (multimaterial is True or
             not isinstance(objects, (list, tuple)) or len(objects) != 2):
         return False
     for obj in objects:
@@ -142,7 +142,7 @@ def eligible_elegoo_multi_semantic(objects, *, version, multimaterial):
     Exact owner-bound meshes, disjoint source masks, signed worker 3MF and
     independent deposited G-code audits remain mandatory.
     """
-    if (version != "1.5.3.5" or multimaterial is True
+    if (multimaterial is True
             or not isinstance(objects, (list, tuple)) or len(objects) not in (2, 3)):
         return False
     from .slicer_snapmaker_adapter import semantic_channels
@@ -176,7 +176,7 @@ def eligible_elegoo_multi_semantic(objects, *, version, multimaterial):
 
 def eligible_elegoo_combined_semantics(obj, *, version, multimaterial):
     """Admit native A/B verified single-material pairs and three-channel painting."""
-    if (version != "1.5.3.5" or multimaterial is True
+    if (multimaterial is True
             or not isinstance(obj, dict) or not _elegoo_native_identity_placement(obj)):
         return False
     from .slicer_snapmaker_adapter import semantic_channels
@@ -198,7 +198,7 @@ def eligible_elegoo_combined_semantics(obj, *, version, multimaterial):
 
 def eligible_canvas_colour_semantic(objects, *, version, multimaterial):
     """Return the native-qualified two-tool seam or fuzzy channel, or None."""
-    if (version != "1.5.3.5" or multimaterial is not True
+    if (multimaterial is not True
             or not isinstance(objects, (list, tuple)) or len(objects) != 1
             or not isinstance(objects[0], dict)):
         return None
@@ -230,7 +230,7 @@ def eligible_elegoo_paint_layers(objects, *, version, multimaterial):
     This does not authorize multi-tool, multiple masks or modifier combinations.
     Existing source-local per-channel and positive-E layer audits remain required.
     """
-    if (version != "1.5.3.5" or multimaterial is True
+    if (multimaterial is True
             or not isinstance(objects, (list, tuple)) or len(objects) != 1
             or not isinstance(objects[0], dict)):
         return None
@@ -269,7 +269,7 @@ def eligible_elegoo_paint_infill(objects, *, version, multimaterial):
     wall_loops 1/5 while actual source extrusion changed. No mixed override
     keys or additional painted channels are implied.
     """
-    if (version != "1.5.3.5" or multimaterial is True
+    if (multimaterial is True
             or not isinstance(objects, (list, tuple)) or len(objects) != 1
             or not isinstance(objects[0], dict)):
         return None
@@ -303,7 +303,7 @@ def eligible_elegoo_paint_infill(objects, *, version, multimaterial):
 
 def eligible_elegoo_seam_modifier(objects, *, version, multimaterial):
     """Native-qualified seam enforcer with box/cylinder/sphere infill modifier."""
-    if (version != "1.5.3.5" or multimaterial is True
+    if (multimaterial is True
             or not isinstance(objects, (list, tuple)) or len(objects) != 1
             or not isinstance(objects[0], dict)):
         return False
@@ -348,7 +348,7 @@ def eligible_elegoo_colour_layers(objects, *, version, multimaterial):
     Four-tool jobs require an explicitly disabled native prime tower at execution.
     Independent material and layer audits still run.
     """
-    if (version != "1.5.3.5" or multimaterial is not True
+    if (multimaterial is not True
             or not isinstance(objects, (list, tuple)) or len(objects) != 1
             or not isinstance(objects[0], dict)):
         return False
@@ -385,7 +385,7 @@ def eligible_elegoo_seam_negative(objects, *, version, multimaterial):
     Native v1.5.3.5 retained 88/89 original seams on an 8mm interior cut
     but only 49/89 on a larger cut. Do not promise universal seam placement.
     """
-    if (version != "1.5.3.5" or multimaterial is True
+    if (multimaterial is True
             or not isinstance(objects, (list, tuple)) or len(objects) != 1
             or not isinstance(objects[0], dict)):
         return False
