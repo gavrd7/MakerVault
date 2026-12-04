@@ -14,7 +14,7 @@ permissions:
 jobs:
   combined-container:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
       - name: Build verified, immutable-source combined slicer image
@@ -72,6 +72,50 @@ jobs:
           docker exec -u 10002 mv-ci-combined python3 -c \
             'from pathlib import Path; p=Path("/opt/engine-store/.installer-write-check"); p.write_text("ok"); p.unlink()'
           docker inspect --format '{{.State.Status}}' mv-ci-combined | grep -qx running
+      - name: Install official Prusa through actual restricted installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker volume create mv-ci-prusa-store
+          docker run -d --name mv-ci-prusa --network bridge \
+            --read-only --init --cap-drop ALL \
+            --cap-add SETUID --cap-add SETGID --cap-add KILL \
+            --security-opt no-new-privileges:true \
+            --tmpfs /tmp:rw,nosuid,size=1g,mode=1777 \
+            -v mv-ci-prusa-store:/opt/engine-store:rw \
+            -e SLICER_WORKER_TOKEN=0123456789012345678901234567890123456789 \
+            -e SLICER_INSTALLER_TOKEN=9876543210987654321098765432109876543210 \
+            -e 'SLICER_ENGINES_JSON={}' \
+            makervault-slicer-combined:ci
+          for n in {1..80}; do
+            if docker exec mv-ci-prusa python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",8091),2); s.close()' >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec -u 10002:10002 mv-ci-prusa python3 -c '
+          import json
+          from pathlib import Path
+          from slicer_worker.prusa_flatpak_distribution import discover_official_prusa
+          from slicer_worker import engine_installer_service as installer
+          release = discover_official_prusa(Path("/opt/engine-store"))
+          op = "ci-prusa-install"
+          installer.OPERATIONS[op] = {"id":op,"engine":"prusaslicer","version":release["version"],"action":"install","status":"queued","progress":0}
+          installer._install_official_prusa(op, release)
+          result = installer.OPERATIONS[op]
+          print(json.dumps(result), flush=True)
+          assert result["status"] == "completed", result
+          '
+          docker exec mv-ci-prusa python3 -c '
+          import json,urllib.request
+          response=json.load(urllib.request.urlopen("http://127.0.0.1:8088/health",timeout=30))
+          assert response["engines"]["prusaslicer"]["ready"], response
+          print("PASS: actual signed Prusa installation, native acceptance and worker activation")
+          '
+      - name: Cleanup restricted Prusa installation test
+        if: always()
+        run: |
+          docker logs mv-ci-prusa 2>/dev/null | tail -100 || true
+          docker rm -f mv-ci-prusa 2>/dev/null || true
+          docker volume rm mv-ci-prusa-store 2>/dev/null || true
       - name: Cleanup temporary CI container and isolated volume
         if: always()
         run: |
