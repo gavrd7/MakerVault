@@ -23,6 +23,14 @@ This filename search is limited: other notices might exist under different names
 
 The 2.5.0 payload includes `lib/orca-runtime/libexpat.so.1.9.1`; that filename was not found in the 2.5.3 inventory. Both have other runtime differences; do not transfer one version's dependency clearance to the other.
 
+## Verified upstream dependency source candidates
+
+Both exact Orca source revisions' `deps/FFMPEG/FFMPEG.cmake` specify [FFmpeg n7.0.3](https://github.com/FFmpeg/FFmpeg/tree/n7.0.3), source archive SHA-256 `DEEDCABE339165214A3637DF4C86A507AEF0D793CF8774FF68735F4737E8DDBC`. The Linux recipe selects shared libraries, without explicitly enabling GPL components. FFmpeg [LICENSE.md](https://github.com/FFmpeg/FFmpeg/blob/n7.0.3/LICENSE.md) says the default build is LGPL-2.1-or-later, with optional GPL portions under their own conditions. The exact installed library build configuration is not independently established by inspecting that source recipe.
+
+Both exact Orca revisions' `deps/python3/python3.cmake` specify [CPython 3.12.13](https://github.com/python/cpython/tree/v3.12.13), source archive SHA-256 `c08bc65a81971c1dd5783182826503369466c7e67374d1646519adf05207b684`, governed by [CPython's licence and historical notices](https://github.com/python/cpython/blob/v3.12.13/LICENSE). The source-review workflow now includes **the complete FFmpeg and CPython pinned source tarballs** in both review archives, checks their hashes, and retains them alongside original Orca build scripts. [Source review run 47443002030](https://github.com/gavrd7/MakerVault/actions/runs/47443002030) passed for both versions.
+
+These are *strong, version-specific source candidates*, **not** proof of correspondence for every bundled library. In particular, the FFmpeg libraries have different binary checksums between the two AppImages despite the same upstream revision in their recipes, so a per-binary audit is required. Library version strings are not a substitute for build logs, provenance or actual configure flags.
+
 ## Outstanding evidence to obtain
 
 1. Match dynamic ELF dependencies and bundled Python distributions to the actual dependency source revisions, licence notices and build flags. The updated binary audit emits ELF DT_NEEDED/RPATH/RUNPATH and packaged Python metadata to support this review.
