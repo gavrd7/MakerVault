@@ -1,0 +1,34 @@
+# Distributed OrcaSlicer binary audit — initial evidence
+
+This is a factual inventory from [successful binary audit run 47438989372](https://github.com/gavrd7/MakerVault/actions/runs/47438989372), not a licence clearance or declaration of complete Corresponding Source.
+
+## Immutable binaries examined
+
+| Binary | Origin | SHA-256 | Regular files extracted |
+| --- | --- | --- | ---: |
+| 2.5.0-mv1 | GHCR base image `ghcr.io/gavrd7/makervault-slicer-orca@sha256:7f12df990d059d6a5e889c3cff6ebacd3a7c627fee28ff75e8696bee9c3423f4` | `b30b0ae933e653692cf85a493287a949215ae4c14d547a00203d16dfcadb8054` | 21,824 |
+| 2.5.3-mv1 | GitHub release `orcaslicer-2.5.3-mv1` | `ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b` | 21,900 |
+
+The inspection confirms that the AppImages redistribute bundled runtimes and dependencies beyond the modified Orca executable itself. Both carry Python 3.12, packaged pip 25.0.1, FFmpeg shared libraries (`libavcodec.so.61.3.100`, `libavformat.so.61.1.100`, `libavutil.so.59.8.100`, `libswscale.so.8.1.100`), SQLite, compression libraries and other runtime libraries. The filenames identify potentially relevant components; they do not establish the exact matching source revision, compile-time configuration or licence obligations.
+
+The extracted file search found these explicit notice paths in both payloads:
+
+- `lib/python/lib/python3.12/LICENSE.txt`
+- `lib/python/lib/python3.12/site-packages/pip-25.0.1.dist-info/LICENSE.txt`
+- `resources/web/include/swiper/LICENSE`
+
+This filename search is limited: other notices might exist under different names, and software may have been statically linked. It is **not** evidence that notices for all included components are present.
+
+### Difference between 2.5.0 and 2.5.3
+
+The 2.5.0 payload includes `lib/orca-runtime/libexpat.so.1.9.1`; that filename was not found in the 2.5.3 inventory. Both have other runtime differences; do not transfer one version's dependency clearance to the other.
+
+## Outstanding evidence to obtain
+
+1. Match dynamic ELF dependencies and bundled Python distributions to the actual dependency source revisions, licence notices and build flags. The updated binary audit emits ELF DT_NEEDED/RPATH/RUNPATH and packaged Python metadata to support this review.
+2. Inspect the original build logs and dependency caches to establish whether each bundled non-system component was built from the upstream download URL/tag, including patch sets, and which source versions and configuration were used.
+3. Identify any statically linked components. Evaluate specific licence conditions, including the actual FFmpeg build configuration, without assuming a licence from the library filenames.
+4. Establish public, durable access to the required complete source (including externally fetched non-system dependency source where required), build/install scripts and notices for **each** distributed binary.
+5. Confirm that bundled font and logos have sufficient licence/trademark treatment; an exact upstream byte match is provenance only.
+
+**Conclusion:** Existing source reconstruction archives and CI results are valuable evidence but cannot yet justify publishing them as complete Corresponding Source. Do not merge this PR as a compliance declaration or trigger the source-publication workflow until the outstanding evidence has been reconciled.
