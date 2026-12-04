@@ -58,7 +58,7 @@ def native_project_settings(printer, process, filaments, *, version):
 NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
 
 
-def pack_anycubic_project(source, printer, process, filaments, *, version, semantic_research=False, modifier_research=False, region_seam_research=False):
+def pack_anycubic_project(source, printer, process, filaments, *, version, semantic_research=False, modifier_research=False, region_seam_research=False, flush_matrix_research=False):
     """Convert a validated common mesh project for a qualified native version.
     Never accepts a vendor archive or arbitrary project settings.
     """
@@ -73,6 +73,30 @@ def pack_anycubic_project(source, printer, process, filaments, *, version, seman
         validate_worker_3mf(source, native_tool_count=len(filaments) if len(filaments)>1 else None,
                             allow_anycubic_semantics=semantic_research)
     settings = native_project_settings(printer, process, filaments, version=version)
+    if flush_matrix_research:
+        # Diagnostic only: compare process-only with project-settings matrix
+        # placement in the unmodified vendor executable. Production does not
+        # enable this until *actual* directional purge effect is verified.
+        # These values are validated, not forwarded as arbitrary CLI flags.
+        import math
+        count = len(filaments)
+        matrix = process.get("flush_volumes_matrix")
+        if (modifier_research or not 2 <= count <= 4
+                or not isinstance(matrix, list) or len(matrix) != count * count):
+            raise WorkerError("Invalid isolated Anycubic flush matrix experiment.")
+        volumes = []
+        for index, value in enumerate(matrix):
+            if type(value) not in (str, int, float):
+                raise WorkerError("Invalid native directional purge value.")
+            try:
+                numeric = float(value)
+            except (ValueError, OverflowError) as exc:
+                raise WorkerError("Invalid native directional purge value.") from exc
+            if (not math.isfinite(numeric) or not 0 <= numeric <= 800
+                    or (index // count == index % count and numeric != 0)):
+                raise WorkerError("Invalid native directional purge value.")
+            volumes.append(numeric)
+        settings["flush_volumes_matrix"] = volumes
     with zipfile.ZipFile(io.BytesIO(source)) as original:
         root = ET.fromstring(original.read("3D/3dmodel.model"))
         ranges = (original.read("Metadata/layer_config_ranges.xml")
