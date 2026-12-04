@@ -460,7 +460,9 @@ def probe_support_blockers(home, machine, process, filaments, version):
                                  ("filament-1", filaments[1])):
                 profile = resolved_test_preset(native)
                 if name == "process":
-                    profile.update(enable_support="1", support_type="normal(auto)")
+                    profile.update(enable_support="1", support_type="normal(auto)",
+                                   support_threshold_angle="45",
+                                   support_on_build_plate_only="0")
                 (work / (name + ".json")).write_text(json.dumps(profile, ensure_ascii=False))
             try:
                 receipt = run_orca(home / "squashfs-root/AppRun", work, timeout_seconds=140,
