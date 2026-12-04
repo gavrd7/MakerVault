@@ -44,7 +44,7 @@ def map_anycubic_native_semantics(process_bytes, plate_objects, *, multi_model_q
 
 def map_anycubic_independent_layer_tower(process_bytes, plate_objects, *,
                                         explicit_tower=False):
-    """Disable a shared tower only for genuinely different two-model Z schedules.
+    """Require a disabled tower for genuinely different two-model Z schedules.
 
     Native 2.0.0.7 offline A/B verified independent layer heights without a
     prime tower. Never silently override an explicit user tower request, and
@@ -66,5 +66,7 @@ def map_anycubic_independent_layer_tower(process_bytes, plate_objects, *,
         raise ValueError("Invalid native Anycubic process profile.") from exc
     if not isinstance(native, dict):
         raise ValueError("Invalid native Anycubic process profile.")
-    native["enable_prime_tower"] = "0"
-    return json.dumps(native, separators=(",", ":")).encode("utf-8")
+    if str(native.get("enable_prime_tower", "1")) != "0":
+        raise ValueError(
+            "Anycubic independent model layer schedules require the native prime tower disabled.")
+    return process_bytes
