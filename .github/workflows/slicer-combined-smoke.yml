@@ -140,7 +140,7 @@ jobs:
       - name: Cleanup restricted Prusa installation test
         if: always()
         run: |
-          docker logs mv-ci-prusa 2>/dev/null | tail -100 || true
+          docker logs mv-ci-prusa 2>&1 | tail -200 || true
           docker rm -f mv-ci-prusa 2>/dev/null || true
           docker volume rm mv-ci-prusa-store 2>/dev/null || true
       - name: Cleanup temporary CI container and isolated volume
