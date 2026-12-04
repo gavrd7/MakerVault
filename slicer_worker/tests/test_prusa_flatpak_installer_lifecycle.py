@@ -55,7 +55,7 @@ class OfficialPrusaInstallLifecycleTests(unittest.TestCase):
             patch.object(installer, "ensure_flathub"),
             patch.object(installer, "discover_official_prusa", return_value=self.release),
             patch.object(installer, "discover_official_prusa_versions", return_value=[self.release]),
-            patch.object(installer, "run_flatpak", return_value=""),
+            patch.object(installer, "run_flatpak", side_effect=lambda store, args, **kwargs: self.app_info if args[0] == "remote-info" else ""),
             patch.object(installer, "installed_official_prusa", return_value=(
                 self.app_info, str(self.app), self.runtime_info, str(self.runtime))),
             patch.object(installer, "verify_official_prusa_native", return_value=3737),
@@ -91,6 +91,15 @@ class OfficialPrusaInstallLifecycleTests(unittest.TestCase):
         uninstall_engine(self.store, "prusaslicer")
         self.assertEqual(_manifest(self.store)["engines"], {"orcaslicer": old})
         self.assertEqual(orca.read_bytes(), b"old verified Orca untouched")
+
+    def test_uninstall_service_cleans_private_deployment_and_reinstall_works(self):
+        installer._install_official_prusa("test-operation", self.release)
+        with patch("slicer_worker.prusa_flatpak_distribution.cleanup_official_prusa") as cleanup:
+            installer._lifecycle_operation("remove", "prusaslicer", "all", "uninstall")
+            cleanup.assert_called_once_with(self.store)
+        self.assertNotIn("prusaslicer", _manifest(self.store)["engines"])
+        installer._install_official_prusa("reinstall", self.release)
+        self.assertIn("prusaslicer", _manifest(self.store)["engines"])
 
     def test_wrong_source_or_existing_same_version_never_replaced(self):
         installer._install_official_prusa(
