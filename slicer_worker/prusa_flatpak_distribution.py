@@ -122,7 +122,7 @@ def discover_official_prusa(store: Path) -> dict:
     return parse_official_prusa_release(raw)
 
 
-def discover_official_prusa_versions(store: Path, *, max_versions: int = 8) -> list[dict]:
+def discover_official_prusa_versions(store: Path, *, max_versions: int = 8, on_release=None) -> list[dict]:
     """Enumerate distinct publisher versions from bounded signed OSTree history.
 
     A historical build is eligible only if the official Flathub repository
@@ -133,6 +133,8 @@ def discover_official_prusa_versions(store: Path, *, max_versions: int = 8) -> l
         raise ValueError("Invalid official upstream history limit.")
     current = discover_official_prusa(store)
     releases = [current]
+    if on_release is not None:
+        on_release(current)
     seen_versions = {current["version"]}
     seen_commits = {current["bundle_sha256"]}
     try:
@@ -161,6 +163,8 @@ def discover_official_prusa_versions(store: Path, *, max_versions: int = 8) -> l
             continue
         seen_versions.add(release["version"])
         releases.append(release)
+        if on_release is not None:
+            on_release(release)
     return releases
 
 
