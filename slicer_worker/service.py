@@ -53,13 +53,9 @@ def _native_modifier_version(engine, version):
     """Allow native project contracts for supported installed schema families."""
     if not isinstance(version, str):
         return False
-    return (engine == "anycubicslicernext" and _anycubic_native_3mf_qualified(version) or
-            engine == "elegooslicer" and version == "1.5.3.5" or
-            engine == "snapmakerorca" and version == "2.4.1" or
-            engine == "orcaslicer" and version == "2.5.0" or
-            engine == "crealityprint" and bool(re.fullmatch(r"7\.3\.[1-9][0-9]*", version)) or
-            engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", version))
-            and tuple(map(int, version.split("."))) >= (2, 9, 1, 70))
+    return (engine == "anycubicslicernext" and _anycubic_native_3mf_qualified(version)
+            or engine in {"elegooslicer", "snapmakerorca", "orcaslicer",
+                          "crealityprint", "bambustudio"} and bool(version))
 
 
 logger = logging.getLogger(__name__)
@@ -126,6 +122,10 @@ def _decode_payload(payload):
         raise WorkerError("Invalid job identifier.") from None
     if payload["engine"] not in {"orcaslicer", "crealityprint", "prusaslicer", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"}:
         raise WorkerError("Unsupported isolated worker engine.")
+    if (not isinstance(payload["engine_version"], str)
+            or not payload["engine_version"].strip()
+            or len(payload["engine_version"]) > 80):
+        raise WorkerError("Invalid engine version identity.")
     if payload["engine"] == "elegooslicer" and (not isinstance(payload["engine_version"], str) or
             not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", payload["engine_version"])):
         raise WorkerError("Unsupported Elegoo Slicer native runtime version.")
