@@ -57,7 +57,7 @@ def _settings(metadata, *, allow_names=False):
             raise WorkerError("Regional infill percentage out of range.")
 
 
-def _mesh(obj, *, allow_seam=False):
+def _mesh(obj, *, allow_seam=False, allow_colour=False):
     if obj.attrib.get("type") != "model" or set(obj.attrib) != {"id", "type"}:
         raise WorkerError("Unexpected modifier mesh type.")
     if len(obj) != 1 or obj[0].tag != NS + "mesh":
@@ -81,6 +81,10 @@ def _mesh(obj, *, allow_seam=False):
         attributes = set(face.attrib)
         if allow_seam and face.get("paint_seam") in {"4", "8"}:
             attributes.discard("paint_seam")
+        if allow_colour and face.get("paint_color") == "8":
+            # Isolated Anycubic two-tool research: only tool 1 painted on
+            # the printable base; never allow paint on nonprinting parts.
+            attributes.discard("paint_color")
         if face.tag != NS + "triangle" or attributes != {"v1", "v2", "v3"} or len(face):
             raise WorkerError("Unsafe modifier triangle.")
         for name in ("v1", "v2", "v3"):
@@ -90,7 +94,7 @@ def _mesh(obj, *, allow_seam=False):
     return len(faces)
 
 
-def validate_modifier_fixture_3mf(data, *, allow_base_seam=False):
+def validate_modifier_fixture_3mf(data, *, allow_base_seam=False, allow_base_colour=False):
     """Validate one composed build object with printable and non-printing siblings."""
     if not isinstance(data, bytes) or not 0 < len(data) <= model_input_budget():
         raise WorkerError("Native modifier fixture exceeds upload limits.")
@@ -137,7 +141,12 @@ def validate_modifier_fixture_3mf(data, *, allow_base_seam=False):
         "objectid": "1", "transform": IDENTITY
     } or len(build[0]):
         raise WorkerError("Non-printing volumes cannot enter the native build.")
-    triangles = sum(_mesh(obj, allow_seam=allow_base_seam and i == 0) for i, obj in enumerate(objs[1:]))
+    triangles = sum(_mesh(obj, allow_seam=allow_base_seam and i == 0,
+                          allow_colour=allow_base_colour and i == 0)
+                    for i, obj in enumerate(objs[1:]))
+    if allow_base_colour and not any(face.get("paint_color") == "8" for face in
+            objs[1].findall(NS + "mesh/" + NS + "triangles/" + NS + "triangle")):
+        raise WorkerError("Anycubic modifier-colour research requires painted printable facets.")
     if triangles > 500000:
         raise WorkerError("Native region triangle budget exceeded.")
     if manifest.tag != "config" or manifest.attrib or len(manifest) != 2:
