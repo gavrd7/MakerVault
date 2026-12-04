@@ -11,15 +11,14 @@ from .slicer_snapmaker_adapter import semantic_channels
 from .slicer_snapmaker_semantic_process import apply_semantic_modes
 
 
-def map_anycubic_native_semantics(process_bytes, plate_objects):
+def map_anycubic_native_semantics(process_bytes, plate_objects, *, multi_model_qualified=False):
     """Return a process copy with native paint controls only when requested.
 
-    The verified path currently permits a single source object, including a
-    2–4-colour palette, but not multi-model semantic masks, unsupported source
-    transforms or untested per-object overrides. These restrictions are
-    independently enforced by the caller's source and plate validators.
+    Multi-model mapping is opt-in for a separately qualified plate shape.
+    Source transforms, regional overrides and layer schedules remain subject
+    to the caller's independent admission and output audits.
     """
-    if not isinstance(plate_objects, list) or len(plate_objects) > 1 or any(
+    if not isinstance(plate_objects, list) or len(plate_objects) > (2 if multi_model_qualified is True else 1) or any(
             not isinstance(row, dict) for row in plate_objects):
         raise ValueError("Anycubic semantic mapping requires one native source model.")
     channels = set()
