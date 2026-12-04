@@ -672,8 +672,8 @@ def _draft(user, data):
     settings_data = data.get("settings", {})
     settings_data = _draft_plate_settings(user, input_asset, settings_data)
     if settings_data.get("prusa_native_tools") is not None and (
-            engine.key != "prusaslicer" or version != "2.9.7"):
-        raise ValueError("Virtual native tools are supported only by PrusaSlicer 2.9.7.")
+            engine.key != "prusaslicer"):
+        raise ValueError("Virtual native tools are supported only by PrusaSlicer.")
     plate_models = settings_data.get("plate_objects") or []
     if len(plate_models) > 1:
         # An inert draft may keep conflicting objects for editing. Record a
