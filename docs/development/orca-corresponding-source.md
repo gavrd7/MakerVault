@@ -26,6 +26,13 @@ The source reconstruction workflow [passed for both versions](https://github.com
 
 The [source publication workflow](../../.github/workflows/orca-source-publish.yml) provides a controlled source-only release after review. Run source review on main, inspect the dependency-source and notice inventory, record a public review, and then dispatch publication. Verify unauthenticated downloads and checksums before recording the durable release URL here. This does not change the existing binary release or GHCR image.
 
+
+## Distributed binary dependency inventory
+
+The [binary distribution audit](../../.github/workflows/orca-binary-dependency-audit.yml) checks the actual 2.5.0 AppImage inherited from the immutable GHCR worker image and the separately released 2.5.3 AppImage against their recorded SHA-256 digests. It extracts each AppImage and records shipped paths, shared-library candidates, licence/notice candidates and file checksums. This avoids conflating source-tree dependencies with libraries distributed in the executable.
+
+Review the workflow artifact alongside the source archive's dependency recipes and licence inventory. The binary scan cannot discover all statically linked code or decide system-library exceptions by itself, and is not a complete corresponding-source determination. No binary or image is rebuilt by the audit.
+
 ## Dependency-source review
 
 The upstream 2.5.3 tree contains separate dependency recipes under [deps](https://github.com/OrcaSlicer/OrcaSlicer/tree/40c05129f566f3aef354ef4f9a6b3761fc678365/deps), including Boost, CGAL, OpenSSL, FFmpeg, wxWidgets, OpenVDB, and other components. The source archive includes these recipes but does not necessarily include the fetched source payloads. Review both versions' Linux dependency recipes, the actual shipped AppImage contents, the dependency cache identities, and any required source or notices for bundled non-system libraries; do not assume all build dependencies are shipped or that all shipped libraries are system libraries. Preserve required source payloads and their licence notices under durable links, recording version and digest. Publication of the reconstruction archive alone does not complete this review.
