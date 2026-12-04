@@ -2,7 +2,9 @@
 import json
 from unittest import TestCase
 
-from slicer_worker.anycubic_native_effects import effect_report, parse_effect_report
+from slicer_worker.anycubic_native_effects import (
+    effect_report, parse_effect_report, native_directional_flush_effect,
+)
 from slicer_worker.native_suite_evidence import native_suite_receipt
 
 
@@ -32,6 +34,39 @@ class AnycubicNativeEffectEvidenceTests(TestCase):
             {"anycubic-kobra-x-3mf": True})
         self.assertEqual(receipt["features"]["prime_tower_position"], "not_tested")
         self.assertEqual(receipt["features"]["flush_volume_effect"], "not_tested")
+
+    def test_real_native_flush_effect_requires_two_finite_differentials(self):
+        controls = {
+            80: {"extrusion_length_mm": 300.0,
+                 "stationary_positive_e_mm": 25.0},
+            260: {"extrusion_length_mm": 300.0,
+                  "stationary_positive_e_mm": 25.0},
+        }
+        self.assertFalse(native_directional_flush_effect(controls))
+        self.assertFalse(native_directional_flush_effect({
+            **controls, 260: {
+                "extrusion_length_mm": 315.0,
+                "stationary_positive_e_mm": 25.0}}))
+        self.assertTrue(native_directional_flush_effect({
+            **controls, 260: {
+                "extrusion_length_mm": 330.0,
+                "stationary_positive_e_mm": 25.0}}))
+        self.assertTrue(native_directional_flush_effect({
+            **controls, 260: {
+                "extrusion_length_mm": 300.0,
+                "stationary_positive_e_mm": 50.0}}))
+        for invalid in (
+            {80: controls[80]},
+            {80: controls[80], 260: {"extrusion_length_mm": float("nan"),
+                                     "stationary_positive_e_mm": 25}},
+            {80: controls[80], 260: {"extrusion_length_mm": -10,
+                                     "stationary_positive_e_mm": 25}},
+            {80: controls[80], 260: {"extrusion_length_mm": 500}},
+            {80: controls[80], 260: {"extrusion_length_mm": True,
+                                     "stationary_positive_e_mm": 25}},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                native_directional_flush_effect(invalid)
 
     def test_bad_identity_and_uncertain_results_fail_closed(self):
         report = effect_report("2.0.0.7", prime_tower_position=True,
