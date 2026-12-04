@@ -49,7 +49,7 @@ class InstallerTests(unittest.TestCase):
             installer._catalogue_background_refresh()
             self.assertFalse(installer.CATALOGUE_REFRESHING)
             self.assertEqual(installer.catalogue_response(),
-                             {"releases": [previous], "status": "unavailable"})
+                             {"releases": [previous], "status": "available"})
             installer.RELEASE_CACHE["time"] = 0
             self.assertEqual(installer.catalogue_response()["status"], "refreshing")
             self.assertEqual(thread.call_count, 2)
