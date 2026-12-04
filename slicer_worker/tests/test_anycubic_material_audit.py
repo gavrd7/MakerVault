@@ -71,3 +71,11 @@ class AnycubicSourceLocalDepositionTests(TestCase):
         self.assertEqual(report["stationary_positive_e_commands"],3)
         self.assertEqual(report["stationary_positive_e_mm"],13.0)
         self.assertEqual(report["per_tool_mm"],{"0":5.0,"1":8.0})
+
+    def test_stationary_extrusion_at_each_model_cannot_prove_material_deposition(self):
+        rows = ["G90", "M83"]
+        for index, x in enumerate((65, 105, 145, 185)):
+            rows.extend(["T%d" % index, "G0 X%d Y100" % x])
+            rows.extend(["G1 X%d Y100 E0.22" % x] * 10)
+        with self.assertRaisesRegex(WorkerError, "footprints"):
+            audit_kobra_x_four_object_deposition("\n".join(rows).encode())
