@@ -344,6 +344,29 @@ class WorkerApprovalTests(SimpleTestCase):
             self.assertTrue(verified_installation()["orcaslicer"]["verified"])
 
     @patch("core.slicer_execution.health", return_value={
+        "ready": True, "engines": {
+            "orcaslicer": {"version": "2.5.3", "binary_sha256": "b" * 64, "ready": True},
+            "crealityprint": {"version": "7.3.2", "binary_sha256": "c" * 64, "ready": True},
+        },
+    })
+    def test_managed_build_approval_survives_compose_tag_override(self, worker):
+        environment = {
+            **self.approved,
+            "MAKERVAULT_SLICER_INSTALLER_URL": "http://makervault-slicer:8091",
+            "MAKERVAULT_SLICER_WORKER_IMAGE": "makervault-slicer:pr230",
+            "MAKERVAULT_SLICER_ENGINE_IMAGE_DIGEST": "",
+        }
+        with patch.dict("os.environ", environment, clear=True):
+            with patch("pathlib.Path.read_text", return_value=self.digest + "\n" + self.digest + "\n"):
+                diagnostic = {}
+                installed = verified_installation(diagnostic=diagnostic)
+                self.assertEqual(set(installed), {"orcaslicer", "crealityprint"})
+                self.assertEqual(diagnostic["status"], "ready")
+                self.assertEqual(installed["orcaslicer"]["image_digest"], self.digest)
+            with patch("pathlib.Path.read_text", return_value=self.digest + "\nsha256:" + "f" * 64 + "\n"):
+                self.assertEqual(verified_installation(), {})
+
+    @patch("core.slicer_execution.health", return_value={
         "ready": True, "engine": "orcaslicer", "version": "2.9.7",
         "binary_sha256": "b" * 64,
     })
