@@ -90,7 +90,9 @@ def run_flatpak(store: Path, args: list[str], *, timeout: int = 180) -> str:
         raise ValueError("Invalid Flatpak operation timeout.")
     try:
         result = subprocess.run(
-            ["/usr/bin/dbus-run-session", "--", FLATPAK, "--user", *args],
+            ["/usr/bin/dbus-run-session", "--", "/bin/sh", "-c",
+             'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$@"',
+             "makervault-flatpak", FLATPAK, "--user", *args],
             env=installer_flatpak_environment(store), stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             timeout=timeout, check=False, text=True,
