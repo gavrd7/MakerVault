@@ -179,12 +179,12 @@ function plateUuid() {
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
 }
 
-export function newPlateInstance(assetId, index = 0) {
+export function newPlateInstance(assetId, index = 0, defaultColor = null) {
   return {
     instance_id: plateUuid(), asset_id: String(assetId),
     x_mm: (index % 4) * 25, y_mm: Math.floor(index / 4) * 25, z_mm: 0,
     rotation_deg: 0, rotation_xyz_deg: [0, 0], scale_percent: 100, scale_xyz_percent: [100, 100, 100],
-    color: PALETTE[index % PALETTE.length],
+    color: defaultColor || PALETTE[0],
   };
 }
 
@@ -599,8 +599,7 @@ export default function SlicerPlateEditor({
       setError("The editor currently supports at most 200 STL instances.");
       return;
     }
-    const next = newPlateInstance(id, objects.length);
-    if (defaultColor) next.color = defaultColor;
+    const next = newPlateInstance(id, objects.length, defaultColor);
     pendingArrangeRef.current = true;
     pendingAddIdsRef.current.add(next.instance_id);
     onChange([...objects, next]);
@@ -1405,11 +1404,11 @@ export default function SlicerPlateEditor({
         (row.instance_id!==solidDialog.id && !solidPreview.secondIds?.includes(row.instance_id)));
       const additions=created.map(({id,part},index)=>({
         ...(creating && !solidDialog.editTargetId ? {} : selectedObject),
-        ...newPlateInstance(id,objects.length+index),
+        ...newPlateInstance(id,objects.length+index,defaultColor),
         ...(solidDialog.editTargetId ? {
           instance_id:solidDialog.editTargetId,color:selectedObject.color,
           assembly_id:selectedObject.assembly_id,
-        } : {color:PALETTE[(index+2)%PALETTE.length],assembly_id:null}),
+        } : {color:creating ? (defaultColor || PALETTE[0]) : (selectedObject?.color || defaultColor || PALETTE[0]),assembly_id:null}),
         x_mm:pretty(part.x_mm),y_mm:pretty(part.y_mm),z_mm:pretty(part.z_mm),
         text_model:solidDialog.kind==="text"?{
           text:solidOptions.text,font:solidOptions.font||"block",
@@ -1519,7 +1518,7 @@ export default function SlicerPlateEditor({
       ...selectedObject, ...newPlateInstance("pending:" + i, objects.length + i),
       modifier_volumes: i === 0 ? (selectedObject.modifier_volumes || []) : [],
       x_mm: pretty(part.x_mm), y_mm: pretty(part.y_mm),
-      color: PALETTE[i % PALETTE.length],
+      color: selectedObject.color || defaultColor || PALETTE[0],
     }));
     const knownDimensions = { ...dimensionsRef.current };
     for (const [index, part] of splitPreview.parts.entries()) {
@@ -1681,8 +1680,7 @@ export default function SlicerPlateEditor({
         if (!id) throw new Error("MakerVault did not return an STL input identifier.");
         previews.push({ id, category: "mesh", name: file.name, filename: file.name,
           url: URL.createObjectURL(file), localOnly: !saveImports });
-        const addition = newPlateInstance(id, objects.length + additions.length);
-        if (defaultColor) addition.color = defaultColor;
+        const addition = newPlateInstance(id, objects.length + additions.length, defaultColor);
         additions.push(addition);
       }
     } catch (err) {

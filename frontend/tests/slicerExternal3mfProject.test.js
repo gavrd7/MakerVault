@@ -19,7 +19,7 @@ test("project import tries full MakerVault restoration first", () => {
 test("external 3MF project uses the existing geometry and private STL route", () => {
   assert.match(workbench, /await threeMfGeometryToStl\(file\)/);
   assert.match(workbench, /apiFetch\("\/api\/printing\/slicer\/meshes\/temporary\/"/);
-  assert.match(workbench, /const instance=newPlateInstance\(assetId\)/);
+  assert.match(workbench, /const instance=newPlateInstance\(assetId, 0, selectedSpoolHex\)/);
   assert.match(workbench, /setProjectPlates\(\[\{id:plateId,name:"Plate 1",objects:\[instance\],volumes:\[\]\}\]\)/);
   assert.match(workbench, /update\("input_asset_id",assetId\)/);
   assert.match(workbench, /Native manufacturer settings, painting and separate part editing were not restored/);

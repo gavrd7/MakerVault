@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.7.5 — Production stability hotfix
+
+- Keep engine management responsive with asynchronous, coalesced release discovery, rate-limit backoff, cached verified releases and explicit outage reporting. Installed engine inventory remains independent of upstream availability.
+- Distinguish unreachable workers from uninstalled engines; improve cold-start health probes, interrupted client handling and database startup recovery.
+- Fix camera discovery rendering and ensure new plate objects inherit the selected spool colour.
+- Clarify custom Compose service DNS aliases and non-destructive recovery guidance.
+- Hotfix PR [#228](https://github.com/gavrd7/MakerVault/pull/228) passed all ten workflows, including 404 worker unit tests. Live deployment validation is separate.
+
+See the [v1.7.5 release and upgrade guide](docs/V1_7_5_RELEASE_GUIDE.md).
+
 ## v1.7.4 — Snapmaker Orca, Elegoo Slicer, reviewed OrcaSlicer 2.5.3 and engine management
 
 - Added **Snapmaker Orca** through the existing desktop/mobile slicer workbench, native profile/version management and U1-focused offline feature validation. Physical U1 printing, toolchanges and printer-start acknowledgement are not claimed. ([#218](https://github.com/gavrd7/MakerVault/pull/218))

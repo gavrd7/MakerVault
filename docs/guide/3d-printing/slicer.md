@@ -1,16 +1,16 @@
 # MakerVault Slicer
 
-MakerVault Slicer provides a browser-based preparation, slicing and G-code review workspace in your self-hosted MakerVault installation. **MakerVault v1.7.4 includes OrcaSlicer, Creality Print, Bambu Studio, PrusaSlicer, Snapmaker Orca and Elegoo Slicer**, all installed independently through the same verified native engine manager. You can choose an engine without changing the printer's manufacturer: a Creality printer, for example, can use a compatible native profile in more than one engine.
+MakerVault Slicer provides a browser-based preparation, slicing and G-code review workspace in your self-hosted MakerVault installation. **MakerVault v1.7.5 includes OrcaSlicer, Creality Print, Bambu Studio, PrusaSlicer, Snapmaker Orca and Elegoo Slicer**, all installed independently through the same verified native engine manager. You can choose an engine without changing the printer's manufacturer: a Creality printer, for example, can use a compatible native profile in more than one engine.
 
-The slicer is **optional to deploy**, but it is part of MakerVault's v1.7.4 feature set. Printer inventory, filament and spools, live monitoring, saved G-code and print submission remain available even when the worker is not installed.
+The slicer is **optional to deploy**, but it is part of MakerVault's feature set. Printer inventory, filament and spools, live monitoring, saved G-code and print submission remain available even when the worker is not installed.
 
 For the basic host installation see [Install MakerVault](../getting-started/install.md). This chapter covers slicer setup and everyday use. [Printers and filament](../using/printing.md) and [Models](../using/models.md) cover the related libraries.
 
-## Platform compatibility (v1.7.4)
+## Platform compatibility (v1.7.5)
 
-**The published MakerVault Slicer container supports Linux AMD64 (x86-64) only in v1.7.4.** This refers to the Linux container architecture, not necessarily the host operating system. It can run on x86-64 Linux and on x86-64 Windows or Intel macOS hosts using Docker Desktop with Linux containers (subject to host validation). Native Windows/macOS slicer container images are not provided.
+**The published MakerVault Slicer container supports Linux AMD64 (x86-64) only in v1.7.5.** This refers to the Linux container architecture, not necessarily the host operating system. It can run on x86-64 Linux and on x86-64 Windows or Intel macOS hosts using Docker Desktop with Linux containers (subject to host validation). Native Windows/macOS slicer container images are not provided.
 
-**ARM64 is not a supported native slicer architecture for v1.7.4**, including ARM64 Linux servers, Raspberry Pi and Apple Silicon. Docker emulation is not a tested or supported workaround. The **main MakerVault application image** is published for both AMD64 and ARM64, but an ARM64 host cannot run the complete default four-container stack natively while the slicer remains AMD64-only. For ARM64 deployments, the slicer must be excluded or run on a separate compatible AMD64 machine; this release does not provide a tested, supported ARM64-only Compose procedure. Other MakerVault features do not depend on successful slicer startup.
+**ARM64 is not a supported native slicer architecture for v1.7.5**, including ARM64 Linux servers, Raspberry Pi and Apple Silicon. Docker emulation is not a tested or supported workaround. The **main MakerVault application image** is published for both AMD64 and ARM64, but an ARM64 host cannot run the complete default four-container stack natively while the slicer remains AMD64-only. For ARM64 deployments, the slicer must be excluded or run on a separate compatible AMD64 machine; this release does not provide a tested, supported ARM64-only Compose procedure. Other MakerVault features do not depend on successful slicer startup.
 
 Native ARM64 slicer support may be added in a later release only after verified engine binaries and integration tests are available.
 
@@ -18,7 +18,11 @@ Native ARM64 slicer support may be added in a later release only after verified 
 
 **Prusa-specific qualification:** The integrated native adapter maps the standard MakerVault model, filament, painting, modifiers and G-code controls into Prusa's native 3MF/INI and CLI flows. MMU (single-nozzle material changer) needs native logical tool selection and a verified wipe/prime tower; XL and INDX (independent heads) use their actual profile-derived head counts without an MMU wipe tower. Material colours in thumbnails are display metadata, not a substitute for the actual native tool assignment. The real 2.9.7 binary was exercised on independent painted models, multi-swatch patterns, painted density modifiers and simultaneous colour/support/seam/fuzzy effects. MMU object-specific variable-layer-height plus multiple materials remains blocked because the pinned native binary does not produce valid output for that combination. Actual physical PrusaLink upload/start and tool-pickup behaviour require separate device/firmware verification.
 
-## New in v1.7.4
+## Release discovery and availability
+
+The engine manager discovers upstream releases in the background and coalesces concurrent refreshes. Previously verified release entries remain available during temporary provider outages; installed engine inventory is reported separately. An unavailable catalogue or worker does not mean engines have been uninstalled.
+
+## Introduced in v1.7.4
 
 The latest release adds merged [Snapmaker Orca #218](https://github.com/gavrd7/MakerVault/pull/218), [Elegoo Slicer #220](https://github.com/gavrd7/MakerVault/pull/220), [reviewed OrcaSlicer 2.5.3 #222](https://github.com/gavrd7/MakerVault/pull/222), and [Prusa Flathub distribution #223](https://github.com/gavrd7/MakerVault/pull/223), with the [manual reviewed-binary publication flow #224](https://github.com/gavrd7/MakerVault/pull/224) and [Compose service consistency #219](https://github.com/gavrd7/MakerVault/pull/219). The official profile browser opens without waiting for a redundant installer query when the active version is already known, suggests the real native model for a known printer, and exposes **Generic** as a cross-manufacturer native filament search filter rather than an invented vendor. Installing, switching or removing an engine refreshes the active version, capabilities and saved profiles automatically.
 
@@ -43,6 +47,14 @@ The single `docker-compose.yml` starts MakerVault, PostgreSQL, Redis and the sep
 
 **Existing installations do not need to rename their Compose service.** `slicer-worker` remains a valid user-chosen service key, and the previously published Compose file continues to work. The name `makervault-slicer` is simply the new default in the repository's example file. User-managed service keys may differ as long as the internal worker/installer URLs resolve to the service's name or Docker-network alias. The new example supplies the legacy `slicer-worker` DNS alias as well.
 
+**If all engines disappear after editing a custom Compose file:** verify both `MAKERVAULT_SLICER_WORKER_URL` and `MAKERVAULT_SLICER_INSTALLER_URL` in the main container. For a service named `makervault-slicer`, use `http://makervault-slicer:8088` and `http://makervault-slicer:8091` respectively, or retain the old hostname as a network alias on the shared network. A healthy slicer container does not prove that these application URLs resolve. Back up the Compose file, correct both URLs, validate with `docker compose config --quiet`, then run `docker compose up -d --force-recreate --no-deps makervault`. Do not uninstall engines or delete the engine store to repair DNS. Verify installed engines reappear and submit a small test slice.
+
+```bash
+docker compose exec makervault python3 -c 'import urllib.request; print(urllib.request.urlopen("http://makervault-slicer:8088/health", timeout=30).read().decode())'
+```
+
+Use the actual worker hostname in custom deployments. A healthy response lists the verified installed engines.
+
 **Only if you voluntarily replace your existing Compose file with the renamed example:** Docker Compose considers the new service key a different service, even though `container_name: makervault-slicer` is unchanged. Finish active slicing jobs first, then remove the old container by name (`docker rm -f makervault-slicer`) and run `docker compose up -d --remove-orphans` from your deployment directory. This is a one-time container recreation, **not** a data/volume migration; never use `down -v`. Run `docker compose logs <your-service-key>` using whichever name your Compose file defines.
 
 The combined slicer container has two isolated processes with different credentials and filesystem permissions:
@@ -65,7 +77,7 @@ sudo docker compose up -d
 sudo docker compose ps
 ```
 
-**Important:** The v1.7.4 release automatically publishes the separate combined GHCR slicer image before the main image, and bakes the reviewed slicer digest into the main application image. The slicer still requires verified native engine identities; it cannot be deployed securely with placeholder tokens or example checksums. The old standalone staging and production Compose overlays have been retired; existing staging operators must review their private settings and volumes before switching to this one-file deployment. Use the release-matched combined `makervault-slicer:1.7.4` image; the older `0.1.0` image is incompatible. No manual slicer-image publishing or digest copy/paste is needed for normal installations. Do not substitute the older image or build one locally as part of routine installation.
+**Important:** The v1.7.5 release automatically publishes the separate combined GHCR slicer image before the main image, and bakes the reviewed slicer digest into the main application image. The slicer still requires verified native engine identities; it cannot be deployed securely with placeholder tokens or example checksums. The old standalone staging and production Compose overlays have been retired; existing staging operators must review their private settings and volumes before switching to this one-file deployment. Use the release-matched combined `makervault-slicer:1.7.5` image; the older `0.1.0` image is incompatible. No manual slicer-image publishing or digest copy/paste is needed for normal installations. Do not substitute the older image or build one locally as part of routine installation.
 
 ### Choose where slicer engines are stored
 
