@@ -350,6 +350,51 @@ def release_catalogue():
         return _refresh_release_catalogue()
 
 
+def _reviewed_rate_limit_fallback():
+    """Immutable release identities reviewed from publisher metadata.
+
+    Only used when discovery is rate limited, never as a replacement for a
+    successful upstream catalogue. Downloads still require exact size, SHA256
+    and the normal native compatibility probe. New versions are discovered
+    dynamically once the API is available.
+    """
+    entries = (
+        ("crealityprint", "7.3.1", "v7.3.1",
+         "CrealityPrint-V7.3.1.6378-x86_64-Release.AppImage",
+         "f8c8dbf18a6b0d5878961b24490fc20958eefe2f03f6a89f524cb9b21e55a107", 191511032),
+        ("crealityprint", "7.3.2", "v7.3.2",
+         "CrealityPrint-V7.3.2.6412-x86_64-Release.AppImage",
+         "8bb5dc45a8dc5a3cbc8def89cfb8e36fcd19c839b77e9e8b622d97624b0ff05a", 194304504),
+        ("bambustudio", BAMBU_VERSION, "v" + BAMBU_VERSION,
+         BAMBU_ASSET, BAMBU_APPIMAGE_SHA256, 255822328),
+        ("orcaslicer", "2.4.2", "v2.4.2",
+         "OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.4.2.AppImage",
+         APPROVED_ORCA["2.4.2"], 137759224),
+        ("orcaslicer", REVIEWED_ORCA_253_VERSION, REVIEWED_ORCA_253_TAG,
+         REVIEWED_ORCA_253_ASSET, REVIEWED_ORCA_253_SHA256, 215177720),
+        ("snapmakerorca", SNAPMAKER_VERSION, "v" + SNAPMAKER_VERSION,
+         SNAPMAKER_ASSET, SNAPMAKER_SHA256, SNAPMAKER_SIZE),
+        ("elegooslicer", ELEGOO_VERSION, "v" + ELEGOO_VERSION,
+         ELEGOO_ASSET, ELEGOO_SHA256, ELEGOO_SIZE),
+    )
+    rows = []
+    for engine, version, tag, asset, digest, size in entries:
+        reviewed = engine == "orcaslicer" and version == REVIEWED_ORCA_253_VERSION
+        repo = "gavrd7/MakerVault" if reviewed else SUPPORTED[engine]
+        row = {
+            "engine": engine, "version": version, "bundle_sha256": digest,
+            "bundle_url": f"https://github.com/{repo}/releases/download/{tag}/{asset}",
+            "binary_sha256": (BAMBU_RUNTIME_SHA256 if engine == "bambustudio"
+                              else digest if engine in {"orcaslicer", "crealityprint"} else None),
+            "architecture": "linux/amd64", "asset_size": size,
+            "notes": "Reviewed release metadata (GitHub rate-limit fallback)",
+        }
+        if reviewed:
+            row["source"] = "makervault-reviewed-release"
+        rows.append(row)
+    return rows
+
+
 def _refresh_release_catalogue():
     """Return only official, digest-bearing Linux x86_64 AppImages."""
     if platform.machine() not in {"x86_64", "AMD64"}:
@@ -674,6 +719,11 @@ def _refresh_release_catalogue():
                     "asset_size": asset["size"],
                 })
                 break
+    if time.time() < GITHUB_RETRY_AT:
+        identities = {(row["engine"], row["version"]) for row in releases}
+        releases.extend(row for row in _reviewed_rate_limit_fallback()
+                        if row["engine"] in failed_engines
+                        and (row["engine"], row["version"]) not in identities)
     # Retain previously verified identities only for providers that failed.
     identities = {(row["engine"], row["version"]) for row in releases}
     releases.extend(row for row in previous if row["engine"] in failed_engines
