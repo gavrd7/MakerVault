@@ -205,6 +205,71 @@ class NativeMaterialPaletteTests(SimpleTestCase):
             if meta.attrib["key"] == "extruder"
         ], ["2", "1"])
 
+    def test_anycubic_painted_positive_modifier_keeps_both_native_tools_and_region(self):
+        """Shared palette preparation must never discard a non-printing region.
+
+        This is a source/transport candidate, not production slice admission.
+        """
+        from core.slicer_modifier_3mf import export_modifier_3mf_fixture
+        from core.slicer_plate_3mf import _triangles, NS
+        from core.slicer_native_support_paint import _fingerprint
+        from core.tests.test_slicer_modifier_3mf import item as modifier_item
+        printer = "11111111-1111-4111-8111-111111111111"
+        raw = fixture_stl()
+        triangles = list(_triangles(raw))
+        model = modifier_item(infill=25)
+        model["material_slot"] = {
+            "printer_id": printer, "slot_id": "base", "slot_index": 0}
+        model["colour_paint"] = {
+            "version": 2, "signature": _fingerprint(triangles),
+            "palette": [
+                {"label": "Base", "color": "#7c7d7e",
+                 "printer_id": printer, "slot_id": "base", "slot_index": 0},
+                {"label": "Yellow", "color": "#fadd4d",
+                 "printer_id": printer, "slot_id": "paint", "slot_index": 1},
+            ],
+            "regions": [{"slot": 1, "patches": [{
+                "face": 0, "polygon": [list(point) for point in triangles[0]]
+            }]}],
+        }
+        profiles = [
+            SimpleNamespace(**{**vars(profile),
+                               "engine": "anycubicslicernext",
+                               "engine_version": "2.0.0.7"})
+            for profile in self.profiles
+        ]
+        kw = {
+            "printer_id": printer, "owner_id": "user-1",
+            "engine": "anycubicslicernext", "engine_version": "2.0.0.7",
+            "topology": "single_nozzle_changer",
+            "tool_bindings": {"base": 0, "paint": 1},
+            "native_filament_profiles": profiles,
+        }
+        prepared = prepare_multimaterial_plate(
+            [(model, raw)], bed_width=220, bed_depth=220,
+            **kw, resolver=self.resolve)
+        self.assertEqual(prepared["expected_tools"], (0, 1))
+        self.assertFalse(prepared["printer_submission_verified"])
+        with zipfile.ZipFile(io.BytesIO(prepared["model_3mf"])) as package:
+            root = ET.fromstring(package.read("3D/3dmodel.model"))
+            config = ET.fromstring(package.read("Metadata/model_settings.config"))
+        ns = "{" + NS + "}"
+        self.assertEqual(len(root.findall(f"./{ns}build/{ns}item")), 1)
+        parts = config.find("object").findall("part")
+        self.assertEqual([part.get("subtype") for part in parts],
+                         ["normal_part", "modifier_part"])
+        resources = {obj.get("id"): obj for obj in root.findall(
+            f"./{ns}resources/{ns}object")}
+        painted = resources[parts[0].get("id")]
+        modifier = resources[parts[1].get("id")]
+        self.assertTrue(any(face.get("paint_color") == "8" for face in
+                            painted.findall(f"./{ns}mesh/{ns}triangles/{ns}triangle")))
+        self.assertFalse(any(face.get("paint_color") for face in
+                             modifier.findall(f"./{ns}mesh/{ns}triangles/{ns}triangle")))
+        self.assertEqual(
+            [x.get("value") for x in parts[1].findall("metadata")
+             if x.get("key") == "sparse_infill_density"], ["25.0%"])
+
     def test_anycubic_uses_common_versioned_palette_and_independent_source_models(self):
         profiles = [SimpleNamespace(**{**vars(profile),
                     "engine":"anycubicslicernext","engine_version":"2.0.0.7"})
