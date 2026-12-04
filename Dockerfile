@@ -93,6 +93,8 @@ COPY docker/run-https.sh /usr/local/bin/makervault-https
 COPY docker/supervisord.conf /etc/supervisor/conf.d/makervault.conf
 COPY docker/go2rtc.yaml /etc/go2rtc.yaml
 COPY docker/licenses/go2rtc-LICENSE /app/licenses/go2rtc-LICENSE
+COPY frontend/src/assets/slicer-fonts/LICENSE /app/licenses/slicer-fonts-LICENSE
+COPY docs/development/orca-corresponding-source.md /app/licenses/orca-corresponding-source.md
 RUN chmod -R a+rX /app/backend \
     && chmod +x /usr/local/bin/makervault-entrypoint /usr/local/bin/makervault-https /usr/local/bin/makervault-printer-catalogue
 
