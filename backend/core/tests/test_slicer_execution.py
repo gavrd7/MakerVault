@@ -359,6 +359,12 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
                 {"from_mm": 4, "to_mm": 10, "layer_mm": .20}]}}]
         with self.assertRaises(SlicerExecutionError):
             _validate_plate_execution(job)
+        job.settings["process_overrides"] = {"enable_prime_tower": "0"}
+        self.assertTrue(_validate_plate_execution(job))
+        job.settings["process_overrides"] = {"enable_prime_tower": "1"}
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
+        job.settings["process_overrides"] = {"enable_prime_tower": "0"}
         job.settings["plate_objects"] = [first, {**second, "support_paint": painted}]
         with self.assertRaises(SlicerExecutionError):
             _validate_plate_execution(job)
