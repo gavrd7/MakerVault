@@ -26,6 +26,32 @@ combination only when the user explicitly selects
 `enable_prime_tower=0` in the native process overrides. It does not
 automatically disable the tower or generalize to future binaries.
 
+### Painted modifier per-job G-code spatial verification
+
+The isolated research worker now executes three independent post-slice
+checks before returning a result: the existing native modifier
+`audit_modifier_positive_e` requires actual deposited paths inside the
+nonprinting modifier's geometric region; the common
+`verify_multi_material_output` requires positive-E extrusion for each
+selected logical tool; and the dedicated
+`audit_anycubic_painted_modifier_model` requires **both T0 and T1** to
+deposit at least ten positive-E XY paths inside the original printable
+mesh's source-space bounding region. A painted tool appearing only on
+a wipe/prime tower does not qualify. Any unexpected third tool depositing
+inside the model is rejected. Source XML, G-code, coordinate and line
+budgets are bounded. Dedicated regressions cover source-local T0/T1
+deposition, purge-only T1, unexpected T2, non-extruding paths and invalid
+G-code/project inputs.
+
+The new G-code audit proves model-local material deposition **only**;
+it cannot prove the precise colour boundary or that a requested arbitrary
+regional infill percentage changed the native toolpaths. The separate
+native 25%-vs-50% research A/B showed an effect for its controlled fixture,
+but a full official executable A/B suite and per-job regional differential
+qualification remain necessary to expose this feature in ordinary
+MakerVault slicing. The negative cutout, flush matrix, 5+ tools and physical
+ACE submission restrictions remain unchanged.
+
 ### Isolated painted-positive modifier native research transport
 
 The backend worker client and isolated slicing service now share an explicit
