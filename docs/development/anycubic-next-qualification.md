@@ -26,6 +26,23 @@ combination only when the user explicitly selects
 `enable_prime_tower=0` in the native process overrides. It does not
 automatically disable the tower or generalize to future binaries.
 
+### MakerVault editor parity and two-model Z validation
+
+The shared Prepare workspace and desktop/mobile submission path now use the
+same semantic layer-band comparison as the backend's validated native adapter.
+Reordering valid bands or representing the same three-decimal Z values with
+equivalent numeric strings does not create a different layer schedule. Two
+independently painted models with genuinely different schedules still require
+the user to select `Enable prime tower = Off` in Process settings; the editor
+explains this requirement rather than silently rewriting the user's saved
+process. The isolated job preparation independently checks the effective
+native process and rejects contradictory tower positioning requests.
+
+This is an editor/contract consistency change, **not** a new slicer feature
+qualification. Native 2.0.0.7 five/eight-tool probes and manual directional
+flush A/B remain negative; physically verified ACE bay mapping and official
+publisher-binary installation remain outstanding.
+
 The research track now uses separate effect tests for support blockers
 (with a manual positive control and clipped support geometry), regional
 seam enforcer/blocker starts, and a two-colour contained positive modifier
