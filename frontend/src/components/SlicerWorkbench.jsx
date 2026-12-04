@@ -1922,6 +1922,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         item.key==="anycubicslicernext" &&
         item.installed_version===form.engine_version &&
         item.native_prime_tower_reviewed===true)}
+      anycubicNative3mfQualified={engines.some(item =>
+        item.key==="anycubicslicernext" &&
+        item.installed_version===form.engine_version &&
+        item.native_3mf_reviewed===true)}
       processOverrides={processOverrides} onProcessOverridesChange={setProcessOverrides}
       flushSettings={flushSettings} onFlushSettingsChange={setFlushSettings}
       slotFilamentProfiles={slotFilamentProfiles} onSlotFilamentProfilesChange={setSlotFilamentProfiles}
