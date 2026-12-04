@@ -205,7 +205,7 @@ class ModifierDraftContractTests(SimpleTestCase):
                        scale_xyz_percent=[100, 100, 100])
         for volume in (positive, negative):
             single = [{"modifier_volumes": [volume]}]
-            with self.subTest(kind=volume["kind"]):
+            with self.subTest(kind=volume.get("kind", "modifier")):
                 # A new installed executable alone cannot unlock native
                 # geometry, even when its version resembles 2.0.0.7.
                 with patch(
