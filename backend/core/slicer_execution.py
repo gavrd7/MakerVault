@@ -535,6 +535,25 @@ def _validate_plate_execution(job):
     if job.engine == "anycubicslicernext":
         from .slicer_native_version_qualification import anycubic_native_3mf_qualified
         anycubic_qualified = anycubic_native_3mf_qualified(job.engine_version)
+    # The 2.0.0.7 native A/B changed 15% to 55% sparse infill on model
+    # two while model one's source-local extrusion remained identical.
+    # This does not certify arbitrary per-object settings, modifiers,
+    # layer schedules or support combinations.
+    anycubic_object_infill = (
+        anycubic_qualified and job.engine_version == "2.0.0.7"
+        and isinstance(objects, list) and len(objects) == 2
+        and settings.get("multi_material_test") is True
+        and not (objects[0].get("process_overrides") or {})
+        and set((objects[1].get("process_overrides") or {})) == {"sparse_infill_density"}
+        and all(not (row.get("variable_layer_profile") or {}).get("bands")
+                and not (row.get("support_paint") or {}).get("regions")
+                and not row.get("modifier_volumes") for row in objects))
+    if anycubic_object_infill:
+        from .slicer_process_settings import validate_process_overrides
+        try:
+            validate_process_overrides(objects[1]["process_overrides"])
+        except ValueError as exc:
+            raise SlicerExecutionError("Invalid Anycubic per-model infill density.") from exc
     # The reviewed native two-cube fixture uses distinct painted materials,
     # seam/fuzzy facets and matching layer bands. Opposing layer schedules
     # also passed native source-local G-code audits with prime tower OFF;
@@ -545,7 +564,8 @@ def _validate_plate_execution(job):
         and len(objects) == 2 and settings.get("multi_material_test") is True
         and all((row.get("colour_paint") or {}).get("regions")
                 and not (row.get("support_paint") or {}).get("regions")
-                and not row.get("modifier_volumes") and not row.get("process_overrides")
+                and not row.get("modifier_volumes")
+                and (not row.get("process_overrides") or anycubic_object_infill)
                 for row in objects)
         and ((objects[0].get("variable_layer_profile") or {}).get("bands", [])
              == (objects[1].get("variable_layer_profile") or {}).get("bands", [])
@@ -641,7 +661,7 @@ def _validate_plate_execution(job):
                     prusa_qualified_seam_direction(item)
                 except ValueError as exc:
                     raise SlicerExecutionError(str(exc)) from exc
-            if item.get("process_overrides") and job.engine != "snapmakerorca" and not (job.engine == "elegooslicer" and
+            if item.get("process_overrides") and not anycubic_object_infill and job.engine != "snapmakerorca" and not (job.engine == "elegooslicer" and
                     eligible_elegoo_paint_infill(objects, version=job.engine_version,
                                                 multimaterial=settings.get("multi_material_test"))):
                 raise SlicerExecutionError("Seam painting with per-object overrides is not yet verified.")
@@ -680,7 +700,7 @@ def _validate_plate_execution(job):
             raise SlicerExecutionError(
                 "Prusa 2.9.7 multi-model fuzzy skin requires at least one painted model.")
         for item in (objects if prusa_multi_fuzzy or snapmaker_group or elegoo_multi_semantic or anycubic_group else objects[:1]):
-            if item.get("process_overrides") and job.engine != "snapmakerorca" and not (job.engine == "elegooslicer" and
+            if item.get("process_overrides") and not anycubic_object_infill and job.engine != "snapmakerorca" and not (job.engine == "elegooslicer" and
                     eligible_elegoo_paint_infill(objects, version=job.engine_version,
                                                 multimaterial=settings.get("multi_material_test"))):
                 raise SlicerExecutionError(
