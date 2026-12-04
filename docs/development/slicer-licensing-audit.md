@@ -46,8 +46,18 @@ The following root licence files were retrieved and their text inspected. Blob i
 
 The Elegoo SVG and Anycubic embedded PNG have been matched against exact upstream resources; see THIRD_PARTY_NOTICES.md for provenance and limitations. The corrected Orca source inventory workflow [passed for both versions](https://github.com/gavrd7/MakerVault/actions/runs/47436005220). Permanent publication and dependency coverage are still outstanding.
 
-## Initial findings
+## Current review and merge gate
 
-The existing About page focuses on media attribution. The third-party notices mention the Orca printer catalogue and Orca/Creality logos, but do not comprehensively document the independently developed slicer engines or MakerVault-distributed modified binaries. Acknowledgements alone do not establish compliance with applicable redistribution and corresponding-source obligations.
+The About page, README and third-party notices now acknowledge the independent slicer engines. Local SVG/PNG provenance has been established, but those byte comparisons do not provide trademark permissions or establish asset-specific redistribution rights. Preserve any applicable upstream artwork notices.
 
-Do not alter the installer hotfix or merge this audit-only draft until the evidence and implementation above are complete.
+The source-review CI produces both patched Orca source trees, the original build recipes and an inventory of dependency URLs and notices. This is **not** proof that all bundled non-system dependency sources and corresponding notices are durably available. The modified 2.5.0 AppImage in the pinned GHCR image, its extracted runtime, and the published 2.5.3 AppImage need binary-specific dependency and notice inventories reconciled against their source revisions.
+
+### Evidence required before approval
+
+- [ ] Audit the exact contents of both distributed AppImages and the inherited 2.5.0 container layer: list shipped libraries and other non-system components, their source revisions, copyright notices and applicable licences.
+- [ ] Match every shipped non-system component requiring corresponding source to a durable public source download, with a verifiable identity and build/install instructions; record exceptions justified as system libraries.
+- [ ] Verify all bundled artwork/font permissions or appropriate applicable notices; source equality alone is insufficient.
+- [ ] Execute the controlled source publication only after the above review, verify the public download and checksums for both versions, and link the immutable source assets from the corresponding binary release and runtime documentation.
+- [ ] Confirm the final PR head's required checks pass, and confirm the source delivery remains available for historical published builds.
+
+The source-publication workflow must not be treated as a licence-compliance certificate. No previously released binaries or container images are changed by this PR. Keep this PR in draft until the acceptance items above have evidence; do not merge merely because the CI is green.
