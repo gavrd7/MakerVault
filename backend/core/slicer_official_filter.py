@@ -62,6 +62,28 @@ def profile_matches_printer(name, kind, model):
     return True
 
 
+def is_internal_official_preset(name, path=""):
+    """Hide identifiable upstream dependency presets, not generic materials.
+
+    Keep full manifest entries intact for inheritance and source resolution.
+    Apply this only to discovery, before pagination.
+    """
+    label = str(name or "").strip()
+    parts = str(path or "").replace("\\", "/").split("/")
+    stem = parts[-1].rsplit(".", 1)[0]
+    return (label.startswith("*")
+            or label.casefold().startswith("fdm_")
+            or stem.casefold().startswith("fdm_")
+            or any(part.casefold() in {"base", "templates", "template"} for part in parts[:-1])
+            or bool(re.search(r"@\s*[^@]*\bbase\s*$", label, re.I))
+            or bool(re.search(r"\btemplate\b", label, re.I)))
+
+
+def selectable_catalogue(entries):
+    return [(name, path) for name, path in entries
+            if not is_internal_official_preset(name, path)]
+
+
 def narrow_catalogue(entries, kind, model):
     return [(name, path) for name, path in entries
             if profile_matches_printer(name, kind, model)]
@@ -69,7 +91,7 @@ def narrow_catalogue(entries, kind, model):
 def models_from_machines(entries):
     """Unique catalogue model labels, stripping only nozzle-size suffixes."""
     models = set()
-    for name, _path in entries:
+    for name, _path in selectable_catalogue(entries):
         model = re.sub(r"\s*\(?\d+(?:[.]\d+)?\s*(?:mm\s*)?nozzle\)?\s*$", "", name, flags=re.I).strip()
         if model:
             models.add(model)
@@ -106,7 +128,7 @@ def slot_filament_catalogue(entries, printer_model, product="", material="", man
     product_words = _words(product)
     material_words = _words(material)
     ranked = []
-    for name, path in entries:
+    for name, path in selectable_catalogue(entries):
         raw = str(name or "")
         if "@" not in raw:
             continue  # A machine-unspecified root is not a direct filament preset.
