@@ -1144,7 +1144,27 @@ export default function SlicerPrepareWorkspace({
             requiredMultiSlots.includes(String(swatch.slot_id));
         });
     });
-  const multiMaterialReadyForExport = snapmakerMultiReady || snapmakerPaintReady ||
+  // Anycubic's reviewed offline palette is logical, not physical ACE routing.
+  const anycubicMultiReady = activeEngine === "anycubicslicernext" &&
+    activeEngineVersion === "2.0.0.7" &&
+    nativeMultiMaterialBaseReady && requiredMultiSlots.length <= 4 &&
+    objects.length >= 1 && objects.length <= 12 && !flushSettings &&
+    objects.every(item => !item.modifier_volumes?.length &&
+      !Object.keys(item.colour_paint?.faces || {}).length &&
+      (item.colour_paint?.regions || []).every(region => {
+        const swatch = item.colour_paint?.palette?.[region.slot];
+        return swatch && String(swatch.printer_id) === String(printerId) &&
+          requiredMultiSlots.includes(String(swatch.slot_id));
+      })) &&
+    (objects.length === 1 || !objects.some(item =>
+      item.support_paint?.regions?.length || item.seam_paint?.regions?.length ||
+      item.fuzzy_skin_paint?.regions?.length || item.variable_layer_profile?.bands?.length) ||
+      (objects.length === 2 && objects.every(item =>
+        item.colour_paint?.regions?.length && !item.support_paint?.regions?.length &&
+        !Object.keys(item.process_overrides || {}).length) &&
+        JSON.stringify(objects[0].variable_layer_profile?.bands || []) ===
+        JSON.stringify(objects[1].variable_layer_profile?.bands || [])));
+  const multiMaterialReadyForExport = anycubicMultiReady || snapmakerMultiReady || snapmakerPaintReady ||
     activeEngine === "orcaslicer"
     && activeEngineVersion === "2.5.0"
     && assignedSlots.length === objects.length
@@ -1409,7 +1429,7 @@ export default function SlicerPrepareWorkspace({
   const paintingRoutingNotice = hasPaintedColours && !paintedNativeReady
     ? activeEngine === "prusaslicer"
       ? "Prusa native colour painting needs a selected MMU or XL printer profile, an owned filament preset for each reported tool, an exact painted-swatch mapping and qualified native paint geometry. Check Prusa native tools."
-      : !(activeEngine === "orcaslicer" && activeEngineVersion === "2.5.0") && activeEngine !== "crealityprint"
+      : !(activeEngine === "orcaslicer" && activeEngineVersion === "2.5.0") && activeEngine !== "crealityprint" && activeEngine !== "anycubicslicernext"
       ? "Native multi-colour slicing is not verified for this engine and version."
       : paintedObjectsWithoutBase.length
         ? "The loaded CFS slots have profiles, but the painted model has no base filament slot. Assign its base filament; this is separate from choosing native profiles for loaded slots."
