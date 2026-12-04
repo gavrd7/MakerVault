@@ -64,7 +64,12 @@ def installer_flatpak_environment(store: Path) -> dict[str, str]:
     scratch.mkdir(mode=0o700, exist_ok=True)
     if scratch.is_symlink() or scratch.stat().st_mode & 0o077:
         raise ValueError("Flatpak installer scratch must be private.")
+    runtime = home / ".runtime"
+    runtime.mkdir(mode=0o700, exist_ok=True)
+    if runtime.is_symlink() or runtime.stat().st_mode & 0o077:
+        raise ValueError("Flatpak installer runtime must be private.")
     env = {
+        "XDG_RUNTIME_DIR": str(runtime),
         "HOME": str(home), "TMPDIR": str(scratch),
         "XDG_DATA_HOME": str(home / ".local" / "share"),
         "XDG_CONFIG_HOME": str(home / ".config"),
@@ -85,7 +90,7 @@ def run_flatpak(store: Path, args: list[str], *, timeout: int = 180) -> str:
         raise ValueError("Invalid Flatpak operation timeout.")
     try:
         result = subprocess.run(
-            [FLATPAK, "--user", *args],
+            ["/usr/bin/dbus-run-session", "--", FLATPAK, "--user", *args],
             env=installer_flatpak_environment(store), stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             timeout=timeout, check=False, text=True,
