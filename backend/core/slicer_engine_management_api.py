@@ -5,6 +5,7 @@ import re
 import uuid
 from django.contrib.auth.decorators import login_required
 from django.db import connection, transaction
+from django.core.cache import cache
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
@@ -17,11 +18,20 @@ from .slicer_official_profiles import OfficialProfileError
 
 
 def _catalogue_available(engine, version):
+    # Polling the modal must not repeatedly resolve failed upstream tags.
+    if len(engine) > 48 or len(version) > 80:
+        return False
+    key = f"slicer-profile-admission-v1:{engine}:{version}"
+    result = cache.get(key)
+    if isinstance(result, bool):
+        return result
     try:
         resolve_official_release(engine, version)
-        return True
+        result = True
     except OfficialProfileError:
-        return False
+        result = False
+    cache.set(key, result, timeout=21600 if result else 900)
+    return result
 
 ACTIVE = ("queued", "downloading", "verifying", "staged", "activating")
 
