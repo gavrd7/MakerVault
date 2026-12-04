@@ -24,7 +24,10 @@ def audit_anycubic_painted_modifier_model(gcode, project):
         raise WorkerError("Invalid Anycubic painted-modifier audit source.")
     try:
         with zipfile.ZipFile(io.BytesIO(project)) as package:
-            raw = package.read("3D/3dmodel.model")
+            info = package.getinfo("3D/3dmodel.model")
+            if not 0 < info.file_size <= 32 * 1024 * 1024:
+                raise WorkerError("Anycubic painted source XML exceeds audit budget.")
+            raw = package.read(info)
         if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
             raise WorkerError("Unsafe native Anycubic source geometry.")
         root = ET.fromstring(raw)
