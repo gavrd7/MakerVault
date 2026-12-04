@@ -349,6 +349,17 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
             printer_profile_id="profile", printer_profile=SimpleNamespace(),
         )
         self.assertTrue(_validate_plate_execution(job))
+        # The same Z schedule in a different editor order must not require
+        # an unrelated tower override or be rejected by the native gate.
+        bands = [
+            {"from_mm": 0, "to_mm": 4, "layer_mm": .2},
+            {"from_mm": 4, "to_mm": 10, "layer_mm": .12},
+        ]
+        job.settings["plate_objects"] = [
+            {**first, "variable_layer_profile": {"version": 1, "bands": bands}},
+            {**second, "variable_layer_profile": {"version": 1, "bands": list(reversed(bands))}},
+        ]
+        self.assertTrue(_validate_plate_execution(job))
         job.settings["plate_objects"] = [
             first, {**second, "variable_layer_profile": {"version": 1, "bands": [
                 {"from_mm": 4, "to_mm": 10, "layer_mm": .20}]}}]
