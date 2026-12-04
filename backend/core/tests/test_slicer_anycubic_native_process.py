@@ -54,13 +54,12 @@ class AnycubicNativeProcessMappings(TestCase):
             {"from_mm": 0, "to_mm": 8, "layer_mm": 0.1}]}}
         second = {"variable_layer_profile": {"version": 1, "bands": [
             {"from_mm": 0, "to_mm": 8, "layer_mm": 0.3}]}}
-        original = b'{"name":"Native process","enable_prime_tower":"1","layer_height":"0.2"}'
-        mapped = json.loads(map_anycubic_independent_layer_tower(
-            original, [first, second]))
-        self.assertEqual(mapped["enable_prime_tower"], "0")
-        self.assertEqual(mapped["name"], "Native process")
-        self.assertEqual(mapped["layer_height"], "0.2")
-        self.assertEqual(json.loads(original)["enable_prime_tower"], "1")
+        original = b'{"name":"Native process","enable_prime_tower":"0","layer_height":"0.2"}'
+        self.assertIs(map_anycubic_independent_layer_tower(
+            original, [first, second]), original)
+        with self.assertRaisesRegex(ValueError, "require the native prime tower disabled"):
+            map_anycubic_independent_layer_tower(
+                original.replace(b'"0"', b'"1"'), [first, second])
         with self.assertRaisesRegex(ValueError, "cannot use a shared prime tower"):
             map_anycubic_independent_layer_tower(
                 original, [first, second], explicit_tower=True)
