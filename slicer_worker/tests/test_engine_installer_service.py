@@ -28,6 +28,28 @@ class InstallerTests(unittest.TestCase):
         installer.RELEASE_CACHE["items"] = []
         installer.RELEASE_CACHE["time"] = 0
         installer.RELEASE_CACHE["failed"] = False
+        installer.RELEASE_CACHE["retry_at"] = 0
+
+    def test_rate_limit_reset_invalidates_even_recent_catalogue(self):
+        installer.RELEASE_CACHE.update(time=100, failed=True, retry_at=200)
+        with patch.object(installer.time, "monotonic", return_value=101), \
+             patch.object(installer.time, "time", return_value=199):
+            self.assertTrue(installer._catalogue_is_fresh())
+        with patch.object(installer.time, "monotonic", return_value=102), \
+             patch.object(installer.time, "time", return_value=200):
+            self.assertFalse(installer._catalogue_is_fresh())
+            with patch.object(installer, "CATALOGUE_REFRESHING", False), \
+                 patch.object(installer, "CATALOGUE_PARTIAL", []), \
+                 patch.object(installer, "Thread") as thread:
+                self.assertEqual(installer.catalogue_response()["status"], "refreshing")
+                thread.assert_called_once()
+
+    def test_recovery_scheduler_does_not_need_browser(self):
+        with patch.object(installer, "catalogue_response") as refresh, \
+             patch.object(installer.time, "sleep", side_effect=InterruptedError):
+            with self.assertRaises(InterruptedError):
+                installer._catalogue_recovery_loop()
+            refresh.assert_called_once()
 
     def test_catalogue_refresh_is_coalesced_and_recovers(self):
         from urllib.error import URLError
