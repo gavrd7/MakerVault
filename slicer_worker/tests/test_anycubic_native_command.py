@@ -215,3 +215,33 @@ class AnycubicNativeCommandTests(TestCase):
             with self.assertRaises(WorkerError):
                 orca_command(work/"missing",work,native_family="anycubic",
                              anycubic_semantic_research=True)
+
+    def test_colour_modifier_research_requires_private_marker_and_native_modifier(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            binary = work / "native-cli"
+            binary.write_text("#!/bin/sh\nexit 0\n")
+            binary.chmod(0o700)
+            research = work / "anycubic-modifier-colour-research.marker"
+            with self.assertRaisesRegex(WorkerError, "modifier-colour research"):
+                orca_command(binary, work, native_family="anycubic",
+                             anycubic_project_version="2.0.0.7",
+                             anycubic_modifier_colour_research=True)
+            research.write_bytes(b"v1")
+            with self.assertRaisesRegex(WorkerError, "modifier-colour research"):
+                orca_command(binary, work, native_family="anycubic",
+                             anycubic_project_version="2.0.0.7",
+                             anycubic_modifier_colour_research=True)
+            with self.assertRaisesRegex(WorkerError, "modifier-colour research marker"):
+                orca_command(binary, work, native_family="anycubic")
+            (work / "native-modifier-project.marker").write_bytes(b"v1")
+            with self.assertRaisesRegex(WorkerError, "modifier-colour research"):
+                orca_command(binary, work, native_family="orca",
+                             anycubic_project_version="2.0.0.7",
+                             anycubic_modifier_colour_research=True)
+            research.unlink()
+            research.symlink_to("/etc/passwd")
+            with self.assertRaisesRegex(WorkerError, "modifier-colour research"):
+                orca_command(binary, work, native_family="anycubic",
+                             anycubic_project_version="2.0.0.7",
+                             anycubic_modifier_colour_research=True)
