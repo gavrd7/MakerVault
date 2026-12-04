@@ -1,0 +1,90 @@
+name: Review Orca source archives
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/orca-source-review.yml'
+      - 'scripts/orca*compatibility_patch.py'
+
+permissions:
+  contents: read
+
+jobs:
+  source-review:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '2.5.0'
+            upstream: '40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19'
+            tooling: '8f08e4556951cbc62a693cf04692c036d9499abe'
+            workflow: '6f13b5cacf41795e0da20a790680e9269fffad5c'
+            patch: 'orca_compatibility_patch.py'
+            recipe: 'orca-reviewed-compatibility.yml'
+            binary_sha: 'b30b0ae933e653692cf85a493287a949215ae4c14d547a00203d16dfcadb8054'
+          - version: '2.5.3'
+            upstream: '40c05129f566f3aef354ef4f9a6b3761fc678365'
+            tooling: '242478fb2178c25bc4a88c688cc7ef396c786dfe'
+            workflow: '242478fb2178c25bc4a88c688cc7ef396c786dfe'
+            patch: 'orca_253_compatibility_patch.py'
+            recipe: 'orca-253-reviewed-compatibility.yml'
+            binary_sha: 'ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.tooling }}
+          path: tooling
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.workflow }}
+          path: recipe
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: OrcaSlicer/OrcaSlicer
+          ref: ${{ matrix.upstream }}
+          path: upstream
+          submodules: recursive
+          persist-credentials: false
+      - name: Prepare exact source reconstruction for review
+        env:
+          VERSION: ${{ matrix.version }}
+          UPSTREAM: ${{ matrix.upstream }}
+          TOOLING: ${{ matrix.tooling }}
+          RECIPE: ${{ matrix.workflow }}
+          PATCH: ${{ matrix.patch }}
+          WORKFLOW: ${{ matrix.recipe }}
+          BINARY_SHA: ${{ matrix.binary_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM"
+          test "$(git -C tooling rev-parse HEAD)" = "$TOOLING"
+          test "$(git -C recipe rev-parse HEAD)" = "$RECIPE"
+          python3 "tooling/scripts/$PATCH" upstream
+          git -C upstream diff --check
+          test "$(git -C upstream diff --name-only)" = src/libslic3r/PrintConfig.cpp
+          mkdir -p review/source review/build
+          git -C upstream diff > review/build/makervault.patch
+          test -s review/build/makervault.patch
+          cp "tooling/scripts/$PATCH" review/build/
+          cp "recipe/.github/workflows/$WORKFLOW" review/build/
+          rsync -a --exclude=.git upstream/ review/source/
+          test -f review/source/LICENSE.txt
+          test -f review/source/build_linux.sh
+          printf 'version=%s\nupstream=%s\ntooling=%s\nworkflow=%s\nbinary_sha256=%s\n' "$VERSION" "$UPSTREAM" "$TOOLING" "$RECIPE" "$BINARY_SHA" > review/build/identity.txt
+          printf '%s\n' 'Source reconstruction candidate only. Audit external dependency source, build/install requirements and notices before publishing as complete Corresponding Source.' > review/REVIEW_REQUIRED.txt
+          mkdir -p output
+          archive="orca-$VERSION-mv1-source-review.tar.gz"
+          tar -czf "output/$archive" -C review .
+          tar -tzf "output/$archive" > /tmp/orca-archive-list
+          grep -Fx './source/src/libslic3r/PrintConfig.cpp' /tmp/orca-archive-list
+          (cd output && sha256sum "$archive" > "$archive.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orca-${{ matrix.version }}-source-review
+          path: output/
+          if-no-files-found: error
+          retention-days: 14
