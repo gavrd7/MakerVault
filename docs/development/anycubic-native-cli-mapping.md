@@ -41,6 +41,56 @@ original Anycubic CLI.
 | Directional flushing | `flush_volumes_matrix` in native process/project settings | Native CLI can recompute matrix from selected colours. Research-only process-versus-3MF A/B; no production manual override until measured effect and per-job audit |
 | Printer submission / ACE addressing | Existing MakerVault printer connection protocols, not CLI catalogue IDs | Physical routing remains independently unverified; offline colour/tool qualification is not feeder-address qualification |
 
+## Feature-parity admission and research boundary
+
+MakerVault uses the same Orca-family source exporter and native printer,
+filament, process, colour and bed settings as its other slicers. The
+two-model colour-painting route is no longer blocked merely because two
+models are present: the 2.0.0.7 native fixture deposited the correct two
+logical materials inside each of two separate source models (four tools
+total), with seam/fuzzy masks and identical variable-layer bands on both.
+The backend and editor now admit this **exact reviewed combination**.
+The per-model material auditor still rejects cross-model extrusion.
+
+An exact future release can independently qualify the one-model native
+material route through the installer/worker's feature receipt; it does not
+inherit the reviewed 2.0.0.7 two-model exception. The user-selected version
+is never replaced with a fixed bundled executable.
+
+The following tests are deliberately **research-only**, and do not silently
+enable a capability in the slicer UI:
+
+- A T-shaped underside with separate support enforcers, blockers and mixed
+  regions. The previous automatic-support baseline produced zero deposited
+  support, so its zero-blocker result cannot establish support blocking.
+  The diagnostic now clips full extrusion paths into wing footprints and
+  includes a manual-enforcer positive control.
+- Opposing layer schedules on separate painted models, with both native
+  prime-tower states tested. The initial prime-tower-on case exited native
+  print validation 205. Retaining a shared schedule is currently the only
+  production-admitted two-model path.
+- Two-colour source painting plus a contained 25%/50% infill modifier. This
+  uses an internal exact marker, an independent two-preset palette, strict
+  printable-only facet validation and a true source-local G-code differential.
+  Neither normal worker payloads nor browser requests can activate this
+  experiment before native acceptance and appropriate production audits.
+- Right-face seam enforcer, blocker and left/right mixed seam masks. The
+  spatial diagnostic counts first positive-E outer-wall starts by deposited
+  layer; changing G-code size or extruder command count does not qualify it.
+
+Manual directional purge volume controls remain disabled because both
+process and 3MF matrix placement produced no measured native purge effect
+in the 80-versus-260 comparison. Five-/eight-logical-tool fixtures were
+rejected by the 2.0.0.7 native CLI. Neither the UI nor the offline planner
+may infer a 16-colour logical palette from an ACE hardware daisy chain.
+Physical feeder routing and print submission are separate qualifications.
+
+The optional CI research executable is a **checksum-pinned third-party
+repackage** and is **not an approved MakerVault installation or release
+source**. The production installer accepts only publisher-authenticated
+packages. Ordinary green workflow status is not a substitute for the
+per-feature effect checks or official-binary acceptance.
+
 ## Current implemented boundary
 
 The backend now admits the *exact qualified version* for support, seam, fuzzy
@@ -57,7 +107,7 @@ native tests remain `failed` or `not_tested`, respectively. The
 publisher's Linux APT HTTP 403 problem prevents the final authenticated
 native executable qualification at present.
 
-**Not granted by the mapping:** unrestricted multi-model semantic painting,
+**Not granted by the mapping:** unrestricted multi-model semantic painting beyond the reviewed two-object combination,
 combined modifiers plus multiple logical materials, custom directional purge
 volumes, five-plus native materials, physical ACE slot indices, automatic
 printer upload or verified physical printing. These require separate native
