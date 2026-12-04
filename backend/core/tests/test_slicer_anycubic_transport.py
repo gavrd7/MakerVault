@@ -151,6 +151,6 @@ class AnycubicWorkerTransportTests(SimpleTestCase):
             {"anycubic_painted_modifier_research": "true"},
         ):
             with self.subTest(changes=changes), self.assertRaises(SlicerWorkerError):
-                send(anycubic_painted_modifier_research=True, **changes)
+                send(**{"anycubic_painted_modifier_research": True, **changes})
         with self.assertRaises(SlicerWorkerError):
             send("2.0.0.8", anycubic_painted_modifier_research=True)
