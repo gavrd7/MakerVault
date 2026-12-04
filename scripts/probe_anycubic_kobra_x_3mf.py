@@ -602,6 +602,82 @@ def probe_multi_painted_cubes(home, machine, process, candidates, version):
     return results
 
 
+
+def multi_painted_object_density_project(second_density):
+    """One native per-object infill override on the second of two painted cubes."""
+    import io
+    if second_density not in ("15%", "55%"):
+        raise ValueError("Unsupported Anycubic density experiment.")
+    with zipfile.ZipFile(io.BytesIO(multi_painted_cube_project())) as original:
+        members = {name: original.read(name) for name in original.namelist()}
+    config = ET.fromstring(members["Metadata/model_settings.config"])
+    second = config.find("object[@id='2']")
+    if second is None:
+        raise WorkerError("Second native painted model metadata is missing.")
+    ET.SubElement(second, "metadata", {
+        "key": "sparse_infill_density", "value": second_density})
+    members["Metadata/model_settings.config"] = ET.tostring(config)
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as package:
+        for name, value in members.items():
+            package.writestr(name, value)
+    return out.getvalue()
+
+
+def probe_multi_painted_object_density(home, machine, process, candidates, version):
+    """Research per-object infill without altering the original other model."""
+    import math
+    from slicer_worker.anycubic_material_audit import deposited_segments
+    evidence = {}
+    for density in ("15%", "55%"):
+        with tempfile.TemporaryDirectory(prefix="anycubic-painted-density-") as scratch:
+            work = Path(scratch)
+            (work/"input.3mf").write_bytes(
+                multi_painted_object_density_project(density))
+            colours = ("#7C7D7E", "#FADD4D", "#19AF37", "#123ABC")
+            for name, native in (("printer", machine), ("process", process),
+                                 ("filament", candidates[0]),
+                                 *((f"filament-{i}", f) for i,f in enumerate(candidates[:4]))):
+                profile = resolved_test_preset(native)
+                if name.startswith("filament"):
+                    index = int(name.split("-")[-1]) if "-" in name else 0
+                    profile["filament_colour"] = [colours[index]]
+                (work/(name+".json")).write_text(json.dumps(profile, ensure_ascii=False))
+            try:
+                receipt = run_orca(home/"squashfs-root/AppRun", work,
+                                   timeout_seconds=180, native_family="anycubic",
+                                   anycubic_project_version=version,
+                                   anycubic_semantic_research=True)
+                raw = (work/"output.gcode").read_bytes()
+                audit_multi = __import__(
+                    "slicer_worker.anycubic_material_audit", fromlist=[
+                        "audit_multi_painted_cubes"]).audit_multi_painted_cubes
+                audit_multi(raw)
+                lengths = [0.0, 0.0]
+                for a, b, _ in deposited_segments(raw):
+                    if not (1 < b[2] < 19 and abs(a[2]-b[2]) < 1e-5):
+                        continue
+                    for index, (lo, hi) in enumerate(((65, 85), (155, 175))):
+                        if all(lo <= point[0] <= hi and 100 <= point[1] <= 120
+                               for point in (a, b)):
+                            lengths[index] += math.hypot(b[0]-a[0], b[1]-a[1])
+                evidence[density] = [round(v, 2) for v in lengths]
+                print("Anycubic native painted per-object infill:",
+                      density, receipt["status"], evidence[density], flush=True)
+            except (WorkerError, OSError, ValueError) as exc:
+                print("Anycubic painted object infill rejected:",
+                      density, type(exc).__name__, str(exc)[:240], flush=True)
+                return False
+    first_before, second_before = evidence["15%"]
+    first_after, second_after = evidence["55%"]
+    qualified = (second_after > second_before + 250
+                 and abs(first_after-first_before) <= max(250, first_before*.05))
+    print("Anycubic native independent painted model density effect:",
+          qualified, evidence, flush=True)
+    return qualified
+
+
+
 def probe_prime_tower_position(home, machine, process, candidates, version):
     """Native relocation A/B; research-only until both source-local and tower audits pass."""
     from slicer_worker.anycubic_material_audit import audit_wipe_tower_footprint
@@ -1116,6 +1192,12 @@ def main():
     support_passed = probe_support_enforcer(home,machine,process,candidates[:2],version)
     blocker_effect = probe_support_blockers(home,machine,process,candidates[:2],version)
     multi_paint = probe_multi_painted_cubes(home,machine,process,candidates,version)
+    object_density_effect = probe_multi_painted_object_density(
+        home, machine, process, candidates, version)
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+        summary.write("- Native painted two-model independent object infill: {}\n".format(
+            "PASS" if object_density_effect else "FAIL (research)"))
+
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
         for (layers, independent, tower), passed in multi_paint.items():
             summary.write("- Two painted models, four tools, variable layers={}, independent={}, prime tower={}: {}\n".format(layers, independent, tower, "PASS" if passed else "FAIL (research)"))
