@@ -198,3 +198,20 @@ def installed_official_prusa(store: Path) -> tuple[str, str, str, str]:
     runtime_location = run_flatpak(store, [
         "info", "--show-location", ref]).strip()
     return app_info, app_location, runtime_info, runtime_location
+
+
+def cleanup_official_prusa(store: Path) -> None:
+    """Remove the private Flatpak app when MakerVault removes all Prusa versions.
+
+    Keep signed remote configuration and reusable downloaded objects. Never
+    touch the host Flatpak installation or another engine's files.
+    """
+    home = Path(store) / ".prusa-flatpak-installer"
+    if not home.exists() and not home.is_symlink():
+        return
+    refs = run_flatpak(store, ["list", "--app", "--columns=application"])
+    if APP_ID in {line.strip() for line in refs.splitlines()}:
+        run_flatpak(store, ["uninstall", "--noninteractive", "--assumeyes",
+                            APP_ID], timeout=300)
+    run_flatpak(store, ["uninstall", "--unused", "--noninteractive",
+                        "--assumeyes"], timeout=300)
