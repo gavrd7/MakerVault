@@ -10,7 +10,8 @@ export function anycubicIndependentLayerSchedules(objects) {
     if (!Array.isArray(bands)) return null;
     const rows = bands.map(band => {
       if (!band || typeof band !== "object") return null;
-      const values = ["from_mm", "to_mm", "layer_mm"].map(key => Number(band[key]));
+      const values = ["from_mm", "to_mm", "layer_mm"].map(key =>
+        band[key] === null || band[key] === undefined || band[key] === "" ? NaN : Number(band[key]));
       if (values.some(value => !Number.isFinite(value))) return null;
       return values.map(value => Number(value.toFixed(3)));
     });
