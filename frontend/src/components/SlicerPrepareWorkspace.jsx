@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import SlicerPlateEditor from "./SlicerPlateEditor";
 import {addVariableLayerBand} from "./slicerVariableLayers.js";
+import {anycubicIndependentLayerSchedules} from "./slicerAnycubicLayers.js";
 import SlicerUiIcon from "./SlicerUiIcon";
 import {BedIllustration} from "./SlicerBedTypePicker";
 import {NATIVE_TOOL_FEATURES, FEATURE_NAMES, usedNativeFeatures} from "./slicerEngineCompatibility";
@@ -1157,6 +1158,8 @@ export default function SlicerPrepareWorkspace({
     objects.every(item => !(item.variable_layer_profile?.bands || []).length &&
       !(item.support_paint?.regions || []).length && !item.modifier_volumes?.length);
   // Anycubic's reviewed offline palette is logical, not physical ACE routing.
+  const anycubicIndependentLayers = activeEngine === "anycubicslicernext" &&
+    objects.length === 2 && anycubicIndependentLayerSchedules(objects);
   const anycubicMultiReady = activeEngine === "anycubicslicernext" &&
     (activeEngineVersion === "2.0.0.7" || anycubicNative3mfQualified) &&
     nativeMultiMaterialBaseReady && requiredMultiSlots.length <= 4 &&
@@ -1175,8 +1178,7 @@ export default function SlicerPrepareWorkspace({
         objects.length === 2 && objects.every(item =>
         item.colour_paint?.regions?.length && !item.support_paint?.regions?.length &&
         (!Object.keys(item.process_overrides || {}).length || anycubicObjectInfillReady)) &&
-        (JSON.stringify(objects[0].variable_layer_profile?.bands || []) ===
-         JSON.stringify(objects[1].variable_layer_profile?.bands || []) ||
+        (!anycubicIndependentLayers ||
          String(processOverrides.enable_prime_tower ?? "") === "0")));
   const multiMaterialReadyForExport = anycubicMultiReady || snapmakerMultiReady || snapmakerPaintReady ||
     activeEngine === "orcaslicer"
@@ -1678,6 +1680,7 @@ export default function SlicerPrepareWorkspace({
             {nativeProcessLoading && <p role="status">Reading native process settings…</p>}
             {nativeProcessError && <p role="alert" className="integrationError">{nativeProcessError}</p>}
             {snapmakerIndependentLayers && group === "Multifilament" && <p role="status">Prime tower is disabled for this slice: Snapmaker Orca requires matching object layer schedules. Your saved process preference is retained.</p>}
+            {anycubicIndependentLayers && group === "Multifilament" && <p role="status">Anycubic two-model layer schedules differ. Set Enable prime tower to Off in Process settings before slicing. MakerVault will not change your saved process setting automatically.</p>}
             {nativeSections.map(section => (
               <div key={section} className="slicerNativeSettingSection">
                 <h5>{section}</h5>
