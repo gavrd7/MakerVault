@@ -68,7 +68,7 @@ export default function SlicerPrepareWorkspace({
   defaultColor, onManualColorChange, canEdit, busy, error, notice,
   onChangeProfiles, onOpenDevice, onSaveDraft, onSaveProject, onExportProject, onImportProject, onSlice, onSliceAll, engine, printer,
   selectedProfiles, workerConfigured, engineCapabilities = {}, printerId, nativeToolTopology = null,
-  anycubicNativeTowerQualified = false,
+  anycubicNativeTowerQualified = false, anycubicNative3mfQualified = false,
   processOverrides = {}, onProcessOverridesChange, onSaveCustomProcessProfile,
   flushSettings = null, onFlushSettingsChange,
   prusaNativeTools = null, onPrusaNativeToolsChange, onUsePrusaSingleMaterial, prusaProfileTopology = null,
@@ -1146,7 +1146,7 @@ export default function SlicerPrepareWorkspace({
     });
   // Anycubic's reviewed offline palette is logical, not physical ACE routing.
   const anycubicMultiReady = activeEngine === "anycubicslicernext" &&
-    activeEngineVersion === "2.0.0.7" &&
+    (activeEngineVersion === "2.0.0.7" || anycubicNative3mfQualified) &&
     nativeMultiMaterialBaseReady && requiredMultiSlots.length <= 4 &&
     objects.length >= 1 && objects.length <= 12 && !flushSettings &&
     objects.every(item => !item.modifier_volumes?.length &&
@@ -1159,7 +1159,8 @@ export default function SlicerPrepareWorkspace({
     (objects.length === 1 || !objects.some(item =>
       item.support_paint?.regions?.length || item.seam_paint?.regions?.length ||
       item.fuzzy_skin_paint?.regions?.length || item.variable_layer_profile?.bands?.length) ||
-      (objects.length === 2 && objects.every(item =>
+      (activeEngineVersion === "2.0.0.7" &&
+        objects.length === 2 && objects.every(item =>
         item.colour_paint?.regions?.length && !item.support_paint?.regions?.length &&
         !Object.keys(item.process_overrides || {}).length) &&
         JSON.stringify(objects[0].variable_layer_profile?.bands || []) ===
