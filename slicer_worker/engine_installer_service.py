@@ -256,14 +256,14 @@ def catalogue_response():
             "unavailable" if CATALOGUE_REFRESH_FAILED or failed else "available" if rows else "empty")}
 
 
-def _refresh_release_catalogue():
+def release_catalogue():
     """Coalesce concurrent refreshes, including empty upstream results."""
     with CATALOGUE_REFRESH_LOCK:
         return _refresh_release_catalogue()
 
 
-def release_catalogue():
-    """Return only official, digest-bearing Linux x86_64 AppImages."""
+def _refresh_release_catalogue():
+    """Return verified official native Linux releases from all providers."""
     if platform.machine() not in {"x86_64", "AMD64"}:
         return []
     with LOCK:
@@ -296,6 +296,7 @@ def release_catalogue():
             try:
                 releases.extend(discover_official_prusa_versions(STORE))
             except (OSError, ValueError):
+                failed_engines.add(engine)
                 # Other slicer engines remain discoverable if Flathub is
                 # temporarily offline or the supported Flatpak is absent.
                 pass
