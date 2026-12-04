@@ -11,7 +11,8 @@ from slicer_worker.tests.test_modifier_3mf_validation import fixture
 NS = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
 
 
-def painted_modifier(*, base_extruder="1", paint_modifier=False):
+def painted_modifier(*, base_extruder="1", paint_modifier=False,
+                     negative=False, wall_only=False):
     with zipfile.ZipFile(io.BytesIO(fixture())) as archive:
         members = {name: archive.read(name) for name in archive.namelist()}
     root = ET.fromstring(members["3D/3dmodel.model"])
@@ -20,6 +21,17 @@ def painted_modifier(*, base_extruder="1", paint_modifier=False):
     base.find(f"./{NS}mesh/{NS}triangles/{NS}triangle").set("paint_color", "8")
     members["3D/3dmodel.model"] = ET.tostring(root)
     config = ET.fromstring(members["Metadata/model_settings.config"])
+    region = config.find("object").findall("part")[1]
+    if negative:
+        region.set("subtype", "negative_part")
+        for meta in list(region):
+            if meta.get("key") == "sparse_infill_density":
+                region.remove(meta)
+    if wall_only:
+        for meta in region.findall("metadata"):
+            if meta.get("key") == "sparse_infill_density":
+                meta.set("key", "wall_loops")
+                meta.set("value", "3")
     if base_extruder is not None:
         ET.SubElement(config.find("object"), "metadata", {
             "key": "extruder", "value": base_extruder})
@@ -50,3 +62,9 @@ class AnycubicPaintedModifierResearchContractTests(unittest.TestCase):
         with self.assertRaises(WorkerError):
             validate_modifier_fixture_3mf(
                 painted_modifier(paint_modifier=True), allow_base_colour=True)
+
+    def test_painted_negative_cutout_and_unproved_wall_region_are_rejected(self):
+        for options in ({"negative": True}, {"wall_only": True}):
+            with self.subTest(options=options), self.assertRaises(WorkerError):
+                validate_modifier_fixture_3mf(
+                    painted_modifier(**options), allow_base_colour=True)
