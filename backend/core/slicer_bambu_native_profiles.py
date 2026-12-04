@@ -12,6 +12,7 @@ from .slicer_bambu_official_profiles import (
     BASE, VENDORS, ENGINE, ENGINE_VERSION, SOURCE, REF, _release, _base,
 )
 from .slicer_official_filter import fuzzy_name_match
+from .slicer_official_filter import is_internal_official_preset
 from .slicer_official_profiles import OfficialProfileError, _get_json
 
 KINDS = {"printer": ("machine", "machine_list"),
@@ -59,8 +60,7 @@ def search_bambu_native_profiles(query, kind, vendor="BBL", printer_model=None, 
     needle = query.strip().casefold()
     matches = [(name, path) for name, path in entries.items()
                if (not needle or fuzzy_name_match(name, needle))
-               and not name.startswith("fdm_")
-               and " template " not in name]
+               and not is_internal_official_preset(name, path)]
     if printer_model and kind == "printer":
         matches = [(name, path) for name, path in matches
                    if name.casefold().startswith(printer_model.casefold())]
