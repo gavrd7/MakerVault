@@ -52,6 +52,17 @@ jobs:
               tar -xOf "$dir/$archive" "./build/$inventory" > "$dir/$inventory"
               test -s "$dir/$inventory"
             done
+            mkdir -p "$dir/external-sources"
+            for dependency in SHA256SUMS ffmpeg-n7.0.3.tar.gz Python-3.12.13.tar.xz; do
+              tar -xOf "$dir/$archive" "./external-sources/$dependency" > "$dir/external-sources/$dependency"
+              test -s "$dir/external-sources/$dependency"
+            done
+            (
+              cd "$dir/external-sources"
+              grep -Fx 'DEEDCABE339165214A3637DF4C86A507AEF0D793CF8774FF68735F4737E8DDBC  ffmpeg-n7.0.3.tar.gz' SHA256SUMS
+              grep -Fx 'c08bc65a81971c1dd5783182826503369466c7e67374d1646519adf05207b684  Python-3.12.13.tar.xz' SHA256SUMS
+              sha256sum -c SHA256SUMS
+            )
             case "$version" in
               2.5.0)
                 grep -Fx 'upstream=40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19' "$dir/identity.txt"
