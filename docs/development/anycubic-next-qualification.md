@@ -26,6 +26,37 @@ combination only when the user explicitly selects
 `enable_prime_tower=0` in the native process overrides. It does not
 automatically disable the tower or generalize to future binaries.
 
+### Shared palette, verified transport, and painted-region qualification status
+
+MakerVault's shared `prepare_multimaterial_plate` now selects the existing
+`export_modifier_3mf_fixture` for Anycubic plates containing nonprinting
+volumes, just as it already does for Snapmaker. The common native palette
+retains the source owner's base T0, separately assigned painted T1, and the
+child `modifier_part` setting. A backend regression constructs a real
+V2 painted source with a valid mesh fingerprint and a 25% contained infill
+modifier, then checks the resulting native 3MF role graph, face state and
+regional setting. This remains an **offline preparation capability**, not
+a feature-admission bypass.
+
+The authenticated backend-to-worker client now uses
+`anycubic_native_3mf_qualified(version)` instead of an obsolete
+`version == "2.0.0.7"` transport restriction. A newly installed version
+still needs the exact active binary's installer receipt, and the worker
+independently checks the installed hash; installation/CLI startup alone
+cannot authorize 3MF execution. Regression tests verify an unqualified
+version is rejected before network dispatch.
+
+The isolated two-colour modifier research validator is intentionally
+narrower than the generic modifier validator: it now admits exactly
+one painted printable part, one **positive sparse-infill modifier** and
+only base `extruder=1` owner metadata. It rejects negative parts,
+multi-region assemblies, wall-only modifications, painted nonprinting
+meshes and alternative extruder IDs. This prevents an already failed
+native painted-negative cutout or an untested mixed setting from
+appearing qualified. The native research probe and software conversion
+are not substitutes for full production G-code spatial audits and
+publisher-authenticated executable acceptance.
+
 ### Shared editor-to-worker painted positive modifier contract
 
 The first two-material contained positive modifier candidate now has a
