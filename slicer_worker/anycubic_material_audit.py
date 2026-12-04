@@ -68,6 +68,7 @@ def audit_kobra_x_four_object_deposition(raw, *, min_moves=5, grid_rows=1, tool_
                 if "E" in values and tool is not None and absolute_e:
                     prior_e[tool] = values["E"]
                 continue
+            before = (coords["X"], coords["Y"])
             if "X" in values:
                 coords["X"] = values["X"] if absolute_xyz else coords["X"] + values["X"]
             if "Y" in values:
@@ -79,7 +80,7 @@ def audit_kobra_x_four_object_deposition(raw, *, min_moves=5, grid_rows=1, tool_
             if absolute_e:
                 prior_e[tool] = amount
             depositing = (amount > previous + 1e-6 if absolute_e else amount > 1e-6)
-            if not depositing:
+            if not depositing or before == (coords["X"], coords["Y"]):
                 continue
             for row in range(grid_rows):
                 for column, (lower, upper) in enumerate(FOOTPRINTS):
