@@ -62,7 +62,7 @@ class PrusaOfflineWorkerProtocolTests(TestCase):
         original=xl_request()
         for changes in (
             {"engine":"orcaslicer"},
-            {"engine_version":"2.9.6"},
+            {"engine_version":""},
             {"prusa_offline_xl":{"tools":[1,2],"tower":[55,150,0,250,210]}},
             {"prusa_offline_xl":{"tools":[1,1]}},
             {"prusa_offline_xl":{"tools":[1,6]}},
@@ -77,6 +77,10 @@ class PrusaOfflineWorkerProtocolTests(TestCase):
         with self.assertRaises(WorkerError):
             _decode_payload(altered)
 
+
+    def test_alternate_release_preserves_native_mmu_and_xl_contract(self):
+        for payload in (request(), xl_request()):
+            self.assertEqual(_decode_payload({**payload, "engine_version":"2.9.8"})["engine_version"], "2.9.8")
 
     def test_exact_mmu_preflight_bytes_are_accepted(self):
         payload=request()
