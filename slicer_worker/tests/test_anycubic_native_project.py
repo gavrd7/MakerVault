@@ -60,6 +60,34 @@ class AnycubicNativeProjectTests(unittest.TestCase):
     def convert(self, source, version="2.0.0.7"):
         return pack_anycubic_project(source,self.printer,self.process,self.filaments,version=version)
 
+    def test_research_only_project_flush_matrix_placement(self):
+        """A project metadata A/B must never silently affect production."""
+        source = fixture()
+        process = {**self.process, "flush_volumes_matrix": [
+            "0", "80", "260", "0"]}
+        standard = pack_anycubic_project(
+            source, self.printer, process, self.filaments, version="2.0.0.7")
+        research = pack_anycubic_project(
+            source, self.printer, process, self.filaments,
+            version="2.0.0.7", flush_matrix_research=True)
+        with zipfile.ZipFile(io.BytesIO(standard)) as archive:
+            settings = json.loads(archive.read("Metadata/project_settings.config"))
+            self.assertNotIn("flush_volumes_matrix", settings)
+        with zipfile.ZipFile(io.BytesIO(research)) as archive:
+            settings = json.loads(archive.read("Metadata/project_settings.config"))
+            self.assertEqual(settings["flush_volumes_matrix"],
+                             [0.0, 80.0, 260.0, 0.0])
+        self.assertEqual(settings["filament_colour"], ["#123456", "#ABCDEF"])
+        for matrix in ([0, 80], [1, 80, 260, 0],
+                       [0, -20, 260, 0], [0, "nan", 260, 0],
+                       [0, 900, 260, 0], [0, True, 260, 0]):
+            with self.subTest(matrix=matrix), self.assertRaises(WorkerError):
+                pack_anycubic_project(
+                    source, self.printer,
+                    {**self.process, "flush_volumes_matrix": matrix},
+                    self.filaments, version="2.0.0.7",
+                    flush_matrix_research=True)
+
     def test_native_project_preserves_placement_and_palette(self):
         source = fixture()
         converted = self.convert(source, version="2.0.0.8")
