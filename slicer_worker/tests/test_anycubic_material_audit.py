@@ -96,3 +96,24 @@ class AnycubicSourceLocalDepositionTests(TestCase):
             audit_multi_painted_cubes(raw.replace(b"T3", b"T1"))
         with self.assertRaisesRegex(WorkerError, "Missing native"):
             audit_multi_painted_cubes(raw.replace(b"E0.2", b"E0"))
+
+    def test_seam_audit_counts_real_outer_wall_starts_not_travel_or_comment(self):
+        from slicer_worker.anycubic_material_audit import audit_anycubic_cube_seam_starts
+        rows = ["G90", "M83", "T0", "; FEATURE: Outer wall"]
+        for layer in range(15):
+            rows.extend(["G0 X85 Y110 Z%.2f" % (2 + layer * .25),
+                         "G1 X84 Y110 E0.2"])
+        right = audit_anycubic_cube_seam_starts("\n".join(rows).encode())
+        self.assertEqual(right["sampled_layers"], 15)
+        self.assertEqual(right["right_face_starts"], 15)
+        self.assertEqual(right["left_face_starts"], 0)
+        self.assertFalse(right["physical_seam_fidelity_verified"])
+        left = audit_anycubic_cube_seam_starts(
+            "\n".join(rows).replace("X85", "X65").replace("X84", "X66").encode())
+        self.assertEqual(left["left_face_starts"], 15)
+        with self.assertRaisesRegex(WorkerError, "enough external-wall"):
+            audit_anycubic_cube_seam_starts(
+                "\n".join(rows).replace("Outer wall", "Internal infill").encode())
+        with self.assertRaisesRegex(WorkerError, "enough external-wall"):
+            audit_anycubic_cube_seam_starts(
+                "\n".join(rows).replace("G1 X84 Y110 E0.2", "G1 E0.2").encode())
