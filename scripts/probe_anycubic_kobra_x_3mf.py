@@ -806,6 +806,63 @@ def probe_flush_matrix_controls(home, machine, process, candidates, version):
     return process_effect_verified
 
 
+
+def probe_flush_multiplier_controls(home, machine, process, candidates, version):
+    """Native flush multiplier A/B, independent of directional matrix proof.
+
+    Measure deposited tower and stationary positive-E extrusion rather than
+    trusting successful preset acceptance or a G-code byte count. No user
+    overrides may be enabled merely because this diagnostic runs.
+    """
+    from slicer_worker.anycubic_material_audit import (
+        audit_wipe_tower_footprint, audit_stationary_flush_extrusion,
+    )
+    measured = {}
+    for multiplier in (0.5, 2.0):
+        with tempfile.TemporaryDirectory(prefix="anycubic-flush-multiplier-") as scratch:
+            work = Path(scratch)
+            (work/"input.3mf").write_bytes(project_four_tools())
+            for name, preset in (("printer", machine), ("process", process),
+                                 ("filament", candidates[0]),
+                                 *((f"filament-{i}", f) for i, f in enumerate(candidates))):
+                doc = resolved_test_preset(preset)
+                if name == "process":
+                    doc["flush_multiplier"] = str(multiplier)
+                    doc["enable_prime_tower"] = "1"
+                    doc["wipe_tower_x"] = ["30"]
+                    doc["wipe_tower_y"] = ["30"]
+                (work/(name+".json")).write_text(
+                    json.dumps(doc, ensure_ascii=False))
+            try:
+                receipt = run_orca(
+                    home/"squashfs-root/AppRun", work, timeout_seconds=140,
+                    native_family="anycubic", anycubic_project_version=version,
+                    experimental_no_arrange=True)
+                raw = (work/"output.gcode").read_bytes()
+                audit_kobra_x_four_object_deposition(raw)
+                tower = audit_wipe_tower_footprint(raw, x=30, y=30)
+                stationary = audit_stationary_flush_extrusion(raw)
+                measured[multiplier] = {
+                    "tower_mm": tower["extrusion_length_mm"],
+                    "stationary_mm": stationary["stationary_positive_e_mm"],
+                    "toolchanges": stationary["toolchanges"],
+                }
+                print("Anycubic flush multiplier native A/B:",
+                      multiplier, receipt["status"], measured[multiplier], flush=True)
+            except (WorkerError, OSError, ValueError) as exc:
+                print("Anycubic flush multiplier native diagnostic:",
+                      multiplier, type(exc).__name__, str(exc)[:240], flush=True)
+                return False
+    baseline, changed = measured[0.5], measured[2.0]
+    effect = (baseline["toolchanges"] == changed["toolchanges"]
+              and baseline["toolchanges"] > 0
+              and any(abs(changed[key]-baseline[key]) >= 20
+                      for key in ("tower_mm", "stationary_mm")))
+    print("Anycubic flush multiplier extrusion effect:", effect, measured, flush=True)
+    return effect
+
+
+
 def region_project(negative=False, density="50%", *, seam=False, walls=False, contained=False, colour=False):
     """Common MakerVault assembly: a printable cube and a nonprinting region."""
     import io
@@ -1205,6 +1262,12 @@ def main():
         summary.write("- Native automatic/full/mixed support blocker differential: {}\n".format("PASS" if blocker_effect else "FAIL (research)"))
     tower_effect = probe_prime_tower_position(home,machine,process,candidates,version)
     flush_effect = probe_flush_matrix_controls(home,machine,process,candidates,version)
+    multiplier_effect = probe_flush_multiplier_controls(
+        home, machine, process, candidates, version)
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+        summary.write("- Native flush multiplier actual extrusion A/B: {}\n".format(
+            "PASS" if multiplier_effect else "FAIL (research)"))
+
     # Record these separately from broad 3MF acceptance. A false effect is
     # explicit negative evidence, but must never misclassify all colour,
     # modifier and layer tests as failing.
