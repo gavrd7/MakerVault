@@ -26,6 +26,26 @@ combination only when the user explicitly selects
 `enable_prime_tower=0` in the native process overrides. It does not
 automatically disable the tower or generalize to future binaries.
 
+### Two-model independent layer G-code approval
+
+The 2.0.0.7 offline diagnostic has genuine model-local T0–T3
+deposition with differing schedules, but the initial queued-job check
+only audited the first nonempty `variable_layer_profile` against
+aggregate positive-extrusion Z heights. That could incorrectly approve
+an output where the second model silently kept its default layers.
+
+The execution path now reuses MakerVault's established per-object
+positive-E XY-footprint layer auditor for **two-model Anycubic jobs**.
+It validates requested heights on *both* owned model regions, including
+the unchanged baseline process layer height for an unedited neighbour,
+before any G-code is stored. Distinct XY regions and sufficient actual
+deposited Z steps are required; failure rejects the slice. Single-model
+Anycubic and other engines retain their existing audit routes. Backend
+regressions cover valid independent layers, an ignored request on
+either model, default-height preservation, and non-extruding output.
+This increases the integrity of an existing offline feature; it does
+not qualify a new binary, feeder, custom flush matrix or physical print.
+
 ### Reviewed future-version two-model parity
 
 The two-painted-model seam/fuzzy/layer route now accepts **either** the
