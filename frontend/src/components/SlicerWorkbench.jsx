@@ -17,7 +17,7 @@ import {ORCA_PLATE_TYPES,plateOptions} from "./slicerPlateOptions";
 import { engineCompatibilityIssues } from "./slicerEngineCompatibility";
 import { slicerSpoolHex, recolorUnmodifiedPlate } from "./slicerSpoolColour";
 import SlicerSpoolPicker from "./SlicerSpoolPicker";
-import { spoolMaterial, chooseSuggestedProfile, defaultOfficialSearch, suggestOfficialVendor, suggestOfficialModel } from "./slicerProfileSuggestions";
+import { spoolMaterial, chooseSuggestedProfile, defaultOfficialSearch, suggestOfficialVendor, suggestOfficialModel, defaultOfficialModelFilter } from "./slicerProfileSuggestions";
 import { availableSlicerPrintConnections, preferredSlicerPrintConnection } from "./slicerPrintRouting";
 import { profilesForEngineVersion, isInternalNativeProfile, readableNativeProfile } from "./slicerSavedProfileFilter";
 
@@ -1683,6 +1683,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     // All Prusa native printer, filament and process presets are discoverable.
     // Preserve the requested type instead of silently reopening printer search.
     setImportKind(kind);
+    setOfficialManualModel(defaultOfficialModelFilter(kind, selectedPrinter));
     setOfficialVendor("");
     // Open immediately: network catalogue/status discovery must never make the
     // profile-search button appear inert on a slow or unreachable installer.
@@ -1726,7 +1727,6 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setOfficialProfileVersion(targetVersion);
     setOfficialProfileVersions([]);setOfficialBrand("");setOfficialBrands([]);
     setOfficialModel("");
-    setOfficialManualModel("");
     setOfficialModels([]);
     setOfficialVendors([]);
     setOfficialSourceInfo(null);
@@ -2327,7 +2327,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             <select aria-label="Profile type" value={importKind} disabled={officialBusy} onChange={e => {
                 const kind=e.target.value;
                 setImportKind(kind);setOfficialResults(null);setOfficialImportNotice("");setOfficialBrand("");
-                setOfficialQuery("");setOfficialModel("");setOfficialManualModel("");
+                setOfficialQuery("");setOfficialModel("");setOfficialManualModel(defaultOfficialModelFilter(kind, selectedPrinter));
                 if(form.engine==="orcaslicer" && kind==="filament" &&
                     officialVendors.some(v=>v.id==="OrcaFilamentLibrary"))
                   setOfficialVendor("OrcaFilamentLibrary");
@@ -2376,9 +2376,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             : "Manual printer/model search (optional)"}
             <input value={officialManualModel} maxLength="80"
               onChange={e => { setOfficialManualModel(e.target.value); setOfficialResults(null); }}
-              placeholder="Type a model, e.g. K1, instead of selecting it above" />
+              placeholder={importKind==="filament" ? "e.g. K1, MK4 or U1" : "Type a model instead of selecting it above"} />
             <small>{importKind==="filament"
-              ? "Optional text search across the selected filament manufacturer's native preset names."
+              ? "Defaults to your selected printer model. Edit or clear it to browse other printers or generic presets."
               : "Typing here overrides the printer-model dropdown. Search terms match anywhere in the official profile name."}</small>
           </label>
           <label className="full">Search official presets (optional)
