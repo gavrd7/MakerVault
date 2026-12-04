@@ -135,6 +135,8 @@ APPIMAGE_EXTRACTION_TIMEOUT = 900
 ENGINE_CLI_TIMEOUT = 180
 CATALOGUE_REFRESH_LOCK = Lock()
 GITHUB_METADATA_LOCK = Lock()
+# Serialize the entire private Flatpak transaction, including staging and cleanup.
+PRUSA_FLATPAK_LOCK = Lock()
 CATALOGUE_HTTP_LOCK = Lock()
 CATALOGUE_REFRESHING = False
 CATALOGUE_PARTIAL = []
@@ -561,7 +563,14 @@ def _refresh_release_catalogue():
                                 old for old in CATALOGUE_PARTIAL
                                 if (old["engine"], old["version"]) != (row["engine"], row["version"])
                             ] + [row]
-                releases.extend(discover_official_prusa_versions(STORE, on_release=publish_prusa))
+                if PRUSA_FLATPAK_LOCK.acquire(blocking=False):
+                    try:
+                        releases.extend(discover_official_prusa_versions(STORE, on_release=publish_prusa))
+                    finally:
+                        PRUSA_FLATPAK_LOCK.release()
+                else:
+                    # Installation/cleanup owns the repository; retain last known choices.
+                    failed_engines.add(engine)
             except (OSError, ValueError) as exc:
                 failed_engines.add(engine)
                 LOGGER.warning("Prusa release discovery failed (%s): %s", type(exc).__name__, str(exc)[:180])
@@ -918,7 +927,8 @@ def _install(op_id, release):
         # identity and version management. New installations use only the
         # publisher's GPG-verified Flathub content; never download the
         # deleted MakerVault-specific tarball.
-        return _install_official_prusa(op_id, release)
+        with PRUSA_FLATPAK_LOCK:
+            return _install_official_prusa(op_id, release)
     base = STORE / "versions" / engine
     target = base / version
     stage = None
@@ -1203,6 +1213,8 @@ def start_install(engine, version, digest):
         raise ValueError("This engine version is not in the approved release catalogue.")
     op_id = str(uuid.uuid4())
     with LOCK:
+        if any(op["status"] not in {"completed", "failed"} for op in OPERATIONS.values()):
+            raise ValueError("Another engine install is running.")
         OPERATIONS[op_id] = {"id": op_id, "engine": engine, "version": version,
                              "action": "install", "status": "queued", "progress": 0,
                              "message": "Waiting to download"}
@@ -1255,7 +1267,19 @@ def _lifecycle_operation(op_id, engine, version, action):
             activate_installed(STORE, engine, version)
             message = "Installed version activated"
         elif action == "uninstall":
-            uninstall_engine(STORE, engine)
+            if engine == "prusaslicer":
+                with PRUSA_FLATPAK_LOCK:
+                    uninstall_engine(STORE, engine)
+                    try:
+                        from .prusa_flatpak_distribution import cleanup_official_prusa
+                        cleanup_official_prusa(STORE)
+                    except (OSError, ValueError) as exc:
+                        LOGGER.warning("Prusa removed from engine store; upstream cache cleanup deferred: %s", str(exc)[:180])
+                        _write_operation(op_id, status="completed", progress=100,
+                                         message="Prusa removed; private Flatpak cache cleanup deferred. Other engines preserved.")
+                        return
+            else:
+                uninstall_engine(STORE, engine)
             message = "Engine uninstalled; other engines preserved"
         else:
             raise ValueError("Unsupported engine operation.")
