@@ -19,3 +19,13 @@ OrcaSlicer is an independent AGPL-3.0 project. MakerVault's compatibility builds
 The combined GHCR image inherits the reviewed 2.5.0 AppImage and extracted runtime from `ghcr.io/gavrd7/makervault-slicer-orca@sha256:7f12df990d059d6a5e889c3cff6ebacd3a7c627fee28ff75e8696bee9c3423f4`. The 2.5.3 AppImage is published at [orcaslicer-2.5.3-mv1](https://github.com/gavrd7/MakerVault/releases/tag/orcaslicer-2.5.3-mv1).
 
 The exact source links and patch scripts above are a source reconstruction record. They do not by themselves certify complete Corresponding Source availability. Before redistribution, provide durable downloadable source for both builds, including required build/install scripts, non-system dependencies and applicable notices. Do not rely on expiring CI artifacts. Preserve source availability for older distributed binaries as well. See [AGPL section 6](https://www.gnu.org/licenses/agpl-3.0.html#section6) and the [licensing audit](slicer-licensing-audit.md).
+
+## Source archive verification and publication
+
+The source reconstruction workflow [passed for both versions](https://github.com/gavrd7/MakerVault/actions/runs/47428552255). It checks out the recorded upstream, tooling and workflow revisions, includes recursive submodules, applies the original patch, and emits checksummed archives. The artifacts expire; they are not a permanent source offer.
+
+The [source publication workflow](../../.github/workflows/orca-source-publish.yml) provides a controlled source-only release after review. Run source review on main, inspect the dependency-source and notice inventory, record a public review, and then dispatch publication. Verify unauthenticated downloads and checksums before recording the durable release URL here. This does not change the existing binary release or GHCR image.
+
+## Dependency-source review
+
+The upstream 2.5.3 tree contains separate dependency recipes under [deps](https://github.com/OrcaSlicer/OrcaSlicer/tree/40c05129f566f3aef354ef4f9a6b3761fc678365/deps), including Boost, CGAL, OpenSSL, FFmpeg, wxWidgets, OpenVDB, and other components. The source archive includes these recipes but does not necessarily include the fetched source payloads. Review both versions' Linux dependency recipes, the actual shipped AppImage contents, the dependency cache identities, and any required source or notices for bundled non-system libraries; do not assume all build dependencies are shipped or that all shipped libraries are system libraries. Preserve required source payloads and their licence notices under durable links, recording version and digest. Publication of the reconstruction archive alone does not complete this review.
