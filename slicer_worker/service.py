@@ -189,8 +189,7 @@ def _decode_payload(payload):
     if "creality_placed_stl" in payload and (
             payload["creality_placed_stl"] is not True or
             payload["engine"] != "crealityprint" or
-            (not isinstance(payload["engine_version"], str) or
-             not re.fullmatch(r"7\.3\.[1-9][0-9]*", payload["engine_version"])) or model_format != "stl" or
+            model_format != "stl" or
             any(key in payload for key in (
                 "filament_profiles", "creality_model_stls", "creality_tool_ids",
                 "creality_native_project", "native_modifier_project",
