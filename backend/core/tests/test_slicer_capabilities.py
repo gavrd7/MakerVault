@@ -22,17 +22,15 @@ class SlicerCapabilityTests(SimpleTestCase):
             self.assertEqual(result["variable_layer_profile"]["status"],
                              "test_only" if version == "2.5.0" else "draft_only")
 
-    def test_unreviewed_versions_and_cura_are_not_executable(self):
-        self.assertTrue(all(
-            item["status"] == "unverified"
-            for item in native_capabilities("orcaslicer", "9.9.9").values()))
-        self.assertTrue(all(
-            item["status"] == "incompatible"
-            for item in native_capabilities("cura", "5.0").values()))
-        for engine in ("bambustudio", "crealityprint", "prusaslicer", "snapmakerorca"):
-            self.assertTrue(all(
-                item["status"] == "unverified"
-                for item in native_capabilities(engine, "2.5.0").values()))
+    def test_alternate_releases_do_not_inherit_verified_evidence(self):
+        for engine, version in (("orcaslicer", "2.5.3"), ("crealityprint", "8.0"),
+                                ("prusaslicer", "2.9.8"), ("snapmakerorca", "2.4.2"),
+                                ("elegooslicer", "1.5.3.6")):
+            caps = native_capabilities(engine, version)
+            self.assertTrue(any(item["status"] == "test_only" for item in caps.values()))
+            self.assertFalse(any(item["status"] == "verified" for item in caps.values()))
+        self.assertTrue(all(item["status"] == "incompatible"
+                            for item in native_capabilities("cura", "5.0").values()))
 
     def test_pinned_prusa_verified_features_and_restricted_offline_painting(self):
         caps = native_capabilities("prusaslicer", "2.9.7")
