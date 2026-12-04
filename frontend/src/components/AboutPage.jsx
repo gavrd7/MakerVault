@@ -2,6 +2,51 @@ import React, { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../api";
 import { LoadingBlock } from "./Common";
 
+const slicerCredits = [
+  [
+    "OrcaSlicer",
+    "OrcaSlicer/OrcaSlicer",
+    "AGPL-3.0"
+  ],
+  [
+    "Creality Print",
+    "CrealityOfficial/CrealityPrint",
+    "AGPL-3.0"
+  ],
+  [
+    "Bambu Studio",
+    "bambulab/BambuStudio",
+    "AGPL-3.0"
+  ],
+  [
+    "PrusaSlicer",
+    "prusa3d/PrusaSlicer",
+    "AGPL-3.0"
+  ],
+  [
+    "Snapmaker Orca",
+    "Snapmaker/OrcaSlicer",
+    "AGPL-3.0"
+  ],
+  [
+    "ElegooSlicer",
+    "elegooofficial/ElegooSlicer",
+    "AGPL-3.0"
+  ],
+  [
+    "Anycubic Slicer Next",
+    "ANYCUBIC-3D/AnycubicSlicerNext",
+    "AGPL-3.0",
+    "Planned"
+  ],
+  [
+    "UltiMaker Cura",
+    "Ultimaker/Cura",
+    "LGPL-3.0",
+    "Planned"
+  ]
+];
+
 export default function AboutPage({ config }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -29,6 +74,13 @@ export default function AboutPage({ config }) {
         <a className="buttonLink" href={config?.third_party_notices_url || "/legal/third-party-notices/"} target="_blank" rel="noreferrer">Third-party notices</a>
       </div>
       <p className="legalFine">MakerVault is provided without warranty, as described in the GNU Affero General Public License.</p>
+    </section>
+
+    <section className="panel legalPolicy">
+      <h3>Slicer acknowledgements</h3>
+      <p>MakerVault integrates independently developed slicers and their native profiles. Thank you to the upstream maintainers and contributors, including the Slic3r, PrusaSlicer, Bambu Studio and OrcaSlicer communities. Names identify their respective projects; no endorsement is implied.</p>
+      <ul>{slicerCredits.map(([name, repo, license, status]) => <li key={repo}><a href={`https://github.com/${repo}`} target="_blank" rel="noreferrer">{name}</a> — {license}{status ? ` · ${status}` : " · Integrated"}</li>)}</ul>
+      <p>Reviewed MakerVault OrcaSlicer builds include a cut-retraction validation correction. See <a href="https://github.com/gavrd7/MakerVault/blob/main/docs/development/orca-corresponding-source.md" target="_blank" rel="noreferrer">exact source and build information</a> and <a href={config?.third_party_notices_url || "/legal/third-party-notices/"} target="_blank" rel="noreferrer">third-party licence notices</a>.</p>
     </section>
 
     <section className="panel">
