@@ -28,7 +28,9 @@ class OfficialPrusaCatalogueTests(unittest.TestCase):
                 run_flatpak(Path(temporary), ["install", "--noninteractive", "--assumeyes",
                                               "flathub", "com.prusa3d.PrusaSlicer"], timeout=1200)
             args, kwargs = invoke.call_args
-            self.assertEqual(args[0][:4], ["/usr/bin/dbus-run-session", "--", "/usr/bin/flatpak", "--user"])
+            self.assertEqual(args[0][:4], ["/usr/bin/dbus-run-session", "--", "/bin/sh", "-c"])
+            self.assertIn('DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"', args[0][4])
+            self.assertEqual(args[0][6:8], ["/usr/bin/flatpak", "--user"])
             runtime = Path(kwargs["env"]["XDG_RUNTIME_DIR"])
             self.assertTrue(runtime.is_relative_to(Path(temporary)))
             self.assertEqual(runtime.stat().st_mode & 0o777, 0o700)
