@@ -730,7 +730,7 @@ def probe_flush_matrix_controls(home, machine, process, candidates, version):
     return process_effect_verified
 
 
-def region_project(negative=False, density="50%", *, seam=False, walls=False, contained=False):
+def region_project(negative=False, density="50%", *, seam=False, walls=False, contained=False, colour=False):
     """Common MakerVault assembly: a printable cube and a nonprinting region."""
     import io
     import copy
@@ -744,9 +744,14 @@ def region_project(negative=False, density="50%", *, seam=False, walls=False, co
     for vertex in printable.iter(tag("vertex")):
         vertex.set("x", str(float(vertex.get("x"))+75))
         vertex.set("y", str(float(vertex.get("y"))+110))
-    for face in printable.iter(tag("triangle")):
-        face.attrib.pop("paint_color", None)
+    if not colour:
+        for face in printable.iter(tag("triangle")):
+            face.attrib.pop("paint_color", None)
     region = copy.deepcopy(printable)
+    for face in region.iter(tag("triangle")):
+        # Nonprinting region geometry must never acquire a material paint
+        # channel from a copied printable parent.
+        face.attrib.pop("paint_color", None)
     region.set("id", "3")
     if seam:
         for i, face in enumerate(printable.iter(tag("triangle"))):
@@ -837,6 +842,52 @@ def probe_regions(home,machine,process,filament,version):
     print("Anycubic native regional density comparison:",
           {"50%":high, "25%":low, "changed":changed},flush=True)
     return changed
+
+
+
+def probe_colour_modifier_regions(home, machine, process, filaments, version):
+    """Research-only two-material painted cube with contained positive infill modifier.
+
+    Keep the user-facing admission closed until both the two-material paint
+    audit and regional infill differential pass on an official binary.
+    """
+    from slicer_worker.anycubic_material_audit import audit_region_cube
+    evidence = {}
+    for density in ("25%", "50%"):
+        with tempfile.TemporaryDirectory(prefix="anycubic-mod-colour-") as scratch:
+            work = Path(scratch)
+            (work/"input.3mf").write_bytes(region_project(
+                density=density, contained=True, colour=True))
+            (work/"native-modifier-project.marker").write_bytes(b"v1")
+            (work/"anycubic-modifier-colour-research.marker").write_bytes(b"v1")
+            for name, preset in (("printer", machine), ("process", process),
+                                 ("filament", filaments[0]),
+                                 ("filament-0", filaments[0]),
+                                 ("filament-1", filaments[1])):
+                profile = resolved_test_preset(preset)
+                if name == "filament-1":
+                    profile["filament_colour"] = ["#FADD4D"]
+                (work/(name+".json")).write_text(json.dumps(
+                    profile, ensure_ascii=False))
+            try:
+                receipt = run_orca(home/"squashfs-root/AppRun", work,
+                                   timeout_seconds=180,
+                                   native_family="anycubic",
+                                   anycubic_project_version=version,
+                                   anycubic_modifier_colour_research=True)
+                raw = (work/"output.gcode").read_bytes()
+                painted = verify_painted_cube_tool_regions(raw)
+                region = audit_region_cube(raw, negative=False)
+                evidence[density] = region["interior_mm"]
+                print("Anycubic painted modifier native toolpaths:",
+                      density, receipt["status"], painted, region, flush=True)
+            except (WorkerError, OSError, ValueError) as exc:
+                print("Anycubic painted modifier research rejected:",
+                      density, type(exc).__name__, str(exc)[:250], flush=True)
+                return False
+    passed = evidence["50%"] > evidence["25%"] + 100
+    print("Anycubic painted modifier regional effect:", passed, evidence, flush=True)
+    return passed
 
 
 def main():
@@ -941,6 +992,11 @@ def main():
                      ("paint_seam", "paint_supports", "paint_fuzzy_skin")):
         proofs.append(probe_painted_cube(home, machine, process, candidates, version, semantic=channels, layers=True, reports=reports))
     regions_passed = probe_regions(home,machine,process,candidates[0],version)
+    coloured_modifier_effect = probe_colour_modifier_regions(
+        home, machine, process, candidates[:2], version)
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+        summary.write("- Two-material painted positive modifier infill effect: {}\n".format(
+            "PASS" if coloured_modifier_effect else "FAIL (research)"))
     support_passed = probe_support_enforcer(home,machine,process,candidates[:2],version)
     blocker_effect = probe_support_blockers(home,machine,process,candidates[:2],version)
     multi_paint = probe_multi_painted_cubes(home,machine,process,candidates,version)
