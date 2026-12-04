@@ -71,11 +71,16 @@ class StreamedOrcaWorkerValidationTests(unittest.TestCase):
             "orca_streamed_plate": True,
             "orca_streamed_sha256": hashlib.sha256(project).hexdigest(),
         }
-        self.assertEqual(_decode_payload(request)["model"], project)
+        for version in ("2.5.0", "2.5.3"):
+            with self.subTest(version=version):
+                decoded = _decode_payload({**request, "engine_version": version})
+                self.assertEqual(decoded["model"], project)
+                self.assertTrue(decoded["orca_streamed_plate"])
         for update in (
             {"orca_streamed_sha256": "0"*64},
             {"engine": "bambustudio"},
             {"engine_version": "2.4.2"},
+            {"engine_version": "2.5.4"},
             {"filament_profiles": [profile,profile]},
         ):
             with self.subTest(update=update), self.assertRaises(WorkerError):
