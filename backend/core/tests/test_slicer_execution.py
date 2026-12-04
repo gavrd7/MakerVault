@@ -326,6 +326,43 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
         with self.assertRaisesRegex(SlicerExecutionError, "multi-material"):
             _validate_plate_execution(job)
 
+    @patch("core.slicer_execution.trusted_plate_dimensions", return_value=(220, 220))
+    @patch("core.slicer_execution.plan_native_multimaterial",
+           return_value=("single_nozzle_changer",
+                         {"slot-a": 0, "slot-b": 1}, ()))
+    def test_anycubic_two_painted_models_with_matching_layer_bands(self, _plan, _bed):
+        from types import SimpleNamespace
+        painted = {"version": 2, "signature": "2:abcdef01",
+                   "regions": [{"slot": 0, "patches": [{
+                       "face": 0, "polygon": [
+                           [0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]}]}]}
+        first = {
+            "instance_id": "one", "asset_id": "source",
+            "x_mm": 0, "y_mm": 0, "rotation_deg": 0,
+            "rotation_xyz_deg": [0, 0], "scale_percent": 100,
+            "scale_xyz_percent": [100, 100, 100],
+            "colour_paint": painted, "seam_paint": painted,
+            "variable_layer_profile": {"version": 1, "bands": [
+                {"from_mm": 4, "to_mm": 10, "layer_mm": .12}]},
+        }
+        second = {**first, "instance_id": "two", "x_mm": 40,
+                  "fuzzy_skin_paint": painted}
+        job = SimpleNamespace(
+            settings={"plate_objects": [first, second], "multi_material_test": True},
+            engine="anycubicslicernext", engine_version="2.0.0.7",
+            printer_id="printer", filament_profile_id="filament",
+            printer_profile_id="profile", printer_profile=SimpleNamespace(),
+        )
+        self.assertTrue(_validate_plate_execution(job))
+        job.settings["plate_objects"] = [
+            first, {**second, "variable_layer_profile": {"version": 1, "bands": [
+                {"from_mm": 4, "to_mm": 10, "layer_mm": .20}]}}]
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
+        job.settings["plate_objects"] = [first, {**second, "support_paint": painted}]
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
+
     @patch("core.slicer_execution.plan_native_multimaterial",
            return_value=("single_nozzle_changer", {"slot-a": 0, "slot-b": 1}, ()))
     def test_creality_native_combined_paint_requires_explicit_cfs_test(self, _plan):
