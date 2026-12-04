@@ -76,9 +76,9 @@ jobs:
           test -f review/source/build_linux.sh
           # Preserve the full dependency recipe index, explicit source URLs,
           # integrity declarations and vendored notice locations for review.
-          (cd review/source && find deps -type f \\( -name '*.cmake' -o -name 'CMakeLists.txt' \\) | LC_ALL=C sort) > review/build/dependency-recipes.txt
+          (cd review/source && find deps -type f \( -name '*.cmake' -o -name 'CMakeLists.txt' \) | LC_ALL=C sort) > review/build/dependency-recipes.txt
           (cd review/source && grep -RInE 'https?://|URL_HASH|URL_MD5|GIT_TAG|GIT_REPOSITORY' deps --include='*.cmake' --include='CMakeLists.txt' || test "$?" -eq 1) > review/build/dependency-source-references.txt
-          (cd review/source && find . -type f \\( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'copyright*' \\) | LC_ALL=C sort) > review/build/notice-inventory.txt
+          (cd review/source && find . -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'copyright*' \) | LC_ALL=C sort) > review/build/notice-inventory.txt
           test -s review/build/dependency-source-references.txt
           test -s review/build/notice-inventory.txt
           printf 'version=%s\nupstream=%s\ntooling=%s\nworkflow=%s\nbinary_sha256=%s\n' "$VERSION" "$UPSTREAM" "$TOOLING" "$RECIPE" "$BINARY_SHA" > review/build/identity.txt
