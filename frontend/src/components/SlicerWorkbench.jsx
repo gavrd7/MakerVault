@@ -279,7 +279,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         if (!stored?.asset_id) throw new Error("Could not store external 3MF geometry in the private slicer workspace.");
         const assetId=String(stored.asset_id);
         const plateId="plate-1";
-        const instance=newPlateInstance(assetId);
+        const instance=newPlateInstance(assetId, 0, selectedSpoolHex);
         setProjectPlates([{id:plateId,name:"Plate 1",objects:[instance],volumes:[]}]);
         setActivePlateId(plateId);
         setPlateValidation(null);
