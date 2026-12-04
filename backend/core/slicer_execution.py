@@ -1533,6 +1533,7 @@ def process_queued_job(job_id):
                 # corresponding native process mode was never selected.
                 # Admission is still exact-version and single-source gated.
                 from .slicer_anycubic_native_process import map_anycubic_native_semantics
+                from .slicer_native_version_qualification import anycubic_native_3mf_qualified
                 try:
                     profiles[2] = map_anycubic_native_semantics(
                         profiles[2], plate, multi_model_qualified=(
