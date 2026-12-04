@@ -105,7 +105,7 @@ class AnycubicNativeCommandTests(TestCase):
             binary.write_text(
                 "#!/bin/sh\n"
                 "mkdir -p orca-output\n"
-                "printf 'G90\\\nG1 X1 Y1 E1\\\n' > orca-output/plate_1.gcode\n"
+                "printf 'G90\\\\nG1 X1 Y1 E1\\\\n' > orca-output/plate_1.gcode\n"
                 "printf 'unread native metadata' > orca-output/plate_1.gcode.metadata\n"
                 "printf '{}' > orca-output/result.json\n"
                 "exit 0\n"
@@ -161,7 +161,7 @@ class AnycubicNativeCommandTests(TestCase):
             binary.write_text(
                 "#!/bin/sh\n"
                 "mkdir -p orca-output\n"
-                "printf 'G1 X1 Y1 E1\\\n' > orca-output/plate_1.gcode\n"
+                "printf 'G1 X1 Y1 E1\\\\n' > orca-output/plate_1.gcode\n"
                 "printf 'native metadata' > orca-output/plate_1.gcode.metadata\n"
                 "exit 0\n"
             )
