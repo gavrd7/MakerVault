@@ -139,6 +139,7 @@ CATALOGUE_REFRESHING = False
 CATALOGUE_PARTIAL = []
 CATALOGUE_REFRESH_FAILED = False
 GITHUB_RETRY_AT = 0.0
+CATALOGUE_RECOVERY_INTERVAL = 30
 OPERATION_FILE = STORE / "installer-operations.json"
 LOGGER = logging.getLogger("makervault.slicer.installer")
 
@@ -286,13 +287,38 @@ def _catalogue_background_refresh():
         with LOCK:
             RELEASE_CACHE["time"] = time.monotonic()
             RELEASE_CACHE["failed"] = True
+            RELEASE_CACHE["retry_at"] = GITHUB_RETRY_AT if time.time() < GITHUB_RETRY_AT else 0
     finally:
         with CATALOGUE_HTTP_LOCK:
             CATALOGUE_REFRESHING = False
 
 
 def _catalogue_cache_seconds():
-    return RELEASE_FAILURE_CACHE_SECONDS if RELEASE_CACHE.get("failed") else RELEASE_CACHE_SECONDS
+    if RELEASE_CACHE.get("failed"):
+        return RELEASE_FAILURE_CACHE_SECONDS
+    return RELEASE_CACHE_SECONDS
+
+
+def _catalogue_is_fresh():
+    checked = RELEASE_CACHE["time"]
+    if checked <= 0:
+        return False
+    # A refresh that observed rate limiting must become due as soon as the
+    # upstream reset passes, even when stale metadata made it look successful.
+    retry_at = RELEASE_CACHE.get("retry_at", 0)
+    if retry_at and time.time() >= retry_at:
+        return False
+    return time.monotonic() - checked < _catalogue_cache_seconds()
+
+
+def _catalogue_recovery_loop():
+    """Retry independently of browser sessions; coalesce with HTTP polling."""
+    while True:
+        try:
+            catalogue_response()
+        except Exception:
+            LOGGER.exception("Could not schedule release catalogue recovery.")
+        time.sleep(CATALOGUE_RECOVERY_INTERVAL)
 
 
 def catalogue_response():
@@ -300,8 +326,7 @@ def catalogue_response():
     global CATALOGUE_REFRESHING, CATALOGUE_REFRESH_FAILED
     with CATALOGUE_HTTP_LOCK:
         with LOCK:
-            fresh = (RELEASE_CACHE["time"] > 0 and
-                     time.monotonic() - RELEASE_CACHE["time"] < _catalogue_cache_seconds())
+            fresh = _catalogue_is_fresh()
             rows = list(RELEASE_CACHE["items"])
             failed = RELEASE_CACHE.get("failed", False)
         if not fresh and not CATALOGUE_REFRESHING:
@@ -326,7 +351,7 @@ def _refresh_release_catalogue():
     if platform.machine() not in {"x86_64", "AMD64"}:
         return []
     with LOCK:
-        if RELEASE_CACHE["time"] > 0 and time.monotonic() - RELEASE_CACHE["time"] < _catalogue_cache_seconds():
+        if _catalogue_is_fresh():
             return list(RELEASE_CACHE["items"])
     releases = []
     failed_engines = set()
@@ -650,7 +675,8 @@ def _refresh_release_catalogue():
     releases.extend(row for row in previous if row["engine"] in failed_engines
                     and (row["engine"], row["version"]) not in identities)
     with LOCK:
-        RELEASE_CACHE["failed"] = bool(failed_engines)
+        RELEASE_CACHE["failed"] = bool(failed_engines) or time.time() < GITHUB_RETRY_AT
+        RELEASE_CACHE["retry_at"] = GITHUB_RETRY_AT if time.time() < GITHUB_RETRY_AT else 0
         RELEASE_CACHE["items"] = list(releases)
         RELEASE_CACHE["time"] = time.monotonic()
     return releases
@@ -1234,6 +1260,7 @@ def main():
     repair_active_bambu_runtime_permissions()
     _restore_operations()
     server = ThreadingHTTPServer(("0.0.0.0", 8091), Handler)
+    Thread(target=_catalogue_recovery_loop, daemon=True).start()
     server.serve_forever()
 
 
