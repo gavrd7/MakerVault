@@ -61,6 +61,48 @@ class AnycubicNativeCommandTests(TestCase):
             self.assertNotIn("--allow-multicolor-oneplate", ordinary)
             self.assertNotIn("--load-filament-ids", ordinary)
 
+    def test_painted_modifier_research_builds_bounded_two_tool_native_command(self):
+        import zipfile
+        from xml.etree import ElementTree as ET
+        from slicer_worker.tests.test_anycubic_painted_modifier_validator import painted_modifier
+        from slicer_worker.tests.test_anycubic_native_project import AnycubicNativeProjectTests
+        preset = AnycubicNativeProjectTests()
+        preset.setUp()
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            executable = work / "anycubic-native"
+            executable.write_text("#!/bin/sh\\nexit 0\\n")
+            executable.chmod(0o700)
+            (work / "input.3mf").write_bytes(painted_modifier())
+            for name, blob in (
+                ("printer.json", preset.printer),
+                ("process.json", preset.process),
+                ("filament.json", preset.filaments[0]),
+                ("filament-0.json", preset.filaments[0]),
+                ("filament-1.json", preset.filaments[1]),
+            ):
+                (work / name).write_text(json.dumps(blob))
+            (work / "native-modifier-project.marker").write_bytes(b"v1")
+            (work / "anycubic-modifier-colour-research.marker").write_bytes(b"v1")
+            with self.assertRaises(WorkerError):
+                orca_command(executable, work, native_family="anycubic",
+                             anycubic_project_version="2.0.0.7")
+            command = orca_command(
+                executable, work, native_family="anycubic",
+                anycubic_project_version="2.0.0.7",
+                anycubic_modifier_colour_research=True)
+            self.assertIn("--allow-multicolor-oneplate", command)
+            self.assertNotIn("--load-defaultfila", command)
+            self.assertEqual(command[command.index("--slice") + 1], "0")
+            self.assertTrue((work / "anycubic-native.3mf").is_file())
+            with zipfile.ZipFile(work / "anycubic-native.3mf") as native:
+                config = ET.fromstring(native.read("Metadata/model_settings.config"))
+                self.assertEqual(
+                    [part.get("subtype") for part in config.find("object").findall("part")],
+                    ["normal_part", "modifier_part"])
+                settings = json.loads(native.read("Metadata/project_settings.config"))
+                self.assertEqual(len(settings["filament_colour"]), 2)
+
     def test_flush_matrix_research_requires_private_exact_marker(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
