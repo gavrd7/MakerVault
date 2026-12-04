@@ -1123,10 +1123,18 @@ def probe_seam_masks(home, machine, process, filaments, version):
                 return False
     enforcer, blocker, mixed = (evidence[key]
                                 for key in ("enforcer", "blocker", "mixed"))
-    qualified = (enforcer["right_face_starts"] >= .40*enforcer["sampled_layers"]
+    # A seam is one first outer-wall start per layer. Native painted
+    # enforcers need not force every layer onto the same face; compare each
+    # region with its inverse and require a substantial measured separation.
+    # This is research evidence, not unrestricted per-facet placement approval.
+    qualified = (enforcer["sampled_layers"] >= 30
+                 and all(result["sampled_layers"] == enforcer["sampled_layers"]
+                         for result in (blocker, mixed))
+                 and enforcer["right_face_starts"] >= .40*enforcer["sampled_layers"]
                  and blocker["right_face_starts"] <= .20*blocker["sampled_layers"]
                  and mixed["right_face_starts"] <= .20*mixed["sampled_layers"]
-                 and mixed["left_face_starts"] >= .65*mixed["sampled_layers"])
+                 and mixed["left_face_starts"] >= .40*mixed["sampled_layers"]
+                 and mixed["left_face_starts"] >= blocker["left_face_starts"] * 2)
     print("Anycubic native mixed seam effect:", qualified, evidence, flush=True)
     return qualified
 
