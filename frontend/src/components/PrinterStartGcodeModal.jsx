@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "../api";
+import { createSubmissionId } from "../utils/submissionId";
 import { findSlicedRequirement } from "../utils/gcodeMapping";
 import { Modal } from "./Common";
 
@@ -287,16 +288,17 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
     ) !== "START K2 TEST") return;
     setBusy(true); setError(""); setReceipt(null);
     setTransferStage("Submitting request and checking printer readiness…");
-    const requestId = window.crypto.randomUUID();
-    const statusTimer = window.setInterval(async () => {
+    let statusTimer;
+    try {
+      const requestId = createSubmissionId();
+      statusTimer = window.setInterval(async () => {
       try {
         const status = await apiFetch(base + "/submissions/" + requestId + "/");
         if (status?.submission?.message) setTransferStage(status.submission.message);
       } catch (_error) {
         // The request may not have been journaled yet; the POST remains authoritative.
       }
-    }, 1200);
-    try {
+      }, 1200);
       const result = await apiFetch(base + "/submit/", {
         method: "POST",
         body: {
