@@ -22,7 +22,7 @@ MakerVault does not require SpoolmanDB to operate. Once imported, filament recor
 
 MakerVault can use the public OrcaSlicer printer profile manifests as an optional runtime source for 3D-printer manufacturer/model catalogue breadth. OrcaSlicer is an independent project distributed under the GNU Affero General Public License v3.0 (AGPL-3.0).
 
-MakerVault reads OrcaSlicer's vendor and machine-model manifest names and stores source provenance on imported catalogue records. It does not copy OrcaSlicer process, filament or G-code presets into MakerVault. Existing populated MakerVault hardware specifications remain authoritative and are not overwritten by catalogue refreshes.
+MakerVault reads OrcaSlicer's vendor and machine-model manifest names and stores source provenance on imported catalogue records. The hardware catalogue import does not copy process or filament presets; the separate slicer profile browser imports native printer, process and filament presets with their upstream source and version provenance. Existing populated MakerVault hardware specifications remain authoritative and are not overwritten by catalogue refreshes.
 
 The upstream project is available from the OrcaSlicer/OrcaSlicer repository on GitHub. MakerVault remains usable when this source is unavailable or disabled.
 
@@ -52,6 +52,23 @@ This notice is informational and is not a substitute for the licence terms of an
 MakerVault can use the Openverse API as a discovery index for openly licensed catalogue images. Openverse does not become the owner or licence issuer of the indexed media. MakerVault retains the upstream creator, landing/source page and reported licence metadata and only automatically accepts CC0/Public Domain, CC BY and CC BY-SA licence families.
 
 Users should follow the attribution and ShareAlike requirements of the original work. MakerVault does not relicense runtime-downloaded Openverse media under the MakerVault software licence.
+
+## Independent slicer engines and native profile sources
+
+MakerVault acknowledges the developers and contributors of Slic3r, PrusaSlicer, Bambu Studio, OrcaSlicer and their downstream projects. The following are independent projects; their software and resources retain their applicable licences and copyright notices.
+
+| Engine | Upstream project and licence | Distribution |
+| --- | --- | --- |
+| OrcaSlicer | [AGPL-3.0](https://github.com/OrcaSlicer/OrcaSlicer/blob/40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19/LICENSE.txt) | MakerVault distributes reviewed modified 2.5.0 and 2.5.3 builds; see [source and build information](https://github.com/gavrd7/MakerVault/blob/main/docs/development/orca-corresponding-source.md). |
+| Creality Print | [AGPL-3.0](https://github.com/CrealityOfficial/CrealityPrint/blob/6262848e302b8c0d593f2b341cd01310aa2f58a1/LICENSE.txt) | Upstream-direct downloads |
+| Bambu Studio | [AGPL-3.0](https://github.com/bambulab/BambuStudio/blob/23a33758933e712c6041e1f8f135f7d6b50004aa/LICENSE) | Upstream-direct downloads |
+| PrusaSlicer | [AGPL-3.0](https://github.com/prusa3d/PrusaSlicer/blob/version_2.9.7/LICENSE) | Publisher-signed Flathub application and matching runtime |
+| Snapmaker Orca | [AGPL-3.0](https://github.com/Snapmaker/OrcaSlicer/blob/v2.4.1/LICENSE.txt) | Upstream-direct downloads |
+| ElegooSlicer | [AGPL-3.0](https://github.com/elegooofficial/ElegooSlicer/blob/v1.5.3.5/LICENSE.txt) | Upstream-direct downloads |
+| Anycubic Slicer Next | [AGPL-3.0](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/blob/main/LICENSE.txt) | Planned integration; no binary distributed in v1.7.6 |
+| UltiMaker Cura | [LGPL-3.0](https://github.com/Ultimaker/Cura/blob/main/LICENSE); [CuraEngine AGPL](https://github.com/Ultimaker/CuraEngine/blob/main/LICENSE) | Planned integration; no binary distributed in v1.7.6 |
+
+The upstream code licences above do not automatically determine the terms of every logo, font, proprietary extension or packaged dependency. Imported native profiles retain their original source and version; their upstream notices and asset-specific terms continue to apply. Local extraction of user-requested official downloads is distinct from MakerVault publishing a binary. The modified Orca AppImages and the GHCR layers containing them are redistribution.
 
 ## Optional slicer engine logos
 
