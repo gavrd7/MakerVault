@@ -65,6 +65,12 @@ jobs:
               # Inspect ELF DT_NEEDED/RPATH/RUNPATH without executing files.
               python3 ../scripts/audit_orca_binary_elf.py squashfs-root \
                 "../evidence/$version-elf-needed.txt"
+              # Compare packaged library hashes to the Ubuntu 24.04
+              # host's signed distro files. An unmatched library is reported
+              # but never misclassified as a system-library exception.
+              python3 ../scripts/orca_runtime_package_match.py squashfs-root \
+                "../evidence/$version-host-package-matches.tsv"
+              test -s "../evidence/$version-host-package-matches.tsv"
               test -s "../evidence/$version-elf-needed.txt"
               test -s "../evidence/$version-file-list.txt"
               test -s "../evidence/$version-library-and-notice-digests.txt"
