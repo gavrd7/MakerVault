@@ -281,8 +281,9 @@ def _refresh_release_catalogue():
             # Never advertise the deleted MakerVault-built Prusa release.
             try:
                 releases.extend(discover_official_prusa_versions(STORE))
-            except (OSError, ValueError):
+            except (OSError, ValueError) as exc:
                 failed_engines.add(engine)
+                LOGGER.warning("Prusa release discovery failed (%s): %s", type(exc).__name__, str(exc)[:180])
                 # Other slicer engines remain discoverable if Flathub is
                 # temporarily offline or the supported Flatpak is absent.
                 pass
