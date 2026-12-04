@@ -31,6 +31,16 @@ Both exact Orca revisions' `deps/python3/python3.cmake` specify [CPython 3.12.13
 
 These are *strong, version-specific source candidates*, **not** proof of correspondence for every bundled library. In particular, the FFmpeg libraries have different binary checksums between the two AppImages despite the same upstream revision in their recipes, so a per-binary audit is required. Library version strings are not a substitute for build logs, provenance or actual configure flags.
 
+## Evidence comparison and reproducibility
+
+[Binary audit run 47439562425](https://github.com/gavrd7/MakerVault/actions/runs/47439562425) completed successfully with separate SHA-256-verified libraries, file lists and ELF `DT_NEEDED` inventories. The current workflow also creates `runtime-library-comparison.md` using the checked-in [comparison script](../../scripts/orca_binary_manifest_report.py), so a reviewer can distinguish:
+
+- identical packaged library hashes between 2.5.0 and 2.5.3;
+- different hashes needing independent binary/source correspondence checks; and
+- libraries only present in one version (for example, the 2.5.0 Expat shared library).
+
+These hash comparisons establish **binary byte identity only**. Do not infer the applicable licence, source commit, configuration or applicable system-library exception from matching hashes.
+
 ## Outstanding evidence to obtain
 
 1. Match dynamic ELF dependencies and bundled Python distributions to the actual dependency source revisions, licence notices and build flags. The updated binary audit emits ELF DT_NEEDED/RPATH/RUNPATH and packaged Python metadata to support this review.
