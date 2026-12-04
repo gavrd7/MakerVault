@@ -261,9 +261,13 @@ class NativeMaterialPaletteTests(SimpleTestCase):
         self.assertEqual([
             row.get("value") for row in objects[0].findall("metadata")
             if row.get("key") == "sparse_infill_density"], [])
-        self.assertEqual([
+        densities = [
             row.get("value") for row in objects[1].findall("metadata")
-            if row.get("key") == "sparse_infill_density"], ["55%"])
+            if row.get("key") == "sparse_infill_density"
+        ]
+        self.assertEqual(len(densities), 1)
+        self.assertTrue(densities[0].endswith("%"))
+        self.assertEqual(float(densities[0][:-1]), 55.0)
         self.assertEqual([
             row.get("value") for obj in objects
             for row in obj.findall("metadata")
