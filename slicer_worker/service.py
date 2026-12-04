@@ -230,7 +230,7 @@ def _decode_payload(payload):
     if "orca_streamed_plate" in payload or "orca_streamed_sha256" in payload:
         digest = payload.get("orca_streamed_sha256")
         if (not streamed or payload["engine"] != "orcaslicer"
-                or payload["engine_version"] != "2.5.0"
+                or payload["engine_version"] not in ("2.5.0", "2.5.3")
                 or model_format != "3mf"
                 or not isinstance(digest, str) or len(digest) != 64
                 or any(c not in "0123456789abcdef" for c in digest)
