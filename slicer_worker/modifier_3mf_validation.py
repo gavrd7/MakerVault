@@ -158,7 +158,19 @@ def validate_modifier_fixture_3mf(data, *, allow_base_seam=False, allow_base_col
     parent_meta = [n for n in native if n.tag == "metadata"]
     if len(parent_meta) + len(parts) != len(native) or len(parts) != len(expected):
         raise WorkerError("Invalid native region part-to-component mapping.")
-    _settings(_metadata_list(parent_meta, {"wall_loops", "sparse_infill_density"}))
+    # The shared MakerVault two-colour exporter retains its explicit base
+    # extruder in the owner object. The native Anycubic *research-only*
+    # coloured-modifier converter requires base T0 and paint T1. Admit only
+    # that exact metadata when the caller explicitly enables colour research;
+    # arbitrary extrusion remaps or plain modifier transports stay rejected.
+    parent_fields = {"wall_loops", "sparse_infill_density"}
+    if allow_base_colour:
+        parent_fields.add("extruder")
+    parent_settings = _metadata_list(parent_meta, parent_fields)
+    if "extruder" in parent_settings:
+        if parent_settings.pop("extruder") != "1":
+            raise WorkerError("Anycubic painted modifier requires base extruder 1.")
+    _settings(parent_settings)
     printable_count, regional_count = 0, 0
     seen_region = False
     for number, part in enumerate(parts):
