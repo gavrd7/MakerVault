@@ -126,7 +126,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
             not 1 <= native_timeout_seconds <= 10800):
         raise SlicerWorkerError("Invalid native slice timeout.")
     if orca_streamed_plate and (orca_streamed_plate is not True
-            or engine != "orcaslicer" or version != "2.5.0"
+            or engine != "orcaslicer" or version not in ("2.5.0", "2.5.3")
             or model_format != "3mf" or any((
                 filament_profiles is not None,
                 creality_model_stls is not None,
