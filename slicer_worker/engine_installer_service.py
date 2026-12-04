@@ -334,10 +334,14 @@ def catalogue_response():
             CATALOGUE_REFRESH_FAILED = False
             CATALOGUE_REFRESHING = True
             Thread(target=_catalogue_background_refresh, daemon=True).start()
-        if CATALOGUE_REFRESHING:
-            return {"releases": list(CATALOGUE_PARTIAL), "status": "refreshing"}
-        return {"releases": rows, "status": (
-            "available" if rows else "unavailable" if CATALOGUE_REFRESH_FAILED or failed else "empty")}
+        status = ("refreshing" if CATALOGUE_REFRESHING else
+                  "available" if rows else
+                  "unavailable" if CATALOGUE_REFRESH_FAILED or failed else "empty")
+        result = {"releases": list(CATALOGUE_PARTIAL) if CATALOGUE_REFRESHING else rows,
+                  "status": status}
+        if GITHUB_RETRY_AT > time.time():
+            result["github_retry_at"] = int(GITHUB_RETRY_AT)
+        return result
 
 
 def release_catalogue():
