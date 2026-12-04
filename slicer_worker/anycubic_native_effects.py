@@ -47,3 +47,28 @@ def parse_effect_report(raw, *, expected_version):
         raise ValueError("Invalid native effect report.")
     return {suite: validated["effects"][feature]
             for feature, suite in EFFECT_SUITE_NAMES.items()}
+
+
+
+def native_directional_flush_effect(measurements):
+    """Prove real measured A/B purge changes, never mere CLI setting acceptance.
+
+    Both runs must emit finite nonnegative tower/stationary extrusion lengths
+    for otherwise identical native projects. Unmeasured conditions fail shut.
+    """
+    if not isinstance(measurements, dict) or set(measurements) != {80, 260}:
+        raise ValueError("The directional purge A/B requires two native results.")
+    values = {}
+    for request, result in measurements.items():
+        if not isinstance(result, dict):
+            raise ValueError("Invalid native directional purge measurement.")
+        pairs = []
+        for key in ("extrusion_length_mm", "stationary_positive_e_mm"):
+            value = result.get(key)
+            if (type(value) not in (int, float) or not math.isfinite(value)
+                    or value < 0 or value > 10_000_000):
+                raise ValueError("Nonfinite or missing native purge extrusion.")
+            pairs.append(float(value))
+        values[request] = pairs
+    return any(abs(a-b) >= 20
+               for a,b in zip(values[80], values[260]))
