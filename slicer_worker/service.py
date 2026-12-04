@@ -114,7 +114,7 @@ def _decode_payload(payload):
                 "elegoo_multi_support_project", "elegoo_multi_semantic_project", "elegoo_colour_semantic_project",
                 "elegoo_seam_modifier_project", "elegoo_colour_layer_project",
                 "elegoo_seam_negative_project", "anycubic_native_project",
-                "anycubic_region_seam_project"}):
+                "anycubic_region_seam_project", "anycubic_painted_modifier_research"}):
         raise WorkerError("Invalid slicing job payload.")
     try:
         uuid.UUID(str(payload["job_id"]))
@@ -133,7 +133,7 @@ def _decode_payload(payload):
             not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", payload["engine_version"])):
         raise WorkerError("Unsupported Snapmaker Orca native runtime version.")
     if payload["engine"] != "anycubicslicernext" and any(key in payload for key in (
-            "anycubic_native_project", "anycubic_region_seam_project")):
+            "anycubic_native_project", "anycubic_region_seam_project", "anycubic_painted_modifier_research")):
         raise WorkerError("Anycubic native project flags cannot target another engine.")
     if payload["engine"] == "anycubicslicernext":
         if (not isinstance(payload["engine_version"], str) or not
@@ -166,6 +166,14 @@ def _decode_payload(payload):
                 or not project or payload.get("native_modifier_project") is not True
                 or "filament_profiles" in payload):
             raise WorkerError("Invalid Anycubic seam/region combination.")
+        if "anycubic_painted_modifier_research" in payload and (
+                payload["anycubic_painted_modifier_research"] is not True
+                or payload["engine_version"] != "2.0.0.7"
+                or not project or payload.get("native_modifier_project") is not True
+                or payload.get("anycubic_region_seam_project") is True
+                or not isinstance(payload.get("filament_profiles"), list)
+                or len(payload["filament_profiles"]) != 2):
+            raise WorkerError("Invalid isolated Anycubic painted modifier research contract.")
     model_format = payload.get("model_format", "stl")
     if model_format not in {"stl", "3mf"}:
         raise WorkerError("Unsupported model input format.")
@@ -494,12 +502,18 @@ def _decode_payload(payload):
                 or not approved
                 or model_format != "3mf"
                 or any(key in payload for key in (
-                    "filament_profiles", "creality_native_project",
-                    "creality_model_stls", "creality_tool_ids"))):
+                    "creality_native_project", "creality_model_stls",
+                    "creality_tool_ids"))
+                or ("filament_profiles" in payload and
+                    payload.get("anycubic_painted_modifier_research") is not True)):
             raise WorkerError("Unverified modifier project execution contract.")
         if payload["engine"] == "crealityprint":
             from .creality_modifier_validation import validate_creality_modifier_project
             validate_creality_modifier_project(files["model"])
+        elif payload.get("anycubic_painted_modifier_research") is True:
+            from .modifier_3mf_validation import validate_modifier_fixture_3mf
+            validate_modifier_fixture_3mf(
+                files["model"], allow_base_colour=True)
         else:
             validate_worker_3mf(files["model"], allow_native_modifier_fixture=True,
                                 snapmaker_single_material=(payload["engine"] == "snapmakerorca"
@@ -515,6 +529,8 @@ def _decode_payload(payload):
             from .modifier_3mf_validation import validate_anycubic_seam_region_3mf
             validate_anycubic_seam_region_3mf(files["model"])
         files["native_modifier_project"] = True
+        if payload.get("anycubic_painted_modifier_research") is True:
+            files["anycubic_painted_modifier_research"] = True
         if elegoo_seam_modifier:
             files["elegoo_seam_modifier_project"] = True
         if elegoo_seam_negative:
@@ -760,6 +776,8 @@ class Handler(BaseHTTPRequestHandler):
                     (workdir / "creality-native-project.marker").write_text("v1")
                 if files.get("native_modifier_project"):
                     (workdir / "native-modifier-project.marker").write_text("v1")
+                if files.get("anycubic_painted_modifier_research"):
+                    (workdir / "anycubic-modifier-colour-research.marker").write_bytes(b"v1")
                 if files.get("elegoo_seam_modifier_project"):
                     (workdir / "elegoo-seam-modifier.marker").write_bytes(b"v1")
                 if files.get("elegoo_seam_negative_project"):
@@ -836,7 +854,8 @@ class Handler(BaseHTTPRequestHandler):
                                         ({"native_family": "anycubic",
                                           **({"anycubic_project_version": current["version"],
                                               "anycubic_semantic_research": not files.get("native_modifier_project"),
-                                              "anycubic_region_seam_research": bool(files.get("anycubic_region_seam_project"))}
+                                              "anycubic_region_seam_research": bool(files.get("anycubic_region_seam_project")),
+                                              "anycubic_modifier_colour_research": bool(files.get("anycubic_painted_modifier_research"))}
                                              if files.get("anycubic_native_project") else {})}
                                          if current["engine"] == "anycubicslicernext" else {})))
                     data = (workdir / "output.gcode").read_bytes()
