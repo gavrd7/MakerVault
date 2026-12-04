@@ -416,11 +416,30 @@ def probe_support_enforcer(home, machine, process, filaments, version):
 
 
 
+def _support_segment_in_box(a, b, xmin, xmax, ymin, ymax):
+    """Measure XY deposition clipped to one support wing."""
+    import math
+    first, last = 0.0, 1.0
+    for start, delta, minimum, maximum in (
+            (a[0], b[0] - a[0], xmin, xmax),
+            (a[1], b[1] - a[1], ymin, ymax)):
+        if abs(delta) < 1e-12:
+            if not minimum <= start <= maximum:
+                return 0.0
+        else:
+            enter, leave = sorted(((minimum - start) / delta,
+                                   (maximum - start) / delta))
+            first, last = max(first, enter), min(last, leave)
+            if last <= first:
+                return 0.0
+    return max(0.0, last-first) * math.hypot(b[0]-a[0], b[1]-a[1])
+
+
 def support_blocker_project(mode):
     """Generate the same overhang with no, full or mixed support masks."""
     import io
     from scripts.probe_bambu_multicolour import make_bambu_support_overhang_fixture
-    if mode not in ("auto", "blocked", "mixed"):
+    if mode not in ("auto", "enforced", "blocked", "mixed"):
         raise ValueError("Unknown support fixture mode.")
     with zipfile.ZipFile(io.BytesIO(make_bambu_support_overhang_fixture(enforcer=True))) as source:
         members = {n: source.read(n) for n in source.namelist()
@@ -451,7 +470,7 @@ def probe_support_blockers(home, machine, process, filaments, version):
     """Measure opposite wing support independently, with an automatic baseline."""
     from slicer_worker.anycubic_material_audit import deposited_segments
     results = {}
-    for mode in ("auto", "blocked", "mixed"):
+    for mode in ("enforced", "auto", "blocked", "mixed"):
         with tempfile.TemporaryDirectory(prefix="anycubic-support-block-") as scratch:
             work = Path(scratch)
             (work / "input.3mf").write_bytes(support_blocker_project(mode))
@@ -460,7 +479,8 @@ def probe_support_blockers(home, machine, process, filaments, version):
                                  ("filament-1", filaments[1])):
                 profile = resolved_test_preset(native)
                 if name == "process":
-                    profile.update(enable_support="1", support_type="normal(auto)",
+                    profile.update(enable_support="1",
+                                   support_type=("normal(manual)" if mode == "enforced" else "normal(auto)"),
                                    support_threshold_angle="45",
                                    support_on_build_plate_only="0")
                 (work / (name + ".json")).write_text(json.dumps(profile, ensure_ascii=False))
@@ -474,18 +494,23 @@ def probe_support_blockers(home, machine, process, filaments, version):
                 for a, b, _ in deposited_segments(raw):
                     if not (1 < b[2] < 11 and abs(a[2]-b[2]) < 1e-5):
                         continue
-                    for index, (lo, hi) in enumerate(((61, 69), (81, 89))):
-                        if all(lo < pt[0] < hi and 96 < pt[1] < 124 for pt in (a, b)):
-                            wings[index] += ((b[0]-a[0])**2+(b[1]-a[1])**2)**0.5
+                    for index, (lo, hi) in enumerate(((60.5, 69.5), (80.5, 89.5))):
+                        wings[index] += _support_segment_in_box(a, b, lo, hi, 95.5, 124.5)
                 results[mode] = [round(v, 2) for v in wings]
                 print("Anycubic support blocker wing proof:", mode, receipt["status"], results[mode], flush=True)
             except (WorkerError, OSError, ValueError) as exc:
                 print("Anycubic support blocker diagnostic:", mode, str(exc)[:240], flush=True)
                 return False
-    auto, blocked, mixed = (results[k] for k in ("auto", "blocked", "mixed"))
-    passed = (min(auto) > 100 and all(b < a * .25 for a, b in zip(auto, blocked))
+    enforced, auto, blocked, mixed = (results[k] for k in ("enforced", "auto", "blocked", "mixed"))
+    manual_control = min(enforced) > 100
+    auto_control = min(auto) > 100
+    passed = (manual_control and auto_control
+              and all(b < a * .25 for a, b in zip(auto, blocked))
               and mixed[0] < auto[0] * .25 and mixed[1] > auto[1] * .5)
-    print("Anycubic support blocker differential:", passed, results, flush=True)
+    print("Anycubic support blocker differential:", passed,
+          {"manual_control": manual_control, "automatic_control": auto_control,
+           "no_auto_support": manual_control and not auto_control,
+           "wings": results}, flush=True)
     return passed
 
 
