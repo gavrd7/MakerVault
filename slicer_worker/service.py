@@ -100,6 +100,9 @@ def _decode_payload(payload):
         raise WorkerError("Invalid job identifier.") from None
     if payload["engine"] not in {"orcaslicer", "crealityprint", "prusaslicer", "bambustudio", "snapmakerorca", "elegooslicer"}:
         raise WorkerError("Unsupported isolated worker engine.")
+    if (not isinstance(payload["engine_version"], str) or not payload["engine_version"].strip()
+            or len(payload["engine_version"]) > 80):
+        raise WorkerError("Invalid engine version identity.")
     if payload["engine"] == "elegooslicer" and (not isinstance(payload["engine_version"], str) or
             not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", payload["engine_version"])):
         raise WorkerError("Unsupported Elegoo Slicer native runtime version.")
