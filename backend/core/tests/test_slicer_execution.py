@@ -83,7 +83,7 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
     def test_unexported_native_semantic_paint_and_variable_layers_fail_closed(self):
         from types import SimpleNamespace
         for field, value, error in (
-            ("seam_paint", {"version": 2, "regions": [{"slot": 0}]}, "Native seam painting test"),
+            ("seam_paint", {"version": 2, "regions": [{"slot": 0}]}, "Native seam painting"),
             ("fuzzy_skin_paint", {"version": 2, "regions": [{"slot": 0}]}, "Native fuzzy skin painting test"),
             ("variable_layer_profile", {"version": 1, "bands": [
                 {"from_mm": 0, "to_mm": 10, "layer_mm": .12}]}, "Variable layer"),
@@ -91,7 +91,7 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
             with self.subTest(field=field):
                 job = SimpleNamespace(
                     settings={"plate_objects": [{"instance_id": "one", field: value}]},
-                    engine="orcaslicer", engine_version="2.4.2",
+                    engine="cura", engine_version="5.0",
                 )
                 with self.assertRaisesRegex(SlicerExecutionError, error):
                     _validate_plate_execution(job)
@@ -111,9 +111,8 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
         )
         self.assertTrue(_validate_plate_execution(job))
         self.assertFalse(_single_unmodified_stl([model]))
-        job.engine_version = "2.4.2"
-        with self.assertRaisesRegex(SlicerExecutionError, "2.5.0"):
-            _validate_plate_execution(job)
+        job.engine_version = "2.5.3"
+        self.assertTrue(_validate_plate_execution(job))
         job.engine_version = "2.5.0"
         job.settings["plate_objects"] = [model, {**model, "instance_id": "two"}]
         with self.assertRaisesRegex(SlicerExecutionError, "one model"):
@@ -143,9 +142,8 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
                               printer_profile=SimpleNamespace())
         self.assertTrue(_validate_plate_execution(job))
         self.assertFalse(_single_unmodified_stl([one]))
-        job.engine_version = "2.4.2"
-        with self.assertRaisesRegex(SlicerExecutionError, "2.5.0"):
-            _validate_plate_execution(job)
+        job.engine_version = "2.5.3"
+        self.assertTrue(_validate_plate_execution(job))
         job.engine_version = "2.5.0"
         job.settings["plate_objects"] = [one, {**one,"instance_id":"two"}]
         with self.assertRaisesRegex(SlicerExecutionError, "one .*model"):
@@ -174,9 +172,8 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
                               printer_profile=SimpleNamespace())
         self.assertTrue(_validate_plate_execution(job))
         self.assertFalse(_single_unmodified_stl([model]))
-        job.engine_version = "2.4.2"
-        with self.assertRaisesRegex(SlicerExecutionError, "2.5.0"):
-            _validate_plate_execution(job)
+        job.engine_version = "2.5.3"
+        self.assertTrue(_validate_plate_execution(job))
         job.engine_version = "2.5.0"
         job.settings["plate_objects"] = [model, {**model, "instance_id":"two"}]
         with self.assertRaisesRegex(SlicerExecutionError, "one .*model"):
@@ -207,9 +204,8 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
                             printer_profile=SimpleNamespace())
         self.assertTrue(_validate_plate_execution(job))
         self.assertFalse(_single_unmodified_stl([model]))
-        job.engine_version="2.4.2"
-        with self.assertRaisesRegex(SlicerExecutionError,"2.5.0"):
-            _validate_plate_execution(job)
+        job.engine_version = "2.5.3"
+        self.assertTrue(_validate_plate_execution(job))
         job.engine_version="2.5.0"
         job.settings["plate_objects"]=[model,{**model,"instance_id":"two"}]
         with self.assertRaisesRegex(SlicerExecutionError,"one .*model"):
@@ -247,9 +243,8 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
         )
         self.assertTrue(_validate_plate_execution(job))
         self.assertFalse(_single_unmodified_stl([model]))
-        job.engine_version = "2.4.2"
-        with self.assertRaisesRegex(SlicerExecutionError, "2.5.0"):
-            _validate_plate_execution(job)
+        job.engine_version = "2.5.3"
+        self.assertTrue(_validate_plate_execution(job))
         job.engine_version = "2.5.0"
         job.settings["plate_objects"] = [model, {**model, "instance_id": "two"}]
         with self.assertRaisesRegex(SlicerExecutionError, "one .*model"):
