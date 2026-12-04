@@ -1573,7 +1573,8 @@ def process_queued_job(job_id):
             # Preserve the existing Orca process mapping exactly.
             profiles[2] = _apply_orca_prime_tower_position(
                 profiles[2], (job.settings or {}).get("prime_tower"), job.printer_profile)
-            if job.engine == "anycubicslicernext" and len(plate) == 2 and has_variable:
+            if (job.engine == "anycubicslicernext" and is_multi_test and
+                    isinstance(plate, list) and len(plate) == 2 and has_variable):
                 # The native Kobra X two-model fixture only proved different Z
                 # schedules with its shared tower disabled. Do not silently
                 # discard a user-requested tower or reenable an untested mix.
