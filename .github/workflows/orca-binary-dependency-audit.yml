@@ -6,6 +6,9 @@ on:
   pull_request:
     paths:
       - '.github/workflows/orca-binary-dependency-audit.yml'
+      - 'scripts/audit_orca_binary_elf.py'
+      - 'scripts/orca_binary_manifest_report.py'
+      - 'scripts/orca_runtime_package_match.py'
 
 permissions:
   contents: read
