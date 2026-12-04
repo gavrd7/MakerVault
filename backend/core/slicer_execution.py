@@ -520,6 +520,17 @@ def _validate_plate_execution(job):
                         raise ValueError("Unsupported Elegoo semantic paint channel.")
             except (ValueError, TypeError, KeyError, MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError("Elegoo native painted source: " + str(exc)) from exc
+    # Anycubic shares the native Orca 3MF paint/layer schema, but only the
+    # exact offline-qualified runtime may enter it. Do not infer physical
+    # ACE routing or unlock future versions merely because the CLI starts.
+    anycubic_qualified = False
+    if job.engine == "anycubicslicernext":
+        from .slicer_native_version_qualification import anycubic_native_3mf_qualified
+        anycubic_qualified = anycubic_native_3mf_qualified(job.engine_version)
+    anycubic_painted_palette = (
+        anycubic_qualified and len(objects) == 1
+        and settings.get("multi_material_test") is True
+        and bool((objects[0].get("colour_paint") or {}).get("regions")))
     snapmaker_group = job.engine == "snapmakerorca" and job.engine_version == "2.4.1" and 2 <= len(objects) <= 200
     if any(isinstance(item, dict) and isinstance(item.get("support_paint"), dict)
            and item["support_paint"].get("regions") for item in objects):
@@ -527,6 +538,7 @@ def _validate_plate_execution(job):
         if not ((job.engine == "elegooslicer" and job.engine_version == "1.5.3.5") or (job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
                 (job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
                 (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
+                anycubic_qualified or
                 (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
                 (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
                  settings.get("multi_material_test") is True)):
@@ -539,7 +551,7 @@ def _validate_plate_execution(job):
                     prusa_multi_support or snapmaker_group or elegoo_multi_support or elegoo_multi_semantic)) or
                 (settings.get("multi_material_test") and
                  job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"}
-                 and not elegoo_combined_colour_support)):
+                 and not (elegoo_combined_colour_support or anycubic_painted_palette))):
             raise SlicerExecutionError(
                 "Support painting test requires one upright model (Creality: one two-colour CFS model).")
         if prusa_multi_support:
@@ -583,6 +595,7 @@ def _validate_plate_execution(job):
                 (job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
                 (job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
                 (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
+                anycubic_qualified or
                 (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
                 (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
                  settings.get("multi_material_test") is True)):
@@ -592,7 +605,7 @@ def _validate_plate_execution(job):
                             2 <= len(objects) <= 200)
         if ((len(objects) != 1 and not (prusa_multi_seam or snapmaker_group or elegoo_multi_semantic)) or
                 (settings.get("multi_material_test") and
-                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"} and not elegoo_canvas_semantic)):
+                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"} and not (elegoo_canvas_semantic or anycubic_painted_palette))):
             raise SlicerExecutionError(
                 "Seam painting requires one model (Prusa supports independent multi-model seam audit).")
         if job.engine == "prusaslicer":
@@ -626,6 +639,7 @@ def _validate_plate_execution(job):
                 (job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
                 (job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
                 (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
+                anycubic_qualified or
                 (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
                 (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
                  settings.get("multi_material_test") is True)):
@@ -635,7 +649,7 @@ def _validate_plate_execution(job):
                             job.engine_version == "2.9.7" and 2 <= len(objects) <= 200)
         if ((len(objects) != 1 and not (prusa_multi_fuzzy or snapmaker_group or elegoo_multi_semantic)) or
                 (settings.get("multi_material_test") and
-                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"} and not elegoo_canvas_semantic)):
+                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"} and not (elegoo_canvas_semantic or anycubic_painted_palette))):
             raise SlicerExecutionError(
                 "Selective fuzzy skin requires one model (Prusa 2.9.7 allows up to 200 independently audited models).")
         if prusa_multi_fuzzy and not any((row.get("fuzzy_skin_paint") or {}).get("regions")
@@ -667,6 +681,7 @@ def _validate_plate_execution(job):
         if not ((job.engine == "orcaslicer" and job.engine_version == "2.5.0") or
                 (job.engine == "elegooslicer" and job.engine_version == "1.5.3.5") or
                 (job.engine == "snapmakerorca" and job.engine_version == "2.4.1") or
+                anycubic_qualified or
                 (job.engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", job.engine_version))) or
                 (job.engine == "prusaslicer" and job.engine_version == "2.9.7") or
                 (job.engine == "crealityprint" and job.engine_version.startswith("7.3.") and
@@ -677,7 +692,7 @@ def _validate_plate_execution(job):
         independent_layers = prusa_native or job.engine == "snapmakerorca"
         if (len(objects) != 1 and (not independent_layers or len(objects) > 200)) or (
                 settings.get("multi_material_test") and
-                job.engine not in {"crealityprint", "bambustudio"} and not (
+                job.engine not in {"crealityprint", "bambustudio"} and not anycubic_painted_palette and not (
                     job.engine == "elegooslicer" and eligible_elegoo_colour_layers(
                         objects, version=job.engine_version,
                         multimaterial=settings.get("multi_material_test"))) and not (
