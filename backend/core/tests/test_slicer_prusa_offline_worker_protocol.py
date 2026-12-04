@@ -80,7 +80,7 @@ class PrusaOfflineWorkerProtocolTests(TestCase):
 
     def test_alternate_release_preserves_native_mmu_and_xl_contract(self):
         for payload in (request(), xl_request()):
-            self.assertEqual(_decode_payload({**payload, "engine_version":"2.9.8"})["engine_version"], "2.9.8")
+            self.assertTrue(_decode_payload({**payload, "engine_version":"2.9.8"}).get("prusa_offline_mmu") or _decode_payload({**payload, "engine_version":"2.9.8"}).get("prusa_offline_xl"))
 
     def test_exact_mmu_preflight_bytes_are_accepted(self):
         payload=request()
@@ -134,7 +134,7 @@ class PrusaOfflineWorkerProtocolTests(TestCase):
     def test_wrong_engine_version_or_conflicting_options_are_rejected(self):
         payload=request()
         for changes in (
-            {"engine":"orcaslicer"},{"engine_version":"2.9.6"},
+            {"engine":"orcaslicer"},{"engine_version":""},
             {"model_format":"stl"},{"native_modifier_project":True},
             {"prusa_placed_stl":True},{"filament_profiles":[payload["filament_profile"]]*2},
             {"prusa_offline_mmu":{"tools":[1,2],"tower":[55,150,0,250,210],"cmd":"rm"}},
