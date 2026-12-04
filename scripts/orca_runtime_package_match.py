@@ -25,6 +25,10 @@ def sha256(path: Path) -> str:
 def package_for(file: Path) -> str:
     result = subprocess.run(["dpkg-query", "-S", str(file)], capture_output=True, text=True, check=False)
     if result.returncode:
+        # Ubuntu usrmerge: dpkg may record the pre-merge /lib path.
+        alias = str(file).removeprefix("/usr") if str(file).startswith("/usr/lib/") else "/usr" + str(file)
+        result = subprocess.run(["dpkg-query", "-S", alias], capture_output=True, text=True, check=False)
+    if result.returncode:
         return ""
     # dpkg-query output is "package: path", potentially multiple matches.
     return result.stdout.splitlines()[0].rsplit(": ", 1)[0]
@@ -38,12 +42,22 @@ def package_version(name: str) -> str:
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
+def source_identity(name: str) -> str:
+    if not name:
+        return "\t"
+    result = subprocess.run(
+        ["dpkg-query", "-W", "-f", "${source:Package}\\t${source:Version}", name],
+        capture_output=True, text=True, check=False,
+    )
+    return result.stdout if result.returncode == 0 else "\t"
+
+
 def report(appdir: Path, output: Path) -> None:
     libs = sorted((appdir / "lib" / "orca-runtime").glob("*.so*"))
     libs = [x for x in libs if x.is_file() and not x.is_symlink()]
     if not libs:
         raise RuntimeError("No real bundled Orca runtime libraries found")
-    rows = ["library\tbundled_sha256\tmatching_host_file\tpackage\tversion"]
+    rows = ["library\tbundled_sha256\tmatching_host_file\tpackage\tversion\tsource_package\tsource_version"]
     for lib in libs:
         binary_digest = sha256(lib)
         match = None
@@ -53,10 +67,10 @@ def report(appdir: Path, output: Path) -> None:
                 match = candidate
                 break
         if match is None:
-            rows.append(f"{lib.name}\t{binary_digest}\t\t\t")
+            rows.append(f"{lib.name}\t{binary_digest}\t\t\t\t\t")
             continue
         package = package_for(match)
-        rows.append(f"{lib.name}\t{binary_digest}\t{match}\t{package}\t{package_version(package)}")
+        rows.append(f"{lib.name}\t{binary_digest}\t{match}\t{package}\t{package_version(package)}\t{source_identity(package)}")
     output.write_text("\n".join(rows) + "\n", encoding="utf-8")
 
 
