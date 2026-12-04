@@ -100,6 +100,12 @@ class AnycubicWorkerContractTests(TestCase):
             _decode_payload(sample)
         sample["model"] = base64.b64encode(
             ElegooPaintedPositiveModifierContractTests.seam_project()).decode()
+        # A painted seam is not a qualified native effect unless the actual
+        # CLI process is configured with the same random seam preference.
+        with self.assertRaisesRegex(WorkerError, "seam painting"):
+            _decode_payload(sample)
+        sample["process_profile"] = base64.b64encode(
+            b'{"type":"process","seam_position":"random"}').decode()
         self.assertTrue(_decode_payload(sample)["anycubic_region_seam_project"])
         with self.assertRaises(WorkerError):
             _decode_payload({**sample,"filament_profiles":[sample["filament_profile"]]*2})
