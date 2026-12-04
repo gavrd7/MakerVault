@@ -48,6 +48,10 @@ jobs:
             (cd "$dir" && sha256sum -c "$archive.sha256")
             tar -xOf "$dir/$archive" ./build/identity.txt > "$dir/identity.txt"
             grep -Fx "version=$version" "$dir/identity.txt"
+            for inventory in dependency-recipes.txt dependency-source-references.txt notice-inventory.txt; do
+              tar -xOf "$dir/$archive" "./build/$inventory" > "$dir/$inventory"
+              test -s "$dir/$inventory"
+            done
             case "$version" in
               2.5.0)
                 grep -Fx 'upstream=40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19' "$dir/identity.txt"
