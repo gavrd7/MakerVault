@@ -232,6 +232,43 @@ class NativeMaterialPaletteTests(SimpleTestCase):
                        if entry.get("key") == "extruder"]
         self.assertEqual(assignments,["2","1"])
 
+    def test_anycubic_painted_object_infill_roundtrips_as_second_object_only(self):
+        """Proven native per-object density must survive the common 3MF exporter."""
+        profiles = [
+            SimpleNamespace(**{**vars(profile),
+                               "engine": "anycubicslicernext",
+                               "engine_version": "2.0.0.7"})
+            for profile in self.profiles
+        ]
+        settings = {**self.payload, "engine": "anycubicslicernext",
+                    "engine_version": "2.0.0.7",
+                    "native_filament_profiles": profiles}
+        sources = [
+            ({**self.objects[0], "x_mm": -30, "y_mm": 0,
+              "rotation_deg": 0, "scale_percent": 100}, fixture_stl()),
+            ({**self.objects[1], "x_mm": 30, "y_mm": 0,
+              "rotation_deg": 0, "scale_percent": 100,
+              "process_overrides": {"sparse_infill_density": 55}},
+             fixture_stl()),
+        ]
+        result = prepare_multimaterial_plate(
+            sources, bed_width=220, bed_depth=220,
+            **settings, resolver=self.resolve)
+        with zipfile.ZipFile(io.BytesIO(result["model_3mf"])) as archive:
+            manifest = ET.fromstring(archive.read("Metadata/model_settings.config"))
+        objects = manifest.findall("object")
+        self.assertEqual(len(objects), 2)
+        self.assertEqual([
+            row.get("value") for row in objects[0].findall("metadata")
+            if row.get("key") == "sparse_infill_density"], [])
+        self.assertEqual([
+            row.get("value") for row in objects[1].findall("metadata")
+            if row.get("key") == "sparse_infill_density"], ["55%"])
+        self.assertEqual([
+            row.get("value") for obj in objects
+            for row in obj.findall("metadata")
+            if row.get("key") == "extruder"], ["2", "1"])
+
     def test_elegoo_uses_shared_material_preset_order_and_native_3mf(self):
         # The engine-specific upstream preset stays Elegoo-owned; the
         # material-slot semantics are the common MakerVault routing contract.
