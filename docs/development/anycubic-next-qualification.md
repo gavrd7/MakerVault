@@ -26,6 +26,30 @@ combination only when the user explicitly selects
 `enable_prime_tower=0` in the native process overrides. It does not
 automatically disable the tower or generalize to future binaries.
 
+### Isolated painted-positive modifier native research transport
+
+The backend worker client and isolated slicing service now share an explicit
+`anycubic_painted_modifier_research` protocol flag. It is **never selected
+by the ordinary MakerVault slice admission path**. To reach the isolated
+native-runner research marker, the authenticated request must use the
+reviewed 2.0.0.7 schema, a bounded source-generated 3MF, an explicit native
+modifier project, exactly two ordered filament profiles, and no seam-region
+or cross-engine extension. The worker independently validates the original
+positive sparse-infill region and painted printable triangles, then writes
+the private marker that the already existing Anycubic CLI adapter requires.
+Any mismatch fails before the native CLI starts.
+
+Dedicated backend-client and worker-contract regressions cover the positive
+case and invalid palette lengths, conflicting flags, cross-engine replay,
+an unqualified future version, negative cutters and wall-only modifiers.
+A native-command regression checks two-filament project conversion,
+the single-plate CLI flags, and the preserved base/region component graph.
+This is a substantial integration prerequisite but **does not** certify
+an arbitrary user model's regional infill percentage, enable normal
+colour+modifier slicing, validate physical ACE mapping, or approve a
+publisher-authenticated release. Those separate qualification steps remain
+mandatory before removing the production restriction.
+
 ### Shared palette, verified transport, and painted-region qualification status
 
 MakerVault's shared `prepare_multimaterial_plate` now selects the existing
