@@ -399,3 +399,71 @@ def audit_multi_painted_cubes(raw, *, min_moves=10):
     if any(count < min_moves for group in hits for count in group.values()):
         raise WorkerError("Missing native painted model-local material deposition.")
     return {"model_tool_positive_moves": hits, "physical_ace_mapping_verified": False}
+
+
+def audit_anycubic_cube_seam_starts(raw):
+    """Research-only source-local external-wall seam starts by deposited layer.
+
+    Counts the actual start of the first positive-E outer wall stroke, not
+    facet tags, G-code size, travel moves or purge tower extrusion.
+    Never promotes seam blocker approval without a comparative native A/B.
+    """
+    if not isinstance(raw, bytes) or not 0 < len(raw) <= 64 * 1024 * 1024:
+        raise WorkerError("Invalid Anycubic seam research G-code.")
+    try:
+        lines = raw.decode("utf-8").splitlines()
+    except UnicodeDecodeError as exc:
+        raise WorkerError("Invalid Anycubic seam research encoding.") from exc
+    if len(lines) > 1_500_000:
+        raise WorkerError("Anycubic seam research G-code exceeds line limit.")
+    xyz = {"X": 0.0, "Y": 0.0, "Z": 0.0}
+    e = 0.0
+    absolute_xyz = absolute_e = True
+    role = ""
+    starts = {}
+    axes = re.compile(r"(?<!\\S)([XYZE])([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))(?=\\s|$)", re.I)
+    for rawline in lines:
+        instruction, _, comment = rawline.partition(";")
+        comment = comment.strip().lower()
+        if comment.startswith(("feature:", "type:")):
+            role = comment.partition(":")[2].strip()
+        command = instruction.strip().upper()
+        op = command.split(None, 1)[0] if command else ""
+        if op == "G90":
+            absolute_xyz = True
+        elif op == "G91":
+            absolute_xyz = False
+        elif op == "M82":
+            absolute_e = True
+        elif op == "M83":
+            absolute_e = False
+        elif op in ("G92", "G0", "G00", "G1", "G01"):
+            values = {key: float(value) for key, value in axes.findall(command)}
+            if any(not math.isfinite(value) for value in values.values()):
+                raise WorkerError("Nonfinite Anycubic seam research coordinates.")
+            before = xyz.copy()
+            for axis in xyz:
+                if axis in values:
+                    xyz[axis] = (values[axis] if absolute_xyz or op == "G92"
+                                 else xyz[axis] + values[axis])
+            delta = 0.0
+            if "E" in values:
+                delta = values["E"] - e if absolute_e else values["E"]
+                e = values["E"] if absolute_e or op == "G92" else e + values["E"]
+            if (op not in ("G1", "G01") or role not in ("outer wall", "external perimeter")
+                    or not 0 < delta < 1000
+                    or abs(before["Z"] - xyz["Z"]) > .00001
+                    or not 1 < xyz["Z"] < 19
+                    or math.hypot(xyz["X"]-before["X"], xyz["Y"]-before["Y"]) < .01
+                    or not all(64 <= position["X"] <= 86 and
+                               99 <= position["Y"] <= 121
+                               for position in (before, xyz))):
+                continue
+            starts.setdefault(round(xyz["Z"], 3), (before["X"], before["Y"]))
+    if len(starts) < 10:
+        raise WorkerError("Anycubic seam fixture lacks enough external-wall starts.")
+    right = sum(abs(x - 85) <= 1.5 for x, y in starts.values())
+    left = sum(abs(x - 65) <= 1.5 for x, y in starts.values())
+    return {"sampled_layers": len(starts), "right_face_starts": right,
+            "left_face_starts": left, "physical_seam_fidelity_verified": False}
+
