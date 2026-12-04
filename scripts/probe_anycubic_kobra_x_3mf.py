@@ -526,11 +526,13 @@ def probe_flush_matrix_controls(home, machine, process, candidates, version):
                     break
         if len(measurements) != 2:
             continue
-        effect = (
-            abs(measurements[80]["extrusion_length_mm"] -
-                measurements[260]["extrusion_length_mm"]) >= 20
-            or abs(measurements[80]["stationary_positive_e_mm"] -
-                   measurements[260]["stationary_positive_e_mm"]) >= 20)
+        from slicer_worker.anycubic_native_effects import native_directional_flush_effect
+        try:
+            effect = native_directional_flush_effect(measurements)
+        except ValueError as exc:
+            print("Anycubic directional flush A/B lacks valid measurements:",
+                  type(exc).__name__, flush=True)
+            effect = False
         print("Anycubic requested directional flush differential:",
               placement, effect, flush=True)
         if placement == "process":
