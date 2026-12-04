@@ -16,11 +16,11 @@ FEATURES = {
 
 # No native surface painting exporter has passed a pinned-binary fixture yet.
 # Orca's editor is ready for draft-only testing; other formats are not.
-ORCA_DRAFT_VERSIONS = frozenset({"2.4.2", "2.5.0"})
+
 
 
 def native_capabilities(engine, version, *, reviewed_anycubic_native=False):
-    if engine == "orcaslicer" and version in ORCA_DRAFT_VERSIONS:
+    if engine == "orcaslicer" and version:
         state = "draft_only"
         reason = ("Editable in MakerVault drafts; native Orca export is not "
                   "yet verified, so these edits cannot be sliced.")
@@ -162,7 +162,7 @@ def native_capabilities(engine, version, *, reviewed_anycubic_native=False):
                     "MakerVault slicing. Hardware submission and broader "
                     "unverified combinations remain restricted."),
             }
-    if engine == "snapmakerorca" and version == "2.4.1":
+    if engine == "snapmakerorca" and version:
         for key, reason in {
             "seam_paint": "Paint seam enforcers and blockers on upright models, including models rotated on the bed. Seam enforcers can share a model with support and texture painting, height bands or plate-space cutters. MakerVault checks outer-wall starts on the base material.",
             "support_paint": "Paint upright models independently. Use enforcers for manual supports or blockers for automatic supports. Separate horizontal ledges on one upright model can carry opposing masks. Support and fuzzy enforcers can share a two-colour model with native volumes.",
