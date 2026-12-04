@@ -354,7 +354,7 @@ class SlicerWorkerClientTests(SimpleTestCase):
         self.assertEqual(sent["prusa_offline_xl"]["tools"], independent)
         for change in (
             {"engine":"orcaslicer"},
-            {"version":"2.9.6"},
+            {"version":""},
             {"model_format":"stl"},
             {"prusa_offline_mmu":{"tools":[1,2],"tower":[float("nan"),150,0,250,210]}},
             {"prusa_offline_mmu":{"tools":[1,True],"tower":[55,150,0,250,210]}},
