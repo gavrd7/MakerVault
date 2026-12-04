@@ -201,6 +201,21 @@ def validate_modifier_fixture_3mf(data, *, allow_base_seam=False, allow_base_col
             raise WorkerError("Unexpected printable-part process override.")
     if not 1 <= printable_count <= 12 or not 1 <= regional_count <= 48:
         raise WorkerError("Native region model and modifier counts exceed the limits.")
+    if allow_base_colour:
+        # The source-local native A/B evidence covers exactly one painted
+        # printable part and one positive infill modifier. The painted
+        # negative volume failed its actual cutout test; do not promote it
+        # merely because the project archive has a valid modifier graph.
+        if (printable_count != 1 or regional_count != 1
+                or [part.get("subtype") for part in parts] !=
+                   ["normal_part", "modifier_part"]):
+            raise WorkerError(
+                "Anycubic painted modifier research permits one positive region only.")
+        region_settings = _metadata(parts[1], permitted={
+            "name", "matrix", "wall_loops", "sparse_infill_density"})
+        if "sparse_infill_density" not in region_settings or "wall_loops" in region_settings:
+            raise WorkerError(
+                "Anycubic painted modifier research requires positive infill density.")
     if plate.tag != "plate" or plate.attrib or len(plate) != 2:
         raise WorkerError("Native region project must contain one plate mapping.")
     marker, instance = plate
