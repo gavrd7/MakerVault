@@ -55,6 +55,8 @@ The source-review CI produces both patched Orca source trees, the original build
 ### Evidence required before approval
 
 - [ ] Audit the exact contents of both distributed AppImages and the inherited 2.5.0 container layer: list shipped libraries and other non-system components, their source revisions, copyright notices and applicable licences.
+
+  Initial extracted-payload inventories and concrete dependency gaps are now recorded in [the distributed binary audit](orca-distributed-binary-audit.md), with a second CI pass adding ELF linkage and packaged Python metadata; exact component source/notice correspondence remains open.
 - [ ] Match every shipped non-system component requiring corresponding source to a durable public source download, with a verifiable identity and build/install instructions; record exceptions justified as system libraries.
 - [ ] Verify all bundled artwork/font permissions or appropriate applicable notices; source equality alone is insufficient.
 - [ ] Execute the controlled source publication only after the above review, verify the public download and checksums for both versions, and link the immutable source assets from the corresponding binary release and runtime documentation.
