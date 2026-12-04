@@ -100,8 +100,35 @@ class NativeModifierProjectTests(SimpleTestCase):
         self.assertFalse(any(
             face.get("paint_color") is not None
             for face in region.findall(f"./{ns}mesh/{ns}triangles/{ns}triangle")))
-        # This check inspects only research source geometry, not G-code.
-        # Native command approval remains separate from the exporter.
+        # Exercise the actual worker's isolated candidate converter with
+        # the bytes produced by MakerVault's shared editor/export pipeline.
+        # No runtime submission flag is introduced by this contract test.
+        from slicer_worker.anycubic_native_project import pack_anycubic_project
+        printer = {"name": "Test machine", "printer_model": "Test model",
+                   "printable_height": "250", "nozzle_diameter": ["0.4"],
+                   "printable_area": ["0x0", "250x0", "250x250", "0x250"]}
+        process = {"name": "Test process"}
+        filaments = [
+            {"name": "Material A", "filament_type": ["PLA"],
+             "filament_diameter": ["1.75"], "filament_id": "PLA0",
+             "filament_colour": ["#7C7D7E"]},
+            {"name": "Material B", "filament_type": ["PLA"],
+             "filament_diameter": ["1.75"], "filament_id": "PLA1",
+             "filament_colour": ["#FADD4D"]},
+        ]
+        converted = pack_anycubic_project(
+            result, printer, process, filaments, version="2.0.0.7",
+            modifier_research=True, modifier_colour_research=True)
+        with zipfile.ZipFile(io.BytesIO(converted)) as native:
+            manifest = ET.fromstring(native.read("Metadata/model_settings.config"))
+            self.assertEqual(
+                [part.get("subtype") for part in
+                 manifest.find("object").findall("part")],
+                ["normal_part", "modifier_part"])
+            self.assertIn("Metadata/project_settings.config", native.namelist())
+        # Native executable G-code differential and independent physical
+        # feeder checks still gate production use.
+
 
     def test_modifier_respects_rotated_anisotropic_parent_and_bed_elevation(self):
         # A modifier follows the same local->bed transform as the preview,
