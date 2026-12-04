@@ -190,7 +190,12 @@ def prepare_multimaterial_plate(
         objects, printer_id=printer_id, tool_bindings=tool_bindings,
         maximum_tools=maximum_tools)
     builder = build_plate_3mf
-    if engine == "snapmakerorca" and any(obj.get("modifier_volumes") for obj in objects):
+    if engine in {"snapmakerorca", "anycubicslicernext"} and any(
+            obj.get("modifier_volumes") for obj in objects):
+        # Shared source-verified nonprinting-volume builder. Anycubic's
+        # native research conversion can now consume this exact output;
+        # execution admission still independently rejects mixed colour
+        # plus modifiers until its official native regional-effect gate.
         from .slicer_modifier_3mf import export_modifier_3mf_fixture
         builder = export_modifier_3mf_fixture
     project = builder(
