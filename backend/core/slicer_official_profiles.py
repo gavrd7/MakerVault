@@ -12,6 +12,8 @@ from .slicer_official_filter import narrow_catalogue, models_from_machines, fuzz
 from .slicer_filament_brand_filter import GENERIC_FILAMENT_BRAND, is_generic_filament_preset
 
 import requests
+import os
+from urllib.parse import urlsplit
 
 from .slicer_profiles import SlicerProfileError, _check_orca_json
 
@@ -45,10 +47,14 @@ class OfficialProfileError(ValueError):
 
 
 def _get_json(url, maximum):
+    headers = {"Accept": "application/json", "User-Agent": "MakerVault-OfficialProfileBrowser/1"}
+    token = os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip()
+    if token and urlsplit(url).netloc == "api.github.com" and urlsplit(url).scheme == "https":
+        headers["Authorization"] = "Bearer " + token
     try:
         response = requests.get(
             url, timeout=(3, 12), allow_redirects=False,
-            headers={"Accept": "application/json", "User-Agent": "MakerVault-OfficialProfileBrowser/1"},
+            headers=headers,
             stream=True,
         )
         try:
