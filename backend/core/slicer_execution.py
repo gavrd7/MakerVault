@@ -159,6 +159,23 @@ def _execution_printer_profile(printer_profile, resolved_printer, resolved_proce
     ).encode("utf-8")
 
 
+def approved_worker_image(environ=None):
+    """Use the immutable build approval for paired images, not Compose's tag."""
+    from pathlib import Path
+    env = os.environ if environ is None else environ
+    if env.get("MAKERVAULT_SLICER_INSTALLER_URL"):
+        try:
+            lines = Path("/app/slicer-image-approval").read_text(encoding="ascii").splitlines()
+        except FileNotFoundError:
+            lines = []
+        except (OSError, UnicodeError):
+            return "", ""
+        if len(lines) == 2 and any(lines):
+            return lines[0], lines[1]
+    return (env.get("MAKERVAULT_SLICER_WORKER_IMAGE", ""),
+            env.get("MAKERVAULT_SLICER_ENGINE_IMAGE_DIGEST", ""))
+
+
 def verified_installation(*, diagnostic=None):
     """Fail closed for each independently approved engine in the shared worker.
 
@@ -168,8 +185,7 @@ def verified_installation(*, diagnostic=None):
     """
     if diagnostic is not None:
         diagnostic["status"] = "configuration_invalid"
-    digest = os.environ.get("MAKERVAULT_SLICER_ENGINE_IMAGE_DIGEST", "")
-    image_ref = os.environ.get("MAKERVAULT_SLICER_WORKER_IMAGE", "")
+    image_ref, digest = approved_worker_image()
     if (
         not digest.startswith("sha256:") or len(digest) != 71
         or any(c not in "0123456789abcdef" for c in digest[7:])
