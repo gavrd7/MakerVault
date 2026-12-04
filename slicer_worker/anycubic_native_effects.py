@@ -5,6 +5,7 @@ browser inputs, and never as authorization for printer submission.
 """
 import json
 import re
+import math
 
 EFFECT_SUITE_NAMES = {
     "prime_tower_position": "anycubic-prime-tower-position",
