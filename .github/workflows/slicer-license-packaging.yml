@@ -1,0 +1,25 @@
+name: Verify slicer dependency licence packaging
+
+on:
+  pull_request:
+    paths:
+      - 'docker/licenses/ffmpeg-*'
+      - 'docker/licenses/python-3.12.13-LICENSE'
+      - 'Dockerfile'
+      - 'slicer_worker/Dockerfile.generic'
+      - 'slicer_worker/Dockerfile.bundle'
+      - 'slicer_worker/Dockerfile.bundle.dockerignore'
+      - 'scripts/check_slicer_license_assets.py'
+      - '.github/workflows/slicer-license-packaging.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-notices:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify byte-identical upstream licence texts and all image COPY rules
+        run: python3 scripts/check_slicer_license_assets.py
