@@ -109,3 +109,45 @@ class AnycubicWorkerContractTests(TestCase):
         self.assertTrue(_decode_payload(sample)["anycubic_region_seam_project"])
         with self.assertRaises(WorkerError):
             _decode_payload({**sample,"filament_profiles":[sample["filament_profile"]]*2})
+
+    def test_painted_positive_modifier_research_is_explicitly_scoped(self):
+        from slicer_worker.tests.test_anycubic_painted_modifier_validator import painted_modifier
+        sample = self.fixture()
+        sample.update({
+            "model_format": "3mf",
+            "anycubic_native_project": True,
+            "native_modifier_project": True,
+            "anycubic_painted_modifier_research": True,
+            "filament_profiles": [
+                sample["filament_profile"],
+                base64.b64encode(b'{"type":"filament","name":"Paint T1"}').decode(),
+            ],
+            "model": base64.b64encode(painted_modifier()).decode(),
+        })
+        decoded = _decode_payload(sample)
+        self.assertTrue(decoded["anycubic_painted_modifier_research"])
+        self.assertTrue(decoded["native_modifier_project"])
+        self.assertEqual(len(decoded["filament_profiles"]), 2)
+        # This is not the ordinary multi-material/modifier transport.
+        with self.assertRaises(WorkerError):
+            _decode_payload({k: v for k, v in sample.items()
+                             if k != "anycubic_painted_modifier_research"})
+        for changes in (
+            {"engine_version": "2.0.0.8"},
+            {"anycubic_painted_modifier_research": False},
+            {"native_modifier_project": False},
+            {"anycubic_region_seam_project": True},
+            {"filament_profiles": sample["filament_profiles"][:1]},
+            {"filament_profiles": sample["filament_profiles"] * 2},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(WorkerError):
+                _decode_payload({**sample, **changes})
+        with self.assertRaises(WorkerError):
+            _decode_payload({**sample,
+                "model": base64.b64encode(painted_modifier(negative=True)).decode()})
+        with self.assertRaises(WorkerError):
+            _decode_payload({**sample,
+                "model": base64.b64encode(painted_modifier(wall_only=True)).decode()})
+        with self.assertRaises(WorkerError):
+            _decode_payload({**sample, "engine": "orcaslicer",
+                             "engine_version": "2.5.0"})
