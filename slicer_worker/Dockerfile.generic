@@ -20,6 +20,8 @@ RUN sed -i -e 's|http://archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubu
       libjavascriptcoregtk-4.1-0 libopengl0 libglu1-mesa ca-certificates python3-defusedxml python3-cryptography \
       flatpak dbus-x11 \
     && rm -rf /var/lib/apt/lists/*
+COPY LICENSE THIRD_PARTY_NOTICES.md docs/development/orca-corresponding-source.md /opt/makervault-slicer/licenses/
+COPY frontend/src/assets/slicer-fonts/LICENSE /opt/makervault-slicer/licenses/slicer-fonts-LICENSE
 COPY --chown=10001:10001 slicer_worker/ /opt/makervault-slicer/slicer_worker/
 RUN python3 -m compileall -q /opt/makervault-slicer/slicer_worker && \
     test -f /opt/engines/manifest.json && \
