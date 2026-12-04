@@ -28,6 +28,13 @@ class InstallerTests(unittest.TestCase):
         installer.RELEASE_CACHE["items"] = []
         installer.RELEASE_CACHE["time"] = 0
         installer.RELEASE_CACHE["failed"] = False
+        # Generic catalogue tests must not access the independent official
+        # Anycubic publisher CDN. Exact-index / official-DEB tests exercise
+        # that origin separately with pinned fixtures.
+        origin = patch.object(installer, "discover_official_anycubic_versions",
+                              return_value=[])
+        origin.start()
+        self.addCleanup(origin.stop)
 
     def test_catalogue_refresh_is_coalesced_and_recovers(self):
         from urllib.error import URLError
