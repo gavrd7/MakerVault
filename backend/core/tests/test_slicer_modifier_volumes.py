@@ -194,6 +194,49 @@ class ModifierDraftContractTests(SimpleTestCase):
                         [{"modifier_volumes": [box()]}, {"modifier_volumes": []}],
                         engine=engine, version=version, settings={})
 
+    def test_anycubic_new_release_modifiers_require_exact_native_receipt(self):
+        from unittest.mock import patch
+
+        positive = box(coordinate_space="world",
+                       rotation_xyz_deg=[0, 0, 0],
+                       scale_xyz_percent=[100, 100, 100])
+        negative = box(kind="negative", settings={}, coordinate_space="world",
+                       rotation_xyz_deg=[0, 0, 0],
+                       scale_xyz_percent=[100, 100, 100])
+        for volume in (positive, negative):
+            single = [{"modifier_volumes": [volume]}]
+            with self.subTest(kind=volume["kind"]):
+                # A new installed executable alone cannot unlock native
+                # geometry, even when its version resembles 2.0.0.7.
+                with patch(
+                    "core.slicer_native_version_qualification.anycubic_native_3mf_qualified",
+                    return_value=False,
+                ):
+                    with self.assertRaisesRegex(ValueError, "acceptance"):
+                        validate_native_modifier_execution(
+                            single, engine="anycubicslicernext",
+                            version="2.0.0.8", settings={})
+                with patch(
+                    "core.slicer_native_version_qualification.anycubic_native_3mf_qualified",
+                    return_value=True,
+                ):
+                    self.assertTrue(validate_native_modifier_execution(
+                        single, engine="anycubicslicernext",
+                        version="2.0.0.8", settings={}))
+                    # Composite geometries still require independent genuine
+                    # two-object regional evidence; a 3MF receipt alone
+                    # must never lift that stronger gate.
+                    with self.assertRaisesRegex(ValueError, "Composite"):
+                        validate_native_modifier_execution(
+                            single + [{"modifier_volumes": []}],
+                            engine="anycubicslicernext",
+                            version="2.0.0.8", settings={})
+                    with self.assertRaisesRegex(ValueError, "multi-material"):
+                        validate_native_modifier_execution(
+                            single, engine="anycubicslicernext",
+                            version="2.0.0.8",
+                            settings={"multi_material_test": True})
+
     def test_free_negative_volume_and_assembly_identity_survive_sanitization(self):
         volume = box(kind="negative", settings={},
                      coordinate_space="world",
