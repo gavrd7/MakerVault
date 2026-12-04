@@ -30,4 +30,8 @@ def anycubic_display_environment(base):
     result.pop("XAUTHORITY", None)
     result["QT_QPA_PLATFORM"] = "xcb"
     result["GDK_BACKEND"] = "x11"
+    # Match the official installer's verified WebKit configuration. The
+    # vendor CLI may load WebKit even when invoked with --slice or --help.
+    # Disable DMA-BUF rendering in both staging and the isolated worker.
+    result["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
     return result
