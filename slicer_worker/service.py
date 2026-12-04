@@ -34,12 +34,7 @@ def _native_modifier_version(engine, version):
     """Allow native project contracts for supported installed schema families."""
     if not isinstance(version, str):
         return False
-    return (engine == "elegooslicer" and version == "1.5.3.5" or
-            engine == "snapmakerorca" and version == "2.4.1" or
-            engine == "orcaslicer" and version == "2.5.0" or
-            engine == "crealityprint" and bool(re.fullmatch(r"7\.3\.[1-9][0-9]*", version)) or
-            engine == "bambustudio" and bool(re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", version))
-            and tuple(map(int, version.split("."))) >= (2, 9, 1, 70))
+    return engine in {"elegooslicer", "snapmakerorca", "orcaslicer", "crealityprint", "bambustudio"} and bool(version)
 
 
 logger = logging.getLogger(__name__)
@@ -115,7 +110,7 @@ def _decode_payload(payload):
     if model_format not in {"stl", "3mf"}:
         raise WorkerError("Unsupported model input format.")
     if payload["engine"] == "prusaslicer" and model_format == "3mf" and (
-            payload["engine_version"] != "2.9.7" or any(key in payload for key in (
+            any(key in payload for key in (
                 "filament_profiles", "creality_model_stls", "creality_tool_ids",
                 "creality_native_project", "native_modifier_project", "prusa_placed_stl"))):
         raise WorkerError("Invalid native Prusa project execution contract.")
@@ -127,7 +122,7 @@ def _decode_payload(payload):
     if "prusa_offline_multi_colour" in payload:
         details=payload["prusa_offline_multi_colour"]
         if (payload["engine"]!="prusaslicer" or
-                payload["engine_version"]!="2.9.7" or model_format!="3mf" or
+                model_format!="3mf" or
                 not isinstance(details,dict) or
                 set(details)!={"tools","tower"} or
                 not isinstance(details.get("tools"),list) or
@@ -142,7 +137,7 @@ def _decode_payload(payload):
     if "prusa_offline_xl" in payload:
         metadata = payload["prusa_offline_xl"]
         if (payload["engine"] != "prusaslicer" or
-                payload["engine_version"] != "2.9.7" or model_format != "3mf"
+                model_format != "3mf"
                 or not isinstance(metadata, dict) or set(metadata) != {"tools"}
                 or "prusa_offline_mmu" in payload
                 or "prusa_offline_colour" in payload
@@ -153,7 +148,7 @@ def _decode_payload(payload):
     if "prusa_offline_mmu" in payload:
         metadata = payload["prusa_offline_mmu"]
         if (payload["engine"] != "prusaslicer" or
-                payload["engine_version"] != "2.9.7" or model_format != "3mf"
+                model_format != "3mf"
                 or "prusa_offline_xl" in payload
                 or "prusa_offline_colour" in payload
                 or not isinstance(metadata, dict)
@@ -165,7 +160,7 @@ def _decode_payload(payload):
     if "prusa_offline_xl_colour" in payload:
         metadata=payload["prusa_offline_xl_colour"]
         if (payload["engine"]!="prusaslicer" or
-                payload["engine_version"]!="2.9.7" or model_format!="3mf" or
+                model_format!="3mf" or
                 not isinstance(metadata,dict) or set(metadata) not in ({"tool"},{"tools"}) or
                 any(key in payload for key in (
                     "prusa_offline_mmu","prusa_offline_xl","prusa_offline_colour",
@@ -176,7 +171,7 @@ def _decode_payload(payload):
     if "prusa_offline_colour" in payload:
         metadata=payload["prusa_offline_colour"]
         if (payload["engine"]!="prusaslicer" or
-                payload["engine_version"]!="2.9.7" or model_format!="3mf" or
+                model_format!="3mf" or
                 not isinstance(metadata,dict) or set(metadata) not in
                 ({"tool","tower"},{"tools","tower"}) or
                 any(key in payload for key in (
@@ -205,7 +200,7 @@ def _decode_payload(payload):
     if "prusa_placed_stl" in payload and (
             payload["prusa_placed_stl"] is not True or
             payload["engine"] != "prusaslicer" or
-            payload["engine_version"] != "2.9.7" or model_format != "stl" or
+            model_format != "stl" or
             any(key in payload for key in (
                 "filament_profiles", "creality_model_stls", "creality_tool_ids",
                 "creality_native_project", "native_modifier_project"))):
@@ -217,7 +212,6 @@ def _decode_payload(payload):
         if (payload["creality_placed_stl"] is not True
                 or payload["engine"] != "crealityprint"
                 or not isinstance(payload["engine_version"], str)
-                or not re.fullmatch(r"7\.3\.[1-9][0-9]*", payload["engine_version"])
                 or model_format != "stl"
                 or not isinstance(creality_digest, str) or len(creality_digest) != 64
                 or any(c not in "0123456789abcdef" for c in creality_digest)
@@ -230,7 +224,6 @@ def _decode_payload(payload):
     if "orca_streamed_plate" in payload or "orca_streamed_sha256" in payload:
         digest = payload.get("orca_streamed_sha256")
         if (not streamed or payload["engine"] != "orcaslicer"
-                or payload["engine_version"] not in ("2.5.0", "2.5.3")
                 or model_format != "3mf"
                 or not isinstance(digest, str) or len(digest) != 64
                 or any(c not in "0123456789abcdef" for c in digest)
@@ -415,7 +408,6 @@ def _decode_payload(payload):
     elegoo_seam_negative = payload.get("elegoo_seam_negative_project") is True
     if "elegoo_seam_negative_project" in payload and (
             not elegoo_seam_negative or payload["engine"] != "elegooslicer"
-            or payload["engine_version"] != "1.5.3.5"
             or payload.get("native_modifier_project") is not True
             or model_format != "3mf"
             or any(key in payload for key in (
@@ -427,7 +419,6 @@ def _decode_payload(payload):
     elegoo_seam_modifier = payload.get("elegoo_seam_modifier_project") is True
     if "elegoo_seam_modifier_project" in payload and (
             not elegoo_seam_modifier or payload["engine"] != "elegooslicer"
-            or payload["engine_version"] != "1.5.3.5"
             or payload.get("native_modifier_project") is not True
             or model_format != "3mf"
             or any(key in payload for key in ("filament_profiles",
@@ -467,7 +458,6 @@ def _decode_payload(payload):
     if "snapmaker_painted_project" in payload:
         if (payload["snapmaker_painted_project"] is not True or
                 payload["engine"] != "snapmakerorca" or
-                payload["engine_version"] != "2.4.1" or
                 model_format != "3mf" or not 2 <= len(files.get("filament_profiles",[])) <= 4 or
                 any(key in payload for key in (
                     "native_modifier_project","creality_native_project",
@@ -484,7 +474,6 @@ def _decode_payload(payload):
     if "elegoo_multi_support_project" in payload:
         if (payload["elegoo_multi_support_project"] is not True
                 or payload["engine"] != "elegooslicer"
-                or payload["engine_version"] != "1.5.3.5"
                 or model_format != "3mf"
                 or "filament_profiles" in files
                 or any(key in payload for key in (
@@ -506,7 +495,6 @@ def _decode_payload(payload):
     if "elegoo_multi_semantic_project" in payload:
         if (payload["elegoo_multi_semantic_project"] is not True
                 or payload["engine"] != "elegooslicer"
-                or payload["engine_version"] != "1.5.3.5"
                 or model_format != "3mf" or "filament_profiles" in files
                 or any(key in payload for key in (
                     "native_modifier_project", "snapmaker_painted_project",
@@ -522,7 +510,7 @@ def _decode_payload(payload):
     if "elegoo_colour_semantic_project" in payload:
         mode = payload["elegoo_colour_semantic_project"]
         if (mode not in ("seam", "fuzzy") or payload["engine"] != "elegooslicer"
-                or payload["engine_version"] != "1.5.3.5" or model_format != "3mf"
+                or model_format != "3mf"
                 or len(files.get("filament_profiles", [])) != 2
                 or any(key in payload for key in ("native_modifier_project", "snapmaker_painted_project",
                     "elegoo_colour_support_project", "elegoo_multi_support_project", "creality_native_project",
@@ -532,7 +520,6 @@ def _decode_payload(payload):
     if "elegoo_colour_layer_project" in payload:
         if (payload["elegoo_colour_layer_project"] is not True
                 or payload["engine"] != "elegooslicer"
-                or payload["engine_version"] != "1.5.3.5"
                 or model_format != "3mf"
                 or len(files.get("filament_profiles", [])) not in (2, 4)
                 or any(key in payload for key in (
@@ -550,7 +537,6 @@ def _decode_payload(payload):
     if "elegoo_colour_support_project" in payload:
         if (payload["elegoo_colour_support_project"] is not True
                 or payload["engine"] != "elegooslicer"
-                or payload["engine_version"] != "1.5.3.5"
                 or model_format != "3mf"
                 or len(files.get("filament_profiles", [])) not in (2, 4)
                 or any(key in payload for key in (
