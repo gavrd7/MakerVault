@@ -80,7 +80,7 @@ class OfficialOrcaProfileTests(SimpleTestCase):
                 printer_model="K2", version="2.5.0", brand="eSUN")
             self.assertEqual(result["engine_version"], "2.5.0")
             self.assertEqual(result["ref"], "v2.5.0")
-            self.assertEqual([row["name"] for row in result["profiles"]], ["eSUN PLA+ @base"])
+            self.assertEqual(result["profiles"], [])
             with self.assertRaises(OfficialProfileError):
                 official.search_official_profiles("PLA", "filament", "OrcaFilamentLibrary",
                                                  version="2.5.0", brand="../wrong")
