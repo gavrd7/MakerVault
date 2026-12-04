@@ -421,7 +421,7 @@ def audit_anycubic_cube_seam_starts(raw):
     absolute_xyz = absolute_e = True
     role = ""
     starts = {}
-    axes = re.compile(r"(?<!\\S)([XYZE])([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))(?=\\s|$)", re.I)
+    axes = re.compile(r"(?<!\S)([XYZE])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=\s|$)", re.I)
     for rawline in lines:
         instruction, _, comment = rawline.partition(";")
         comment = comment.strip().lower()
