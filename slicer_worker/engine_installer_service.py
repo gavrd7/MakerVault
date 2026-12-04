@@ -1097,12 +1097,15 @@ def _install_official_prusa(op_id, release):
         ensure_flathub(STORE)
         # Select and verify the same current published commit that the
         # authenticated catalogue offered before starting any installation.
-        published = discover_official_prusa_versions(STORE)
-        if not any(
-                item["version"] == version
-                and item["bundle_sha256"] == release["bundle_sha256"]
-                for item in published):
+        from .prusa_flatpak_distribution import parse_official_prusa_release
+        published = parse_official_prusa_release(run_flatpak(STORE, [
+            "remote-info", "--commit=" + release["bundle_sha256"],
+            "flathub", "com.prusa3d.PrusaSlicer"], timeout=90))
+        if (published["version"] != version
+                or published["bundle_sha256"] != release["bundle_sha256"]):
             raise ValueError("Official Prusa release changed since selection.")
+        _write_operation(op_id, status="downloading", progress=10,
+                         message="Downloading official Prusa application and GNOME runtime")
         run_flatpak(STORE, [
             "install", "--noninteractive", "--assumeyes",
             "flathub", "com.prusa3d.PrusaSlicer"], timeout=1200)
@@ -1110,6 +1113,8 @@ def _install_official_prusa(op_id, release):
         # exists in this private installer home. Explicitly deploy the
         # requested signed commit for BOTH upgrades and downgrades.
         # This preserves each previously staged MakerVault engine version.
+        _write_operation(op_id, status="downloading", progress=45,
+                         message="Deploying selected signed Prusa release")
         run_flatpak(STORE, [
             "update", "--noninteractive", "--assumeyes",
             "--commit=" + release["bundle_sha256"],
