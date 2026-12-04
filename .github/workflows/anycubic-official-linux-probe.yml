@@ -94,3 +94,29 @@ jobs:
           path: anycubic-official-native-evidence.json
           if-no-files-found: ignore
           retention-days: 14
+
+  community-feature-diagnostic:
+    # Research only: this immutable third-party repack is NOT an approved
+    # install source. No credentials, publishing, or official evidence receipt.
+    if: github.event_name != 'workflow_dispatch' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare headless runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libgtk-3-0t64 libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 libgstreamer-plugins-base1.0-0 libopengl0 libglu1-mesa libtiff6
+      - name: Extract pinned research-only executable
+        run: |
+          curl -fL --retry 2 --max-time 180 -o slicer.AppImage https://github.com/MineTech13/anycubic-slicer-next/releases/download/v2.0.0.7/AnycubicSlicer-2.0.0.7-x86_64.AppImage
+          echo 'df56cbca6ff6a2b7c148b03e717e345ec2744285e4b841d7afc83ce8344ab5bf  slicer.AppImage' | sha256sum -c
+          chmod +x slicer.AppImage
+          ./slicer.AppImage --appimage-extract > /dev/null
+          test -x squashfs-root/AppRun
+      - name: Run native feature experiments (not publisher qualification)
+        env:
+          PYTHONPATH: .
+        run: python3 scripts/probe_anycubic_kobra_x_3mf.py
