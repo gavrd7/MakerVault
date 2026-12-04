@@ -576,8 +576,7 @@ def _validate_plate_execution(job):
     # behind the user's back. Support mixing remains unqualified.
     from .slicer_snapmaker_adapter import independent_layer_schedules
     anycubic_group = (
-        anycubic_qualified and job.engine_version == "2.0.0.7"
-        and len(objects) == 2 and settings.get("multi_material_test") is True
+        anycubic_qualified and len(objects) == 2 and settings.get("multi_material_test") is True
         and all((row.get("colour_paint") or {}).get("regions")
                 and not (row.get("support_paint") or {}).get("regions")
                 and not row.get("modifier_volumes")
@@ -1537,7 +1536,8 @@ def process_queued_job(job_id):
                 try:
                     profiles[2] = map_anycubic_native_semantics(
                         profiles[2], plate, multi_model_qualified=(
-                            job.engine_version == "2.0.0.7" and is_multi_test and len(plate) == 2))
+                            anycubic_native_3mf_qualified(job.engine_version)
+                            and is_multi_test and len(plate) == 2))
                 except ValueError as exc:
                     raise SlicerExecutionError(str(exc)) from exc
             # Orca CLI otherwise exits 205 without identifying the conflicting
