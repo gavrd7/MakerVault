@@ -186,3 +186,14 @@ test("known printer models are preselected only when unambiguous across all engi
   assert.equal(suggestOfficialModel({model:"Voron 2.4"}, ["Voron 2.4"]), "Voron 2.4");
   assert.equal(suggestOfficialModel(null, creality), "");
 });
+
+
+test("filament search defaults to the selected model for every engine", async () => {
+  const { defaultOfficialModelFilter } = await import("../src/components/slicerProfileSuggestions.js");
+  for (const model of ["K1", "K2 Plus", "X1 Carbon", "MK4S", "U1", "Centauri Carbon 2"]) {
+    assert.equal(defaultOfficialModelFilter("filament", {model, name:"Workshop printer"}), model);
+  }
+  assert.equal(defaultOfficialModelFilter("printer", {model:"K1"}), "");
+  assert.equal(defaultOfficialModelFilter("process", {model:"K1"}), "");
+  assert.equal(defaultOfficialModelFilter("filament", null), "");
+});

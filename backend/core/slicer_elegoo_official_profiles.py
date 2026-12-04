@@ -3,6 +3,7 @@ from functools import lru_cache
 from pathlib import PurePosixPath
 
 from .slicer_official_filter import narrow_catalogue, models_from_machines, fuzzy_name_match
+from .slicer_official_filter import is_internal_official_preset
 from .slicer_official_profiles import OfficialProfileError, _get_json
 from .slicer_official_release_resolver import resolve_official_release
 
@@ -138,7 +139,7 @@ def search_elegoo_profiles(query, kind, vendor="Elegoo", printer_model=None, *, 
     if not isinstance(query, str) or len(query.strip()) > 80:
         raise OfficialProfileError("Search terms must be 80 characters or fewer.")
     candidates = [(name, path) for name, path in _entries(kind, vendor, version)
-                  if not query.strip() or fuzzy_name_match(name, query.strip().casefold())]
+                  if not is_internal_official_preset(name, path) and (not query.strip() or fuzzy_name_match(name, query.strip().casefold()))]
     if printer_model:
         candidates = narrow_catalogue(candidates, kind, printer_model)
     return {

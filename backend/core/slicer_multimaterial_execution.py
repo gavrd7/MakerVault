@@ -53,9 +53,6 @@ def plan_native_multimaterial(job, *, settings=None):
         # mapping or printer submission is inferred from support_mms.
         from .slicer_elegoo_adapter import native_canvas_topology
         from .slicer_native_resolution import resolved_native_profile
-        if job.engine_version != "1.5.3.5":
-            raise MaterialRoutingError(
-                "This Elegoo version has not passed native CANVAS slicing qualification.")
         try:
             topology = native_canvas_topology(
                 resolved_native_profile(job.printer_profile))

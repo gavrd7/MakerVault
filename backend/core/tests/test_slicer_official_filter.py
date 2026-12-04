@@ -91,3 +91,24 @@ class SlotProfileDiscoveryTests(SimpleTestCase):
                                        material="PLA", manufacturer="Sunlu",
                                        catalogue_vendor="OrcaFilamentLibrary")
         self.assertEqual([name for name, _ in found], ["Sunlu PLA Silk @System"])
+
+
+class InternalOfficialPresetTests(SimpleTestCase):
+    def test_dependency_filter_preserves_generic_and_machine_presets(self):
+        from core.slicer_official_filter import selectable_catalogue
+        hidden = [
+            ("fdm_process_common", "process/fdm_process_common.json"),
+            ("fdm_process_creality_common_0_2", "process/fdm_process_creality_common_0_2.json"),
+            ("Generic PLA @BBL base", "filament/parent.json"),
+            ("Generic PETG", "filament/base/petg.json"),
+            ("*common*", "PrusaResearch.ini"),
+            ("Machine template", "machine/template.json"),
+        ]
+        visible = [
+            ("Generic PLA", "filament/generic.json"),
+            ("Generic PLA @System", "filament/system.json"),
+            ("0.20mm Standard @Creality K1", "process/standard.json"),
+            ("Prusa MK4", "PrusaResearch.ini"),
+        ]
+        self.assertEqual(selectable_catalogue(hidden + visible), visible)
+        self.assertEqual(models_from_machines([hidden[0], visible[-1]]), ["Prusa MK4"])

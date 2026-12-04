@@ -83,7 +83,7 @@ class SharedFilamentCatalogueTests(SimpleTestCase):
         self.assertTrue(all(row["name"].startswith("Generic PLA")
                             for row in result["profiles"]))
 
-    def test_generic_elegoo_search_includes_generic_base_and_vendor_presets(self):
+    def test_generic_elegoo_search_excludes_base_and_keeps_vendor_presets(self):
         from core import slicer_elegoo_official_profiles as elegoo
 
         def fake_search(query, kind, vendor, **kwargs):
@@ -110,10 +110,10 @@ class SharedFilamentCatalogueTests(SimpleTestCase):
             result = search_native_filaments(
                 "elegooslicer", brand="Generic", version="1.5.3.5")
 
-        self.assertEqual(result["total_matches"], 2)
+        self.assertEqual(result["total_matches"], 1)
         self.assertCountEqual([row["vendor"] for row in result["profiles"]],
-                              ["Elegoo", "OrcaFilamentLibrary"])
-        self.assertIn("filament/base/Generic PLA.json",
+                              ["Elegoo"])
+        self.assertNotIn("filament/base/Generic PLA.json",
                       [row["sub_path"] for row in result["profiles"]])
 
     def test_orca_generic_filters_upstream_names_across_vendor_and_library(self):
@@ -139,9 +139,9 @@ class SharedFilamentCatalogueTests(SimpleTestCase):
             result = official.search_all_official_filaments(
                 brand="Generic", version="2.5.0")
 
-        self.assertEqual(result["total_matches"], 2)
+        self.assertEqual(result["total_matches"], 1)
         self.assertCountEqual([row["vendor"] for row in result["profiles"]],
-                              ["Creality", "OrcaFilamentLibrary"])
+                              ["Creality"])
         self.assertTrue(all("Generic" in row["name"] for row in result["profiles"]))
 
     def test_preserves_vendor_identity_through_shared_prusa_search(self):

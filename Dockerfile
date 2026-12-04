@@ -14,7 +14,7 @@ ARG GO2RTC_VERSION=1.9.14
 
 # Populated by the v1.7 release workflow after the combined slicer image
 # has been published. These are public, immutable release identities, not secrets.
-# Developers can still opt into explicit overrides via their private .env.
+# Deployment tags may be overridden by Compose; preserve the build approval separately.
 ARG MAKERVAULT_SLICER_WORKER_IMAGE=""
 ARG MAKERVAULT_SLICER_ENGINE_IMAGE_DIGEST=""
 ENV MAKERVAULT_SLICER_WORKER_IMAGE=${MAKERVAULT_SLICER_WORKER_IMAGE} \
@@ -65,6 +65,9 @@ RUN set -eux; \
     /usr/local/bin/go2rtc -version
 
 WORKDIR /app
+# Store the build-approved identity independently of Compose env_file values.
+RUN printf '%s\n%s\n' "$MAKERVAULT_SLICER_WORKER_IMAGE" "$MAKERVAULT_SLICER_ENGINE_IMAGE_DIGEST" > /app/slicer-image-approval \
+    && chmod 0444 /app/slicer-image-approval
 COPY requirements.txt ./requirements.txt
 # The Python base image can carry preinstalled packaging libraries. Remove them
 # explicitly before installing MakerVault's audited runtime floors so scanners do

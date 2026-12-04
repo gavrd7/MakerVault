@@ -9,6 +9,7 @@ import HttpsCertificatePanel from "./HttpsCertificatePanel";
 import ApiKeysPanel from "./ApiKeysPanel";
 import ConnectedDevicesPanel from "./ConnectedDevicesPanel";
 import CrealityMaterialDatabaseSettings from "./CrealityMaterialDatabaseSettings";
+import {GitHubTokenSettings} from "./GitHubTokenSettings";
 import HomeAssistantSettings from "./HomeAssistantSettings";
 
 const EXPERIMENTAL_PRINTER_CAPABILITIES = {
@@ -519,6 +520,7 @@ export default function SettingsPage({ config, onBackupStarted, onOpenPrinterCon
       </div>
       <div className="printingIntegrationGrid settingsIntegrationGrid">
         <HomeAssistantSettings />
+        {config?.is_superuser && <GitHubTokenSettings />}
         {integrations.filter(item => item.provider !== "homeassistant").map(item => {
           const statusTone = item.status === "connected" ? "good" : item.status === "error" || item.status === "disconnected" ? "danger" : ["planned", "experimental"].includes(item.status) ? "accent" : "neutral";
           const supported = item.can_sync;

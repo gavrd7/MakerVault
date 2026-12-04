@@ -97,6 +97,7 @@ services:
     environment:
       SLICER_WORKER_TOKEN: ${MAKERVAULT_SLICER_WORKER_TOKEN:?Set a unique worker token in .env}
       SLICER_INSTALLER_TOKEN: ${MAKERVAULT_SLICER_INSTALLER_TOKEN:?Set a different installer token in .env}
+      MAKERVAULT_GITHUB_TOKEN: ${MAKERVAULT_GITHUB_TOKEN:-}
       SLICER_ENGINES_JSON: '${SLICER_ENGINES_JSON:-{}}'
     networks:
       makervault:

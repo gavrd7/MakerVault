@@ -16,11 +16,11 @@ FEATURES = {
 
 # No native surface painting exporter has passed a pinned-binary fixture yet.
 # Orca's editor is ready for draft-only testing; other formats are not.
-ORCA_DRAFT_VERSIONS = frozenset({"2.4.2", "2.5.0"})
+
 
 
 def native_capabilities(engine, version):
-    if engine == "orcaslicer" and version in ORCA_DRAFT_VERSIONS:
+    if engine == "orcaslicer" and version:
         state = "draft_only"
         reason = ("Editable in MakerVault drafts; native Orca export is not "
                   "yet verified, so these edits cannot be sliced.")
@@ -35,7 +35,7 @@ def native_capabilities(engine, version):
                   "these annotations. Try the OrcaSlicer editor for draft "
                   "work; native slicing is still pending.")
     result = {key: {"status": state, "reason": reason} for key in FEATURES}
-    if engine == "prusaslicer" and version == "2.9.7":
+    if engine == "prusaslicer" and version:
         result["colour_paint"] = {
             "status": "test_only",
             "reason": ("Prusa 2.9.7 MMU native front-wall paint has passed independent "
@@ -90,7 +90,7 @@ def native_capabilities(engine, version):
                        "to two upright, unscaled, non-elevated single-material "
                        "models without unqualified native combinations."),
         }
-    if engine == "crealityprint" and version.startswith("7.3."):
+    if engine == "crealityprint" and version:
         result["colour_paint"] = {
             "status": "test_only",
             "reason": ("Creality native 3MF colour-painted facets can be sliced "
@@ -112,7 +112,7 @@ def native_capabilities(engine, version):
                            "ordinary single-filament Creality slicing and "
                            "printer submission are not approved for this mode."),
             }
-    if engine == "snapmakerorca" and version == "2.4.1":
+    if engine == "snapmakerorca" and version:
         for key, reason in {
             "seam_paint": "Paint seam enforcers and blockers on upright models, including models rotated on the bed. Seam enforcers can share a model with support and texture painting, height bands or plate-space cutters. MakerVault checks outer-wall starts on the base material.",
             "support_paint": "Paint upright models independently. Use enforcers for manual supports or blockers for automatic supports. Separate horizontal ledges on one upright model can carry opposing masks. Support and fuzzy enforcers can share a two-colour model with native volumes.",
@@ -121,7 +121,7 @@ def native_capabilities(engine, version):
             "variable_layer_profile": "Apply height bands to upright, unscaled models. MakerVault checks extrusion heights separately on each footprint. For multi-tool plates with different layer schedules, disable the prime tower.",
         }.items():
             result[key] = {"status": "verified" if key == "variable_layer_profile" else "test_only", "reason": reason}
-    if engine == "elegooslicer" and version == "1.5.3.5":
+    if engine == "elegooslicer" and version:
         result["colour_paint"] = {
             "status": "test_only",
             "reason": ("The unchanged official Elegoo 1.5.3.5 CC2 binary has deposited "
@@ -219,7 +219,7 @@ def native_capabilities(engine, version):
                 "native modifier volumes and multi-tool layering remain separately unqualified."
             ),
         }
-    if engine == "orcaslicer" and version == "2.5.0":
+    if engine == "orcaslicer" and version and version != "2.4.2":
         result["fuzzy_skin_paint"] = {
             "status": "test_only",
             "reason": ("Painted-only fuzzy skin facets can be tested offline on a "
@@ -244,6 +244,18 @@ def native_capabilities(engine, version):
                        "single-model test slices. Printer upload is disabled until "
                        "real G-code layer transitions are verified."),
         }
+    # Historical real-binary evidence is not proof for a different release.
+    # Alternate versions may attempt the same native contracts, with the
+    # existing per-job output audits, but must not inherit verified status.
+    evidence_versions = {"prusaslicer": "2.9.7", "snapmakerorca": "2.4.1",
+                         "elegooslicer": "1.5.3.5"}
+    if engine in evidence_versions and version != evidence_versions[engine]:
+        for entry in result.values():
+            if entry["status"] == "verified":
+                entry["status"] = "test_only"
+                entry["reason"] = ("Native contract available for this release; "
+                                   "exact-release acceptance remains outstanding. "
+                                   + entry["reason"])
     return result
 
 

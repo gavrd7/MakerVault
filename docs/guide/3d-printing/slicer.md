@@ -1,16 +1,16 @@
 # MakerVault Slicer
 
-MakerVault Slicer provides a browser-based preparation, slicing and G-code review workspace in your self-hosted MakerVault installation. **MakerVault v1.7.5 includes OrcaSlicer, Creality Print, Bambu Studio, PrusaSlicer, Snapmaker Orca and Elegoo Slicer**, all installed independently through the same verified native engine manager. You can choose an engine without changing the printer's manufacturer: a Creality printer, for example, can use a compatible native profile in more than one engine.
+MakerVault Slicer provides a browser-based preparation, slicing and G-code review workspace in your self-hosted MakerVault installation. **MakerVault v1.7.6 includes OrcaSlicer, Creality Print, Bambu Studio, PrusaSlicer, Snapmaker Orca and Elegoo Slicer**, all installed independently through the same verified native engine manager. You can choose an engine without changing the printer's manufacturer: a Creality printer, for example, can use a compatible native profile in more than one engine.
 
 The slicer is **optional to deploy**, but it is part of MakerVault's feature set. Printer inventory, filament and spools, live monitoring, saved G-code and print submission remain available even when the worker is not installed.
 
 For the basic host installation see [Install MakerVault](../getting-started/install.md). This chapter covers slicer setup and everyday use. [Printers and filament](../using/printing.md) and [Models](../using/models.md) cover the related libraries.
 
-## Platform compatibility (v1.7.5)
+## Platform compatibility
 
-**The published MakerVault Slicer container supports Linux AMD64 (x86-64) only in v1.7.5.** This refers to the Linux container architecture, not necessarily the host operating system. It can run on x86-64 Linux and on x86-64 Windows or Intel macOS hosts using Docker Desktop with Linux containers (subject to host validation). Native Windows/macOS slicer container images are not provided.
+**The published MakerVault Slicer container supports Linux AMD64 (x86-64) only in v1.7.6.** This refers to the Linux container architecture, not necessarily the host operating system. It can run on x86-64 Linux and on x86-64 Windows or Intel macOS hosts using Docker Desktop with Linux containers (subject to host validation). Native Windows/macOS slicer container images are not provided.
 
-**ARM64 is not a supported native slicer architecture for v1.7.5**, including ARM64 Linux servers, Raspberry Pi and Apple Silicon. Docker emulation is not a tested or supported workaround. The **main MakerVault application image** is published for both AMD64 and ARM64, but an ARM64 host cannot run the complete default four-container stack natively while the slicer remains AMD64-only. For ARM64 deployments, the slicer must be excluded or run on a separate compatible AMD64 machine; this release does not provide a tested, supported ARM64-only Compose procedure. Other MakerVault features do not depend on successful slicer startup.
+**ARM64 is not a supported native slicer architecture for v1.7.6**, including ARM64 Linux servers, Raspberry Pi and Apple Silicon. Docker emulation is not a tested or supported workaround. The **main MakerVault application image** is published for both AMD64 and ARM64, but an ARM64 host cannot run the complete default four-container stack natively while the slicer remains AMD64-only. For ARM64 deployments, the slicer must be excluded or run on a separate compatible AMD64 machine; this release does not provide a tested, supported ARM64-only Compose procedure. Other MakerVault features do not depend on successful slicer startup.
 
 Native ARM64 slicer support may be added in a later release only after verified engine binaries and integration tests are available.
 
@@ -20,13 +20,13 @@ Native ARM64 slicer support may be added in a later release only after verified 
 
 ## Release discovery and availability
 
-The engine manager discovers upstream releases in the background and coalesces concurrent refreshes. Previously verified release entries remain available during temporary provider outages; installed engine inventory is reported separately. An unavailable catalogue or worker does not mean engines have been uninstalled.
+The engine manager discovers upstream releases in the background and coalesces concurrent refreshes. Verified catalogue metadata is cached persistently and refreshed after provider-specific backoff. An optional GitHub token is configurable in Settings or the engine manager; the environment variable `MAKERVAULT_GITHUB_TOKEN` takes precedence. Anonymous operation remains supported. Previously verified release entries remain available during temporary provider outages; installed engine inventory is reported separately. An unavailable catalogue or worker does not mean engines have been uninstalled.
 
-## Introduced in v1.7.4
+## Native engine and profile management
 
-The latest release adds merged [Snapmaker Orca #218](https://github.com/gavrd7/MakerVault/pull/218), [Elegoo Slicer #220](https://github.com/gavrd7/MakerVault/pull/220), [reviewed OrcaSlicer 2.5.3 #222](https://github.com/gavrd7/MakerVault/pull/222), and [Prusa Flathub distribution #223](https://github.com/gavrd7/MakerVault/pull/223), with the [manual reviewed-binary publication flow #224](https://github.com/gavrd7/MakerVault/pull/224) and [Compose service consistency #219](https://github.com/gavrd7/MakerVault/pull/219). The official profile browser opens without waiting for a redundant installer query when the active version is already known, suggests the real native model for a known printer, and exposes **Generic** as a cross-manufacturer native filament search filter rather than an invented vendor. Installing, switching or removing an engine refreshes the active version, capabilities and saved profiles automatically.
+Engine installation, activation and removal refresh active versions, capabilities and saved profiles. Official profile search suggests a matching native machine, hides internal parent presets while resolving their inheritance, and prefills the editable printer model filter for filament searches. Generic searches genuine upstream presets.
 
-These improvements were verified on staging for OrcaSlicer 2.5.3 (including rollback to 2.5.0, cross-engine catalogue behaviour and K2 G-code generation). Other engine/version combinations remain subject to their own native compatibility restrictions, and software validation does not certify physical printer actions. Read the [v1.7.4 release and upgrade guide](https://github.com/gavrd7/MakerVault/blob/main/docs/V1_7_4_RELEASE_GUIDE.md).
+Native adapters are shared across compatible installed releases. Exact binary and profile identity, native feature constraints and per-job output audits still apply; evidence from an earlier release is not proof of hardware or later-release compatibility.
 
 ## Improvements included in v1.7.3
 
@@ -77,7 +77,7 @@ sudo docker compose up -d
 sudo docker compose ps
 ```
 
-**Important:** The v1.7.5 release automatically publishes the separate combined GHCR slicer image before the main image, and bakes the reviewed slicer digest into the main application image. The slicer still requires verified native engine identities; it cannot be deployed securely with placeholder tokens or example checksums. The old standalone staging and production Compose overlays have been retired; existing staging operators must review their private settings and volumes before switching to this one-file deployment. Use the release-matched combined `makervault-slicer:1.7.5` image; the older `0.1.0` image is incompatible. No manual slicer-image publishing or digest copy/paste is needed for normal installations. Do not substitute the older image or build one locally as part of routine installation.
+**Important:** The v1.7.6 release automatically publishes the separate combined GHCR slicer image before the main image, and bakes the reviewed slicer digest into the main application image. The slicer still requires verified native engine identities; it cannot be deployed securely with placeholder tokens or example checksums. The old standalone staging and production Compose overlays have been retired; existing staging operators must review their private settings and volumes before switching to this one-file deployment. Use the release-matched combined `makervault-slicer:1.7.6` image; the older `0.1.0` image is incompatible. No manual slicer-image publishing or digest copy/paste is needed for normal installations. Do not substitute the older image or build one locally as part of routine installation.
 
 ### Choose where slicer engines are stored
 
@@ -107,7 +107,7 @@ For the exact qualified shapes, independent native auditors must still pass on e
 
 Open **MakerVault Slicer** and select **View engine installations** (or its equivalent engine-management action). Administrators can review installed and available versions, choose an engine and request an explicit **Install**, **Update**, **Switch** to an approved installed version, or **Uninstall**.
 
-| Engine | Native integration in v1.7.4 |
+| Engine | Native integration |
 | --- | --- |
 | **OrcaSlicer 2.5.0 / reviewed 2.5.3** | Integrated native slicing, official profiles and supported painting; reviewed 2.5.3 compatibility AppImage with exact checksum, independent 2.5.0 rollback, and real K1/K2 G-code and modifier validation |
 | **Creality Print** | Integrated native slicing, Creality profiles and supported multi-material/painting functions |

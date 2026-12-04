@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {apiFetch} from "../api";
+import {GitHubTokenSettings} from "./GitHubTokenSettings";
 import {SlicerEngineLogo} from "./SlicerEngineChoices";
 
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);
@@ -178,8 +179,10 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
         : state.installer_configured ? "Installer unreachable. Check service connectivity; installed engines have not been removed."
         : "Installer not configured on this server."}</p>
       {state?.catalogue_status === "refreshing" && <p role="status">Checking official releases… verified packages will appear as they become available.</p>}
-      {state?.catalogue_status === "unavailable" && <p role="alert">Release catalogue temporarily unavailable. Existing installed versions remain accessible.</p>}
+      {state?.github_retry_at && <p role="status">GitHub API rate limit reached. Previously verified releases remain usable. MakerVault will retry automatically after {new Date(state.github_retry_at * 1000).toLocaleTimeString()}.</p>}
+      {!state?.github_retry_at && state?.catalogue_status === "unavailable" && <p role="alert">Release catalogue temporarily unavailable. Existing installed versions remain accessible.</p>}
       {state?.catalogue_status === "empty" && <p role="status">No release packages returned. Check upstream availability or retry later.</p>}
+      {state?.can_manage_github_token && <GitHubTokenSettings state={state} onChanged={refresh} />}
       {operation && <p role="status"><strong>{operation.engine} {operation.version}</strong> ·
         {" "+operation.action+" · "+operation.status+" · "+operation.progress+"%"}
         {operation.message && " · "+operation.message}</p>}

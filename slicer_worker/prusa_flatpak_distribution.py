@@ -8,12 +8,14 @@ is never allowed to choose a remote, a URL or a version-specific command.
 from __future__ import annotations
 
 import os
+import logging
 from pathlib import Path
 import re
 import subprocess
 
 from .prusa_flatpak_identity import APP_REF, APP_ID, COLLECTION
 
+LOGGER = logging.getLogger(__name__)
 FLATHUB_REPO = "https://dl.flathub.org/repo/flathub.flatpakrepo"
 FLATHUB_URL = "https://dl.flathub.org/repo/"
 FLATPAK = "/usr/bin/flatpak"
@@ -62,7 +64,12 @@ def installer_flatpak_environment(store: Path) -> dict[str, str]:
     scratch.mkdir(mode=0o700, exist_ok=True)
     if scratch.is_symlink() or scratch.stat().st_mode & 0o077:
         raise ValueError("Flatpak installer scratch must be private.")
+    runtime = home / ".runtime"
+    runtime.mkdir(mode=0o700, exist_ok=True)
+    if runtime.is_symlink() or runtime.stat().st_mode & 0o077:
+        raise ValueError("Flatpak installer runtime must be private.")
     env = {
+        "XDG_RUNTIME_DIR": str(runtime),
         "HOME": str(home), "TMPDIR": str(scratch),
         "XDG_DATA_HOME": str(home / ".local" / "share"),
         "XDG_CONFIG_HOME": str(home / ".config"),
@@ -83,15 +90,24 @@ def run_flatpak(store: Path, args: list[str], *, timeout: int = 180) -> str:
         raise ValueError("Invalid Flatpak operation timeout.")
     try:
         result = subprocess.run(
-            [FLATPAK, "--user", *args],
+            ["/usr/bin/dbus-run-session", "--", "/bin/sh", "-c",
+             'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$@"',
+             "makervault-flatpak", FLATPAK, "--user", *args],
             env=installer_flatpak_environment(store), stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             timeout=timeout, check=False, text=True,
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise ValueError("Official Prusa upstream release operation failed.") from exc
-    if result.returncode != 0 or len(result.stdout) > 32768:
-        raise ValueError("Official Prusa upstream release operation failed.")
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError(f"Prusa Flatpak {args[0]} timed out after {timeout}s.") from exc
+    except OSError as exc:
+        raise ValueError(f"Prusa Flatpak {args[0]} could not start.") from exc
+    if result.returncode != 0:
+        detail = " ".join((result.stderr or "").split())[-1200:]
+        LOGGER.warning("Prusa Flatpak %s failed (exit %s): %s",
+                       args[0], result.returncode, detail)
+        raise ValueError(f"Prusa Flatpak {args[0]} failed (exit {result.returncode}); see installer logs.")
+    if len(result.stdout) > 32768 and args[0] not in {"install", "update"}:
+        raise ValueError(f"Prusa Flatpak {args[0]} metadata exceeds size limit.")
     return result.stdout
 
 
@@ -122,7 +138,7 @@ def discover_official_prusa(store: Path) -> dict:
     return parse_official_prusa_release(raw)
 
 
-def discover_official_prusa_versions(store: Path, *, max_versions: int = 8) -> list[dict]:
+def discover_official_prusa_versions(store: Path, *, max_versions: int = 8, on_release=None) -> list[dict]:
     """Enumerate distinct publisher versions from bounded signed OSTree history.
 
     A historical build is eligible only if the official Flathub repository
@@ -133,6 +149,8 @@ def discover_official_prusa_versions(store: Path, *, max_versions: int = 8) -> l
         raise ValueError("Invalid official upstream history limit.")
     current = discover_official_prusa(store)
     releases = [current]
+    if on_release is not None:
+        on_release(current)
     seen_versions = {current["version"]}
     seen_commits = {current["bundle_sha256"]}
     try:
@@ -161,6 +179,8 @@ def discover_official_prusa_versions(store: Path, *, max_versions: int = 8) -> l
             continue
         seen_versions.add(release["version"])
         releases.append(release)
+        if on_release is not None:
+            on_release(release)
     return releases
 
 
@@ -178,3 +198,20 @@ def installed_official_prusa(store: Path) -> tuple[str, str, str, str]:
     runtime_location = run_flatpak(store, [
         "info", "--show-location", ref]).strip()
     return app_info, app_location, runtime_info, runtime_location
+
+
+def cleanup_official_prusa(store: Path) -> None:
+    """Remove the private Flatpak app when MakerVault removes all Prusa versions.
+
+    Keep signed remote configuration and reusable downloaded objects. Never
+    touch the host Flatpak installation or another engine's files.
+    """
+    home = Path(store) / ".prusa-flatpak-installer"
+    if not home.exists() and not home.is_symlink():
+        return
+    refs = run_flatpak(store, ["list", "--app", "--columns=application"])
+    if APP_ID in {line.strip() for line in refs.splitlines()}:
+        run_flatpak(store, ["uninstall", "--noninteractive", "--assumeyes",
+                            APP_ID], timeout=300)
+    run_flatpak(store, ["uninstall", "--unused", "--noninteractive",
+                        "--assumeyes"], timeout=300)

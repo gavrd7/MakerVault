@@ -6,6 +6,7 @@ vendor and is imported through the existing provenance-checked import path.
 from concurrent.futures import ThreadPoolExecutor
 
 from .slicer_official_profiles import OfficialProfileError
+from .slicer_official_filter import is_internal_official_preset
 from .slicer_filament_brand_filter import GENERIC_FILAMENT_BRAND, is_generic_filament_preset
 from .slicer_official_release_resolver import resolve_official_release
 
@@ -128,6 +129,7 @@ def search_native_filaments(engine, query="", *, brand="", version, offset=0,
     matches = [
         {**row, "vendor": vendor}
         for vendor, rows, _ in collected for row in rows
+        if not is_internal_official_preset(row["name"], row["sub_path"])
         if not generic_only or is_generic_filament_preset(row["name"])
         if not library_brand or (
             vendor == "OrcaFilamentLibrary" and

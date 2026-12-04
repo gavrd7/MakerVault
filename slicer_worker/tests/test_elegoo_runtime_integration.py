@@ -77,8 +77,10 @@ class ElegooRuntimeTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(WorkerError):
                 _decode_payload({**payload, "engine_version": invalid})
 
-    def test_modifier_runtime_scope_has_exact_elegoo_version(self):
+    def test_modifier_runtime_scope_accepts_selected_release(self):
         self.assertTrue(_native_modifier_version("elegooslicer", "1.5.3.5"))
-        self.assertFalse(_native_modifier_version("elegooslicer", "1.5.3.4"))
-        self.assertFalse(_native_modifier_version("elegooslicer", "1.5.3.6"))
-        self.assertFalse(_native_modifier_version("orcaslicer", "2.5.3"))
+        self.assertTrue(_native_modifier_version("elegooslicer", "1.5.3.4"))
+        self.assertTrue(_native_modifier_version("elegooslicer", "1.5.3.6"))
+        self.assertTrue(_native_modifier_version("orcaslicer", "2.5.3"))
+        self.assertFalse(_native_modifier_version("prusaslicer", "2.9.7"))
+        self.assertFalse(_native_modifier_version("elegooslicer", ""))
