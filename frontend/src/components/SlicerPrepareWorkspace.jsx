@@ -1174,7 +1174,7 @@ export default function SlicerPrepareWorkspace({
     (objects.length === 1 || !objects.some(item =>
       item.support_paint?.regions?.length || item.seam_paint?.regions?.length ||
       item.fuzzy_skin_paint?.regions?.length || item.variable_layer_profile?.bands?.length) ||
-      (activeEngineVersion === "2.0.0.7" &&
+      ((activeEngineVersion === "2.0.0.7" || anycubicNative3mfQualified) &&
         objects.length === 2 && objects.every(item =>
         item.colour_paint?.regions?.length && !item.support_paint?.regions?.length &&
         (!Object.keys(item.process_overrides || {}).length || anycubicObjectInfillReady)) &&
