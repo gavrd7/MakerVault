@@ -1180,17 +1180,17 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             (item.rotation_xyz_deg||[0,0]).every(v=>Math.abs(Number(v))<0.000001));
       })();
     if (sliceNow && projectPlates.some(plate=>plate.objects.some(item=>item.support_paint?.regions?.length)) &&
-        !((form.engine==="orcaslicer" && form.engine_version==="2.5.0") ||
+        !((form.engine==="orcaslicer") ||
           (form.engine==="anycubicslicernext" &&
             (form.engine_version==="2.0.0.7" || engines.some(entry =>
               entry.key==="anycubicslicernext" &&
               entry.installed_version===form.engine_version &&
               entry.native_3mf_reviewed===true)) &&
             plateObjects.length===1) ||
-          (form.engine==="elegooslicer" && form.engine_version==="1.5.3.5" &&
+          (form.engine==="elegooslicer" &&
             (elegooMultiSupport || elegooMultiSemantic || (plateObjects.length===1 &&
               (!offlineMultiMaterial || elegooCombinedSupport)))) ||
-          (form.engine==="crealityprint" && form.engine_version.startsWith("7.3.") &&
+          (form.engine==="crealityprint" &&
            crealityMaterialTest && plateObjects.length===1 &&
            (plateObjects[0].colour_paint?.regions || []).length>0) ||
           (form.engine==="prusaslicer" && prusaNativeOffline))) {
