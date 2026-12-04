@@ -27,6 +27,7 @@ class AnycubicIsolatedDisplayTests(TestCase):
             self.assertNotIn("XAUTHORITY", env)
             self.assertEqual(env["QT_QPA_PLATFORM"], "xcb")
             self.assertEqual(env["GDK_BACKEND"], "x11")
+            self.assertEqual(env["WEBKIT_DISABLE_DMABUF_RENDERER"], "1")
 
     def test_rejects_relative_or_symlinked_workdirs_and_injected_arguments(self):
         with TemporaryDirectory() as tmp:
