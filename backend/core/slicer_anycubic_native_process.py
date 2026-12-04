@@ -40,3 +40,31 @@ def map_anycubic_native_semantics(process_bytes, plate_objects, *, multi_model_q
     # used for the existing Snapmaker/Orca and Elegoo integrations.
     apply_semantic_modes(native, plate_objects, channels)
     return json.dumps(native, separators=(",", ":")).encode("utf-8")
+
+
+def map_anycubic_independent_layer_tower(process_bytes, plate_objects, *,
+                                        explicit_tower=False):
+    """Disable a shared tower only for genuinely different two-model Z schedules.
+
+    Native 2.0.0.7 offline A/B verified independent layer heights without a
+    prime tower. Never silently override an explicit user tower request, and
+    never change Orca-family engines or identical layer schedules.
+    """
+    from .slicer_snapmaker_adapter import independent_layer_schedules
+
+    if not isinstance(plate_objects, list) or len(plate_objects) != 2 or any(
+            not isinstance(row, dict) for row in plate_objects):
+        raise ValueError("Anycubic independent layers require two native source models.")
+    if not independent_layer_schedules(plate_objects):
+        return process_bytes
+    if explicit_tower:
+        raise ValueError(
+            "Anycubic independent model layer schedules cannot use a shared prime tower.")
+    try:
+        native = json.loads(process_bytes)
+    except (TypeError, ValueError, UnicodeError) as exc:
+        raise ValueError("Invalid native Anycubic process profile.") from exc
+    if not isinstance(native, dict):
+        raise ValueError("Invalid native Anycubic process profile.")
+    native["enable_prime_tower"] = "0"
+    return json.dumps(native, separators=(",", ":")).encode("utf-8")
