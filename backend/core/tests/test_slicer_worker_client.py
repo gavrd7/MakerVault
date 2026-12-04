@@ -550,3 +550,36 @@ class SlicerWorkerClientTests(SimpleTestCase):
                 explanation = explain_worker_failure(reason, 422)
                 self.assertIn("Creality", explanation)
                 self.assertNotIn("OrcaSlicer", explanation)
+
+
+    @patch("core.slicer_resource_budget.resource_snapshot", return_value={"available_bytes": 8*1024**3})
+    @patch("core.slicer_worker_client._session")
+    @patch("core.slicer_worker_client.worker_settings",
+           return_value=("http://slicer-worker:8088", "x"*40))
+    def test_streamed_orca_transport_accepts_both_reviewed_versions(self, _settings, session, _memory):
+        import json
+        output = b"; streamed plate\\nG1 X1 Y1 E1\\n"
+        response = Mock()
+        response.status_code = 200
+        response.headers = {"Content-Length": "500"}
+        response.iter_content.return_value = [json.dumps({
+            "status": "completed", "gcode": base64.b64encode(output).decode(),
+            "bytes": len(output), "sha256": hashlib.sha256(output).hexdigest(),
+        }).encode()]
+        session.return_value.post.return_value = response
+        for version in ("2.5.0", "2.5.3"):
+            with self.subTest(version=version):
+                actual = run_remote_job(uuid.uuid4(), "orcaslicer", version,
+                    b"compound geometry", b"machine", b"filament", b"process",
+                    model_format="3mf", orca_streamed_plate=True)
+                self.assertEqual(actual, output)
+                request = session.return_value.post.call_args.kwargs
+                self.assertEqual(request["headers"]["X-MakerVault-Streamed-Orca"], "v1")
+                payload = json.loads(request["data"])
+                self.assertEqual(payload["engine_version"], version)
+                self.assertEqual(payload["orca_streamed_sha256"], hashlib.sha256(b"compound geometry").hexdigest())
+        for engine, version in (("orcaslicer", "2.4.2"), ("orcaslicer", "2.5.4"), ("bambustudio", "2.5.3")):
+            with self.subTest(engine=engine, version=version), self.assertRaisesRegex(SlicerWorkerError, "Invalid streamed Orca"):
+                run_remote_job(uuid.uuid4(), engine, version, b"compound geometry",
+                    b"machine", b"filament", b"process", model_format="3mf",
+                    orca_streamed_plate=True)
