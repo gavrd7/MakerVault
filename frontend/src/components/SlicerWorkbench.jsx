@@ -1103,7 +1103,6 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     // Shared desktop/mobile submission guard. The backend still checks the
     // effective native preset, including inherited settings.
     if (sliceNow && offlineMultiMaterial && form.engine==="elegooslicer" &&
-        form.engine_version==="1.5.3.5" &&
         processOverrides.enable_prime_tower==="1" &&
         (mode==="all"?projectPlates.map(plate=>plate.objects):[plateObjects]).some(objects=>
           objects.some(item=>item.colour_paint?.palette?.length===3 &&
@@ -1112,7 +1111,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       return;
     }
     const elegooCombinedSupport = offlineMultiMaterial &&
-      form.engine==="elegooslicer" && form.engine_version==="1.5.3.5" &&
+      form.engine==="elegooslicer" &&
       plateObjects.length===1 && (() => {
         const item=plateObjects[0];
         return item.colour_paint?.version===2 &&
@@ -1135,7 +1134,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           !Object.keys(item.process_overrides||{}).length;
       })();
     const elegooMultiSupport = sliceNow && !offlineMultiMaterial &&
-      form.engine==="elegooslicer" && form.engine_version==="1.5.3.5" &&
+      form.engine==="elegooslicer" &&
       plateObjects.length===2 && plateObjects.every(item =>
         item.support_paint?.version===2 &&
         item.support_paint?.regions?.length>0 &&
@@ -1155,7 +1154,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         (item.rotation_xyz_deg||[0,0]).every(v=>Math.abs(Number(v))<0.000001)
       );
     const elegooMultiSemantic = sliceNow && !offlineMultiMaterial &&
-      form.engine==="elegooslicer" && form.engine_version==="1.5.3.5" &&
+      form.engine==="elegooslicer" &&
       [2,3].includes(plateObjects.length) && (() => {
         const channels=plateObjects.map(item=>["support_paint","seam_paint","fuzzy_skin_paint"]
           .filter(key=>item[key]?.regions?.length));
@@ -1180,11 +1179,11 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             (item.rotation_xyz_deg||[0,0]).every(v=>Math.abs(Number(v))<0.000001));
       })();
     if (sliceNow && projectPlates.some(plate=>plate.objects.some(item=>item.support_paint?.regions?.length)) &&
-        !((form.engine==="orcaslicer" && form.engine_version==="2.5.0") ||
-          (form.engine==="elegooslicer" && form.engine_version==="1.5.3.5" &&
+        !((form.engine==="orcaslicer") ||
+          (form.engine==="elegooslicer" &&
             (elegooMultiSupport || elegooMultiSemantic || (plateObjects.length===1 &&
               (!offlineMultiMaterial || elegooCombinedSupport)))) ||
-          (form.engine==="crealityprint" && form.engine_version.startsWith("7.3.") &&
+          (form.engine==="crealityprint" &&
            crealityMaterialTest && plateObjects.length===1 &&
            (plateObjects[0].colour_paint?.regions || []).length>0) ||
           (form.engine==="prusaslicer" && prusaNativeOffline))) {
