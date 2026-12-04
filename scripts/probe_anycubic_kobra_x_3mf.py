@@ -563,7 +563,8 @@ def probe_multi_painted_cubes(home, machine, process, candidates, version):
     """Test separated four-material models, then the shared layer schedule."""
     from slicer_worker.anycubic_material_audit import audit_multi_painted_cubes, audit_variable_layer_cube
     results = {}
-    for layers, independent in ((False, False), (True, False), (True, True)):
+    for layers, independent, tower in ((False, False, True), (True, False, True),
+                                       (True, True, True), (True, True, False)):
         with tempfile.TemporaryDirectory(prefix="anycubic-multi-paint-") as scratch:
             work = Path(scratch)
             (work / "input.3mf").write_bytes(multi_painted_cube_project(layers=layers, independent=independent))
@@ -575,6 +576,8 @@ def probe_multi_painted_cubes(home, machine, process, candidates, version):
                 if name == "process":
                     profile.update(seam_position="random", fuzzy_skin="none",
                                    fuzzy_skin_point_distance="0.5", fuzzy_skin_thickness="0.25")
+                    if not tower:
+                        profile["enable_prime_tower"] = "0"
                 elif name.startswith("filament"):
                     profile["filament_colour"] = [colours[int(name.split("-")[-1]) if "-" in name else 0]]
                 (work / (name+".json")).write_text(json.dumps(profile, ensure_ascii=False))
@@ -587,11 +590,15 @@ def probe_multi_painted_cubes(home, machine, process, candidates, version):
                 if layers:
                     proof["first_layers"] = audit_variable_layer_cube(raw)
                     proof["second_layers"] = audit_variable_layer_cube(raw, x_offset=90, reversed_bands=independent)
-                results[(layers, independent)] = receipt["status"] == "completed"
-                print("Anycubic multi-painted cube proof:", layers, proof, flush=True)
+                results[(layers, independent, tower)] = receipt["status"] == "completed"
+                print("Anycubic multi-painted cube proof:",
+                      {"layers": layers, "independent": independent, "prime_tower": tower},
+                      proof, flush=True)
             except (WorkerError, OSError, ValueError) as exc:
-                results[(layers, independent)] = False
-                print("Anycubic multi-painted cube diagnostic:", layers, str(exc)[:240], flush=True)
+                results[(layers, independent, tower)] = False
+                print("Anycubic multi-painted cube diagnostic:",
+                      {"layers": layers, "independent": independent, "prime_tower": tower},
+                      str(exc)[:240], flush=True)
     return results
 
 
@@ -938,8 +945,8 @@ def main():
     blocker_effect = probe_support_blockers(home,machine,process,candidates[:2],version)
     multi_paint = probe_multi_painted_cubes(home,machine,process,candidates,version)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-        for (layers, independent), passed in multi_paint.items():
-            summary.write("- Two painted models, four tools, variable layers={}, independent={}: {}\n".format(layers, independent, "PASS" if passed else "FAIL (research)"))
+        for (layers, independent, tower), passed in multi_paint.items():
+            summary.write("- Two painted models, four tools, variable layers={}, independent={}, prime tower={}: {}\n".format(layers, independent, tower, "PASS" if passed else "FAIL (research)"))
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
         summary.write("- Native automatic/full/mixed support blocker differential: {}\n".format("PASS" if blocker_effect else "FAIL (research)"))
     tower_effect = probe_prime_tower_position(home,machine,process,candidates,version)
