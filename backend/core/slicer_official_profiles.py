@@ -9,9 +9,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import PurePosixPath
 
 from .slicer_official_filter import narrow_catalogue, models_from_machines, fuzzy_name_match, slot_filament_catalogue
+from .slicer_official_filter import is_internal_official_preset
 from .slicer_filament_brand_filter import GENERIC_FILAMENT_BRAND, is_generic_filament_preset
 
 import requests
+import os
+import json
+import re
+from urllib.parse import urlsplit
 
 from .slicer_profiles import SlicerProfileError, _check_orca_json
 
@@ -45,10 +50,37 @@ class OfficialProfileError(ValueError):
 
 
 def _get_json(url, maximum):
+    # The installer owns the encrypted GUI credential. Share only public
+    # release/tag metadata, never the credential itself.
+    parsed = urlsplit(url)
+    match = re.fullmatch(
+        r"/repos/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/((?:releases/tags/|git/ref/tags/)(?:v|version_)[0-9]+(?:\.[0-9]+){2,3}|git/tags/[a-f0-9]{40})",
+        parsed.path)
+    if parsed.scheme == "https" and parsed.netloc == "api.github.com" and match and not parsed.query and not parsed.fragment:
+        from .slicer_engine_installer_client import _connection, installer_request, EngineInstallerUnavailable
+        try:
+            _connection()
+        except EngineInstallerUnavailable:
+            # Profile browsing is supported without a configured installer.
+            pass
+        else:
+            try:
+                value = installer_request("POST", "/profile-metadata",
+                    {"source": match.group(1), "resource": match.group(2)})
+            except EngineInstallerUnavailable as exc:
+                raise OfficialProfileError("Official profile metadata is temporarily unavailable.") from exc
+            raw = json.dumps(value, separators=(",", ":")).encode("utf-8")
+            if len(raw) > maximum:
+                raise OfficialProfileError("Official profile source exceeds its size limit.")
+            return value, raw
+    headers = {"Accept": "application/json", "User-Agent": "MakerVault-OfficialProfileBrowser/1"}
+    token = os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip()
+    if token and urlsplit(url).netloc == "api.github.com" and urlsplit(url).scheme == "https":
+        headers["Authorization"] = "Bearer " + token
     try:
         response = requests.get(
             url, timeout=(3, 12), allow_redirects=False,
-            headers={"Accept": "application/json", "User-Agent": "MakerVault-OfficialProfileBrowser/1"},
+            headers=headers,
             stream=True,
         )
         try:
@@ -187,6 +219,8 @@ def search_all_official_filaments(query="", *, brand="", version=ENGINE_VERSION,
     term = query.strip()
     for vendor, entries, _problem in collected:
         for name, subpath in entries:
+            if is_internal_official_preset(name, subpath):
+                continue
             if vendor == FILAMENT_LIBRARY and brand and not generic_only and not subpath.startswith(
                     "filament/" + brand + "/"):
                 continue
@@ -224,7 +258,7 @@ def search_official_profiles(query, kind, vendor="Creality", printer_model=None,
         raise OfficialProfileError("Select a listed filament manufacturer.")
     term = query.strip().casefold()
     matches = [(name, subpath) for name, subpath in _entries(vendor, kind, version)
-               if (not term or fuzzy_name_match(name, term)) and
+               if not is_internal_official_preset(name, subpath) and (not term or fuzzy_name_match(name, term)) and
                (not brand or subpath.startswith("filament/" + brand + "/"))]
     if slot_discovery:
         if kind != "filament" or not printer_model:
