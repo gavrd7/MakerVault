@@ -119,3 +119,26 @@ class AnycubicThreeFourMaterialFixtureTests(TestCase):
                                        60, 70, 100, 120), 20.0)
         self.assertEqual(measure((50, 90, 5), (55, 90, 5),
                                  60, 70, 100, 120), 0.0)
+
+    def test_enforcer_blocker_and_mixed_seam_fixture_states(self):
+        script = Path(__file__).resolve().parents[2] / "scripts"
+        with patch.object(sys, "path", [str(script), *sys.path]):
+            fixture = runpy.run_path(str(script / "probe_anycubic_kobra_x_3mf.py"))[
+                "seam_mask_project"]
+        tag = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}triangle"
+        for mode, right, left in (("enforcer", "4", None),
+                                  ("blocker", "8", None),
+                                  ("mixed", "8", "4")):
+            with self.subTest(mode=mode):
+                source = fixture(mode)
+                self.assertTrue(validate_worker_3mf(
+                    source, native_tool_count=2, allow_anycubic_semantics=True))
+                with zipfile.ZipFile(io.BytesIO(source)) as archive:
+                    root = ET.fromstring(archive.read("3D/3dmodel.model"))
+                faces = list(root.iter(tag))
+                self.assertEqual([faces[i].get("paint_seam") for i in (6, 7)],
+                                 [right, right])
+                self.assertEqual([faces[i].get("paint_seam") for i in (10, 11)],
+                                 [left, left])
+        with self.assertRaises(ValueError):
+            fixture("arbitrary")
