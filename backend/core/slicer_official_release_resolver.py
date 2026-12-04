@@ -32,15 +32,19 @@ _RELEASES = {
         "7.3.2": ("CrealityOfficial/CrealityPrint", "6262848e302b8c0d593f2b341cd01310aa2f58a1"),
     },
     "bambustudio": {
+        "02.08.02.61": ("bambulab/BambuStudio", "926a7192574bcb9b3a732e1ec59a46d79cb45466"),
+        "02.09.02.62": ("bambulab/BambuStudio", "23a33758933e712c6041e1f8f135f7d6b50004aa"),
         "02.09.01.70": ("bambulab/BambuStudio", "v02.09.01.70"),
     },
     "prusaslicer": {
         "2.9.7": ("prusa3d/PrusaSlicer", "version_2.9.7"),
     },
     "snapmakerorca": {
+        "2.4.0": ("Snapmaker/OrcaSlicer", "b1831e5dcb464172de33783142425aafda834fbc"),
         "2.4.1": ("Snapmaker/OrcaSlicer", "v2.4.1"),
     },
     "elegooslicer": {
+        "1.5.3.4": ("elegooofficial/ElegooSlicer", "06333543f6298edd7783ccf75b7507949b1797ab"),
         "1.5.3.5": ("elegooofficial/ElegooSlicer", "v1.5.3.5"),
     },
 }
