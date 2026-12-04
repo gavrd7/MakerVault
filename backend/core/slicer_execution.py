@@ -536,8 +536,10 @@ def _validate_plate_execution(job):
         from .slicer_native_version_qualification import anycubic_native_3mf_qualified
         anycubic_qualified = anycubic_native_3mf_qualified(job.engine_version)
     # The reviewed native two-cube fixture uses distinct painted materials,
-    # seam/fuzzy facets and matching layer bands. Support and different
-    # layer schedules have not yet passed that combined native experiment.
+    # seam/fuzzy facets and matching layer bands. Opposing layer schedules
+    # also passed native source-local G-code audits with prime tower OFF;
+    # require that exact explicit user setting rather than disable a tower
+    # behind the user's back. Support mixing remains unqualified.
     anycubic_group = (
         anycubic_qualified and job.engine_version == "2.0.0.7"
         and len(objects) == 2 and settings.get("multi_material_test") is True
@@ -545,8 +547,9 @@ def _validate_plate_execution(job):
                 and not (row.get("support_paint") or {}).get("regions")
                 and not row.get("modifier_volumes") and not row.get("process_overrides")
                 for row in objects)
-        and (objects[0].get("variable_layer_profile") or {}).get("bands", [])
-            == (objects[1].get("variable_layer_profile") or {}).get("bands", []))
+        and ((objects[0].get("variable_layer_profile") or {}).get("bands", [])
+             == (objects[1].get("variable_layer_profile") or {}).get("bands", [])
+             or (settings.get("process_overrides") or {}).get("enable_prime_tower") == "0"))
     anycubic_painted_palette = (
         anycubic_qualified and settings.get("multi_material_test") is True
         and (anycubic_group or (len(objects) == 1
