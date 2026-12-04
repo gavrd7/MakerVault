@@ -603,7 +603,7 @@ def _validate_plate_execution(job):
             raise SlicerExecutionError(
                 "Native support painting test requires OrcaSlicer 2.5.0 or Creality Print 7.3.x CFS test mode.")
         prusa_multi_support = (job.engine == "prusaslicer" and
-                               job.engine_version == "2.9.7" and
+
                                2 <= len(objects) <= 12)
         if ((len(objects) != 1 and not (
                     prusa_multi_support or snapmaker_group or elegoo_multi_support or elegoo_multi_semantic)) or
@@ -657,9 +657,9 @@ def _validate_plate_execution(job):
                 (job.engine == "bambustudio") or
                 (job.engine == "crealityprint" and
                  settings.get("multi_material_test") is True)):
-            raise SlicerExecutionError("Native seam painting test requires PrusaSlicer 2.9.7, OrcaSlicer 2.5.0, or a verified native Creality/Bambu engine.")
+            raise SlicerExecutionError("Native seam painting requires a compatible native engine and material configuration.")
         prusa_multi_seam = (job.engine == "prusaslicer" and
-                            job.engine_version == "2.9.7" and
+
                             2 <= len(objects) <= 200)
         if ((len(objects) != 1 and not (prusa_multi_seam or snapmaker_group or elegoo_multi_semantic or anycubic_group)) or
                 (settings.get("multi_material_test") and
@@ -704,7 +704,7 @@ def _validate_plate_execution(job):
             raise SlicerExecutionError(
                 "Native fuzzy skin painting test requires OrcaSlicer 2.5.0 or Creality Print 7.3.x CFS test mode.")
         prusa_multi_fuzzy = (job.engine == "prusaslicer" and
-                            job.engine_version == "2.9.7" and 2 <= len(objects) <= 200)
+                            2 <= len(objects) <= 200)
         if ((len(objects) != 1 and not (prusa_multi_fuzzy or snapmaker_group or elegoo_multi_semantic or anycubic_group)) or
                 (settings.get("multi_material_test") and
                  job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"} and not (elegoo_canvas_semantic or anycubic_painted_palette))):
@@ -745,7 +745,7 @@ def _validate_plate_execution(job):
                 (job.engine == "crealityprint" and
                  settings.get("multi_material_test") is True)):
             raise SlicerExecutionError(
-                "Variable layer slicing requires OrcaSlicer 2.5.0, Snapmaker Orca 2.4.1, PrusaSlicer 2.9.7, or another verified native engine and profile.")
+                "Variable layer slicing requires a compatible native engine and profile.")
         prusa_native = job.engine == "prusaslicer"
         independent_layers = prusa_native or job.engine == "snapmakerorca" or anycubic_group
         if (len(objects) != 1 and (not independent_layers or len(objects) > 200)) or (
