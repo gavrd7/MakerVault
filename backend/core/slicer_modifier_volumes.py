@@ -178,7 +178,14 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
     model_limit = 200 if engine == "snapmakerorca" else MAX_NATIVE_COMPOSITE_MODELS
     if not 1 <= len(plate) <= model_limit or count > MAX_TOTAL_MODIFIERS:
         raise ValueError("Native region slicing exceeds the bounded model or volume limit.")
-    if VERIFIED_NATIVE_MODIFIER_VERSIONS.get(engine) != version:
+    reviewed_anycubic = False
+    if engine == "anycubicslicernext" and version != "2.0.0.7":
+        # The active installer receipt must match the exact executable hash
+        # and prove the full native 3MF feature set. Startup or installation
+        # alone never authorizes regional modification in a new release.
+        from .slicer_native_version_qualification import anycubic_native_3mf_qualified
+        reviewed_anycubic = anycubic_native_3mf_qualified(version)
+    if VERIFIED_NATIVE_MODIFIER_VERSIONS.get(engine) != version and not reviewed_anycubic:
         raise ValueError("Native modifier engine/version has not passed pinned real-binary acceptance.")
     if len(plate) > 1 and VERIFIED_NATIVE_COMPOSITE_VERSIONS.get(engine) != version:
         raise ValueError("Composite native modifier slicing requires real-binary multi-model acceptance for this engine/version.")
@@ -235,7 +242,8 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
                 raise ValueError("Composite regions require independent world-space coordinates.")
     if len(seen) != count:
         raise ValueError("Invalid native region count.")
-    if negative and VERIFIED_NATIVE_NEGATIVE_VERSIONS.get(engine) != version:
+    if (negative and VERIFIED_NATIVE_NEGATIVE_VERSIONS.get(engine) != version
+            and not reviewed_anycubic):
         raise ValueError("Native negative-volume slicing requires pinned real-binary subtraction evidence for this engine/version.")
     return True
 
