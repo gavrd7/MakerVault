@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import PurePosixPath
 
 from .slicer_official_filter import narrow_catalogue, models_from_machines, fuzzy_name_match, slot_filament_catalogue
+from .slicer_official_filter import is_internal_official_preset
 from .slicer_filament_brand_filter import GENERIC_FILAMENT_BRAND, is_generic_filament_preset
 
 import requests
@@ -218,6 +219,8 @@ def search_all_official_filaments(query="", *, brand="", version=ENGINE_VERSION,
     term = query.strip()
     for vendor, entries, _problem in collected:
         for name, subpath in entries:
+            if is_internal_official_preset(name, subpath):
+                continue
             if vendor == FILAMENT_LIBRARY and brand and not generic_only and not subpath.startswith(
                     "filament/" + brand + "/"):
                 continue
@@ -255,7 +258,7 @@ def search_official_profiles(query, kind, vendor="Creality", printer_model=None,
         raise OfficialProfileError("Select a listed filament manufacturer.")
     term = query.strip().casefold()
     matches = [(name, subpath) for name, subpath in _entries(vendor, kind, version)
-               if (not term or fuzzy_name_match(name, term)) and
+               if not is_internal_official_preset(name, subpath) and (not term or fuzzy_name_match(name, term)) and
                (not brand or subpath.startswith("filament/" + brand + "/"))]
     if slot_discovery:
         if kind != "filament" or not printer_model:
