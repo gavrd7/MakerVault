@@ -141,6 +141,12 @@ LOCK = Lock()
 MAX_OPERATIONS = 50
 RELEASE_CACHE = {"time": 0.0, "items": []}
 RELEASE_CACHE_SECONDS = 600
+CATALOGUE_REFRESH_LOCK = Lock()
+CATALOGUE_HTTP_LOCK = Lock()
+CATALOGUE_REFRESHING = False
+CATALOGUE_PARTIAL = []
+CATALOGUE_REFRESH_FAILED = False
+GITHUB_RETRY_AT = 0.0
 OPERATION_FILE = STORE / "installer-operations.json"
 LOGGER = logging.getLogger("makervault.slicer.installer")
 
@@ -194,7 +200,66 @@ def _request(url, *, timeout=12):
         "User-Agent": "MakerVault-Slicer-Installer/1",
         "Accept": "application/vnd.github+json",
     })
-    return urllib.request.urlopen(req, timeout=timeout)
+    global GITHUB_RETRY_AT
+    github_api = urllib.parse.urlsplit(url).hostname == "api.github.com"
+    if github_api and time.time() < GITHUB_RETRY_AT:
+        raise urllib.error.URLError("GitHub API rate limit backoff")
+    try:
+        return urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.HTTPError as exc:
+        if github_api and (exc.code == 429 or (
+                exc.code == 403 and exc.headers.get("X-RateLimit-Remaining") == "0")):
+            try:
+                reset = float(exc.headers.get("X-RateLimit-Reset", "0"))
+                retry = float(exc.headers.get("Retry-After", "0"))
+            except (TypeError, ValueError):
+                reset, retry = 0, 0
+            now = time.time()
+            GITHUB_RETRY_AT = now + min(3600, max(60, reset - now, retry))
+            LOGGER.warning("GitHub release discovery rate limited; pausing API requests.")
+        raise
+
+
+def _catalogue_background_refresh():
+    global CATALOGUE_REFRESHING, CATALOGUE_REFRESH_FAILED
+    try:
+        release_catalogue()
+    except Exception:
+        LOGGER.exception("Official release catalogue refresh failed.")
+        with CATALOGUE_HTTP_LOCK:
+            CATALOGUE_REFRESH_FAILED = True
+        # Cache a failed attempt briefly rather than spawn a thread per poll.
+        with LOCK:
+            RELEASE_CACHE["time"] = time.monotonic()
+    finally:
+        with CATALOGUE_HTTP_LOCK:
+            CATALOGUE_REFRESHING = False
+
+
+def catalogue_response():
+    """Serve verified results immediately while upstream discovery runs."""
+    global CATALOGUE_REFRESHING, CATALOGUE_REFRESH_FAILED
+    with CATALOGUE_HTTP_LOCK:
+        with LOCK:
+            fresh = (RELEASE_CACHE["time"] > 0 and
+                     time.monotonic() - RELEASE_CACHE["time"] < RELEASE_CACHE_SECONDS)
+            rows = list(RELEASE_CACHE["items"])
+            failed = RELEASE_CACHE.get("failed", False)
+        if not fresh and not CATALOGUE_REFRESHING:
+            CATALOGUE_PARTIAL[:] = rows
+            CATALOGUE_REFRESH_FAILED = False
+            CATALOGUE_REFRESHING = True
+            Thread(target=_catalogue_background_refresh, daemon=True).start()
+        if CATALOGUE_REFRESHING:
+            return {"releases": list(CATALOGUE_PARTIAL), "status": "refreshing"}
+        return {"releases": rows, "status": (
+            "unavailable" if CATALOGUE_REFRESH_FAILED or failed else "available" if rows else "empty")}
+
+
+def _refresh_release_catalogue():
+    """Coalesce concurrent refreshes, including empty upstream results."""
+    with CATALOGUE_REFRESH_LOCK:
+        return _refresh_release_catalogue()
 
 
 def release_catalogue():
@@ -202,10 +267,17 @@ def release_catalogue():
     if platform.machine() not in {"x86_64", "AMD64"}:
         return []
     with LOCK:
-        if RELEASE_CACHE["items"] and time.monotonic() - RELEASE_CACHE["time"] < RELEASE_CACHE_SECONDS:
+        if RELEASE_CACHE["time"] > 0 and time.monotonic() - RELEASE_CACHE["time"] < RELEASE_CACHE_SECONDS:
             return list(RELEASE_CACHE["items"])
     releases = []
-    for engine, repo in SUPPORTED.items():
+    failed_engines = set()
+    with LOCK:
+        previous = list(RELEASE_CACHE["items"])
+    # Slow signed Flathub history must not hide independent GitHub releases.
+    for engine, repo in sorted(SUPPORTED.items(), key=lambda item: item[0] == "prusaslicer"):
+        with CATALOGUE_HTTP_LOCK:
+            if CATALOGUE_REFRESHING:
+                CATALOGUE_PARTIAL[:] = releases
         if engine == "anycubicslicernext":
             # Only Anycubic's published Ubuntu APT index supplies exact DEB
             # URL + package SHA. Every version undergoes native CLI staging
@@ -213,6 +285,7 @@ def release_catalogue():
             try:
                 releases.extend(discover_official_anycubic_versions())
             except (OSError, ValueError, urllib.error.URLError):
+                failed_engines.add(engine)
                 # Do not block catalogues for the other six engines when
                 # Anycubic's CDN returns a transient HTTP 403.
                 LOGGER.warning("Official Anycubic APT catalogue is unavailable.")
@@ -235,13 +308,16 @@ def release_catalogue():
                 with _request(url) as response:
                     raw = response.read(8 * 1024 * 1024 + 1)
                 if len(raw) > 8 * 1024 * 1024:
+                    failed_engines.add(engine)
                     continue
                 documents = json.loads(raw)
             except (OSError, ValueError, urllib.error.URLError):
+                failed_engines.add(engine)
                 continue
             if isinstance(documents, dict):
                 documents = [documents]
             if not isinstance(documents, list):
+                failed_engines.add(engine)
                 continue
             for release in documents[:30]:
                 if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
@@ -290,11 +366,14 @@ def release_catalogue():
                 with _request(f"https://api.github.com/repos/{repo}/releases?per_page=100") as response:
                     raw = response.read(8 * 1024 * 1024 + 1)
                 if len(raw) > 8 * 1024 * 1024:
+                    failed_engines.add(engine)
                     continue
                 documents = json.loads(raw)
             except (OSError, ValueError, urllib.error.URLError):
+                failed_engines.add(engine)
                 continue
             if not isinstance(documents, list):
+                failed_engines.add(engine)
                 continue
             seen_versions = set()
             for release in documents:
@@ -345,11 +424,14 @@ def release_catalogue():
                 with _request(f"https://api.github.com/repos/{repo}/releases?per_page=100") as response:
                     raw = response.read(8 * 1024 * 1024 + 1)
                 if len(raw) > 8 * 1024 * 1024:
+                    failed_engines.add(engine)
                     continue
                 documents = json.loads(raw)
             except (OSError, ValueError, urllib.error.URLError):
+                failed_engines.add(engine)
                 continue
             if not isinstance(documents, list):
+                failed_engines.add(engine)
                 continue
             seen_versions = set()
             for release in documents:
@@ -435,6 +517,7 @@ def release_catalogue():
                             "source": "makervault-reviewed-release",
                         })
             except (OSError, ValueError, urllib.error.URLError):
+                failed_engines.add(engine)
                 pass
             for version, approved_digest in APPROVED_ORCA.items():
                 tag = "v" + version
@@ -444,6 +527,7 @@ def release_catalogue():
                     with _request(url) as response:
                         release = json.load(response)
                 except (OSError, ValueError, urllib.error.URLError):
+                    failed_engines.add(engine)
                     continue
                 if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
                     continue
@@ -466,10 +550,16 @@ def release_catalogue():
                 })
             continue
         url = "https://api.github.com/repos/" + repo + "/releases?per_page=10"
-        with _request(url) as response:
-            data = json.load(response)
-        if not isinstance(data, list):
-            raise ValueError("Invalid upstream release catalogue.")
+        try:
+            with _request(url) as response:
+                data = json.load(response)
+            if not isinstance(data, list):
+                raise ValueError("Invalid upstream release catalogue.")
+        except (OSError, ValueError, urllib.error.URLError) as exc:
+            failed_engines.add(engine)
+            LOGGER.warning("Release discovery failed for %s (%s); continuing with other engines.",
+                           engine, type(exc).__name__)
+            continue
         for release in data:
             if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
                 continue
@@ -497,7 +587,12 @@ def release_catalogue():
                     "asset_size": asset["size"],
                 })
                 break
+    # Retain previously verified identities only for providers that failed.
+    identities = {(row["engine"], row["version"]) for row in releases}
+    releases.extend(row for row in previous if row["engine"] in failed_engines
+                    and (row["engine"], row["version"]) not in identities)
     with LOCK:
+        RELEASE_CACHE["failed"] = bool(failed_engines)
         RELEASE_CACHE["items"] = list(releases)
         RELEASE_CACHE["time"] = time.monotonic()
     return releases
@@ -960,7 +1055,10 @@ def start_install(engine, version, digest):
     with LOCK:
         if any(op["status"] not in {"completed", "failed"} for op in OPERATIONS.values()):
             raise ValueError("Another engine install is running.")
-    releases = release_catalogue()
+    with CATALOGUE_HTTP_LOCK:
+        refreshing = CATALOGUE_REFRESHING
+        partial = list(CATALOGUE_PARTIAL)
+    releases = partial if refreshing else release_catalogue()
     release = next((row for row in releases if row["engine"] == engine and
                     row["version"] == version and row["bundle_sha256"] == digest), None)
     if not release:
@@ -1077,7 +1175,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(403, {"error": "Unauthorized"})
         if self.path == "/catalog":
             try:
-                return self.respond(200, {"releases": release_catalogue()})
+                return self.respond(200, catalogue_response())
             except Exception:
                 return self.respond(503, {"error": "Official engine releases are unavailable."})
         if self.path == "/status":
