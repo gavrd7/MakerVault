@@ -1109,7 +1109,6 @@ export default function SlicerPrepareWorkspace({
     new Set(objects.map(item => JSON.stringify((item.variable_layer_profile?.bands || []).map(b =>
       [b.from_mm,b.to_mm,b.layer_mm]).sort((a,b)=>a[0]-b[0])))).size > 1;
   const snapmakerMultiReady = activeEngine === "snapmakerorca" &&
-    activeEngineVersion === "2.4.1" &&
     nativeToolTopology?.topology === "independent_toolheads" &&
     Number.isInteger(nativeToolTopology?.native_tool_count) &&
     objects.length >= 2 && objects.length <= 200 &&
@@ -1126,7 +1125,6 @@ export default function SlicerPrepareWorkspace({
   // T0..T3 on one polygon-painted model, not merely in its prime tower.
   // Never infer physical head IDs from bay indices or colour swatches.
   const snapmakerPaintReady = activeEngine==="snapmakerorca" &&
-    activeEngineVersion==="2.4.1" &&
     nativeToolTopology?.topology==="independent_toolheads" &&
     Number.isInteger(nativeToolTopology?.native_tool_count) &&
     objects.length>=1 && objects.length<=200 && nativeMultiMaterialBaseReady &&
