@@ -188,6 +188,51 @@ ALLOWED_DOWNLOAD_HOSTS = {"github.com", "release-assets.githubusercontent.com",
                           "objects.githubusercontent.com"}
 
 
+def _github_token():
+    # The environment takes precedence. A UI-managed credential is private
+    # to the installer UID and never returned by an HTTP response.
+    configured = os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip()
+    if configured:
+        return configured
+    path = STORE / ".github-api-token"
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
+            return ""
+        if path.stat().st_size > 512:
+            return ""
+        return path.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError):
+        return ""
+
+
+def _set_github_token(value):
+    global GITHUB_RETRY_AT
+    if os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip():
+        raise ValueError("GitHub token is managed by the server environment.")
+    if not isinstance(value, str) or (value and not re.fullmatch(r"[A-Za-z0-9_]{20,255}", value)):
+        raise ValueError("Invalid GitHub token format.")
+    # Serialize credential changes with catalogue discovery so an in-flight
+    # anonymous rate-limit response cannot overwrite the new retry state.
+    with CATALOGUE_REFRESH_LOCK:
+        path = STORE / ".github-api-token"
+        if value:
+            with tempfile.NamedTemporaryFile(dir=STORE, delete=False) as handle:
+                temp = Path(handle.name)
+                try:
+                    handle.write(value.encode("ascii"))
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                    os.replace(temp, path)
+                finally:
+                    temp.unlink(missing_ok=True)
+        else:
+            path.unlink(missing_ok=True)
+        GITHUB_RETRY_AT = 0
+        with LOCK:
+            RELEASE_CACHE["time"] = 0
+            RELEASE_CACHE["retry_at"] = 0
+
+
 def _upstream_request(url, *, timeout=12):
     req = urllib.request.Request(url, headers={
         "User-Agent": "MakerVault-Slicer-Installer/1",
@@ -195,7 +240,7 @@ def _upstream_request(url, *, timeout=12):
     })
     global GITHUB_RETRY_AT
     github_api = urllib.parse.urlsplit(url).hostname == "api.github.com"
-    token = os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip()
+    token = _github_token()
     if github_api and token:
         # Unredirected headers are never copied onto a redirected request.
         req.add_unredirected_header("Authorization", "Bearer " + token)
@@ -1178,10 +1223,12 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 return self.respond(200, {"operations": list(OPERATIONS.values())[-30:],
                                           "installed_versions": installed_versions(STORE),
+                                          "github_token_configured": bool(_github_token()),
+                                          "github_token_environment": bool(os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip()),
                                           "rollback_available": (STORE / "previous.json").is_file()})
         return self.respond(404, {"error": "Not found"})
     def do_POST(self):
-        if self.path not in {"/install", "/rollback", "/activate", "/uninstall"} or not self.authenticated():
+        if self.path not in {"/install", "/rollback", "/activate", "/uninstall", "/github-token"} or not self.authenticated():
             return self.respond(403, {"error": "Unauthorized"})
         if self.path == "/rollback":
             try:
@@ -1195,6 +1242,11 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if not isinstance(data, dict):
                 raise ValueError("Invalid engine selection.")
+            if self.path == "/github-token":
+                if set(data) != {"token"}:
+                    raise ValueError("Invalid credential request.")
+                _set_github_token(data["token"])
+                return self.respond(200, {"configured": bool(_github_token())})
             if self.path == "/install":
                 if set(data) != {"engine", "version", "bundle_sha256"}:
                     raise ValueError("Invalid release selection.")
