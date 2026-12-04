@@ -890,6 +890,72 @@ def probe_colour_modifier_regions(home, machine, process, filaments, version):
     return passed
 
 
+
+def seam_mask_project(mode):
+    """Colour-painted cube with right seam enforcer, blocker or mixed masks."""
+    import io
+    if mode not in ("enforcer", "blocker", "mixed"):
+        raise ValueError("Unknown Anycubic seam test mode.")
+    with zipfile.ZipFile(io.BytesIO(painted_cube_project(
+            semantic=("paint_seam",)))) as source:
+        members = {n: source.read(n) for n in source.namelist()}
+    model = ET.fromstring(members["3D/3dmodel.model"])
+    faces = list(model.iter("{" + NS + "}triangle"))
+    if mode in ("blocker", "mixed"):
+        for index in (6, 7):
+            faces[index].set("paint_seam", "8")
+    if mode == "mixed":
+        for index in (10, 11):
+            faces[index].set("paint_seam", "4")
+    members["3D/3dmodel.model"] = ET.tostring(model)
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, content in members.items():
+            archive.writestr(name, content)
+    return output.getvalue()
+
+
+def probe_seam_masks(home, machine, process, filaments, version):
+    """Compare genuine outer-wall starts for right/left mixed seam masks."""
+    from slicer_worker.anycubic_material_audit import audit_anycubic_cube_seam_starts
+    evidence = {}
+    for mode in ("enforcer", "blocker", "mixed"):
+        with tempfile.TemporaryDirectory(prefix="anycubic-seam-mask-") as scratch:
+            work = Path(scratch)
+            (work/"input.3mf").write_bytes(seam_mask_project(mode))
+            for name, native in (("printer", machine), ("process", process),
+                                 ("filament", filaments[0]),
+                                 ("filament-0", filaments[0]),
+                                 ("filament-1", filaments[1])):
+                profile = resolved_test_preset(native)
+                if name == "process":
+                    profile["seam_position"] = "random"
+                (work/(name+".json")).write_text(json.dumps(profile, ensure_ascii=False))
+            try:
+                receipt = run_orca(home/"squashfs-root/AppRun", work,
+                                   timeout_seconds=150, native_family="anycubic",
+                                   anycubic_project_version=version,
+                                   anycubic_semantic_research=True)
+                report = audit_anycubic_cube_seam_starts(
+                    (work/"output.gcode").read_bytes())
+                evidence[mode] = report
+                print("Anycubic native seam mask starts:", mode,
+                      receipt["status"], report, flush=True)
+            except (WorkerError, OSError, ValueError) as exc:
+                print("Anycubic seam mask diagnostic:", mode,
+                      type(exc).__name__, str(exc)[:240], flush=True)
+                return False
+    enforcer, blocker, mixed = (evidence[key]
+                                for key in ("enforcer", "blocker", "mixed"))
+    qualified = (enforcer["right_face_starts"] >= .65*enforcer["sampled_layers"]
+                 and blocker["right_face_starts"] <= .20*blocker["sampled_layers"]
+                 and mixed["right_face_starts"] <= .20*mixed["sampled_layers"]
+                 and mixed["left_face_starts"] >= .65*mixed["sampled_layers"])
+    print("Anycubic native mixed seam effect:", qualified, evidence, flush=True)
+    return qualified
+
+
+
 def main():
     home = Path.cwd()
     vendor = home / "squashfs-root/resources/profiles/Anycubic"
@@ -997,6 +1063,10 @@ def main():
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
         summary.write("- Two-material painted positive modifier infill effect: {}\n".format(
             "PASS" if coloured_modifier_effect else "FAIL (research)"))
+    seam_effect = probe_seam_masks(home, machine, process, candidates[:2], version)
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+        summary.write("- Mixed seam enforcer/blocker spatial effect: {}\\n".format(
+            "PASS" if seam_effect else "FAIL (research)"))
     support_passed = probe_support_enforcer(home,machine,process,candidates[:2],version)
     blocker_effect = probe_support_blockers(home,machine,process,candidates[:2],version)
     multi_paint = probe_multi_painted_cubes(home,machine,process,candidates,version)
