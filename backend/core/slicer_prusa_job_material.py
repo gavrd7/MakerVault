@@ -46,7 +46,7 @@ def _virtual_native_tools(job, settings, objects, kind, count, *, single_colour=
         raise SlicerProfileError("Choose a native Prusa filament profile for every tool.")
     by_id = {str(row.pk):row for row in SlicerProfile.objects.filter(
         owner_id=job.owner_id, pk__in=ids, kind="filament",
-        engine="prusaslicer", engine_version="2.9.7")}
+        engine="prusaslicer", engine_version=job.engine_version)}
     if set(ids) - set(by_id):
         raise SlicerProfileError("A selected Prusa filament is not owned or has been deleted.")
     filaments = [by_id[value] for value in ids]
@@ -54,7 +54,7 @@ def _virtual_native_tools(job, settings, objects, kind, count, *, single_colour=
         raise SlicerProfileError("The Setup filament must be among selected Prusa tool profiles.")
     for profile in filaments:
         if (profile.owner_id != job.owner_id or profile.engine != "prusaslicer"
-                or profile.engine_version != "2.9.7" or profile.kind != "filament"):
+                or profile.engine_version != job.engine_version or profile.kind != "filament"):
             raise SlicerProfileError("Invalid Prusa native filament ownership or version.")
     selected = config["model_tools"]
     if len(selected) != len(objects):
@@ -153,7 +153,7 @@ def prepare_prusa_workbench_material(job, *, settings=None):
     as one-based indices. Physical slot_index is never an extruder number.
     """
     settings = (job.settings or {}) if settings is None else settings
-    if (job.engine != "prusaslicer" or job.engine_version != "2.9.7" or
+    if (job.engine != "prusaslicer" or
             settings.get("multi_material_test") is not True):
         raise SlicerProfileError("A verified Prusa offline material job is required.")
     if not getattr(job, "printer_profile_id", None) or not getattr(job, "process_profile_id", None):
@@ -161,7 +161,7 @@ def prepare_prusa_workbench_material(job, *, settings=None):
     for profile, kind in ((job.printer_profile, "printer"),
                           (job.process_profile, "process")):
         if (profile is None or profile.owner_id != job.owner_id or
-                profile.engine != "prusaslicer" or profile.engine_version != "2.9.7"
+                profile.engine != "prusaslicer" or profile.engine_version != job.engine_version
                 or profile.kind != kind):
             raise SlicerProfileError("Prusa native printer and process profiles do not match.")
     printer = resolved_prusa_profile(job.printer_profile)
@@ -342,7 +342,7 @@ def prepare_prusa_workbench_material(job, *, settings=None):
     ids = list(chosen.values())
     profiles = SlicerProfile.objects.filter(
         owner_id=job.owner_id, pk__in=ids, kind="filament",
-        engine="prusaslicer", engine_version="2.9.7",
+        engine="prusaslicer", engine_version=job.engine_version,
     )
     owned = {str(profile.pk): profile for profile in profiles}
     if len(owned) != len(set(str(v) for v in ids)):
@@ -351,7 +351,7 @@ def prepare_prusa_workbench_material(job, *, settings=None):
     for slot, tool in by_slot.items():
         profile = owned.get(str(chosen[slot]))
         if (profile is None or profile.owner_id != job.owner_id or
-                profile.engine != "prusaslicer" or profile.engine_version != "2.9.7"
+                profile.engine != "prusaslicer" or profile.engine_version != job.engine_version
                 or profile.kind != "filament"):
             raise SlicerProfileError("A selected native filament preset is not owned.")
         ordered[tool] = profile

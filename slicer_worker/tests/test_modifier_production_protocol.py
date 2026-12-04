@@ -23,15 +23,17 @@ def payload(engine="orcaslicer", version="2.5.0"):
 
 
 class ProductionModifierProtocolTests(unittest.TestCase):
-    def test_orca_and_bambu_only_approved_versions_admit_exact_fixture(self):
+    def test_orca_and_bambu_native_contract_admits_release_independent_fixture(self):
         for engine, version in (("orcaslicer", "2.5.0"),
+                                ("orcaslicer", "2.5.3"),
+                                ("bambustudio", "02.08.02.61"),
                                 ("bambustudio", "02.09.01.70"),
                                 ("bambustudio", "02.10.00.00")):
             with self.subTest(engine=engine):
                 decoded = _decode_payload(payload(engine, version))
                 self.assertTrue(decoded["native_modifier_project"])
                 self.assertEqual(decoded["model_format"], "3mf")
-                for wrong in (version + ".1", "0.0.0", "", None):
+                for wrong in ("", None, 123, " "):
                     with self.subTest(wrong=wrong), self.assertRaises(WorkerError):
                         _decode_payload({**payload(engine, version),
                                          "engine_version": wrong})

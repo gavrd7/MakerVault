@@ -1108,7 +1108,6 @@ export default function SlicerPrepareWorkspace({
     new Set(objects.map(item => JSON.stringify((item.variable_layer_profile?.bands || []).map(b =>
       [b.from_mm,b.to_mm,b.layer_mm]).sort((a,b)=>a[0]-b[0])))).size > 1;
   const snapmakerMultiReady = activeEngine === "snapmakerorca" &&
-    activeEngineVersion === "2.4.1" &&
     nativeToolTopology?.topology === "independent_toolheads" &&
     Number.isInteger(nativeToolTopology?.native_tool_count) &&
     objects.length >= 2 && objects.length <= 200 &&
@@ -1125,7 +1124,6 @@ export default function SlicerPrepareWorkspace({
   // T0..T3 on one polygon-painted model, not merely in its prime tower.
   // Never infer physical head IDs from bay indices or colour swatches.
   const snapmakerPaintReady = activeEngine==="snapmakerorca" &&
-    activeEngineVersion==="2.4.1" &&
     nativeToolTopology?.topology==="independent_toolheads" &&
     Number.isInteger(nativeToolTopology?.native_tool_count) &&
     objects.length>=1 && objects.length<=200 && nativeMultiMaterialBaseReady &&
@@ -1145,7 +1143,6 @@ export default function SlicerPrepareWorkspace({
     });
   const multiMaterialReadyForExport = snapmakerMultiReady || snapmakerPaintReady ||
     activeEngine === "orcaslicer"
-    && activeEngineVersion === "2.5.0"
     && assignedSlots.length === objects.length
     && assignedSlots.every(slot => String(slot.printer_id) === String(printerId))
     && requiredMultiSlots.length >= 2
@@ -1408,14 +1405,14 @@ export default function SlicerPrepareWorkspace({
   const paintingRoutingNotice = hasPaintedColours && !paintedNativeReady
     ? activeEngine === "prusaslicer"
       ? "Prusa native colour painting needs a selected MMU or XL printer profile, an owned filament preset for each reported tool, an exact painted-swatch mapping and qualified native paint geometry. Check Prusa native tools."
-      : !(activeEngine === "orcaslicer" && activeEngineVersion === "2.5.0") && activeEngine !== "crealityprint"
+      : !(activeEngine === "orcaslicer") && activeEngine !== "crealityprint"
       ? "Native multi-colour slicing is not verified for this engine and version."
       : paintedObjectsWithoutBase.length
         ? "The loaded CFS slots have profiles, but the painted model has no base filament slot. Assign its base filament; this is separate from choosing native profiles for loaded slots."
         : incompletePaintSlot
           ? "One painted colour is a preview-only swatch. Link it to a loaded CFS slot in Colour painting."
           : missingToolProfile
-            ? "A painted or base filament slot is missing a compatible Orca 2.5.0 native profile. Select its Profile above."
+            ? "A painted or base filament slot is missing a compatible Orca native profile. Select its Profile above."
             : requiredMultiSlots.length < 2
               ? "At least two different filament slots are needed for native multi-colour slicing."
               : "The saved model and painted slot assignments need checking before native multi-colour slicing."
@@ -2735,7 +2732,7 @@ export default function SlicerPrepareWorkspace({
           onLocalAssetsChange={onLocalAssetsChange} onPlateIssuesChange={onPlateIssuesChange} validationRefreshKey={validationRefreshKey} objects={objects} onChange={updatePlate}
           primeTower={primeTower} onPrimeTowerChange={onPrimeTowerChange}
           primeTowerEnabled={((["orcaslicer","crealityprint"].includes(activeEngine)) ||
-            (activeEngine==="snapmakerorca" && activeEngineVersion==="2.4.1" &&
+            (activeEngine==="snapmakerorca" &&
               (snapmakerMultiReady || snapmakerPaintReady))) &&
             requiredMultiSlots.length>1 &&
             !snapmakerIndependentLayers && String(processOverrides.enable_prime_tower ?? nativeProcessFields.enable_prime_tower?.current ?? "1")!=="0" && flushSettings?.prime_tower!=="disabled"}

@@ -8,6 +8,7 @@ queried, and the GitHub release API SHA-256 digest is mandatory.
 No arbitrary paths, URLs, archives, commands or arguments come from clients.
 """
 import hashlib
+import io
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -128,13 +129,20 @@ OPERATIONS = {}
 LOCK = Lock()
 MAX_OPERATIONS = 50
 RELEASE_CACHE = {"time": 0.0, "items": []}
-RELEASE_CACHE_SECONDS = 600
+RELEASE_CACHE_SECONDS = 6 * 60 * 60
+RELEASE_FAILURE_CACHE_SECONDS = 15 * 60
+APPIMAGE_EXTRACTION_TIMEOUT = 900
+ENGINE_CLI_TIMEOUT = 180
 CATALOGUE_REFRESH_LOCK = Lock()
+GITHUB_METADATA_LOCK = Lock()
+# Serialize the entire private Flatpak transaction, including staging and cleanup.
+PRUSA_FLATPAK_LOCK = Lock()
 CATALOGUE_HTTP_LOCK = Lock()
 CATALOGUE_REFRESHING = False
 CATALOGUE_PARTIAL = []
 CATALOGUE_REFRESH_FAILED = False
 GITHUB_RETRY_AT = 0.0
+CATALOGUE_RECOVERY_INTERVAL = 30
 OPERATION_FILE = STORE / "installer-operations.json"
 LOGGER = logging.getLogger("makervault.slicer.installer")
 
@@ -183,29 +191,203 @@ ALLOWED_DOWNLOAD_HOSTS = {"github.com", "release-assets.githubusercontent.com",
                           "objects.githubusercontent.com"}
 
 
-def _request(url, *, timeout=12):
-    req = urllib.request.Request(url, headers={
-        "User-Agent": "MakerVault-Slicer-Installer/1",
-        "Accept": "application/vnd.github+json",
-    })
+GITHUB_TOKEN_MAGIC = b"MVGH1"
+
+
+def _github_token_cipher():
+    # Domain-separated key from the existing high-entropy installer secret,
+    # which is supplied separately from the persistent engine volume.
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    if len(TOKEN) < 32:
+        raise ValueError("Installer encryption key is unavailable.")
+    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=None,
+               info=b"MakerVault/installer/github-token/v1").derive(TOKEN.encode("utf-8"))
+    return AESGCM(key)
+
+
+def _github_token():
+    configured = os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip()
+    if configured:
+        return configured
+    path = STORE / ".github-api-token"
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
+            return ""
+        if path.stat().st_size > 512:
+            return ""
+        raw = path.read_bytes()
+        if not raw.startswith(GITHUB_TOKEN_MAGIC):
+            return ""
+        offset = len(GITHUB_TOKEN_MAGIC)
+        value = _github_token_cipher().decrypt(
+            raw[offset:offset + 12], raw[offset + 12:], GITHUB_TOKEN_MAGIC).decode("ascii")
+        return value if re.fullmatch(r"[A-Za-z0-9_]{20,255}", value) else ""
+    except Exception:
+        # Never disclose credential material, including decryption failures.
+        return ""
+
+
+def _set_github_token(value):
     global GITHUB_RETRY_AT
-    github_api = urllib.parse.urlsplit(url).hostname == "api.github.com"
+    if os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip():
+        raise ValueError("GitHub token is managed by the server environment.")
+    if not isinstance(value, str) or (value and not re.fullmatch(r"[A-Za-z0-9_]{20,255}", value)):
+        raise ValueError("Invalid GitHub token format.")
+    # Serialize with GitHub requests, not the potentially slow Prusa history.
+    with GITHUB_METADATA_LOCK:
+        path = STORE / ".github-api-token"
+        if value:
+            nonce = os.urandom(12)
+            encrypted = GITHUB_TOKEN_MAGIC + nonce + _github_token_cipher().encrypt(
+                nonce, value.encode("ascii"), GITHUB_TOKEN_MAGIC)
+            with tempfile.NamedTemporaryFile(dir=STORE, delete=False) as handle:
+                temp = Path(handle.name)
+                try:
+                    handle.write(encrypted)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                    os.replace(temp, path)
+                finally:
+                    temp.unlink(missing_ok=True)
+        else:
+            path.unlink(missing_ok=True)
+        GITHUB_RETRY_AT = 0
+        with LOCK:
+            RELEASE_CACHE["time"] = 0
+            RELEASE_CACHE["retry_at"] = 0
+
+
+def _discard_legacy_plaintext_github_token():
+    # Earlier draft builds stored plaintext. Do not retain or migrate it
+    # silently; an administrator can re-enter it using encrypted storage.
+    path = STORE / ".github-api-token"
+    if path.is_symlink() or not path.is_file():
+        return
+    with path.open("rb") as handle:
+        prefix = handle.read(len(GITHUB_TOKEN_MAGIC))
+    if prefix != GITHUB_TOKEN_MAGIC:
+        path.unlink()
+        LOGGER.warning("Removed obsolete unencrypted GitHub credential; re-enter it if needed.")
+
+
+def _upstream_request(url, *, timeout=12):
+    global GITHUB_RETRY_AT
+    parsed = urllib.parse.urlsplit(url)
+    github_api = parsed.scheme == "https" and parsed.netloc == "api.github.com"
+    token = _github_token() if github_api else ""
     if github_api and time.time() < GITHUB_RETRY_AT:
         raise urllib.error.URLError("GitHub API rate limit backoff")
+    for credential in ([token, ""] if token else [""]):
+        req = urllib.request.Request(url, headers={
+            "User-Agent": "MakerVault-Slicer-Installer/1",
+            "Accept": "application/vnd.github+json",
+        })
+        if credential:
+            req.add_unredirected_header("Authorization", "Bearer " + credential)
+        try:
+            return urllib.request.urlopen(req, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            if credential and exc.code == 401:
+                exc.close()
+                LOGGER.warning("GitHub credential rejected; retrying anonymously.")
+                continue
+            if github_api and (exc.code == 429 or (
+                    exc.code == 403 and (exc.headers.get("X-RateLimit-Remaining") == "0"
+                                         or exc.headers.get("Retry-After")))):
+                try:
+                    reset = float(exc.headers.get("X-RateLimit-Reset", "0"))
+                    retry = float(exc.headers.get("Retry-After", "0"))
+                except (TypeError, ValueError):
+                    reset, retry = 0, 0
+                now = time.time()
+                GITHUB_RETRY_AT = now + max(60, reset - now, retry)
+                LOGGER.warning("GitHub release discovery rate limited; pausing API requests.")
+            raise
+
+
+def _request(url, *, timeout=12):
+    with GITHUB_METADATA_LOCK:
+        return _cached_request(url, timeout=timeout)
+
+
+def _cached_request(url, *, timeout=12):
+    """Persist bounded upstream metadata, re-run all release admission checks.
+
+    Never cache executable bytes or accept a URL from a browser. The cache
+    is private to the installer UID and is keyed by the exact upstream URL.
+    """
+    if urllib.parse.urlsplit(url).hostname != "api.github.com":
+        return _upstream_request(url, timeout=timeout)
+    directory = STORE / ".release-metadata"
+    path = directory / (hashlib.sha256(url.encode()).hexdigest() + ".json")
+    maximum = 8 * 1024 * 1024
+    cached = None
     try:
-        return urllib.request.urlopen(req, timeout=timeout)
-    except urllib.error.HTTPError as exc:
-        if github_api and (exc.code == 429 or (
-                exc.code == 403 and exc.headers.get("X-RateLimit-Remaining") == "0")):
+        directory.mkdir(mode=0o700, exist_ok=True)
+        if directory.is_symlink() or directory.stat().st_mode & 0o077:
+            raise OSError("Unsafe release cache directory.")
+        if not path.is_symlink() and path.is_file() and path.stat().st_size <= maximum:
+            cached = path.read_bytes()
             try:
-                reset = float(exc.headers.get("X-RateLimit-Reset", "0"))
-                retry = float(exc.headers.get("Retry-After", "0"))
-            except (TypeError, ValueError):
-                reset, retry = 0, 0
-            now = time.time()
-            GITHUB_RETRY_AT = now + min(3600, max(60, reset - now, retry))
-            LOGGER.warning("GitHub release discovery rate limited; pausing API requests.")
+                json.loads(cached)
+            except ValueError:
+                cached = None
+            if cached is not None and time.time() - path.stat().st_mtime < RELEASE_CACHE_SECONDS:
+                return io.BytesIO(cached)
+    except OSError:
+        cached = None
+    try:
+        with _upstream_request(url, timeout=timeout) as response:
+            raw = response.read(maximum + 1)
+        if len(raw) > maximum:
+            raise ValueError("Upstream release metadata exceeds size limit.")
+        json.loads(raw)
+    except (OSError, ValueError) as exc:
+        # Do not resurrect an explicitly removed release or a forbidden origin.
+        transient = (not isinstance(exc, urllib.error.HTTPError)
+                     or exc.code == 429 or exc.code >= 500
+                     or (exc.code == 403 and (exc.headers.get("X-RateLimit-Remaining") == "0"
+                                              or exc.headers.get("Retry-After"))))
+        if cached is not None and transient:
+            LOGGER.warning("Using cached official release metadata for %s.", url)
+            return io.BytesIO(cached)
         raise
+    try:
+        if directory.is_symlink() or directory.stat().st_mode & 0o077:
+            raise OSError("Unsafe release cache directory.")
+        with tempfile.NamedTemporaryFile(dir=directory, delete=False) as handle:
+            temp = Path(handle.name)
+            try:
+                handle.write(raw)
+                handle.flush()
+                os.fsync(handle.fileno())
+                os.replace(temp, path)
+            finally:
+                temp.unlink(missing_ok=True)
+    except OSError:
+        LOGGER.warning("Could not persist official release metadata.")
+    return io.BytesIO(raw)
+
+
+def _profile_metadata(source, resource):
+    # Only exact official release/tag lookups, never an arbitrary proxy URL.
+    if not isinstance(source, str) or source not in SUPPORTED.values() or not isinstance(resource, str) or len(resource) > 100:
+        raise ValueError("Unsupported profile metadata source.")
+    if not re.fullmatch(
+            r"(?:releases/tags/|git/ref/tags/)(?:v|version_)[0-9]+(?:\\.[0-9]+){2,3}|git/tags/[a-f0-9]{40}",
+            resource):
+        raise ValueError("Unsupported profile metadata resource.")
+    with _request(f"https://api.github.com/repos/{source}/{resource}") as response:
+        raw = response.read(2 * 1024 * 1024 + 1)
+    if len(raw) > 2 * 1024 * 1024:
+        raise ValueError("Profile metadata exceeds size limit.")
+    value = json.loads(raw)
+    if not isinstance(value, dict):
+        raise ValueError("Invalid profile metadata.")
+    # Return only the fields the resolver uses, not the entire release body.
+    return {key: value[key] for key in ("tag_name", "draft", "prerelease", "object") if key in value}
 
 
 def _catalogue_background_refresh():
@@ -219,9 +401,39 @@ def _catalogue_background_refresh():
         # Cache a failed attempt briefly rather than spawn a thread per poll.
         with LOCK:
             RELEASE_CACHE["time"] = time.monotonic()
+            RELEASE_CACHE["failed"] = True
+            RELEASE_CACHE["retry_at"] = GITHUB_RETRY_AT if time.time() < GITHUB_RETRY_AT else 0
     finally:
         with CATALOGUE_HTTP_LOCK:
             CATALOGUE_REFRESHING = False
+
+
+def _catalogue_cache_seconds():
+    if RELEASE_CACHE.get("failed"):
+        return RELEASE_FAILURE_CACHE_SECONDS
+    return RELEASE_CACHE_SECONDS
+
+
+def _catalogue_is_fresh():
+    checked = RELEASE_CACHE["time"]
+    if checked <= 0:
+        return False
+    # A refresh that observed rate limiting must become due as soon as the
+    # upstream reset passes, even when stale metadata made it look successful.
+    retry_at = RELEASE_CACHE.get("retry_at", 0)
+    if retry_at and time.time() >= retry_at:
+        return False
+    return time.monotonic() - checked < _catalogue_cache_seconds()
+
+
+def _catalogue_recovery_loop():
+    """Retry independently of browser sessions; coalesce with HTTP polling."""
+    while True:
+        try:
+            catalogue_response()
+        except Exception:
+            LOGGER.exception("Could not schedule release catalogue recovery.")
+        time.sleep(CATALOGUE_RECOVERY_INTERVAL)
 
 
 def catalogue_response():
@@ -229,8 +441,7 @@ def catalogue_response():
     global CATALOGUE_REFRESHING, CATALOGUE_REFRESH_FAILED
     with CATALOGUE_HTTP_LOCK:
         with LOCK:
-            fresh = (RELEASE_CACHE["time"] > 0 and
-                     time.monotonic() - RELEASE_CACHE["time"] < RELEASE_CACHE_SECONDS)
+            fresh = _catalogue_is_fresh()
             rows = list(RELEASE_CACHE["items"])
             failed = RELEASE_CACHE.get("failed", False)
         if not fresh and not CATALOGUE_REFRESHING:
@@ -238,10 +449,14 @@ def catalogue_response():
             CATALOGUE_REFRESH_FAILED = False
             CATALOGUE_REFRESHING = True
             Thread(target=_catalogue_background_refresh, daemon=True).start()
-        if CATALOGUE_REFRESHING:
-            return {"releases": list(CATALOGUE_PARTIAL), "status": "refreshing"}
-        return {"releases": rows, "status": (
-            "unavailable" if CATALOGUE_REFRESH_FAILED or failed else "available" if rows else "empty")}
+        status = ("refreshing" if CATALOGUE_REFRESHING else
+                  "available" if rows else
+                  "unavailable" if CATALOGUE_REFRESH_FAILED or failed else "empty")
+        result = {"releases": list(CATALOGUE_PARTIAL) if CATALOGUE_REFRESHING else rows,
+                  "status": status}
+        if GITHUB_RETRY_AT > time.time():
+            result["github_retry_at"] = int(GITHUB_RETRY_AT)
+        return result
 
 
 def release_catalogue():
@@ -250,12 +465,69 @@ def release_catalogue():
         return _refresh_release_catalogue()
 
 
+def _reviewed_rate_limit_fallback():
+    """Immutable release identities reviewed from publisher metadata.
+
+    Only used when discovery is rate limited, never as a replacement for a
+    successful upstream catalogue. Downloads still require exact size, SHA256
+    and the normal native compatibility probe. New versions are discovered
+    dynamically once the API is available.
+    """
+    entries = (
+        ("crealityprint", "7.3.1", "v7.3.1",
+         "CrealityPrint-V7.3.1.6378-x86_64-Release.AppImage",
+         "f8c8dbf18a6b0d5878961b24490fc20958eefe2f03f6a89f524cb9b21e55a107", 191511032),
+        ("crealityprint", "7.3.2", "v7.3.2",
+         "CrealityPrint-V7.3.2.6412-x86_64-Release.AppImage",
+         "8bb5dc45a8dc5a3cbc8def89cfb8e36fcd19c839b77e9e8b622d97624b0ff05a", 194304504),
+        ("bambustudio", "02.08.02.61", "v02.08.02.61",
+         "BambuStudio_ubuntu24.04-v02.08.02.61-20260820225108.AppImage",
+         "d501b103fac5424513ec0e8d6bc145fb30719de2c7d94d7320d723740c81a7fd", 230025720),
+        ("bambustudio", "02.09.02.62", "v02.09.02.62",
+         "BambuStudio_ubu24-v02.09.02.62-20261124164959.AppImage",
+         "01a9d25179df6495ecb3d402628232b31a10cff1f8991f052988383adf680eea", 188738040),
+        ("bambustudio", BAMBU_VERSION, "v" + BAMBU_VERSION,
+         BAMBU_ASSET, BAMBU_APPIMAGE_SHA256, 255822328),
+        ("orcaslicer", "2.4.2", "v2.4.2",
+         "OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.4.2.AppImage",
+         APPROVED_ORCA["2.4.2"], 137759224),
+        ("orcaslicer", REVIEWED_ORCA_253_VERSION, REVIEWED_ORCA_253_TAG,
+         REVIEWED_ORCA_253_ASSET, REVIEWED_ORCA_253_SHA256, 215177720),
+        ("snapmakerorca", "2.4.0", "v2.4.0",
+         "Snapmaker_Orca_Linux_AppImage_Ubuntu2404_V2.4.0.AppImage",
+         "410338565babf59640d082fae39c1c327034eb98883b597d740eaa587c89b75e", 131983864),
+        ("snapmakerorca", SNAPMAKER_VERSION, "v" + SNAPMAKER_VERSION,
+         SNAPMAKER_ASSET, SNAPMAKER_SHA256, SNAPMAKER_SIZE),
+        ("elegooslicer", "1.5.3.4", "v1.5.3.4",
+         "ElegooSlicer_Linux_V1.5.3.4.AppImage",
+         "5f7a31d6da5700f75d9b6aa0c8135a8cffdb210afd7f0eb59de7930104c5b323", 153848312),
+        ("elegooslicer", ELEGOO_VERSION, "v" + ELEGOO_VERSION,
+         ELEGOO_ASSET, ELEGOO_SHA256, ELEGOO_SIZE),
+    )
+    rows = []
+    for engine, version, tag, asset, digest, size in entries:
+        reviewed = engine == "orcaslicer" and version == REVIEWED_ORCA_253_VERSION
+        repo = "gavrd7/MakerVault" if reviewed else SUPPORTED[engine]
+        row = {
+            "engine": engine, "version": version, "bundle_sha256": digest,
+            "bundle_url": f"https://github.com/{repo}/releases/download/{tag}/{asset}",
+            "binary_sha256": (BAMBU_RUNTIME_SHA256 if engine == "bambustudio" and version == BAMBU_VERSION
+                              else digest if engine in {"orcaslicer", "crealityprint"} else None),
+            "architecture": "linux/amd64", "asset_size": size,
+            "notes": "Reviewed release metadata (GitHub rate-limit fallback)",
+        }
+        if reviewed:
+            row["source"] = "makervault-reviewed-release"
+        rows.append(row)
+    return rows
+
+
 def _refresh_release_catalogue():
     """Return only official, digest-bearing Linux x86_64 AppImages."""
     if platform.machine() not in {"x86_64", "AMD64"}:
         return []
     with LOCK:
-        if RELEASE_CACHE["time"] > 0 and time.monotonic() - RELEASE_CACHE["time"] < RELEASE_CACHE_SECONDS:
+        if _catalogue_is_fresh():
             return list(RELEASE_CACHE["items"])
     releases = []
     failed_engines = set()
@@ -265,14 +537,43 @@ def _refresh_release_catalogue():
     for engine, repo in sorted(SUPPORTED.items(), key=lambda item: item[0] == "prusaslicer"):
         with CATALOGUE_HTTP_LOCK:
             if CATALOGUE_REFRESHING:
-                CATALOGUE_PARTIAL[:] = releases
+                identities = {(row["engine"], row["version"]) for row in releases}
+                CATALOGUE_PARTIAL[:] = releases + [row for row in previous
+                    if (row["engine"], row["version"]) not in identities]
         if engine == "prusaslicer":
+            # Show reviewed fallback choices before slow independent history.
+            if time.time() < GITHUB_RETRY_AT:
+                identities = {(row["engine"], row["version"]) for row in releases}
+                fallback = [row for row in _reviewed_rate_limit_fallback()
+                            if row["engine"] in failed_engines
+                            and (row["engine"], row["version"]) not in identities]
+                releases.extend(fallback)
+                with CATALOGUE_HTTP_LOCK:
+                    if CATALOGUE_REFRESHING:
+                        known = {(row["engine"], row["version"]) for row in CATALOGUE_PARTIAL}
+                        CATALOGUE_PARTIAL.extend(row for row in fallback
+                            if (row["engine"], row["version"]) not in known)
             # This is a signed OSTree commit identity, not an archive hash.
             # Never advertise the deleted MakerVault-built Prusa release.
             try:
-                releases.extend(discover_official_prusa_versions(STORE))
-            except (OSError, ValueError):
+                def publish_prusa(row):
+                    with CATALOGUE_HTTP_LOCK:
+                        if CATALOGUE_REFRESHING:
+                            CATALOGUE_PARTIAL[:] = [
+                                old for old in CATALOGUE_PARTIAL
+                                if (old["engine"], old["version"]) != (row["engine"], row["version"])
+                            ] + [row]
+                if PRUSA_FLATPAK_LOCK.acquire(blocking=False):
+                    try:
+                        releases.extend(discover_official_prusa_versions(STORE, on_release=publish_prusa))
+                    finally:
+                        PRUSA_FLATPAK_LOCK.release()
+                else:
+                    # Installation/cleanup owns the repository; retain last known choices.
+                    failed_engines.add(engine)
+            except (OSError, ValueError) as exc:
                 failed_engines.add(engine)
+                LOGGER.warning("Prusa release discovery failed (%s): %s", type(exc).__name__, str(exc)[:180])
                 # Other slicer engines remain discoverable if Flathub is
                 # temporarily offline or the supported Flatpak is absent.
                 pass
@@ -309,7 +610,7 @@ def _refresh_release_catalogue():
                         continue
                     name = item.get("name", "")
                     if not isinstance(name, str) or not re.fullmatch(
-                            r"BambuStudio_ubu24-v" + re.escape(version) + r"-[0-9]{8,14}\.AppImage", name):
+                            r"BambuStudio_(?:ubu24|ubuntu-?24\\.04)[-_]v" + re.escape(version) + r"-[0-9]{8,14}\.AppImage", name):
                         continue
                     digest = item.get("digest")
                     expected_url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
@@ -564,12 +865,18 @@ def _refresh_release_catalogue():
                     "asset_size": asset["size"],
                 })
                 break
+    if time.time() < GITHUB_RETRY_AT:
+        identities = {(row["engine"], row["version"]) for row in releases}
+        releases.extend(row for row in _reviewed_rate_limit_fallback()
+                        if row["engine"] in failed_engines
+                        and (row["engine"], row["version"]) not in identities)
     # Retain previously verified identities only for providers that failed.
     identities = {(row["engine"], row["version"]) for row in releases}
     releases.extend(row for row in previous if row["engine"] in failed_engines
                     and (row["engine"], row["version"]) not in identities)
     with LOCK:
-        RELEASE_CACHE["failed"] = bool(failed_engines)
+        RELEASE_CACHE["failed"] = bool(failed_engines) or time.time() < GITHUB_RETRY_AT
+        RELEASE_CACHE["retry_at"] = GITHUB_RETRY_AT if time.time() < GITHUB_RETRY_AT else 0
         RELEASE_CACHE["items"] = list(releases)
         RELEASE_CACHE["time"] = time.monotonic()
     return releases
@@ -620,7 +927,8 @@ def _install(op_id, release):
         # identity and version management. New installations use only the
         # publisher's GPG-verified Flathub content; never download the
         # deleted MakerVault-specific tarball.
-        return _install_official_prusa(op_id, release)
+        with PRUSA_FLATPAK_LOCK:
+            return _install_official_prusa(op_id, release)
     base = STORE / "versions" / engine
     target = base / version
     stage = None
@@ -686,9 +994,9 @@ def _install(op_id, release):
                     cwd=stage, env={"HOME": str(stage), "TMPDIR": str(stage),
                                     "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                    stderr=subprocess.PIPE, timeout=180, check=False)
+                    stderr=subprocess.PIPE, timeout=APPIMAGE_EXTRACTION_TIMEOUT, check=False)
         except subprocess.TimeoutExpired as exc:
-            raise ValueError("AppImage extraction timed out after 180 seconds.") from exc
+            raise ValueError(f"AppImage extraction timed out after {APPIMAGE_EXTRACTION_TIMEOUT} seconds.") from exc
         except OSError as exc:
             raise ValueError(
                 f"AppImage extraction could not start ({type(exc).__name__}, errno {exc.errno})."
@@ -719,9 +1027,9 @@ def _install(op_id, release):
                      "SSL_CERT_FILE": "/etc/ssl/certs/ca-certificates.crt"},
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
-                timeout=45 if engine == "bambustudio" else 18, check=False)
+                timeout=ENGINE_CLI_TIMEOUT, check=False)
         except subprocess.TimeoutExpired as exc:
-            raise ValueError("Engine CLI headless check timed out.") from exc
+            raise ValueError(f"Engine CLI headless check timed out after {ENGINE_CLI_TIMEOUT} seconds.") from exc
         except OSError as exc:
             raise ValueError(
                 f"Engine CLI could not start ({type(exc).__name__}, errno {exc.errno})."
@@ -811,12 +1119,15 @@ def _install_official_prusa(op_id, release):
         ensure_flathub(STORE)
         # Select and verify the same current published commit that the
         # authenticated catalogue offered before starting any installation.
-        published = discover_official_prusa_versions(STORE)
-        if not any(
-                item["version"] == version
-                and item["bundle_sha256"] == release["bundle_sha256"]
-                for item in published):
+        from .prusa_flatpak_distribution import parse_official_prusa_release
+        published = parse_official_prusa_release(run_flatpak(STORE, [
+            "remote-info", "--commit=" + release["bundle_sha256"],
+            "flathub", "com.prusa3d.PrusaSlicer"], timeout=90))
+        if (published["version"] != version
+                or published["bundle_sha256"] != release["bundle_sha256"]):
             raise ValueError("Official Prusa release changed since selection.")
+        _write_operation(op_id, status="downloading", progress=10,
+                         message="Downloading official Prusa application and GNOME runtime")
         run_flatpak(STORE, [
             "install", "--noninteractive", "--assumeyes",
             "flathub", "com.prusa3d.PrusaSlicer"], timeout=1200)
@@ -824,6 +1135,8 @@ def _install_official_prusa(op_id, release):
         # exists in this private installer home. Explicitly deploy the
         # requested signed commit for BOTH upgrades and downgrades.
         # This preserves each previously staged MakerVault engine version.
+        _write_operation(op_id, status="downloading", progress=45,
+                         message="Deploying selected signed Prusa release")
         run_flatpak(STORE, [
             "update", "--noninteractive", "--assumeyes",
             "--commit=" + release["bundle_sha256"],
@@ -900,6 +1213,8 @@ def start_install(engine, version, digest):
         raise ValueError("This engine version is not in the approved release catalogue.")
     op_id = str(uuid.uuid4())
     with LOCK:
+        if any(op["status"] not in {"completed", "failed"} for op in OPERATIONS.values()):
+            raise ValueError("Another engine install is running.")
         OPERATIONS[op_id] = {"id": op_id, "engine": engine, "version": version,
                              "action": "install", "status": "queued", "progress": 0,
                              "message": "Waiting to download"}
@@ -952,7 +1267,19 @@ def _lifecycle_operation(op_id, engine, version, action):
             activate_installed(STORE, engine, version)
             message = "Installed version activated"
         elif action == "uninstall":
-            uninstall_engine(STORE, engine)
+            if engine == "prusaslicer":
+                with PRUSA_FLATPAK_LOCK:
+                    uninstall_engine(STORE, engine)
+                    try:
+                        from .prusa_flatpak_distribution import cleanup_official_prusa
+                        cleanup_official_prusa(STORE)
+                    except (OSError, ValueError) as exc:
+                        LOGGER.warning("Prusa removed from engine store; upstream cache cleanup deferred: %s", str(exc)[:180])
+                        _write_operation(op_id, status="completed", progress=100,
+                                         message="Prusa removed; private Flatpak cache cleanup deferred. Other engines preserved.")
+                        return
+            else:
+                uninstall_engine(STORE, engine)
             message = "Engine uninstalled; other engines preserved"
         else:
             raise ValueError("Unsupported engine operation.")
@@ -1017,10 +1344,12 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 return self.respond(200, {"operations": list(OPERATIONS.values())[-30:],
                                           "installed_versions": installed_versions(STORE),
+                                          "github_token_configured": bool(_github_token()),
+                                          "github_token_environment": bool(os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip()),
                                           "rollback_available": (STORE / "previous.json").is_file()})
         return self.respond(404, {"error": "Not found"})
     def do_POST(self):
-        if self.path not in {"/install", "/rollback", "/activate", "/uninstall"} or not self.authenticated():
+        if self.path not in {"/install", "/rollback", "/activate", "/uninstall", "/github-token", "/profile-metadata"} or not self.authenticated():
             return self.respond(403, {"error": "Unauthorized"})
         if self.path == "/rollback":
             try:
@@ -1034,6 +1363,15 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if not isinstance(data, dict):
                 raise ValueError("Invalid engine selection.")
+            if self.path == "/profile-metadata":
+                if set(data) != {"source", "resource"}:
+                    raise ValueError("Invalid profile metadata request.")
+                return self.respond(200, _profile_metadata(data["source"], data["resource"]))
+            if self.path == "/github-token":
+                if set(data) != {"token"}:
+                    raise ValueError("Invalid credential request.")
+                _set_github_token(data["token"])
+                return self.respond(200, {"configured": bool(_github_token())})
             if self.path == "/install":
                 if set(data) != {"engine", "version", "bundle_sha256"}:
                     raise ValueError("Invalid release selection.")
@@ -1152,7 +1490,9 @@ def main():
         bootstrap_existing_orca()
     repair_active_bambu_runtime_permissions()
     _restore_operations()
+    _discard_legacy_plaintext_github_token()
     server = ThreadingHTTPServer(("0.0.0.0", 8091), Handler)
+    Thread(target=_catalogue_recovery_loop, daemon=True).start()
     server.serve_forever()
 
 

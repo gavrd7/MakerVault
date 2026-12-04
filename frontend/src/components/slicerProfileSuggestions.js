@@ -139,3 +139,9 @@ export function suggestOfficialModel(printer, models = []) {
   });
   return candidates.length === 1 ? candidates[0] : "";
 }
+
+
+/** A discovery hint only; never substitute a custom display name for a known model. */
+export function defaultOfficialModelFilter(kind, printer) {
+  return kind === "filament" ? String(printer?.model || printer?.name || "").trim().slice(0, 80) : "";
+}

@@ -19,7 +19,7 @@ class DynamicUpstreamProfileVersionTests(SimpleTestCase):
         sha = "b" * 40
         cases = [
             ("snapmakerorca", "2.4.2", "Snapmaker/OrcaSlicer", "Snapmaker"),
-            ("elegooslicer", "1.5.3.4", "elegooofficial/ElegooSlicer", "Elegoo"),
+            ("elegooslicer", "1.5.3.6", "elegooofficial/ElegooSlicer", "Elegoo"),
         ]
         for engine, version, repository, vendor in cases:
             with self.subTest(engine=engine):
@@ -48,6 +48,12 @@ class DynamicUpstreamProfileVersionTests(SimpleTestCase):
                 self.assertTrue(any("/" + sha + "/resources/profiles/" in url
                                     for url in visited))
 
+    def test_reviewed_elegoo_release_does_not_require_live_github(self):
+        with patch.object(releases, "_get_json", side_effect=OfficialProfileError("Rate limited")) as get:
+            resolved = releases.resolve_official_release("elegooslicer", "1.5.3.4")
+            self.assertEqual(resolved.ref, "06333543f6298edd7783ccf75b7507949b1797ab")
+            get.assert_not_called()
+
     def test_orca_253_uses_reviewed_exact_upstream_profile_source(self):
         resolved = releases.resolve_official_release("orcaslicer", "2.5.3")
         self.assertEqual(resolved.source, "OrcaSlicer/OrcaSlicer")
@@ -58,10 +64,10 @@ class DynamicUpstreamProfileVersionTests(SimpleTestCase):
     def test_rejects_draft_version_not_pinned_to_stable_source(self):
         releases._discover_release.cache_clear()
         with patch.object(releases, "_get_json", return_value=(
-            {"tag_name": "v1.5.3.4", "draft": True, "prerelease": False}, b"",
+            {"tag_name": "v1.5.3.6", "draft": True, "prerelease": False}, b"",
         )):
             with self.assertRaises(OfficialProfileError):
-                releases.resolve_official_release("elegooslicer", "1.5.3.4")
+                releases.resolve_official_release("elegooslicer", "1.5.3.6")
 
     def test_snapmaker_and_elegoo_manifest_uses_selected_release(self):
         sha = "c" * 40

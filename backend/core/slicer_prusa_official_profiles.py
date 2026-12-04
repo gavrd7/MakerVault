@@ -10,6 +10,7 @@ import re
 import requests
 
 from .slicer_official_profiles import OfficialProfileError
+from .slicer_official_filter import is_internal_official_preset
 
 ENGINE = "prusaslicer"
 ENGINE_VERSION = "2.9.7"
@@ -242,7 +243,7 @@ def search_prusa_profiles(query, kind, vendor="PrusaResearch", printer_model=Non
         name = section[len(prefix) + 1:]
         # Internal symbolic defaults are resolved through inheritance, never
         # presented to users as complete ready-to-select profiles.
-        if not 1 <= len(name) <= 200 or name.startswith("*"):
+        if not 1 <= len(name) <= 200 or is_internal_official_preset(name):
             continue
         if needle not in name.casefold():
             continue

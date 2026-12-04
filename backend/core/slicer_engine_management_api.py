@@ -5,6 +5,7 @@ import re
 import uuid
 from django.contrib.auth.decorators import login_required
 from django.db import connection, transaction
+from django.core.cache import cache
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
@@ -17,11 +18,20 @@ from .slicer_official_profiles import OfficialProfileError
 
 
 def _catalogue_available(engine, version):
+    # Polling the modal must not repeatedly resolve failed upstream tags.
+    if len(engine) > 48 or len(version) > 80:
+        return False
+    key = f"slicer-profile-admission-v1:{engine}:{version}"
+    result = cache.get(key)
+    if isinstance(result, bool):
+        return result
     try:
         resolve_official_release(engine, version)
-        return True
+        result = True
     except OfficialProfileError:
-        return False
+        result = False
+    cache.set(key, result, timeout=21600 if result else 900)
+    return result
 
 ACTIVE = ("queued", "downloading", "verifying", "staged", "activating")
 
@@ -75,11 +85,16 @@ def engine_operations(request):
         releases, connected, rollback_available = [], False, False
         installed = {}
         catalogue_status = "not_checked"
+        github_retry_at = None
+        github_token_configured = False
+        github_token_environment = False
         if enabled:
             try:
                 report = installer_request("GET", "/status")
                 _sync_operations(report.get("operations", []))
                 rollback_available = report.get("rollback_available") is True
+                github_token_configured = report.get("github_token_configured") is True
+                github_token_environment = report.get("github_token_environment") is True
                 installed = report.get("installed_versions", {})
                 connected = True
             except EngineInstallerUnavailable:
@@ -88,6 +103,9 @@ def engine_operations(request):
                 try:
                     catalogue = installer_request("GET", "/catalog")
                     releases = catalogue.get("releases", [])
+                    reset = catalogue.get("github_retry_at")
+                    if type(reset) is int and 0 < reset < 4102444800:
+                        github_retry_at = reset
                     reported_status = catalogue.get("status")
                     catalogue_status = (reported_status if reported_status in
                                         {"refreshing", "available", "empty", "unavailable"}
@@ -110,6 +128,10 @@ def engine_operations(request):
             "host_updater_connected": connected,
             "installer_configured": enabled,
             "catalogue_status": catalogue_status,
+            "github_retry_at": github_retry_at,
+            "can_manage_github_token": request.user.is_superuser,
+            "github_token_configured": github_token_configured if request.user.is_superuser else False,
+            "github_token_environment": github_token_environment if request.user.is_superuser else False,
             "installation_available": bool(connected and releases),
             "rollback_available": bool(connected and rollback_available),
             "installation_note": "Downloads and integrity checks run automatically. New installations and updates require a matching reviewed official profile catalogue.",
@@ -121,6 +143,17 @@ def engine_operations(request):
         data = json.loads(request.body)
     except (ValueError, UnicodeError):
         return JsonResponse({"error": "Invalid engine request."}, status=400)
+    if isinstance(data, dict) and set(data) == {"github_token"}:
+        if not request.user.is_superuser:
+            return JsonResponse({"error": "Administrator access required."}, status=403)
+        value = data["github_token"]
+        if not isinstance(value, str) or (value and not re.fullmatch(r"[A-Za-z0-9_]{20,255}", value)):
+            return JsonResponse({"error": "Invalid GitHub token format."}, status=400)
+        try:
+            result = installer_request("POST", "/github-token", {"token": value})
+        except EngineInstallerUnavailable:
+            return JsonResponse({"error": "Could not change the installer token. Check environment configuration or try again."}, status=503)
+        return JsonResponse({"github_token_configured": result.get("configured") is True})
     if not isinstance(data, dict) or set(data) != {
             "engine", "version", "action", "release_sha256"}:
         return JsonResponse({"error": "Invalid engine request."}, status=400)

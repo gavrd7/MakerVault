@@ -41,7 +41,7 @@ class ElegooMultiSupportProductionContractTests(SimpleTestCase):
         objects = [obj for obj, _raw in sources]
         self.assertTrue(eligible_elegoo_multi_support(
             objects, version="1.5.3.5", multimaterial=False))
-        self.assertFalse(eligible_elegoo_multi_support(
+        self.assertTrue(eligible_elegoo_multi_support(
             objects, version="1.5.3.4", multimaterial=False))
         self.assertFalse(eligible_elegoo_multi_support(
             objects, version="1.5.3.5", multimaterial=True))
@@ -108,7 +108,7 @@ class ElegooMultiSupportProductionContractTests(SimpleTestCase):
         decoded = _decode_payload(request)
         self.assertTrue(decoded["elegoo_multi_support_project"])
         for mutation in (
-            {"engine_version": "1.5.3.4"}, {"engine": "orcaslicer"},
+            {"engine_version": ""}, {"engine": "orcaslicer"},
             {"elegoo_multi_support_project": False},
             {"elegoo_colour_support_project": True},
             {"filament_profiles": [request["filament_profile"]] * 2},
