@@ -671,6 +671,12 @@ def _decode_payload(payload):
             from .elegoo_multi_support_research import validate_elegoo_multi_support_research
             validate_elegoo_multi_support_research(files["model"])
     if payload.get("anycubic_native_project") is True:
+        # The backend maps the semantic paint controls; independently make
+        # sure the native process actually enables those source 3MF facets.
+        # Otherwise a valid archive could silently slice without the
+        # requested support, seam or painted-only fuzzy effect.
+        from .anycubic_process_contract import validate_anycubic_semantic_process
+        validate_anycubic_semantic_process(files["model"], files["process_profile"])
         files["anycubic_native_project"] = True
     if payload.get("anycubic_region_seam_project") is True:
         files["anycubic_region_seam_project"] = True
