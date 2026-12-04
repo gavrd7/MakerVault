@@ -1573,6 +1573,20 @@ def process_queued_job(job_id):
             # Preserve the existing Orca process mapping exactly.
             profiles[2] = _apply_orca_prime_tower_position(
                 profiles[2], (job.settings or {}).get("prime_tower"), job.printer_profile)
+            if job.engine == "anycubicslicernext" and len(plate) == 2 and has_variable:
+                # The native Kobra X two-model fixture only proved different Z
+                # schedules with its shared tower disabled. Do not silently
+                # discard a user-requested tower or reenable an untested mix.
+                from .slicer_anycubic_native_process import map_anycubic_independent_layer_tower
+                requested = (job.settings or {})
+                explicit_tower = requested.get("prime_tower") is not None or (
+                    (requested.get("process_overrides") or {}).get("enable_prime_tower") in
+                    ("1", 1, True))
+                try:
+                    profiles[2] = map_anycubic_independent_layer_tower(
+                        profiles[2], plate, explicit_tower=explicit_tower)
+                except ValueError as exc:
+                    raise SlicerExecutionError(str(exc)) from exc
             if material_result is not None:
                 # The worker protocol checks byte equality between the legacy
                 # first preset and the first member of the ordered palette.
