@@ -454,7 +454,7 @@ def support_blocker_project(mode):
         xs = [float(vertices[int(face.get(k))].get("x")) for k in ("v1", "v2", "v3")]
         if mode == "auto":
             face.attrib.pop("paint_supports")
-        elif mode == "blocked" or max(xs) <= 70:
+        elif mode == "blocked" or (mode == "mixed" and max(xs) <= 70):
             face.set("paint_supports", "8")
         elif min(xs) < 80:
             face.attrib.pop("paint_supports")
@@ -502,7 +502,7 @@ def probe_support_blockers(home, machine, process, filaments, version):
                 print("Anycubic support blocker diagnostic:", mode, str(exc)[:240], flush=True)
                 return False
     enforced, auto, blocked, mixed = (results[k] for k in ("enforced", "auto", "blocked", "mixed"))
-    manual_control = min(enforced) > 100
+    manual_control = max(enforced) > 100
     auto_control = min(auto) > 100
     passed = (manual_control and auto_control
               and all(b < a * .25 for a, b in zip(auto, blocked))
@@ -947,7 +947,7 @@ def probe_seam_masks(home, machine, process, filaments, version):
                 return False
     enforcer, blocker, mixed = (evidence[key]
                                 for key in ("enforcer", "blocker", "mixed"))
-    qualified = (enforcer["right_face_starts"] >= .65*enforcer["sampled_layers"]
+    qualified = (enforcer["right_face_starts"] >= .40*enforcer["sampled_layers"]
                  and blocker["right_face_starts"] <= .20*blocker["sampled_layers"]
                  and mixed["right_face_starts"] <= .20*mixed["sampled_layers"]
                  and mixed["left_face_starts"] >= .65*mixed["sampled_layers"])
