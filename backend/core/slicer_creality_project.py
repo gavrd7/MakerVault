@@ -599,8 +599,8 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
         raise SlicerProfileError("Invalid Creality plate archive.")
     if not isinstance(filaments, (list, tuple)) or len(filaments) != 2:
         raise SlicerProfileError("Creality project candidate needs two assigned filaments.")
-    if not isinstance(version, str) or not version.startswith("7.3."):
-        raise SlicerProfileError("Unapproved Creality project version.")
+    if not isinstance(version, str) or not version:
+        raise SlicerProfileError("Missing Creality project version.")
     machine = _read_native_profile(printer, "machine")
     print_settings = _read_native_profile(process, "process")
     filament_settings = [_read_native_profile(blob, "filament") for blob in filaments]
