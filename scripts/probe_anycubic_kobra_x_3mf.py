@@ -487,6 +487,84 @@ def probe_support_blockers(home, machine, process, filaments, version):
     return passed
 
 
+
+def multi_painted_cube_project(*, layers=False):
+    """Two separated cubes use disjoint logical palettes and different masks."""
+    import copy
+    import io
+    with zipfile.ZipFile(io.BytesIO(painted_cube_project(semantic=("paint_seam",), layers=layers))) as archive:
+        members = {n: archive.read(n) for n in archive.namelist()}
+    tag = lambda n: "{" + NS + "}" + n
+    root = ET.fromstring(members["3D/3dmodel.model"])
+    resources, build = root.find(tag("resources")), root.find(tag("build"))
+    second = copy.deepcopy(resources[0])
+    second.set("id", "2")
+    for face in second.iter(tag("triangle")):
+        if face.get("paint_color") == "8":
+            face.set("paint_color", "1C")
+        if face.attrib.pop("paint_seam", None) is not None:
+            face.set("paint_fuzzy_skin", "4")
+    resources.append(second)
+    ET.SubElement(build, tag("item"), {"objectid": "2",
+        "transform": "1 0 0 0 1 0 0 0 1 165 110 0"})
+    config = ET.fromstring(members["Metadata/model_settings.config"])
+    options = ET.Element("object", {"id": "2"})
+    ET.SubElement(options, "metadata", {"key": "extruder", "value": "3"})
+    config.insert(len(config)-1, options)
+    instance = ET.SubElement(config.find("plate"), "model_instance")
+    for key, value in (("object_id", "2"), ("instance_id", "0"), ("identify_id", "2")):
+        ET.SubElement(instance, "metadata", {"key": key, "value": value})
+    if layers:
+        ranges = ET.fromstring(members["Metadata/layer_config_ranges.xml"])
+        second_ranges = copy.deepcopy(ranges[0])
+        second_ranges.set("id", "2")
+        ranges.append(second_ranges)
+        members["Metadata/layer_config_ranges.xml"] = ET.tostring(ranges)
+    members["3D/3dmodel.model"] = ET.tostring(root)
+    members["Metadata/model_settings.config"] = ET.tostring(config)
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, value in members.items():
+            archive.writestr(name, value)
+    return out.getvalue()
+
+
+def probe_multi_painted_cubes(home, machine, process, candidates, version):
+    """Test separated four-material models, then the shared layer schedule."""
+    from slicer_worker.anycubic_material_audit import audit_multi_painted_cubes, audit_variable_layer_cube
+    results = {}
+    for layers in (False, True):
+        with tempfile.TemporaryDirectory(prefix="anycubic-multi-paint-") as scratch:
+            work = Path(scratch)
+            (work / "input.3mf").write_bytes(multi_painted_cube_project(layers=layers))
+            colours = ("#7C7D7E", "#FADD4D", "#19AF37", "#123ABC")
+            for name, preset in (("printer", machine), ("process", process),
+                                 ("filament", candidates[0]),
+                                 *((f"filament-{i}", p) for i,p in enumerate(candidates[:4]))):
+                profile = resolved_test_preset(preset)
+                if name == "process":
+                    profile.update(seam_position="random", fuzzy_skin="none",
+                                   fuzzy_skin_point_distance="0.5", fuzzy_skin_thickness="0.25")
+                elif name.startswith("filament"):
+                    profile["filament_colour"] = [colours[int(name.split("-")[-1]) if "-" in name else 0]]
+                (work / (name+".json")).write_text(json.dumps(profile, ensure_ascii=False))
+            try:
+                receipt = run_orca(home/"squashfs-root/AppRun", work, timeout_seconds=180,
+                    native_family="anycubic", anycubic_project_version=version,
+                    anycubic_semantic_research=True)
+                raw = (work/"output.gcode").read_bytes()
+                proof = audit_multi_painted_cubes(raw)
+                if layers:
+                    proof["first_layers"] = audit_variable_layer_cube(raw)
+                    proof["second_layers"] = audit_variable_layer_cube(raw, x_offset=90)
+                results[layers] = receipt["status"] == "completed"
+                print("Anycubic multi-painted cube proof:", layers, proof, flush=True)
+            except (WorkerError, OSError, ValueError) as exc:
+                results[layers] = False
+                print("Anycubic multi-painted cube diagnostic:", layers, str(exc)[:240], flush=True)
+    return results
+
+
 def probe_prime_tower_position(home, machine, process, candidates, version):
     """Native relocation A/B; research-only until both source-local and tower audits pass."""
     from slicer_worker.anycubic_material_audit import audit_wipe_tower_footprint
@@ -828,6 +906,10 @@ def main():
     regions_passed = probe_regions(home,machine,process,candidates[0],version)
     support_passed = probe_support_enforcer(home,machine,process,candidates[:2],version)
     blocker_effect = probe_support_blockers(home,machine,process,candidates[:2],version)
+    multi_paint = probe_multi_painted_cubes(home,machine,process,candidates,version)
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+        for layers, passed in multi_paint.items():
+            summary.write("- Two painted models, four tools, variable layers={}: {}\n".format(layers, "PASS" if passed else "FAIL (research)"))
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
         summary.write("- Native automatic/full/mixed support blocker differential: {}\n".format("PASS" if blocker_effect else "FAIL (research)"))
     tower_effect = probe_prime_tower_position(home,machine,process,candidates,version)
