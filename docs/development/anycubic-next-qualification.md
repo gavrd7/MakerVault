@@ -26,6 +26,33 @@ combination only when the user explicitly selects
 `enable_prime_tower=0` in the native process overrides. It does not
 automatically disable the tower or generalize to future binaries.
 
+### Shared editor-to-worker painted positive modifier contract
+
+The first two-material contained positive modifier candidate now has a
+cross-layer structural regression. MakerVault's existing
+`export_modifier_3mf_fixture` receives a source-verified V2 colour-painted
+model, a T0 base assignment and a T1 painted facet, plus a genuine
+non-printing positive infill region. The test checks the native component
+roles and painted source facets, then passes those exact 3MF bytes to
+Anycubic's isolated native conversion adapter.
+
+This exposed a concrete incompatibility: the common palette exporter writes
+the base model's `extruder=1` metadata, which the previous research
+modifier validator rejected. The converter now admits **only that exact
+base extrusion assignment** in explicitly requested two-colour modifier
+research, while continuing to reject remapped tools, unknown metadata,
+painted modifier geometry and ordinary modifier requests. The dedicated
+worker contract workflow runs this regression independently of full
+backend tests.
+
+The unchanged 2.0.0.7 community research executable previously produced
+source-local T0/T1 positive deposition and a 25% to 50% interior infill
+change for this class of fixture. This is not equivalent to official binary
+approval or a production G-code audit of an arbitrary user's modifier
+footprint. It deliberately does not lift combined colour+modifier
+submission admission. The painted **negative** fixture still deposited
+875.286 mm of interior extrusion and remains explicitly unqualified.
+
 ### New-release modifier and negative-volume qualification
 
 The common modifier validator no longer permanently restricts Anycubic
