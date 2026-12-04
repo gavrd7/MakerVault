@@ -1470,17 +1470,17 @@ def process_queued_job(job_id):
                 # Left-face placement remains independently fail-closed.
                 apply_semantic_modes(native, plate, elegoo_semantic_channels)
                 profiles[2] = json.dumps(native, separators=(",", ":")).encode("utf-8")
-            if (job.engine == "anycubicslicernext" and plate and any(
-                    (row.get("support_paint") or {}).get("regions")
-                    for row in plate if isinstance(row, dict))):
-                # Native overhang A/B proved actual enforcer support only with
-                # enabled native support and the correct manual/auto selector.
-                # Reuse the existing Snapmaker/Orca semantic mapping, including
-                # blocker-aware automatic support, without a separate engine UI.
-                from .slicer_snapmaker_semantic_process import apply_semantic_modes
-                native = json.loads(profiles[2])
-                apply_semantic_modes(native, plate, {"support_paint"})
-                profiles[2] = json.dumps(native, separators=(",", ":")).encode("utf-8")
+            if job.engine == "anycubicslicernext" and plate:
+                # All three native facet channels share the Orca-family
+                # process settings. Previous code enabled support alone,
+                # so a saved seam/fuzzy mask could reach the CLI while its
+                # corresponding native process mode was never selected.
+                # Admission is still exact-version and single-source gated.
+                from .slicer_anycubic_native_process import map_anycubic_native_semantics
+                try:
+                    profiles[2] = map_anycubic_native_semantics(profiles[2], plate)
+                except ValueError as exc:
+                    raise SlicerExecutionError(str(exc)) from exc
             # Orca CLI otherwise exits 205 without identifying the conflicting
             # process setting. Keep the user's preset and requested paint intact.
             has_variable = any(
