@@ -8,22 +8,24 @@ import os
 
 from django.core.management.base import BaseCommand
 
-from core.slicer_execution import verified_installation
+from core.slicer_execution import verified_installation, approved_worker_image
 from core.slicer_worker_client import health, SlicerWorkerError
 
 
 def inspect_slicer_worker(environ=None, probe=health, approvals=verified_installation):
     env = os.environ if environ is None else environ
-    if env.get("MAKERVAULT_SLICER_EXECUTION_ENABLED") != "1":
+    managed = bool(env.get("MAKERVAULT_SLICER_INSTALLER_URL"))
+    if not managed and env.get("MAKERVAULT_SLICER_EXECUTION_ENABLED") != "1":
         return {"status": "disabled", "detail": "Slicer execution is disabled in the MakerVault container."}
-    digest = env.get("MAKERVAULT_SLICER_ENGINE_IMAGE_DIGEST", "")
-    image = env.get("MAKERVAULT_SLICER_WORKER_IMAGE", "")
+    image, digest = approved_worker_image(env)
     if (not digest.startswith("sha256:") or len(digest) != 71
             or any(ch not in "0123456789abcdef" for ch in digest[7:])
             or not (image == digest or image.endswith("@" + digest))):
         return {"status": "image_mismatch", "detail": "The worker image is not pinned to its approved digest."}
     config = env.get("MAKERVAULT_SLICER_ENGINES_JSON", "")
-    if config:
+    if managed:
+        pass  # The isolated installer maintains per-engine approvals.
+    elif config:
         try:
             parsed = json.loads(config)
         except (ValueError, TypeError):
