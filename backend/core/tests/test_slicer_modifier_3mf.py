@@ -149,7 +149,8 @@ class NativeModifierProjectTests(SimpleTestCase):
         self.assertTrue(validate_modifier_fixture_3mf(
             negative_input, allow_base_colour=True,
             allow_painted_negative_probe=True))
-        with self.assertRaises(Exception):
+        from slicer_worker.runner import WorkerError
+        with self.assertRaises(WorkerError):
             validate_modifier_fixture_3mf(
                 negative_input, allow_base_colour=True)
         negative_native = pack_anycubic_project(
