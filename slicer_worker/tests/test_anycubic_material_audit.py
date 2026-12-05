@@ -125,6 +125,30 @@ class AnycubicSourceLocalDepositionTests(TestCase):
         with self.assertRaisesRegex(WorkerError, "Missing native"):
             audit_multi_painted_cubes(raw.replace(b"E0.2", b"E0"))
 
+    def test_support_tool_on_other_painted_model_is_not_misclassified_as_wall_colour(self):
+        from slicer_worker.anycubic_material_audit import audit_multi_painted_cubes
+        rows = ["G90", "M83", "; FEATURE: Outer wall"]
+        for tool, x in enumerate((75, 75, 165, 165)):
+            rows.extend([f"T{tool}", f"G0 X{x} Y110"])
+            for n in range(12):
+                rows.append(f"G1 X{x + (n+1)*.1:.2f} Y110 E0.2")
+        # The native support generator can use T0 for support beneath the
+        # independently painted T2/T3 model. It is not a wrong wall colour.
+        rows.extend(["; FEATURE: Support", "T0", "G0 X165 Y110",
+                     "G1 X166 Y110 E0.2"])
+        raw = "\n".join(rows).encode()
+        with self.assertRaisesRegex(WorkerError, "Unexpected logical material"):
+            audit_multi_painted_cubes(raw)
+        proof = audit_multi_painted_cubes(raw, exclude_support_paths=True)
+        self.assertEqual(proof["model_tool_positive_moves"],
+                         [{0: 12, 1: 12}, {2: 12, 3: 12}])
+        # A wrong model-wall tool must still fail even in support mode.
+        wrong = raw + b"\n; FEATURE: Outer wall\nT0\nG0 X165 Y110\nG1 X166 Y110 E0.2\n"
+        with self.assertRaisesRegex(WorkerError, "Unexpected logical material"):
+            audit_multi_painted_cubes(wrong, exclude_support_paths=True)
+        with self.assertRaises(WorkerError):
+            audit_multi_painted_cubes(raw, exclude_support_paths="yes")
+
     def test_seam_audit_counts_real_outer_wall_starts_not_travel_or_comment(self):
         from slicer_worker.anycubic_material_audit import audit_anycubic_cube_seam_starts
         rows = ["G90", "M83", "T0", "; FEATURE: Outer wall"]
