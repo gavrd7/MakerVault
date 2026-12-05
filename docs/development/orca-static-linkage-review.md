@@ -51,3 +51,32 @@ These are **source candidates**, not a blanket clearance for all 142 dependency-
 
 Before labelling the archives **complete Corresponding Source** or distributing them as a compliance offer, compare the actual linker link maps/commands and packaged ELF symbols with these build outputs; identify which external packages were incorporated into the distributed binary; preserve their exact source, modifications, applicable notices and installation scripts. Retain version-specific evidence for both AppImages and inherited GHCR layers. Upstream build recipes and the verified source tarballs already collected remain useful, but these additional checks are not automatically satisfied by passing CI.
 
+
+## Additional source candidate acquisition after PR #231
+
+A direct comparison of both exact upstream revisions' dependency recipes established 20 further identical URL/SHA-256 pairs, recorded in the [candidate manifest](../../scripts/orca_static_source_candidates.tsv). The source-review workflow checks each declared identity against the version-specific recipe, downloads the source and verifies the bytes. The controlled publisher requires the expanded manifest and hashes, so an older review artifact cannot bypass this additional source acquisition.
+
+| Component | Source archive |
+| --- | --- |
+| Boost | [Boost-boost-1.84.0.tar.gz](https://github.com/boostorg/boost/releases/download/boost-1.84.0/boost-1.84.0.tar.gz) |
+| CGAL | [CGAL-CGAL-6.2.1.zip](https://github.com/CGAL/cgal/releases/download/v6.2.1/CGAL-6.2.1.zip) |
+| Qhull | [Qhull-v8.0.2.zip](https://github.com/qhull/qhull/archive/v8.0.2.zip) |
+| SLVS | [SLVS-4d8704523e4bf212fadf5189f92484244f670fea.zip](https://github.com/JacobStoren/SolveSpaceLib/archive/4d8704523e4bf212fadf5189f92484244f670fea.zip) |
+| TBB | [TBB-v2021.5.0.zip](https://github.com/oneapi-src/oneTBB/archive/refs/tags/v2021.5.0.zip) |
+| OpenVDB | [OpenVDB-a68fd58d0e2b85f01adeb8b13d7555183ab10aa5.zip](https://github.com/tamasmeszaros/openvdb/archive/a68fd58d0e2b85f01adeb8b13d7555183ab10aa5.zip) |
+| Blosc | [Blosc-v1.17.0_tm.zip](https://github.com/tamasmeszaros/c-blosc/archive/refs/heads/v1.17.0_tm.zip) |
+| OpenEXR | [OpenEXR-v2.5.5.zip](https://github.com/AcademySoftwareFoundation/openexr/archive/refs/tags/v2.5.5.zip) |
+| OCCT | [OCCT-V8_0_1.zip](https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/V8_0_1.zip) |
+| Draco | [Draco-1.5.7.zip](https://github.com/google/draco/archive/refs/tags/1.5.7.zip) |
+| OpenCV | [OpenCV-4.14.0.tar.gz](https://github.com/opencv/opencv/archive/refs/tags/4.14.0.tar.gz) |
+| GMP | [GMP-gmp-6.3.0.tar.xz](https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz) |
+| MPFR | [MPFR-mpfr-4.2.2.tar.bz2](https://ftp.gnu.org/gnu/mpfr/mpfr-4.2.2.tar.bz2) |
+| Eigen | [Eigen-eigen-5.0.1.zip](https://gitlab.com/libeigen/eigen/-/archive/5.0.1/eigen-5.0.1.zip) |
+| Cereal | [Cereal-v1.3.0.zip](https://github.com/USCiLab/cereal/archive/refs/tags/v1.3.0.zip) |
+| GLFW | [GLFW-3.4.zip](https://github.com/glfw/glfw/archive/refs/tags/3.4.zip) |
+| NLopt | [NLopt-v2.5.0.tar.gz](https://github.com/stevengj/nlopt/archive/v2.5.0.tar.gz) |
+| libnoise | [libnoise-1.0.zip](https://github.com/SoftFever/Orca-deps-libnoise/archive/refs/tags/1.0.zip) |
+| CURL | [CURL-curl-7_75_0.zip](https://github.com/curl/curl/archive/refs/tags/curl-7_75_0.zip) |
+| wxInspector | [wxInspector-v1.0.0.zip](https://github.com/Noisyfox/wxInspector/archive/refs/tags/v1.0.0.zip) |
+
+This is an intentionally broader candidate set, not a claim of final linkage or complete source. Assimp is conditional on the CMake version; DataChannel uses a Git tag and submodules; Expat recipes differ between the two upstream commits. These require independent selection/provenance review. Build flags differ even when download URLs and hashes match (for example, the Boost and OCCT recipe Git blobs differ). Review actual build and shipped binary evidence before approving publication. No artwork permissions are asserted.
