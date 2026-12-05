@@ -116,18 +116,13 @@ jobs:
             apt-get source --download-only ncurses=6.4+20240113-1ubuntu2.2
             apt-get source --download-only zlib=1:1.3.dfsg-3.1ubuntu2.3
             if [ "$VERSION" = "2.5.3" ]; then
-              # The live source index can drop superseded versions. Fall
-              # back to the signed Ubuntu snapshot from the binary audit date.
+              # Superseded versions may remain on Launchpad after leaving APT.
+              # dget checks the source descriptor and its referenced file hashes.
               if ! apt-get source --download-only sqlite3=3.45.1-1ubuntu2.11; then
-                snapshot_list=$(mktemp)
-                printf '%s\n' \
-                  'deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg check-valid-until=no] https://snapshot.ubuntu.com/ubuntu/20261205T002300Z noble-updates main' \
-                  'deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg check-valid-until=no] https://snapshot.ubuntu.com/ubuntu/20261205T002300Z noble-security main' > "$snapshot_list"
-                # APT selects the exact version and verifies signed indices.
-                snapshot_opts=(-o "Dir::Etc::sourcelist=$snapshot_list" -o Dir::Etc::sourceparts=-)
-                sudo apt-get "${snapshot_opts[@]}" update
-                apt-get "${snapshot_opts[@]}" source --download-only sqlite3=3.45.1-1ubuntu2.11
-                rm -f "$snapshot_list"
+                sudo apt-get install -y --no-install-recommends devscripts ubuntu-keyring
+                dget --download-only 'https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/sqlite3/3.45.1-1ubuntu2.11/sqlite3_3.45.1-1ubuntu2.11.dsc'
+                test -s sqlite3_3.45.1-1ubuntu2.11.dsc
+                grep -Fx 'Version: 3.45.1-1ubuntu2.11' sqlite3_3.45.1-1ubuntu2.11.dsc
               fi
             fi
             for descriptor in *.dsc; do
