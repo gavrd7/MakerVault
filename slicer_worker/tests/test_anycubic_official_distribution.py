@@ -9,6 +9,8 @@ from slicer_worker.anycubic_official_distribution import (
     INDEX_URL, _open_exact, official_anycubic_releases,
     discover_official_anycubic_versions, download_official_anycubic_deb,
     copy_verified_official_anycubic_cache,
+    save_official_anycubic_release_snapshot,
+    load_official_anycubic_release_snapshot,
 )
 from slicer_worker.anycubic_release_index import AnycubicReleaseIndexError
 
@@ -130,3 +132,58 @@ class AnycubicOfficialDistributionTests(TestCase):
                     {**release, "bundle_url": "https://unofficial.invalid/fake.deb"},
                     folder, output, lambda _: None)
             self.assertFalse(output.exists())
+
+    def test_verified_official_release_snapshot_recovers_only_recent_immutable_entries(self):
+        import os
+        import json
+        import stat
+        saved = official_anycubic_releases(
+            stanza("2.0.0.7") + stanza("2.0.0.8", digest="b" * 64))
+        with TemporaryDirectory() as tmp:
+            target = Path(tmp) / "official-anycubic-releases.json"
+            save_official_anycubic_release_snapshot(saved, target, now=1_000_000)
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(
+                load_official_anycubic_release_snapshot(target, now=1_000_001), saved)
+            self.assertEqual(load_official_anycubic_release_snapshot(
+                target, now=1_000_000 + 8 * 24 * 3600), [])
+            self.assertEqual(load_official_anycubic_release_snapshot(
+                target, now=999_999), [])
+            target.chmod(0o666)
+            self.assertEqual(load_official_anycubic_release_snapshot(
+                target, now=1_000_001), [])
+            target.chmod(0o600)
+            original = json.loads(target.read_text())
+            for overwritten in (
+                {**original, "releases": [
+                    {**saved[0], "bundle_url": "https://unofficial.invalid/pkg.deb"}]},
+                {**original, "releases": [
+                    {**saved[0], "bundle_sha256": "f" * 64}]},
+                {**original, "releases": [
+                    {**saved[0], "version": "2.0.0.9"}]},
+                {**original, "created": 1e300},
+            ):
+                target.write_text(json.dumps(overwritten))
+                self.assertEqual(load_official_anycubic_release_snapshot(
+                    target, now=1_000_001), [])
+            target.unlink()
+            target.symlink_to(Path(tmp) / "other.json")
+            self.assertEqual(load_official_anycubic_release_snapshot(
+                target, now=1_000_001), [])
+
+    def test_unreviewed_release_snapshot_is_never_written(self):
+        saved = official_anycubic_releases(stanza("2.0.0.7"))
+        with TemporaryDirectory() as tmp:
+            target = Path(tmp) / "official-anycubic-releases.json"
+            for forged in (
+                [{**saved[0], "source": "community-appimage"}],
+                [{**saved[0], "version": "../../2.0.0.7"}],
+                [{**saved[0], "asset_size": True}],
+                [{**saved[0], "bundle_sha256": "f" * 64}],
+                saved + saved,
+            ):
+                with self.subTest(forged=forged), self.assertRaises(
+                        AnycubicReleaseIndexError):
+                    save_official_anycubic_release_snapshot(
+                        forged, target, now=1_000_000)
+                self.assertFalse(target.exists())
