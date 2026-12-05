@@ -141,17 +141,17 @@ class AnycubicOfficialDistributionTests(TestCase):
             stanza("2.0.0.7") + stanza("2.0.0.8", digest="b" * 64))
         with TemporaryDirectory() as tmp:
             target = Path(tmp) / "official-anycubic-releases.json"
-            save_official_anycubic_release_snapshot(saved, target, now=1_000_000)
+            save_official_anycubic_release_snapshot(saved, target, secret="s" * 40, now=1_000_000)
             self.assertEqual(target.stat().st_mode & 0o777, 0o600)
             self.assertEqual(
-                load_official_anycubic_release_snapshot(target, now=1_000_001), saved)
+                load_official_anycubic_release_snapshot(target, secret="s" * 40, now=1_000_001), saved)
             self.assertEqual(load_official_anycubic_release_snapshot(
-                target, now=1_000_000 + 8 * 24 * 3600), [])
+                target, secret="s" * 40, now=1_000_000 + 8 * 24 * 3600), [])
             self.assertEqual(load_official_anycubic_release_snapshot(
-                target, now=999_999), [])
+                target, secret="s" * 40, now=999_999), [])
             target.chmod(0o666)
             self.assertEqual(load_official_anycubic_release_snapshot(
-                target, now=1_000_001), [])
+                target, secret="s" * 40, now=1_000_001), [])
             target.chmod(0o600)
             original = json.loads(target.read_text())
             for overwritten in (
@@ -165,11 +165,11 @@ class AnycubicOfficialDistributionTests(TestCase):
             ):
                 target.write_text(json.dumps(overwritten))
                 self.assertEqual(load_official_anycubic_release_snapshot(
-                    target, now=1_000_001), [])
+                    target, secret="s" * 40, now=1_000_001), [])
             target.unlink()
             target.symlink_to(Path(tmp) / "other.json")
             self.assertEqual(load_official_anycubic_release_snapshot(
-                target, now=1_000_001), [])
+                target, secret="s" * 40, now=1_000_001), [])
 
     def test_unreviewed_release_snapshot_is_never_written(self):
         saved = official_anycubic_releases(stanza("2.0.0.7"))
@@ -185,5 +185,5 @@ class AnycubicOfficialDistributionTests(TestCase):
                 with self.subTest(forged=forged), self.assertRaises(
                         AnycubicReleaseIndexError):
                     save_official_anycubic_release_snapshot(
-                        forged, target, now=1_000_000)
+                        forged, target, secret="s" * 40, now=1_000_000)
                 self.assertFalse(target.exists())
