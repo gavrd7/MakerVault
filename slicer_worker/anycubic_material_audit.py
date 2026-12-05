@@ -500,3 +500,67 @@ def audit_anycubic_cube_seam_starts(raw):
     return {"sampled_layers": len(starts), "right_face_starts": right,
             "left_face_starts": left, "physical_seam_fidelity_verified": False}
 
+
+
+def audit_directional_fixture_purge(raw, *, x=30, y=30, radius=25):
+    """Measure executable tower/stationary E by actual ordered T transition.
+
+    The fixed Kobra X fixture's models lie outside the tower box. Count
+    only moves within the native print-height window and before the next
+    tool change. Comments and custom firmware commands are not extrusion.
+    """
+    if not isinstance(raw, bytes) or not 0 < len(raw) <= 64 * 1024 * 1024:
+        raise WorkerError("Invalid directional Anycubic fixture G-code.")
+    lines = raw.decode("utf-8").splitlines()
+    if len(lines) > 1_500_000:
+        raise WorkerError("Directional Anycubic fixture exceeds audit line limit.")
+    axes = re.compile(r"(?<!\S)([XYZE])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=\s|$)", re.I)
+    pos = dict.fromkeys("XYZ", 0.0)
+    absolute_xyz = absolute_e = True
+    e = 0.0
+    tool = pair = None
+    totals = {}
+    for line in lines:
+        code = line.partition(";")[0].strip().upper()
+        selected = TOOL.fullmatch(code)
+        if selected:
+            next_tool = int(selected.group(1))
+            if tool is not None and next_tool != tool:
+                pair = (tool, next_tool) if 1 < pos["Z"] < 20 else None
+                if pair is not None:
+                    row = totals.setdefault(pair, [0, 0.0])
+                    row[0] += 1
+            tool = next_tool
+            continue
+        op = code.split(None, 1)[0] if code else ""
+        if op == "G90":
+            absolute_xyz = True
+        elif op == "G91":
+            absolute_xyz = False
+        elif op == "M82":
+            absolute_e = True
+        elif op == "M83":
+            absolute_e = False
+        elif op in ("G92", "G0", "G00", "G1", "G01"):
+            values = {key: float(value) for key, value in axes.findall(code)}
+            if any(not math.isfinite(value) for value in values.values()):
+                raise WorkerError("Invalid directional purge coordinates.")
+            old = tuple(pos[k] for k in "XYZ")
+            for key in "XYZ":
+                if key in values:
+                    pos[key] = values[key] if absolute_xyz or op == "G92" else pos[key] + values[key]
+            delta = 0.0
+            if "E" in values:
+                delta = values["E"] - e if absolute_e else values["E"]
+                e = values["E"] if absolute_e or op == "G92" else e + values["E"]
+            if pair is None or op == "G92" or not 0 < delta < 10000 or not 1 < pos["Z"] < 20:
+                continue
+            new = tuple(pos[k] for k in "XYZ")
+            tower = (old[:2] != new[:2] and abs(old[2] - new[2]) < 1e-5
+                     and all(x-radius <= p[0] <= x+radius and y-radius <= p[1] <= y+radius
+                             for p in (old, new)))
+            stationary = ("X" not in values and "Y" not in values
+                          and not (54 <= pos["X"] <= 196 and 90 <= pos["Y"] <= 110))
+            if tower or stationary:
+                totals[pair][1] += delta
+    return {pair: tuple(value) for pair, value in totals.items()}

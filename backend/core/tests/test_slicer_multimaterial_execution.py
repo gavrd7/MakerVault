@@ -77,6 +77,46 @@ class MultiMaterialPreflightTests(SimpleTestCase):
 
     @patch("core.slicer_multimaterial_execution.SlicerProfile.objects.filter")
     @patch("core.slicer_multimaterial_execution.PrinterConnection.objects.filter")
+    @patch("core.slicer_native_resolution.resolved_native_profile")
+    def test_anycubic_expanded_planner_requires_exact_review_and_plain_plate(
+            self, native, sources, profiles):
+        import json
+        self.job.engine = "anycubicslicernext"
+        self.job.engine_version = "2.0.0.7"
+        self.job.printer_profile = SimpleNamespace(kind="printer")
+        self.job.filament_profile_id = "material-0"
+        slots = [{"printer_id": "printer", "slot_id": f"slot-{i}", "slot_index": i}
+                 for i in range(5)]
+        self.settings["plate_objects"] = [
+            {"instance_id": str(i), "material_slot": slot}
+            for i, slot in enumerate(slots)]
+        self.settings["slot_filament_profiles"] = [
+            {"slot_id": slot["slot_id"], "profile_id": f"material-{i}"}
+            for i, slot in enumerate(slots)]
+        profiles.return_value = [SimpleNamespace(pk=f"material-{i}", status="verified",
+            engine="anycubicslicernext", engine_version="2.0.0.7", kind="filament")
+            for i in range(5)]
+        native.side_effect = lambda profile: json.dumps({
+            "name": "Anycubic Kobra X 0.4 nozzle",
+            "nozzle_diameter": ["0.4"], "single_extruder_multi_material": "1",
+        }).encode() if profile is self.job.printer_profile else b'{"filament_diameter":["1.75"]}'
+        sources.return_value = []
+        with patch("core.slicer_native_version_qualification.anycubic_expanded_materials_qualified",
+                   return_value=False):
+            with self.assertRaisesRegex(MaterialRoutingError, "expanded"):
+                plan_native_multimaterial(self.job)
+        with patch("core.slicer_native_version_qualification.anycubic_expanded_materials_qualified",
+                   return_value=True):
+            topology, bindings, palette = plan_native_multimaterial(self.job)
+            self.assertEqual(topology, "single_nozzle_changer")
+            self.assertEqual(set(bindings.values()), set(range(5)))
+            self.assertEqual(len(palette), 5)
+            self.settings["plate_objects"][0]["process_overrides"] = {"sparse_infill_density": "30%"}
+            with self.assertRaisesRegex(MaterialRoutingError, "plain"):
+                plan_native_multimaterial(self.job)
+
+    @patch("core.slicer_multimaterial_execution.SlicerProfile.objects.filter")
+    @patch("core.slicer_multimaterial_execution.PrinterConnection.objects.filter")
     def test_material_mapping_is_derived_from_main_filament_not_cfs_slot_order(self, sources, profiles):
         sources.return_value = [self.connection]
         profiles.return_value = self.presets

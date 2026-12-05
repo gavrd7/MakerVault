@@ -385,6 +385,15 @@ class AnycubicNativeProjectTests(unittest.TestCase):
             pack_anycubic_project(stream.getvalue(),self.printer,self.process,
                                   self.filaments[:1],version="2.0.0.7",modifier_research=True)
 
+    def test_selected_native_default_colour_is_preserved_without_fabrication(self):
+        filaments = [dict(row) for row in self.filaments]
+        filaments[0]["default_filament_colour"] = filaments[0].pop("filament_colour")
+        converted = pack_anycubic_project(
+            fixture(), self.printer, self.process, filaments, version="2.0.0.7")
+        with zipfile.ZipFile(io.BytesIO(converted)) as archive:
+            settings = json.loads(archive.read("Metadata/project_settings.config"))
+        self.assertEqual(settings["filament_colour"], ["#123456", "#ABCDEF"])
+
     def test_missing_selected_filament_colour_never_becomes_vendor_orange(self):
         filaments = [dict(f) for f in self.filaments]
         filaments[0].pop("filament_colour")

@@ -15,9 +15,11 @@ FILENAME = "native-compatibility.json"
 FEATURES = (
     "single_material_gcode",
     "multi_material_gcode",
+    "expanded_material_gcode",
     "colour_painting",
     "seam_painting",
     "support_painting",
+    "independent_support_models",
     "fuzzy_painting",
     "variable_layers",
     "positive_modifiers",
@@ -119,13 +121,18 @@ def read_qualification(store, engine, version, binary_sha256):
                 or data["cli_startup"] != "passed"):
             return None
         features = data["features"]
-        if (not isinstance(features, dict) or set(features) != set(FEATURES)
+        if (not isinstance(features, dict) or (set(features) - set(FEATURES)
+                    or set(FEATURES) - set(features) - {"expanded_material_gcode", "independent_support_models"})
                 or any(type(state) is not str or state not in STATES
                        for state in features.values())
                 or type(data["complete_feature_parity"]) is not bool
                 or data["complete_feature_parity"] != all(
-                    features[feature] == "passed" for feature in FEATURES)):
+                    features[feature] == "passed" for feature in features)):
             return None
+        for name in ("expanded_material_gcode", "independent_support_models"):
+            if name not in features:
+                features[name] = "not_tested"
+                data["complete_feature_parity"] = False
         return data
     except (OSError, UnicodeError, ValueError, TypeError):
         return None

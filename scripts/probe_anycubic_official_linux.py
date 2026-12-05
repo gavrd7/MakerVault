@@ -15,6 +15,9 @@ import json
 from slicer_worker.native_suite_evidence import native_suite_receipt
 from slicer_worker.anycubic_native_effects import parse_effect_report
 from slicer_worker.anycubic_feature_suite_report import parse_feature_report
+from slicer_worker.anycubic_offline_readiness import (
+    parse_extended_report, full_offline_readiness,
+)
 from slicer_worker.anycubic_display_runtime import (
     anycubic_display_command, anycubic_display_environment,
 )
@@ -118,7 +121,8 @@ def acquire_verified_official_probe_deb(root, *, requested_sha256=None,
 def require_fresh_native_evidence(root):
     """A previous executable's reports cannot qualify a new native binary."""
     for name in ("anycubic-native-feature-results.json",
-                 "anycubic-native-effect-results.json"):
+                 "anycubic-native-effect-results.json",
+                 "anycubic-native-extended-results.json"):
         path = Path(root) / name
         if path.exists() or path.is_symlink():
             raise ValueError("Official native probe requires fresh feature evidence paths.")
@@ -231,12 +235,13 @@ def main():
         feature_code, _ = command_report(
             "Official Anycubic Kobra X four-colour, painting, region and layer acceptance",
             [sys.executable, str(features)], cwd=root,
-            env=native_env, timeout=1650)
+            env=native_env, timeout=2700)
     # Treat each native spatial outcome independently. A broad CLI exit
     # cannot approve a painted negative cutter (the research fixture has
     # failed), multi-colour modifiers, seam blockers or flush overrides.
     feature_suites = {}
     effect_suites = {}
+    extended = None
     if feature_code is not None:
         feature_file = root / "anycubic-native-feature-results.json"
         if feature_file.is_file() and not feature_file.is_symlink():
@@ -250,6 +255,21 @@ def main():
                 effect_file.read_bytes(), expected_version=app_version)
         elif feature_code == 0:
             raise ValueError("Required Anycubic A/B effect report was not produced.")
+        extended_file = root / "anycubic-native-extended-results.json"
+        if extended_file.is_file() and not extended_file.is_symlink():
+            extended = parse_extended_report(
+                extended_file.read_bytes(), expected_version=app_version)
+        elif feature_code == 0:
+            raise ValueError("Required Anycubic expanded-tool/flush report was not produced.")
+    baseline = official_native_baseline_passes(
+        code, worker_code, feature_code, feature_suites)
+    full = full_offline_readiness(
+        baseline=baseline, feature_suites=feature_suites,
+        effect_suites=effect_suites, extended=extended)
+    capacity_suites = ({"anycubic-expanded-materials-5-8": all(
+        value is True for value in extended["capacity"].values()),
+        "anycubic-two-model-support-masks": extended["independent_support"]}
+        if extended is not None else {})
     # Emit a bounded, exact-runtime review artifact directly from subprocess
     # return codes. This file does not grant installer or worker feature access.
     if code == 0 and worker_code is not None:
@@ -259,6 +279,7 @@ def main():
                 "anycubic-kobra-x-worker-stl": worker_code == 0,
                 **feature_suites,
                 **effect_suites,
+                **capacity_suites,
             })
         evidence_path = workspace / "anycubic-official-native-evidence.json"
         evidence_path.write_text(json.dumps({
@@ -267,10 +288,22 @@ def main():
                 "anycubic-kobra-x-worker-stl": worker_code == 0,
                 **feature_suites,
                 **effect_suites,
+                **capacity_suites,
             },
             "source_binary_sha256": candidate["binary_sha256"],
             "official_package_sha256": candidate["package_sha256"],
             "installation_approved": False,
+        }, indent=2), encoding="utf-8")
+        # Retain the individual expanded-tool legs and multiplier separately
+        # from the summarized exact-runtime promotion envelope.
+        readiness_path = workspace / "anycubic-official-offline-readiness.json"
+        readiness_path.write_text(json.dumps({
+            "official_package_sha256": candidate["package_sha256"],
+            "source_binary_sha256": candidate["binary_sha256"],
+            "baseline_passed": baseline,
+            "offline_native_checks_passed": full,
+            "extended": extended,
+            "physical_printer_qualified": False,
         }, indent=2), encoding="utf-8")
         print("Exact-version native evidence report written (review only).", flush=True)
     print("Probe conclusion: native CLI {}, worker STL {}, advanced 3MF {}.".format(
@@ -296,24 +329,20 @@ def main():
                         name, "PASS" if passed else "FAIL"))
             report.write("- Missing libraries: {}\n".format(
                 ", ".join(x for x in ldd.splitlines() if "not found" in x) or "none reported"))
-            report.write("- Native baseline: {}\n".format(
-                "PASS" if (code == 0 and worker_code == 0 and feature_code == 0
-                           and feature_suites.get("anycubic-kobra-x-3mf") is True)
-                else "FAIL"))
-            report.write("- Complete native feature parity: {}\n".format(
-                "PASS" if feature_suites and all(feature_suites.values())
-                and effect_suites and all(effect_suites.values()) else "NOT QUALIFIED"))
+            if extended:
+                for name, passed in sorted(extended["capacity"].items()):
+                    report.write("  - {}: {}\n".format(name, "PASS" if passed else "FAIL"))
+                report.write("  - Independent two-model support: {}\n".format(
+                    "PASS" if extended["independent_support"] else "FAIL"))
+                report.write("  - Flush multiplier: {}\n".format(
+                    "PASS" if extended["flush_multiplier"] else "FAIL"))
+            report.write("- Native baseline: {}\n".format("PASS" if baseline else "FAIL"))
+            report.write("- Full tested offline native checks: {}\n".format(
+                "PASS" if full else "NOT QUALIFIED"))
             report.write("- Runtime activation: **not approved**\n")
-    # This manual official-binary diagnostic must not report a green run when
-    # the original publisher executable could not start. Never interpret a
-    # community-packaged CLI result as a substitute.
-    # The probe succeeds for a publisher-authenticated CLI with real
-    # single-material and multi-tool source-local extrusion. Failed advanced
-    # effects remain explicitly failed in its review artifact and CANNOT be
-    # promoted as supported by the installer/worker feature gates.
-    # Never conflate baseline qualification with complete feature parity.
-    return 0 if official_native_baseline_passes(
-        code, worker_code, feature_code, feature_suites) else 1
+    # A baseline-only pass remains useful review evidence, but is not a
+    # successful full offline acceptance check for this open integration.
+    return 0 if full else 1
 
 
 if __name__ == "__main__":

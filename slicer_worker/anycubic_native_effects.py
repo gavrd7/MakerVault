@@ -75,3 +75,39 @@ def native_directional_flush_effect(measurements):
     # deposition, not merely move extrusion between observation channels or
     # perversely reduce it. This is still a diagnostic, not a per-pair audit.
     return sum(values[260]) - sum(values[80]) >= 20
+
+
+def native_pair_flush_effect(before, after, *, pair, requested_delta_mm3,
+                             filament_diameter=1.75):
+    """A changed matrix cell must affect its ordered pair, not other pairs.
+
+    Require identical observed transition counts and a measured filament
+    volume differential near the requested delta. This is a fixture A/B,
+    not a physical-purge or per-user job authorization.
+    """
+    if (not isinstance(before, dict) or not isinstance(after, dict)
+            or set(before) != set(after) or pair not in before
+            or (pair[1], pair[0]) not in before
+            or not math.isfinite(requested_delta_mm3) or requested_delta_mm3 <= 0
+            or not math.isfinite(filament_diameter) or filament_diameter <= 0):
+        return False
+    area = math.pi * (filament_diameter / 2) ** 2
+    for transition, first in before.items():
+        second = after[transition]
+        if (not isinstance(first, (tuple, list)) or len(first) != 2
+                or not isinstance(second, (tuple, list)) or len(second) != 2):
+            return False
+        count, old = first
+        new_count, new = second
+        if (type(count) is not int or count <= 0 or type(new_count) is not int
+                or count != new_count or any(type(value) not in (int, float)
+                or not math.isfinite(value) or value < 0 for value in (old, new))):
+            return False
+        delta = (new - old) * area / count
+        expected = requested_delta_mm3 if transition == pair else 0
+        # Native extrusion includes small prime and retraction differences;
+        # do not qualify arbitrary change, reverse-pair leakage, or mere
+        # metadata. ±10% (minimum 5 mm³) is a fixture tolerance.
+        if abs(delta - expected) > max(5, expected * .10):
+            return False
+    return before[pair][0] >= 2

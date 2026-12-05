@@ -69,7 +69,7 @@ export default function SlicerPrepareWorkspace({
   defaultColor, onManualColorChange, canEdit, busy, error, notice,
   onChangeProfiles, onOpenDevice, onSaveDraft, onSaveProject, onExportProject, onImportProject, onSlice, onSliceAll, engine, printer,
   selectedProfiles, workerConfigured, engineCapabilities = {}, printerId, nativeToolTopology = null,
-  anycubicNativeTowerQualified = false, anycubicNative3mfQualified = false,
+  anycubicNativeTowerQualified = false, anycubicNative3mfQualified = false, anycubicExpandedMaterialsQualified = false, anycubicIndependentSupportQualified = false,
   processOverrides = {}, onProcessOverridesChange, onSaveCustomProcessProfile,
   flushSettings = null, onFlushSettingsChange,
   prusaNativeTools = null, onPrusaNativeToolsChange, onUsePrusaSingleMaterial, prusaProfileTopology = null,
@@ -1184,9 +1184,29 @@ export default function SlicerPrepareWorkspace({
          ((region?.kind || "modifier") === "modifier" && keys.length === 1 &&
           keys[0] === "sparse_infill_density"));
     })();
+  const anycubicIndependentSupportReady = anycubicIndependentSupportQualified &&
+    activeEngineVersion === "2.0.0.7" && requiredMultiSlots.length === 4 &&
+    objects.length === 2 && objects.some(item => item.support_paint?.regions?.length) &&
+    objects.every(item => item.colour_paint?.version === 2 && item.colour_paint?.regions?.length &&
+      (!item.support_paint?.regions?.length || (item.support_paint.version === 2 &&
+        item.support_paint.regions.length === 1 && item.support_paint.regions.every(region => region.slot === 0))) &&
+      !item.seam_paint?.regions?.length && !item.fuzzy_skin_paint?.regions?.length &&
+      !item.variable_layer_profile?.bands?.length && !item.modifier_volumes?.length &&
+      !item.negative_volumes?.length && !Object.keys(item.process_overrides || {}).length &&
+      Math.abs(Number(item.rotation_deg || 0)) < .000001 &&
+      Math.abs(Number(item.z_mm || 0)) < .000001 &&
+      Math.abs(Number(item.scale_percent ?? 100) - 100) < .000001 &&
+      (item.scale_xyz_percent || [100, 100, 100]).every(v => Math.abs(Number(v) - 100) < .000001) &&
+      (item.rotation_xyz_deg || [0, 0]).every(v => Math.abs(Number(v)) < .000001));
   const anycubicMultiReady = activeEngine === "anycubicslicernext" &&
     (activeEngineVersion === "2.0.0.7" || anycubicNative3mfQualified) &&
-    nativeMultiMaterialBaseReady && requiredMultiSlots.length <= 4 &&
+    nativeMultiMaterialBaseReady && (requiredMultiSlots.length <= 4 ||
+      (anycubicExpandedMaterialsQualified && requiredMultiSlots.length <= 8 &&
+        objects.every(item => !item.modifier_volumes?.length &&
+          !Object.keys(item.process_overrides || {}).length &&
+          !item.colour_paint?.regions?.length && !Object.keys(item.colour_paint?.faces || {}).length &&
+          !item.support_paint?.regions?.length && !item.seam_paint?.regions?.length &&
+          !item.fuzzy_skin_paint?.regions?.length && !item.variable_layer_profile?.bands?.length))) &&
     objects.length >= 1 && objects.length <= 12 && !flushSettings &&
     objects.every(item => (!item.modifier_volumes?.length || anycubicPaintedRegionReady) &&
       !Object.keys(item.colour_paint?.faces || {}).length &&
@@ -1195,7 +1215,7 @@ export default function SlicerPrepareWorkspace({
         return swatch && String(swatch.printer_id) === String(printerId) &&
           requiredMultiSlots.includes(String(swatch.slot_id));
       })) &&
-    (objects.length === 1 || !objects.some(item =>
+    (objects.length === 1 || anycubicIndependentSupportReady || !objects.some(item =>
       item.support_paint?.regions?.length || item.seam_paint?.regions?.length ||
       item.fuzzy_skin_paint?.regions?.length || item.variable_layer_profile?.bands?.length) ||
       ((activeEngineVersion === "2.0.0.7" || anycubicNative3mfQualified) &&

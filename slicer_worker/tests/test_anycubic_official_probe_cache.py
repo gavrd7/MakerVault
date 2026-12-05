@@ -71,7 +71,8 @@ class AnycubicOfficialProbeCacheTests(unittest.TestCase):
             root = Path(tmp)
             require_fresh_native_evidence(root)
             for name in ("anycubic-native-feature-results.json",
-                         "anycubic-native-effect-results.json"):
+                         "anycubic-native-effect-results.json",
+                         "anycubic-native-extended-results.json"):
                 evidence = root / name
                 evidence.write_text('{"version":"2.0.0.7"}')
                 with self.assertRaisesRegex(ValueError, "fresh"):

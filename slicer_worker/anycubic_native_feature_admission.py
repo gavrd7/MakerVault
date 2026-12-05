@@ -62,3 +62,19 @@ def required_anycubic_native_features(project):
         raise
     except (ValueError, KeyError, OSError, zipfile.BadZipFile, ET.ParseError) as exc:
         raise WorkerError("Cannot derive Anycubic native feature qualification.") from exc
+
+
+def validate_expanded_plain_project(project):
+    """No painted, regional, layer or per-object overrides on expanded tools."""
+    if required_anycubic_native_features(project) != frozenset(
+            {"single_material_gcode", "multi_material_gcode"}):
+        raise WorkerError("Expanded Anycubic tools require plain native projects.")
+    try:
+        with zipfile.ZipFile(io.BytesIO(project)) as archive:
+            manifest = ET.fromstring(archive.read("Metadata/model_settings.config"))
+            objects = manifest.findall("object")
+            if not objects or any(len(list(obj)) != 1 or obj[0].tag != "metadata"
+                   or obj[0].get("key") != "extruder" for obj in objects):
+                raise WorkerError("Expanded Anycubic tools do not admit per-object overrides.")
+    except (KeyError, ValueError, OSError, zipfile.BadZipFile, ET.ParseError) as exc:
+        raise WorkerError("Missing expanded Anycubic model assignments.") from exc

@@ -66,6 +66,7 @@ jobs:
             slicer_worker.tests.test_anycubic_deb_inspection \
             slicer_worker.tests.test_native_suite_evidence \
             slicer_worker.tests.test_anycubic_native_effects \
+            slicer_worker.tests.test_anycubic_offline_readiness \
             slicer_worker.tests.test_anycubic_feature_suite_report \
             slicer_worker.tests.test_anycubic_single_material_audit \
             slicer_worker.tests.test_anycubic_native_identity \
@@ -78,7 +79,7 @@ jobs:
     # feature PR fail for a publisher-side distribution outage.
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - name: Prepare virtual display and common native libraries
@@ -98,7 +99,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: anycubic-official-native-compatibility
-          path: anycubic-official-native-evidence.json
+          path: |
+            anycubic-official-native-evidence.json
+            anycubic-official-offline-readiness.json
           if-no-files-found: ignore
           retention-days: 14
 
@@ -107,7 +110,7 @@ jobs:
     # install source. No credentials, publishing, or official evidence receipt.
     if: github.event_name != 'workflow_dispatch' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with:

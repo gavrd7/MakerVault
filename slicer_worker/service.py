@@ -49,6 +49,17 @@ def _anycubic_native_3mf_qualified(version):
     )
 
 
+def _anycubic_expanded_qualified(version):
+    from .engine_registry import ENGINE_STORE
+    from .engine_compatibility_qualification import (
+        ANYCUBIC_REVIEWED_NATIVE_3MF, installed_native_features_pass,
+    )
+    return installed_native_features_pass(
+        ENGINE_STORE, configured_engines(), "anycubicslicernext", version,
+        ANYCUBIC_REVIEWED_NATIVE_3MF | {"expanded_material_gcode"},
+    )
+
+
 def _native_modifier_version(engine, version):
     """Allow native project contracts for supported installed schema families."""
     if not isinstance(version, str):
@@ -371,7 +382,8 @@ def _decode_payload(payload):
                     (model_format == "stl" and "creality_model_stls" in payload) or
                     (model_format == "3mf" and payload.get("creality_native_project") is True))))
                 or not isinstance(palette, list) or not 2 <= len(palette) <= 16
-                or (payload["engine"] == "anycubicslicernext" and len(palette) > 4)):
+                or (payload["engine"] == "anycubicslicernext" and len(palette) > 4
+                    and (len(palette) > 8 or not _anycubic_expanded_qualified(payload["engine_version"])))):
             raise WorkerError("Multi-filament requests require native 3MF and two to sixteen presets.")
         decoded = []
         for entry in palette:
@@ -705,9 +717,25 @@ def _decode_payload(payload):
         # Otherwise a valid archive could silently slice without the
         # requested support, seam or painted-only fuzzy effect.
         from .anycubic_process_contract import validate_anycubic_semantic_process
-        validate_anycubic_semantic_process(
+        semantics = validate_anycubic_semantic_process(
             files["model"], files["process_profile"], version=payload["engine_version"],
             native_tool_count=len(files.get("filament_profiles") or []))
+        if semantics["independent_support_models"]:
+            from .engine_registry import ENGINE_STORE
+            from .engine_compatibility_qualification import (
+                ANYCUBIC_REVIEWED_NATIVE_3MF, installed_native_features_pass)
+            if not installed_native_features_pass(
+                    ENGINE_STORE, configured_engines(), "anycubicslicernext",
+                    payload["engine_version"], ANYCUBIC_REVIEWED_NATIVE_3MF |
+                    {"independent_support_models"}):
+                raise WorkerError("Independent Anycubic support requires reviewed native A/B evidence.")
+        if len(files.get("filament_profiles") or []) > 4:
+            from .anycubic_native_feature_admission import validate_expanded_plain_project
+            from .anycubic_native_project import expanded_tool_process
+            validate_expanded_plain_project(files["model"])
+            expanded_tool_process(json.loads(files["printer_profile"]),
+                                  json.loads(files["process_profile"]),
+                                  len(files["filament_profiles"]))
         if payload["engine_version"] != "2.0.0.7":
             # A newer vendor binary may have proven plain material
             # deposition but still fail negative cutouts or painted seams.
@@ -899,7 +927,8 @@ class Handler(BaseHTTPRequestHandler):
                                      **({"version": current["version"]} if current["engine"] == "bambustudio" else
                                         ({"native_family": "anycubic",
                                           **({"anycubic_project_version": current["version"],
-                                              "anycubic_semantic_research": not files.get("native_modifier_project"),
+                                              "anycubic_semantic_research": (not files.get("native_modifier_project")
+                                                  and len(files.get("filament_profiles") or []) <= 4),
                                               "anycubic_region_seam_research": bool(files.get("anycubic_region_seam_project")),
                                               "anycubic_modifier_colour_research": bool(
                                                   files.get("anycubic_painted_modifier_research")

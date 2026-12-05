@@ -28,7 +28,8 @@ def native_project_settings(printer, process, filaments, *, version):
     names = [scalar(f.get("name")) for f in filaments]
     # Preserve the exact selected native filament colour. A missing colour
     # must not silently revert to the vendor's unrelated orange sample.
-    colours = [scalar(f.get("filament_colour")) for f in filaments]
+    colours = [scalar(f.get("filament_colour") or f.get("default_filament_colour"))
+               for f in filaments]
     if any(not re.fullmatch(r"#[0-9a-fA-F]{6}", c) for c in colours):
         raise WorkerError("Invalid native filament colour.")
     return {
@@ -53,6 +54,50 @@ def native_project_settings(printer, process, filaments, *, version):
         "filament_map": ["1"],
         "filament_map_mode": "Auto For Flush",
     }
+
+
+def expanded_tool_process(printer, process, tool_count):
+    """Resize the Kobra X native default matrix; never implement manual purge.
+
+    Its four-tool native default is a square matrix with 280 mm³ off the
+    diagonal (confirmed in vendor PrintConfig and native G-code). Leaving the
+    4x4 default in a five-plus-tool CLI job causes a native out-of-bounds
+    crash. Preserve the original process and emit a private, exact-size copy.
+    The caller separately verifies exact-runtime expanded-tool qualification.
+    """
+    if (type(tool_count) is not int or not 5 <= tool_count <= 8
+            or not isinstance(printer, dict) or not isinstance(process, dict)
+            or printer.get("printer_model") != "Anycubic Kobra X"
+            or printer.get("nozzle_diameter") != ["0.4"]
+            or str(printer.get("single_extruder_multi_material")) != "1"):
+        raise WorkerError("Expanded Anycubic tools require the reviewed Kobra X profile.")
+    # Never replace a selected non-default native matrix silently.
+    matrix = process.get("flush_volumes_matrix")
+    if matrix is not None:
+        if not isinstance(matrix, list) or len(matrix) not in (16, tool_count ** 2):
+            raise WorkerError("Invalid expanded Anycubic native flush matrix.")
+        side = 4 if len(matrix) == 16 else tool_count
+        if any(type(v) not in (int, float, str) or
+               str(v) not in (("0", "0.0") if i // side == i % side else ("280", "280.0"))
+               for i, v in enumerate(matrix)):
+            raise WorkerError("Expanded Anycubic tools do not admit custom flushing.")
+    return {**process, "flush_volumes_matrix": [
+        str(0 if i == j else 280)
+        for i in range(tool_count) for j in range(tool_count)]}
+
+
+def expanded_tool_filaments(filaments):
+    """Prevent CLI name-based collapse of repeated PLA preset identities."""
+    if (not isinstance(filaments, (list, tuple)) or not 5 <= len(filaments) <= 8
+            or any(not isinstance(f, dict) or not isinstance(f.get("name"), str)
+                   or not 0 < len(f["name"]) <= 200 for f in filaments)):
+        raise WorkerError("Invalid expanded Anycubic filament identities.")
+    # Name is a native preset label, not a hardware feeder or material ID.
+    # Always give each private copy a unique stable suffix. Preserve all
+    # other profile values, including the requested colour and filament ID.
+    return [{**f, "name": f["name"][:175] + f" [MV logical T{i}]",
+             "filament_colour": f.get("filament_colour") or f.get("default_filament_colour")}
+            for i, f in enumerate(filaments)]
 
 
 NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"

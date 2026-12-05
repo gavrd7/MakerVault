@@ -1191,6 +1191,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             (item.rotation_xyz_deg||[0,0]).every(v=>Math.abs(Number(v))<0.000001));
       })();
     const anycubicIndependentSupport = form.engine_version==="2.0.0.7" &&
+      engines.some(entry => entry.key==="anycubicslicernext" &&
+        entry.installed_version===form.engine_version && entry.native_independent_support_reviewed===true) &&
       offlineMultiMaterial && (mode==="all"?projectPlates.map(p=>p.objects):[plateObjects])
         .filter(models=>models.some(m=>m.support_paint?.regions?.length))
         .every(models=>models.length===2 && models.every(item=>
@@ -1220,7 +1222,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
            crealityMaterialTest && plateObjects.length===1 &&
            (plateObjects[0].colour_paint?.regions || []).length>0) ||
           (form.engine==="prusaslicer" && prusaNativeOffline))) {
-      setError("Native painted-support slicing requires a qualified engine and supported material configuration. Reviewed Anycubic versions currently support one painted source model, including qualified colour/variable-layer combinations; Anycubic 2.0.0.7 additionally permits two upright, independently two-colour models with disjoint logical tools and manual enforcer patches only. Elegoo Slicer 1.5.3.5 supports its qualified single- and multi-model CANVAS combinations. Other mixed configurations remain unqualified.");
+      setError("Native painted-support slicing requires a qualified engine and supported material configuration. Reviewed Anycubic versions currently support one painted source model, including qualified colour/variable-layer combinations; Reviewed Anycubic 2.0.0.7 with independent support evidence additionally permits two upright, independently two-colour models with disjoint logical tools and manual enforcer patches only. Elegoo Slicer 1.5.3.5 supports its qualified single- and multi-model CANVAS combinations. Other mixed configurations remain unqualified.");
       return;
     }
     if (sliceNow && !offlineMultiMaterial && projectPlates.some(plate=>plate.objects.some(item=>
@@ -1948,6 +1950,14 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         item.key==="anycubicslicernext" &&
         item.installed_version===form.engine_version &&
         item.native_prime_tower_reviewed===true)}
+      anycubicIndependentSupportQualified={engines.some(item =>
+        item.key==="anycubicslicernext" &&
+        item.installed_version===form.engine_version &&
+        item.native_independent_support_reviewed===true)}
+      anycubicExpandedMaterialsQualified={engines.some(item =>
+        item.key==="anycubicslicernext" &&
+        item.installed_version===form.engine_version &&
+        item.native_expanded_materials_reviewed===true)}
       anycubicNative3mfQualified={engines.some(item =>
         item.key==="anycubicslicernext" &&
         item.installed_version===form.engine_version &&

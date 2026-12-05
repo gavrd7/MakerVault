@@ -288,3 +288,45 @@ class AnycubicNativeCommandTests(TestCase):
                 orca_command(binary, work, native_family="anycubic",
                              anycubic_project_version="2.0.0.7",
                              anycubic_modifier_colour_research=True)
+
+
+    def test_expanded_palette_private_process_and_material_copies(self):
+        import runpy
+        import sys
+        import zipfile
+        from slicer_worker.tests.test_anycubic_native_project import AnycubicNativeProjectTests
+        script = Path(__file__).resolve().parents[2] / "scripts"
+        with patch.object(sys, "path", [str(script), *sys.path]):
+            source = runpy.run_path(str(script / "probe_anycubic_kobra_x_3mf.py"))["project_eight_virtual_tools"]
+        presets = AnycubicNativeProjectTests("test_native_project_preserves_placement_and_palette")
+        presets.setUp()
+        printer = {**presets.printer, "printer_model": "Anycubic Kobra X",
+                   "single_extruder_multi_material": "1"}
+        for count in range(5, 9):
+            with self.subTest(count=count), tempfile.TemporaryDirectory() as directory:
+                work = Path(directory)
+                binary = work / "native-cli"
+                binary.write_text("#!/bin/sh\nexit 0\n")
+                binary.chmod(0o700)
+                (work / "input.3mf").write_bytes(source(count))
+                process = json.dumps(presets.process)
+                (work / "printer.json").write_text(json.dumps(printer))
+                (work / "process.json").write_text(process)
+                filament = presets.filaments[0]
+                (work / "filament.json").write_text(json.dumps(filament))
+                for i in range(count):
+                    (work / f"filament-{i}.json").write_text(json.dumps(filament))
+                command = orca_command(binary, work, native_family="anycubic",
+                                       anycubic_project_version="2.0.0.7")
+                process_path = Path(command[command.index("--load-settings")+1].split(";")[0])
+                matrix = json.loads(process_path.read_text())["flush_volumes_matrix"]
+                self.assertEqual(matrix, ["0" if i == j else "280"
+                                          for i in range(count) for j in range(count)])
+                self.assertEqual((work / "process.json").read_text(), process)
+                self.assertEqual(json.loads((work / "filament-0.json").read_text()), filament)
+                paths = command[command.index("--load-filaments")+1].split(";")
+                native = [json.loads(Path(path).read_text()) for path in paths]
+                self.assertEqual(len({row["name"] for row in native}), count)
+                with zipfile.ZipFile(work / "anycubic-native.3mf") as archive:
+                    settings = json.loads(archive.read("Metadata/project_settings.config"))
+                self.assertEqual(settings["filament_settings_id"], [row["name"] for row in native])

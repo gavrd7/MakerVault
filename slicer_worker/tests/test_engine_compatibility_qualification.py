@@ -146,3 +146,22 @@ class NativeEngineCompatibilityTests(TestCase):
             cli_passed=True, single_material_gcode=True,
             feature_results=values)
         self.assertFalse(receipt["complete_feature_parity"])
+
+
+    def test_legacy_receipt_does_not_grant_expanded_tools(self):
+        with TemporaryDirectory() as folder:
+            store = Path(folder)
+            version = "2.0.0.7"
+            stage = store / "versions/anycubicslicernext" / version
+            stage.mkdir(parents=True)
+            receipt = qualification_record(
+                "anycubicslicernext", version, "a" * 64, cli_passed=True,
+                single_material_gcode=True, feature_results={"multi_material_gcode": "passed"})
+            receipt["features"].pop("expanded_material_gcode")
+            (stage / FILENAME).write_text(json.dumps(receipt))
+            active = {"anycubicslicernext": {"version": version, "binary_sha256": "a" * 64}}
+            self.assertTrue(installed_native_features_pass(
+                store, active, "anycubicslicernext", version, ANYCUBIC_REVIEWED_NATIVE_3MF))
+            self.assertFalse(installed_native_features_pass(
+                store, active, "anycubicslicernext", version,
+                ANYCUBIC_REVIEWED_NATIVE_3MF | {"expanded_material_gcode"}))

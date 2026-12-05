@@ -1,5 +1,71 @@
 # Anycubic Slicer Next integration qualification
 
+## Expanded logical-tool crash correction (5 December 2026)
+
+**PR #227 remains draft.** The previous five/eight-tool crash has a
+reproducible MakerVault-side correction, not a patch to the vendor binary.
+Upstream [PrintConfig.cpp](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/blob/6103ed8b511609658d00d0538cc7f0609cdb57da/src/libslic3r/PrintConfig.cpp)
+declares a 4×4 default flush matrix (zero diagonal, 280 mm³ otherwise).
+[Native G-code generation](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/blob/6103ed8b511609658d00d0538cc7f0609cdb57da/src/libslic3r/GCode.cpp)
+indexes that matrix using the actual previous/next extruder IDs. The native
+2.0.0.7 research executable crashed with five logical tools regardless of
+tower setting. Embedding a larger matrix only in project metadata still
+crashed, whereas supplying the correctly dimensioned matrix in the
+temporary **process preset** resolved the crash with the original vendor ELF.
+
+The worker now expands the native default into an N×N matrix for five to
+eight independently assigned Kobra X tools, only in private job scratch.
+It refuses a non-default/custom input matrix, preserves the saved process,
+and gives private material preset copies unique logical identities so that
+repeated material names cannot collapse the CLI palette. Selected colour
+values from either native colour field are preserved; missing colours are
+not fabricated. No machine macro or emitted G-code is rewritten.
+
+Checksum-pinned research runtime 2.0.0.7: all eight final adapter test legs
+(5, 6, 7 and 8 tools, tower enabled and disabled) completed, with 1,430
+positive model-local moves for every assigned tool and zero incorrect-tool
+moves. The final fixture used repeated original native preset names and
+selected default filament colours, exercising the same normalization as the
+managed worker. The local research run bypassed only the unavailable
+virtual-display wrapper; official CI retains the actual headless runtime
+wrapper. This is offline software evidence, **not official package approval**.
+
+The official suite now includes an independent expanded-material outcome
+and retains each count/tower leg. The backend, editor and worker permit
+five-to-eight-tool **plain model** jobs only after this new feature is
+reviewed for the exact active official executable hash, including version
+2.0.0.7. Legacy receipts do not grant it. Painted, layered, modifier and
+per-object process combinations above four tools are not inferred; counts
+above eight and physical ACE routing remain unverified. Backend G-code
+storage still requires the source-local exclusive-material audit.
+
+### Manual flushing and full offline readiness
+
+The new asymmetric native A/B changes just one ordered cell from 80 to
+260 mm³ while retaining its reverse and other inputs. Two independently
+assigned models generated 43 T0→T1 and 43 T1→T0 transitions. In all three
+runs the measured positive-E totals were respectively 176.8291 mm and
+211.3407 mm, unchanged when either matrix entry was raised. The original
+Kobra X 2.0.0.7 change-filament macro calculates a flush length but
+the corresponding extrusion commands are commented out; native tool
+changes may rely on firmware behaviour. Older public source also substitutes
+a fixed prime volume for non-BBL towers when purge-in-tower is disabled.
+Neither establishes actual user-requested purge volume. Do not uncomment or
+rewrite the machine macro, promote an alternate machine preset, or claim
+printed purge fidelity. A safe vendor-supported path remains necessary.
+
+The manual official-DEB workflow now returns failure unless all tested
+offline feature and effect suites, expanded-tool legs and multiplier
+comparison pass. It still writes independently observed review evidence,
+separate from the full offline-readiness artifact; neither authorizes
+physical submission. Passing the baseline alone is no longer a green
+full-acceptance result. Source-local two-model support now has its own exact-binary independent
+A/B receipt, required by the backend, editor and worker rather than
+inferred from version-only or single-model support evidence. Official
+qualification of that combination remains necessary, as do the previously failing mixed-feature legs,
+manual directional flushing, and genuine official DEB provenance and
+execution. Physical printer testing stays in issue #37.
+
 ## Software acceptance and deferred physical validation (5 December 2026)
 
 The project owner has no Anycubic printer or ACE feeder. **Software

@@ -40,11 +40,11 @@ def resolved_test_preset(preset):
 def project_four_tools(count=4):
     """Build the same common geometry and metadata passed by MakerVault.
 
-    Three and four tool variants verify that the native CLI honours the
+    Two, three and four tool variants verify that the native CLI honours the
     selected logical palette size instead of silently padding to four.
     """
-    if type(count) is not int or count not in (3, 4):
-        raise ValueError("Only fixed three/four-material Kobra X fixtures are approved.")
+    if type(count) is not int or count not in (2, 3, 4):
+        raise ValueError("Only fixed two-to-four-material Kobra X fixtures are approved.")
     import io
     root = ET.Element(f"{{{NS}}}model", {"unit": "millimeter"})
     resources = ET.SubElement(root, f"{{{NS}}}resources")
@@ -193,53 +193,66 @@ def probe_eight_virtual_tools(home, machine, process, candidates, version):
     The real binary may limit a Kobra X profile to four materials. Never
     infer physical feeder capacity or relax production routing on this probe.
     """
-    from slicer_worker.anycubic_material_audit import audit_kobra_x_four_object_deposition
     passed = {}
-    for count, tower_disabled in ((5, False), (8, False), (5, True), (8, True)):
-        colours = [candidates[i % len(candidates)] for i in range(count)]
-        with tempfile.TemporaryDirectory(prefix="anycubic-virtual-") as scratch:
-            work = Path(scratch)
-            (work/"input.3mf").write_bytes(project_eight_virtual_tools(count))
-            for name, preset in (("printer",machine),("process",process),
-                                 ("filament",colours[0]),
-                                 *((f"filament-{i}",p) for i,p in enumerate(colours))):
-                doc = (virtual_tool_probe_preset(preset, int(name.split("-")[-1]))
-                       if name.startswith("filament-") else
-                       virtual_tool_probe_preset(preset, 0)
-                       if name == "filament" else resolved_test_preset(preset))
-                if name == "process" and tower_disabled:
-                    doc["enable_prime_tower"] = "0"
-                (work/(name+".json")).write_text(
-                    json.dumps(doc,ensure_ascii=False))
-            try:
-                receipt = run_orca(home/"squashfs-root/AppRun",work,
-                                   native_family="anycubic",anycubic_project_version=version,
-                                   experimental_no_arrange=True,timeout_seconds=140)
-                raw = (work/"output.gcode").read_bytes()
-                verify_multi_material_output(raw,set(range(count)))
-                proof = audit_kobra_x_four_object_deposition(
-                    raw,grid_rows=2,tool_count=count)
-                print("Anycubic virtual material model-local deposition:",
-                      count,"tower disabled:",tower_disabled,receipt["status"],proof,flush=True)
-                passed[(count, tower_disabled)] = True
-            except (WorkerError,OSError,ValueError) as exc:
-                print("Anycubic virtual material rejection:",
-                      count,"tower disabled:",tower_disabled,type(exc).__name__,str(exc)[:220],flush=True)
-                # Native result metadata is authored by the test executable in
-                # a private scratch directory, not forwarded to application users.
-                result = work/"orca-output"/"result.json"
-                if result.is_file() and not result.is_symlink() and result.stat().st_size <= 16384:
-                    try:
-                        doc = json.loads(result.read_text("utf-8"))
-                        if isinstance(doc, dict):
-                            print("Anycubic virtual material native result:",count,
-                                  json.dumps({k:doc[k] for k in ("code","error","reason","message")
-                                              if k in doc},ensure_ascii=True)[:600],flush=True)
-                    except (ValueError,UnicodeError,OSError):
-                        pass
-                passed[(count, tower_disabled)] = False
-    print("Anycubic virtual tool native acceptance by count/tower disabled:",passed,flush=True)
-    return {count: passed[(count, False)] for count in (5, 8)}
+    for count in (5, 6, 7, 8):
+        for tower_disabled in (False, True):
+            passed[(count, tower_disabled)] = _probe_expanded_tool_leg(
+                home, machine, process, candidates, version, count=count,
+                tower_disabled=tower_disabled)
+    print("Anycubic virtual tool native acceptance by count/tower disabled:", passed, flush=True)
+    return passed
+
+
+def _probe_expanded_tool_leg(home, machine, process, candidates, version, *,
+                             count, tower_disabled):
+    """Exercise the same expanded-tool adapter used by the worker."""
+    if type(count) is not int or not 5 <= count <= 8 or type(tower_disabled) is not bool:
+        raise ValueError("Invalid expanded-tool fixture leg.")
+    colours = [candidates[i % len(candidates)] for i in range(count)]
+    with tempfile.TemporaryDirectory(prefix="anycubic-virtual-") as scratch:
+        work = Path(scratch)
+        (work/"input.3mf").write_bytes(project_eight_virtual_tools(count))
+        for name, preset in (("printer",machine),("process",process),
+                             ("filament",colours[0]),
+                             *((f"filament-{i}",p) for i,p in enumerate(colours))):
+            doc = resolved_test_preset(preset)
+            if name.startswith("filament"):
+                index = int(name.split("-")[-1]) if "-" in name else 0
+                doc.pop("filament_colour", None)
+                doc["default_filament_colour"] = [_VIRTUAL_PROBE_COLOURS[index]]
+                # Repeated material preset names are deliberately retained:
+                # the production adapter creates unique private CLI copies.
+            if name == "process":
+                doc["enable_prime_tower"] = "0" if tower_disabled else "1"
+            (work/(name+".json")).write_text(
+                json.dumps(doc,ensure_ascii=False))
+        try:
+            receipt = run_orca(home/"squashfs-root/AppRun",work,
+                               native_family="anycubic",anycubic_project_version=version,
+                               experimental_no_arrange=True,timeout_seconds=140)
+            raw = (work/"output.gcode").read_bytes()
+            verify_multi_material_output(raw,set(range(count)))
+            proof = audit_kobra_x_four_object_deposition(
+                raw,grid_rows=2,tool_count=count)
+            print("Anycubic virtual material model-local deposition:",
+                  count,"tower disabled:",tower_disabled,receipt["status"],proof,flush=True)
+            return True
+        except (WorkerError,OSError,ValueError) as exc:
+            print("Anycubic virtual material rejection:",
+                  count,"tower disabled:",tower_disabled,type(exc).__name__,str(exc)[:220],flush=True)
+            # Native result metadata is authored by the test executable in
+            # a private scratch directory, not forwarded to application users.
+            result = work/"orca-output"/"result.json"
+            if result.is_file() and not result.is_symlink() and result.stat().st_size <= 16384:
+                try:
+                    doc = json.loads(result.read_text("utf-8"))
+                    if isinstance(doc, dict):
+                        print("Anycubic virtual material native result:",count,
+                              json.dumps({k:doc[k] for k in ("code","error","reason","message")
+                                          if k in doc},ensure_ascii=True)[:600],flush=True)
+                except (ValueError,UnicodeError,OSError):
+                    pass
+            return False
 
 
 def painted_cube_project(*, semantic=None, layers=False):
@@ -965,7 +978,57 @@ def probe_flush_matrix_controls(home, machine, process, candidates, version):
         else:
             print("Anycubic alternate matrix effect is research-only:", placement,
                   "It does not authorize user flush overrides.", flush=True)
-    return process_effect_verified
+    # Always retain the independent asymmetric proof, even if the
+    # uniform matrix is ignored. Both must pass for qualification.
+    directional = probe_asymmetric_flush_controls(home, machine, process, candidates, version)
+    return process_effect_verified and directional
+
+
+def probe_asymmetric_flush_controls(home, machine, process, candidates, version):
+    """Change one ordered matrix entry while retaining the reverse and controls."""
+    from slicer_worker.anycubic_material_audit import audit_directional_fixture_purge
+    from slicer_worker.anycubic_native_effects import native_pair_flush_effect
+
+    def run(pair=None):
+        with tempfile.TemporaryDirectory(prefix="anycubic-directional-pair-") as scratch:
+            work = Path(scratch)
+            (work / "input.3mf").write_bytes(project_four_tools(count=2))
+            for name, preset in (("printer", machine), ("process", process),
+                                 ("filament", candidates[0]),
+                                 *((f"filament-{i}", p) for i, p in enumerate(candidates[:2]))):
+                doc = resolved_test_preset(preset)
+                if name == "process":
+                    doc.update(enable_prime_tower="1", wipe_tower_x=["30"], wipe_tower_y=["30"])
+                    doc["flush_volumes_matrix"] = [
+                        str(0 if i == j else 260 if (i, j) == pair else 80)
+                        for i in range(2) for j in range(2)]
+                (work / (name + ".json")).write_text(json.dumps(doc, ensure_ascii=False))
+            run_orca(home / "squashfs-root/AppRun", work, native_family="anycubic",
+                     anycubic_project_version=version, experimental_no_arrange=True,
+                     timeout_seconds=140)
+            raw = (work / "output.gcode").read_bytes()
+            verify_multi_material_output(raw, {0, 1})
+            audit_kobra_x_four_object_deposition(raw, tool_count=2)
+            return audit_directional_fixture_purge(raw)
+    try:
+        baseline = run()
+        directions = sorted(pair for pair, row in baseline.items()
+                            if row[0] >= 2 and baseline.get(pair[::-1], (0,))[0] >= 2)
+        if not directions:
+            print("Anycubic asymmetric purge proof lacks both transition directions.", flush=True)
+            return False
+        forward = directions[0]
+        measurements = {pair: run(pair) for pair in (forward, forward[::-1])}
+        qualified = all(native_pair_flush_effect(
+            baseline, after, pair=pair, requested_delta_mm3=180)
+            for pair, after in measurements.items())
+        print("Anycubic asymmetric ordered purge evidence:", qualified, baseline,
+              measurements, flush=True)
+        return qualified
+    except (WorkerError, OSError, ValueError) as exc:
+        print("Anycubic asymmetric purge proof unavailable:", type(exc).__name__,
+              str(exc)[:200], flush=True)
+        return False
 
 
 
@@ -1005,7 +1068,7 @@ def probe_flush_multiplier_controls(home, machine, process, candidates, version)
                 tower = audit_wipe_tower_footprint(raw, x=30, y=30)
                 stationary = audit_stationary_flush_extrusion(raw)
                 measured[multiplier] = {
-                    "tower_mm": tower["extrusion_length_mm"],
+                    "tower_mm": tower["tower_positive_e_mm"],
                     "stationary_mm": stationary["stationary_positive_e_mm"],
                     "toolchanges": stationary["toolchanges"],
                 }
@@ -1018,8 +1081,7 @@ def probe_flush_multiplier_controls(home, machine, process, candidates, version)
     baseline, changed = measured[0.5], measured[2.0]
     effect = (baseline["toolchanges"] == changed["toolchanges"]
               and baseline["toolchanges"] > 0
-              and any(abs(changed[key]-baseline[key]) >= 20
-                      for key in ("tower_mm", "stationary_mm")))
+              and sum(changed[key]-baseline[key] for key in ("tower_mm", "stationary_mm")) >= 20)
     print("Anycubic flush multiplier extrusion effect:", effect, measured, flush=True)
     return effect
 
@@ -1459,7 +1521,13 @@ def main():
             version, prime_tower_position=tower_effect,
             flush_volume_effect=flush_effect), separators=(",", ":")),
         encoding="utf-8")
-    probe_eight_virtual_tools(home,machine,process,candidates,version)
+    capacity = probe_eight_virtual_tools(home,machine,process,candidates,version)
+    from slicer_worker.anycubic_offline_readiness import extended_report
+    (home / "anycubic-native-extended-results.json").write_text(
+        json.dumps(extended_report(
+            version, capacity=capacity, flush_multiplier=multiplier_effect,
+            independent_support=two_painted_support_effect),
+            separators=(",", ":")), encoding="utf-8")
     # A facet attribute silently ignored by the native executable must not
     # pass merely because colour painting still deposits both materials.
     plain = reports.get("colour only", {})

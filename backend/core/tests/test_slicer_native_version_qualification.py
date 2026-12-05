@@ -100,3 +100,27 @@ class ReviewedAnycubicVersionTests(unittest.TestCase):
         with patch("core.slicer_native_version_qualification.installer_request",
                    side_effect=EngineInstallerUnavailable("offline")):
             self.assertFalse(anycubic_native_3mf_qualified("2.0.0.8"))
+
+
+    def test_expanded_material_receipt_has_no_legacy_bypass(self):
+        from core.slicer_native_version_qualification import anycubic_expanded_materials_qualified
+        for version in ("2.0.0.7", "2.0.0.8"):
+            receipt = status(version)
+            self.assertFalse(anycubic_expanded_materials_qualified(version, status=receipt))
+            receipt["compatibility"]["anycubicslicernext"][version]["features"][
+                "expanded_material_gcode"] = "passed"
+            self.assertTrue(anycubic_expanded_materials_qualified(version, status=receipt))
+            receipt["installed_versions"]["anycubicslicernext"][0]["binary_sha256"] = "b" * 64
+            self.assertFalse(anycubic_expanded_materials_qualified(version, status=receipt))
+
+
+    def test_independent_support_receipt_is_not_inferred_from_painting(self):
+        from core.slicer_native_version_qualification import anycubic_independent_support_qualified
+        receipt = status("2.0.0.7")
+        features = receipt["compatibility"]["anycubicslicernext"]["2.0.0.7"]["features"]
+        features["support_painting"] = "passed"
+        self.assertFalse(anycubic_independent_support_qualified("2.0.0.7", status=receipt))
+        features["independent_support_models"] = "passed"
+        self.assertTrue(anycubic_independent_support_qualified("2.0.0.7", status=receipt))
+        receipt["installed_versions"]["anycubicslicernext"][0]["active"] = False
+        self.assertFalse(anycubic_independent_support_qualified("2.0.0.7", status=receipt))

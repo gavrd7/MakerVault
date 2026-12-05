@@ -19,12 +19,16 @@ SUITE_COVERAGE = {
     # or a painted negative cutout (which failed on the 2.0.0.7 fixture).
     "anycubic-kobra-x-3mf": (
         "anycubicslicernext", ("multi_material_gcode",)),
+    "anycubic-expanded-materials-5-8": (
+        "anycubicslicernext", ("expanded_material_gcode",)),
     "anycubic-colour-facets": (
         "anycubicslicernext", ("colour_painting",)),
     "anycubic-seam-placement": (
         "anycubicslicernext", ("seam_painting",)),
     "anycubic-support-masks": (
         "anycubicslicernext", ("support_painting",)),
+    "anycubic-two-model-support-masks": (
+        "anycubicslicernext", ("independent_support_models",)),
     "anycubic-fuzzy-placement": (
         "anycubicslicernext", ("fuzzy_painting",)),
     "anycubic-variable-layer-z": (

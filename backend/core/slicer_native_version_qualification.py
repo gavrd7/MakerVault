@@ -28,12 +28,13 @@ def anycubic_native_3mf_qualified(version, *, status=None, required_features=())
     """
     # The pinned 2.0.0.7 source contract retains its legacy eligibility;
     # later versions need exact binary receipts for every feature requested.
-    if version == "2.0.0.7":
+    if (version == "2.0.0.7" and isinstance(required_features, (tuple, list, frozenset))
+            and not {"expanded_material_gcode", "independent_support_models"} & set(required_features)):
         return True
     if (not isinstance(required_features, (tuple, list, frozenset))
             or not set(required_features).issubset({
-                "single_material_gcode", "multi_material_gcode",
-                "colour_painting", "seam_painting", "support_painting",
+                "single_material_gcode", "multi_material_gcode", "expanded_material_gcode",
+                "colour_painting", "seam_painting", "support_painting", "independent_support_models",
                 "fuzzy_painting", "variable_layers", "positive_modifiers",
                 "negative_volumes", "combined_features", "prime_tower_position",
                 "flush_volume_effect", "printer_submission",
@@ -74,6 +75,18 @@ def anycubic_native_3mf_qualified(version, *, status=None, required_features=())
         features.get(name) == "passed"
         for name in ANYCUBIC_3MF_FEATURES | set(required_features)))
 
+
+
+def anycubic_expanded_materials_qualified(version, *, status=None):
+    """The 5–8 tool correction requires a genuinely reviewed active binary."""
+    return anycubic_native_3mf_qualified(
+        version, status=status, required_features=("expanded_material_gcode",))
+
+
+def anycubic_independent_support_qualified(version, *, status=None):
+    """Independent two-model support needs its own reviewed A/B native receipt."""
+    return version == "2.0.0.7" and anycubic_native_3mf_qualified(
+        version, status=status, required_features=("independent_support_models",))
 
 
 def anycubic_native_prime_tower_qualified(version, *, status=None):

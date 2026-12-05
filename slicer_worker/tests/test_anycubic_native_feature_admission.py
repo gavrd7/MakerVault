@@ -68,3 +68,13 @@ class AnycubicFutureNativeAdmissionTests(unittest.TestCase):
         for bad in (b"not 3mf", b"", b"x" * 100):
             with self.subTest(length=len(bad)), self.assertRaises(WorkerError):
                 required_anycubic_native_features(bad)
+
+
+    def test_expanded_tools_accept_only_plain_source(self):
+        from slicer_worker.anycubic_native_feature_admission import validate_expanded_plain_project
+        validate_expanded_plain_project(project())
+        for kwargs in ({"facets": ("paint_color",)}, {"facets": ("paint_supports",)},
+                       {"layer": True}, {"modifiers": ("negative_part",)},
+                       {"modifiers": ("modifier_part",)}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(WorkerError):
+                validate_expanded_plain_project(project(**kwargs))

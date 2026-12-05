@@ -323,7 +323,8 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
 
     @patch("core.slicer_execution.plan_native_multimaterial",
            return_value=("single_nozzle_changer", dict(zip("abcd", range(4))), ()))
-    def test_anycubic_independent_two_colour_support_admission(self, plan):
+    @patch("core.slicer_native_version_qualification.anycubic_independent_support_qualified", return_value=True)
+    def test_anycubic_independent_two_colour_support_admission(self, support_review, plan):
         from types import SimpleNamespace
         printer = "12345678-1234-1234-1234-123456789abc"
         mask = {"version": 2, "signature": "2:abcd",
@@ -345,6 +346,10 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
             job.settings["plate_objects"] = [{**row, **({"support_paint": mask} if selected else {})}
                 for row, selected in zip((a, b), (first, second))]
             self.assertTrue(_validate_plate_execution(job))
+        support_review.return_value = False
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
+        support_review.return_value = True
         plan.return_value = ("single_nozzle_changer", {"a":0, "b":1, "c":2, "d":1}, ())
         with self.assertRaises(SlicerExecutionError):
             _validate_plate_execution(job)

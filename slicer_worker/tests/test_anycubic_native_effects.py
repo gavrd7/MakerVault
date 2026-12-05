@@ -92,3 +92,23 @@ class AnycubicNativeEffectEvidenceTests(TestCase):
             with self.assertRaises(ValueError):
                 effect_report("2.0.0.7", prime_tower_position=bad,
                               flush_volume_effect=False)
+
+
+    def test_directional_cell_requires_correct_order_and_requested_volume(self):
+        import math
+        from slicer_worker.anycubic_native_effects import native_pair_flush_effect
+        from slicer_worker.anycubic_material_audit import audit_directional_fixture_purge
+        raw = b"M83\nG1 Z2\nT0\nT1\nG1 X20 Y20\nG1 X21 Y20 E10\n;;; G1 E100\nT0\nG1 X22 Y20 E10\nT1\nG1 X23 Y20 E10\nT0\nG1 X24 Y20 E10\n"
+        baseline = audit_directional_fixture_purge(raw)
+        self.assertEqual(baseline, {(0, 1): (2, 20.0), (1, 0): (2, 20.0)})
+        additional = 180 * 2 / (math.pi * (1.75 / 2) ** 2)
+        forward = {**baseline, (0, 1): (2, 20 + additional)}
+        self.assertTrue(native_pair_flush_effect(
+            baseline, forward, pair=(0, 1), requested_delta_mm3=180))
+        self.assertFalse(native_pair_flush_effect(
+            baseline, forward, pair=(1, 0), requested_delta_mm3=180))
+        self.assertFalse(native_pair_flush_effect(
+            baseline, {**forward, (1, 0): (2, 20 + additional)},
+            pair=(0, 1), requested_delta_mm3=180))
+        self.assertFalse(native_pair_flush_effect(
+            baseline, baseline, pair=(0, 1), requested_delta_mm3=180))

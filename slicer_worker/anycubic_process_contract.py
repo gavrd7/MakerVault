@@ -46,6 +46,7 @@ def validate_anycubic_semantic_process(model_bytes, process_bytes, *, version="2
         value = process.get(key)
         return value[0] if isinstance(value, list) and len(value) == 1 else value
 
+    independent_support = False
     if masks["paint_supports"]:
         objects = root.findall("./" + CORE + "resources/" + CORE + "object")
         build = root.findall("./" + CORE + "build/" + CORE + "item")
@@ -58,6 +59,7 @@ def validate_anycubic_semantic_process(model_bytes, process_bytes, *, version="2
                            for obj in objects)
                     or str(selected("support_on_build_plate_only")) != "0"):
                 raise WorkerError("Unqualified Anycubic independent two-model support process.")
+            independent_support = True
             states = {"4": 1, "8": 2, "0C": 3, "1C": 4}
             by_id = {obj.get("id"): obj for obj in manifest.findall("object")}
             selections = []
@@ -97,4 +99,5 @@ def validate_anycubic_semantic_process(model_bytes, process_bytes, *, version="2
         "native_semantic_channels": tuple(
             key for key, present in masks.items() if present),
         "physical_print_qualified": False,
+        "independent_support_models": independent_support,
     }

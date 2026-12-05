@@ -25,7 +25,7 @@ class AnycubicThreeFourMaterialFixtureTests(TestCase):
     def test_exact_three_and_four_tool_fixture_shapes(self):
         builder = self.project_builder()
         core = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
-        for count in (3, 4):
+        for count in (2, 3, 4):
             with self.subTest(count=count):
                 project = builder(count)
                 self.assertTrue(validate_worker_3mf(
@@ -150,7 +150,7 @@ class AnycubicThreeFourMaterialFixtureTests(TestCase):
 
     def test_other_counts_are_not_accidentally_accepted_as_qualified(self):
         builder = self.project_builder()
-        for count in (0, 1, 2, 5, 8, True, None, "4"):
+        for count in (0, 1, 5, 8, True, None, "4"):
             with self.subTest(count=count), self.assertRaises(ValueError):
                 builder(count)
 

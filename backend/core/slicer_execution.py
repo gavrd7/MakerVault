@@ -585,10 +585,12 @@ def _validate_plate_execution(job):
         and (not independent_layer_schedules(objects)
              or (settings.get("process_overrides") or {}).get("enable_prime_tower") == "0"))
     from .slicer_anycubic_native_process import qualified_two_model_support
+    from .slicer_native_version_qualification import anycubic_independent_support_qualified
     anycubic_two_support = (
         anycubic_qualified and job.engine_version == "2.0.0.7"
         and settings.get("multi_material_test") is True
-        and qualified_two_model_support(objects))
+        and qualified_two_model_support(objects)
+        and anycubic_independent_support_qualified(job.engine_version))
     anycubic_painted_palette = (
         anycubic_qualified and settings.get("multi_material_test") is True
         and (anycubic_group or anycubic_two_support or (len(objects) == 1
@@ -1900,6 +1902,7 @@ def process_queued_job(job_id):
             # Reuse the existing source-local, positive-E spatial auditor.
             stage = "auditing native Anycubic per-model logical filament deposition"
             from .slicer_anycubic_material_audit import audit_anycubic_native_plate
+            from .slicer_native_version_qualification import anycubic_expanded_materials_qualified
             width, depth = trusted_plate_dimensions(job.printer_profile)
             try:
                 audit_anycubic_native_plate(
@@ -1907,7 +1910,9 @@ def process_queued_job(job_id):
                     version=job.engine_version, bed_width=width, bed_depth=depth,
                     tool_bindings=material_result["tool_bindings"],
                     printer_id=job.printer_id,
-                    reviewed_schema=anycubic_native_3mf_qualified(job.engine_version))
+                    reviewed_schema=anycubic_native_3mf_qualified(job.engine_version),
+                    reviewed_expansion=(len(material_result["tool_bindings"]) > 4
+                                        and anycubic_expanded_materials_qualified(job.engine_version)))
             except (ValueError, MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError(
                     "Anycubic native G-code did not deposit each selected "

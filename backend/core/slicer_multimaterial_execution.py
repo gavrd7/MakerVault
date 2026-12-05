@@ -47,7 +47,8 @@ def plan_native_multimaterial(job, *, settings=None):
         printer_id=job.printer_id, enabled=True,
     )
     if job.engine == "anycubicslicernext":
-        from .slicer_native_version_qualification import anycubic_native_3mf_qualified
+        from .slicer_native_version_qualification import (
+            anycubic_native_3mf_qualified, anycubic_expanded_materials_qualified)
         # Existing version 2.0.0.7 remains reviewed; newer official
         # versions need a promoted exact-binary 3MF test suite. None of
         # these results establishes physical ACE feeder addressing.
@@ -131,14 +132,24 @@ def plan_native_multimaterial(job, *, settings=None):
         painted_slot_ids=painted_slot_ids,
     )
     if job.engine == "anycubicslicernext":
+        expanded = len(bindings) > 4
+        if expanded and (
+                painted_slot_ids or any(
+                    item.get("process_overrides") or item.get("modifier_volumes")
+                    or any((item.get(key) or {}).get(field) for key, field in (
+                        ("support_paint", "regions"), ("seam_paint", "regions"),
+                        ("fuzzy_skin_paint", "regions"), ("variable_layer_profile", "bands")))
+                    for item in objects)):
+            raise MaterialRoutingError("Expanded Anycubic tools require plain independently assigned models.")
         try:
             qualified_kobra_x_offline_palette(
                 json.loads(resolved_native_profile(job.printer_profile)),
                 job.engine_version, material_count=len(bindings),
-                reviewed_schema=anycubic_native_3mf_qualified(job.engine_version))
+                reviewed_schema=anycubic_native_3mf_qualified(job.engine_version),
+                reviewed_expansion=expanded and anycubic_expanded_materials_qualified(job.engine_version))
         except (AnycubicTopologyError, ValueError, TypeError, OSError) as exc:
             raise MaterialRoutingError(
-                "Anycubic Kobra X permits two to four independently mapped virtual filaments.") from exc
+                "Anycubic Kobra X expanded virtual filaments require reviewed exact-binary evidence.") from exc
     rows = [{"slot_id": slot_id, "tool_index": index}
             for slot_id, index in bindings.items()]
     # The printer may have 4+ loaded filaments while a plate uses only two.

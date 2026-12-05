@@ -232,3 +232,57 @@ class AnycubicWorkerContractTests(TestCase):
             with self.subTest(changes=changes), self.assertRaises(WorkerError):
                 _decode_payload({**sample, "model": base64.b64encode(
                     painted_modifier(negative=True)).decode(), **changes})
+
+
+    def test_expanded_palette_requires_exact_review_and_plain_source(self):
+        import json
+        import runpy
+        import sys
+        from pathlib import Path
+        script = Path(__file__).resolve().parents[2] / "scripts"
+        with patch.object(sys, "path", [str(script), *sys.path]):
+            build = runpy.run_path(str(script / "probe_anycubic_kobra_x_3mf.py"))["project_eight_virtual_tools"]
+        sample = self.fixture()
+        sample.update(model_format="3mf", anycubic_native_project=True,
+                      model=base64.b64encode(build(5)).decode(),
+                      filament_profiles=[sample["filament_profile"]] * 5,
+                      printer_profile=base64.b64encode(json.dumps({
+                          "printer_model": "Anycubic Kobra X", "nozzle_diameter": ["0.4"],
+                          "single_extruder_multi_material": "1"}).encode()).decode())
+        with patch("slicer_worker.service._anycubic_expanded_qualified", return_value=False):
+            with self.assertRaises(WorkerError):
+                _decode_payload(sample)
+        with patch("slicer_worker.service._anycubic_expanded_qualified", return_value=True):
+            self.assertEqual(len(_decode_payload(sample)["filament_profiles"]), 5)
+            bad = {**sample, "process_profile": base64.b64encode(
+                json.dumps({"flush_volumes_matrix": ["1"] * 25}).encode()).decode()}
+            with self.assertRaisesRegex(WorkerError, "custom flushing"):
+                _decode_payload(bad)
+            with self.assertRaises(WorkerError):
+                _decode_payload({**sample, "filament_profiles": [sample["filament_profile"]] * 9})
+
+
+    def test_two_model_support_requires_its_own_exact_binary_receipt(self):
+        import json
+        import runpy
+        import sys
+        from pathlib import Path
+        script = Path(__file__).resolve().parents[2] / "scripts"
+        with patch.object(sys, "path", [str(script), *sys.path]):
+            build = runpy.run_path(str(script / "probe_anycubic_kobra_x_3mf.py"))[
+                "two_painted_support_models_project"]
+        sample = self.fixture()
+        sample.update(model_format="3mf", anycubic_native_project=True,
+                      model=base64.b64encode(build(enforcer=True, second_enforcer=False)).decode(),
+                      filament_profiles=[sample["filament_profile"]] * 4,
+                      process_profile=base64.b64encode(json.dumps({
+                          "enable_support": "1", "support_type": "normal(manual)",
+                          "support_on_build_plate_only": "0"}).encode()).decode())
+        with patch("slicer_worker.engine_compatibility_qualification.installed_native_features_pass",
+                   return_value=False):
+            with self.assertRaisesRegex(WorkerError, "independent Anycubic support|Independent Anycubic support"):
+                _decode_payload(sample)
+        with patch("slicer_worker.engine_compatibility_qualification.installed_native_features_pass",
+                   return_value=True) as review:
+            self.assertTrue(_decode_payload(sample)["anycubic_native_project"])
+            self.assertIn("independent_support_models", review.call_args.args[-1])

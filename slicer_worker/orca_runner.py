@@ -443,16 +443,36 @@ def orca_command(binary: Path, workdir: Path, *,
     # Convert only the already validated common project, never a supplied
     # vendor archive. The explicit version is currently used by offline
     # qualification; service admission remains independently gated.
+    native_process_path = profiles[2]
     if anycubic_project_version is not None:
         if (native_family != "anycubic" or not is_project or streamed or native_painted
                 or (native_modifiers and anycubic_semantic_research)
                 or (native_modifiers and palette and not anycubic_modifier_colour_research)):
             raise WorkerError("Invalid Anycubic native project conversion request.")
-        from .anycubic_native_project import pack_anycubic_project
+        from .anycubic_native_project import (
+            pack_anycubic_project, expanded_tool_process, expanded_tool_filaments)
+        printer_doc = json.loads(profiles[0].read_bytes())
+        process_doc = json.loads(profiles[2].read_bytes())
+        filament_docs = [json.loads(path.read_bytes()) for path in (palette or [profiles[1]])]
+        if len(palette) > 4:
+            if native_modifiers or anycubic_semantic_research or anycubic_flush_matrix_research:
+                raise WorkerError("Expanded Anycubic tools require plain native projects.")
+            from .anycubic_native_feature_admission import validate_expanded_plain_project
+            validate_expanded_plain_project(model_bytes)
+            process_doc = expanded_tool_process(printer_doc, process_doc, len(palette))
+            native_process_path = workdir / "anycubic-expanded-process.json"
+            with native_process_path.open("xb") as stream:
+                stream.write(json.dumps(process_doc, separators=(",", ":")).encode())
+            filament_docs = expanded_tool_filaments(filament_docs)
+            palette = []
+            for index, doc in enumerate(filament_docs):
+                path = workdir / f"anycubic-expanded-filament-{index}.json"
+                with path.open("xb") as stream:
+                    stream.write(json.dumps(doc, separators=(",", ":")).encode())
+                palette.append(path)
         converted = pack_anycubic_project(
-            model_bytes, json.loads(profiles[0].read_bytes()),
-            json.loads(profiles[2].read_bytes()),
-            [json.loads(path.read_bytes()) for path in (palette or [profiles[1]])],
+            model_bytes, printer_doc, process_doc,
+            filament_docs,
             version=anycubic_project_version, semantic_research=anycubic_semantic_research,
             modifier_research=native_modifiers,
             region_seam_research=anycubic_region_seam_research,
@@ -472,7 +492,7 @@ def orca_command(binary: Path, workdir: Path, *,
     executable = _execution_binary(binary)
     return [
         str(executable), str(model), "--load-settings",
-        str(profiles[2]) + ";" + str(profiles[0]),
+        str(native_process_path) + ";" + str(profiles[0]),
         "--load-filaments", ";".join(str(path) for path in palette) if palette else str(profiles[1]),
         # Anycubic's --load-filament-ids is one entry PER INPUT FILE,
         # not per material. A 3MF is one input even when it contains
