@@ -52,7 +52,7 @@ jobs:
             test -s "$dir/archive-paths.txt"
             tar -xOf "$dir/$archive" ./build/identity.txt > "$dir/identity.txt"
             grep -Fx "version=$version" "$dir/identity.txt"
-            for inventory in dependency-recipes.txt dependency-source-references.txt notice-inventory.txt; do
+            for inventory in dependency-recipes.txt dependency-source-references.txt notice-inventory.txt dependency-notice-evidence.tsv; do
               tar -xOf "$dir/$archive" "./build/$inventory" > "$dir/$inventory"
               test -s "$dir/$inventory"
             done
