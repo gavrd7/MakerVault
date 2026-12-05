@@ -228,7 +228,8 @@ def save_official_anycubic_release_snapshot(rows, path, *, now=None):
         raise AnycubicReleaseIndexError("Anycubic catalogue snapshot exceeds limit.")
     temporary = target.parent / (".anycubic-catalogue-" + uuid.uuid4().hex)
     try:
-        with temporary.open("xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as stream:
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "wb") as stream:
             stream.write(payload)
         os.replace(temporary, target)
     finally:
