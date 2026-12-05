@@ -184,8 +184,22 @@ jobs:
             [[ "$source_url" == https://* ]]
             grep -Fq "$source_url" "review/source/$recipe_path"
             grep -Fiq "SHA256=$digest" "review/source/$recipe_path"
-            curl -fLsS --retry 3 --retry-all-errors --connect-timeout 30 --max-time 600 \
-              "$source_url" -o "$candidate_dir/$filename"
+            echo "Fetching pinned source candidate: $filename"
+            if [[ "$source_url" == https://ftp.gnu.org/gnu/* ]]; then
+              # GNU's official mirror redirects to the same release archive.
+              # Only its transport URL changes; the recipe and digest do not.
+              if ! curl -fLsS --retry 1 --retry-all-errors --connect-timeout 30 --max-time 600 \
+                "$source_url" -o "$candidate_dir/$filename"; then
+                echo "GNU primary unavailable; trying official mirror for $filename"
+                curl -fLsS --retry 3 --retry-all-errors --connect-timeout 30 --max-time 600 \
+                  "https://ftpmirror.gnu.org/${source_url#https://ftp.gnu.org/gnu/}" \
+                  -o "$candidate_dir/$filename"
+              fi
+            else
+              curl -fLsS --retry 3 --retry-all-errors --connect-timeout 30 --max-time 600 \
+                "$source_url" -o "$candidate_dir/$filename"
+            fi
+            printf '%s  %s\n' "$digest" "$candidate_dir/$filename" | sha256sum -c -
             printf '%s  %s\n' "$digest" "$filename" >> "$candidate_dir/SHA256SUMS"
           done < "$manifest"
           (cd "$candidate_dir" && sha256sum -c SHA256SUMS)
