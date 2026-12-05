@@ -115,6 +115,22 @@ jobs:
             apt-get source --download-only xz-utils=5.6.1+really5.4.5-1ubuntu0.4
             apt-get source --download-only ncurses=6.4+20240113-1ubuntu2.2
             apt-get source --download-only zlib=1:1.3.dfsg-3.1ubuntu2.3
+            if [ "$VERSION" = "2.5.0" ]; then
+              # These exact Ubuntu source packages were identified by
+              # byte-for-byte matches to the original 2.5.0 AppImage.
+              sudo apt-get install -y --no-install-recommends devscripts ubuntu-keyring
+              for entry in 'sqlite3|3.45.1-1ubuntu2.9' 'expat|2.6.1-2ubuntu0.6'; do
+                pkg="${entry%%|*}"
+                rev="${entry#*|}"
+                base="${pkg}_${rev}"
+                dsc_url="https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/$pkg/$rev/$base.dsc"
+                dget -u --download-only "$dsc_url"
+                test -s "$base.dsc"
+                grep -Fx "Version: $rev" "$base.dsc"
+                # dget validates the descriptor's referenced file hashes;
+                # keep the descriptor and source archives for later review.
+              done
+            fi
             if [ "$VERSION" = "2.5.3" ]; then
               # Superseded versions may remain on Launchpad after leaving APT.
               # dget checks the source descriptor and its referenced file hashes.
