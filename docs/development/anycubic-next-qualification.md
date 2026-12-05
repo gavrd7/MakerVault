@@ -26,6 +26,35 @@ combination only when the user explicitly selects
 `enable_prime_tower=0` in the native process overrides. It does not
 automatically disable the tower or generalize to future binaries.
 
+### Native per-feature evidence cannot be inferred from a green 3MF CLI exit
+
+The official Anycubic Kobra X diagnostic now emits a separate, bounded
+`anycubic-native-feature-results.json` alongside the native directional
+flush/prime-tower effect report. These report **actual boolean observations**
+for multi-material source-local deposition, colour facets, seam placement,
+support masks, fuzzy placement, variable layer heights, positive region
+modifiers, painted negative cutouts and combined spatial effects. The exact
+application version must match the verified official ELF.
+
+Previously a single broad `anycubic-kobra-x-3mf` result assigned all nine
+feature categories to `passed`, despite the controlled coloured negative
+cutout having failed. That blanket mapping has been removed: the broad CLI
+result covers **only multi-material G-code**. Each other qualification
+category requires its own native effect result. Reports reject missing
+fields, string booleans, unknown categories, version mismatches and
+contradictory claims (especially a combined success when its negative
+cutout or another constituent has failed).
+
+This matters for future updates: an official binary can show functioning
+colour painting and positive modifiers while reporting
+`negative_volumes=failed` and `combined_features=failed`. It cannot
+unlock full native 3MF parity merely by starting, slicing or producing a
+green but incomplete test suite. The independently verified active
+executable, native worker, printer submission and physical ACE gates
+remain in place. For a *full* official acceptance verdict, every
+required spatial suite must pass; failing individual experiments are
+retained as explicit diagnostics for continued upstream work.
+
 ### Painted modifier per-job G-code spatial verification
 
 The isolated research worker now executes three independent post-slice
