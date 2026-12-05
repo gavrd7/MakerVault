@@ -71,6 +71,22 @@ The successful [binary audit run 47445270944](https://github.com/gavrd7/MakerVau
 
 The 2.5.0 and 2.5.3 AppImage runtime-library differences are verified by the `runtime-library-comparison.md` artifact. The full Python standard library, Python wheels, packaged data, source-level static dependencies and any other ELF executables are **additional scope**; thirteen is not a count of *all* third-party works in the AppImage. The explicit pending source/notice rows above must be investigated rather than silently treating host-resolved-library policy as a licence exception for copies bundled inside the AppImage.
 
+## Verified Ubuntu runtime package correspondence
+
+[Binary audit run 47451511502](https://github.com/gavrd7/MakerVault/actions/runs/47451511502) compared the SHA-256 of the shipped files against the Ubuntu 24.04 runner's installed files and queried their exact distro source package identities. The following matches are byte-identical, not merely matching SONAMEs.
+
+| Source package | Exact Ubuntu source version | Shipped files | Verified binary |
+| --- | --- | --- | --- |
+| [bzip2](https://launchpad.net/ubuntu/+source/bzip2/1.0.8-5.1ubuntu0.1) | `1.0.8-5.1ubuntu0.1` | libbz2.so.1.0.4 | Both |
+| [xz-utils](https://launchpad.net/ubuntu/+source/xz-utils/5.6.1+really5.4.5-1ubuntu0.4) | `5.6.1+really5.4.5-1ubuntu0.4` | liblzma.so.5.4.5 | Both |
+| [ncurses](https://launchpad.net/ubuntu/+source/ncurses/6.4+20240113-1ubuntu2.2) | `6.4+20240113-1ubuntu2.2` | libncursesw.so.6.4, libpanelw.so.6.4, libtinfo.so.6.4 | Both |
+| [zlib](https://launchpad.net/ubuntu/+source/zlib/1:1.3.dfsg-3.1ubuntu2.3) | `1:1.3.dfsg-3.1ubuntu2.3` | libz.so.1.3 | Both |
+| [sqlite3](https://launchpad.net/ubuntu/+source/sqlite3/3.45.1-1ubuntu2.11) | `3.45.1-1ubuntu2.11` | libsqlite3.so.0.8.6 | 2.5.3 only |
+
+Six of the 13 regular runtime-library paths in 2.5.0 and seven of the 12 in 2.5.3 now have exact distro source-package identities. The per-binary SHA-256 evidence is in the linked job log and TSV artifact. These source-package identifiers are not yet verified public source downloads or packaged copyright notices. Obtain and preserve the exact signed distro source packages and copyright files; no system-library exception is inferred.
+
+The 2.5.0 SQLite and Expat copies do not match this runner. FFmpeg and CPython remain separately traced to the pinned upstream build recipes and require their own correspondence review. Do not use the newer SQLite package for the older AppImage.
+
 ## Outstanding evidence to obtain
 
 1. Match dynamic ELF dependencies and bundled Python distributions to the actual dependency source revisions, licence notices and build flags. The updated binary audit emits ELF DT_NEEDED/RPATH/RUNPATH and packaged Python metadata to support this review.
