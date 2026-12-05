@@ -171,6 +171,32 @@ class AnycubicOfficialDistributionTests(TestCase):
             self.assertEqual(load_official_anycubic_release_snapshot(
                 target, secret="s" * 40, now=1_000_001), [])
 
+    def test_saved_official_snapshot_refuses_wrong_installer_token(self):
+        rows = official_anycubic_releases(stanza("2.0.0.7"))
+        with TemporaryDirectory() as tmp:
+            target = Path(tmp) / "official-anycubic-releases.json"
+            save_official_anycubic_release_snapshot(
+                rows, target, secret="first-installer-authentication-token-0001",
+                now=1_000_000)
+            self.assertEqual(load_official_anycubic_release_snapshot(
+                target, secret="second-installer-authentication-token-0002",
+                now=1_000_001), [])
+            self.assertEqual(load_official_anycubic_release_snapshot(
+                target, secret="", now=1_000_001), [])
+            self.assertEqual(load_official_anycubic_release_snapshot(
+                target, secret="first-installer-authentication-token-0001",
+                now=1_000_001), rows)
+            # Even structurally valid official CDN fields cannot be
+            # substituted by a writable-volume attacker without the key.
+            import json
+            document = json.loads(target.read_text())
+            document["releases"][0]["bundle_sha256"] = "b" * 64
+            document["releases"][0]["binary_sha256"] = "b" * 64
+            target.write_text(json.dumps(document))
+            self.assertEqual(load_official_anycubic_release_snapshot(
+                target, secret="first-installer-authentication-token-0001",
+                now=1_000_001), [])
+
     def test_unreviewed_release_snapshot_is_never_written(self):
         saved = official_anycubic_releases(stanza("2.0.0.7"))
         with TemporaryDirectory() as tmp:
