@@ -24,7 +24,7 @@ class AnycubicNativeEffectEvidenceTests(TestCase):
              **suites})
         self.assertEqual(receipt["features"]["prime_tower_position"], "passed")
         self.assertEqual(receipt["features"]["flush_volume_effect"], "failed")
-        self.assertEqual(receipt["features"]["colour_painting"], "passed")
+        self.assertEqual(receipt["features"]["colour_painting"], "not_tested")
         self.assertEqual(receipt["features"]["printer_submission"], "not_tested")
         self.assertFalse(receipt["complete_feature_parity"])
 
