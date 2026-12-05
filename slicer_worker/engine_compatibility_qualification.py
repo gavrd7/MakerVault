@@ -143,13 +143,12 @@ def installed_qualification_reports(store, versions):
     }
 
 
-# The Anycubic 3MF native fixture asserts all of these separately. A successful
-# generic STL slice or CLI --help must never authorize this richer job format.
+# Minimal reviewed transport baseline: a future official release may
+# support two-tool native slicing without supporting painted negative cuts.
+# Worker admission separately inspects *source* 3MF facets and modifiers and
+# requires individual effects before executing those advanced combinations.
 ANYCUBIC_REVIEWED_NATIVE_3MF = frozenset((
-    "single_material_gcode", "multi_material_gcode", "colour_painting",
-    "seam_painting", "support_painting", "fuzzy_painting",
-    "variable_layers", "positive_modifiers", "negative_volumes",
-    "combined_features",
+    "single_material_gcode", "multi_material_gcode",
 ))
 
 
