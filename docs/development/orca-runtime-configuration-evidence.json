@@ -1,0 +1,169 @@
+{
+  "workflow_run": "https://github.com/gavrd7/MakerVault/actions/runs/47510794689",
+  "job_id": 145645358050,
+  "head": "cad6ce9f283e502832d7913d677e784628089172",
+  "binaries": {
+    "2.5.0": {
+      "ffmpeg": {
+        "libavcodec": [
+          {
+            "configure_candidates": [
+              "--prefix=/__w/OrcaSlicer/OrcaSlicer/deps/build/OrcaSlicer_dep/usr/local/ --enable-shared --enable-openssl --disable-doc --enable-small --disable-outdevs --disable-filters --enable-filter='*null*,afade,*fifo,*format,*resample,aeval,allrgb,allyuv,atempo,pan,*bars,color,*key,crop,draw*,eq*,framerate,*_qsv,*_vaapi,*v4l2*,hw*,scale,volume,test*' --disable-protocols --enable-protocol='file,fd,pipe,http,https,rtp,tcp,udp' --disable-muxers --enable-muxer=rtp --disable-encoders --disable-decoders --enable-decoder='*aac*,h264*,mp3*,mjpeg,rv*' --disable-demuxers --enable-demuxer='h264,mp3,mov,mpjpeg,rtsp,sdp' --disable-zlib --disable-avdevice"
+            ],
+            "license_literals": [
+              "LGPL version 2.1 or later"
+            ],
+            "path": "lib/orca-runtime/libavcodec.so.61.3.100",
+            "sha256": "3976d6a576a0f8015173d2707e476cd8a9ee259a0206ae9beb2db712334a6826",
+            "status": "candidate",
+            "version_literals": [
+              "v2.5.0"
+            ]
+          }
+        ],
+        "libavformat": [
+          {
+            "configure_candidates": [
+              "--prefix=/__w/OrcaSlicer/OrcaSlicer/deps/build/OrcaSlicer_dep/usr/local/ --enable-shared --enable-openssl --disable-doc --enable-small --disable-outdevs --disable-filters --enable-filter='*null*,afade,*fifo,*format,*resample,aeval,allrgb,allyuv,atempo,pan,*bars,color,*key,crop,draw*,eq*,framerate,*_qsv,*_vaapi,*v4l2*,hw*,scale,volume,test*' --disable-protocols --enable-protocol='file,fd,pipe,http,https,rtp,tcp,udp' --disable-muxers --enable-muxer=rtp --disable-encoders --disable-decoders --enable-decoder='*aac*,h264*,mp3*,mjpeg,rv*' --disable-demuxers --enable-demuxer='h264,mp3,mov,mpjpeg,rtsp,sdp' --disable-zlib --disable-avdevice"
+            ],
+            "license_literals": [
+              "LGPL version 2.1 or later"
+            ],
+            "path": "lib/orca-runtime/libavformat.so.61.1.100",
+            "sha256": "ff74db7a9e07a541d2af896f5cd1cb42bd9b63af15f53817a66ad446c9bcb38a",
+            "status": "candidate",
+            "version_literals": []
+          }
+        ],
+        "libavutil": [
+          {
+            "configure_candidates": [
+              "--prefix=/__w/OrcaSlicer/OrcaSlicer/deps/build/OrcaSlicer_dep/usr/local/ --enable-shared --enable-openssl --disable-doc --enable-small --disable-outdevs --disable-filters --enable-filter='*null*,afade,*fifo,*format,*resample,aeval,allrgb,allyuv,atempo,pan,*bars,color,*key,crop,draw*,eq*,framerate,*_qsv,*_vaapi,*v4l2*,hw*,scale,volume,test*' --disable-protocols --enable-protocol='file,fd,pipe,http,https,rtp,tcp,udp' --disable-muxers --enable-muxer=rtp --disable-encoders --disable-decoders --enable-decoder='*aac*,h264*,mp3*,mjpeg,rv*' --disable-demuxers --enable-demuxer='h264,mp3,mov,mpjpeg,rtsp,sdp' --disable-zlib --disable-avdevice"
+            ],
+            "license_literals": [
+              "LGPL version 2.1 or later"
+            ],
+            "path": "lib/orca-runtime/libavutil.so.59.8.100",
+            "sha256": "cc7a0737a231dd2fab34c1fd6c748700cf0cad62fcca98d71578b0fbcebf2d63",
+            "status": "candidate",
+            "version_literals": []
+          }
+        ],
+        "libswscale": [
+          {
+            "configure_candidates": [
+              "--prefix=/__w/OrcaSlicer/OrcaSlicer/deps/build/OrcaSlicer_dep/usr/local/ --enable-shared --enable-openssl --disable-doc --enable-small --disable-outdevs --disable-filters --enable-filter='*null*,afade,*fifo,*format,*resample,aeval,allrgb,allyuv,atempo,pan,*bars,color,*key,crop,draw*,eq*,framerate,*_qsv,*_vaapi,*v4l2*,hw*,scale,volume,test*' --disable-protocols --enable-protocol='file,fd,pipe,http,https,rtp,tcp,udp' --disable-muxers --enable-muxer=rtp --disable-encoders --disable-decoders --enable-decoder='*aac*,h264*,mp3*,mjpeg,rv*' --disable-demuxers --enable-demuxer='h264,mp3,mov,mpjpeg,rtsp,sdp' --disable-zlib --disable-avdevice"
+            ],
+            "license_literals": [
+              "LGPL version 2.1 or later"
+            ],
+            "path": "lib/orca-runtime/libswscale.so.8.1.100",
+            "sha256": "36c96cf9025d0dfa1c6c50f0b3f9458e7b861d7b1c2f654804cdd2e626dd02ad",
+            "status": "candidate",
+            "version_literals": []
+          }
+        ]
+      },
+      "python": [
+        {
+          "path": "lib/python/lib/python3.12/_sysconfigdata__linux_x86_64-linux-gnu.py",
+          "sha256": "9b69aadd2612616677c1c9c0a5174536344ce8abd13ec5e5df96a4e4ccd5af83",
+          "status": "candidate",
+          "variables": {
+            "CC": "gcc",
+            "CFLAGS": "-fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall",
+            "CONFIGURE_CFLAGS": "",
+            "CONFIGURE_LDFLAGS": "-Wl,-rpath,/__w/OrcaSlicer/OrcaSlicer/deps/build/OrcaSlicer_dep/usr/local//libpython/lib",
+            "CONFIG_ARGS": "'--prefix=/__w/OrcaSlicer/OrcaSlicer/deps/build/OrcaSlicer_dep/usr/local//libpython' '--enable-shared' '--enable-optimizations' '--with-openssl=/__w/OrcaSlicer/OrcaSlicer/deps/build/OrcaSlicer_dep/usr/local/' '--without-static-libpython' '--disable-test-modules' 'py_cv_module__tkinter=n/a' 'LDFLAGS=-Wl,-rpath,/__w/OrcaSlicer/OrcaSlicer/deps/build/OrcaSlicer_dep/usr/local//libpython/lib'",
+            "LDFLAGS": "-Wl,-rpath,/__w/OrcaSlicer/OrcaSlicer/deps/build/OrcaSlicer_dep/usr/local//libpython/lib",
+            "Py_ENABLE_SHARED": 1,
+            "SOABI": "cpython-312-x86_64-linux-gnu",
+            "VERSION": "3.12"
+          }
+        }
+      ],
+      "scope": "Embedded configuration evidence only; not source or licence clearance."
+    },
+    "2.5.3": {
+      "ffmpeg": {
+        "libavcodec": [
+          {
+            "configure_candidates": [
+              "--prefix=/__w/OrcaSlicer/OrcaSlicer/deps/build/OrcaSlicer_dep/usr/local/ --enable-shared --enable-openssl --disable-doc --enable-small --disable-outdevs --disable-filters --enable-filter='*null*,afade,*fifo,*format,*resample,aeval,allrgb,allyuv,atempo,pan,*bars,color,*key,crop,draw*,eq*,framerate,*_qsv,*_vaapi,*v4l2*,hw*,scale,volume,test*' --disable-protocols --enable-protocol='file,fd,pipe,http,https,rtp,tcp,udp' --disable-muxers --enable-muxer=rtp --disable-encoders --disable-decoders --enable-decoder='*aac*,h264*,mp3*,mjpeg,rv*' --disable-demuxers --enable-demuxer='h264,mp3,mov,mpjpeg,rtsp,sdp' --disable-zlib --disable-avdevice"
+            ],
+            "license_literals": [
+              "LGPL version 2.1 or later"
+            ],
+            "path": "lib/orca-runtime/libavcodec.so.61.3.100",
+            "sha256": "2820900171765f1c0934ec9616fa0814c6fedfabcaedecc2712bd82ac100de10",
+            "status": "candidate",
+            "version_literals": [
+              "v2.5.3"
+            ]
+          }
+        ],
+        "libavformat": [
+          {
+            "configure_candidates": [
+              "--prefix=/__w/OrcaSlicer/OrcaSlicer/deps/build/OrcaSlicer_dep/usr/local/ --enable-shared --enable-openssl --disable-doc --enable-small --disable-outdevs --disable-filters --enable-filter='*null*,afade,*fifo,*format,*resample,aeval,allrgb,allyuv,atempo,pan,*bars,color,*key,crop,draw*,eq*,framerate,*_qsv,*_vaapi,*v4l2*,hw*,scale,volume,test*' --disable-protocols --enable-protocol='file,fd,pipe,http,https,rtp,tcp,udp' --disable-muxers --enable-muxer=rtp --disable-encoders --disable-decoders --enable-decoder='*aac*,h264*,mp3*,mjpeg,rv*' --disable-demuxers --enable-demuxer='h264,mp3,mov,mpjpeg,rtsp,sdp' --disable-zlib --disable-avdevice"
+            ],
+            "license_literals": [
+              "LGPL version 2.1 or later"
+            ],
+            "path": "lib/orca-runtime/libavformat.so.61.1.100",
+            "sha256": "a254ac86b1865709004f48db2c5f878513243febe6b8e8b071fda9e9e4f3b4a7",
+            "status": "candidate",
+            "version_literals": []
+          }
+        ],
+        "libavutil": [
+          {
+            "configure_candidates": [
+              "--prefix=/__w/OrcaSlicer/OrcaSlicer/deps/build/OrcaSlicer_dep/usr/local/ --enable-shared --enable-openssl --disable-doc --enable-small --disable-outdevs --disable-filters --enable-filter='*null*,afade,*fifo,*format,*resample,aeval,allrgb,allyuv,atempo,pan,*bars,color,*key,crop,draw*,eq*,framerate,*_qsv,*_vaapi,*v4l2*,hw*,scale,volume,test*' --disable-protocols --enable-protocol='file,fd,pipe,http,https,rtp,tcp,udp' --disable-muxers --enable-muxer=rtp --disable-encoders --disable-decoders --enable-decoder='*aac*,h264*,mp3*,mjpeg,rv*' --disable-demuxers --enable-demuxer='h264,mp3,mov,mpjpeg,rtsp,sdp' --disable-zlib --disable-avdevice"
+            ],
+            "license_literals": [
+              "LGPL version 2.1 or later"
+            ],
+            "path": "lib/orca-runtime/libavutil.so.59.8.100",
+            "sha256": "dc57038b96bd92ccba5981759149c44aede0777912bcea5fbc71b0a32b3bc286",
+            "status": "candidate",
+            "version_literals": []
+          }
+        ],
+        "libswscale": [
+          {
+            "configure_candidates": [
+              "--prefix=/__w/OrcaSlicer/OrcaSlicer/deps/build/OrcaSlicer_dep/usr/local/ --enable-shared --enable-openssl --disable-doc --enable-small --disable-outdevs --disable-filters --enable-filter='*null*,afade,*fifo,*format,*resample,aeval,allrgb,allyuv,atempo,pan,*bars,color,*key,crop,draw*,eq*,framerate,*_qsv,*_vaapi,*v4l2*,hw*,scale,volume,test*' --disable-protocols --enable-protocol='file,fd,pipe,http,https,rtp,tcp,udp' --disable-muxers --enable-muxer=rtp --disable-encoders --disable-decoders --enable-decoder='*aac*,h264*,mp3*,mjpeg,rv*' --disable-demuxers --enable-demuxer='h264,mp3,mov,mpjpeg,rtsp,sdp' --disable-zlib --disable-avdevice"
+            ],
+            "license_literals": [
+              "LGPL version 2.1 or later"
+            ],
+            "path": "lib/orca-runtime/libswscale.so.8.1.100",
+            "sha256": "36c96cf9025d0dfa1c6c50f0b3f9458e7b861d7b1c2f654804cdd2e626dd02ad",
+            "status": "candidate",
+            "version_literals": []
+          }
+        ]
+      },
+      "python": [
+        {
+          "path": "lib/python/lib/python3.12/_sysconfigdata__linux_x86_64-linux-gnu.py",
+          "sha256": "9b69aadd2612616677c1c9c0a5174536344ce8abd13ec5e5df96a4e4ccd5af83",
+          "status": "candidate",
+          "variables": {
+            "CC": "gcc",
+            "CFLAGS": "-fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall",
+            "CONFIGURE_CFLAGS": "",
+            "CONFIGURE_LDFLAGS": "-Wl,-rpath,/__w/OrcaSlicer/OrcaSlicer/deps/build/OrcaSlicer_dep/usr/local//libpython/lib",
+            "CONFIG_ARGS": "'--prefix=/__w/OrcaSlicer/OrcaSlicer/deps/build/OrcaSlicer_dep/usr/local//libpython' '--enable-shared' '--enable-optimizations' '--with-openssl=/__w/OrcaSlicer/OrcaSlicer/deps/build/OrcaSlicer_dep/usr/local/' '--without-static-libpython' '--disable-test-modules' 'py_cv_module__tkinter=n/a' 'LDFLAGS=-Wl,-rpath,/__w/OrcaSlicer/OrcaSlicer/deps/build/OrcaSlicer_dep/usr/local//libpython/lib'",
+            "LDFLAGS": "-Wl,-rpath,/__w/OrcaSlicer/OrcaSlicer/deps/build/OrcaSlicer_dep/usr/local//libpython/lib",
+            "Py_ENABLE_SHARED": 1,
+            "SOABI": "cpython-312-x86_64-linux-gnu",
+            "VERSION": "3.12"
+          }
+        }
+      ],
+      "scope": "Embedded configuration evidence only; not source or licence clearance."
+    }
+  }
+}

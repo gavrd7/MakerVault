@@ -15,10 +15,18 @@ Native painted colour, seam, support, fuzzy and variable-layer tools have
 software evidence on the 2.0.0.7 research runtime, including four logical
 tools, one-model combined masks, and two-model seam/fuzzy/layer combinations.
 These successes do not qualify arbitrary untested combinations or turn the
-community research executable into an approved official binary. An additional
-two-model four-tool painted support A/B experiment is under test. Its
-per-model deposition and independent wing-support differential must pass
-before removing the blanket two-model support restriction.
+community research executable into an approved official binary. The two-model four-tool painted support A/B experiment now passes on the
+research runtime ([run 47514321240](https://github.com/gavrd7/MakerVault/actions/runs/47514321240)):
+neither mask (0, 0 mm), first only (5103.89, 0 mm), second only
+(0, 5103.89 mm), and both (5103.89, 5103.89 mm) of underside deposited
+path length, with the four assigned model-wall colours retained. The
+full combined-feature report now requires this independent result, four
+complete two-model colour/layer/tower legs, and all constituent effects.
+A failed individual effect yields a failed combined receipt instead of a
+contradictory report. This does not lift the production multi-model
+support restriction: source-local per-job support/colour auditing and
+publisher-binary qualification remain necessary. The distinct-layer
+schedule with tower enabled still fails native validation 205.
 
 For future official versions, the editor capability endpoint now reports
 **each painted feature from its own exact-binary native receipt** rather

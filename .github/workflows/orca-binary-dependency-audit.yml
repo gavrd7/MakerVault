@@ -1,0 +1,182 @@
+name: Audit distributed Orca binary dependencies
+
+# Collect evidence from the ACTUAL distributed binaries; no rebuilding or publishing.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/orca-binary-dependency-audit.yml'
+      - 'scripts/audit_orca_binary_elf.py'
+      - 'scripts/orca_binary_manifest_report.py'
+      - 'scripts/orca_runtime_package_match.py'
+      - 'scripts/orca_elf_build_ids.py'
+      - 'scripts/orca_runtime_configuration.py'
+      - 'scripts/test_orca_runtime_configuration.py'
+      - 'scripts/orca_static_symbol_evidence.py'
+      - 'scripts/test_orca_static_symbol_evidence.py'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  distribution-inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test read-only runtime configuration evidence collector
+        run: python3 -m unittest discover -s scripts -p test_orca_runtime_configuration.py -v
+      - name: Test defined-symbol evidence on ELF fixtures
+        run: python3 -m unittest discover -s scripts -p test_orca_static_symbol_evidence.py -v
+      - name: Retrieve immutable GHCR Orca 2.5.0 binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          image="ghcr.io/gavrd7/makervault-slicer-orca@sha256:7f12df990d059d6a5e889c3cff6ebacd3a7c627fee28ff75e8696bee9c3423f4"
+          docker pull "$image"
+          container=$(docker create "$image")
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+          mkdir -p binary-2.5.0
+          docker cp "$container:/opt/engines/orcaslicer.AppImage" binary-2.5.0/OrcaSlicer.AppImage
+          echo 'b30b0ae933e653692cf85a493287a949215ae4c14d547a00203d16dfcadb8054  binary-2.5.0/OrcaSlicer.AppImage' | sha256sum -c -
+      - name: Retrieve published Orca 2.5.3 binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p binary-2.5.3
+          gh release download orcaslicer-2.5.3-mv1 --repo "$GITHUB_REPOSITORY" \
+            --pattern 'OrcaSlicer_Linux_V2.5.3_MakerVault.AppImage' \
+            --dir binary-2.5.3
+          mv binary-2.5.3/OrcaSlicer_Linux_V2.5.3_MakerVault.AppImage binary-2.5.3/OrcaSlicer.AppImage
+          echo 'ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b  binary-2.5.3/OrcaSlicer.AppImage' | sha256sum -c -
+      - name: Extract payloads and collect shipped file identities
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          for version in 2.5.0 2.5.3; do
+            (
+              cd "binary-$version"
+              chmod +x OrcaSlicer.AppImage
+              ./OrcaSlicer.AppImage --appimage-extract >/dev/null
+              test -x squashfs-root/AppRun
+              printf 'version=%s\n' "$version" > "../evidence/$version-identity.txt"
+              sha256sum OrcaSlicer.AppImage >> "../evidence/$version-identity.txt"
+              find squashfs-root -type f -printf '%P\n' | LC_ALL=C sort > "../evidence/$version-file-list.txt"
+              find squashfs-root -type f \
+                \( -name '*.so' -o -name '*.so.*' -o -iname '*licen[cs]e*' -o -iname '*copying*' -o -iname '*notice*' -o -iname '*copyright*' \) \
+                -print0 | sort -z | xargs -0 -r sha256sum > "../evidence/$version-library-and-notice-digests.txt"
+              grep -Ei '(^|/)(lib[^/]+\.so([.]|$)|[^/]*(licen[cs]e|copying|notice|copyright)[^/]*)' \
+                "../evidence/$version-file-list.txt" > "../evidence/$version-library-and-notice-paths.txt" || true
+              # Include packaged Python distributions and metadata.
+              find squashfs-root/lib/python -type f -name METADATA -print0 |
+                sort -z | xargs -0 -r sha256sum > "../evidence/$version-python-distribution-digests.txt"
+              # Inspect ELF DT_NEEDED/RPATH/RUNPATH without executing files.
+              python3 ../scripts/audit_orca_binary_elf.py squashfs-root \
+                "../evidence/$version-elf-needed.txt"
+              # Compare packaged library hashes to the Ubuntu 24.04
+              # host's signed distro files. An unmatched library is reported
+              # but never misclassified as a system-library exception.
+              python3 ../scripts/orca_runtime_package_match.py squashfs-root \
+                "../evidence/$version-host-package-matches.tsv"
+              test -s "../evidence/$version-host-package-matches.tsv"
+              echo "Exact host package matches for Orca $version:"
+              cat "../evidence/$version-host-package-matches.tsv"
+              # Build IDs and compiler comments can identify provenance even
+              # when otherwise similar binaries have different SHA-256 values.
+              python3 ../scripts/orca_elf_build_ids.py squashfs-root \
+                "../evidence/$version-elf-build-identities.tsv"
+              test -s "../evidence/$version-elf-build-identities.tsv"
+              # Recover embedded FFmpeg configure/licence literals and Python
+              # build metadata from the exact shipped bytes, without loading them.
+              python3 ../scripts/orca_runtime_configuration.py squashfs-root \
+                "../evidence/$version-runtime-configuration.json"
+              cat "../evidence/$version-runtime-configuration.json"
+              # Inspect only defined symbols in the main ELF; imports are not
+              # evidence of static linkage. A stripped binary is reported.
+              python3 ../scripts/orca_static_symbol_evidence.py squashfs-root \
+                "../evidence/$version-static-symbol-evidence.json"
+              # uv is a separately redistributed executable, not a Python wheel.
+              if [ "$version" = "2.5.0" ]; then
+                uv_version=0.11.21
+                uv_archive_sha=8c88519b0ef0af9801fcdee419bbb12116bd9e6b18e162ae093c932d8b264050
+              else
+                uv_version=0.13.7
+                uv_archive_sha=c5221ff41b7892bfc223543883600125f6a47fe845093e0f5bdff4f359196d83
+              fi
+              curl -fLsS --retry 3 --retry-all-errors --connect-timeout 30 --max-time 300 \
+                "https://github.com/astral-sh/uv/releases/download/$uv_version/uv-x86_64-unknown-linux-gnu.tar.gz" -o uv-release.tar.gz
+              printf '%s  %s\n' "$uv_archive_sha" uv-release.tar.gz | sha256sum -c -
+              tar -xOf uv-release.tar.gz uv-x86_64-unknown-linux-gnu/uv > uv-release-binary
+              shipped=squashfs-root/resources/tools/uv/uv
+              test -s "$shipped"
+              if cmp -s "$shipped" uv-release-binary; then match=MATCH; else match=DIFFERENT; fi
+              printf 'version=%s\nuv_candidate=%s\nmatch=%s\n' "$version" "$uv_version" "$match" > "../evidence/$version-uv-provenance.txt"
+              sha256sum "$shipped" uv-release-binary >> "../evidence/$version-uv-provenance.txt"
+              cat "../evidence/$version-uv-provenance.txt"
+              test -s "../evidence/$version-elf-needed.txt"
+              test -s "../evidence/$version-file-list.txt"
+              test -s "../evidence/$version-library-and-notice-digests.txt"
+            )
+          done
+          # Probe historical distro packages without relying on today's APT index.
+          # Preserve negative matches. A package filename alone does not prove
+          # provenance; only byte equality to the shipped library can do that.
+          mkdir -p historical-packages
+          : > evidence/historical-ubuntu-package-matches.tsv
+          printf 'version\\tlibrary\\tubuntu_package_version\\tbinary_match\\tpackage_sha256\\n' > evidence/historical-ubuntu-package-matches.tsv
+          probe_package() {
+            local version="$1" package="$2" pkg_version="$3" soname="$4"
+            local filename="${package}_${pkg_version}_amd64.deb"
+            local output="historical-packages/$filename"
+            local url="https://launchpad.net/ubuntu/+archive/primary/+files/$filename"
+            local target="binary-$version/squashfs-root/lib/orca-runtime/$soname"
+            if ! curl -fLsS --retry 2 --connect-timeout 15 --max-time 90 "$url" -o "$output"; then
+              printf '%s\\t%s\\t%s\\tunavailable\\t\\n' "$version" "$soname" "$pkg_version" >> evidence/historical-ubuntu-package-matches.tsv
+              rm -f "$output"
+              return 0
+            fi
+            test "$(dpkg-deb -f "$output" Package)" = "$package"
+            test "$(dpkg-deb -f "$output" Version)" = "$pkg_version"
+            local unpack="historical-packages/unpack"
+            rm -rf "$unpack"
+            dpkg-deb -x "$output" "$unpack"
+            local candidate
+            candidate=$(find "$unpack" -type f -name "$soname" -print -quit)
+            local digest
+            digest=$(sha256sum "$output" | cut -d' ' -f1)
+            if [ -n "$candidate" ] && cmp -s "$candidate" "$target"; then
+              printf '%s\\t%s\\t%s\\tMATCH\\t%s\\n' "$version" "$soname" "$pkg_version" "$digest" >> evidence/historical-ubuntu-package-matches.tsv
+            else
+              printf '%s\\t%s\\t%s\\tdifferent\\t%s\\n' "$version" "$soname" "$pkg_version" "$digest" >> evidence/historical-ubuntu-package-matches.tsv
+            fi
+            rm -rf "$unpack"
+          }
+          probe_package 2.5.0 libsqlite3-0 3.45.1-1ubuntu2.9 libsqlite3.so.0.8.6
+          for revision in 2.6.1-2ubuntu0.6 2.6.1-2ubuntu0.5 2.6.1-2ubuntu0.4 2.6.1-2ubuntu0.3; do
+            probe_package 2.5.0 libexpat1 "$revision" libexpat.so.1.9.1
+          done
+          cat evidence/historical-ubuntu-package-matches.tsv
+          python3 scripts/orca_binary_manifest_report.py evidence > evidence/runtime-library-comparison.md
+          test -s evidence/runtime-library-comparison.md
+          cat > evidence/README.txt <<'EOF'
+          Evidence inventory of the shipped, SHA-256-verified AppImage payloads.
+          This does NOT establish that all dependencies are dynamically linked,
+          or that bundled/static dependencies have complete corresponding source.
+          Compare these inventories against the source dependency recipes, build
+          logs, package metadata, licences, and any libraries linked statically.
+          The workflow does not republish or modify the engine binaries.
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orca-distributed-binary-inventories
+          path: evidence/
+          retention-days: 14
+          if-no-files-found: error

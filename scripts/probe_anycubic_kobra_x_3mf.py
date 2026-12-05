@@ -633,11 +633,11 @@ def probe_multi_painted_cubes(home, machine, process, candidates, version):
 
 
 def two_painted_support_models_project(*, enforcer, second_enforcer=False):
-    """Two painted four-tool overhangs; only model 1 requests support.
+    """Two painted four-tool overhangs with independently selected masks.
 
-    Same geometry/process in both A/B legs; the only difference is the
-    native support triangle mask. Model 2 has T2/T3 coloured walls but no
-    support mask. Neither G-code output nor physical ACE routing is assumed.
+    Geometry and colour assignments are identical across all four A/B legs;
+    only the native support masks change. Neither G-code output nor physical
+    ACE routing is assumed.
     """
     import copy
     import io
@@ -686,11 +686,10 @@ def two_painted_support_models_project(*, enforcer, second_enforcer=False):
 
 
 def probe_two_painted_support_models(home, machine, process, candidates, version):
-    """Require four model-local tools and genuine first-model support A/B.
+    """Require four model-local tools and independent support-mask effects.
 
-    Two independently painted source models can only qualify mixed support
-    if adding an enforcer actually deposits support under the first model,
-    while the unpainted second model remains in place.
+    Each model's support must change independently; the combined case must
+    preserve both effects without swapping their assigned wall colours.
     """
     from slicer_worker.anycubic_material_audit import (
         audit_multi_painted_cubes, deposited_segments)
@@ -1477,9 +1476,9 @@ def main():
     # outcomes. This file is consumed by the unchanged *official* executable
     # diagnostic only when its exact native process generated these results.
     # A successful four-tool slice cannot promote a failed painted cutout.
-    from slicer_worker.anycubic_feature_suite_report import feature_report
-    feature_evidence = feature_report(
-        version,
+    from slicer_worker.anycubic_feature_suite_report import (
+        combined_feature_effect, feature_report)
+    individual_features = dict(
         multi_material_gcode=bool(accepted and three_tool_passed and four_colour_passed),
         colour_painting=bool(accepted and three_tool_passed
                              and four_colour_passed and proofs[0]),
@@ -1492,13 +1491,15 @@ def main():
                              and all(proofs[6:])),
         positive_modifiers=bool(regions_passed and coloured_modifier_effect),
         negative_volumes=bool(coloured_negative_effect),
-        combined_features=bool(
-            accepted and three_tool_passed and four_colour_passed
-            and four_colour_combined_passed and all(proofs)
-            and all(multi_paint.values()) and object_density_effect
-            and coloured_modifier_effect and coloured_negative_effect
-            and seam_effect and blocker_effect and support_passed
-            and semantic_effects),
+    )
+    feature_evidence = feature_report(
+        version, **individual_features,
+        combined_features=combined_feature_effect(
+            individual=individual_features, multi_paint=multi_paint,
+            two_model_support=two_painted_support_effect,
+            object_density=object_density_effect,
+            combined_colour_layers=four_colour_combined_passed,
+            paint_combinations=proofs, semantic_effects=semantic_effects),
     )
     (home / "anycubic-native-feature-results.json").write_text(
         json.dumps(feature_evidence, separators=(",", ":")), encoding="utf-8")

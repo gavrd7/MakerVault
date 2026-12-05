@@ -21,6 +21,37 @@ SUITES = {
 VERSION = re.compile(r"[0-9]+(?:\.[0-9]+){3}\Z")
 
 
+
+def combined_feature_effect(*, individual, multi_paint, two_model_support,
+                            object_density, combined_colour_layers, paint_combinations,
+                            semantic_effects):
+    """Return full combined evidence only after every independent experiment.
+
+    The multi-model support A/B is distinct from single-model support masks.
+    Missing legs cannot silently satisfy all() on an empty result, and a
+    failed constituent must produce a failed combined receipt, not an error.
+    """
+    expected_legs = {
+        (False, False, True), (True, False, True),
+        (True, True, True), (True, True, False),
+    }
+    return (
+        isinstance(individual, dict)
+        and set(individual) == set(SUITES) - {"combined_features"}
+        and all(value is True for value in individual.values())
+        and isinstance(multi_paint, dict)
+        and set(multi_paint) == expected_legs
+        and all(value is True for value in multi_paint.values())
+        and two_model_support is True
+        and object_density is True
+        and combined_colour_layers is True
+        and isinstance(paint_combinations, (list, tuple))
+        and len(paint_combinations) == 10
+        and all(value is True for value in paint_combinations)
+        and semantic_effects is True
+    )
+
+
 def feature_report(version, **results):
     if (not isinstance(version, str) or not VERSION.fullmatch(version)
             or set(results) != set(SUITES)

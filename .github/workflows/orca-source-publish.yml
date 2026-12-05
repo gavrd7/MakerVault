@@ -1,0 +1,185 @@
+name: Publish reviewed Orca source archives
+
+# Explicit maintainer approval only. Never replace engine binaries or deploy.
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Enter PUBLISH-REVIEWED-ORCA-SOURCE after reviewing dependency source and notices'
+        required: true
+        type: string
+      review_run:
+        description: 'Successful Review Orca source archives run ID'
+        required: true
+        type: string
+      review_record:
+        description: 'Public URL to the corresponding-source review record'
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: orca-source-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: inputs.confirmation == 'PUBLISH-REVIEWED-ORCA-SOURCE' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate review and download source candidates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.review_run }}
+          REVIEW_RECORD: ${{ inputs.review_record }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$REVIEW_RECORD" =~ ^https://github\.com/gavrd7/MakerVault/ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          jq -e --arg repo "$GITHUB_REPOSITORY" '.conclusion == "success" and .name == "Review Orca source archives" and .head_repository.full_name == $repo and .head_branch == "main" and (.path | startswith(".github/workflows/orca-source-review.yml"))' run.json
+          for version in 2.5.0 2.5.3; do
+            dir="review-$version"
+            gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "orca-$version-source-review" --dir "$dir"
+            archive="orca-$version-mv1-source-review.tar.gz"
+            (cd "$dir" && sha256sum -c "$archive.sha256")
+            # Inventory the large archive once. Piping tar -tf to grep -F
+            # under pipefail can spuriously fail with SIGPIPE on early matches.
+            tar -tf "$dir/$archive" > "$dir/archive-paths.txt"
+            test -s "$dir/archive-paths.txt"
+            tar -xOf "$dir/$archive" ./build/identity.txt > "$dir/identity.txt"
+            grep -Fx "version=$version" "$dir/identity.txt"
+            for inventory in dependency-recipes.txt dependency-source-references.txt notice-inventory.txt dependency-notice-evidence.tsv all-source-notice-inventory.json; do
+              tar -xOf "$dir/$archive" "./build/$inventory" > "$dir/$inventory"
+              test -s "$dir/$inventory"
+            done
+            mkdir -p "$dir/external-sources"
+            for dependency in SHA256SUMS ffmpeg-n7.0.3.tar.gz Python-3.12.13.tar.xz pip-25.0.1.tar.gz; do
+              tar -xOf "$dir/$archive" "./external-sources/$dependency" > "$dir/external-sources/$dependency"
+              test -s "$dir/external-sources/$dependency"
+            done
+            (
+              cd "$dir/external-sources"
+              grep -Fx 'DEEDCABE339165214A3637DF4C86A507AEF0D793CF8774FF68735F4737E8DDBC  ffmpeg-n7.0.3.tar.gz' SHA256SUMS
+              grep -Fx 'c08bc65a81971c1dd5783182826503369466c7e67374d1646519adf05207b684  Python-3.12.13.tar.xz' SHA256SUMS
+              grep -Fx '88f96547ea48b940a3a385494e181e29fb8637898f88d88737c5049780f196ea  pip-25.0.1.tar.gz' SHA256SUMS
+              sha256sum -c SHA256SUMS
+            )
+            # Require the pinned static-library source candidates and their
+            # hash-verified acquisition manifest before publication.
+            mkdir -p "$dir/static"
+            tar -xf "$dir/$archive" -C "$dir/static" ./external-sources/static-libraries
+            (
+              cd "$dir/static/external-sources/static-libraries"
+              test -s wxwidgets-submodule-commits.txt
+              test -s libdatachannel-443f693.tar.gz
+              grep -Fx '443f6934d9007eb7076ab7825ba330f355fcbead' datachannel-commit.txt
+              test "$(wc -l < datachannel-submodule-commits.txt)" -ge 5
+              if grep -E '^[-+U]' datachannel-submodule-commits.txt; then exit 1; fi
+              for file in libdatachannel-443f693.tar.gz datachannel-commit.txt datachannel-submodule-commits.txt; do
+                grep -E "^[a-f0-9]{64}  $file$" SHA256SUMS
+              done
+              if [ "$version" = "2.5.3" ]; then
+                grep -Fx '5466a341f9c692ef7a958a6881311be597f8e1ce345984cf78414f54793dea4c  expat-2.10.0.tar.gz' SHA256SUMS
+              else
+                grep -Fx './source/deps/EXPAT/expat/CMakeLists.txt' "$GITHUB_WORKSPACE/$dir/archive-paths.txt"
+              fi
+              for source in openssl-1.1.1w.tar.gz libjpeg-turbo-3.2.0.zip \
+                            libpng-v1.6.59.zip zlib-v1.2.13.zip \
+                            orca-wxwidgets-b44c39c.tar.gz; do
+                test -s "$source"
+              done
+              grep -Fx '2130E8C2FB3B79D1086186F78E59E8BC8D1A6AEDF17AB3907F4CB9AE20918C41  openssl-1.1.1w.tar.gz' SHA256SUMS
+              sha256sum -c SHA256SUMS
+            )
+            # Require the additional source candidates from the reviewed manifest.
+            mkdir -p "$dir/candidates"
+            tar -xf "$dir/$archive" -C "$dir/candidates" ./external-sources/static-candidates
+            candidate_dir="$dir/candidates/external-sources/static-candidates"
+            cmp scripts/orca_static_source_candidates.tsv "$candidate_dir/manifest.tsv"
+            awk -F '\t' '{print $3 "  " $2}' scripts/orca_static_source_candidates.tsv > "$dir/expected-candidate-hashes"
+            cmp "$dir/expected-candidate-hashes" "$candidate_dir/SHA256SUMS"
+            (cd "$candidate_dir" && sha256sum -c SHA256SUMS)
+            mkdir -p "$dir/uv"
+            tar -xf "$dir/$archive" -C "$dir/uv" ./external-sources/uv
+            (
+              cd "$dir/uv/external-sources/uv"
+              test -s uv-source.tar.gz
+              test -s identity.txt
+              grep -E '^[a-f0-9]{64}  uv-source.tar.gz$' SHA256SUMS
+              grep -E '^[a-f0-9]{64}  identity.txt$' SHA256SUMS
+              sha256sum -c SHA256SUMS
+              if [ "$version" = "2.5.0" ]; then
+                grep -Fx 'version=0.11.21' identity.txt
+                grep -Fx 'commit=5aa65dd7ad0067a6b702bf490c8c2ffe25c50f39' identity.txt
+              else
+                grep -Fx 'version=0.13.7' identity.txt
+                grep -Fx 'commit=316c827e058c16b71d5c507a20729c2995a7bcce' identity.txt
+              fi
+            )
+            for pkg in bzip2 xz-utils ncurses zlib; do
+              grep -E "^\\./external-sources/ubuntu/${pkg}_.+\\.dsc$" "$dir/archive-paths.txt"
+              grep -E "^\\./external-sources/ubuntu/notices/${pkg}_.+\\.copyright$" "$dir/archive-paths.txt"
+            done
+            case "$version" in
+              2.5.0)
+                for entry in 'sqlite3_3.45.1-1ubuntu2.9' 'expat_2.6.1-2ubuntu0.6'; do
+                  grep -Fx "./external-sources/ubuntu/$entry.dsc" "$dir/archive-paths.txt"
+                  grep -Fx "./external-sources/ubuntu/notices/$entry.copyright" "$dir/archive-paths.txt"
+                done
+                grep -Fx 'upstream=40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19' "$dir/identity.txt"
+                grep -Fx 'binary_sha256=b30b0ae933e653692cf85a493287a949215ae4c14d547a00203d16dfcadb8054' "$dir/identity.txt"
+                ;;
+              2.5.3)
+                grep -Fx './external-sources/ubuntu/sqlite3_3.45.1-1ubuntu2.11.dsc' "$dir/archive-paths.txt"
+                grep -Fx 'upstream=40c05129f566f3aef354ef4f9a6b3761fc678365' "$dir/identity.txt"
+                grep -Fx 'binary_sha256=ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b' "$dir/identity.txt"
+                ;;
+            esac
+            mkdir -p "$dir/ubuntu"
+            tar -xf "$dir/$archive" -C "$dir/ubuntu" ./external-sources/ubuntu
+            (cd "$dir/ubuntu/external-sources/ubuntu" && sha256sum -c SHA256SUMS)
+          done
+      - name: Publish dedicated source-only release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.review_run }}
+          REVIEW_RECORD: ${{ inputs.review_record }}
+        run: |
+          set -euo pipefail
+          tag="orca-reviewed-source-mv1"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Source release already exists; refusing to overwrite assets."
+            exit 1
+          fi
+          printf 'Patched Orca source reconstruction archives for MakerVault 2.5.0-mv1 and 2.5.3-mv1. See the review record for dependency source and build/install information.\n\nReview: %s\nSource review run: https://github.com/%s/actions/runs/%s\n' "$REVIEW_RECORD" "$GITHUB_REPOSITORY" "$RUN_ID" > notes.md
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Reviewed Orca source archives" --notes-file notes.md --latest=false \
+            review-2.5.0/*.tar.gz review-2.5.0/*.sha256 review-2.5.3/*.tar.gz review-2.5.3/*.sha256
+          # Verify anonymous GitHub release asset access before updating
+          # the linked binary release; an Actions artifact is insufficient.
+          for version in 2.5.0 2.5.3; do
+            archive="orca-$version-mv1-source-review.tar.gz"
+            expected=$(awk '{print $1}' "review-$version/$archive.sha256")
+            test "${#expected}" -eq 64
+            mkdir -p "public-$version"
+            curl -fLsS --retry 5 --retry-all-errors --connect-timeout 20 \
+              --max-time 1200 \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$archive" \
+              -o "public-$version/$archive"
+            printf '%s  %s\n' "$expected" "public-$version/$archive" | sha256sum -c -
+          done
+          # Link the durable source offer from the already published 2.5.3
+          # binary release. Never overwrite the original binary notes/assets.
+          binary_tag=orcaslicer-2.5.3-mv1
+          gh release view "$binary_tag" --repo "$GITHUB_REPOSITORY" --json body -q .body > binary-notes.md
+          source_url="https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
+          if ! grep -Fq "$source_url" binary-notes.md; then
+            printf '\n\n### Source and third-party notices\nReviewed Orca 2.5.3 source and verified source archive checksums: %s\nSee the review record for dependency correspondence and build/install details.\n' "$source_url" >> binary-notes.md
+            gh release edit "$binary_tag" --repo "$GITHUB_REPOSITORY" --notes-file binary-notes.md
+          fi

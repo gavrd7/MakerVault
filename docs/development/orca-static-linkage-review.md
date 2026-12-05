@@ -1,0 +1,106 @@
+# Reviewed Orca static-dependency evidence
+
+**Scope:** Published MakerVault-reviewed Orca 2.5.0 and 2.5.3 AppImages. This is a provenance/release-review record, **not** a conclusion that every static library below was linked into the final binary or that complete Corresponding Source has been provided.
+
+## Concrete original-build evidence
+
+The original [2.5.3 build run](https://github.com/gavrd7/MakerVault/actions/runs/46809657946), job `143216372198`, logs **142 distinct `Linking C/CXX static library` build outputs**. They include approximately 24 Boost archives and other groups:
+
+| Build group | Observed archive examples | What still needs verifying |
+| --- | --- | --- |
+| Boost | `libboost_filesystem.a`, `libboost_url.a`, `libboost_json.a` | Exact source revision and final executable linkage |
+| Geometry / CAD | `libqhullstatic_r.a`, `libslvs.a`, `libadmesh.a`, multiple `libTK*.a` (Open CASCADE) | Exact input source tarballs, licence notices, inclusion in binary |
+| Graphics / geometry data | `libpng16.a`, `libjpeg.a`, `libturbojpeg.a`, `libdraco.a`, `libopencv_world.a` | Precise dependency versions and licence notices |
+| C++ runtime dependencies | `libtbb.a`, `libtbbmalloc.a`, `libopenvdb.a`, `libblosc.a`, OpenEXR/Imath libraries | Build configuration and whether any static code is distributed |
+| UI | Many `libwx*.a` (wxWidgets 3.3 naming), `libglfw3.a` | Final-link evidence and source/notice availability |
+| Connectivity | `libdatachannel.a`, `libusrsctp.a`, `libjuice.a`, `libcurl.a` | Licence/source for any code incorporated into object files |
+| Other | `libexpat.a`, `libnlopt.a`, `liblibnoise_static.a`, `libzlibstatic.a` | Distinguish static archives from independently bundled shared libraries |
+
+The source-review archive already preserves the exact upstream `deps/` recipes and their URL, tag and hash declarations, and the original patch/build workflow. **It does not currently include the complete downloaded source payload for every external dependency listed above**. A build-output filename alone does not establish final linkage, nor does a dependency recipe prove the source package was downloaded in a cached historical build.
+
+The original [2.5.0 acceptance run](https://github.com/gavrd7/MakerVault/actions/runs/43789319270) restored its dependency prefix and AppImage from caches rather than rebuilding all dependencies. Do not infer its precise static linkage or source inputs from the later 2.5.3 build.
+
+## Original final-application configure evidence
+
+The same 2.5.3 job records specific libraries being selected for **application configuration** rather than merely built in the dependency prefix:
+
+- At 2026-12-02 05:17 UTC, the application CMake configure output reports `OpenSSL libraries: .../libssl.a;.../libcrypto.a`.
+- The same configure stage reports `Found wxWidgets` with explicitly named static `libwx_gtk3u_*.a` archives.
+- Another configure output lists `libjpeg.a`, `libpng.a` and `libzlibstatic.a` as extra dependencies.
+- At 06:16 UTC the build logs the final application executable `src/Release/orca-slicer`.
+
+This is **stronger evidence that static archives were configured as application inputs** than the standalone dependency-build count. It is still not a complete final-link map or proof of every linked archive's inclusion. The exact sources/patches, reciprocal licence obligations and packaged notices for **OpenSSL, wxWidgets, JPEG, PNG and zlib**, in particular, must be covered by the Corresponding Source review.
+
+## Pinned static-source candidates added to review archives
+
+The 2.5.0 and 2.5.3 Orca upstream dependency recipes were independently compared and pin **the same** inputs for the following known static app dependencies. Their source archives are now collected for **both** versions; the SHA-256 values below are the original Orca CMake source integrity declarations.
+
+| Source component | Original upstream identity | Source integrity |
+| --- | --- | --- |
+| OpenSSL | `OpenSSL_1_1_1w` | `2130E8C2FB3B79D1086186F78E59E8BC8D1A6AEDF17AB3907F4CB9AE20918C41` |
+| libjpeg-turbo | `3.2.0` | `1b4c2cb6cba1ca5e53b9e85eeeab02154cab4b70894c96e97a9c747a26d19d63` |
+| libpng | `v1.6.59` | `6fd97a1e5e2ac55cec0a538a9800a351eb3844086736291844ebd12db72ba433` |
+| zlib (static build source) | `v1.2.13` | `c2856951bbf30e30861ace3765595d86ba13f2cf01279d901f6c62258c57f4ff` |
+| Orca-deps-wxWidgets | Git commit `b44c39c100975a0ac0e46f937aa3f3eae5e18631` | Exact Git SHA, including the three CMake-selected third-party submodules; archived with a computed checksum |
+
+The source-review job validates each CMake recipe against these identities, retrieves complete source archives or the pinned repository, and records checksums. The publication job refuses source archives that lack them. The build's customized zlib patch and the wxWidgets build options remain in the original Orca dependency recipe included in the review archive.
+
+These are **source candidates**, not a blanket clearance for all 142 dependency-build archives. The new retrieval steps and versioned archive checks require successful CI verification.
+
+## Release gate
+
+Before labelling the archives **complete Corresponding Source** or distributing them as a compliance offer, compare the actual linker link maps/commands and packaged ELF symbols with these build outputs; identify which external packages were incorporated into the distributed binary; preserve their exact source, modifications, applicable notices and installation scripts. Retain version-specific evidence for both AppImages and inherited GHCR layers. Upstream build recipes and the verified source tarballs already collected remain useful, but these additional checks are not automatically satisfied by passing CI.
+
+
+## Additional source candidate acquisition after PR #231
+
+A direct comparison of both exact upstream revisions' dependency recipes established 20 further identical URL/SHA-256 pairs, recorded in the [candidate manifest](../../scripts/orca_static_source_candidates.tsv). The source-review workflow checks each declared identity against the version-specific recipe, downloads the source and verifies the bytes. The controlled publisher requires the expanded manifest and hashes, so an older review artifact cannot bypass this additional source acquisition.
+
+| Component | Source archive |
+| --- | --- |
+| Boost | [Boost-boost-1.84.0.tar.gz](https://github.com/boostorg/boost/releases/download/boost-1.84.0/boost-1.84.0.tar.gz) |
+| CGAL | [CGAL-CGAL-6.2.1.zip](https://github.com/CGAL/cgal/releases/download/v6.2.1/CGAL-6.2.1.zip) |
+| Qhull | [Qhull-v8.0.2.zip](https://github.com/qhull/qhull/archive/v8.0.2.zip) |
+| SLVS | [SLVS-4d8704523e4bf212fadf5189f92484244f670fea.zip](https://github.com/JacobStoren/SolveSpaceLib/archive/4d8704523e4bf212fadf5189f92484244f670fea.zip) |
+| TBB | [TBB-v2021.5.0.zip](https://github.com/oneapi-src/oneTBB/archive/refs/tags/v2021.5.0.zip) |
+| OpenVDB | [OpenVDB-a68fd58d0e2b85f01adeb8b13d7555183ab10aa5.zip](https://github.com/tamasmeszaros/openvdb/archive/a68fd58d0e2b85f01adeb8b13d7555183ab10aa5.zip) |
+| Blosc | [Blosc-v1.17.0_tm.zip](https://github.com/tamasmeszaros/c-blosc/archive/refs/heads/v1.17.0_tm.zip) |
+| OpenEXR | [OpenEXR-v2.5.5.zip](https://github.com/AcademySoftwareFoundation/openexr/archive/refs/tags/v2.5.5.zip) |
+| OCCT | [OCCT-V8_0_1.zip](https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/V8_0_1.zip) |
+| Draco | [Draco-1.5.7.zip](https://github.com/google/draco/archive/refs/tags/1.5.7.zip) |
+| OpenCV | [OpenCV-4.14.0.tar.gz](https://github.com/opencv/opencv/archive/refs/tags/4.14.0.tar.gz) |
+| GMP | [GMP-gmp-6.3.0.tar.xz](https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz) |
+| MPFR | [MPFR-mpfr-4.2.2.tar.bz2](https://ftp.gnu.org/gnu/mpfr/mpfr-4.2.2.tar.bz2) |
+| Eigen | [Eigen-eigen-5.0.1.zip](https://gitlab.com/libeigen/eigen/-/archive/5.0.1/eigen-5.0.1.zip) |
+| Cereal | [Cereal-v1.3.0.zip](https://github.com/USCiLab/cereal/archive/refs/tags/v1.3.0.zip) |
+| GLFW | [GLFW-3.4.zip](https://github.com/glfw/glfw/archive/refs/tags/3.4.zip) |
+| NLopt | [NLopt-v2.5.0.tar.gz](https://github.com/stevengj/nlopt/archive/v2.5.0.tar.gz) |
+| libnoise | [libnoise-1.0.zip](https://github.com/SoftFever/Orca-deps-libnoise/archive/refs/tags/1.0.zip) |
+| CURL | [CURL-curl-7_75_0.zip](https://github.com/curl/curl/archive/refs/tags/curl-7_75_0.zip) |
+| wxInspector | [wxInspector-v1.0.0.zip](https://github.com/Noisyfox/wxInspector/archive/refs/tags/v1.0.0.zip) |
+
+This is an intentionally broader candidate set, not a claim of final linkage or complete source. Assimp is conditional on the CMake version; DataChannel uses a Git tag and submodules; Expat recipes differ between the two upstream commits. These require independent selection/provenance review. Build flags differ even when download URLs and hashes match (for example, the Boost and OCCT recipe Git blobs differ). Review actual build and shipped binary evidence before approving publication. No artwork permissions are asserted.
+
+## Conditional and Git-based source candidates
+
+Both exact Orca Assimp recipes select 5.3.1 for CMake older than 3.22 or 5.4.3 otherwise, with pinned SHA-256 for each tarball. Both candidates are now retained and hash-checked rather than guessing the historical selection. The original Linux recipe enables Assimp's bundled zlib; its sources and notices are included in the Assimp source trees. Actual historical linker inputs remain to be confirmed.
+
+Both DataChannel recipes specify [v0.24.5](https://github.com/paullouisageneau/libdatachannel/tree/v0.24.5), resolved to Git commit `443f6934d9007eb7076ab7825ba330f355fcbead`. The review now checks out the exact commit and recursively initializes Git-pinned submodules (plog, usrsctp, libjuice, json and libsrtp), rejects a missing or mismatched submodule and records their commits and the resulting source archive checksum. The recipe disables media and WebSocket support; the broader recursive source snapshot is evidence, not proof every submodule is linked. The tag's current commit is not a substitute for historical cache provenance.
+
+The exact 2.5.0 Expat recipe refers to the vendored `deps/EXPAT/expat` tree already retained in the reconstructed source. The exact 2.5.3 recipe instead pins [Expat 2.10.0](https://github.com/libexpat/libexpat/releases/tag/R_2_10_0), SHA-256 `5466a341f9c692ef7a958a6881311be597f8e1ce345984cf78414f54793dea4c`, which is now included in the 2.5.3 review archive. These are static-source candidates distinct from the previously byte-matched Ubuntu shared-library source. The source archive licence check now also checks the root notices for both Assimp downloads, the DataChannel snapshot and the 2.5.3 Expat download. Publication requires the expanded source manifest and new checksum records; manual approval remains necessary.
+
+The [previous PR-head source review](https://github.com/gavrd7/MakerVault/actions/runs/47510958688) passed both versions with the original 20 candidates and uploaded artifacts. This new expansion requires fresh CI; it does not establish final binary linkage or grant legal clearance.
+
+## Main application ELF symbol and additional notice review
+
+The expanded source archive [run 47512306722](https://github.com/gavrd7/MakerVault/actions/runs/47512306722) succeeded for both original binary identities. Both Assimp candidates and recursive DataChannel source were hash-verified, including all five identical Git submodule revisions. The 2.5.3 Expat tarball passed its pinned checksum. The original notice checker verified 11 and 12 root notice files respectively.
+
+Original reviewed build workflows cached only the installed dependency prefix and the AppImage, and uploaded only the AppImage. No retained linker map was identified. The binary audit now examines defined symbols in the regular and dynamic symbol tables of the exact shipped `bin/orca-slicer` ELF. It records SHA-256, table availability, counts, and limited examples per dependency namespace/API. Imported/undefined symbols are excluded; counts may overlap between symbol tables. Absence of a symbol is not proof that a library was absent: stripping, inlining, LTO and hidden visibility can obscure linkage. This is supplementary evidence, not a substitute for historical linker commands.
+
+The source-review workflow also generates a notice-name inventory across every supported ZIP/tar source archive, including nested vendored source notices. A zero-match archive is explicitly reported, not treated as compliant. The known required root-notice gate remains in force.
+
+### Separate uv executable
+
+Both actual AppImage ELF inventories include `resources/tools/uv/uv`. The two exact Orca CMake recipes pin different official Astral release archives: 2.5.0 uses uv 0.11.21 (source commit `5aa65dd7ad0067a6b702bf490c8c2ffe25c50f39`), 2.5.3 uses uv 0.13.7 (source commit `316c827e058c16b71d5c507a20729c2995a7bcce`). The audit downloads each checksum-pinned official release and compares the shipped executable bytes without running it. The source review retains the exact tagged source, Cargo.lock and both unchanged MIT/Apache 2.0 notices, and packaging CI verifies those upstream notice blobs in all image recipes. Rust transitive crates and their applicable notices remain subject to review; the tagged uv repository alone is not a claim of complete transitive source coverage.
+
+The new workflow evidence must be checked before treating these changes as verified. No runtime binary is rebuilt or published.

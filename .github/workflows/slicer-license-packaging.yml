@@ -1,0 +1,43 @@
+name: Verify slicer dependency licence packaging
+
+on:
+  pull_request:
+    paths:
+      - 'docker/licenses/ffmpeg-*'
+      - 'docker/licenses/orca-*'
+      - 'docker/licenses/python-3.12.13-LICENSE'
+      - 'Dockerfile'
+      - 'slicer_worker/Dockerfile.generic'
+      - 'slicer_worker/Dockerfile.bundle'
+      - 'slicer_worker/Dockerfile.bundle.dockerignore'
+      - 'scripts/check_slicer_license_assets.py'
+      - 'frontend/public/slicer-engines/**'
+      - 'frontend/public/slicer-bed-art/**'
+      - 'frontend/src/assets/slicer-fonts/**'
+      - 'THIRD_PARTY_NOTICES.md'
+      - '.github/workflows/slicer-license-packaging.yml'
+      - '.github/workflows/orca-source-publish.yml'
+      - '.github/workflows/orca-source-review.yml'
+      - 'scripts/check_orca_release_workflows.py'
+      - 'scripts/check_orca_source_archive_licenses.py'
+      - 'scripts/test_check_orca_source_archive_licenses.py'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  verify-notices:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify byte-identical upstream licence texts and all image COPY rules
+        run: python3 scripts/check_slicer_license_assets.py
+      - name: Check Orca source-review and release shell syntax
+        run: python3 scripts/check_orca_release_workflows.py
+      - name: Test dependency archive licence detection
+        run: python3 scripts/test_check_orca_source_archive_licenses.py

@@ -1,8 +1,28 @@
 # Dedicated minimal context for slicer_worker/Dockerfile.bundle.
 # Override the root .dockerignore: only explicitly staged binaries and worker
-# code may enter the candidate image build context. No .env, media or secrets.
+# code and explicitly listed notices may enter the candidate image build context. No .env, media or secrets.
 **
 !slicer_worker/
 !slicer_worker/**
 !slicer-engine-assets/
 !slicer-engine-assets/**
+
+# Required licence and source notices; do not include the full frontend/docs.
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+!docs/development/orca-corresponding-source.md
+!frontend/src/assets/slicer-fonts/LICENSE
+!docker/
+!docker/licenses/
+!docker/licenses/ffmpeg-7.0.3-LICENSE.md
+!docker/licenses/ffmpeg-7.0.3-COPYING.LGPLv2.1
+!docker/licenses/ffmpeg-7.0.3-COPYING.GPLv2
+!docker/licenses/python-3.12.13-LICENSE
+!docker/licenses/orca-openssl-1.1.1w-LICENSE
+!docker/licenses/orca-libjpeg-turbo-3.2.0-LICENSE.md
+!docker/licenses/orca-libjpeg-turbo-3.2.0-README.ijg
+!docker/licenses/orca-libpng-1.6.59-LICENSE
+!docker/licenses/orca-zlib-1.2.13-LICENSE
+!docker/licenses/orca-uv-LICENSE-MIT
+!docker/licenses/orca-uv-LICENSE-APACHE
+!docker/licenses/orca-wxwidgets-b44c39c-LICENCE

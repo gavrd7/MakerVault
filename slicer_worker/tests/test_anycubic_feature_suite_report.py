@@ -3,7 +3,7 @@ import json
 from unittest import TestCase
 
 from slicer_worker.anycubic_feature_suite_report import (
-    SUITES, feature_report, parse_feature_report)
+    SUITES, combined_feature_effect, feature_report, parse_feature_report)
 from slicer_worker.native_suite_evidence import native_suite_receipt
 
 
@@ -61,3 +61,25 @@ class AnycubicFeatureSuiteReportTests(TestCase):
                     "combined_features": False, missing: False,
                     "colour_painting": True})
 
+
+
+    def test_combined_evidence_requires_independent_multi_model_support_and_all_legs(self):
+        individual = {name: True for name in SUITES if name != "combined_features"}
+        legs = {(False, False, True): True, (True, False, True): True,
+                (True, True, True): True, (True, True, False): True}
+        data = dict(individual=individual, multi_paint=legs,
+                    two_model_support=True, object_density=True,
+                    combined_colour_layers=True, paint_combinations=[True] * 10,
+                    semantic_effects=True)
+        self.assertTrue(combined_feature_effect(**data))
+        for change in (
+            {"two_model_support": False}, {"two_model_support": 1},
+            {"multi_paint": {}},
+            {"multi_paint": {key: True for key in legs if key != (True, True, False)}},
+            {"multi_paint": {**legs, (True, True, True): False}},
+            {"individual": {**individual, "positive_modifiers": False}},
+            {"paint_combinations": []},
+            {"paint_combinations": [True] * 9 + [False]},
+        ):
+            with self.subTest(change=change):
+                self.assertFalse(combined_feature_effect(**{**data, **change}))

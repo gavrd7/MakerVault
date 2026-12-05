@@ -81,9 +81,10 @@ class AnycubicThreeFourMaterialFixtureTests(TestCase):
                 "two_painted_support_models_project"]
         tag = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
         geometry_without_support = []
-        for enforcer in (False, True):
-            with self.subTest(enforcer=enforcer):
-                source = build(enforcer=enforcer)
+        for enforcer, second_enforcer in ((False, False), (True, False),
+                                         (False, True), (True, True)):
+            with self.subTest(enforcer=enforcer, second_enforcer=second_enforcer):
+                source = build(enforcer=enforcer, second_enforcer=second_enforcer)
                 self.assertTrue(validate_worker_3mf(
                     source, native_tool_count=4, allow_anycubic_semantics=True))
                 with zipfile.ZipFile(io.BytesIO(source)) as archive:
@@ -100,16 +101,17 @@ class AnycubicThreeFourMaterialFixtureTests(TestCase):
                 self.assertEqual(
                     any(f.get("paint_supports") == "4" for f in triangle_lists[0]),
                     enforcer)
-                self.assertFalse(any(
-                    f.get("paint_supports") is not None
-                    for f in triangle_lists[1]))
+                self.assertEqual(any(
+                    f.get("paint_supports") == "4"
+                    for f in triangle_lists[1]), second_enforcer)
                 self.assertTrue(any(f.get("paint_color") == "1C"
                                     for f in triangle_lists[1]))
                 for obj in objects:
                     for face in obj.iter(tag + "triangle"):
                         face.attrib.pop("paint_supports", None)
                 geometry_without_support.append(ET.tostring(model))
-        self.assertEqual(*geometry_without_support)
+        self.assertTrue(all(raw == geometry_without_support[0]
+                            for raw in geometry_without_support))
         with self.assertRaises(ValueError):
             build(enforcer="true")
         with self.assertRaises(ValueError):

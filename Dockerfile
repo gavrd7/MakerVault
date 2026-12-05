@@ -93,6 +93,20 @@ COPY docker/run-https.sh /usr/local/bin/makervault-https
 COPY docker/supervisord.conf /etc/supervisor/conf.d/makervault.conf
 COPY docker/go2rtc.yaml /etc/go2rtc.yaml
 COPY docker/licenses/go2rtc-LICENSE /app/licenses/go2rtc-LICENSE
+COPY frontend/src/assets/slicer-fonts/LICENSE /app/licenses/slicer-fonts-LICENSE
+COPY docker/licenses/ffmpeg-7.0.3-LICENSE.md /app/licenses/ffmpeg-7.0.3-LICENSE.md
+COPY docker/licenses/ffmpeg-7.0.3-COPYING.LGPLv2.1 /app/licenses/ffmpeg-7.0.3-COPYING.LGPLv2.1
+COPY docker/licenses/ffmpeg-7.0.3-COPYING.GPLv2 /app/licenses/ffmpeg-7.0.3-COPYING.GPLv2
+COPY docker/licenses/python-3.12.13-LICENSE /app/licenses/python-3.12.13-LICENSE
+COPY docs/development/orca-corresponding-source.md /app/licenses/orca-corresponding-source.md
+COPY docker/licenses/orca-openssl-1.1.1w-LICENSE /app/licenses/orca-openssl-1.1.1w-LICENSE
+COPY docker/licenses/orca-libjpeg-turbo-3.2.0-LICENSE.md /app/licenses/orca-libjpeg-turbo-3.2.0-LICENSE.md
+COPY docker/licenses/orca-libjpeg-turbo-3.2.0-README.ijg /app/licenses/orca-libjpeg-turbo-3.2.0-README.ijg
+COPY docker/licenses/orca-libpng-1.6.59-LICENSE /app/licenses/orca-libpng-1.6.59-LICENSE
+COPY docker/licenses/orca-zlib-1.2.13-LICENSE /app/licenses/orca-zlib-1.2.13-LICENSE
+COPY docker/licenses/orca-wxwidgets-b44c39c-LICENCE /app/licenses/orca-wxwidgets-b44c39c-LICENCE
+COPY docker/licenses/orca-uv-LICENSE-MIT /app/licenses/orca-uv-LICENSE-MIT
+COPY docker/licenses/orca-uv-LICENSE-APACHE /app/licenses/orca-uv-LICENSE-APACHE
 RUN chmod -R a+rX /app/backend \
     && chmod +x /usr/local/bin/makervault-entrypoint /usr/local/bin/makervault-https /usr/local/bin/makervault-printer-catalogue
 
