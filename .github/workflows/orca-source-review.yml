@@ -15,6 +15,9 @@ on:
       - 'scripts/test_orca_uv_auditable_evidence.py'
       - 'scripts/test_orca_uv_crate_sources.py'
       - 'docker/licenses/orca-blosc-1.17.0-LICENSE'
+      - 'docker/licenses/orca-dependency-notices/**'
+      - 'scripts/check_orca_dependency_notices.py'
+      - 'scripts/test_orca_dependency_notices.py'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -378,6 +381,10 @@ jobs:
             review/external-sources review/build/dependency-notice-evidence.tsv --version "$VERSION"
           test -s review/build/dependency-notice-evidence.tsv
           test -s review/build/dependency-declaration-evidence.tsv
+          python3 audit-tools/scripts/check_orca_dependency_notices.py \
+            --archive-root review/external-sources \
+            --uv-evidence "$uv_dir/uv-binary-dependency-evidence.json" --crates "$uv_dir/crates"
+          cp -r audit-tools/docker/licenses/orca-dependency-notices review/orca-dependency-notices
           python3 -m unittest discover -s audit-tools/scripts -p test_orca_source_notice_inventory.py -v
           python3 audit-tools/scripts/orca_source_notice_inventory.py review/external-sources review/build/all-source-notice-inventory.json
           test -s review/build/all-source-notice-inventory.json

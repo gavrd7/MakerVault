@@ -1,0 +1,760 @@
+{
+  "scope": "Selected licence and copyright evidence for reviewed Orca builds; source candidates do not establish historical linkage or complete corresponding source. SeaHash is secondary evidence, not an original upstream licence file.",
+  "static": [
+    {
+      "archive": "static-candidates/Assimp-v5.3.1.tar.gz",
+      "evidence": "pinned-static-source-member",
+      "file": "static-Assimp-v5.3.1.tar.gz--LICENSE",
+      "member": "assimp-5.3.1/LICENSE",
+      "sha256": "147874443d242b4e2bae97036e26ec9d6b37f706174c1bd5ecfcc8c1294cef51",
+      "source": "https://raw.githubusercontent.com/assimp/assimp/v5.3.1/LICENSE"
+    },
+    {
+      "archive": "static-candidates/Assimp-v5.4.3.tar.gz",
+      "evidence": "pinned-static-source-member",
+      "file": "static-Assimp-v5.4.3.tar.gz--LICENSE",
+      "member": "assimp-5.4.3/LICENSE",
+      "sha256": "147874443d242b4e2bae97036e26ec9d6b37f706174c1bd5ecfcc8c1294cef51",
+      "source": "https://raw.githubusercontent.com/assimp/assimp/v5.4.3/LICENSE"
+    },
+    {
+      "archive": "static-candidates/Blosc-v1.17.0_tm.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-Blosc-v1.17.0_tm.zip--LICENSES-BITSHUFFLE.txt",
+      "member": "c-blosc-1.17.0_tm/LICENSES/BITSHUFFLE.txt",
+      "sha256": "ef357c2061cf67db298f9f1565572ee229ad9263582a9f9d0ebff5094f5d10ac",
+      "source": "https://raw.githubusercontent.com/tamasmeszaros/c-blosc/v1.17.0_tm/LICENSES/BITSHUFFLE.txt"
+    },
+    {
+      "archive": "static-candidates/Blosc-v1.17.0_tm.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-Blosc-v1.17.0_tm.zip--LICENSES-BLOSC.txt",
+      "member": "c-blosc-1.17.0_tm/LICENSES/BLOSC.txt",
+      "sha256": "05cc09a42b9ec8ba3e8b33b605f940a302d171df103753d5809791ce3cef3271",
+      "source": "https://raw.githubusercontent.com/tamasmeszaros/c-blosc/v1.17.0_tm/LICENSES/BLOSC.txt"
+    },
+    {
+      "archive": "static-candidates/Blosc-v1.17.0_tm.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-Blosc-v1.17.0_tm.zip--LICENSES-FASTLZ.txt",
+      "member": "c-blosc-1.17.0_tm/LICENSES/FASTLZ.txt",
+      "sha256": "a453a7a272fbd24105b39959f76996d50dad80b22d1c310f6c67f74f62ae4054",
+      "source": "https://raw.githubusercontent.com/tamasmeszaros/c-blosc/v1.17.0_tm/LICENSES/FASTLZ.txt"
+    },
+    {
+      "archive": "static-candidates/Blosc-v1.17.0_tm.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-Blosc-v1.17.0_tm.zip--LICENSES-LZ4.txt",
+      "member": "c-blosc-1.17.0_tm/LICENSES/LZ4.txt",
+      "sha256": "0dcd2b0db9e9e8371436f3cf9147c767e83777d0290958286902b31549ef0946",
+      "source": "https://raw.githubusercontent.com/tamasmeszaros/c-blosc/v1.17.0_tm/LICENSES/LZ4.txt"
+    },
+    {
+      "archive": "static-candidates/Blosc-v1.17.0_tm.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-Blosc-v1.17.0_tm.zip--LICENSES-SNAPPY.txt",
+      "member": "c-blosc-1.17.0_tm/LICENSES/SNAPPY.txt",
+      "sha256": "5221a36a801b981fbdfda7b87db64cff231a3b88223a066c325411b539df796f",
+      "source": "https://raw.githubusercontent.com/tamasmeszaros/c-blosc/v1.17.0_tm/LICENSES/SNAPPY.txt"
+    },
+    {
+      "archive": "static-candidates/Blosc-v1.17.0_tm.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-Blosc-v1.17.0_tm.zip--LICENSES-STDINT.txt",
+      "member": "c-blosc-1.17.0_tm/LICENSES/STDINT.txt",
+      "sha256": "f2af03db562e88539f019b1ab0881878ee82d0c80f3bce68c650064652e25d7b",
+      "source": "https://raw.githubusercontent.com/tamasmeszaros/c-blosc/v1.17.0_tm/LICENSES/STDINT.txt"
+    },
+    {
+      "archive": "static-candidates/Blosc-v1.17.0_tm.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-Blosc-v1.17.0_tm.zip--LICENSES-ZLIB.txt",
+      "member": "c-blosc-1.17.0_tm/LICENSES/ZLIB.txt",
+      "sha256": "fe9e40f351c2347e9550eed6839d88e565fffb3f09559af5546c7c3b4ee2e4bd",
+      "source": "https://raw.githubusercontent.com/tamasmeszaros/c-blosc/v1.17.0_tm/LICENSES/ZLIB.txt"
+    },
+    {
+      "archive": "static-candidates/Boost-boost-1.84.0.tar.gz",
+      "evidence": "pinned-static-source-member",
+      "file": "static-Boost-boost-1.84.0.tar.gz--LICENSE_1_0.txt",
+      "member": "boost-1.84.0/LICENSE_1_0.txt",
+      "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
+      "source": "https://raw.githubusercontent.com/boostorg/boost/boost-1.84.0/LICENSE_1_0.txt"
+    },
+    {
+      "archive": "static-candidates/CGAL-CGAL-6.2.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-CGAL-CGAL-6.2.1.zip--LICENSE",
+      "member": "CGAL-6.2.1/LICENSE",
+      "sha256": "fd3dff464988799c21f65397a314eb48eae8288a69ac512967b161e79b92d89e",
+      "source": "https://github.com/CGAL/cgal/releases/download/v6.2.1/CGAL-6.2.1.zip#CGAL-6.2.1/LICENSE"
+    },
+    {
+      "archive": "static-candidates/CGAL-CGAL-6.2.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-CGAL-CGAL-6.2.1.zip--LICENSE.BSL",
+      "member": "CGAL-6.2.1/LICENSE.BSL",
+      "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
+      "source": "https://github.com/CGAL/cgal/releases/download/v6.2.1/CGAL-6.2.1.zip#CGAL-6.2.1/LICENSE.BSL"
+    },
+    {
+      "archive": "static-candidates/CGAL-CGAL-6.2.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-CGAL-CGAL-6.2.1.zip--LICENSE.COMMERCIAL",
+      "member": "CGAL-6.2.1/LICENSE.COMMERCIAL",
+      "sha256": "efe84ac0bdfb270ca3abf0f5e0e547542da82baf9fec7fa85e2685352def0ef4",
+      "source": "https://github.com/CGAL/cgal/releases/download/v6.2.1/CGAL-6.2.1.zip#CGAL-6.2.1/LICENSE.COMMERCIAL"
+    },
+    {
+      "archive": "static-candidates/CGAL-CGAL-6.2.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-CGAL-CGAL-6.2.1.zip--LICENSE.GPL",
+      "member": "CGAL-6.2.1/LICENSE.GPL",
+      "sha256": "416213203479e27015c32d9e8b30f80a287962a46750441b2223706cdd392116",
+      "source": "https://github.com/CGAL/cgal/releases/download/v6.2.1/CGAL-6.2.1.zip#CGAL-6.2.1/LICENSE.GPL"
+    },
+    {
+      "archive": "static-candidates/CGAL-CGAL-6.2.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-CGAL-CGAL-6.2.1.zip--LICENSE.LGPL",
+      "member": "CGAL-6.2.1/LICENSE.LGPL",
+      "sha256": "374a43f625a1b877f6f13719d1bab4ca8791ede604da3e009c3ceda1f6f85489",
+      "source": "https://github.com/CGAL/cgal/releases/download/v6.2.1/CGAL-6.2.1.zip#CGAL-6.2.1/LICENSE.LGPL"
+    },
+    {
+      "archive": "static-candidates/CGAL-CGAL-6.2.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-CGAL-CGAL-6.2.1.zip--LICENSE.RFL",
+      "member": "CGAL-6.2.1/LICENSE.RFL",
+      "sha256": "3ceccb3129cdd12f0ccc1a176f44ee3ccaeb6e3daf284f8235f65959f22c088f",
+      "source": "https://github.com/CGAL/cgal/releases/download/v6.2.1/CGAL-6.2.1.zip#CGAL-6.2.1/LICENSE.RFL"
+    },
+    {
+      "archive": "static-candidates/CGAL-CGAL-6.2.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-CGAL-CGAL-6.2.1.zip--LICENSES-BSL-1.0.txt",
+      "member": "CGAL-6.2.1/LICENSES/BSL-1.0.txt",
+      "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
+      "source": "https://github.com/CGAL/cgal/releases/download/v6.2.1/CGAL-6.2.1.zip#CGAL-6.2.1/LICENSES/BSL-1.0.txt"
+    },
+    {
+      "archive": "static-candidates/CGAL-CGAL-6.2.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-CGAL-CGAL-6.2.1.zip--LICENSES-CC0-1.0.txt",
+      "member": "CGAL-6.2.1/LICENSES/CC0-1.0.txt",
+      "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+      "source": "https://github.com/CGAL/cgal/releases/download/v6.2.1/CGAL-6.2.1.zip#CGAL-6.2.1/LICENSES/CC0-1.0.txt"
+    },
+    {
+      "archive": "static-candidates/CGAL-CGAL-6.2.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-CGAL-CGAL-6.2.1.zip--LICENSES-GPL-2.0-or-later.txt",
+      "member": "CGAL-6.2.1/LICENSES/GPL-2.0-or-later.txt",
+      "sha256": "d8048c1d9aadab99684b181f766d3a086fb02bed49dff03bcb75cbeba3436272",
+      "source": "https://github.com/CGAL/cgal/releases/download/v6.2.1/CGAL-6.2.1.zip#CGAL-6.2.1/LICENSES/GPL-2.0-or-later.txt"
+    },
+    {
+      "archive": "static-candidates/CGAL-CGAL-6.2.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-CGAL-CGAL-6.2.1.zip--LICENSES-GPL-3.0-only.txt",
+      "member": "CGAL-6.2.1/LICENSES/GPL-3.0-only.txt",
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+      "source": "https://github.com/CGAL/cgal/releases/download/v6.2.1/CGAL-6.2.1.zip#CGAL-6.2.1/LICENSES/GPL-3.0-only.txt"
+    },
+    {
+      "archive": "static-candidates/CGAL-CGAL-6.2.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-CGAL-CGAL-6.2.1.zip--LICENSES-GPL-3.0-or-later.txt",
+      "member": "CGAL-6.2.1/LICENSES/GPL-3.0-or-later.txt",
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+      "source": "https://raw.githubusercontent.com/CGAL/cgal/v6.2.1/LICENSES/GPL-3.0-or-later.txt"
+    },
+    {
+      "archive": "static-candidates/CGAL-CGAL-6.2.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-CGAL-CGAL-6.2.1.zip--LICENSES-LGPL-2.1-only.txt",
+      "member": "CGAL-6.2.1/LICENSES/LGPL-2.1-only.txt",
+      "sha256": "e9e22cf38efa584222a830a754ce0fe282e2cf7ca81a401059e2273565eb82c4",
+      "source": "https://github.com/CGAL/cgal/releases/download/v6.2.1/CGAL-6.2.1.zip#CGAL-6.2.1/LICENSES/LGPL-2.1-only.txt"
+    },
+    {
+      "archive": "static-candidates/CGAL-CGAL-6.2.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-CGAL-CGAL-6.2.1.zip--LICENSES-LGPL-3.0-or-later.txt",
+      "member": "CGAL-6.2.1/LICENSES/LGPL-3.0-or-later.txt",
+      "sha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768",
+      "source": "https://raw.githubusercontent.com/CGAL/cgal/v6.2.1/LICENSES/LGPL-3.0-or-later.txt"
+    },
+    {
+      "archive": "static-candidates/CGAL-CGAL-6.2.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-CGAL-CGAL-6.2.1.zip--LICENSES-LicenseRef-Commercial.txt",
+      "member": "CGAL-6.2.1/LICENSES/LicenseRef-Commercial.txt",
+      "sha256": "efe84ac0bdfb270ca3abf0f5e0e547542da82baf9fec7fa85e2685352def0ef4",
+      "source": "https://github.com/CGAL/cgal/releases/download/v6.2.1/CGAL-6.2.1.zip#CGAL-6.2.1/LICENSES/LicenseRef-Commercial.txt"
+    },
+    {
+      "archive": "static-candidates/CGAL-CGAL-6.2.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-CGAL-CGAL-6.2.1.zip--LICENSES-LicenseRef-RFL.txt",
+      "member": "CGAL-6.2.1/LICENSES/LicenseRef-RFL.txt",
+      "sha256": "3ceccb3129cdd12f0ccc1a176f44ee3ccaeb6e3daf284f8235f65959f22c088f",
+      "source": "https://github.com/CGAL/cgal/releases/download/v6.2.1/CGAL-6.2.1.zip#CGAL-6.2.1/LICENSES/LicenseRef-RFL.txt"
+    },
+    {
+      "archive": "static-candidates/CURL-curl-7_75_0.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-CURL-curl-7_75_0.zip--COPYING",
+      "member": "curl-curl-7_75_0/COPYING",
+      "sha256": "6fd1a1c008b5ef4c4741dd188c3f8af6944c14c25afa881eb064f98fb98358e7",
+      "source": "https://raw.githubusercontent.com/curl/curl/curl-7_75_0/COPYING"
+    },
+    {
+      "archive": "static-candidates/Cereal-v1.3.0.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-Cereal-v1.3.0.zip--LICENSE",
+      "member": "cereal-1.3.0/LICENSE",
+      "sha256": "18fd7618c44c9fe28b5f54cd19747df3c0472ed33e8507fea571e2acf6e72f34",
+      "source": "https://raw.githubusercontent.com/USCiLab/cereal/v1.3.0/LICENSE"
+    },
+    {
+      "archive": "static-candidates/Draco-1.5.7.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-Draco-1.5.7.zip--LICENSE",
+      "member": "draco-1.5.7/LICENSE",
+      "sha256": "d3709b0fb4b8a94bbb1d02b8a2e484f258b0d9c5c5a01f940391f3fe662cd1a4",
+      "source": "https://raw.githubusercontent.com/google/draco/1.5.7/LICENSE"
+    },
+    {
+      "archive": "static-candidates/Eigen-eigen-5.0.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-Eigen-eigen-5.0.1.zip--COPYING.APACHE",
+      "member": "eigen-5.0.1/COPYING.APACHE",
+      "sha256": "03379001a7b12a2ec997a25554247d985270b353c10d5bafee9ac8d6519820b7",
+      "source": "https://gitlab.com/libeigen/eigen/-/raw/5.0.1/COPYING.APACHE"
+    },
+    {
+      "archive": "static-candidates/Eigen-eigen-5.0.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-Eigen-eigen-5.0.1.zip--COPYING.BSD",
+      "member": "eigen-5.0.1/COPYING.BSD",
+      "sha256": "51928dce36213c5333ba3172e847d735d4c6e9b7ff2722a326c49067155b82eb",
+      "source": "https://gitlab.com/libeigen/eigen/-/raw/5.0.1/COPYING.BSD"
+    },
+    {
+      "archive": "static-candidates/Eigen-eigen-5.0.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-Eigen-eigen-5.0.1.zip--COPYING.MINPACK",
+      "member": "eigen-5.0.1/COPYING.MINPACK",
+      "sha256": "c87b7f8ee88f6195e91743820c00354833583aef091b72e2d4a49c8e28e798a0",
+      "source": "https://gitlab.com/libeigen/eigen/-/raw/5.0.1/COPYING.MINPACK"
+    },
+    {
+      "archive": "static-candidates/Eigen-eigen-5.0.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-Eigen-eigen-5.0.1.zip--COPYING.MPL2",
+      "member": "eigen-5.0.1/COPYING.MPL2",
+      "sha256": "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172",
+      "source": "https://gitlab.com/libeigen/eigen/-/raw/5.0.1/COPYING.MPL2"
+    },
+    {
+      "archive": "static-candidates/Eigen-eigen-5.0.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-Eigen-eigen-5.0.1.zip--COPYING.README",
+      "member": "eigen-5.0.1/COPYING.README",
+      "sha256": "db640ff2bd90c6abd6a4d3fbb351e0ee4d555417cf840492054d1cbb2ea85644",
+      "source": "https://gitlab.com/libeigen/eigen/-/raw/5.0.1/COPYING.README"
+    },
+    {
+      "archive": "static-candidates/Eigen-eigen-5.0.1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-Eigen-eigen-5.0.1.zip--LICENSE",
+      "member": "eigen-5.0.1/LICENSE",
+      "sha256": "1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5",
+      "source": "https://gitlab.com/libeigen/eigen/-/raw/5.0.1/LICENSE"
+    },
+    {
+      "archive": "static-candidates/GLFW-3.4.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-GLFW-3.4.zip--LICENSE.md",
+      "member": "glfw-3.4/LICENSE.md",
+      "sha256": "149704059b5d0bf551637e50042dd4de9c2cae921021f6636298911e3a5f9462",
+      "source": "https://raw.githubusercontent.com/glfw/glfw/3.4/LICENSE.md"
+    },
+    {
+      "archive": "static-candidates/GMP-gmp-6.3.0.tar.xz",
+      "evidence": "pinned-static-source-member",
+      "file": "static-GMP-gmp-6.3.0.tar.xz--COPYING",
+      "member": "gmp-6.3.0/COPYING",
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+      "source": "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz#gmp-6.3.0/COPYING"
+    },
+    {
+      "archive": "static-candidates/GMP-gmp-6.3.0.tar.xz",
+      "evidence": "pinned-static-source-member",
+      "file": "static-GMP-gmp-6.3.0.tar.xz--COPYING.LESSERv3",
+      "member": "gmp-6.3.0/COPYING.LESSERv3",
+      "sha256": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c",
+      "source": "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz#gmp-6.3.0/COPYING.LESSERv3"
+    },
+    {
+      "archive": "static-candidates/MPFR-mpfr-4.2.2.tar.bz2",
+      "evidence": "pinned-static-source-member",
+      "file": "static-MPFR-mpfr-4.2.2.tar.bz2--COPYING",
+      "member": "mpfr-4.2.2/COPYING",
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+      "source": "https://ftp.gnu.org/gnu/mpfr/mpfr-4.2.2.tar.bz2#mpfr-4.2.2/COPYING"
+    },
+    {
+      "archive": "static-candidates/MPFR-mpfr-4.2.2.tar.bz2",
+      "evidence": "pinned-static-source-member",
+      "file": "static-MPFR-mpfr-4.2.2.tar.bz2--COPYING.LESSER",
+      "member": "mpfr-4.2.2/COPYING.LESSER",
+      "sha256": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118",
+      "source": "https://ftp.gnu.org/gnu/mpfr/mpfr-4.2.2.tar.bz2#mpfr-4.2.2/COPYING.LESSER"
+    },
+    {
+      "archive": "static-candidates/NLopt-v2.5.0.tar.gz",
+      "evidence": "pinned-static-source-member",
+      "file": "static-NLopt-v2.5.0.tar.gz--COPYING",
+      "member": "nlopt-2.5.0/COPYING",
+      "sha256": "1411b38f3d871ecfa8da40d8f1de09d8f94bacf178d92a7dada9c6355bd9d79a",
+      "source": "https://raw.githubusercontent.com/stevengj/nlopt/v2.5.0/COPYING"
+    },
+    {
+      "archive": "static-candidates/NLopt-v2.5.0.tar.gz",
+      "evidence": "pinned-static-source-member",
+      "file": "static-NLopt-v2.5.0.tar.gz--COPYRIGHT",
+      "member": "nlopt-2.5.0/COPYRIGHT",
+      "sha256": "ef37d0c5c2c391fb4f5d7d6017387d513d32a6c081578b1ac708f3c13c2891a3",
+      "source": "https://raw.githubusercontent.com/stevengj/nlopt/v2.5.0/COPYRIGHT"
+    },
+    {
+      "archive": "static-candidates/OCCT-V8_0_1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-OCCT-V8_0_1.zip--LICENSE_LGPL_21.txt",
+      "member": "OCCT-8_0_1/LICENSE_LGPL_21.txt",
+      "sha256": "e237fa56668030e928551ddd60f05df5fe957f75eab874bbd017e085ed722e7c",
+      "source": "https://raw.githubusercontent.com/Open-Cascade-SAS/OCCT/V8_0_1/LICENSE_LGPL_21.txt"
+    },
+    {
+      "archive": "static-candidates/OCCT-V8_0_1.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-OCCT-V8_0_1.zip--OCCT_LGPL_EXCEPTION.txt",
+      "member": "OCCT-8_0_1/OCCT_LGPL_EXCEPTION.txt",
+      "sha256": "04580a884ea6cea294402649ff7b5cbb167d47462d1340a4ed33e550db10a81b",
+      "source": "https://raw.githubusercontent.com/Open-Cascade-SAS/OCCT/V8_0_1/OCCT_LGPL_EXCEPTION.txt"
+    },
+    {
+      "archive": "static-candidates/OpenCV-4.14.0.tar.gz",
+      "evidence": "pinned-static-source-member",
+      "file": "static-OpenCV-4.14.0.tar.gz--COPYRIGHT",
+      "member": "opencv-4.14.0/COPYRIGHT",
+      "sha256": "854538f426422b0f989a5e5b7641e5943753d10ef29ea54901dcd36039e43f58",
+      "source": "https://raw.githubusercontent.com/opencv/opencv/4.14.0/COPYRIGHT"
+    },
+    {
+      "archive": "static-candidates/OpenCV-4.14.0.tar.gz",
+      "evidence": "pinned-static-source-member",
+      "file": "static-OpenCV-4.14.0.tar.gz--LICENSE",
+      "member": "opencv-4.14.0/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source": "https://raw.githubusercontent.com/opencv/opencv/4.14.0/LICENSE"
+    },
+    {
+      "archive": "static-candidates/OpenEXR-v2.5.5.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-OpenEXR-v2.5.5.zip--LICENSE.md",
+      "member": "openexr-2.5.5/LICENSE.md",
+      "sha256": "c20236d3b39fd20eba8e3d1fb3b892a5483df2e7d8d61bf43f165d3fac22f601",
+      "source": "https://raw.githubusercontent.com/AcademySoftwareFoundation/openexr/v2.5.5/LICENSE.md"
+    },
+    {
+      "archive": "static-candidates/OpenVDB-a68fd58d0e2b85f01adeb8b13d7555183ab10aa5.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-OpenVDB-a68fd58d0e2b85f01adeb8b13d7555183ab10aa5.zip--LICENSE",
+      "member": "openvdb-a68fd58d0e2b85f01adeb8b13d7555183ab10aa5/LICENSE",
+      "sha256": "1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5",
+      "source": "https://raw.githubusercontent.com/tamasmeszaros/openvdb/a68fd58d0e2b85f01adeb8b13d7555183ab10aa5/LICENSE"
+    },
+    {
+      "archive": "static-candidates/Qhull-v8.0.2.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-Qhull-v8.0.2.zip--COPYING.txt",
+      "member": "qhull-8.0.2/COPYING.txt",
+      "sha256": "106d55c931fd6a84822e5345d900273d059f1c27310d02567ccb313c5d18c55d",
+      "source": "https://raw.githubusercontent.com/qhull/qhull/v8.0.2/COPYING.txt"
+    },
+    {
+      "archive": "static-candidates/SLVS-4d8704523e4bf212fadf5189f92484244f670fea.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-SLVS-4d8704523e4bf212fadf5189f92484244f670fea.zip--LICENSE",
+      "member": "SolveSpaceLib-4d8704523e4bf212fadf5189f92484244f670fea/LICENSE",
+      "sha256": "ca372a7d92560b1fa9f6d832b440e8bcd62d9adfa8870c98287deab66d98310e",
+      "source": "https://raw.githubusercontent.com/JacobStoren/SolveSpaceLib/4d8704523e4bf212fadf5189f92484244f670fea/LICENSE"
+    },
+    {
+      "archive": "static-candidates/SLVS-4d8704523e4bf212fadf5189f92484244f670fea.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-SLVS-4d8704523e4bf212fadf5189f92484244f670fea.zip--libslvs-LICENSE",
+      "member": "SolveSpaceLib-4d8704523e4bf212fadf5189f92484244f670fea/libslvs/LICENSE",
+      "sha256": "ca372a7d92560b1fa9f6d832b440e8bcd62d9adfa8870c98287deab66d98310e",
+      "source": "https://raw.githubusercontent.com/JacobStoren/SolveSpaceLib/4d8704523e4bf212fadf5189f92484244f670fea/libslvs/LICENSE"
+    },
+    {
+      "archive": "static-candidates/TBB-v2021.5.0.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-TBB-v2021.5.0.zip--LICENSE.txt",
+      "member": "oneTBB-2021.5.0/LICENSE.txt",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "source": "https://raw.githubusercontent.com/oneapi-src/oneTBB/v2021.5.0/LICENSE.txt"
+    },
+    {
+      "archive": "static-candidates/TBB-v2021.5.0.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-TBB-v2021.5.0.zip--third-party-programs.txt",
+      "member": "oneTBB-2021.5.0/third-party-programs.txt",
+      "sha256": "12dde7e20fd8439d0b17ad2eb33a5aeb2442f7f4f1ea52692a2401e75bb513ca",
+      "source": "https://raw.githubusercontent.com/oneapi-src/oneTBB/v2021.5.0/third-party-programs.txt"
+    },
+    {
+      "archive": "static-libraries/libdatachannel-443f693.tar.gz",
+      "evidence": "pinned-static-source-member",
+      "file": "static-libdatachannel-443f693--LICENSE",
+      "member": "./LICENSE",
+      "sha256": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85",
+      "source": "https://raw.githubusercontent.com/paullouisageneau/libdatachannel/443f6934d9007eb7076ab7825ba330f355fcbead/LICENSE"
+    },
+    {
+      "archive": "static-libraries/libdatachannel-443f693.tar.gz",
+      "evidence": "pinned-static-source-member",
+      "file": "static-libdatachannel-443f693--deps-json-LICENSE.MIT",
+      "member": "./deps/json/LICENSE.MIT",
+      "sha256": "46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603",
+      "source": "https://raw.githubusercontent.com/nlohmann/json/55f93686c01528224f448c19128836e7df245f72/LICENSE.MIT"
+    },
+    {
+      "archive": "static-libraries/libdatachannel-443f693.tar.gz",
+      "evidence": "pinned-static-source-member",
+      "file": "static-libdatachannel-443f693--deps-libjuice-LICENSE",
+      "member": "./deps/libjuice/LICENSE",
+      "sha256": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85",
+      "source": "https://raw.githubusercontent.com/paullouisageneau/libjuice/3c40a3545b6b1b62c7adee7f8f2bd58aa290afd6/LICENSE"
+    },
+    {
+      "archive": "static-libraries/libdatachannel-443f693.tar.gz",
+      "evidence": "pinned-static-source-member",
+      "file": "static-libdatachannel-443f693--deps-libsrtp-LICENSE",
+      "member": "./deps/libsrtp/LICENSE",
+      "sha256": "8e19d42a1eec9561f3f347253ddf2e385c55f392f025bb0fd41b88dbf38db5ae",
+      "source": "https://raw.githubusercontent.com/cisco/libsrtp/24b3bf8f19b6f5ab4cd2bcceb4f4064efca86fd5/LICENSE"
+    },
+    {
+      "archive": "static-libraries/libdatachannel-443f693.tar.gz",
+      "evidence": "pinned-static-source-member",
+      "file": "static-libdatachannel-443f693--deps-plog-LICENSE",
+      "member": "./deps/plog/LICENSE",
+      "sha256": "e4d01796524cbc13b1571a1f0914823c6a23b316ba039e7014f47a4eef7fd4c3",
+      "source": "https://raw.githubusercontent.com/SergiusTheBest/plog/94899e0b926ac1b0f4750bfbd495167b4a6ae9ef/LICENSE"
+    },
+    {
+      "archive": "static-libraries/libdatachannel-443f693.tar.gz",
+      "evidence": "pinned-static-source-member",
+      "file": "static-libdatachannel-443f693--deps-usrsctp-LICENSE.md",
+      "member": "./deps/usrsctp/LICENSE.md",
+      "sha256": "fa53711b25af4b9a9b8dadfea3cb38166ec4b96760c8d62b284055554537d9ef",
+      "source": "https://raw.githubusercontent.com/paullouisageneau/usrsctp/fec583d54493f879d2ae44a743423bf8a04371ab/LICENSE.md"
+    },
+    {
+      "archive": "static-candidates/wxInspector-v1.0.0.zip",
+      "evidence": "pinned-static-source-member",
+      "file": "static-wxInspector-v1.0.0.zip--README.md",
+      "member": "wxInspector-1.0.0/README.md",
+      "sha256": "c25fd32741e84f7fe66ba2937ce9967df4bcd5e5b9520f3f907275e9955400a1",
+      "source": "https://raw.githubusercontent.com/Noisyfox/wxInspector/v1.0.0/README.md"
+    }
+  ],
+  "uv": [
+    {
+      "crates": [
+        {
+          "name": "asn1-rs-impl",
+          "sha256": "7b18050c2cd6fe86c3a76584ef5e0baf286d038cda203eb6223df2cc413565f7",
+          "vcs": "a20e5f7319c896737ad0f2557037817b91ad854f",
+          "version": "0.2.0"
+        }
+      ],
+      "evidence": "exact-crate-recorded-upstream-revision",
+      "file": "uv-asn1-rs-impl-0.2.0-LICENSE-APACHE",
+      "git_blob": "16fe87b06e802f094b3fbb0894b137bca2b16ef1",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "source": "https://raw.githubusercontent.com/rusticata/asn1-rs/a20e5f7319c896737ad0f2557037817b91ad854f/LICENSE-APACHE"
+    },
+    {
+      "crates": [
+        {
+          "name": "asn1-rs-impl",
+          "sha256": "7b18050c2cd6fe86c3a76584ef5e0baf286d038cda203eb6223df2cc413565f7",
+          "vcs": "a20e5f7319c896737ad0f2557037817b91ad854f",
+          "version": "0.2.0"
+        }
+      ],
+      "evidence": "exact-crate-recorded-upstream-revision",
+      "file": "uv-asn1-rs-impl-0.2.0-LICENSE-MIT",
+      "git_blob": "290e7b9be19d39a81c8eb24c75a6b5f1e57fea71",
+      "sha256": "a5c61b93b6ee1d104af9920cf020ff3c7efe818e31fe562c72261847a728f513",
+      "source": "https://raw.githubusercontent.com/rusticata/asn1-rs/a20e5f7319c896737ad0f2557037817b91ad854f/LICENSE-MIT"
+    },
+    {
+      "crates": [
+        {
+          "name": "archive-trait",
+          "sha256": "999bf88cc483664cab77700ca2fdfb0415a73412abe284ef5bc2319d00938e00",
+          "vcs": "147d8d21524d5610e9488c93a7eac4a1cca7f3ab",
+          "version": "0.0.15"
+        },
+        {
+          "name": "tar-codec",
+          "sha256": "b9dad615e50d181afea4bafea23dacb8e33ed52dde06503813570634b932d467",
+          "vcs": "147d8d21524d5610e9488c93a7eac4a1cca7f3ab",
+          "version": "0.0.15"
+        },
+        {
+          "name": "tar-framing",
+          "sha256": "563e8181b47c9cdcce569eae3ad431eec71543d6269dd60c7bd2350f70bcd233",
+          "vcs": "147d8d21524d5610e9488c93a7eac4a1cca7f3ab",
+          "version": "0.0.15"
+        }
+      ],
+      "evidence": "exact-crate-recorded-upstream-revision",
+      "file": "uv-astral-codec-0.0.15-LICENSE-APACHE",
+      "git_blob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "source": "https://raw.githubusercontent.com/astral-sh/astral-codec/147d8d21524d5610e9488c93a7eac4a1cca7f3ab/LICENSE-APACHE"
+    },
+    {
+      "crates": [
+        {
+          "name": "archive-trait",
+          "sha256": "999bf88cc483664cab77700ca2fdfb0415a73412abe284ef5bc2319d00938e00",
+          "vcs": "147d8d21524d5610e9488c93a7eac4a1cca7f3ab",
+          "version": "0.0.15"
+        },
+        {
+          "name": "tar-codec",
+          "sha256": "b9dad615e50d181afea4bafea23dacb8e33ed52dde06503813570634b932d467",
+          "vcs": "147d8d21524d5610e9488c93a7eac4a1cca7f3ab",
+          "version": "0.0.15"
+        },
+        {
+          "name": "tar-framing",
+          "sha256": "563e8181b47c9cdcce569eae3ad431eec71543d6269dd60c7bd2350f70bcd233",
+          "vcs": "147d8d21524d5610e9488c93a7eac4a1cca7f3ab",
+          "version": "0.0.15"
+        }
+      ],
+      "evidence": "exact-crate-recorded-upstream-revision",
+      "file": "uv-astral-codec-0.0.15-LICENSE-MIT",
+      "git_blob": "014835144877ea9c926d027ece3e1a26290cf481",
+      "sha256": "860e3d7a86b84e6a7012c7a635fc64df475cebc6cce34dfeb73a5982ec58176c",
+      "source": "https://raw.githubusercontent.com/astral-sh/astral-codec/147d8d21524d5610e9488c93a7eac4a1cca7f3ab/LICENSE-MIT"
+    },
+    {
+      "crates": [
+        {
+          "name": "axoupdater",
+          "sha256": "0ab66f118bab79524a27139b7341cdf1c4f839c6274ef89a6d8fb4365cb218cf",
+          "vcs": "23d38fb90798eacadfc34e8757e3b111f85532fe",
+          "version": "0.10.0"
+        }
+      ],
+      "evidence": "exact-crate-recorded-upstream-revision",
+      "file": "uv-axoupdater-0.10.0-LICENSE-APACHE",
+      "git_blob": "25a56e8f4073cadf7c62891e71143179672d7efa",
+      "sha256": "4fa01c2031933992a1f9b40bd8ecf6d0ecf5b702d8b2f3cd770b7f9a2aca048e",
+      "source": "https://raw.githubusercontent.com/axodotdev/axoupdater/23d38fb90798eacadfc34e8757e3b111f85532fe/LICENSE-APACHE"
+    },
+    {
+      "crates": [
+        {
+          "name": "axoupdater",
+          "sha256": "0ab66f118bab79524a27139b7341cdf1c4f839c6274ef89a6d8fb4365cb218cf",
+          "vcs": "23d38fb90798eacadfc34e8757e3b111f85532fe",
+          "version": "0.10.0"
+        }
+      ],
+      "evidence": "exact-crate-recorded-upstream-revision",
+      "file": "uv-axoupdater-0.10.0-LICENSE-MIT",
+      "git_blob": "8e782fc2011c3eb128aa01e36392d3d9e36b8d45",
+      "sha256": "46ef3b7986a58a36be4e559b9fcb7db2a9b0556705718e74e98efd692467b0eb",
+      "source": "https://raw.githubusercontent.com/axodotdev/axoupdater/23d38fb90798eacadfc34e8757e3b111f85532fe/LICENSE-MIT"
+    },
+    {
+      "crates": [
+        {
+          "name": "axoupdater",
+          "sha256": "077098f88d71d47d8e5e922acae9817e1229201701927e84ffeca793356cf64a",
+          "vcs": "a08bbbdc06dfb2f18c1a55eb780e042f12fcd7d4",
+          "version": "0.10.2"
+        }
+      ],
+      "evidence": "exact-crate-recorded-upstream-revision",
+      "file": "uv-axoupdater-0.10.2-LICENSE-APACHE",
+      "git_blob": "25a56e8f4073cadf7c62891e71143179672d7efa",
+      "sha256": "4fa01c2031933992a1f9b40bd8ecf6d0ecf5b702d8b2f3cd770b7f9a2aca048e",
+      "source": "https://raw.githubusercontent.com/axodotdev/axoupdater/a08bbbdc06dfb2f18c1a55eb780e042f12fcd7d4/LICENSE-APACHE"
+    },
+    {
+      "crates": [
+        {
+          "name": "axoupdater",
+          "sha256": "077098f88d71d47d8e5e922acae9817e1229201701927e84ffeca793356cf64a",
+          "vcs": "a08bbbdc06dfb2f18c1a55eb780e042f12fcd7d4",
+          "version": "0.10.2"
+        }
+      ],
+      "evidence": "exact-crate-recorded-upstream-revision",
+      "file": "uv-axoupdater-0.10.2-LICENSE-MIT",
+      "git_blob": "8e782fc2011c3eb128aa01e36392d3d9e36b8d45",
+      "sha256": "46ef3b7986a58a36be4e559b9fcb7db2a9b0556705718e74e98efd692467b0eb",
+      "source": "https://raw.githubusercontent.com/axodotdev/axoupdater/a08bbbdc06dfb2f18c1a55eb780e042f12fcd7d4/LICENSE-MIT"
+    },
+    {
+      "crates": [
+        {
+          "name": "cyclonedx-bom-macros",
+          "sha256": "c50341f21df64b412b4f917e34b7aa786c092d64f3f905f478cb76950c7e980c",
+          "vcs": "649dcba64d9e0e34e233450e0f1e7b96ea95d02d",
+          "version": "0.1.0"
+        }
+      ],
+      "evidence": "exact-crate-recorded-upstream-revision",
+      "file": "uv-cyclonedx-bom-macros-0.1.0-LICENSE",
+      "git_blob": "93a1d093d4827e3946c958bbdd4016f398dc9c65",
+      "sha256": "8d774b8e55770e19ccdbebe68a10c7505efaa6988257e87bfc58bf0c6675817b",
+      "source": "https://raw.githubusercontent.com/CycloneDX/cyclonedx-rust-cargo/649dcba64d9e0e34e233450e0f1e7b96ea95d02d/LICENSE"
+    },
+    {
+      "crates": [
+        {
+          "name": "cyclonedx-bom-macros",
+          "sha256": "c50341f21df64b412b4f917e34b7aa786c092d64f3f905f478cb76950c7e980c",
+          "vcs": "649dcba64d9e0e34e233450e0f1e7b96ea95d02d",
+          "version": "0.1.0"
+        }
+      ],
+      "evidence": "exact-crate-recorded-upstream-revision",
+      "file": "uv-cyclonedx-bom-macros-0.1.0-NOTICE",
+      "git_blob": "74b087279e52d98f448fb653e1b98cd0d2eb32ff",
+      "sha256": "b4f86283f298a2b75372e8d2406c8406de1f70e91f0f78a784919ae581ea8de5",
+      "source": "https://raw.githubusercontent.com/CycloneDX/cyclonedx-rust-cargo/649dcba64d9e0e34e233450e0f1e7b96ea95d02d/NOTICE"
+    },
+    {
+      "crates": [
+        {
+          "name": "defmt-parser",
+          "sha256": "10d60334b3b2e7c9d91ef8150abfb6fa4c1c39ebbcf4a81c2e346aad939fee3e",
+          "vcs": "4a8cdb44891ed57b8ff5a023b6bec7137c48708f",
+          "version": "1.0.0"
+        }
+      ],
+      "evidence": "exact-crate-recorded-upstream-revision",
+      "file": "uv-defmt-parser-1.0.0-LICENSE-APACHE",
+      "git_blob": "11069edd79019f7dafbe3138841cf289209270dd",
+      "sha256": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90",
+      "source": "https://raw.githubusercontent.com/knurling-rs/defmt/4a8cdb44891ed57b8ff5a023b6bec7137c48708f/LICENSE-APACHE"
+    },
+    {
+      "crates": [
+        {
+          "name": "defmt-parser",
+          "sha256": "10d60334b3b2e7c9d91ef8150abfb6fa4c1c39ebbcf4a81c2e346aad939fee3e",
+          "vcs": "4a8cdb44891ed57b8ff5a023b6bec7137c48708f",
+          "version": "1.0.0"
+        }
+      ],
+      "evidence": "exact-crate-recorded-upstream-revision",
+      "file": "uv-defmt-parser-1.0.0-LICENSE-MIT",
+      "git_blob": "e68a7ab37c8accca023db5f1505d48e4375d4324",
+      "sha256": "2710a622a896bba67356913d4d0492cab5465f61b2ecce6d880aeb483834fb50",
+      "source": "https://raw.githubusercontent.com/knurling-rs/defmt/4a8cdb44891ed57b8ff5a023b6bec7137c48708f/LICENSE-MIT"
+    },
+    {
+      "crates": [
+        {
+          "name": "difflib",
+          "sha256": "6184e33543162437515c2e2b48714794e37845ec9851711914eec9d308f6ebe8",
+          "vcs": null,
+          "version": "0.4.0"
+        }
+      ],
+      "evidence": "upstream-revision-source-byte-match",
+      "file": "uv-difflib-0.4.0-LICENSE",
+      "git_blob": "5acedf0412212a99997b78bd36da90c8a91111a7",
+      "sha256": "6725d1437fc6c77301f2ff0e7d52914cf4f9509213e1078dc77d9356dbe6eac5",
+      "source": "https://raw.githubusercontent.com/DimaKudosh/difflib/f035fb8e656f27119e23eca9d5b996df14f3885e/LICENSE"
+    },
+    {
+      "crates": [
+        {
+          "name": "priority-queue",
+          "sha256": "93980406f12d9f8140ed5abe7155acb10bb1e69ea55c88960b9c2f117445ef96",
+          "vcs": null,
+          "version": "2.7.0"
+        }
+      ],
+      "evidence": "verified-crate-member",
+      "file": "uv-priority-queue-2.7.0-LGPL-3.0-or-later.txt",
+      "git_blob": null,
+      "member": "priority-queue-2.7.0/LGPL-3.0-or-later.txt",
+      "sha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768",
+      "source": "https://static.crates.io/crates/priority-queue/priority-queue-2.7.0.crate#LGPL-3.0-or-later.txt"
+    },
+    {
+      "crates": [
+        {
+          "name": "priority-queue",
+          "sha256": "93980406f12d9f8140ed5abe7155acb10bb1e69ea55c88960b9c2f117445ef96",
+          "vcs": null,
+          "version": "2.7.0"
+        }
+      ],
+      "evidence": "verified-crate-member",
+      "file": "uv-priority-queue-2.7.0-MPL-2.0.txt",
+      "git_blob": null,
+      "member": "priority-queue-2.7.0/MPL-2.0.txt",
+      "sha256": "c73cc0c27b0f24d5612e76bf83b5845c4fbd0374a1a8483f3d16befe58a60c9a",
+      "source": "https://static.crates.io/crates/priority-queue/priority-queue-2.7.0.crate#MPL-2.0.txt"
+    },
+    {
+      "crates": [
+        {
+          "name": "purl",
+          "sha256": "60ebe4262ae91ddd28c8721111a0a6e9e58860e211fc92116c4bb85c98fd96ad",
+          "vcs": "93152aae4005766d3ea7dcd0e5d8beaee3f0fad8",
+          "version": "0.1.6"
+        }
+      ],
+      "evidence": "exact-crate-recorded-upstream-revision",
+      "file": "uv-purl-0.1.6-LICENSE",
+      "git_blob": "f5172e991cdeb12587fe81d20a61fa595c337c2d",
+      "sha256": "93dd22d1a0fbb1ccb4e320a7ac1f5f58c7338eb11f8893756b7819cd1b62b5e3",
+      "source": "https://raw.githubusercontent.com/phylum-dev/purl/93152aae4005766d3ea7dcd0e5d8beaee3f0fad8/LICENSE"
+    },
+    {
+      "crates": [
+        {
+          "name": "seahash",
+          "sha256": "1c107b6f4780854c8b126e228ea8869f4d7b71260f962fefb57b996b8959ba6b",
+          "vcs": "94b632aeac099031c373599313d5b5f0acbbaec0",
+          "version": "4.1.0"
+        }
+      ],
+      "evidence": "version-matched-debian-copyright-secondary",
+      "file": "uv-seahash-4.1.0-debian-copyright",
+      "git_blob": null,
+      "sha256": "268296361f3ec03e3dfb8a893c35318226119c818f5e8b7866d209e24beda60f",
+      "source": "https://sources.debian.org/data/main/r/rust-seahash/4.1.0-1/debian/copyright"
+    }
+  ]
+}

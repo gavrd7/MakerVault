@@ -34,6 +34,7 @@ COPY docker/licenses/orca-zlib-1.2.13-LICENSE /opt/makervault-slicer/licenses/or
 COPY docker/licenses/orca-wxwidgets-b44c39c-LICENCE /opt/makervault-slicer/licenses/orca-wxwidgets-b44c39c-LICENCE
 COPY docker/licenses/orca-uv-LICENSE-MIT /opt/makervault-slicer/licenses/orca-uv-LICENSE-MIT
 COPY docker/licenses/orca-uv-LICENSE-APACHE /opt/makervault-slicer/licenses/orca-uv-LICENSE-APACHE
+COPY docker/licenses/orca-dependency-notices/ /opt/makervault-slicer/licenses/orca-dependency-notices/
 COPY docker/licenses/orca-blosc-1.17.0-LICENSE /opt/makervault-slicer/licenses/orca-blosc-1.17.0-LICENSE
 COPY --chown=10001:10001 slicer_worker/ /opt/makervault-slicer/slicer_worker/
 RUN python3 -m compileall -q /opt/makervault-slicer/slicer_worker && \

@@ -5,6 +5,9 @@ on:
     paths:
       - 'docker/licenses/ffmpeg-*'
       - 'docker/licenses/orca-*'
+      - 'docker/licenses/orca-dependency-notices/**'
+      - 'scripts/check_orca_dependency_notices.py'
+      - 'scripts/test_orca_dependency_notices.py'
       - 'docker/licenses/python-3.12.13-LICENSE'
       - 'Dockerfile'
       - 'slicer_worker/Dockerfile.generic'
@@ -37,6 +40,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Verify byte-identical upstream licence texts and all image COPY rules
         run: python3 scripts/check_slicer_license_assets.py
+      - name: Test supplemental notice verification
+        run: python3 scripts/test_orca_dependency_notices.py
       - name: Check Orca source-review and release shell syntax
         run: python3 scripts/check_orca_release_workflows.py
       - name: Test dependency archive licence detection
