@@ -1181,7 +1181,7 @@ export default function SlicerPrepareWorkspace({
       const keys = Object.keys(region?.settings || {});
       return region?.coordinate_space === "world" &&
         ((region?.kind === "negative" && keys.length === 0) ||
-         (region?.kind === "modifier" && keys.length === 1 &&
+         ((region?.kind || "modifier") === "modifier" && keys.length === 1 &&
           keys[0] === "sparse_infill_density"));
     })();
   const anycubicMultiReady = activeEngine === "anycubicslicernext" &&
