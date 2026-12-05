@@ -49,6 +49,7 @@ jobs:
             slicer_worker.tests.test_anycubic_worker_contract \
             slicer_worker.tests.test_anycubic_process_contract \
             slicer_worker.tests.test_anycubic_native_project \
+            slicer_worker.tests.test_anycubic_native_feature_admission \
             slicer_worker.tests.test_anycubic_painted_modifier_validator \
             slicer_worker.tests.test_anycubic_painted_modifier_audit \
             slicer_worker.tests.test_anycubic_native_command \
