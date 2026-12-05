@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from core.slicer_native_version_qualification import (
     ANYCUBIC_3MF_FEATURES, anycubic_native_3mf_qualified,
+    anycubic_requested_plate_features,
     anycubic_native_prime_tower_qualified,
 )
 
@@ -63,6 +64,36 @@ class ReviewedAnycubicVersionTests(unittest.TestCase):
         self.assertFalse(anycubic_native_3mf_qualified(
             "2.0.0.8", status=approved,
             required_features=("nonexistent_feature",)))
+
+    def test_newer_version_preflight_is_limited_to_actual_requested_features(self):
+        examples = (
+            ([{}], ()),
+            ([{"colour_paint": {"regions": [{"slot": 1}]}}], ("colour_painting",)),
+            ([{"seam_paint": {"faces": [1]}}], ("seam_painting",)),
+            ([{"support_paint": {"regions": [1]}}], ("support_painting",)),
+            ([{"fuzzy_skin_paint": {"regions": [1]}}], ("fuzzy_painting",)),
+            ([{"variable_layer_profile": {"bands": [1]}}], ("variable_layers",)),
+            ([{"modifier_volumes": [{"kind": "modifier"}]}], ("positive_modifiers",)),
+            ([{"modifier_volumes": [{"kind": "negative"}]}], ("negative_volumes",)),
+            ([{"colour_paint": {"regions": [1]},
+               "modifier_volumes": [{"kind": "negative"}]}],
+             ("colour_painting", "combined_features", "negative_volumes")),
+        )
+        for plate, requested in examples:
+            with self.subTest(requested=requested):
+                self.assertEqual(anycubic_requested_plate_features(plate), requested)
+                if requested:
+                    self.assertFalse(anycubic_native_3mf_qualified(
+                        "2.0.0.8", status=status(), required_features=requested))
+                    receipt = status()
+                    for feature in requested:
+                        receipt["compatibility"]["anycubicslicernext"]["2.0.0.8"][
+                            "features"][feature] = "passed"
+                    self.assertTrue(anycubic_native_3mf_qualified(
+                        "2.0.0.8", status=receipt, required_features=requested))
+        for invalid in (None, {}, [None], [{"modifier_volumes": [None]}]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                anycubic_requested_plate_features(invalid)
 
     def test_installer_unreachable_fails_closed(self):
         from core.slicer_engine_installer_client import EngineInstallerUnavailable
