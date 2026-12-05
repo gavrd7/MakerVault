@@ -27,3 +27,12 @@ The four JSON typeface assets under `frontend/src/assets/slicer-fonts/` are dist
 ## Release boundary
 
 This record supports a technical attribution and packaging review. It **does not grant or adjudicate** trademark rights. If project maintainers cannot approve the use of particular upstream marks, replace those specific marks with neutral labels before public release. Record that decision in this file and the attribution notices; do not silently update their pinned hashes.
+
+## Post-merge rights evidence (5 December 2026)
+
+- The exact [OrcaSlicer 2.5.0 upstream README](https://github.com/OrcaSlicer/OrcaSlicer/blob/40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19/README.md) credits the logo's designer, Justin Levine. Record this attribution explicitly; it does not establish a separate licence for third-party branding.
+- [Creality's legal information](https://www.creality.com/resources/legal-information) reserves rights in its website graphics and identifies Creality marks. This website policy is not a determination of the licence for the exact GitHub SVGs copied from slicer repositories; do not treat it as permission for those images either.
+- [Snapmaker's terms, section 6.4](https://www.snapmaker.com/terms-of-use), distinguish open-source components and proprietary software and preserve IP notices. They do not explicitly authorize MakerVault's reuse of the separate Snapmaker Orca icon.
+- The official Prusa product literature and Bambu product legal notices identify registered or company marks. No asset-specific permission for the copied slicer icons was established during this review. This is an unresolved evidence gap, not a claim that descriptive use necessarily infringes a mark.
+
+Keep the exact source attributions and existing non-endorsement language. Obtain specific rights evidence/maintainer review for the current copied marks and plate art, or use original neutral graphics/text as the fallback. Do not silently claim authorization or contact rights holders without the maintainer's direction. No asset was removed or changed during this evidence-only pass.
