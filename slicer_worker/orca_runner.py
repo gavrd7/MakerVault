@@ -244,6 +244,8 @@ def orca_command(binary: Path, workdir: Path, *,
             raise WorkerError("Invalid isolated Anycubic modifier-colour research request.")
     elif modifier_colour_marker.exists() or modifier_colour_marker.is_symlink():
         raise WorkerError("Unexpected Anycubic modifier-colour research marker.")
+    if type(anycubic_painted_negative_probe) is not bool:
+        raise WorkerError("Invalid Anycubic negative-paint diagnostic flag.")
     negative_marker = workdir / "anycubic-painted-negative-probe.marker"
     if anycubic_painted_negative_probe:
         if (native_family != "anycubic" or anycubic_project_version is None
