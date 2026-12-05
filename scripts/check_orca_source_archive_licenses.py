@@ -21,6 +21,9 @@ REQUIRED = {
     "static-libraries/libpng-v1.6.59.zip": "LICENSE",
     "static-libraries/zlib-v1.2.13.zip": "LICENSE",
     "static-libraries/orca-wxwidgets-b44c39c.tar.gz": "docs/licence.txt",
+    "static-candidates/Assimp-v5.3.1.tar.gz": "LICENSE",
+    "static-candidates/Assimp-v5.4.3.tar.gz": "LICENSE",
+    "static-libraries/libdatachannel-443f693.tar.gz": "LICENSE",
 }
 
 
@@ -63,9 +66,13 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("source_root", type=Path)
     parser.add_argument("report", type=Path)
+    parser.add_argument("--version", choices=("2.5.0", "2.5.3"), required=True)
     args = parser.parse_args()
+    required = dict(REQUIRED)
+    if args.version == "2.5.3":
+        required["static-libraries/expat-2.10.0.tar.gz"] = "COPYING"
     rows = ["archive\tlicence_path\tlicence_bytes"]
-    for name, notice in REQUIRED.items():
+    for name, notice in required.items():
         path = args.source_root / name
         if not path.is_file():
             parser.error(f"Missing pinned dependency source: {path}")
@@ -75,7 +82,7 @@ def main() -> None:
         rows.append(f"{name}\t{found}\t{size}")
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text("\n".join(rows) + "\n", encoding="utf-8")
-    print(f"Verified {len(REQUIRED)} upstream source notice files")
+    print(f"Verified {len(required)} upstream source notice files")
 
 
 if __name__ == "__main__":

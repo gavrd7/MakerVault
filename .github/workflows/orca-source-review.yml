@@ -6,6 +6,10 @@ on:
     paths:
       - '.github/workflows/orca-source-review.yml'
       - 'scripts/orca*compatibility_patch.py'
+      - 'scripts/orca_static_source_candidates.tsv'
+      - 'scripts/check_orca_source_archive_licenses.py'
+      - 'scripts/orca_source_notice_inventory.py'
+      - 'scripts/test_orca_source_notice_inventory.py'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -164,6 +168,84 @@ jobs:
             sha256sum orca-wxwidgets-b44c39c.tar.gz >> SHA256SUMS
             sha256sum -c SHA256SUMS
           )
+          # Preserve additional pinned source candidates from both exact Orca
+          # recipes. They are not a declaration that every archive was linked.
+          candidate_dir=review/external-sources/static-candidates
+          mkdir -p "$candidate_dir"
+          manifest=audit-tools/scripts/orca_static_source_candidates.tsv
+          cp "$manifest" "$candidate_dir/manifest.tsv"
+          : > "$candidate_dir/SHA256SUMS"
+          while IFS=$'\t' read -r recipe_path filename digest source_url; do
+            [[ "$filename" =~ ^[A-Za-z0-9._-]+$ ]]
+            [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+            [[ "$source_url" == https://* ]]
+            grep -Fq "$source_url" "review/source/$recipe_path"
+            grep -Fiq "SHA256=$digest" "review/source/$recipe_path"
+            curl -fLsS --retry 3 --retry-all-errors --connect-timeout 30 --max-time 600 \
+              "$source_url" -o "$candidate_dir/$filename"
+            printf '%s  %s\n' "$digest" "$filename" >> "$candidate_dir/SHA256SUMS"
+          done < "$manifest"
+          (cd "$candidate_dir" && sha256sum -c SHA256SUMS)
+          test "$(wc -l < "$candidate_dir/SHA256SUMS")" -eq 22
+          # DataChannel needs its gitlink-pinned submodules, not a tag tarball.
+          static_dir=review/external-sources/static-libraries
+          datachannel_commit=443f6934d9007eb7076ab7825ba330f355fcbead
+          grep -Fq 'GIT_REPOSITORY https://github.com/paullouisageneau/libdatachannel.git' review/source/deps/DataChannel/DataChannel.cmake
+          grep -Fq 'GIT_TAG v0.24.5' review/source/deps/DataChannel/DataChannel.cmake
+          git clone --quiet --no-checkout https://github.com/paullouisageneau/libdatachannel.git /tmp/orca-reviewed-datachannel
+          git -C /tmp/orca-reviewed-datachannel checkout --quiet "$datachannel_commit"
+          test "$(git -C /tmp/orca-reviewed-datachannel rev-parse HEAD)" = "$datachannel_commit"
+          test "$(git -C /tmp/orca-reviewed-datachannel rev-parse 'v0.24.5^{commit}')" = "$datachannel_commit"
+          git -C /tmp/orca-reviewed-datachannel submodule update --init --recursive
+          git -C /tmp/orca-reviewed-datachannel submodule status --recursive > "$static_dir/datachannel-submodule-commits.txt"
+          test "$(wc -l < "$static_dir/datachannel-submodule-commits.txt")" -ge 5
+          if grep -E '^[-+U]' "$static_dir/datachannel-submodule-commits.txt"; then exit 1; fi
+          printf '%s\n' "$datachannel_commit" > "$static_dir/datachannel-commit.txt"
+          tar -czf "$static_dir/libdatachannel-443f693.tar.gz" --exclude-vcs -C /tmp/orca-reviewed-datachannel .
+          (
+            cd "$static_dir"
+            sha256sum libdatachannel-443f693.tar.gz datachannel-commit.txt datachannel-submodule-commits.txt >> SHA256SUMS
+          )
+          # The earlier Orca tree vendors Expat; the later recipe pins 2.10.0.
+          if [ "$VERSION" = "2.5.0" ]; then
+            grep -Fq 'SOURCE_DIR' review/source/deps/EXPAT/EXPAT.cmake
+            test -s review/source/deps/EXPAT/expat/CMakeLists.txt
+          else
+            grep -Fq 'https://github.com/libexpat/libexpat/releases/download/R_2_10_0/expat-2.10.0.tar.gz' review/source/deps/EXPAT/EXPAT.cmake
+            grep -Fq 'SHA256=5466a341f9c692ef7a958a6881311be597f8e1ce345984cf78414f54793dea4c' review/source/deps/EXPAT/EXPAT.cmake
+            curl -fLsS --retry 3 --retry-all-errors --connect-timeout 30 --max-time 240 \
+              'https://github.com/libexpat/libexpat/releases/download/R_2_10_0/expat-2.10.0.tar.gz' \
+              -o "$static_dir/expat-2.10.0.tar.gz"
+            printf '%s  %s\n' 5466a341f9c692ef7a958a6881311be597f8e1ce345984cf78414f54793dea4c expat-2.10.0.tar.gz >> "$static_dir/SHA256SUMS"
+          fi
+          (cd "$static_dir" && sha256sum -c SHA256SUMS)
+          # Preserve source for the separate uv executable included by upstream.
+          if [ "$VERSION" = "2.5.0" ]; then
+            uv_version=0.11.21
+            uv_commit=5aa65dd7ad0067a6b702bf490c8c2ffe25c50f39
+            uv_archive_sha=8c88519b0ef0af9801fcdee419bbb12116bd9e6b18e162ae093c932d8b264050
+          else
+            uv_version=0.13.7
+            uv_commit=316c827e058c16b71d5c507a20729c2995a7bcce
+            uv_archive_sha=c5221ff41b7892bfc223543883600125f6a47fe845093e0f5bdff4f359196d83
+          fi
+          grep -Fq "set(ORCA_UV_VERSION \"$uv_version\")" review/source/CMakeLists.txt
+          grep -E "ORCA_UV_SHA256_x86_64-unknown-linux-gnu +\"$uv_archive_sha\"" review/source/CMakeLists.txt
+          git clone --quiet --depth 1 --branch "$uv_version" https://github.com/astral-sh/uv.git /tmp/orca-reviewed-uv
+          test "$(git -C /tmp/orca-reviewed-uv rev-parse HEAD)" = "$uv_commit"
+          test ! -e /tmp/orca-reviewed-uv/.gitmodules
+          test -s /tmp/orca-reviewed-uv/Cargo.lock
+          cmp /tmp/orca-reviewed-uv/LICENSE-MIT audit-tools/docker/licenses/orca-uv-LICENSE-MIT
+          cmp /tmp/orca-reviewed-uv/LICENSE-APACHE audit-tools/docker/licenses/orca-uv-LICENSE-APACHE
+          uv_dir=review/external-sources/uv
+          mkdir -p "$uv_dir"
+          printf 'version=%s\ncommit=%s\nrelease_archive_sha256=%s\n' "$uv_version" "$uv_commit" "$uv_archive_sha" > "$uv_dir/identity.txt"
+          git -C /tmp/orca-reviewed-uv archive --format=tar.gz --prefix="uv-$uv_version/" HEAD > "$uv_dir/uv-source.tar.gz"
+          (
+            cd "$uv_dir"
+            sha256sum uv-source.tar.gz identity.txt > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
           # Retrieve the exact distro source versions established by byte-level
           # binary matching in audit run 47451511502. APT verifies the source
           # index signatures and source file hashes; never substitute a newer version.
@@ -241,8 +323,11 @@ jobs:
             test -s review/external-sources/ubuntu/notices/sqlite3_3.45.1-1ubuntu2.11.copyright
           fi
           python3 audit-tools/scripts/check_orca_source_archive_licenses.py \
-            review/external-sources review/build/dependency-notice-evidence.tsv
+            review/external-sources review/build/dependency-notice-evidence.tsv --version "$VERSION"
           test -s review/build/dependency-notice-evidence.tsv
+          python3 -m unittest discover -s audit-tools/scripts -p test_orca_source_notice_inventory.py -v
+          python3 audit-tools/scripts/orca_source_notice_inventory.py review/external-sources review/build/all-source-notice-inventory.json
+          test -s review/build/all-source-notice-inventory.json
           printf '%s\n' 'The pinned upstream and matched Ubuntu dependency source archives are supplied as review evidence. Their inclusion does not prove all bundled/statically linked dependency source is complete.' > review/external-sources/README.txt
           printf 'version=%s\nupstream=%s\ntooling=%s\nworkflow=%s\nbinary_sha256=%s\n' "$VERSION" "$UPSTREAM" "$TOOLING" "$RECIPE" "$BINARY_SHA" > review/build/identity.txt
           printf '%s\n' 'Source reconstruction candidate only. Audit external dependency source, build/install requirements and notices before publishing as complete Corresponding Source.' > review/REVIEW_REQUIRED.txt

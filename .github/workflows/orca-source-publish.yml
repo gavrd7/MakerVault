@@ -30,6 +30,9 @@ jobs:
     if: inputs.confirmation == 'PUBLISH-REVIEWED-ORCA-SOURCE' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Validate review and download source candidates
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,7 +55,7 @@ jobs:
             test -s "$dir/archive-paths.txt"
             tar -xOf "$dir/$archive" ./build/identity.txt > "$dir/identity.txt"
             grep -Fx "version=$version" "$dir/identity.txt"
-            for inventory in dependency-recipes.txt dependency-source-references.txt notice-inventory.txt dependency-notice-evidence.tsv; do
+            for inventory in dependency-recipes.txt dependency-source-references.txt notice-inventory.txt dependency-notice-evidence.tsv all-source-notice-inventory.json; do
               tar -xOf "$dir/$archive" "./build/$inventory" > "$dir/$inventory"
               test -s "$dir/$inventory"
             done
@@ -75,6 +78,18 @@ jobs:
             (
               cd "$dir/static/external-sources/static-libraries"
               test -s wxwidgets-submodule-commits.txt
+              test -s libdatachannel-443f693.tar.gz
+              grep -Fx '443f6934d9007eb7076ab7825ba330f355fcbead' datachannel-commit.txt
+              test "$(wc -l < datachannel-submodule-commits.txt)" -ge 5
+              if grep -E '^[-+U]' datachannel-submodule-commits.txt; then exit 1; fi
+              for file in libdatachannel-443f693.tar.gz datachannel-commit.txt datachannel-submodule-commits.txt; do
+                grep -E "^[a-f0-9]{64}  $file$" SHA256SUMS
+              done
+              if [ "$version" = "2.5.3" ]; then
+                grep -Fx '5466a341f9c692ef7a958a6881311be597f8e1ce345984cf78414f54793dea4c  expat-2.10.0.tar.gz' SHA256SUMS
+              else
+                grep -Fx './source/deps/EXPAT/expat/CMakeLists.txt' "$GITHUB_WORKSPACE/$dir/archive-paths.txt"
+              fi
               for source in openssl-1.1.1w.tar.gz libjpeg-turbo-3.2.0.zip \
                             libpng-v1.6.59.zip zlib-v1.2.13.zip \
                             orca-wxwidgets-b44c39c.tar.gz; do
@@ -82,6 +97,31 @@ jobs:
               done
               grep -Fx '2130E8C2FB3B79D1086186F78E59E8BC8D1A6AEDF17AB3907F4CB9AE20918C41  openssl-1.1.1w.tar.gz' SHA256SUMS
               sha256sum -c SHA256SUMS
+            )
+            # Require the additional source candidates from the reviewed manifest.
+            mkdir -p "$dir/candidates"
+            tar -xf "$dir/$archive" -C "$dir/candidates" ./external-sources/static-candidates
+            candidate_dir="$dir/candidates/external-sources/static-candidates"
+            cmp scripts/orca_static_source_candidates.tsv "$candidate_dir/manifest.tsv"
+            awk -F '\t' '{print $3 "  " $2}' scripts/orca_static_source_candidates.tsv > "$dir/expected-candidate-hashes"
+            cmp "$dir/expected-candidate-hashes" "$candidate_dir/SHA256SUMS"
+            (cd "$candidate_dir" && sha256sum -c SHA256SUMS)
+            mkdir -p "$dir/uv"
+            tar -xf "$dir/$archive" -C "$dir/uv" ./external-sources/uv
+            (
+              cd "$dir/uv/external-sources/uv"
+              test -s uv-source.tar.gz
+              test -s identity.txt
+              grep -E '^[a-f0-9]{64}  uv-source.tar.gz$' SHA256SUMS
+              grep -E '^[a-f0-9]{64}  identity.txt$' SHA256SUMS
+              sha256sum -c SHA256SUMS
+              if [ "$version" = "2.5.0" ]; then
+                grep -Fx 'version=0.11.21' identity.txt
+                grep -Fx 'commit=5aa65dd7ad0067a6b702bf490c8c2ffe25c50f39' identity.txt
+              else
+                grep -Fx 'version=0.13.7' identity.txt
+                grep -Fx 'commit=316c827e058c16b71d5c507a20729c2995a7bcce' identity.txt
+              fi
             )
             for pkg in bzip2 xz-utils ncurses zlib; do
               grep -E "^\\./external-sources/ubuntu/${pkg}_.+\\.dsc$" "$dir/archive-paths.txt"

@@ -41,6 +41,8 @@ COPY docker/licenses/orca-libjpeg-turbo-3.2.0-README.ijg /opt/makervault-slicer/
 COPY docker/licenses/orca-libpng-1.6.59-LICENSE /opt/makervault-slicer/licenses/orca-libpng-1.6.59-LICENSE
 COPY docker/licenses/orca-zlib-1.2.13-LICENSE /opt/makervault-slicer/licenses/orca-zlib-1.2.13-LICENSE
 COPY docker/licenses/orca-wxwidgets-b44c39c-LICENCE /opt/makervault-slicer/licenses/orca-wxwidgets-b44c39c-LICENCE
+COPY docker/licenses/orca-uv-LICENSE-MIT /opt/makervault-slicer/licenses/orca-uv-LICENSE-MIT
+COPY docker/licenses/orca-uv-LICENSE-APACHE /opt/makervault-slicer/licenses/orca-uv-LICENSE-APACHE
 COPY --chown=10001:10001 slicer_worker/ /opt/makervault-slicer/slicer_worker/
 COPY --chown=10001:10001 slicer-engine-assets/ /opt/engines/
 # AppImages cannot reliably mount their squashfs in a rootless, restricted

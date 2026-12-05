@@ -20,6 +20,8 @@ NOTICES = {
     "orca-libpng-1.6.59-LICENSE": "1b765ae9f96abea77d3d9a88c543e3b5f4725813",
     "orca-zlib-1.2.13-LICENSE": "ab8ee6f71428c3e4646b12b64ad387cde33462e5",
     "orca-wxwidgets-b44c39c-LICENCE": "0a25857e6c88e66a3c92e9db5573efb8c9d27a58",
+    "orca-uv-LICENSE-MIT": "014835144877ea9c926d027ece3e1a26290cf481",
+    "orca-uv-LICENSE-APACHE": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
 }
 DOCKERFILES = (
     "Dockerfile",

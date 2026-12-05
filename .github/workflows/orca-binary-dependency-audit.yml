@@ -10,6 +10,10 @@ on:
       - 'scripts/orca_binary_manifest_report.py'
       - 'scripts/orca_runtime_package_match.py'
       - 'scripts/orca_elf_build_ids.py'
+      - 'scripts/orca_runtime_configuration.py'
+      - 'scripts/test_orca_runtime_configuration.py'
+      - 'scripts/orca_static_symbol_evidence.py'
+      - 'scripts/test_orca_static_symbol_evidence.py'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -25,6 +29,10 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Test read-only runtime configuration evidence collector
+        run: python3 -m unittest discover -s scripts -p test_orca_runtime_configuration.py -v
+      - name: Test defined-symbol evidence on ELF fixtures
+        run: python3 -m unittest discover -s scripts -p test_orca_static_symbol_evidence.py -v
       - name: Retrieve immutable GHCR Orca 2.5.0 binary
         env:
           GH_TOKEN: ${{ github.token }}
@@ -86,6 +94,33 @@ jobs:
               python3 ../scripts/orca_elf_build_ids.py squashfs-root \
                 "../evidence/$version-elf-build-identities.tsv"
               test -s "../evidence/$version-elf-build-identities.tsv"
+              # Recover embedded FFmpeg configure/licence literals and Python
+              # build metadata from the exact shipped bytes, without loading them.
+              python3 ../scripts/orca_runtime_configuration.py squashfs-root \
+                "../evidence/$version-runtime-configuration.json"
+              cat "../evidence/$version-runtime-configuration.json"
+              # Inspect only defined symbols in the main ELF; imports are not
+              # evidence of static linkage. A stripped binary is reported.
+              python3 ../scripts/orca_static_symbol_evidence.py squashfs-root \
+                "../evidence/$version-static-symbol-evidence.json"
+              # uv is a separately redistributed executable, not a Python wheel.
+              if [ "$version" = "2.5.0" ]; then
+                uv_version=0.11.21
+                uv_archive_sha=8c88519b0ef0af9801fcdee419bbb12116bd9e6b18e162ae093c932d8b264050
+              else
+                uv_version=0.13.7
+                uv_archive_sha=c5221ff41b7892bfc223543883600125f6a47fe845093e0f5bdff4f359196d83
+              fi
+              curl -fLsS --retry 3 --retry-all-errors --connect-timeout 30 --max-time 300 \
+                "https://github.com/astral-sh/uv/releases/download/$uv_version/uv-x86_64-unknown-linux-gnu.tar.gz" -o uv-release.tar.gz
+              printf '%s  %s\n' "$uv_archive_sha" uv-release.tar.gz | sha256sum -c -
+              tar -xOf uv-release.tar.gz uv-x86_64-unknown-linux-gnu/uv > uv-release-binary
+              shipped=squashfs-root/resources/tools/uv/uv
+              test -s "$shipped"
+              if cmp -s "$shipped" uv-release-binary; then match=MATCH; else match=DIFFERENT; fi
+              printf 'version=%s\nuv_candidate=%s\nmatch=%s\n' "$version" "$uv_version" "$match" > "../evidence/$version-uv-provenance.txt"
+              sha256sum "$shipped" uv-release-binary >> "../evidence/$version-uv-provenance.txt"
+              cat "../evidence/$version-uv-provenance.txt"
               test -s "../evidence/$version-elf-needed.txt"
               test -s "../evidence/$version-file-list.txt"
               test -s "../evidence/$version-library-and-notice-digests.txt"
