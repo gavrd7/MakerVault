@@ -7,6 +7,7 @@ Archive members are inspected without extracting or executing third-party code.
 from __future__ import annotations
 
 import argparse
+import hashlib
 from pathlib import Path
 import tarfile
 import zipfile
@@ -24,6 +25,7 @@ REQUIRED = {
     "static-candidates/Assimp-v5.3.1.tar.gz": "LICENSE",
     "static-candidates/Assimp-v5.4.3.tar.gz": "LICENSE",
     "static-libraries/libdatachannel-443f693.tar.gz": "LICENSE",
+    "static-candidates/Blosc-v1.17.0_tm.zip": "LICENSES/BLOSC.txt",
 }
 
 
@@ -38,7 +40,7 @@ def matches_notice(member: str, expected: str) -> bool:
     return member == expected or "/".join(parts[1:]) == expected
 
 
-def inspect_archive(path: Path, expected: str) -> tuple[str, int]:
+def read_member(path: Path, expected: str) -> tuple[str, bytes]:
     if zipfile.is_zipfile(path):
         with zipfile.ZipFile(path) as archive:
             entries = [x for x in archive.infolist() if not x.is_dir()]
@@ -47,7 +49,7 @@ def inspect_archive(path: Path, expected: str) -> tuple[str, int]:
                 raise ValueError(f"{path}: expected exactly one {expected}; found {len(matching)}")
             with archive.open(matching[0]) as source:
                 data = source.read()
-            return matching[0].filename, len(data)
+            return matching[0].filename, data
 
     with tarfile.open(path, mode="r:*") as archive:
         entries = [x for x in archive.getmembers() if x.isfile()]
@@ -59,7 +61,36 @@ def inspect_archive(path: Path, expected: str) -> tuple[str, int]:
             raise ValueError(f"{path}: unreadable licence {expected}")
         with stream:
             data = stream.read()
-        return matching[0].name, len(data)
+        return matching[0].name, data
+
+
+# These exact recipe-pinned files provide evidence even when no standalone
+# licence filename exists. The libnoise header and wxInspector README are
+# declarations, not a substitute for complete applicable licence texts.
+DECLARATIONS = {
+    "static-candidates/Blosc-v1.17.0_tm.zip": (
+        "LICENSES/BLOSC.txt", "22a66d100c44cd404f537eaf8534b1f12bb376e7", "full-notice"),
+    "static-candidates/libnoise-1.0.zip": (
+        "src/noisegen.cpp", "6004c47cba67ce9b8062b558308f9a474a658fbc", "source-header"),
+    "static-candidates/wxInspector-v1.0.0.zip": (
+        "README.md", "03f7ade011036f9d7f2677f5301a4bbfa4e6ed0e", "readme-declaration"),
+}
+
+
+def inspect_archive(path: Path, expected: str) -> tuple[str, int]:
+    member, data = read_member(path, expected)
+    return member, len(data)
+
+
+def declaration_report(root: Path) -> str:
+    rows = ["archive\tmember\tgit_blob_sha1\tevidence_type"]
+    for name, (expected, blob, evidence_type) in DECLARATIONS.items():
+        member, data = read_member(root / name, expected)
+        actual = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+        if actual != blob:
+            raise ValueError(f"{name}: {member} declaration blob {actual} differs from {blob}")
+        rows.append(f"{name}\t{member}\t{actual}\t{evidence_type}")
+    return "\n".join(rows) + "\n"
 
 
 def main() -> None:
@@ -82,6 +113,8 @@ def main() -> None:
         rows.append(f"{name}\t{found}\t{size}")
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    args.report.with_name("dependency-declaration-evidence.tsv").write_text(
+        declaration_report(args.source_root), encoding="utf-8")
     print(f"Verified {len(required)} upstream source notice files")
 
 

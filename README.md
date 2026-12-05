@@ -56,6 +56,8 @@ Printer connectivity and advanced combinations depend on the engine, printer and
 
 ## Get started
 
+Application version: v1.7.6. See the [changelog](CHANGELOG.md) for release history.
+
 MakerVault is designed to be self-hosted with Docker Compose. Its standard deployment uses the application, MakerVault Slicer, PostgreSQL and Redis.
 
 For a Linux installation, download [docker-compose.yml](https://raw.githubusercontent.com/gavrd7/MakerVault/main/docker-compose.yml) and [.env.example](https://raw.githubusercontent.com/gavrd7/MakerVault/main/.env.example) into a deployment folder. Save `.env.example` as `.env`, configure the required settings using the [installation guide](docs/guide/getting-started/install.md), then run:
