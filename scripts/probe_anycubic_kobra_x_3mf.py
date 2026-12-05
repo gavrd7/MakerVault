@@ -1102,6 +1102,7 @@ def probe_colour_negative_region(home, machine, process, filaments, version):
             negative=True, contained=True, colour=True))
         (work/"native-modifier-project.marker").write_bytes(b"v1")
         (work/"anycubic-modifier-colour-research.marker").write_bytes(b"v1")
+        (work/"anycubic-painted-negative-probe.marker").write_bytes(b"probe-v1")
         for name, preset in (("printer", machine), ("process", process),
                              ("filament", filaments[0]),
                              ("filament-0", filaments[0]),
@@ -1116,7 +1117,8 @@ def probe_colour_negative_region(home, machine, process, filaments, version):
                                timeout_seconds=180,
                                native_family="anycubic",
                                anycubic_project_version=version,
-                               anycubic_modifier_colour_research=True)
+                               anycubic_modifier_colour_research=True,
+                               anycubic_painted_negative_probe=True)
             raw = (work/"output.gcode").read_bytes()
             materials = verify_painted_cube_tool_regions(raw)
             # Preserve quantitative evidence even when the cutter fails:
