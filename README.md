@@ -155,3 +155,7 @@ These are roadmap intentions, not promises for the next release.
 - **User support:** [support@makervault.co.uk](mailto:support@makervault.co.uk). For bugs and reproducible feature requests, please prefer the [GitHub issue forms](https://github.com/gavrd7/MakerVault/issues/new/choose) so updates remain trackable; see [Support](SUPPORT.md).
 
 **Security vulnerabilities:** do not send sensitive details through public issues; follow [the private reporting policy](SECURITY.md).
+
+## Slicer acknowledgements
+
+MakerVault integrates independent upstream slicers: [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer), [Creality Print](https://github.com/CrealityOfficial/CrealityPrint), [Bambu Studio](https://github.com/bambulab/BambuStudio), [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer), [Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer) and [ElegooSlicer](https://github.com/elegooofficial/ElegooSlicer). Thanks to their maintainers, contributors and the Slic3r community. See [third-party notices](THIRD_PARTY_NOTICES.md) and [reviewed Orca source and build information](docs/development/orca-corresponding-source.md). No endorsement is implied.
