@@ -95,3 +95,37 @@ def anycubic_native_prime_tower_qualified(version, *, status=None):
         return False
     return (status["compatibility"]["anycubicslicernext"][version]
             ["features"].get("prime_tower_position") == "passed")
+
+def anycubic_requested_plate_features(objects):
+    """Backend preflight counterpart to worker source-3MF capability scanning.
+
+    The worker independently derives authoritative required features from
+    validated source triangles and modifier manifest. A browser request
+    can never grant an unreviewed native capability.
+    """
+    if not isinstance(objects, (list, tuple)) or any(
+            not isinstance(item, dict) for item in objects):
+        raise ValueError("Invalid Anycubic native plate feature inputs.")
+    flags = set()
+    for obj in objects:
+        for field, feature in (
+                ("colour_paint", "colour_painting"),
+                ("seam_paint", "seam_painting"),
+                ("support_paint", "support_painting"),
+                ("fuzzy_skin_paint", "fuzzy_painting")):
+            data = obj.get(field) or {}
+            if isinstance(data, dict) and (data.get("regions") or data.get("faces")):
+                flags.add(feature)
+        layers = obj.get("variable_layer_profile") or {}
+        if isinstance(layers, dict) and layers.get("bands"):
+            flags.add("variable_layers")
+        for modifier in obj.get("modifier_volumes") or []:
+            if not isinstance(modifier, dict):
+                raise ValueError("Invalid Anycubic modifier feature.")
+            if modifier.get("kind", "modifier") == "negative":
+                flags.add("negative_volumes")
+            else:
+                flags.add("positive_modifiers")
+    if len(flags) > 1:
+        flags.add("combined_features")
+    return tuple(sorted(flags))
