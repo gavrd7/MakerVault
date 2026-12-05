@@ -38,6 +38,17 @@ class AnycubicPaintedModifierGcodeTests(unittest.TestCase):
             audit_anycubic_painted_modifier_model(
                 gcode(other_tool=True), painted_modifier())
 
+    def test_foreign_tool_purge_outside_source_or_stationary_is_rejected(self):
+        clean = gcode()
+        for injected in (
+            b"T2\nG0 X40 Y40 Z5\nG1 X41 Y40 Z5 E0.1\n",
+            b"T2\nG0 X40 Y40 Z5\nG1 E0.1\n",
+        ):
+            with self.subTest(injected=injected), self.assertRaisesRegex(
+                    WorkerError, "Unexpected native tool"):
+                audit_anycubic_painted_modifier_model(
+                    clean + injected, painted_modifier())
+
     def test_nonextruding_or_invalid_data_cannot_pass(self):
         for raw in (b"G90\nT0\nT1\nG0 X4 Y4 Z4\n", b"\xff",
                     b"G90\nM83\nG1 X2 Y2 Z5 E0.1\n"):
