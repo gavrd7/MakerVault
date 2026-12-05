@@ -91,6 +91,42 @@ class AnycubicWorkerContractTests(TestCase):
                 _decode_payload({**sample, "filament_profiles":
                     [sample["filament_profile"]] * 5})
 
+    def test_future_native_3mf_worker_rejects_unreviewed_source_paint(self):
+        from slicer_worker.tests.test_anycubic_native_project import fixture as native_fixture
+        from slicer_worker.tests.test_anycubic_native_feature_admission import project
+        sample = self.fixture()
+        sample.update({
+            "engine_version": "2.0.0.8",
+            "model_format": "3mf", "anycubic_native_project": True,
+            "filament_profiles": [sample["filament_profile"],
+                base64.b64encode(b'{"type":"filament","name":"T1"}').decode()],
+        })
+        from slicer_worker.engine_compatibility_qualification import (
+            ANYCUBIC_REVIEWED_NATIVE_3MF,
+        )
+        self.assertEqual(ANYCUBIC_REVIEWED_NATIVE_3MF,
+                         frozenset({"single_material_gcode", "multi_material_gcode"}))
+        sample["model"] = base64.b64encode(native_fixture()).decode()
+        with (patch("slicer_worker.service._anycubic_native_3mf_qualified",
+                    return_value=True),
+              patch("slicer_worker.engine_compatibility_qualification.installed_native_features_pass",
+                    return_value=False) as approve):
+            with self.assertRaisesRegex(WorkerError, "reviewed native evidence"):
+                _decode_payload(sample)
+            self.assertEqual(approve.call_args.args[-1],
+                             frozenset({"single_material_gcode", "multi_material_gcode"}))
+        sample["model"] = base64.b64encode(project(
+            facets=("paint_color", "paint_seam"))).decode()
+        with (patch("slicer_worker.service._anycubic_native_3mf_qualified",
+                    return_value=True),
+              patch("slicer_worker.engine_compatibility_qualification.installed_native_features_pass",
+                    return_value=False) as approve):
+            with self.assertRaises(WorkerError):
+                _decode_payload(sample)
+            self.assertIn("colour_painting", approve.call_args.args[-1])
+            self.assertIn("seam_painting", approve.call_args.args[-1])
+            self.assertIn("combined_features", approve.call_args.args[-1])
+
     def test_native_modifier_and_seam_keep_separate_single_material_contract(self):
         from slicer_worker.tests.test_modifier_3mf_validation import fixture as region_fixture
         from slicer_worker.tests.test_modifier_3mf_validation import ElegooPaintedPositiveModifierContractTests
