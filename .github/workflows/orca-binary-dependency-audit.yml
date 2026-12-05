@@ -10,6 +10,8 @@ on:
       - 'scripts/orca_binary_manifest_report.py'
       - 'scripts/orca_runtime_package_match.py'
       - 'scripts/orca_elf_build_ids.py'
+      - 'scripts/orca_runtime_configuration.py'
+      - 'scripts/test_orca_runtime_configuration.py'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -25,6 +27,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Test read-only runtime configuration evidence collector
+        run: python3 -m unittest discover -s scripts -p test_orca_runtime_configuration.py -v
       - name: Retrieve immutable GHCR Orca 2.5.0 binary
         env:
           GH_TOKEN: ${{ github.token }}
@@ -86,6 +90,11 @@ jobs:
               python3 ../scripts/orca_elf_build_ids.py squashfs-root \
                 "../evidence/$version-elf-build-identities.tsv"
               test -s "../evidence/$version-elf-build-identities.tsv"
+              # Recover embedded FFmpeg configure/licence literals and Python
+              # build metadata from the exact shipped bytes, without loading them.
+              python3 ../scripts/orca_runtime_configuration.py squashfs-root \
+                "../evidence/$version-runtime-configuration.json"
+              cat "../evidence/$version-runtime-configuration.json"
               test -s "../evidence/$version-elf-needed.txt"
               test -s "../evidence/$version-file-list.txt"
               test -s "../evidence/$version-library-and-notice-digests.txt"
