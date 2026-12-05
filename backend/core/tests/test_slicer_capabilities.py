@@ -60,9 +60,21 @@ class SlicerCapabilityTests(SimpleTestCase):
     def test_promoted_anycubic_version_gets_exact_offline_capabilities(self):
         reviewed = native_capabilities(
             "anycubicslicernext", "2.0.0.8",
-            reviewed_anycubic_native=True)
-        self.assertTrue(all(row["status"] == "test_only"
-                            for row in reviewed.values()))
+            reviewed_anycubic_native=True,
+            reviewed_anycubic_features={
+                "colour_painting": "passed", "seam_painting": "passed",
+                "support_painting": "failed", "fuzzy_painting": "not_tested",
+                "variable_layers": "passed",
+            })
+        self.assertEqual(
+            {name for name, item in reviewed.items() if item["status"] == "test_only"},
+            {"colour_paint", "seam_paint", "variable_layer_profile"})
+        self.assertEqual(reviewed["support_paint"]["status"], "unverified")
+        self.assertEqual(reviewed["fuzzy_skin_paint"]["status"], "unverified")
+        # Basic native 3MF qualification does not approve any painting by itself.
+        self.assertTrue(all(item["status"] == "unverified" for item in
+                            native_capabilities("anycubicslicernext", "2.0.0.8",
+                                                reviewed_anycubic_native=True).values()))
         self.assertTrue(all(row["status"] == "unverified"
                             for row in native_capabilities(
                                 "anycubicslicernext", "2.0.0.8").values()))
@@ -101,8 +113,57 @@ class SlicerCapabilityTests(SimpleTestCase):
             row["feature_capabilities"]["2.0.0.8"]["support_paint"]["status"],
             "test_only")
         self.assertEqual(
+            row["feature_capabilities"]["2.0.0.8"]["fuzzy_skin_paint"]["status"],
+            "test_only")
+        self.assertEqual(
             row["feature_capabilities"]["default"]["support_paint"]["status"],
             "unverified")
+
+    def test_new_anycubic_editor_capabilities_follow_exact_individual_receipt(self):
+        from unittest.mock import patch
+        from django.test import RequestFactory
+        from core.slicer_api import engines
+        import json
+        request = RequestFactory().get("/api/printing/slicer/engines/")
+        request.user = type("User", (), {
+            "is_authenticated": True, "is_superuser": False})()
+        status = {
+            "installed_versions": {"anycubicslicernext": [{
+                "version": "2.0.0.8", "binary_sha256": "a" * 64,
+                "active": True}]},
+            "compatibility": {"anycubicslicernext": {"2.0.0.8": {
+                "engine": "anycubicslicernext",
+                "version": "2.0.0.8",
+                "binary_sha256": "a" * 64,
+                "cli_startup": "passed",
+                "features": {
+                    "single_material_gcode": "passed",
+                    "multi_material_gcode": "passed",
+                    "colour_painting": "passed",
+                    "seam_painting": "passed",
+                    "support_painting": "failed",
+                    "fuzzy_painting": "not_tested",
+                    "variable_layers": "not_tested",
+                    "negative_volumes": "failed",
+                },
+            }}},
+        }
+        with patch("core.slicer_api.verified_installation", return_value={
+                "anycubicslicernext": {
+                    "version": "2.0.0.8", "binary_sha256": "a" * 64}}), patch(
+                "core.slicer_engine_installer_client.installer_request",
+                return_value=status):
+            response = engines(request)
+        self.assertEqual(response.status_code, 200)
+        engine = next(row for row in json.loads(response.content)["engines"]
+                      if row["key"] == "anycubicslicernext")
+        caps = engine["feature_capabilities"]["2.0.0.8"]
+        self.assertEqual(caps["colour_paint"]["status"], "test_only")
+        self.assertEqual(caps["seam_paint"]["status"], "test_only")
+        for unsupported in ("support_paint", "fuzzy_skin_paint",
+                            "variable_layer_profile"):
+            self.assertEqual(caps[unsupported]["status"], "unverified")
+        self.assertTrue(engine["native_3mf_reviewed"])
 
     def test_creality_colour_paint_experimental_only_on_native_73(self):
         caps = native_capabilities("crealityprint", "7.3.1")
