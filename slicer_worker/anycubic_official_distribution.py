@@ -5,6 +5,7 @@ allowlisted HTTPS origin is contacted; no community build, guessed URL,
 redirect or user-provided download target enters the managed engine store.
 """
 import hashlib
+import hmac
 import math
 from pathlib import Path
 import re
@@ -209,7 +210,21 @@ def _checked_official_snapshot_rows(rows):
     return checked
 
 
-def save_official_anycubic_release_snapshot(rows, path, *, now=None):
+def _snapshot_key(secret):
+    # The authenticated installer token is supplied by the operator's
+    # deployment environment, never read from the writable engine store.
+    if not isinstance(secret, str) or len(secret) < 32:
+        raise AnycubicReleaseIndexError("Official release snapshot requires installer authentication.")
+    return secret.encode("utf-8")
+
+
+def _snapshot_mac(record, secret):
+    import json
+    signed = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
+    return hmac.new(_snapshot_key(secret), signed, hashlib.sha256).hexdigest()
+
+
+def save_official_anycubic_release_snapshot(rows, path, *, secret, now=None):
     """Persist only exact publisher-derived catalogue entries, never a user URL."""
     import json
     import os
@@ -222,7 +237,8 @@ def save_official_anycubic_release_snapshot(rows, path, *, now=None):
     target = Path(path)
     if target.is_symlink() or not target.parent.is_dir() or target.parent.is_symlink():
         raise AnycubicReleaseIndexError("Unsafe Anycubic snapshot path.")
-    payload = json.dumps({"schema": 1, "created": timestamp, "releases": checked},
+    record = {"schema": 1, "created": timestamp, "releases": checked}
+    payload = json.dumps({**record, "hmac_sha256": _snapshot_mac(record, secret)},
                          sort_keys=True, separators=(",", ":")).encode()
     if len(payload) > INDEX_SNAPSHOT_BYTES:
         raise AnycubicReleaseIndexError("Anycubic catalogue snapshot exceeds limit.")
@@ -236,7 +252,7 @@ def save_official_anycubic_release_snapshot(rows, path, *, now=None):
         temporary.unlink(missing_ok=True)
 
 
-def load_official_anycubic_release_snapshot(path, *, now=None):
+def load_official_anycubic_release_snapshot(path, *, secret, now=None):
     """Use a recent trusted-installer snapshot only when vendor HTTPS is down.
 
     The installed engine-store owner must match the snapshot file owner.
@@ -257,7 +273,14 @@ def load_official_anycubic_release_snapshot(path, *, now=None):
             return []
         data = json.loads(target.read_bytes())
         timestamp = time.time() if now is None else now
-        if (not isinstance(data, dict) or set(data) != {"schema", "created", "releases"}
+        if (not isinstance(data, dict) or set(data) != {
+                "schema", "created", "releases", "hmac_sha256"}
+                or type(data["hmac_sha256"]) is not str
+                or not re.fullmatch(r"[0-9a-f]{64}", data["hmac_sha256"])
+                or not hmac.compare_digest(
+                    data["hmac_sha256"],
+                    _snapshot_mac({k: v for k, v in data.items() if k != "hmac_sha256"},
+                                  secret))
                 or data["schema"] != 1
                 or type(data["created"]) not in (int, float)
                 or type(timestamp) not in (int, float)
