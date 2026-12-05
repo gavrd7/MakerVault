@@ -200,6 +200,16 @@ def main():
             [sys.executable, str(fixture)], cwd=root, env=native_env, timeout=235)
     feature_code = None
     if worker_code == 0:
+        # Never permit a previous failed run's report to masquerade as
+        # evidence produced by the presently verified official executable.
+        # Remove nothing silently; stale or symlinked results mean this
+        # acceptance scratch cannot be trusted and must be recreated.
+        for report_name in (
+                "anycubic-native-feature-results.json",
+                "anycubic-native-effect-results.json"):
+            report_path = root / report_name
+            if report_path.exists() or report_path.is_symlink():
+                raise ValueError("Official native probe requires fresh feature evidence paths.")
         features = workspace / "scripts/probe_anycubic_kobra_x_3mf.py"
         if not features.is_file():
             raise ValueError("Anycubic comprehensive native feature fixtures are missing.")
