@@ -124,6 +124,17 @@ def require_fresh_native_evidence(root):
             raise ValueError("Official native probe requires fresh feature evidence paths.")
 
 
+def official_native_baseline_passes(cli_code, stl_code, project_code, suites):
+    """A passing *baseline* still reports advanced failures independently.
+
+    This function cannot promote an installed runtime or authorize ACE
+    routing; the independent native suite evidence must be reviewed.
+    """
+    return (cli_code == 0 and stl_code == 0 and project_code == 0
+            and isinstance(suites, dict)
+            and suites.get("anycubic-kobra-x-3mf") is True)
+
+
 def command_report(label, argv, *, cwd, env, timeout=30):
     try:
         outcome = subprocess.run(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
@@ -301,8 +312,8 @@ def main():
     # effects remain explicitly failed in its review artifact and CANNOT be
     # promoted as supported by the installer/worker feature gates.
     # Never conflate baseline qualification with complete feature parity.
-    return 0 if (code == 0 and worker_code == 0 and feature_code == 0
-                 and feature_suites.get("anycubic-kobra-x-3mf") is True) else 1
+    return 0 if official_native_baseline_passes(
+        code, worker_code, feature_code, feature_suites) else 1
 
 
 if __name__ == "__main__":
