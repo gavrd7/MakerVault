@@ -10,6 +10,9 @@ on:
       - 'scripts/check_orca_source_archive_licenses.py'
       - 'scripts/orca_source_notice_inventory.py'
       - 'scripts/test_orca_source_notice_inventory.py'
+      - 'scripts/orca_uv_crate_sources.py'
+      - 'scripts/test_orca_uv_crate_sources.py'
+      - 'docker/licenses/orca-blosc-1.17.0-LICENSE'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -223,10 +226,12 @@ jobs:
           if [ "$VERSION" = "2.5.0" ]; then
             uv_version=0.11.21
             uv_commit=5aa65dd7ad0067a6b702bf490c8c2ffe25c50f39
+            uv_lock_blob=055dad421a62cee4674b91d00680b91f616d5d93
             uv_archive_sha=8c88519b0ef0af9801fcdee419bbb12116bd9e6b18e162ae093c932d8b264050
           else
             uv_version=0.13.7
             uv_commit=316c827e058c16b71d5c507a20729c2995a7bcce
+            uv_lock_blob=8fb832a352695afad8c015fac044df3b84efffc5
             uv_archive_sha=c5221ff41b7892bfc223543883600125f6a47fe845093e0f5bdff4f359196d83
           fi
           grep -Fq "set(ORCA_UV_VERSION \"$uv_version\")" review/source/CMakeLists.txt
@@ -234,7 +239,7 @@ jobs:
           git clone --quiet --depth 1 --branch "$uv_version" https://github.com/astral-sh/uv.git /tmp/orca-reviewed-uv
           test "$(git -C /tmp/orca-reviewed-uv rev-parse HEAD)" = "$uv_commit"
           test ! -e /tmp/orca-reviewed-uv/.gitmodules
-          test -s /tmp/orca-reviewed-uv/Cargo.lock
+          test "$(git hash-object /tmp/orca-reviewed-uv/Cargo.lock)" = "$uv_lock_blob"
           cmp /tmp/orca-reviewed-uv/LICENSE-MIT audit-tools/docker/licenses/orca-uv-LICENSE-MIT
           cmp /tmp/orca-reviewed-uv/LICENSE-APACHE audit-tools/docker/licenses/orca-uv-LICENSE-APACHE
           uv_dir=review/external-sources/uv
@@ -246,6 +251,14 @@ jobs:
             sha256sum uv-source.tar.gz identity.txt > SHA256SUMS
             sha256sum -c SHA256SUMS
           )
+          # Preserve every checksum-pinned registry crate in Cargo.lock. This
+          # intentionally includes the workspace's non-Linux/dev candidates;
+          # it is not a claim that every crate was compiled into the helper.
+          python3 -m unittest discover -s audit-tools/scripts -p test_orca_uv_crate_sources.py -v
+          python3 audit-tools/scripts/orca_uv_crate_sources.py \
+            /tmp/orca-reviewed-uv/Cargo.lock "$uv_dir/crates" "$uv_dir/crate-notice-inventory.json"
+          test -s "$uv_dir/crate-notice-inventory.json"
+          (cd "$uv_dir" && sha256sum crate-notice-inventory.json >> SHA256SUMS && sha256sum -c SHA256SUMS)
           # Retrieve the exact distro source versions established by byte-level
           # binary matching in audit run 47451511502. APT verifies the source
           # index signatures and source file hashes; never substitute a newer version.
@@ -325,6 +338,7 @@ jobs:
           python3 audit-tools/scripts/check_orca_source_archive_licenses.py \
             review/external-sources review/build/dependency-notice-evidence.tsv --version "$VERSION"
           test -s review/build/dependency-notice-evidence.tsv
+          test -s review/build/dependency-declaration-evidence.tsv
           python3 -m unittest discover -s audit-tools/scripts -p test_orca_source_notice_inventory.py -v
           python3 audit-tools/scripts/orca_source_notice_inventory.py review/external-sources review/build/all-source-notice-inventory.json
           test -s review/build/all-source-notice-inventory.json
@@ -334,6 +348,8 @@ jobs:
           mkdir -p output
           archive="orca-$VERSION-mv1-source-review.tar.gz"
           tar -czf "output/$archive" -C review .
+          # A GitHub release asset must be smaller than 2 GiB.
+          test "$(stat -c %s "output/$archive")" -lt 2147483648
           tar -tzf "output/$archive" > /tmp/orca-archive-list
           grep -Fx './source/src/libslic3r/PrintConfig.cpp' /tmp/orca-archive-list
           (cd output && sha256sum "$archive" > "$archive.sha256")
