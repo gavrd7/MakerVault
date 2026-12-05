@@ -97,6 +97,17 @@ The automated binary audit now downloads historical Ubuntu 24.04 AMD64 package c
 
 The same inventory records GNU build IDs and compiler notes, which may help locate unmatched package builds. These fields identify potential provenance, not their corresponding source or licences. The candidate probes do not change or rebuild any binary.
 
+## Historical distro correspondence confirmed (5 December 2026)
+
+[Audit run 47465277515](https://github.com/gavrd7/MakerVault/actions/runs/47465277515) reported exact byte matches against the original, checksum-verified **Orca 2.5.0** AppImage:
+
+| Distributed library | Ubuntu binary package version | Downloaded .deb SHA-256 | Result |
+| --- | --- | --- | --- |
+| `libsqlite3.so.0.8.6` | `libsqlite3-0 3.45.1-1ubuntu2.9` | `e04c9d3cf7d0fc4d63332bea2395280550a0b5daef35d19c3c079fc2e96a92e5` | Byte-identical |
+| `libexpat.so.1.9.1` | `libexpat1 2.6.1-2ubuntu0.6` | `494b8e672f722130c6bca6a7bc4cc31a43ca891a31d60d868bfdd699a3c20b13` | Byte-identical |
+
+The source-package identities are `sqlite3 3.45.1-1ubuntu2.9` and `expat 2.6.1-2ubuntu0.6`, respectively. The Orca source-review workflow now retrieves their historical Launchpad source descriptors and referenced files and saves the `debian/copyright` notices in the 2.5.0 archive. **That new source archive change still requires an independent successful workflow run.** This evidence resolves the previously unknown library *binary provenance*, not all statically linked dependency/source obligations.
+
 ## Outstanding evidence to obtain
 
 1. Match dynamic ELF dependencies and bundled Python distributions to the actual dependency source revisions, licence notices and build flags. The updated binary audit emits ELF DT_NEEDED/RPATH/RUNPATH and packaged Python metadata to support this review.
