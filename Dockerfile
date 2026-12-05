@@ -105,6 +105,8 @@ COPY docker/licenses/orca-libjpeg-turbo-3.2.0-README.ijg /app/licenses/orca-libj
 COPY docker/licenses/orca-libpng-1.6.59-LICENSE /app/licenses/orca-libpng-1.6.59-LICENSE
 COPY docker/licenses/orca-zlib-1.2.13-LICENSE /app/licenses/orca-zlib-1.2.13-LICENSE
 COPY docker/licenses/orca-wxwidgets-b44c39c-LICENCE /app/licenses/orca-wxwidgets-b44c39c-LICENCE
+COPY docker/licenses/orca-uv-LICENSE-MIT /app/licenses/orca-uv-LICENSE-MIT
+COPY docker/licenses/orca-uv-LICENSE-APACHE /app/licenses/orca-uv-LICENSE-APACHE
 RUN chmod -R a+rX /app/backend \
     && chmod +x /usr/local/bin/makervault-entrypoint /usr/local/bin/makervault-https /usr/local/bin/makervault-printer-catalogue
 

@@ -90,3 +90,17 @@ Both DataChannel recipes specify [v0.24.5](https://github.com/paullouisageneau/l
 The exact 2.5.0 Expat recipe refers to the vendored `deps/EXPAT/expat` tree already retained in the reconstructed source. The exact 2.5.3 recipe instead pins [Expat 2.10.0](https://github.com/libexpat/libexpat/releases/tag/R_2_10_0), SHA-256 `5466a341f9c692ef7a958a6881311be597f8e1ce345984cf78414f54793dea4c`, which is now included in the 2.5.3 review archive. These are static-source candidates distinct from the previously byte-matched Ubuntu shared-library source. The source archive licence check now also checks the root notices for both Assimp downloads, the DataChannel snapshot and the 2.5.3 Expat download. Publication requires the expanded source manifest and new checksum records; manual approval remains necessary.
 
 The [previous PR-head source review](https://github.com/gavrd7/MakerVault/actions/runs/47510958688) passed both versions with the original 20 candidates and uploaded artifacts. This new expansion requires fresh CI; it does not establish final binary linkage or grant legal clearance.
+
+## Main application ELF symbol and additional notice review
+
+The expanded source archive [run 47512306722](https://github.com/gavrd7/MakerVault/actions/runs/47512306722) succeeded for both original binary identities. Both Assimp candidates and recursive DataChannel source were hash-verified, including all five identical Git submodule revisions. The 2.5.3 Expat tarball passed its pinned checksum. The original notice checker verified 11 and 12 root notice files respectively.
+
+Original reviewed build workflows cached only the installed dependency prefix and the AppImage, and uploaded only the AppImage. No retained linker map was identified. The binary audit now examines defined symbols in the regular and dynamic symbol tables of the exact shipped `bin/orca-slicer` ELF. It records SHA-256, table availability, counts, and limited examples per dependency namespace/API. Imported/undefined symbols are excluded; counts may overlap between symbol tables. Absence of a symbol is not proof that a library was absent: stripping, inlining, LTO and hidden visibility can obscure linkage. This is supplementary evidence, not a substitute for historical linker commands.
+
+The source-review workflow also generates a notice-name inventory across every supported ZIP/tar source archive, including nested vendored source notices. A zero-match archive is explicitly reported, not treated as compliant. The known required root-notice gate remains in force.
+
+### Separate uv executable
+
+Both actual AppImage ELF inventories include `resources/tools/uv/uv`. The two exact Orca CMake recipes pin different official Astral release archives: 2.5.0 uses uv 0.11.21 (source commit `5aa65dd7ad0067a6b702bf490c8c2ffe25c50f39`), 2.5.3 uses uv 0.13.7 (source commit `316c827e058c16b71d5c507a20729c2995a7bcce`). The audit downloads each checksum-pinned official release and compares the shipped executable bytes without running it. The source review retains the exact tagged source, Cargo.lock and both unchanged MIT/Apache 2.0 notices, and packaging CI verifies those upstream notice blobs in all image recipes. Rust transitive crates and their applicable notices remain subject to review; the tagged uv repository alone is not a claim of complete transitive source coverage.
+
+The new workflow evidence must be checked before treating these changes as verified. No runtime binary is rebuilt or published.

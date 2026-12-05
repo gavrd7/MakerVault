@@ -55,7 +55,7 @@ jobs:
             test -s "$dir/archive-paths.txt"
             tar -xOf "$dir/$archive" ./build/identity.txt > "$dir/identity.txt"
             grep -Fx "version=$version" "$dir/identity.txt"
-            for inventory in dependency-recipes.txt dependency-source-references.txt notice-inventory.txt dependency-notice-evidence.tsv; do
+            for inventory in dependency-recipes.txt dependency-source-references.txt notice-inventory.txt dependency-notice-evidence.tsv all-source-notice-inventory.json; do
               tar -xOf "$dir/$archive" "./build/$inventory" > "$dir/$inventory"
               test -s "$dir/$inventory"
             done
@@ -106,6 +106,23 @@ jobs:
             awk -F '\t' '{print $3 "  " $2}' scripts/orca_static_source_candidates.tsv > "$dir/expected-candidate-hashes"
             cmp "$dir/expected-candidate-hashes" "$candidate_dir/SHA256SUMS"
             (cd "$candidate_dir" && sha256sum -c SHA256SUMS)
+            mkdir -p "$dir/uv"
+            tar -xf "$dir/$archive" -C "$dir/uv" ./external-sources/uv
+            (
+              cd "$dir/uv/external-sources/uv"
+              test -s uv-source.tar.gz
+              test -s identity.txt
+              grep -E '^[a-f0-9]{64}  uv-source.tar.gz$' SHA256SUMS
+              grep -E '^[a-f0-9]{64}  identity.txt$' SHA256SUMS
+              sha256sum -c SHA256SUMS
+              if [ "$version" = "2.5.0" ]; then
+                grep -Fx 'version=0.11.21' identity.txt
+                grep -Fx 'commit=5aa65dd7ad0067a6b702bf490c8c2ffe25c50f39' identity.txt
+              else
+                grep -Fx 'version=0.13.7' identity.txt
+                grep -Fx 'commit=316c827e058c16b71d5c507a20729c2995a7bcce' identity.txt
+              fi
+            )
             for pkg in bzip2 xz-utils ncurses zlib; do
               grep -E "^\\./external-sources/ubuntu/${pkg}_.+\\.dsc$" "$dir/archive-paths.txt"
               grep -E "^\\./external-sources/ubuntu/notices/${pkg}_.+\\.copyright$" "$dir/archive-paths.txt"

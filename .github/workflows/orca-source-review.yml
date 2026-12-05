@@ -8,6 +8,8 @@ on:
       - 'scripts/orca*compatibility_patch.py'
       - 'scripts/orca_static_source_candidates.tsv'
       - 'scripts/check_orca_source_archive_licenses.py'
+      - 'scripts/orca_source_notice_inventory.py'
+      - 'scripts/test_orca_source_notice_inventory.py'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -217,6 +219,33 @@ jobs:
             printf '%s  %s\n' 5466a341f9c692ef7a958a6881311be597f8e1ce345984cf78414f54793dea4c expat-2.10.0.tar.gz >> "$static_dir/SHA256SUMS"
           fi
           (cd "$static_dir" && sha256sum -c SHA256SUMS)
+          # Preserve source for the separate uv executable included by upstream.
+          if [ "$VERSION" = "2.5.0" ]; then
+            uv_version=0.11.21
+            uv_commit=5aa65dd7ad0067a6b702bf490c8c2ffe25c50f39
+            uv_archive_sha=8c88519b0ef0af9801fcdee419bbb12116bd9e6b18e162ae093c932d8b264050
+          else
+            uv_version=0.13.7
+            uv_commit=316c827e058c16b71d5c507a20729c2995a7bcce
+            uv_archive_sha=c5221ff41b7892bfc223543883600125f6a47fe845093e0f5bdff4f359196d83
+          fi
+          grep -Fq "set(ORCA_UV_VERSION \"$uv_version\")" review/source/CMakeLists.txt
+          grep -E "ORCA_UV_SHA256_x86_64-unknown-linux-gnu +\"$uv_archive_sha\"" review/source/CMakeLists.txt
+          git clone --quiet --depth 1 --branch "$uv_version" https://github.com/astral-sh/uv.git /tmp/orca-reviewed-uv
+          test "$(git -C /tmp/orca-reviewed-uv rev-parse HEAD)" = "$uv_commit"
+          test ! -e /tmp/orca-reviewed-uv/.gitmodules
+          test -s /tmp/orca-reviewed-uv/Cargo.lock
+          cmp /tmp/orca-reviewed-uv/LICENSE-MIT audit-tools/docker/licenses/orca-uv-LICENSE-MIT
+          cmp /tmp/orca-reviewed-uv/LICENSE-APACHE audit-tools/docker/licenses/orca-uv-LICENSE-APACHE
+          uv_dir=review/external-sources/uv
+          mkdir -p "$uv_dir"
+          printf 'version=%s\ncommit=%s\nrelease_archive_sha256=%s\n' "$uv_version" "$uv_commit" "$uv_archive_sha" > "$uv_dir/identity.txt"
+          git -C /tmp/orca-reviewed-uv archive --format=tar.gz --prefix="uv-$uv_version/" HEAD > "$uv_dir/uv-source.tar.gz"
+          (
+            cd "$uv_dir"
+            sha256sum uv-source.tar.gz identity.txt > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
           # Retrieve the exact distro source versions established by byte-level
           # binary matching in audit run 47451511502. APT verifies the source
           # index signatures and source file hashes; never substitute a newer version.
@@ -296,6 +325,9 @@ jobs:
           python3 audit-tools/scripts/check_orca_source_archive_licenses.py \
             review/external-sources review/build/dependency-notice-evidence.tsv --version "$VERSION"
           test -s review/build/dependency-notice-evidence.tsv
+          python3 -m unittest discover -s audit-tools/scripts -p test_orca_source_notice_inventory.py -v
+          python3 audit-tools/scripts/orca_source_notice_inventory.py review/external-sources review/build/all-source-notice-inventory.json
+          test -s review/build/all-source-notice-inventory.json
           printf '%s\n' 'The pinned upstream and matched Ubuntu dependency source archives are supplied as review evidence. Their inclusion does not prove all bundled/statically linked dependency source is complete.' > review/external-sources/README.txt
           printf 'version=%s\nupstream=%s\ntooling=%s\nworkflow=%s\nbinary_sha256=%s\n' "$VERSION" "$UPSTREAM" "$TOOLING" "$RECIPE" "$BINARY_SHA" > review/build/identity.txt
           printf '%s\n' 'Source reconstruction candidate only. Audit external dependency source, build/install requirements and notices before publishing as complete Corresponding Source.' > review/REVIEW_REQUIRED.txt
