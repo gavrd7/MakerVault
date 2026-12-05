@@ -94,8 +94,11 @@ def _mesh(obj, *, allow_seam=False, allow_colour=False):
     return len(faces)
 
 
-def validate_modifier_fixture_3mf(data, *, allow_base_seam=False, allow_base_colour=False):
+def validate_modifier_fixture_3mf(data, *, allow_base_seam=False, allow_base_colour=False,
+                                  allow_painted_negative_probe=False):
     """Validate one composed build object with printable and non-printing siblings."""
+    if allow_painted_negative_probe and not allow_base_colour:
+        raise WorkerError("Painted negative diagnostic requires the isolated colour contract.")
     if not isinstance(data, bytes) or not 0 < len(data) <= model_input_budget():
         raise WorkerError("Native modifier fixture exceeds upload limits.")
     try:
@@ -202,18 +205,23 @@ def validate_modifier_fixture_3mf(data, *, allow_base_seam=False, allow_base_col
     if not 1 <= printable_count <= 12 or not 1 <= regional_count <= 48:
         raise WorkerError("Native region model and modifier counts exceed the limits.")
     if allow_base_colour:
-        # The source-local native A/B evidence covers exactly one painted
-        # printable part and one positive infill modifier. The painted
-        # negative volume failed its actual cutout test; do not promote it
-        # merely because the project archive has a valid modifier graph.
+        # Production remains limited to the observed positive infill A/B.
+        # A separate research-only switch permits exactly one unconfigured
+        # negative cutter to reach the *native* Orca-fork CLI, whose actual
+        # G-code void must then be measured. It cannot be selected by
+        # an ordinary user slicing request.
+        kinds = [part.get("subtype") for part in parts]
+        negative_probe = allow_painted_negative_probe and kinds == [
+            "normal_part", "negative_part"]
         if (printable_count != 1 or regional_count != 1
-                or [part.get("subtype") for part in parts] !=
-                   ["normal_part", "modifier_part"]):
+                or (not negative_probe and kinds != ["normal_part", "modifier_part"])):
             raise WorkerError(
                 "Anycubic painted modifier research permits one positive region only.")
         region_settings = _metadata(parts[1], permitted={
             "name", "matrix", "wall_loops", "sparse_infill_density"})
-        if "sparse_infill_density" not in region_settings or "wall_loops" in region_settings:
+        if not negative_probe and (
+                "sparse_infill_density" not in region_settings
+                or "wall_loops" in region_settings):
             raise WorkerError(
                 "Anycubic painted modifier research requires positive infill density.")
     if plate.tag != "plate" or plate.attrib or len(plate) != 2:
