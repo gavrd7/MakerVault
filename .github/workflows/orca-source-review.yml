@@ -147,6 +147,8 @@ jobs:
           test "$(git -C /tmp/orca-reviewed-wx rev-parse HEAD)" = b44c39c100975a0ac0e46f937aa3f3eae5e18631
           git -C /tmp/orca-reviewed-wx submodule update --init --recursive \
             3rdparty/catch 3rdparty/pcre 3rdparty/libwebp
+          git -C /tmp/orca-reviewed-wx submodule status --recursive > review/external-sources/static-libraries/wxwidgets-submodule-commits.txt
+          test "$(wc -l < review/external-sources/static-libraries/wxwidgets-submodule-commits.txt)" -ge 3
           tar -czf review/external-sources/static-libraries/orca-wxwidgets-b44c39c.tar.gz \
             --exclude-vcs -C /tmp/orca-reviewed-wx .
           (
