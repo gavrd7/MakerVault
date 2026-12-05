@@ -683,6 +683,22 @@ def _decode_payload(payload):
         # requested support, seam or painted-only fuzzy effect.
         from .anycubic_process_contract import validate_anycubic_semantic_process
         validate_anycubic_semantic_process(files["model"], files["process_profile"])
+        if payload["engine_version"] != "2.0.0.7":
+            # A newer vendor binary may have proven plain material
+            # deposition but still fail negative cutouts or painted seams.
+            # Inspect the validated source, not client-selected feature
+            # flags, and check each native effect against the active ELF.
+            from .anycubic_native_feature_admission import (
+                required_anycubic_native_features)
+            from .engine_registry import ENGINE_STORE
+            from .engine_compatibility_qualification import installed_native_features_pass
+            required = required_anycubic_native_features(files["model"])
+            if not installed_native_features_pass(
+                    ENGINE_STORE, configured_engines(), "anycubicslicernext",
+                    payload["engine_version"], required):
+                raise WorkerError(
+                    "Selected Anycubic runtime lacks reviewed native evidence "
+                    "for one or more source-project features.")
         files["anycubic_native_project"] = True
     if payload.get("anycubic_region_seam_project") is True:
         files["anycubic_region_seam_project"] = True
