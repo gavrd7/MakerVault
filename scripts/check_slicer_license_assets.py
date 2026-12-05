@@ -59,7 +59,7 @@ def main() -> None:
     notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
     if "MAGENTA" not in notices and "slicer-fonts/LICENSE" not in notices:
         raise SystemExit("Font acknowledgement missing from third-party notices")
-    if "OrcaSlicer 2.4.2" not in notices:
+    if not any(source in notices for source in ("OrcaSlicer 2.4.2", "OrcaSlicer v2.4.2")):
         raise SystemExit("Bed artwork acknowledgement missing from third-party notices")
     # Pin the shipped engine-logo bytes so upstream artwork changes cannot
     # silently bypass manual licence/trademark review on subsequent releases.
