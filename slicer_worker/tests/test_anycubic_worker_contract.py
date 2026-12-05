@@ -193,3 +193,42 @@ class AnycubicWorkerContractTests(TestCase):
         with self.assertRaises(WorkerError):
             _decode_payload({**sample, "engine": "orcaslicer",
                              "engine_version": "2.5.0"})
+
+    def test_qualified_painted_negative_and_infill_worker_contracts(self):
+        from slicer_worker.tests.test_anycubic_painted_modifier_validator import painted_modifier
+        sample = self.fixture()
+        sample.update({
+            "model_format": "3mf", "anycubic_native_project": True,
+            "native_modifier_project": True,
+            "anycubic_painted_region_project": True,
+            "filament_profiles": [
+                sample["filament_profile"],
+                base64.b64encode(
+                    b'{"type":"filament","name":"Second native material"}').decode(),
+            ],
+        })
+        for negative in (False, True):
+            source = painted_modifier(negative=negative)
+            request = {**sample, "model": base64.b64encode(source).decode()}
+            with self.subTest(negative=negative):
+                files = _decode_payload(request)
+                self.assertTrue(files["anycubic_painted_region_project"])
+                self.assertEqual(files["anycubic_painted_negative_project"], negative)
+                self.assertEqual(len(files["filament_profiles"]), 2)
+                # No implicit privilege from 3MF contents or a normal
+                # colour request; an explicit server-issued route is required.
+                with self.assertRaises(WorkerError):
+                    _decode_payload({k: v for k, v in request.items()
+                                     if k != "anycubic_painted_region_project"})
+        for changes in (
+            {"engine_version": "2.0.0.8"},
+            {"anycubic_painted_region_project": False},
+            {"anycubic_region_seam_project": True},
+            {"anycubic_painted_modifier_research": True},
+            {"native_modifier_project": False},
+            {"filament_profiles": sample["filament_profiles"][:1]},
+            {"filament_profiles": sample["filament_profiles"] * 2},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(WorkerError):
+                _decode_payload({**sample, "model": base64.b64encode(
+                    painted_modifier(negative=True)).decode(), **changes})
