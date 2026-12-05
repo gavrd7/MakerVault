@@ -207,6 +207,42 @@ class OfficialAnycubicVersionLifecycleTests(TestCase):
                 self.assertIsNone(
                     read_qualification(store, "anycubicslicernext", "2.0.0.8", "f" * 64))
 
+    def test_blocked_vendor_download_uses_only_exact_cached_package(self):
+        """A CDN 403 may trigger SHA-verified cache, never a mirror URL."""
+        import urllib.error
+        from unittest.mock import Mock
+        for cache_hit in (False, True):
+            with self.subTest(cache_hit=cache_hit), TemporaryDirectory() as tmp:
+                store = Path(tmp)
+                (store / "versions/anycubicslicernext").mkdir(parents=True)
+                events = []
+                cache = Mock(return_value=cache_hit)
+                inspect = Mock(side_effect=ValueError("stopped after verified cache"))
+                with (
+                    patch("slicer_worker.engine_installer_service.STORE", store),
+                    patch("slicer_worker.engine_installer_service._write_operation",
+                          side_effect=lambda _, **kw: events.append(kw)),
+                    patch("slicer_worker.engine_installer_service.download_official_anycubic_deb",
+                          side_effect=urllib.error.HTTPError(
+                              "https://cdn-universe-slicer.anycubic.com", 403,
+                              "publisher denied", {}, None)),
+                    patch("slicer_worker.engine_installer_service.copy_verified_official_anycubic_cache",
+                          cache),
+                    patch("slicer_worker.engine_installer_service.stage_verified_official_deb",
+                          inspect),
+                ):
+                    _install_official_anycubic("http-403", self.release("2.0.0.7"))
+                cache.assert_called_once()
+                self.assertEqual(
+                    cache.call_args.args[0]["bundle_sha256"], "a" * 64)
+                self.assertEqual(
+                    cache.call_args.args[1],
+                    store / "official-anycubic-cache")
+                self.assertEqual(events[-1]["status"], "failed")
+                self.assertFalse(
+                    (store / "versions/anycubicslicernext/2.0.0.7").exists())
+                self.assertEqual(inspect.call_count, 1 if cache_hit else 0)
+
     def test_official_deb_control_mismatch_never_publishes_version(self):
         for changed in ("package_version", "package_sha256"):
             with self.subTest(changed=changed), TemporaryDirectory() as tmp:
