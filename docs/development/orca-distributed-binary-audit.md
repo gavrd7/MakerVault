@@ -129,3 +129,9 @@ The ELF build-ID inventory records separate GNU build IDs and compiler comments 
 5. Confirm that bundled font and logos have sufficient licence/trademark treatment; an exact upstream byte match is provenance only.
 
 **Conclusion:** Existing source reconstruction archives and CI results are valuable evidence but cannot yet justify publishing them as complete Corresponding Source. Do not merge this PR as a compliance declaration or trigger the source-publication workflow until the outstanding evidence has been reconciled.
+
+## Post-merge runtime configuration evidence
+
+The binary audit includes a read-only configuration collector for each immutable, SHA-256-verified AppImage. The `2.5.0-runtime-configuration.json` and `2.5.3-runtime-configuration.json` artifacts associate each shipped FFmpeg library's own checksum with embedded version, licence and configure-command candidates. The upstream [FFmpeg version functions](https://github.com/FFmpeg/FFmpeg/blob/n7.0.3/libavcodec/version.c) document why these literals are meaningful. The collector also parses literal CPython `_sysconfigdata*.py` build metadata without importing it.
+
+Missing or conflicting literals are review gaps, not success. A unique embedded configuration is stronger direct evidence than assuming the cached 2.5.0 library used the 2.5.3 build flags; nevertheless, it is not a complete source provenance or licence determination. Compare the report with the version-specific upstream recipes, original cache/build records and source payloads. Static-linkage, artwork and final approval remain separate gates. No distributed binary is rebuilt or republished by this audit.
