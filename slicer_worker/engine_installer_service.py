@@ -568,7 +568,8 @@ def _refresh_release_catalogue():
                     # takes priority over any previously cached record.
                     try:
                         save_official_anycubic_release_snapshot(
-                            discovered, STORE / "official-anycubic-releases.json")
+                            discovered, STORE / "official-anycubic-releases.json",
+                            secret=TOKEN)
                     except (OSError, ValueError):
                         LOGGER.warning("Could not persist the official Anycubic release snapshot.")
             except (OSError, ValueError, urllib.error.URLError):
@@ -577,7 +578,8 @@ def _refresh_release_catalogue():
                 # written by this installer from a previous official HTTPS
                 # response; never guess versions or source a community mirror.
                 saved = load_official_anycubic_release_snapshot(
-                    STORE / "official-anycubic-releases.json")
+                    STORE / "official-anycubic-releases.json",
+                    secret=TOKEN)
                 releases.extend(saved)
                 if not saved:
                     failed_engines.add(engine)
