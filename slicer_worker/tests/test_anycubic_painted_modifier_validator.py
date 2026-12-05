@@ -68,3 +68,24 @@ class AnycubicPaintedModifierResearchContractTests(unittest.TestCase):
             with self.subTest(options=options), self.assertRaises(WorkerError):
                 validate_modifier_fixture_3mf(
                     painted_modifier(**options), allow_base_colour=True)
+
+    def test_exact_negative_geometry_can_reach_native_cli_only_in_explicit_probe(self):
+        source = painted_modifier(negative=True)
+        self.assertTrue(validate_modifier_fixture_3mf(
+            source, allow_base_colour=True, allow_painted_negative_probe=True))
+        for options in (
+            {"allow_painted_negative_probe": True},
+            {"allow_base_colour": True},
+        ):
+            with self.subTest(options=options), self.assertRaises(WorkerError):
+                validate_modifier_fixture_3mf(source, **options)
+        for changed in (
+            painted_modifier(negative=True, paint_modifier=True),
+            painted_modifier(negative=True, base_extruder="2"),
+            painted_modifier(wall_only=True),
+        ):
+            with self.subTest(size=len(changed)), self.assertRaises(WorkerError):
+                validate_modifier_fixture_3mf(
+                    changed, allow_base_colour=True,
+                    allow_painted_negative_probe=True)
+
