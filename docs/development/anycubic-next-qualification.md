@@ -1,5 +1,30 @@
 # Anycubic Slicer Next integration qualification
 
+## Software acceptance and deferred physical validation (5 December 2026)
+
+The project owner has no Anycubic printer or ACE feeder. **Software
+acceptance is the merge gate** for this engine: review the exact official
+vendor executable, native CLI/G-code, source-local colour deposition,
+seam/support/fuzzy/layer A/B effects, modifier combinations and shared
+regression CI. Physical Kobra X/ACE routing and printer-submission tests
+are follow-up items under [hardware issue #37](https://github.com/gavrd7/MakerVault/issues/37),
+not a prerequisite for merging offline slicer software. Printer upload/start
+must remain independently blocked until implemented and physically verified.
+
+Native painted colour, seam, support, fuzzy and variable-layer tools have
+software evidence on the 2.0.0.7 research runtime, including four logical
+tools, one-model combined masks, and two-model seam/fuzzy/layer combinations.
+These successes do not qualify arbitrary untested combinations or turn the
+community research executable into an approved official binary. An additional
+two-model four-tool painted support A/B experiment is under test. Its
+per-model deposition and independent wing-support differential must pass
+before removing the blanket two-model support restriction.
+
+For future official versions, the editor capability endpoint now reports
+**each painted feature from its own exact-binary native receipt** rather
+than treating baseline native 3MF qualification as proof for every paint
+channel. The backend and worker independently check requested features.
+
 ## Current merge-readiness snapshot (4 December 2026)
 
 **Status: draft; not production-ready.** Consult native CLI logs for feature evidence, not overall green workflow status alone.
