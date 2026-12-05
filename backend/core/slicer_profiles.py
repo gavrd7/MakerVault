@@ -30,7 +30,7 @@ def _extension(asset):
     return Path(str(asset.name)).suffix.lower()
 
 
-def _check_orca_json(raw):
+def _check_orca_json(raw, *, allow_inert_script_keys=False):
     try:
         value = json.loads(raw)
     except (ValueError, UnicodeDecodeError):
@@ -49,6 +49,9 @@ def _check_orca_json(raw):
                 if not isinstance(key, str):
                     raise SlicerProfileError("Invalid native profile property.")
                 if key.strip().lower() in SCRIPT_KEYS:
+                    if (allow_inert_script_keys and
+                            (item is None or item == "" or item == [])):
+                        continue
                     raise SlicerProfileError("Post-processing commands are unsupported.")
                 walk(item, depth + 1)
         elif isinstance(node, list):
@@ -107,10 +110,10 @@ def inspect_native_profile(asset, engine_key):
                 if key.strip().lower() in SCRIPT_KEYS and value.strip():
                     raise SlicerProfileError("Post-processing commands are unsupported.")
     else:
-        _check_orca_json(decoded)
+        _check_orca_json(decoded, allow_inert_script_keys=engine.key == "anycubicslicernext")
     inherits = ""
     if engine.profile_format != "prusa-ini":
-        inherits = str(_check_orca_json(decoded).get("inherits") or "")[:200]
+        inherits = str(_check_orca_json(decoded, allow_inert_script_keys=engine.key == "anycubicslicernext").get("inherits") or "")[:200]
     return {
         "sha256": hashlib.sha256(raw).hexdigest(),
         "bytes": len(raw), "extension": extension, "engine": engine.key,

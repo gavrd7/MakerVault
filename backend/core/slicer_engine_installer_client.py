@@ -26,7 +26,8 @@ def _connection():
 def installer_request(method, endpoint, payload=None):
     if (method, endpoint) not in {
         ("GET", "/catalog"), ("GET", "/status"), ("POST", "/install"),
-        ("POST", "/github-token"), ("POST", "/profile-metadata"), ("POST", "/rollback"), ("POST", "/activate"), ("POST", "/uninstall")
+        ("POST", "/github-token"), ("POST", "/profile-metadata"), ("POST", "/rollback"), ("POST", "/activate"), ("POST", "/uninstall"),
+        ("POST", "/native-profiles")
     }:
         raise EngineInstallerUnavailable("Unsupported installer operation.")
     url, token = _connection()
@@ -36,7 +37,7 @@ def installer_request(method, endpoint, payload=None):
         response = session.request(method, url + endpoint,
             headers={"Authorization": "Bearer " + token},
             json=payload, timeout=(3, 30), allow_redirects=False)
-        if response.status_code not in {200, 202} or len(response.content) > 128 * 1024:
+        if response.status_code not in {200, 202} or len(response.content) > (4 * 1024 * 1024 if endpoint == "/native-profiles" else 128 * 1024):
             raise EngineInstallerUnavailable("Engine installer request was rejected.")
         data = response.json()
         if not isinstance(data, dict):

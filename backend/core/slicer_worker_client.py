@@ -32,7 +32,10 @@ def _native_modifier_version(engine, version):
     """Match the isolated worker native-project schema gate."""
     if not isinstance(version, str):
         return False
-    return engine in {"elegooslicer", "snapmakerorca", "orcaslicer", "crealityprint", "bambustudio"} and bool(version)
+    from .slicer_native_version_qualification import anycubic_native_3mf_qualified
+    return (engine == "anycubicslicernext" and anycubic_native_3mf_qualified(version)
+            or engine in {"elegooslicer", "snapmakerorca", "orcaslicer",
+                          "crealityprint", "bambustudio"} and bool(version))
 
 
 class SlicerWorkerError(ValueError):
@@ -71,7 +74,7 @@ def health():
         if not isinstance(payload, dict):
             raise SlicerWorkerError("Worker returned invalid health information.")
         supported = {"orcaslicer", "crealityprint", "prusaslicer",
-                     "bambustudio", "snapmakerorca", "elegooslicer"}
+                     "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"}
         engines = {}
         if isinstance(payload.get("engines"), dict) and len(payload["engines"]) <= len(supported):
             for key, entry in payload["engines"].items():
@@ -107,6 +110,8 @@ def _encode(raw, limit):
 def run_remote_job(job_id, engine, version, model, printer_profile, filament_profile, process_profile, *, timeout_seconds=900, native_timeout_seconds=300, orca_streamed_plate=False, creality_placed_stl=False, model_format="stl", filament_profiles=None,
                    creality_model_stls=None, creality_tool_ids=None,
                    creality_native_project=False, native_modifier_project=False, prusa_placed_stl=False,
+                   anycubic_native_project=False, anycubic_region_seam_project=False,
+                   anycubic_painted_modifier_research=False, anycubic_painted_region_project=False,
                    snapmaker_painted_project=False, elegoo_colour_support_project=False,
                    elegoo_multi_support_project=False, elegoo_multi_semantic_project=False, elegoo_colour_semantic_project=None, elegoo_seam_modifier_project=False,
                     elegoo_colour_layer_project=False, elegoo_seam_negative_project=False,
@@ -129,10 +134,11 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                 creality_native_project, native_modifier_project))):
         raise SlicerWorkerError("Invalid streamed Orca plate transport contract.")
     supported = {"orcaslicer", "crealityprint", "prusaslicer"}
-    supported.update({"bambustudio", "snapmakerorca", "elegooslicer"})
+    supported.update({"bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"})
     if (engine not in supported or not isinstance(version, str)
             or not version or len(version) > 80
-            or (engine == "bambustudio" and not re.fullmatch(r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}", version))):
+            or (engine == "bambustudio" and not re.fullmatch(r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}", version))
+            or (engine == "anycubicslicernext" and not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", version))):
         raise SlicerWorkerError("Unsupported slicing worker engine/version.")
     try:
         canonical_id = str(uuid.UUID(str(job_id)))
@@ -300,22 +306,65 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                 or elegoo_multi_support_project):
             raise SlicerWorkerError("Unverified Elegoo seam/positive-modifier transport.")
         payload["elegoo_seam_modifier_project"] = True
+    if engine == "anycubicslicernext" and model_format == "3mf" and not anycubic_native_project:
+        raise SlicerWorkerError("Anycubic native 3MF requires the verified conversion contract.")
+    if anycubic_native_project:
+        from .slicer_native_version_qualification import anycubic_native_3mf_qualified
+        if (anycubic_native_project is not True or engine != "anycubicslicernext"
+                or not anycubic_native_3mf_qualified(version) or model_format != "3mf"
+                or creality_native_project or snapmaker_painted_project
+                or orca_streamed_plate or creality_model_stls is not None
+                or creality_tool_ids is not None):
+            raise SlicerWorkerError("Unverified Anycubic native 3MF transport.")
+        payload["anycubic_native_project"] = True
+        if anycubic_region_seam_project:
+            if (anycubic_region_seam_project is not True
+                    or not native_modifier_project or filament_profiles is not None):
+                raise SlicerWorkerError("Unverified Anycubic seam and region transport.")
+            payload["anycubic_region_seam_project"] = True
+    elif anycubic_region_seam_project:
+        raise SlicerWorkerError("Anycubic region seam requires native 3MF transport.")
+    if anycubic_painted_modifier_research:
+        # Strictly a manually invoked internal research contract; ordinary
+        # MakerVault queue admission never sets this flag. The community
+        # 2.0.0.7 probe proved a positive infill differential only, not a
+        # native negative cutout or an official publisher release.
+        if (anycubic_painted_modifier_research is not True
+                or engine != "anycubicslicernext" or version != "2.0.0.7"
+                or not anycubic_native_project or not native_modifier_project
+                or model_format != "3mf" or anycubic_region_seam_project
+                or not isinstance(filament_profiles, (tuple, list))
+                or len(filament_profiles) != 2):
+            raise SlicerWorkerError("Unverified Anycubic painted modifier research transport.")
+        payload["anycubic_painted_modifier_research"] = True
+    if anycubic_painted_region_project:
+        if (anycubic_painted_region_project is not True
+                or engine != "anycubicslicernext" or version != "2.0.0.7"
+                or model_format != "3mf" or not anycubic_native_project
+                or not native_modifier_project or anycubic_region_seam_project
+                or anycubic_painted_modifier_research
+                or not isinstance(filament_profiles, (tuple, list))
+                or len(filament_profiles) != 2):
+            raise SlicerWorkerError("Invalid Anycubic native painted-region transport.")
+        payload["anycubic_painted_region_project"] = True
     if native_modifier_project:
         approved = _native_modifier_version(engine, version)
         if (native_modifier_project is not True or model_format != "3mf"
                 or not approved
-                or filament_profiles is not None
+                or (filament_profiles is not None and not (
+                    anycubic_painted_modifier_research or anycubic_painted_region_project))
                 or creality_native_project or creality_model_stls is not None
                 or creality_tool_ids is not None):
             raise SlicerWorkerError("Unverified native modifier execution contract.")
         payload["native_modifier_project"] = True
     if filament_profiles is not None:
-        if (not ((engine in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer"} and model_format == "3mf") or
+        if (not ((engine in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"} and model_format == "3mf") or
                  (engine == "crealityprint" and
                   ((model_format == "stl" and creality_model_stls is not None) or
                    (model_format == "3mf" and creality_native_project is True))))
                 or not isinstance(filament_profiles, (list, tuple))
-                or not 2 <= len(filament_profiles) <= 16):
+                or not 2 <= len(filament_profiles) <= 16
+                or (engine == "anycubicslicernext" and len(filament_profiles) > 4)):
             raise SlicerWorkerError("Multiple native filaments require an Orca 3MF or Creality multi-STL job.")
         if any(not isinstance(profile, bytes) for profile in filament_profiles):
             raise SlicerWorkerError("Invalid native filament palette.")

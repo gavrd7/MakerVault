@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import SlicerPlateEditor from "./SlicerPlateEditor";
 import {addVariableLayerBand} from "./slicerVariableLayers.js";
+import {anycubicIndependentLayerSchedules} from "./slicerAnycubicLayers.js";
 import SlicerUiIcon from "./SlicerUiIcon";
 import {BedIllustration} from "./SlicerBedTypePicker";
 import {NATIVE_TOOL_FEATURES, FEATURE_NAMES, usedNativeFeatures} from "./slicerEngineCompatibility";
@@ -68,6 +69,7 @@ export default function SlicerPrepareWorkspace({
   defaultColor, onManualColorChange, canEdit, busy, error, notice,
   onChangeProfiles, onOpenDevice, onSaveDraft, onSaveProject, onExportProject, onImportProject, onSlice, onSliceAll, engine, printer,
   selectedProfiles, workerConfigured, engineCapabilities = {}, printerId, nativeToolTopology = null,
+  anycubicNativeTowerQualified = false, anycubicNative3mfQualified = false, anycubicExpandedMaterialsQualified = false, anycubicFullMaterialsQualified = false, anycubicIndependentSupportQualified = false,
   processOverrides = {}, onProcessOverridesChange, onSaveCustomProcessProfile,
   flushSettings = null, onFlushSettingsChange,
   prusaNativeTools = null, onPrusaNativeToolsChange, onUsePrusaSingleMaterial, prusaProfileTopology = null,
@@ -1141,7 +1143,88 @@ export default function SlicerPrepareWorkspace({
             requiredMultiSlots.includes(String(swatch.slot_id));
         });
     });
-  const multiMaterialReadyForExport = snapmakerMultiReady || snapmakerPaintReady ||
+  // An actual 2.0.0.7 native A/B changed only the second painted model's
+  // sparse infill. Do not let this waive the separate layer/support gates.
+  const anycubicObjectInfillReady = activeEngine === "anycubicslicernext" &&
+    activeEngineVersion === "2.0.0.7" && objects.length === 2 &&
+    !Object.keys(objects[0].process_overrides || {}).length &&
+    Object.keys(objects[1].process_overrides || {}).length === 1 &&
+    Object.prototype.hasOwnProperty.call(
+      objects[1].process_overrides || {}, "sparse_infill_density") &&
+    typeof objects[1].process_overrides.sparse_infill_density === "number" &&
+    Number.isFinite(objects[1].process_overrides.sparse_infill_density) &&
+    objects[1].process_overrides.sparse_infill_density >= 0 &&
+    objects[1].process_overrides.sparse_infill_density <= 100 &&
+    objects.every(item => !(item.variable_layer_profile?.bands || []).length &&
+      !(item.support_paint?.regions || []).length && !item.modifier_volumes?.length);
+  // Anycubic's reviewed offline palette is logical, not physical ACE routing.
+  const anycubicIndependentLayers = activeEngine === "anycubicslicernext" &&
+    objects.length === 2 && anycubicIndependentLayerSchedules(objects);
+  // The pinned 2.0.0.7 native research CLI now proved both T0/T1 on a
+  // coloured source and either a regional infill differential or a wholly
+  // empty native negative cutter. Backend and worker revalidate the signed
+  // source, exact tool binding, and output independently.
+  const anycubicPaintedRegionReady = activeEngine === "anycubicslicernext" &&
+    activeEngineVersion === "2.0.0.7" && objects.length === 1 &&
+    requiredMultiSlots.length === 2 &&
+    (objects[0].colour_paint?.regions || []).length > 0 &&
+    !Object.keys(objects[0].process_overrides || {}).length &&
+    !(objects[0].variable_layer_profile?.bands || []).length &&
+    ["support_paint", "seam_paint", "fuzzy_skin_paint"].every(
+      field => !(objects[0][field]?.regions || []).length) &&
+    !processOverrides?.flush_volumes_matrix &&
+    !flushSettings &&
+    !primeTower &&
+    (objects[0].modifier_volumes || []).length === 1 &&
+    (() => {
+      const region = objects[0].modifier_volumes[0];
+      const keys = Object.keys(region?.settings || {});
+      return region?.coordinate_space === "world" &&
+        ((region?.kind === "negative" && keys.length === 0) ||
+         ((region?.kind || "modifier") === "modifier" && keys.length === 1 &&
+          keys[0] === "sparse_infill_density"));
+    })();
+  const anycubicIndependentSupportReady = anycubicIndependentSupportQualified &&
+    activeEngineVersion === "2.0.0.7" && requiredMultiSlots.length === 4 &&
+    objects.length === 2 && objects.some(item => item.support_paint?.regions?.length) &&
+    objects.every(item => item.colour_paint?.version === 2 && item.colour_paint?.regions?.length &&
+      (!item.support_paint?.regions?.length || (item.support_paint.version === 2 &&
+        item.support_paint.regions.length === 1 && item.support_paint.regions.every(region => region.slot === 0))) &&
+      !item.seam_paint?.regions?.length && !item.fuzzy_skin_paint?.regions?.length &&
+      !item.variable_layer_profile?.bands?.length && !item.modifier_volumes?.length &&
+      !item.negative_volumes?.length && !Object.keys(item.process_overrides || {}).length &&
+      Math.abs(Number(item.rotation_deg || 0)) < .000001 &&
+      Math.abs(Number(item.z_mm || 0)) < .000001 &&
+      Math.abs(Number(item.scale_percent ?? 100) - 100) < .000001 &&
+      (item.scale_xyz_percent || [100, 100, 100]).every(v => Math.abs(Number(v) - 100) < .000001) &&
+      (item.rotation_xyz_deg || [0, 0]).every(v => Math.abs(Number(v)) < .000001));
+  const anycubicMultiReady = activeEngine === "anycubicslicernext" &&
+    (activeEngineVersion === "2.0.0.7" || anycubicNative3mfQualified) &&
+    nativeMultiMaterialBaseReady && (requiredMultiSlots.length <= 4 ||
+      (anycubicExpandedMaterialsQualified && requiredMultiSlots.length <= (anycubicFullMaterialsQualified ? 16 : 8) &&
+        objects.every(item => !item.modifier_volumes?.length &&
+          !Object.keys(item.process_overrides || {}).length &&
+          !item.colour_paint?.regions?.length && !Object.keys(item.colour_paint?.faces || {}).length &&
+          !item.support_paint?.regions?.length && !item.seam_paint?.regions?.length &&
+          !item.fuzzy_skin_paint?.regions?.length && !item.variable_layer_profile?.bands?.length))) &&
+    objects.length >= 1 && objects.length <= (anycubicFullMaterialsQualified && requiredMultiSlots.length > 8 ? 16 : 12) && !flushSettings &&
+    objects.every(item => (!item.modifier_volumes?.length || anycubicPaintedRegionReady) &&
+      !Object.keys(item.colour_paint?.faces || {}).length &&
+      (item.colour_paint?.regions || []).every(region => {
+        const swatch = item.colour_paint?.palette?.[region.slot];
+        return swatch && String(swatch.printer_id) === String(printerId) &&
+          requiredMultiSlots.includes(String(swatch.slot_id));
+      })) &&
+    (objects.length === 1 || anycubicIndependentSupportReady || !objects.some(item =>
+      item.support_paint?.regions?.length || item.seam_paint?.regions?.length ||
+      item.fuzzy_skin_paint?.regions?.length || item.variable_layer_profile?.bands?.length) ||
+      ((activeEngineVersion === "2.0.0.7" || anycubicNative3mfQualified) &&
+        objects.length === 2 && objects.every(item =>
+        item.colour_paint?.regions?.length && !item.support_paint?.regions?.length &&
+        (!Object.keys(item.process_overrides || {}).length || anycubicObjectInfillReady)) &&
+        (!anycubicIndependentLayers ||
+         String(processOverrides.enable_prime_tower ?? "") === "0")));
+  const multiMaterialReadyForExport = anycubicMultiReady || snapmakerMultiReady || snapmakerPaintReady ||
     activeEngine === "orcaslicer"
     && assignedSlots.length === objects.length
     && assignedSlots.every(slot => String(slot.printer_id) === String(printerId))
@@ -1405,6 +1488,8 @@ export default function SlicerPrepareWorkspace({
   const paintingRoutingNotice = hasPaintedColours && !paintedNativeReady
     ? activeEngine === "prusaslicer"
       ? "Prusa native colour painting needs a selected MMU or XL printer profile, an owned filament preset for each reported tool, an exact painted-swatch mapping and qualified native paint geometry. Check Prusa native tools."
+      : activeEngine === "anycubicslicernext"
+      ? "Anycubic native colour painting needs two to four assigned logical material tools, an official native preset for each, and a qualifying owned 3MF source. Four-colour and supported seam/fuzzy/layer combinations have software G-code evidence; two independently two-colour models with manual enforcer patches have scoped offline evidence on 2.0.0.7; other support combinations and physical ACE feeder mapping remain separate."
       : !(activeEngine === "orcaslicer") && activeEngine !== "crealityprint"
       ? "Native multi-colour slicing is not verified for this engine and version."
       : paintedObjectsWithoutBase.length
@@ -1641,6 +1726,7 @@ export default function SlicerPrepareWorkspace({
             {nativeProcessLoading && <p role="status">Reading native process settings…</p>}
             {nativeProcessError && <p role="alert" className="integrationError">{nativeProcessError}</p>}
             {snapmakerIndependentLayers && group === "Multifilament" && <p role="status">Prime tower is disabled for this slice: Snapmaker Orca requires matching object layer schedules. Your saved process preference is retained.</p>}
+            {anycubicIndependentLayers && group === "Multifilament" && <p role="status">Anycubic two-model layer schedules differ. Set Enable prime tower to Off in Process settings before slicing. MakerVault will not change your saved process setting automatically.</p>}
             {nativeSections.map(section => (
               <div key={section} className="slicerNativeSettingSection">
                 <h5>{section}</h5>
@@ -2646,7 +2732,12 @@ export default function SlicerPrepareWorkspace({
           </div>,document.body)}
           <p role="status">{materialMessage}</p>
           {slotOfficialError && <p role="alert">{slotOfficialError}</p>}
-          {activeEngine === "snapmakerorca" ? <div><p>Independent toolheads use native Prime volume and Enable prime tower in Process settings, not a shared-nozzle flushing matrix.</p>{flushSettings && <button type="button" disabled={!canEdit || busy} onClick={()=>onFlushSettingsChange?.(null)}>Clear incompatible flushing settings</button>}</div> : <SlicerFlushVolumes slots={liveMaterials} value={flushSettings}
+          {activeEngine === "snapmakerorca" ? <div><p>Independent toolheads use native Prime volume and Enable prime tower in Process settings, not a shared-nozzle flushing matrix.</p>{flushSettings && <button type="button" disabled={!canEdit || busy} onClick={()=>onFlushSettingsChange?.(null)}>Clear incompatible flushing settings</button>}</div> :
+          activeEngine === "anycubicslicernext" ? <div>
+            <p>Anycubic Slicer Next calculates purge amounts from native filament colours. Manual directional flushing and flush multipliers are not yet verified by real G-code effects, so MakerVault preserves the original native process rather than silently ignoring your requested amounts. Prime tower placement is controlled separately.</p>
+            {flushSettings && <button type="button" disabled={!canEdit || busy}
+              onClick={()=>onFlushSettingsChange?.(null)}>Clear unverified custom flushing</button>}
+          </div> : <SlicerFlushVolumes slots={liveMaterials} value={flushSettings}
             processProfileId={selectedProfiles?.process_id} engine={activeEngine}
             assignedSlotIds={requiredMultiSlots}
             onChange={onFlushSettingsChange} disabled={!canEdit || busy} />}
@@ -2732,6 +2823,8 @@ export default function SlicerPrepareWorkspace({
           onLocalAssetsChange={onLocalAssetsChange} onPlateIssuesChange={onPlateIssuesChange} validationRefreshKey={validationRefreshKey} objects={objects} onChange={updatePlate}
           primeTower={primeTower} onPrimeTowerChange={onPrimeTowerChange}
           primeTowerEnabled={((["orcaslicer","crealityprint"].includes(activeEngine)) ||
+            (activeEngine==="anycubicslicernext" &&
+              (activeEngineVersion==="2.0.0.7" || anycubicNativeTowerQualified)) ||
             (activeEngine==="snapmakerorca" &&
               (snapmakerMultiReady || snapmakerPaintReady))) &&
             requiredMultiSlots.length>1 &&

@@ -20,7 +20,8 @@ def audit_snapmaker_painted_model(gcode, source, *, bed_width, bed_depth, expect
 
 
 def audit_snapmaker_painted_plate(gcode, sources, tools_by_model, *, bed_width, bed_depth,
-                                  max_native_tools=4, require_exclusive_tools=False):
+                                  max_native_tools=4, require_exclusive_tools=False,
+                                  support_columns=None):
     if (type(max_native_tools) is not int or max_native_tools not in (4, 16)
             or type(require_exclusive_tools) is not bool):
         raise MaterialGcodeAuditError("Invalid native source-local tool audit configuration.")
@@ -41,6 +42,18 @@ def audit_snapmaker_painted_plate(gcode, sources, tools_by_model, *, bed_width, 
             raise MaterialGcodeAuditError("Painted source footprint is invalid.")
         footprints.append(bounds)
         counts.append(dict.fromkeys(tools, 0))
+    if support_columns is not None:
+        # This mode is only used for the two-model Anycubic manual-support
+        # contract. Reject touching/overlapping source footprints; ambiguity
+        # must never hide deposition on an unpainted neighbour.
+        if len(footprints) != 2 or len(support_columns) != 2 or not any(support_columns):
+            raise MaterialGcodeAuditError("Invalid independent support audit configuration.")
+        a, b = footprints
+        if min(a[1], b[1]) + .5 >= max(a[0], b[0]) and min(a[3], b[3]) + .5 >= max(a[2], b[2]):
+            raise MaterialGcodeAuditError("Independent support source footprints overlap.")
+    support_counts = [0] * len(footprints)
+    support_leaks = 0
+    role = ""
     unexpected = 0
     tool = None
     absolute_e = True
@@ -54,7 +67,12 @@ def audit_snapmaker_painted_plate(gcode, sources, tools_by_model, *, bed_width, 
         for raw_line in io.BytesIO(gcode):
             if len(raw_line)>16384:
                 raise MaterialGcodeAuditError("U1 native G-code line exceeds source limits.")
-            line=raw_line.decode("utf-8").partition(";")[0].strip().upper()
+            code, _, note = raw_line.decode("utf-8").partition(";")
+            if support_columns is not None:
+                note = note.strip().lower()
+                if note.startswith(("type:", "feature:")):
+                    role = note.partition(":")[2].strip()
+            line=code.strip().upper()
             if not line:
                 continue
             matched=_TOOL.fullmatch(line)
@@ -96,17 +114,33 @@ def audit_snapmaker_painted_plate(gcode, sources, tools_by_model, *, bed_width, 
             # Both segment endpoints must lie in the actual deposited model
             # bounding region. This excludes far-away prime tower paths.
             matches = []
-            for (xmin, xmax, ymin, ymax, zmin, zmax), count in zip(footprints, counts):
+            for index, (xmin, xmax, ymin, ymax, zmin, zmax) in enumerate(footprints):
                 if (xmin-.25 <= prev["X"] <= xmax+.25 and
                         xmin-.25 <= xyz["X"] <= xmax+.25 and
                         ymin-.25 <= prev["Y"] <= ymax+.25 and ymin-.25 <= xyz["Y"] <= ymax+.25 and
                         zmin <= xyz["Z"] <= zmax+.5 and
                         (prev["X"] != xyz["X"] or prev["Y"] != xyz["Y"])):
-                    matches.append(count)
+                    matches.append(index)
+            if support_columns is not None and role in (
+                    "support", "support interface", "support material", "support material interface"):
+                # Account for support separately, never use it to prove a
+                # model's wall colours. Other toolpaths keep their strict audit.
+                for index in matches:
+                    columns = support_columns[index]
+                    if not columns:
+                        support_leaks += 1
+                    elif any(xyz["Z"] < bottom-.05 and
+                             all(left-.25 <= point["X"] <= right+.25 and
+                                 front-.25 <= point["Y"] <= back+.25
+                                 for point in (prev, xyz))
+                             for left, right, front, back, bottom, _ in columns):
+                        support_counts[index] += 1
+                continue
             # Do not credit ambiguous paths between adjacent footprints.
             if len(matches) == 1:
-                if tool in matches[0]:
-                    matches[0][tool] += 1
+                if tool in counts[matches[0]]:
+                    if support_columns is None or role in ("inner wall", "outer wall", "overhang wall", "external perimeter", "perimeter"):
+                        counts[matches[0]][tool] += 1
                 elif require_exclusive_tools:
                     unexpected += 1
     except UnicodeDecodeError:
@@ -115,6 +149,9 @@ def audit_snapmaker_painted_plate(gcode, sources, tools_by_model, *, bed_width, 
     # rotated and vertically separated sources can have overlapping boxes.
     # Count only exclusive positive extrusion evidence, never an ambiguous
     # move inside multiple boxes. Every assigned source/tool must still pass.
+    if support_columns is not None and (support_leaks or any(
+            columns and hits < 20 for columns, hits in zip(support_columns, support_counts))):
+        raise MaterialGcodeAuditError("Native support was missing beneath an enforcer or leaked onto an unpainted model.")
     if require_exclusive_tools and unexpected:
         raise MaterialGcodeAuditError(
             "Native material output deposited a foreign tool inside a source model.")
