@@ -1079,7 +1079,8 @@ def probe_regions(home,machine,process,filament,version):
                 raw=(work/"output.gcode").read_bytes()
                 print("Anycubic region native acceptance:",label,result["status"],len(raw),flush=True)
                 from slicer_worker.anycubic_material_audit import audit_region_cube
-                geometry = audit_region_cube(raw,negative=negative)
+                geometry = audit_region_cube(
+                    raw, negative=negative, contained=contained)
                 print("Anycubic region deposition proof:",label,geometry,flush=True)
                 if contained and not negative and geometry["interior_mm"] <= 100:
                     raise WorkerError("Contained positive modifier did not generate regional extrusion.")
@@ -1152,7 +1153,7 @@ def probe_colour_negative_region(home, machine, process, filaments, version):
             materials = verify_painted_cube_tool_regions(raw)
             # Preserve quantitative evidence even when the cutter fails:
             # a native CLI can report success yet deposit inside a hole.
-            negative = audit_region_cube(raw, negative=False)
+            negative = audit_region_cube(raw, negative=False, contained=True)
             negative_ok = negative["interior_mm"] <= 0.1
             print("Anycubic painted negative native toolpaths:",
                   receipt["status"], materials, negative,
@@ -1196,7 +1197,7 @@ def probe_colour_modifier_regions(home, machine, process, filaments, version):
                                    anycubic_modifier_colour_research=True)
                 raw = (work/"output.gcode").read_bytes()
                 painted = verify_painted_cube_tool_regions(raw)
-                region = audit_region_cube(raw, negative=False)
+                region = audit_region_cube(raw, negative=False, contained=True)
                 evidence[density] = region["interior_mm"]
                 print("Anycubic painted modifier native toolpaths:",
                       density, receipt["status"], painted, region, flush=True)
