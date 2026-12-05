@@ -8,6 +8,7 @@ from unittest.mock import patch
 from slicer_worker.anycubic_official_distribution import (
     INDEX_URL, _open_exact, official_anycubic_releases,
     discover_official_anycubic_versions, download_official_anycubic_deb,
+    copy_verified_official_anycubic_cache,
 )
 from slicer_worker.anycubic_release_index import AnycubicReleaseIndexError
 
@@ -92,3 +93,40 @@ class AnycubicOfficialDistributionTests(TestCase):
                 with self.assertRaises(AnycubicReleaseIndexError):
                     download_official_anycubic_deb(release, target, lambda _: None)
             self.assertFalse(target.exists())
+
+    def test_official_digest_scoped_cache_recovers_cdn_403_without_third_party(self):
+        import hashlib
+        raw = b"exact-anycubic-original-deb"
+        digest = hashlib.sha256(raw).hexdigest()
+        release = official_anycubic_releases(stanza(
+            "2.0.0.7", digest=digest, size=len(raw)))[0]
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "official-anycubic-cache"
+            output = Path(tmp) / "downloaded.deb"
+            self.assertFalse(copy_verified_official_anycubic_cache(
+                release, folder, output, lambda _: None))
+            self.assertFalse(output.exists())
+            folder.mkdir()
+            cached = folder / (digest + ".deb")
+            cached.write_bytes(raw)
+            self.assertTrue(copy_verified_official_anycubic_cache(
+                release, folder, output, lambda _: None))
+            self.assertEqual(output.read_bytes(), raw)
+            output.unlink()
+            cached.write_bytes(b"tampered" + raw)
+            with self.assertRaises(AnycubicReleaseIndexError):
+                copy_verified_official_anycubic_cache(
+                    release, folder, output, lambda _: None)
+            self.assertFalse(output.exists())
+            cached.unlink()
+            cached.symlink_to(Path(tmp) / "untrusted.deb")
+            with self.assertRaises(AnycubicReleaseIndexError):
+                copy_verified_official_anycubic_cache(
+                    release, folder, output, lambda _: None)
+            cached.unlink()
+            cached.write_bytes(raw)
+            with self.assertRaises(AnycubicReleaseIndexError):
+                copy_verified_official_anycubic_cache(
+                    {**release, "bundle_url": "https://unofficial.invalid/fake.deb"},
+                    folder, output, lambda _: None)
+            self.assertFalse(output.exists())
