@@ -153,8 +153,14 @@ def audit_variable_layer_cube(raw, *, x_offset=0, reversed_bands=False):
     return report
 
 
-def audit_region_cube(raw, *, negative):
-    """Count extrusion length wholly inside the cutter and surrounding model."""
+def audit_region_cube(raw, *, negative, contained=False):
+    """Count extrusion in the native fixture's actual cutter volume.
+
+    The contained painted-negative diagnostic deliberately leaves a solid
+    2 mm top/bottom cap. Those layers MUST print and cannot be counted as
+    failed cutout material merely because their XY coordinates overlap the
+    cutter. The original through-cut (uncontained) audit is unchanged.
+    """
     import math
     inside = outside = 0.0
     for a,b,_ in deposited_segments(raw):
@@ -175,7 +181,13 @@ def audit_region_cube(raw, *, negative):
                 else:
                     t,u=sorted(((low-a[axis])/d,(high-a[axis])/d))
                     lo,hi=max(lo,t),min(hi,u)
-            inside += max(0,hi-lo)*length
+            # Contained source volume spans Z=2..18. Sample well inside
+            # its vertical walls, excluding top/bottom caps and interface
+            # deposition which are legitimately solid in the source model.
+            if not contained or 2.25 <= b[2] <= 17.75:
+                inside += max(0,hi-lo)*length
+    if type(contained) is not bool:
+        raise WorkerError("Invalid Anycubic regional cutter geometry mode.")
     if outside < 100 or (negative and inside > 0.1):
         raise WorkerError("Anycubic region deposition did not satisfy fixture geometry.")
     return {"interior_mm":round(inside,3),"model_mm":round(outside,3)}
