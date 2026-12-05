@@ -27,6 +27,21 @@ The source reconstruction workflow [passed for both versions](https://github.com
 The [source publication workflow](../../.github/workflows/orca-source-publish.yml) provides a controlled source-only release after review. Run source review on main, inspect the dependency-source and notice inventory, record a public review, and then dispatch publication. Verify unauthenticated downloads and checksums before recording the durable release URL here. This does not change the existing binary release or GHCR image.
 
 
+## How the reviewed source will be published
+
+**Publication is not automatic on every MakerVault app release.** The publishing workflow is a maintainer-approved, source-only action and never rebuilds or changes installed engine binaries.
+
+1. Complete the dependency/linkage and artwork/notice audit for both existing binaries and the inherited 2.5.0 GHCR image. Record a publicly accessible approval/review note. A passing archive-generation check alone does not constitute approval.
+2. Merge the reviewed licensing/source workflow into `main` when its PR acceptance requirements are met. On `main`, dispatch **Review Orca source archives** and verify both matrix jobs succeeded. Record that review run's numeric ID.
+3. From GitHub **Actions → Publish reviewed Orca source archives → Run workflow**, choose `main`, enter `PUBLISH-REVIEWED-ORCA-SOURCE`, the successful `main` review run ID and the public GitHub review-record URL. Only the maintainer-approved job has release-write permission; the explicit confirmation and `main` guard must both pass.
+4. The publisher verifies the run identity, source archive checksums, both exact upstream and distributed-binary identities, source/notice manifests, pinned FFmpeg/CPython/pip/static-dependency sources, and all pinned Ubuntu distro sources. It refuses to replace an existing source release.
+5. It creates **`orca-reviewed-source-mv1`**, a dedicated **source-only** GitHub release containing separate `orca-2.5.0-mv1-source-review.tar.gz` and `orca-2.5.3-mv1-source-review.tar.gz` assets with their respective `.sha256` files. It verifies both archives again from unauthenticated GitHub release download URLs before updating the existing 2.5.3 binary release notes.
+6. Confirm the release remains public and reachable without login; preserve the release and its downloadable source for existing 2.5.0 GHCR recipients as well as 2.5.3 users. Link the source release from this document, the binary release and any runtime/engine distribution guidance. For subsequent modified binaries, repeat the audit with their exact corresponding source and **a new** immutable source-release identity; do not overwrite these historical assets.
+
+After successful publication the intended source page is
+`https://github.com/gavrd7/MakerVault/releases/tag/orca-reviewed-source-mv1`.
+**That is a planned URL until the release is actually published.** Do not present it as available, or say that a temporary GitHub Actions artifact satisfies source availability. The user-facing engine installer continues obtaining the separately approved native binaries; source downloads are optional for normal installation.
+
 ## Distributed binary dependency inventory
 
 The [binary distribution audit](../../.github/workflows/orca-binary-dependency-audit.yml) checks the actual 2.5.0 AppImage inherited from the immutable GHCR worker image and the separately released 2.5.3 AppImage against their recorded SHA-256 digests. It extracts each AppImage and records shipped paths, shared-library candidates, licence/notice candidates and file checksums. This avoids conflating source-tree dependencies with libraries distributed in the executable.
