@@ -30,9 +30,14 @@ def anycubic_native_3mf_qualified(version, *, status=None, required_features=())
     # later versions need exact binary receipts for every feature requested.
     if version == "2.0.0.7":
         return True
-    from slicer_worker.engine_compatibility_qualification import FEATURES
     if (not isinstance(required_features, (tuple, list, frozenset))
-            or not set(required_features).issubset(FEATURES)
+            or not set(required_features).issubset({
+                "single_material_gcode", "multi_material_gcode",
+                "colour_painting", "seam_painting", "support_painting",
+                "fuzzy_painting", "variable_layers", "positive_modifiers",
+                "negative_volumes", "combined_features", "prime_tower_position",
+                "flush_volume_effect", "printer_submission",
+            })
             or not isinstance(version, str) or not VERSION.fullmatch(version)):
         return False
     try:
