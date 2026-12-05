@@ -195,7 +195,7 @@ def probe_eight_virtual_tools(home, machine, process, candidates, version):
     """
     from slicer_worker.anycubic_material_audit import audit_kobra_x_four_object_deposition
     passed = {}
-    for count in (5, 8):
+    for count, tower_disabled in ((5, False), (8, False), (5, True), (8, True)):
         colours = [candidates[i % len(candidates)] for i in range(count)]
         with tempfile.TemporaryDirectory(prefix="anycubic-virtual-") as scratch:
             work = Path(scratch)
@@ -207,6 +207,8 @@ def probe_eight_virtual_tools(home, machine, process, candidates, version):
                        if name.startswith("filament-") else
                        virtual_tool_probe_preset(preset, 0)
                        if name == "filament" else resolved_test_preset(preset))
+                if name == "process" and tower_disabled:
+                    doc["enable_prime_tower"] = "0"
                 (work/(name+".json")).write_text(
                     json.dumps(doc,ensure_ascii=False))
             try:
@@ -218,11 +220,11 @@ def probe_eight_virtual_tools(home, machine, process, candidates, version):
                 proof = audit_kobra_x_four_object_deposition(
                     raw,grid_rows=2,tool_count=count)
                 print("Anycubic virtual material model-local deposition:",
-                      count,receipt["status"],proof,flush=True)
-                passed[count] = True
+                      count,"tower disabled:",tower_disabled,receipt["status"],proof,flush=True)
+                passed[(count, tower_disabled)] = True
             except (WorkerError,OSError,ValueError) as exc:
                 print("Anycubic virtual material rejection:",
-                      count,type(exc).__name__,str(exc)[:220],flush=True)
+                      count,"tower disabled:",tower_disabled,type(exc).__name__,str(exc)[:220],flush=True)
                 # Native result metadata is authored by the test executable in
                 # a private scratch directory, not forwarded to application users.
                 result = work/"orca-output"/"result.json"
@@ -235,9 +237,9 @@ def probe_eight_virtual_tools(home, machine, process, candidates, version):
                                               if k in doc},ensure_ascii=True)[:600],flush=True)
                     except (ValueError,UnicodeError,OSError):
                         pass
-                passed[count] = False
-    print("Anycubic virtual tool native acceptance by count:",passed,flush=True)
-    return passed
+                passed[(count, tower_disabled)] = False
+    print("Anycubic virtual tool native acceptance by count/tower disabled:",passed,flush=True)
+    return {count: passed[(count, False)] for count in (5, 8)}
 
 
 def painted_cube_project(*, semantic=None, layers=False):
@@ -897,21 +899,23 @@ def probe_flush_matrix_controls(home, machine, process, candidates, version):
         audit_wipe_tower_footprint, audit_stationary_flush_extrusion,
     )
     process_effect_verified = False
-    for placement in ("process", "project"):
-        if placement == "project" and process_effect_verified:
+    for placement in ("process", "project", "purge-in-tower"):
+        if placement != "process" and process_effect_verified:
             break
         measurements = {}
         for flush in (80, 260):
             with tempfile.TemporaryDirectory(prefix="anycubic-flush-") as scratch:
                 work = Path(scratch)
                 (work / "input.3mf").write_bytes(project_four_tools())
-                if placement == "project":
+                if placement != "process":
                     (work / "anycubic-flush-matrix-research.marker").write_bytes(b"v1")
                 for name, preset in (("printer", machine), ("process", process),
                                      ("filament", candidates[0]),
                                      *((f"filament-{i}", p)
                                        for i, p in enumerate(candidates))):
                     doc = resolved_test_preset(preset)
+                    if name == "printer" and placement == "purge-in-tower":
+                        doc["purge_in_prime_tower"] = "1"
                     if name == "process":
                         doc["flush_volumes_matrix"] = [
                             str(0 if i == j else flush)
@@ -926,7 +930,7 @@ def probe_flush_matrix_controls(home, machine, process, candidates, version):
                         home / "squashfs-root/AppRun", work,
                         native_family="anycubic", anycubic_project_version=version,
                         experimental_no_arrange=True, timeout_seconds=140,
-                        anycubic_flush_matrix_research=placement == "project")
+                        anycubic_flush_matrix_research=placement != "process")
                     raw = (work / "output.gcode").read_bytes()
                     verify_multi_material_output(raw, {0, 1, 2, 3})
                     audit_kobra_x_four_object_deposition(raw)
@@ -959,7 +963,7 @@ def probe_flush_matrix_controls(home, machine, process, candidates, version):
         if placement == "process":
             process_effect_verified = effect
         else:
-            print("Anycubic project-embedded matrix effect is research-only.",
+            print("Anycubic alternate matrix effect is research-only:", placement,
                   "It does not authorize user flush overrides.", flush=True)
     return process_effect_verified
 

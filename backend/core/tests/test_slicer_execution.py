@@ -321,6 +321,37 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
         with self.assertRaisesRegex(SlicerExecutionError, "multi-material"):
             _validate_plate_execution(job)
 
+    @patch("core.slicer_execution.plan_native_multimaterial",
+           return_value=("single_nozzle_changer", dict(zip("abcd", range(4))), ()))
+    def test_anycubic_independent_two_colour_support_admission(self, plan):
+        from types import SimpleNamespace
+        printer = "12345678-1234-1234-1234-123456789abc"
+        mask = {"version": 2, "signature": "2:abcd",
+                "regions": [{"slot": 0, "patches": [{"face": 0,
+                    "polygon": [[0, 0, 10], [4, 0, 10], [0, 4, 10]]}]}]}
+        def model(base, paint, x):
+            return {"instance_id": base, "asset_id": "source", "x_mm": x, "y_mm": 0,
+                    "rotation_deg": 0, "scale_percent": 100,
+                    "material_slot": {"slot_id": base, "printer_id": printer, "slot_index": 0},
+                    "colour_paint": {**mask, "palette": [
+                        {"color": "#123456", "label": paint, "printer_id": printer,
+                         "slot_id": paint, "slot_index": 1}]}}
+        a, b = model("a", "b", -40), model("c", "d", 40)
+        job = SimpleNamespace(engine="anycubicslicernext", engine_version="2.0.0.7",
+                              settings={"multi_material_test": True},
+                              printer_id=printer, filament_profile_id="filament",
+                              printer_profile_id="profile", printer_profile=SimpleNamespace())
+        for first, second in ((True, False), (False, True), (True, True)):
+            job.settings["plate_objects"] = [{**row, **({"support_paint": mask} if selected else {})}
+                for row, selected in zip((a, b), (first, second))]
+            self.assertTrue(_validate_plate_execution(job))
+        plan.return_value = ("single_nozzle_changer", {"a":0, "b":1, "c":2, "d":1}, ())
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
+        job.settings["plate_objects"] = [{**a, "support_paint": mask, "rotation_deg":90}, b]
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
+
     @patch("core.slicer_execution.trusted_plate_dimensions", return_value=(220, 220))
     @patch("core.slicer_execution.plan_native_multimaterial",
            return_value=("single_nozzle_changer",

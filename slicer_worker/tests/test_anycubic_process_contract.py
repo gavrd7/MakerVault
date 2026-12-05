@@ -73,3 +73,23 @@ class AnycubicSemanticProcessWorkerContract(TestCase):
                 painted_project(seam="4"), b'{"seam_position":"aligned"}')
         with self.assertRaises(WorkerError):
             validate_anycubic_semantic_process(b"not a 3mf", b"{}")
+
+    def test_two_model_independent_support_requires_exact_native_shape(self):
+        from scripts.probe_anycubic_kobra_x_3mf import two_painted_support_models_project
+        process = {"enable_support": "1", "support_type": "normal(manual)",
+                   "support_on_build_plate_only": "0"}
+        for first, second in ((True, False), (False, True), (True, True)):
+            project = two_painted_support_models_project(
+                enforcer=first, second_enforcer=second)
+            self.assertEqual(validate_anycubic_semantic_process(
+                project, json.dumps(process).encode(), native_tool_count=4)
+                ["native_semantic_channels"], ("paint_supports",))
+            for kwargs in ({"version": "2.0.0.8", "native_tool_count": 4},
+                           {"native_tool_count": 3}):
+                with self.assertRaises(WorkerError):
+                    validate_anycubic_semantic_process(
+                        project, json.dumps(process).encode(), **kwargs)
+            with self.assertRaises(WorkerError):
+                validate_anycubic_semantic_process(
+                    project, json.dumps({**process, "support_on_build_plate_only": "1"}).encode(),
+                    native_tool_count=4)

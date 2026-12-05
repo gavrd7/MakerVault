@@ -38,7 +38,7 @@ original Anycubic CLI.
 | Variable layer heights | `Metadata/layer_config_ranges.xml`, native per-object `layer_height` | Exact single upright/unscaled source; output now uses real positive-extrusion Z-step validation rather than `;LAYER_CHANGE` comments |
 | Positive/negative modifiers | Native 3MF component `modifier_part` and negative part metadata, common source-verified volume exporter | Single-material native component fixtures; below-bed and unverified multi-material combinations remain restricted |
 | Prime tower position | Native `wipe_tower_x`, `wipe_tower_y` through common profile mapping | Independent actual tower-deposition relocation A/B; version-specific qualification |
-| Directional flushing | `flush_volumes_matrix` in native process/project settings | Native CLI can recompute matrix from selected colours. Research-only process-versus-3MF A/B; no production manual override until measured effect and per-job audit |
+| Directional flushing | `flush_volumes_matrix` in native process/project settings | Native CLI can recompute matrix from selected colours. Research-only process-versus-3MF A/B and purge-in-tower comparison; recorded matrix alone is not evidence of changed deposition; no production manual override until measured effect and per-job audit |
 | Printer submission / ACE addressing | Existing MakerVault printer connection protocols, not CLI catalogue IDs | Physical routing remains independently unverified; offline colour/tool qualification is not feeder-address qualification |
 
 ## Feature-parity admission and research boundary

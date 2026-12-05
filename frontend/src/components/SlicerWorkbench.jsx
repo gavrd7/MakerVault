@@ -1190,6 +1190,21 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             (item.scale_xyz_percent||[100,100,100]).every(v=>Math.abs(Number(v)-100)<0.000001) &&
             (item.rotation_xyz_deg||[0,0]).every(v=>Math.abs(Number(v))<0.000001));
       })();
+    const anycubicIndependentSupport = form.engine_version==="2.0.0.7" &&
+      offlineMultiMaterial && (mode==="all"?projectPlates.map(p=>p.objects):[plateObjects])
+        .filter(models=>models.some(m=>m.support_paint?.regions?.length))
+        .every(models=>models.length===2 && models.every(item=>
+          item.colour_paint?.version===2 && item.colour_paint?.regions?.length &&
+          (!item.support_paint?.regions?.length || (item.support_paint.version===2 && item.support_paint.regions.length===1 &&
+            item.support_paint.regions.every(region=>region.slot===0))) &&
+          !item.seam_paint?.regions?.length && !item.fuzzy_skin_paint?.regions?.length &&
+          !item.variable_layer_profile?.bands?.length && !item.modifier_volumes?.length &&
+          !item.negative_volumes?.length && !Object.keys(item.process_overrides||{}).length &&
+          Math.abs(Number(item.rotation_deg||0))<0.000001 &&
+          Math.abs(Number(item.z_mm||0))<0.000001 &&
+          Math.abs(Number(item.scale_percent??100)-100)<0.000001 &&
+          (item.scale_xyz_percent||[100,100,100]).every(v=>Math.abs(Number(v)-100)<0.000001) &&
+          (item.rotation_xyz_deg||[0,0]).every(v=>Math.abs(Number(v))<0.000001)));
     if (sliceNow && projectPlates.some(plate=>plate.objects.some(item=>item.support_paint?.regions?.length)) &&
         !((form.engine==="orcaslicer") ||
           (form.engine==="anycubicslicernext" &&
@@ -1197,7 +1212,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
               entry.key==="anycubicslicernext" &&
               entry.installed_version===form.engine_version &&
               entry.native_3mf_reviewed===true)) &&
-            plateObjects.length===1) ||
+            (plateObjects.length===1 || anycubicIndependentSupport)) ||
           (form.engine==="elegooslicer" &&
             (elegooMultiSupport || elegooMultiSemantic || (plateObjects.length===1 &&
               (!offlineMultiMaterial || elegooCombinedSupport)))) ||
@@ -1205,7 +1220,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
            crealityMaterialTest && plateObjects.length===1 &&
            (plateObjects[0].colour_paint?.regions || []).length>0) ||
           (form.engine==="prusaslicer" && prusaNativeOffline))) {
-      setError("Native painted-support slicing requires a qualified engine and supported material configuration. Reviewed Anycubic versions currently support one painted source model, including qualified colour/variable-layer combinations; multi-model painted support requires separate qualification. Elegoo Slicer 1.5.3.5 supports its qualified single- and multi-model CANVAS combinations. Other mixed configurations remain unqualified.");
+      setError("Native painted-support slicing requires a qualified engine and supported material configuration. Reviewed Anycubic versions currently support one painted source model, including qualified colour/variable-layer combinations; Anycubic 2.0.0.7 additionally permits two upright, independently two-colour models with disjoint logical tools and manual enforcer patches only. Elegoo Slicer 1.5.3.5 supports its qualified single- and multi-model CANVAS combinations. Other mixed configurations remain unqualified.");
       return;
     }
     if (sliceNow && !offlineMultiMaterial && projectPlates.some(plate=>plate.objects.some(item=>

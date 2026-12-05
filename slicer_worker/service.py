@@ -705,7 +705,9 @@ def _decode_payload(payload):
         # Otherwise a valid archive could silently slice without the
         # requested support, seam or painted-only fuzzy effect.
         from .anycubic_process_contract import validate_anycubic_semantic_process
-        validate_anycubic_semantic_process(files["model"], files["process_profile"])
+        validate_anycubic_semantic_process(
+            files["model"], files["process_profile"], version=payload["engine_version"],
+            native_tool_count=len(files.get("filament_profiles") or []))
         if payload["engine_version"] != "2.0.0.7":
             # A newer vendor binary may have proven plain material
             # deposition but still fail negative cutouts or painted seams.
@@ -1314,7 +1316,7 @@ class Handler(BaseHTTPRequestHandler):
                     "unsupported-cli-option", "native-profile-load-failed", "engine-exited",
                     "native-project-settings-invalid", "native-project-load-failed",
                     "cli-validation-exit-238", "cli-validation-exit-239",
-                    "cli-print-validation-exit-205", "native-line-width-invalid",
+                    "cli-print-validation-exit-205", "native-line-width-invalid", "native-process-segfault",
                 }
                 reason = candidate if candidate in categories else "engine-exited"
             else:

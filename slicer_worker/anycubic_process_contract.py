@@ -15,7 +15,7 @@ from .runner import WorkerError
 CORE = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
 
 
-def validate_anycubic_semantic_process(model_bytes, process_bytes):
+def validate_anycubic_semantic_process(model_bytes, process_bytes, *, version="2.0.0.7", native_tool_count=None):
     """Require exact Orca-family process modes for any painted source facets.
 
     Caller must validate the bounded, source-generated 3MF before invocation;
@@ -27,6 +27,9 @@ def validate_anycubic_semantic_process(model_bytes, process_bytes):
         process = json.loads(process_bytes)
         with zipfile.ZipFile(io.BytesIO(model_bytes)) as archive:
             root = ET.fromstring(archive.read("3D/3dmodel.model"))
+            names = set(archive.namelist())
+            manifest = (ET.fromstring(archive.read("Metadata/model_settings.config"))
+                        if "Metadata/model_settings.config" in names else None)
     except (ValueError, KeyError, TypeError, UnicodeError, zipfile.BadZipFile,
             ET.ParseError) as exc:
         raise WorkerError("Invalid native Anycubic semantic source or process.") from exc
@@ -44,6 +47,37 @@ def validate_anycubic_semantic_process(model_bytes, process_bytes):
         return value[0] if isinstance(value, list) and len(value) == 1 else value
 
     if masks["paint_supports"]:
+        objects = root.findall("./" + CORE + "resources/" + CORE + "object")
+        build = root.findall("./" + CORE + "build/" + CORE + "item")
+        if len(build) > 1:
+            if (version != "2.0.0.7" or len(build) != 2 or len(objects) != 2
+                    or native_tool_count != 4 or masks["paint_supports"] != {"4"}
+                    or "Metadata/layer_config_ranges.xml" in names or manifest is None
+                    or masks["paint_seam"] or masks["paint_fuzzy_skin"]
+                    or any(not any(t.get("paint_color") for t in obj.iter(CORE+"triangle"))
+                           for obj in objects)
+                    or str(selected("support_on_build_plate_only")) != "0"):
+                raise WorkerError("Unqualified Anycubic independent two-model support process.")
+            states = {"4": 1, "8": 2, "0C": 3, "1C": 4}
+            by_id = {obj.get("id"): obj for obj in manifest.findall("object")}
+            selections = []
+            for obj in objects:
+                record = by_id.get(obj.get("id"))
+                metadata = list(record) if record is not None else []
+                if (len(metadata) != 1 or metadata[0].tag != "metadata"
+                        or metadata[0].get("key") != "extruder"
+                        or metadata[0].get("value") not in ("1", "2", "3", "4")):
+                    raise WorkerError("Anycubic independent support requires native base-tool assignments only.")
+                tools = {int(metadata[0].get("value"))}
+                for triangle in obj.iter(CORE+"triangle"):
+                    colour = triangle.get("paint_color")
+                    if colour is not None:
+                        if colour not in states:
+                            raise WorkerError("Invalid Anycubic independent support paint tool.")
+                        tools.add(states[colour])
+                selections.append(tools)
+            if any(len(tools) != 2 for tools in selections) or selections[0] & selections[1]:
+                raise WorkerError("Anycubic independent support requires two disjoint tools per model.")
         support_type = ("normal(auto)" if "8" in masks["paint_supports"]
                         else "normal(manual)")
         if (str(selected("enable_support")) not in ("1", "True")

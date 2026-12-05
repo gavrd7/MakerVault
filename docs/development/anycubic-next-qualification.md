@@ -23,15 +23,58 @@ path length, with the four assigned model-wall colours retained. The
 full combined-feature report now requires this independent result, four
 complete two-model colour/layer/tower legs, and all constituent effects.
 A failed individual effect yields a failed combined receipt instead of a
-contradictory report. This does not lift the production multi-model
-support restriction: source-local per-job support/colour auditing and
-publisher-binary qualification remain necessary. The distinct-layer
+contradictory report. A source-local production adapter now admits only 2.0.0.7 two-model
+manual enforcer plates with two disjoint logical tools per model, upright
+unscaled source transforms and one bounded horizontal support region per
+marked model. The
+worker verifies the actual four-tool 3MF, native manual support process
+and absence of unreviewed combinations. The backend requires tagged moving
+support extrusion beneath the marked source columns, no support in the
+unmarked neighbour, and both assigned wall tools per model before storing
+output. The official publisher-binary qualification gate is unchanged. The distinct-layer
 schedule with tower enabled still fails native validation 205.
 
 For future official versions, the editor capability endpoint now reports
 **each painted feature from its own exact-binary native receipt** rather
 than treating baseline native 3MF qualification as proof for every paint
 channel. The backend and worker independently check requested features.
+
+## Native regression follow-up (5 December 2026)
+
+The SHA-256-pinned community research 2.0.0.7 runtime independently reproduced
+4 logical tools (exit 0), 5 and 8 tools (SIGSEGV, exit -11), including 5/8
+with the prime tower disabled. Five tools also segfaulted when the native
+filament-map vector was expanded, Z-hop was disabled, or purge was moved
+into the prime tower. This rules out those isolated workaround hypotheses,
+not the vendor's exact internal fault. The last debug phase was auto-lift
+overhang detection; no native source-level stack trace was available.
+The worker now classifies a native segmentation fault distinctly and
+retains the two-to-four-tool production limit.
+
+The support adapter independently accepted each actual native leg (first
+only, second only, both), with 480 base and 157 painted wall moves per
+model. The per-job audit requires support in the selected underside
+columns and rejects tagged support deposition in the unmarked model.
+
+Manual directional matrix A/B: 80 and 260 mm³ appear in the G-code settings
+footer but both emit 6,251.8 mm tower XY path length and 860.8 mm stationary
+positive-E extrusion, with identical 237.541 mm of positive-E filament
+movement inside the tower footprint. Fully embedding native settings and omitting CLI
+profile overrides yielded identical paths and a default 280 mm³ matrix.
+Changing the matrix vector, native calculation flag, and machine
+multiplier did not alter the measured deposition. With the research-only
+`purge_in_prime_tower=1` machine setting, 40/60/80/100/120 mm³ requests
+emitted 6,455.31/4,599.45/3,098.35/3,197.67/3,125.51 mm of tower path
+respectively; measured tower positive-E filament lengths were
+245.263/174.537/117.897/121.578/118.800 mm. 160/200/260 exited 155. Stationary positive E remained
+860.8 mm in each successful leg. These path lengths are not a proof of
+volumetric purge or directional fidelity. Do not promote this alternate
+machine option or rewrite the vendor filament-switch macro. Manual flush
+controls stay blocked; the diagnostic now requires increasing total
+positive-E filament movement (diagnostic only) rather than treating any change as a successful A/B.
+
+These are local offline research measurements, not an official DEB
+acceptance receipt or physical print result.
 
 ## Current merge-readiness snapshot (4 December 2026)
 

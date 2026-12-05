@@ -37,32 +37,38 @@ class AnycubicNativeEffectEvidenceTests(TestCase):
 
     def test_real_native_flush_effect_requires_two_finite_differentials(self):
         controls = {
-            80: {"extrusion_length_mm": 300.0,
+            80: {"tower_positive_e_mm": 300.0,
                  "stationary_positive_e_mm": 25.0},
-            260: {"extrusion_length_mm": 300.0,
+            260: {"tower_positive_e_mm": 300.0,
                   "stationary_positive_e_mm": 25.0},
         }
         self.assertFalse(native_directional_flush_effect(controls))
         self.assertFalse(native_directional_flush_effect({
             **controls, 260: {
-                "extrusion_length_mm": 315.0,
+                "tower_positive_e_mm": 315.0,
                 "stationary_positive_e_mm": 25.0}}))
         self.assertTrue(native_directional_flush_effect({
             **controls, 260: {
-                "extrusion_length_mm": 330.0,
+                "tower_positive_e_mm": 330.0,
                 "stationary_positive_e_mm": 25.0}}))
         self.assertTrue(native_directional_flush_effect({
             **controls, 260: {
-                "extrusion_length_mm": 300.0,
+                "tower_positive_e_mm": 300.0,
                 "stationary_positive_e_mm": 50.0}}))
+        self.assertFalse(native_directional_flush_effect({
+            **controls, 260: {"tower_positive_e_mm": 200.0,
+                             "stationary_positive_e_mm": 25.0}}))
+        self.assertFalse(native_directional_flush_effect({
+            **controls, 260: {"tower_positive_e_mm": 325.0,
+                             "stationary_positive_e_mm": 0.0}}))
         for invalid in (
             {80: controls[80]},
-            {80: controls[80], 260: {"extrusion_length_mm": float("nan"),
+            {80: controls[80], 260: {"tower_positive_e_mm": float("nan"),
                                      "stationary_positive_e_mm": 25}},
-            {80: controls[80], 260: {"extrusion_length_mm": -10,
+            {80: controls[80], 260: {"tower_positive_e_mm": -10,
                                      "stationary_positive_e_mm": 25}},
-            {80: controls[80], 260: {"extrusion_length_mm": 500}},
-            {80: controls[80], 260: {"extrusion_length_mm": True,
+            {80: controls[80], 260: {"tower_positive_e_mm": 500}},
+            {80: controls[80], 260: {"tower_positive_e_mm": True,
                                      "stationary_positive_e_mm": 25}},
         ):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):

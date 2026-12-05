@@ -95,3 +95,36 @@ class AnycubicSourceLocalMaterialAuditTests(SimpleTestCase):
                 **{**self.kwargs,"version":"2.0.0.8"})
         with self.assertRaisesRegex(MaterialGcodeAuditError,"mappings"):
             audit_anycubic_native_plate(self.gcode(),self.sources,(0,4),**self.kwargs)
+
+    def test_independent_support_paths_cannot_pass_as_wall_colour_or_leak(self):
+        from core.slicer_snapmaker_paint_audit import audit_snapmaker_painted_plate
+        # Use the actual geometry bounds, then simulate separately tagged
+        # moving extrusion in the two source footprints.
+        columns = [[_bounds(self.sources[0], 220, 220)], []]
+        x, y, z = self.centres[0]
+        columns[0] = [(x-1, x+1, y-1, y+1, z+1, z+1)]
+        rows = ["G90", "M83"]
+        def deposit(tool, index, role):
+            x, y, z = self.centres[index]
+            rows.extend([f"T{tool}", f";TYPE:{role}", f"G0 X{x-.1} Y{y} Z{z}"])
+            rows.extend(f"G1 X{x+(.1 if i%2==0 else -.1)} Y{y} E0.18" for i in range(30))
+        for tool, index in ((0,0),(1,0),(2,1),(3,1)):
+            deposit(tool,index,"Outer wall")
+        wall_rows = list(rows)
+        def audit():
+            return audit_snapmaker_painted_plate(
+                ("\n".join(rows)+"\n").encode(), self.sources, [{0,1},{2,3}],
+                bed_width=220, bed_depth=220, require_exclusive_tools=True,
+                support_columns=columns)
+        with self.assertRaises(MaterialGcodeAuditError):
+            audit()
+        deposit(3,0,"Support interface")
+        self.assertEqual(len(audit()),2)
+        deposit(2,1,"Support")
+        with self.assertRaises(MaterialGcodeAuditError):
+            audit()
+        rows[:] = wall_rows
+        deposit(3,0,"Support")
+        deposit(3,0,"Outer wall")
+        with self.assertRaises(MaterialGcodeAuditError):
+            audit()

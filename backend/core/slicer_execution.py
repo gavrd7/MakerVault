@@ -573,7 +573,7 @@ def _validate_plate_execution(job):
     # seam/fuzzy facets and matching layer bands. Opposing layer schedules
     # also passed native source-local G-code audits with prime tower OFF;
     # require that exact explicit user setting rather than disable a tower
-    # behind the user's back. Support mixing remains unqualified.
+    # behind the user's back. Independent manual supports use a separate gate.
     from .slicer_snapmaker_adapter import independent_layer_schedules
     anycubic_group = (
         anycubic_qualified and len(objects) == 2 and settings.get("multi_material_test") is True
@@ -584,9 +584,14 @@ def _validate_plate_execution(job):
                 for row in objects)
         and (not independent_layer_schedules(objects)
              or (settings.get("process_overrides") or {}).get("enable_prime_tower") == "0"))
+    from .slicer_anycubic_native_process import qualified_two_model_support
+    anycubic_two_support = (
+        anycubic_qualified and job.engine_version == "2.0.0.7"
+        and settings.get("multi_material_test") is True
+        and qualified_two_model_support(objects))
     anycubic_painted_palette = (
         anycubic_qualified and settings.get("multi_material_test") is True
-        and (anycubic_group or (len(objects) == 1
+        and (anycubic_group or anycubic_two_support or (len(objects) == 1
              and bool((objects[0].get("colour_paint") or {}).get("regions")))))
     snapmaker_group = job.engine == "snapmakerorca" and 2 <= len(objects) <= 200
     if any(isinstance(item, dict) and isinstance(item.get("support_paint"), dict)
@@ -605,7 +610,7 @@ def _validate_plate_execution(job):
 
                                2 <= len(objects) <= 12)
         if ((len(objects) != 1 and not (
-                    prusa_multi_support or snapmaker_group or elegoo_multi_support or elegoo_multi_semantic)) or
+                    prusa_multi_support or snapmaker_group or elegoo_multi_support or elegoo_multi_semantic or anycubic_two_support)) or
                 (settings.get("multi_material_test") and
                  job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"}
                  and not (elegoo_combined_colour_support or anycubic_painted_palette))):
@@ -618,7 +623,7 @@ def _validate_plate_execution(job):
             except (ValueError, TypeError) as exc:
                 raise SlicerExecutionError(str(exc)) from exc
         for item in (objects if (
-                prusa_multi_support or snapmaker_group or elegoo_multi_support or elegoo_multi_semantic)
+                prusa_multi_support or snapmaker_group or elegoo_multi_support or elegoo_multi_semantic or anycubic_two_support)
                 else objects[:1]):
             overrides = item.get("process_overrides") or {}
             if overrides and job.engine != "snapmakerorca" and not (job.engine == "elegooslicer" and
@@ -932,6 +937,12 @@ def _validate_plate_execution(job):
                     raise ValueError(
                         "Native Elegoo CANVAS execution requires "
                         "a single-nozzle MMS printer.")
+            elif anycubic_two_support:
+                from .slicer_anycubic_native_process import validate_two_model_support_tools
+                topology, bindings, _palette = plan_native_multimaterial(job, settings=settings)
+                if topology != "single_nozzle_changer":
+                    raise ValueError("Anycubic painted supports require the native single-nozzle topology.")
+                validate_two_model_support_tools(objects, printer_id=job.printer_id, bindings=bindings)
             else:
                 # Preserve the existing planner call contract for the other
                 # engines; their admission tests may use independently mocked
@@ -939,7 +950,7 @@ def _validate_plate_execution(job):
                 # shape.
                 plan_native_multimaterial(job, settings=settings)
             trusted_plate_dimensions(job.printer_profile)
-        except (MaterialRoutingError, ValueError) as exc:
+        except (MaterialRoutingError, ValueError, KeyError, TypeError) as exc:
             raise SlicerExecutionError(str(exc)) from exc
         for item in objects:
             overrides = item.get("process_overrides") or {}
@@ -1547,7 +1558,7 @@ def process_queued_job(job_id):
                 # process settings. Previous code enabled support alone,
                 # so a saved seam/fuzzy mask could reach the CLI while its
                 # corresponding native process mode was never selected.
-                # Admission is still exact-version and single-source gated.
+                # Admission is exact-version and limited to the reviewed source shapes.
                 from .slicer_anycubic_native_process import map_anycubic_native_semantics
                 from .slicer_native_version_qualification import anycubic_native_3mf_qualified
                 try:

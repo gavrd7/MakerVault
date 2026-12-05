@@ -11,7 +11,7 @@ from .slicer_snapmaker_paint_audit import audit_snapmaker_painted_plate
 
 def audit_elegoo_canvas_plate(output, source_models, native_tool_indices, *,
                               bed_width, bed_depth, tool_bindings=None,
-                              printer_id=None):
+                              printer_id=None, support_columns=None):
     if (not isinstance(source_models, (list, tuple)) or
             not isinstance(native_tool_indices, (list, tuple)) or
             not 1 <= len(source_models) == len(native_tool_indices) <= 12):
@@ -52,4 +52,4 @@ def audit_elegoo_canvas_plate(output, source_models, native_tool_indices, *,
         expected.append(selected)
     return audit_snapmaker_painted_plate(
         output, source_models, expected, bed_width=bed_width, bed_depth=bed_depth,
-        max_native_tools=16, require_exclusive_tools=True)
+        max_native_tools=16, require_exclusive_tools=True, support_columns=support_columns)

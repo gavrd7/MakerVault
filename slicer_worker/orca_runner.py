@@ -556,7 +556,9 @@ def run_orca(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIME
                                "unrecognised keys omitted", ",".join(keys) if keys else "none")
             # Orca's CLI uses 238 for some project/config validation exits.
             # Preserve this as a diagnostic class, not a claim about the cause.
-            if reason == "engine-exited" and proc.returncode == 205:
+            if native_family == "anycubic" and proc.returncode in (-signal.SIGSEGV, 128 + signal.SIGSEGV):
+                reason = "native-process-segfault"
+            elif reason == "engine-exited" and proc.returncode == 205:
                 # Exit 205 can be a Print::validate rejection. Never infer
                 # the specific setting unless the captured output names it.
                 reason = "cli-print-validation-exit-205"

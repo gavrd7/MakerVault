@@ -130,7 +130,7 @@ def native_capabilities(engine, version, *, reviewed_anycubic_native=False,
                 "support extrusion. In an automatic-support A/B, blocking "
                 "both overhang wings removed both supports, while mixed "
                 "enforcer/blocker facets preserved the permitted wing. "
-                "Combined multi-model support remains unqualified."),
+                "Two upright, independently two-colour models with disjoint logical tools and manual enforcers have scoped offline support; other multi-model combinations remain unqualified."),
             "seam_paint": (
                 "Native seam-painted facets caused measured toolpath changes "
                 "with colour and variable layer heights. Precise per-face seam "

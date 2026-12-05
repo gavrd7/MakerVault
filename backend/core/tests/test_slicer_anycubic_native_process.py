@@ -85,3 +85,39 @@ class AnycubicNativeProcessMappings(TestCase):
         self.assertEqual(result["seam_position"], "random")
         self.assertEqual(result["fuzzy_skin"], "none")
         self.assertEqual(result["fuzzy_skin_thickness"], "0.25")
+
+    def test_two_model_manual_support_scope_and_disjoint_tool_assignment(self):
+        from core.slicer_anycubic_native_process import (
+            qualified_two_model_support, validate_two_model_support_tools,
+        )
+        printer = "12345678-1234-1234-1234-123456789abc"
+        mask = {"version": 2, "signature": "2:abcd",
+                "regions": [{"slot": 0, "patches": [{"face": 0,
+                    "polygon": [[0, 0, 10], [4, 0, 10], [0, 4, 10]]}]}]}
+        def model(base, paint):
+            return {"material_slot": {"slot_id": base},
+                    "colour_paint": {**mask, "palette": [
+                        {"color": "#123456", "label": paint, "printer_id": printer,
+                         "slot_id": paint, "slot_index": 1}]}}
+        a, b = model("a", "b"), model("c", "d")
+        bindings = dict(zip("abcd", range(4)))
+        for selected in ((True, False), (False, True), (True, True)):
+            objects = [{**row, **({"support_paint": mask} if painted else {})}
+                       for row, painted in zip((a, b), selected)]
+            self.assertTrue(qualified_two_model_support(objects))
+            self.assertEqual(validate_two_model_support_tools(
+                objects, printer_id=printer, bindings=bindings), [{0, 1}, {2, 3}])
+            native = json.loads(map_anycubic_native_semantics(
+                b'{}', objects, multi_model_qualified=True))
+            self.assertEqual(native["support_type"], "normal(manual)")
+            self.assertEqual(native["support_on_build_plate_only"], "0")
+            with self.assertRaises(ValueError):
+                validate_two_model_support_tools(objects, printer_id=printer,
+                    bindings={"a": 0, "b": 1, "c": 2, "d": 1})
+        self.assertFalse(qualified_two_model_support([a, b]))
+        for edit in ({"rotation_deg": 90}, {"modifier_volumes": [{}]},
+                     {"support_paint": {**mask, "regions": [
+                         {**mask["regions"][0], "slot": 1}]}},
+                     {"seam_paint": mask}, {"variable_layer_profile": {"bands": [{}]}}):
+            self.assertFalse(qualified_two_model_support(
+                [{**a, "support_paint": mask, **edit}, b]))

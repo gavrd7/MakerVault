@@ -205,8 +205,9 @@ def audit_wipe_tower_footprint(raw, *, x, y, radius=25):
         raise WorkerError("Invalid Anycubic tower audit target.")
     moves = 0
     length = 0.0
+    positive_e = 0.0
     z_levels = set()
-    for before, after, _ in deposited_segments(raw):
+    for before, after, delta in deposited_segments(raw):
         if (1 < after[2] < 20 and abs(before[2] - after[2]) < 1e-5
                 and x-radius <= before[0] <= x+radius
                 and y-radius <= before[1] <= y+radius
@@ -214,9 +215,11 @@ def audit_wipe_tower_footprint(raw, *, x, y, radius=25):
                 and y-radius <= after[1] <= y+radius):
             moves += 1
             length += math.dist(before[:2], after[:2])
+            positive_e += delta
             z_levels.add(round(after[2], 2))
     return {"positive_moves": moves, "extrusion_length_mm": round(length, 2),
-            "deposited_layers": len(z_levels)}
+            "deposited_layers": len(z_levels),
+            "tower_positive_e_mm": round(positive_e, 3)}
 
 
 def audit_stationary_flush_extrusion(raw):

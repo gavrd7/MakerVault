@@ -217,6 +217,11 @@ REASONS = {
         "The Creality native modifier project contains an invalid embedded profile "
         "vector or project settings structure. Inspect MakerVault's wrapper."
     ),
+    "native-process-segfault": (
+        "The native Anycubic slicer crashed (segmentation fault). No G-code was accepted. "
+        "Try a qualified plate with at most four logical materials; report repeat crashes "
+        "with the selected engine version and native profiles."
+    ),
     "engine-exited": (
         "The selected slicer exited without a recognised diagnostic. "
         "Review the isolated worker logs and native printer, filament and process compatibility."

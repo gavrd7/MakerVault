@@ -355,6 +355,22 @@ class OrcaRunnerTests(TestCase):
         self.assertEqual(str(error.exception), "OrcaSlicer CLI exited: engine-exited.")
         self.assertNotIn("not-for-logs", str(error.exception))
 
+    def test_anycubic_native_segfault_is_distinguished_from_config_rejection(self):
+        class FakeProcess:
+            def __init__(self, code):
+                self.stderr = io.BytesIO(b"private native output")
+                self.returncode = code
+            def wait(self, timeout=None):
+                return self.returncode
+        for status in (-11, 139):
+            with self.subTest(status=status), patch(
+                    "slicer_worker.orca_runner.orca_command", return_value=[str(self.binary)]), patch(
+                    "slicer_worker.orca_runner.anycubic_display_command", return_value=[str(self.binary)]), patch(
+                    "slicer_worker.orca_runner.anycubic_display_environment", return_value={}), patch(
+                    "slicer_worker.orca_runner.subprocess.Popen", return_value=FakeProcess(status)):
+                with self.assertRaisesRegex(WorkerError, "native-process-segfault"):
+                    run_orca(self.binary, self.root, native_family="anycubic")
+
     def test_exit_205_diagnostic_patterns(self):
         self.assertEqual(_engine_exit_reason(
             b"got error when validate: Too small line width"),
