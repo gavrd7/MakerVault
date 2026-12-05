@@ -693,10 +693,14 @@ def probe_two_painted_support_models(home, machine, process, candidates, version
                 model_local = audit_multi_painted_cubes(raw)
                 underside = 0.0
                 for first, last, _ in deposited_segments(raw):
-                    if (1 < last[2] < 11 and abs(first[2]-last[2]) < 1e-5
-                            and 59 < last[0] < 91 and 94 < last[1] < 126):
-                        underside += _support_segment_in_box(
-                            first, last, 60, 90, 95, 125)
+                    if 1 < last[2] < 11 and abs(first[2]-last[2]) < 1e-5:
+                        # Only the two unsupported outer wings, excluding
+                        # the centre post and any unrelated prime tower.
+                        # Clip crossing extrusion rather than counting only
+                        # endpoints; an A/B needs real support deposition.
+                        for left, right in ((60.5, 69.5), (80.5, 89.5)):
+                            underside += _support_segment_in_box(
+                                first, last, left, right, 95.5, 124.5)
                 measurements[enforcer] = round(underside, 2)
                 print("Anycubic two-painted-model support A/B:", enforcer,
                       result["status"], model_local["model_tool_positive_moves"],
