@@ -74,6 +74,45 @@ class AnycubicThreeFourMaterialFixtureTests(TestCase):
                     else:
                         self.assertNotIn("Metadata/layer_config_ranges.xml", metadata)
 
+    def test_two_model_four_tool_support_proof_is_only_mask_differential(self):
+        script = Path(__file__).resolve().parents[2] / "scripts"
+        with patch.object(sys, "path", [str(script), *sys.path]):
+            build = runpy.run_path(str(script / "probe_anycubic_kobra_x_3mf.py"))[
+                "two_painted_support_models_project"]
+        tag = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
+        geometry_without_support = []
+        for enforcer in (False, True):
+            with self.subTest(enforcer=enforcer):
+                source = build(enforcer=enforcer)
+                self.assertTrue(validate_worker_3mf(
+                    source, native_tool_count=4, allow_anycubic_semantics=True))
+                with zipfile.ZipFile(io.BytesIO(source)) as archive:
+                    model = ET.fromstring(archive.read("3D/3dmodel.model"))
+                    settings = ET.fromstring(
+                        archive.read("Metadata/model_settings.config"))
+                objects = model.findall("./" + tag + "resources/" + tag + "object")
+                self.assertEqual(len(objects), 2)
+                self.assertEqual(
+                    [o.find("metadata[@key='extruder']").get("value")
+                     for o in settings.findall("object")], ["1", "3"])
+                self.assertEqual(len(settings.find("plate").findall("model_instance")), 2)
+                triangle_lists = [list(o.iter(tag + "triangle")) for o in objects]
+                self.assertEqual(
+                    any(f.get("paint_supports") == "4" for f in triangle_lists[0]),
+                    enforcer)
+                self.assertFalse(any(
+                    f.get("paint_supports") is not None
+                    for f in triangle_lists[1]))
+                self.assertTrue(any(f.get("paint_color") == "1C"
+                                    for f in triangle_lists[1]))
+                for obj in objects:
+                    for face in obj.iter(tag + "triangle"):
+                        face.attrib.pop("paint_supports", None)
+                geometry_without_support.append(ET.tostring(model))
+        self.assertEqual(*geometry_without_support)
+        with self.assertRaises(ValueError):
+            build(enforcer="true")
+
     def test_other_counts_are_not_accidentally_accepted_as_qualified(self):
         builder = self.project_builder()
         for count in (0, 1, 2, 5, 8, True, None, "4"):
