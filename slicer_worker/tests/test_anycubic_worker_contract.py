@@ -241,7 +241,7 @@ class AnycubicWorkerContractTests(TestCase):
         from pathlib import Path
         script = Path(__file__).resolve().parents[2] / "scripts"
         with patch.object(sys, "path", [str(script), *sys.path]):
-            build = runpy.run_path(str(script / "probe_anycubic_kobra_x_3mf.py"))["project_eight_virtual_tools"]
+            build = runpy.run_path(str(script / "probe_anycubic_kobra_x_3mf.py"))["project_expanded_virtual_tools"]
         sample = self.fixture()
         sample.update(model_format="3mf", anycubic_native_project=True,
                       model=base64.b64encode(build(5)).decode(),
@@ -258,8 +258,15 @@ class AnycubicWorkerContractTests(TestCase):
                 json.dumps({"flush_volumes_matrix": ["1"] * 25}).encode()).decode()}
             with self.assertRaisesRegex(WorkerError, "custom flushing"):
                 _decode_payload(bad)
+        full = {**sample, "model": base64.b64encode(build(16)).decode(),
+                "filament_profiles": [sample["filament_profile"]] * 16}
+        with patch("slicer_worker.service._anycubic_expanded_qualified",
+                   side_effect=lambda version, *, full=False: not full):
             with self.assertRaises(WorkerError):
-                _decode_payload({**sample, "filament_profiles": [sample["filament_profile"]] * 9})
+                _decode_payload(full)
+        with patch("slicer_worker.service._anycubic_expanded_qualified", return_value=True) as gate:
+            self.assertEqual(len(_decode_payload(full)["filament_profiles"]), 16)
+            gate.assert_called_with("2.0.0.7", full=True)
 
 
     def test_two_model_support_requires_its_own_exact_binary_receipt(self):

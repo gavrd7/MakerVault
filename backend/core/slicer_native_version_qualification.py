@@ -29,11 +29,11 @@ def anycubic_native_3mf_qualified(version, *, status=None, required_features=())
     # The pinned 2.0.0.7 source contract retains its legacy eligibility;
     # later versions need exact binary receipts for every feature requested.
     if (version == "2.0.0.7" and isinstance(required_features, (tuple, list, frozenset))
-            and not {"expanded_material_gcode", "independent_support_models"} & set(required_features)):
+            and not {"expanded_material_gcode", "full_material_gcode", "independent_support_models"} & set(required_features)):
         return True
     if (not isinstance(required_features, (tuple, list, frozenset))
             or not set(required_features).issubset({
-                "single_material_gcode", "multi_material_gcode", "expanded_material_gcode",
+                "single_material_gcode", "multi_material_gcode", "expanded_material_gcode", "full_material_gcode",
                 "colour_painting", "seam_painting", "support_painting", "independent_support_models",
                 "fuzzy_painting", "variable_layers", "positive_modifiers",
                 "negative_volumes", "combined_features", "prime_tower_position",
@@ -81,6 +81,12 @@ def anycubic_expanded_materials_qualified(version, *, status=None):
     """The 5–8 tool correction requires a genuinely reviewed active binary."""
     return anycubic_native_3mf_qualified(
         version, status=status, required_features=("expanded_material_gcode",))
+
+
+def anycubic_full_materials_qualified(version, *, status=None):
+    """Require both the 5–8 and 9–16 tool exact-binary receipts."""
+    return anycubic_native_3mf_qualified(
+        version, status=status, required_features=("expanded_material_gcode", "full_material_gcode"))
 
 
 def anycubic_independent_support_qualified(version, *, status=None):

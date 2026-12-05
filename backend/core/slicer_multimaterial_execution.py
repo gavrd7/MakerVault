@@ -19,7 +19,7 @@ from .slicer_native_material_palette import (
 def plan_native_multimaterial(job, *, settings=None):
     settings = (job.settings or {}) if settings is None else settings
     objects = settings.get("plate_objects") or []
-    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"} or not 1 <= len(objects) <= (200 if job.engine == "snapmakerorca" else 12):
+    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"} or not 1 <= len(objects) <= (200 if job.engine == "snapmakerorca" else 16 if job.engine == "anycubicslicernext" else 12):
         raise MaterialRoutingError("Multi-colour slicing requires a compatible native 3MF engine.")
     if any(not isinstance(item, dict) for item in objects):
         raise MaterialRoutingError("Multi-colour models are invalid.")
@@ -48,7 +48,8 @@ def plan_native_multimaterial(job, *, settings=None):
     )
     if job.engine == "anycubicslicernext":
         from .slicer_native_version_qualification import (
-            anycubic_native_3mf_qualified, anycubic_expanded_materials_qualified)
+            anycubic_native_3mf_qualified, anycubic_expanded_materials_qualified,
+            anycubic_full_materials_qualified)
         # Existing version 2.0.0.7 remains reviewed; newer official
         # versions need a promoted exact-binary 3MF test suite. None of
         # these results establishes physical ACE feeder addressing.
@@ -133,6 +134,8 @@ def plan_native_multimaterial(job, *, settings=None):
     )
     if job.engine == "anycubicslicernext":
         expanded = len(bindings) > 4
+        if len(objects) > 12 and len(bindings) <= 8:
+            raise MaterialRoutingError("More than twelve Anycubic models require a reviewed full logical palette.")
         if expanded and (
                 painted_slot_ids or any(
                     item.get("process_overrides") or item.get("modifier_volumes")
@@ -146,7 +149,8 @@ def plan_native_multimaterial(job, *, settings=None):
                 json.loads(resolved_native_profile(job.printer_profile)),
                 job.engine_version, material_count=len(bindings),
                 reviewed_schema=anycubic_native_3mf_qualified(job.engine_version),
-                reviewed_expansion=expanded and anycubic_expanded_materials_qualified(job.engine_version))
+                reviewed_expansion=expanded and anycubic_expanded_materials_qualified(job.engine_version),
+                reviewed_full_expansion=len(bindings) > 8 and anycubic_full_materials_qualified(job.engine_version))
         except (AnycubicTopologyError, ValueError, TypeError, OSError) as exc:
             raise MaterialRoutingError(
                 "Anycubic Kobra X expanded virtual filaments require reviewed exact-binary evidence.") from exc

@@ -1,5 +1,76 @@
 # Anycubic Slicer Next integration qualification
 
+## Full logical palette and alternate native purge research (5 December 2026)
+
+PR #227 remains draft; offline qualification is not physical ACE or printer
+submission approval. The original checksum-pinned 2.0.0.7 research ELF now
+also completes **every count 9–16**, with the prime tower enabled and disabled,
+through the same private process-matrix and material-preset adapter. Every
+fixture model has 1,430 source-local positive moves with its assigned tool and
+zero incorrect-tool moves. The test plate uses four rows of independently
+assigned models. The original 5–8 fixture positions are unchanged.
+
+The official artifact now requires all 24 count/tower legs for 5–16. A
+separate `full_material_gcode` exact-binary receipt covers 9–16; an older
+`expanded_material_gcode` receipt alone never grants more than eight.
+Backend planning, shared 3MF preparation, source-local G-code auditing, worker
+admission and editor readiness all support up to sixteen independently
+assigned plain models only after both expanded receipts. Existing engine
+limits are unchanged. Painted, layered or modifier combinations over four
+tools and physical daisy-chain routing have not been verified.
+
+### A native route for manual purge, not yet production admission
+
+The original stock machine's `purge_in_prime_tower=0` ignores the manual
+matrix. The alternate research route uses the built-in
+`purge_in_prime_tower=1` option and the genuine
+`printer_flush_multiplier` machine key, explicitly matching the multiplier
+in the process. Setting only the process multiplier still emitted the stock
+0.7 multiplier. The experiment uses private profile copies, the original
+filament change macro and unchanged native G-code; no custom toolchange
+commands, firmware settings or profile persistence.
+
+With a separate 60 mm wide tower at (120,20), two independent model tools,
+and no purge into support, measured moving positive E **tagged as native
+prime tower** excludes model extrusion, stationary unretraction and commented
+commands. Each leg has 43 changes of each direction; each individual native
+purge must be within 10% (minimum 5 mm³) of its effective request, and the
+directional differential must also pass:
+
+| Requested T0→T1 / T1→T0 (mm³) | Multiplier | Result |
+| --- | --- | --- |
+| 80 / 80 | 1 | both pass |
+| 260 / 80 | 1 | both pass |
+| 80 / 260 | 1 | both pass |
+| 160 / 160 | 0.5 | both pass (effective 80) |
+| 160 / 160 | 1.5 | both pass (effective 240) |
+| 80 / 80 | 0.5 | fail (effective 40) |
+
+For the 80/80 baseline the moving positive-E means are approximately
+78.55 mm³ per change in each direction. Raising either cell to 260 produces
+approximately 257.34 mm³ in that direction; the unchanged reverse remains
+within tolerance. The 40 mm³ counterexample means unrestricted overrides,
+a multiplier-only path at arbitrary volumes, and alternative tower sizes
+cannot yet be approved. The alternate results are retained separately in
+the extended official/offline diagnostic artifact; they do not replace
+the stock-mode failure or grant the production flush capability. A
+source-local per-job audit and an explicit user-visible choice of purge
+mechanism are still needed before using this alternative on actual jobs.
+
+### Distinct layer schedules and shared prime tower
+
+The public vendor source at
+[Print.cpp, validation](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/blob/6103ed8b511609658d00d0538cc7f0609cdb57da/src/libslic3r/Print.cpp#L1228-L1277)
+explicitly rejects different base and variable layer profiles when a shared
+prime tower is enabled. This matches native code 205 on the independently
+painted two-model fixture. The otherwise identical tower-off and matching
+schedule tower-on variants remain the verified paths. A configuration
+cannot preserve two incompatible schedules by silently substituting one
+common profile or bypassing native validation; a vendor executable that
+accepts that exact combination is needed. The official test remains a
+merge blocker, not a success inferred from the tower-off variant.
+
+
 ## Expanded logical-tool crash correction (5 December 2026)
 
 **PR #227 remains draft.** The previous five/eight-tool crash has a

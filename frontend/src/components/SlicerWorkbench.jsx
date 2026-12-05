@@ -1958,6 +1958,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         item.key==="anycubicslicernext" &&
         item.installed_version===form.engine_version &&
         item.native_expanded_materials_reviewed===true)}
+      anycubicFullMaterialsQualified={engines.some(item =>
+        item.key==="anycubicslicernext" &&
+        item.installed_version===form.engine_version &&
+        item.native_full_materials_reviewed===true)}
       anycubicNative3mfQualified={engines.some(item =>
         item.key==="anycubicslicernext" &&
         item.installed_version===form.engine_version &&

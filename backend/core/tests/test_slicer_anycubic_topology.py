@@ -97,6 +97,22 @@ class AnycubicTopologyTests(unittest.TestCase):
             qualified_kobra_x_offline_palette(
                 native, "2.0.0.7", material_count=9, reviewed_expansion=True)
 
+    def test_full_palette_requires_both_receipts(self):
+        native = {"name": "Anycubic Kobra X 0.4 nozzle", "nozzle_diameter": ["0.4"],
+                  "single_extruder_multi_material": "1"}
+        for count in range(9, 17):
+            for gates in ({"reviewed_expansion": True}, {"reviewed_full_expansion": True}):
+                with self.assertRaises(AnycubicTopologyError):
+                    qualified_kobra_x_offline_palette(native, "2.0.0.7", material_count=count, **gates)
+            result = qualified_kobra_x_offline_palette(
+                native, "2.0.0.7", material_count=count,
+                reviewed_expansion=True, reviewed_full_expansion=True)
+            self.assertEqual(result["maximum_virtual_tools"], 16)
+            self.assertFalse(result["printer_submission_verified"])
+        with self.assertRaises(AnycubicTopologyError):
+            qualified_kobra_x_offline_palette(native, "2.0.0.7", material_count=17,
+                reviewed_expansion=True, reviewed_full_expansion=True)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -172,7 +172,12 @@ def prepare_multimaterial_plate(
 
     if not isinstance(objects_with_stl, (list, tuple)) or not objects_with_stl:
         raise MaterialRoutingError("A multi-material plate needs models.")
-    if len(objects_with_stl) > (200 if engine == "snapmakerorca" else 12) or any(
+    # The caller has already planned and verified the exact engine palette.
+    # Larger Anycubic source sets are only for the separately reviewed 9–16
+    # logical-tool path; leave all other engine limits untouched.
+    maximum_sources = (200 if engine == "snapmakerorca" else
+                       16 if engine == "anycubicslicernext" and isinstance(tool_bindings, dict) and len(tool_bindings) > 8 else 12)
+    if len(objects_with_stl) > maximum_sources or any(
         not isinstance(pair, tuple) or len(pair) != 2
         or not isinstance(pair[0], dict) or not isinstance(pair[1], bytes)
         for pair in objects_with_stl

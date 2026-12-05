@@ -20,7 +20,7 @@ def audit_kobra_x_four_object_deposition(raw, *, min_moves=5, grid_rows=1, tool_
     """Require each fixture model's nozzle moves to use its expected tool."""
     if (not isinstance(raw, bytes) or not 0 < len(raw) <= 64 * 1024 * 1024
             or type(min_moves) is not int or not 1 <= min_moves <= 1000
-            or type(grid_rows) is not int or grid_rows not in (1, 2)):
+            or type(grid_rows) is not int or grid_rows not in (1, 2, 3, 4)):
         raise WorkerError("Invalid bounded Anycubic four-object G-code.")
     try:
         lines = raw.decode("utf-8").splitlines()
@@ -86,7 +86,7 @@ def audit_kobra_x_four_object_deposition(raw, *, min_moves=5, grid_rows=1, tool_
                 for column, (lower, upper) in enumerate(FOOTPRINTS):
                     index = row * 4 + column
                     if (index < total and lower <= coords["X"] <= upper and
-                            90 + 60 * row <= coords["Y"] <= 110 + 60 * row):
+                            (100, 160, 220, 40)[row] - 10 <= coords["Y"] <= (100, 160, 220, 40)[row] + 10):
                         if tool == index:
                             hits[index] += 1
                         else:
@@ -502,7 +502,7 @@ def audit_anycubic_cube_seam_starts(raw):
 
 
 
-def audit_directional_fixture_purge(raw, *, x=30, y=30, radius=25):
+def audit_directional_fixture_purge_samples(raw, *, x=30, y=30, radius=25, tower_only=False):
     """Measure executable tower/stationary E by actual ordered T transition.
 
     The fixed Kobra X fixture's models lie outside the tower box. Count
@@ -520,16 +520,19 @@ def audit_directional_fixture_purge(raw, *, x=30, y=30, radius=25):
     e = 0.0
     tool = pair = None
     totals = {}
+    role = ""
     for line in lines:
-        code = line.partition(";")[0].strip().upper()
+        command, _, comment = line.partition(";")
+        if comment.strip().lower().startswith(("type:", "feature:")):
+            role = comment.partition(":")[2].strip().lower()
+        code = command.strip().upper()
         selected = TOOL.fullmatch(code)
         if selected:
             next_tool = int(selected.group(1))
             if tool is not None and next_tool != tool:
                 pair = (tool, next_tool) if 1 < pos["Z"] < 20 else None
                 if pair is not None:
-                    row = totals.setdefault(pair, [0, 0.0])
-                    row[0] += 1
+                    totals.setdefault(pair, []).append(0.0)
             tool = next_tool
             continue
         op = code.split(None, 1)[0] if code else ""
@@ -561,6 +564,12 @@ def audit_directional_fixture_purge(raw, *, x=30, y=30, radius=25):
                              for p in (old, new)))
             stationary = ("X" not in values and "Y" not in values
                           and not (54 <= pos["X"] <= 196 and 90 <= pos["Y"] <= 110))
-            if tower or stationary:
-                totals[pair][1] += delta
+            if (tower and (not tower_only or role == "prime tower")) or (stationary and not tower_only):
+                totals[pair][-1] += delta
     return {pair: tuple(value) for pair, value in totals.items()}
+
+
+def audit_directional_fixture_purge(raw, *, x=30, y=30, radius=25):
+    """Aggregate per-transition measurements for the original stock-mode A/B."""
+    samples = audit_directional_fixture_purge_samples(raw, x=x, y=y, radius=radius)
+    return {pair: (len(values), sum(values)) for pair, values in samples.items()}

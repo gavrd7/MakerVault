@@ -124,3 +124,15 @@ class ReviewedAnycubicVersionTests(unittest.TestCase):
         self.assertTrue(anycubic_independent_support_qualified("2.0.0.7", status=receipt))
         receipt["installed_versions"]["anycubicslicernext"][0]["active"] = False
         self.assertFalse(anycubic_independent_support_qualified("2.0.0.7", status=receipt))
+
+    def test_full_material_gate_is_not_inferred_from_eight_tool_receipt(self):
+        from core.slicer_native_version_qualification import anycubic_full_materials_qualified
+        for version in ("2.0.0.7", "2.0.0.8"):
+            receipt = status(version)
+            features = receipt["compatibility"]["anycubicslicernext"][version]["features"]
+            features["expanded_material_gcode"] = "passed"
+            self.assertFalse(anycubic_full_materials_qualified(version, status=receipt))
+            features["full_material_gcode"] = "passed"
+            self.assertTrue(anycubic_full_materials_qualified(version, status=receipt))
+            features["expanded_material_gcode"] = "failed"
+            self.assertFalse(anycubic_full_materials_qualified(version, status=receipt))

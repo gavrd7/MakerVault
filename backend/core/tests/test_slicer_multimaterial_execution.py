@@ -86,7 +86,7 @@ class MultiMaterialPreflightTests(SimpleTestCase):
         self.job.printer_profile = SimpleNamespace(kind="printer")
         self.job.filament_profile_id = "material-0"
         slots = [{"printer_id": "printer", "slot_id": f"slot-{i}", "slot_index": i}
-                 for i in range(5)]
+                 for i in range(16)]
         self.settings["plate_objects"] = [
             {"instance_id": str(i), "material_slot": slot}
             for i, slot in enumerate(slots)]
@@ -95,7 +95,7 @@ class MultiMaterialPreflightTests(SimpleTestCase):
             for i, slot in enumerate(slots)]
         profiles.return_value = [SimpleNamespace(pk=f"material-{i}", status="verified",
             engine="anycubicslicernext", engine_version="2.0.0.7", kind="filament")
-            for i in range(5)]
+            for i in range(16)]
         native.side_effect = lambda profile: json.dumps({
             "name": "Anycubic Kobra X 0.4 nozzle",
             "nozzle_diameter": ["0.4"], "single_extruder_multi_material": "1",
@@ -106,11 +106,19 @@ class MultiMaterialPreflightTests(SimpleTestCase):
             with self.assertRaisesRegex(MaterialRoutingError, "expanded"):
                 plan_native_multimaterial(self.job)
         with patch("core.slicer_native_version_qualification.anycubic_expanded_materials_qualified",
+                   return_value=True), patch(
+                   "core.slicer_native_version_qualification.anycubic_full_materials_qualified",
+                   return_value=False):
+            with self.assertRaisesRegex(MaterialRoutingError, "expanded"):
+                plan_native_multimaterial(self.job)
+        with patch("core.slicer_native_version_qualification.anycubic_expanded_materials_qualified",
+                   return_value=True), patch(
+                   "core.slicer_native_version_qualification.anycubic_full_materials_qualified",
                    return_value=True):
             topology, bindings, palette = plan_native_multimaterial(self.job)
             self.assertEqual(topology, "single_nozzle_changer")
-            self.assertEqual(set(bindings.values()), set(range(5)))
-            self.assertEqual(len(palette), 5)
+            self.assertEqual(set(bindings.values()), set(range(16)))
+            self.assertEqual(len(palette), 16)
             self.settings["plate_objects"][0]["process_overrides"] = {"sparse_infill_density": "30%"}
             with self.assertRaisesRegex(MaterialRoutingError, "plain"):
                 plan_native_multimaterial(self.job)

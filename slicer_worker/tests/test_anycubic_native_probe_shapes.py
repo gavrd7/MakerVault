@@ -138,13 +138,13 @@ class AnycubicThreeFourMaterialFixtureTests(TestCase):
                     "filament_diameter": ["1.75"]}
         with patch.dict(make.__globals__, {
             "resolved_test_preset": lambda source: dict(source)}):
-            rows = [make(original, i) for i in range(8)]
-        self.assertEqual(len({row["name"] for row in rows}), 8)
-        self.assertEqual(len({row["filament_colour"][0] for row in rows}), 8)
+            rows = [make(original, i) for i in range(16)]
+        self.assertEqual(len({row["name"] for row in rows}), 16)
+        self.assertEqual(len({row["filament_colour"][0] for row in rows}), 16)
         self.assertEqual([row["filament_id"] for row in rows],
-                         [["PLA"]] * 8)
+                         [["PLA"]] * 16)
         self.assertEqual(original["filament_colour"], ["#F2754E"])
-        for value in (-1, 8, True, "0"):
+        for value in (-1, 16, True, "0"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 make(original, value)
 

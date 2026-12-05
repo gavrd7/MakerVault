@@ -79,9 +79,9 @@ def project_four_tools(count=4):
 
 
 
-def project_eight_virtual_tools(count=8):
-    """Five to eight independent materials, building on the proven four-tool plate."""
-    if type(count) is not int or not 5 <= count <= 8:
+def project_expanded_virtual_tools(count=8):
+    """Five to sixteen independent materials, building on the proven four-tool plate."""
+    if type(count) is not int or not 5 <= count <= 16:
         raise ValueError("Invalid Anycubic virtual-tool probe count.")
     import io
     import copy
@@ -104,7 +104,7 @@ def project_eight_virtual_tools(count=8):
         transform = item.get("transform").split()
         if len(transform) != 12:
             raise ValueError("Invalid source fixture transform.")
-        transform[10] = "160"
+        transform[10] = str((100, 160, 220, 40)[(i + 4) // 4])
         item.set("transform"," ".join(transform))
         build.append(item)
         old_config = manifest.findall("object")[i]
@@ -165,6 +165,8 @@ def probe_three_virtual_tools(home, machine, process, candidates, version):
 _VIRTUAL_PROBE_COLOURS = (
     "#7C7D7E", "#FADD4D", "#19AF37", "#123ABC",
     "#E8453C", "#9B59B6", "#00B8D9", "#F0932B",
+    "#E91E63", "#795548", "#607D8B", "#1A237E",
+    "#00ACC1", "#558B2F", "#FF5722", "#EEEEEE",
 )
 
 
@@ -187,14 +189,14 @@ def virtual_tool_probe_preset(source, index):
     return doc
 
 
-def probe_eight_virtual_tools(home, machine, process, candidates, version):
-    """Distinguish a fifth-tool ceiling from a general eight-tool fixture issue.
+def probe_expanded_virtual_tools(home, machine, process, candidates, version):
+    """Verify every logical palette from five to sixteen, independently of hardware.
 
     The real binary may limit a Kobra X profile to four materials. Never
     infer physical feeder capacity or relax production routing on this probe.
     """
     passed = {}
-    for count in (5, 6, 7, 8):
+    for count in range(5, 17):
         for tower_disabled in (False, True):
             passed[(count, tower_disabled)] = _probe_expanded_tool_leg(
                 home, machine, process, candidates, version, count=count,
@@ -206,12 +208,12 @@ def probe_eight_virtual_tools(home, machine, process, candidates, version):
 def _probe_expanded_tool_leg(home, machine, process, candidates, version, *,
                              count, tower_disabled):
     """Exercise the same expanded-tool adapter used by the worker."""
-    if type(count) is not int or not 5 <= count <= 8 or type(tower_disabled) is not bool:
+    if type(count) is not int or not 5 <= count <= 16 or type(tower_disabled) is not bool:
         raise ValueError("Invalid expanded-tool fixture leg.")
     colours = [candidates[i % len(candidates)] for i in range(count)]
     with tempfile.TemporaryDirectory(prefix="anycubic-virtual-") as scratch:
         work = Path(scratch)
-        (work/"input.3mf").write_bytes(project_eight_virtual_tools(count))
+        (work/"input.3mf").write_bytes(project_expanded_virtual_tools(count))
         for name, preset in (("printer",machine),("process",process),
                              ("filament",colours[0]),
                              *((f"filament-{i}",p) for i,p in enumerate(colours))):
@@ -233,7 +235,7 @@ def _probe_expanded_tool_leg(home, machine, process, candidates, version, *,
             raw = (work/"output.gcode").read_bytes()
             verify_multi_material_output(raw,set(range(count)))
             proof = audit_kobra_x_four_object_deposition(
-                raw,grid_rows=2,tool_count=count)
+                raw,grid_rows=(count + 3) // 4,tool_count=count)
             print("Anycubic virtual material model-local deposition:",
                   count,"tower disabled:",tower_disabled,receipt["status"],proof,flush=True)
             return True
@@ -1032,6 +1034,74 @@ def probe_asymmetric_flush_controls(home, machine, process, candidates, version)
 
 
 
+def probe_native_tower_flush_controls(home, machine, process, candidates, version):
+    """Separate, research-only native route: purge on tower and machine multiplier.
+
+    The stock Kobra X profile deliberately delegates flushing to firmware.
+    This experiment enables an existing native tower option and chooses the
+    effective multiplier explicitly. It never edits a machine macro, reflects
+    an arbitrary user setting, or approves this alternate profile for printing.
+    """
+    from slicer_worker.anycubic_material_audit import audit_directional_fixture_purge_samples
+    from slicer_worker.anycubic_native_effects import (
+        native_pair_flush_effect, native_pair_flush_samples_match)
+
+    def run(forward, reverse, multiplier):
+        with tempfile.TemporaryDirectory(prefix="anycubic-tower-purge-") as scratch:
+            work = Path(scratch)
+            (work / "input.3mf").write_bytes(project_four_tools(count=2))
+            for name, preset in (("printer", machine), ("process", process),
+                                 ("filament", candidates[0]),
+                                 *((f"filament-{i}", p) for i, p in enumerate(candidates[:2]))):
+                doc = resolved_test_preset(preset)
+                if name == "printer":
+                    doc.update(purge_in_prime_tower="1", printer_flush_multiplier=str(multiplier))
+                if name == "process":
+                    doc.update(enable_prime_tower="1", wipe_tower_x=["120"], wipe_tower_y=["20"],
+                               prime_tower_width="60", flush_into_support="0",
+                               flush_multiplier=str(multiplier),
+                               flush_volumes_matrix=["0", str(forward), str(reverse), "0"])
+                (work / (name + ".json")).write_text(json.dumps(doc, ensure_ascii=False))
+            try:
+                run_orca(home / "squashfs-root/AppRun", work, native_family="anycubic",
+                         anycubic_project_version=version, experimental_no_arrange=True,
+                         timeout_seconds=140)
+                raw = (work / "output.gcode").read_bytes()
+                verify_multi_material_output(raw, {0, 1})
+                audit_kobra_x_four_object_deposition(raw, tool_count=2)
+                # This box covers the entire 60 mm tower and excludes the
+                # two model footprints. At no point is G-code rewritten.
+                values = audit_directional_fixture_purge_samples(
+                    raw, x=170, y=20, radius=69, tower_only=True)
+                wanted = {(0, 1): forward * multiplier, (1, 0): reverse * multiplier}
+                passed = native_pair_flush_samples_match(values, requested=wanted)
+                totals = {pair: (len(samples), sum(samples)) for pair, samples in values.items()}
+                print("Anycubic alternate native tower purge:", (forward, reverse, multiplier),
+                      passed, totals, flush=True)
+                return passed, totals
+            except (WorkerError, OSError, ValueError) as exc:
+                print("Anycubic alternate native tower purge rejected:", (forward, reverse, multiplier),
+                      type(exc).__name__, str(exc)[:200], flush=True)
+                return False, {}
+
+    base, baseline = run(80, 80, 1)
+    forward, forward_totals = run(260, 80, 1)
+    reverse, reverse_totals = run(80, 260, 1)
+    directional = (base and forward and reverse
+                   and native_pair_flush_effect(baseline, forward_totals, pair=(0, 1), requested_delta_mm3=180)
+                   and native_pair_flush_effect(baseline, reverse_totals, pair=(1, 0), requested_delta_mm3=180))
+    low, low_totals = run(160, 160, .5)
+    high, high_totals = run(160, 160, 1.5)
+    # An explicit multiplier must scale BOTH directions, not just one.
+    multiplier = low and high and set(low_totals) == set(high_totals) and all(
+        low_totals[pair][0] == high_totals[pair][0] for pair in low_totals)
+    # Retain the below-tested-volume counterexample rather than implying
+    # that passing a bounded multiplier A/B grants the full editable range.
+    below_range, _ = run(80, 80, .5)
+    return {"directional": directional, "multiplier": multiplier,
+            "low_volume": below_range}
+
+
 def probe_flush_multiplier_controls(home, machine, process, candidates, version):
     """Native flush multiplier A/B, independent of directional matrix proof.
 
@@ -1521,12 +1591,17 @@ def main():
             version, prime_tower_position=tower_effect,
             flush_volume_effect=flush_effect), separators=(",", ":")),
         encoding="utf-8")
-    capacity = probe_eight_virtual_tools(home,machine,process,candidates,version)
+    tower_flush_research = probe_native_tower_flush_controls(home, machine, process, candidates, version)
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+        for name, passed in tower_flush_research.items():
+            summary.write("- Alternate native tower purge (research only), {}: {}\n".format(
+                name, "PASS" if passed else "FAIL"))
+    capacity = probe_expanded_virtual_tools(home,machine,process,candidates,version)
     from slicer_worker.anycubic_offline_readiness import extended_report
     (home / "anycubic-native-extended-results.json").write_text(
         json.dumps(extended_report(
             version, capacity=capacity, flush_multiplier=multiplier_effect,
-            independent_support=two_painted_support_effect),
+            independent_support=two_painted_support_effect, tower_flush_research=tower_flush_research),
             separators=(",", ":")), encoding="utf-8")
     # A facet attribute silently ignored by the native executable must not
     # pass merely because colour painting still deposits both materials.

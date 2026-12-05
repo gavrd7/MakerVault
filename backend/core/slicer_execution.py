@@ -1902,7 +1902,8 @@ def process_queued_job(job_id):
             # Reuse the existing source-local, positive-E spatial auditor.
             stage = "auditing native Anycubic per-model logical filament deposition"
             from .slicer_anycubic_material_audit import audit_anycubic_native_plate
-            from .slicer_native_version_qualification import anycubic_expanded_materials_qualified
+            from .slicer_native_version_qualification import (
+                anycubic_expanded_materials_qualified, anycubic_full_materials_qualified)
             width, depth = trusted_plate_dimensions(job.printer_profile)
             try:
                 audit_anycubic_native_plate(
@@ -1912,7 +1913,9 @@ def process_queued_job(job_id):
                     printer_id=job.printer_id,
                     reviewed_schema=anycubic_native_3mf_qualified(job.engine_version),
                     reviewed_expansion=(len(material_result["tool_bindings"]) > 4
-                                        and anycubic_expanded_materials_qualified(job.engine_version)))
+                                        and anycubic_expanded_materials_qualified(job.engine_version)),
+                    reviewed_full_expansion=(len(material_result["tool_bindings"]) > 8
+                                             and anycubic_full_materials_qualified(job.engine_version)))
             except (ValueError, MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError(
                     "Anycubic native G-code did not deposit each selected "

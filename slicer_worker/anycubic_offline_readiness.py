@@ -8,25 +8,32 @@ import json
 from .anycubic_feature_suite_report import SUITES, VERSION
 from .anycubic_native_effects import EFFECT_SUITE_NAMES
 
-CAPACITY_LEGS = frozenset((count, disabled) for count in range(5, 9)
+CAPACITY_LEGS = frozenset((count, disabled) for count in range(5, 17)
                           for disabled in (False, True))
 CAPACITY_KEYS = frozenset(
     f"{count}-tools-tower-{'off' if disabled else 'on'}"
     for count, disabled in CAPACITY_LEGS)
 
 
-def extended_report(version, *, capacity, flush_multiplier, independent_support):
+TOWER_FLUSH_RESEARCH_KEYS = frozenset(("directional", "multiplier", "low_volume"))
+
+
+def extended_report(version, *, capacity, flush_multiplier, independent_support,
+                    tower_flush_research):
     if (not isinstance(version, str) or not VERSION.fullmatch(version)
             or not isinstance(capacity, dict) or set(capacity) != CAPACITY_LEGS
             or any(type(value) is not bool for value in capacity.values())
-            or type(flush_multiplier) is not bool or type(independent_support) is not bool):
+            or type(flush_multiplier) is not bool or type(independent_support) is not bool
+            or not isinstance(tower_flush_research, dict) or set(tower_flush_research) != TOWER_FLUSH_RESEARCH_KEYS
+            or any(type(value) is not bool for value in tower_flush_research.values())):
         raise ValueError("Invalid Anycubic extended native evidence.")
     return {
-        "schema": 1, "engine": "anycubicslicernext", "version": version,
+        "schema": 2, "engine": "anycubicslicernext", "version": version,
         "capacity": {f"{count}-tools-tower-{'off' if disabled else 'on'}": passed
                      for (count, disabled), passed in sorted(capacity.items())},
         "flush_multiplier": flush_multiplier,
         "independent_support": independent_support,
+        "tower_flush_research": tower_flush_research.copy(),
     }
 
 
@@ -38,8 +45,8 @@ def parse_extended_report(raw, *, expected_version):
     except (ValueError, UnicodeError) as exc:
         raise ValueError("Malformed Anycubic extended evidence.") from exc
     if (not isinstance(result, dict)
-            or set(result) != {"schema", "engine", "version", "capacity", "flush_multiplier", "independent_support"}
-            or type(result["schema"]) is not int or result["schema"] != 1
+            or set(result) != {"schema", "engine", "version", "capacity", "flush_multiplier", "independent_support", "tower_flush_research"}
+            or type(result["schema"]) is not int or result["schema"] != 2
             or result["engine"] != "anycubicslicernext"
             or result["version"] != expected_version
             or not isinstance(expected_version, str) or not VERSION.fullmatch(expected_version)
@@ -47,7 +54,10 @@ def parse_extended_report(raw, *, expected_version):
             or set(result["capacity"]) != CAPACITY_KEYS
             or any(type(value) is not bool for value in result["capacity"].values())
             or type(result["flush_multiplier"]) is not bool
-            or type(result["independent_support"]) is not bool):
+            or type(result["independent_support"]) is not bool
+            or not isinstance(result["tower_flush_research"], dict)
+            or set(result["tower_flush_research"]) != TOWER_FLUSH_RESEARCH_KEYS
+            or any(type(value) is not bool for value in result["tower_flush_research"].values())):
         raise ValueError("Invalid Anycubic extended native evidence.")
     return result
 

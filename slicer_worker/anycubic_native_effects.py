@@ -111,3 +111,24 @@ def native_pair_flush_effect(before, after, *, pair, requested_delta_mm3,
         if abs(delta - expected) > max(5, expected * .10):
             return False
     return before[pair][0] >= 2
+
+def native_pair_flush_samples_match(samples, *, requested, filament_diameter=1.75):
+    """Every observed ordered transition must meet its requested effective mm³.
+
+    This fixed two-tool fixture compares actual positive E, not the footer.
+    Averages cannot hide individual toolchanges with too little purge.
+    """
+    if (not isinstance(samples, dict) or not isinstance(requested, dict)
+            or set(samples) != {(0, 1), (1, 0)} or set(requested) != set(samples)
+            or not math.isfinite(filament_diameter) or filament_diameter <= 0):
+        return False
+    area = math.pi * (filament_diameter / 2) ** 2
+    for pair, values in samples.items():
+        wanted = requested[pair]
+        if (type(wanted) not in (float, int) or not math.isfinite(wanted) or wanted <= 0
+                or not isinstance(values, (tuple, list)) or len(values) < 2
+                or any(type(value) not in (float, int) or not math.isfinite(value)
+                       or value < 0 or abs(value * area - wanted) > max(5, wanted * .1)
+                       for value in values)):
+            return False
+    return True

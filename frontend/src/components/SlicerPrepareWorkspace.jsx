@@ -69,7 +69,7 @@ export default function SlicerPrepareWorkspace({
   defaultColor, onManualColorChange, canEdit, busy, error, notice,
   onChangeProfiles, onOpenDevice, onSaveDraft, onSaveProject, onExportProject, onImportProject, onSlice, onSliceAll, engine, printer,
   selectedProfiles, workerConfigured, engineCapabilities = {}, printerId, nativeToolTopology = null,
-  anycubicNativeTowerQualified = false, anycubicNative3mfQualified = false, anycubicExpandedMaterialsQualified = false, anycubicIndependentSupportQualified = false,
+  anycubicNativeTowerQualified = false, anycubicNative3mfQualified = false, anycubicExpandedMaterialsQualified = false, anycubicFullMaterialsQualified = false, anycubicIndependentSupportQualified = false,
   processOverrides = {}, onProcessOverridesChange, onSaveCustomProcessProfile,
   flushSettings = null, onFlushSettingsChange,
   prusaNativeTools = null, onPrusaNativeToolsChange, onUsePrusaSingleMaterial, prusaProfileTopology = null,
@@ -1201,13 +1201,13 @@ export default function SlicerPrepareWorkspace({
   const anycubicMultiReady = activeEngine === "anycubicslicernext" &&
     (activeEngineVersion === "2.0.0.7" || anycubicNative3mfQualified) &&
     nativeMultiMaterialBaseReady && (requiredMultiSlots.length <= 4 ||
-      (anycubicExpandedMaterialsQualified && requiredMultiSlots.length <= 8 &&
+      (anycubicExpandedMaterialsQualified && requiredMultiSlots.length <= (anycubicFullMaterialsQualified ? 16 : 8) &&
         objects.every(item => !item.modifier_volumes?.length &&
           !Object.keys(item.process_overrides || {}).length &&
           !item.colour_paint?.regions?.length && !Object.keys(item.colour_paint?.faces || {}).length &&
           !item.support_paint?.regions?.length && !item.seam_paint?.regions?.length &&
           !item.fuzzy_skin_paint?.regions?.length && !item.variable_layer_profile?.bands?.length))) &&
-    objects.length >= 1 && objects.length <= 12 && !flushSettings &&
+    objects.length >= 1 && objects.length <= (anycubicFullMaterialsQualified && requiredMultiSlots.length > 8 ? 16 : 12) && !flushSettings &&
     objects.every(item => (!item.modifier_volumes?.length || anycubicPaintedRegionReady) &&
       !Object.keys(item.colour_paint?.faces || {}).length &&
       (item.colour_paint?.regions || []).every(region => {

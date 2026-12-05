@@ -14,7 +14,8 @@ class AnycubicOfflineReadinessTests(TestCase):
     def test_full_acceptance_distinct_from_baseline_and_physical_printing(self):
         extended = extended_report("2.0.0.7",
                                    capacity=dict.fromkeys(CAPACITY_LEGS, True),
-                                   flush_multiplier=True, independent_support=True)
+                                   flush_multiplier=True, independent_support=True,
+                                   tower_flush_research={"directional": True, "multiplier": True, "low_volume": False})
         self.assertEqual(parse_extended_report(json.dumps(extended).encode(),
                                               expected_version="2.0.0.7"), extended)
         pieces = dict(baseline=True, feature_suites=dict.fromkeys(SUITES.values(), True),
@@ -40,7 +41,8 @@ class AnycubicOfflineReadinessTests(TestCase):
 
     def test_missing_and_stale_legs_cannot_qualify_a_binary(self):
         report = extended_report("2.0.0.7", capacity=dict.fromkeys(CAPACITY_LEGS, True),
-                                 flush_multiplier=False, independent_support=True)
+                                 flush_multiplier=False, independent_support=True,
+                                 tower_flush_research={"directional": True, "multiplier": True, "low_volume": False})
         for changed in (
             {**report, "version": "2.0.0.8"},
             {**report, "schema": True},
@@ -57,3 +59,13 @@ class AnycubicOfflineReadinessTests(TestCase):
             self.assertEqual(receipt["features"]["expanded_material_gcode"],
                              "passed" if state else "failed")
             self.assertEqual(receipt["features"]["printer_submission"], "not_tested")
+
+    def test_nine_to_sixteen_evidence_is_independent(self):
+        eight = native_suite_receipt("anycubicslicernext", "2.0.0.7", "a"*64,
+            {"anycubic-expanded-materials-5-8": True})
+        self.assertEqual(eight["features"]["full_material_gcode"], "not_tested")
+        full = native_suite_receipt("anycubicslicernext", "2.0.0.7", "a"*64,
+            {"anycubic-expanded-materials-5-8": True,
+             "anycubic-expanded-materials-9-16": False})
+        self.assertEqual(full["features"]["expanded_material_gcode"], "passed")
+        self.assertEqual(full["features"]["full_material_gcode"], "failed")

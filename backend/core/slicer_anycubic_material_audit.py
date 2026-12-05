@@ -11,11 +11,12 @@ from .slicer_elegoo_material_audit import audit_elegoo_canvas_plate
 
 def audit_anycubic_native_plate(output, sources, tools, *, version,
                                bed_width, bed_depth, tool_bindings, printer_id,
-                               reviewed_schema=False, reviewed_expansion=False):
+                               reviewed_schema=False, reviewed_expansion=False,
+                               reviewed_full_expansion=False):
     if version != "2.0.0.7" and reviewed_schema is not True:
         raise MaterialGcodeAuditError("Anycubic native material audit requires a qualified reviewed exact version.")
-    maximum = 8 if reviewed_expansion is True else 4
-    if (not isinstance(tools,(list,tuple)) or not 1 <= len(tools) <= 12
+    maximum = (16 if reviewed_full_expansion is True else 8) if reviewed_expansion is True else 4
+    if (not isinstance(tools,(list,tuple)) or not 1 <= len(tools) <= (16 if maximum == 16 else 12)
             or any(type(tool) is not int or not 0 <= tool < maximum for tool in tools)
             or not isinstance(tool_bindings,dict)
             or not 2 <= len(tool_bindings) <= maximum
@@ -40,4 +41,5 @@ def audit_anycubic_native_plate(output, sources, tools, *, version,
                 for region in paint.get("regions", [])])
     return audit_elegoo_canvas_plate(
         output,sources,tools,bed_width=bed_width,bed_depth=bed_depth,
-        tool_bindings=tool_bindings,printer_id=printer_id, support_columns=support_columns)
+        tool_bindings=tool_bindings,printer_id=printer_id, support_columns=support_columns,
+        max_sources=16 if maximum == 16 else 12)

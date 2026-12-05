@@ -112,3 +112,24 @@ class AnycubicNativeEffectEvidenceTests(TestCase):
             pair=(0, 1), requested_delta_mm3=180))
         self.assertFalse(native_pair_flush_effect(
             baseline, baseline, pair=(0, 1), requested_delta_mm3=180))
+
+    def test_every_ordered_transition_must_match_absolute_requested_volume(self):
+        import math
+        from slicer_worker.anycubic_native_effects import native_pair_flush_samples_match
+        area = math.pi * (1.75 / 2) ** 2
+        target = {(0, 1): 80, (1, 0): 260}
+        samples = {pair: [value / area] * 3 for pair, value in target.items()}
+        self.assertTrue(native_pair_flush_samples_match(samples, requested=target))
+        # An average of 80 can conceal missed purge on one transition.
+        corrupted = {**samples, (0, 1): [40 / area, 80 / area, 120 / area]}
+        self.assertFalse(native_pair_flush_samples_match(corrupted, requested=target))
+        self.assertFalse(native_pair_flush_samples_match({(0, 1): samples[(0, 1)]}, requested=target))
+
+    def test_tower_only_samples_ignore_stationary_recovery_and_non_tower_moves(self):
+        from slicer_worker.anycubic_material_audit import audit_directional_fixture_purge_samples
+        raw = (b"G90\nM83\nG0 X35 Y35 Z2\nT0\nT1\n"
+               b"G1 E4\n;TYPE:Outer wall\nG1 X36 E2\n"
+               b";TYPE:Prime tower\nG1 X37 E3\n;;;G1 X38 E100\n"
+               b"T0\n;TYPE:Prime tower\nG1 X38 E1\n")
+        self.assertEqual(audit_directional_fixture_purge_samples(raw, tower_only=True),
+                         {(0, 1): (3.0,), (1, 0): (1.0,)})

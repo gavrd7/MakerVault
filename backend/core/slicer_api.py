@@ -1232,6 +1232,7 @@ def engines(request):
                 anycubic_native_3mf_qualified,
                 anycubic_native_prime_tower_qualified,
                 anycubic_expanded_materials_qualified,
+                anycubic_full_materials_qualified,
                 anycubic_independent_support_qualified,
             )
             from .slicer_engine_installer_client import (
@@ -1248,6 +1249,8 @@ def engines(request):
             row["native_independent_support_reviewed"] = anycubic_independent_support_qualified(
                 active_version, status=review_status)
             row["native_expanded_materials_reviewed"] = anycubic_expanded_materials_qualified(
+                active_version, status=review_status)
+            row["native_full_materials_reviewed"] = anycubic_full_materials_qualified(
                 active_version, status=review_status)
             if reviewed_anycubic and active_version != "2.0.0.7":
                 # The active binary SHA and version were verified by the

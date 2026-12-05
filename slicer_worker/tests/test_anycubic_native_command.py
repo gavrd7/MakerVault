@@ -297,12 +297,12 @@ class AnycubicNativeCommandTests(TestCase):
         from slicer_worker.tests.test_anycubic_native_project import AnycubicNativeProjectTests
         script = Path(__file__).resolve().parents[2] / "scripts"
         with patch.object(sys, "path", [str(script), *sys.path]):
-            source = runpy.run_path(str(script / "probe_anycubic_kobra_x_3mf.py"))["project_eight_virtual_tools"]
+            source = runpy.run_path(str(script / "probe_anycubic_kobra_x_3mf.py"))["project_expanded_virtual_tools"]
         presets = AnycubicNativeProjectTests("test_native_project_preserves_placement_and_palette")
         presets.setUp()
         printer = {**presets.printer, "printer_model": "Anycubic Kobra X",
                    "single_extruder_multi_material": "1"}
-        for count in range(5, 9):
+        for count in range(5, 17):
             with self.subTest(count=count), tempfile.TemporaryDirectory() as directory:
                 work = Path(directory)
                 binary = work / "native-cli"

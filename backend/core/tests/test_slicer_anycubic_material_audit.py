@@ -52,13 +52,15 @@ class AnycubicSourceLocalMaterialAuditTests(SimpleTestCase):
 
     def test_three_and_four_materials_require_model_local_deposition(self):
         """The G-code audit uses logical tool IDs, not physical ACE bay IDs."""
-        for count in (3, 4):
+        for count in (3, 4, 8, 16):
             with self.subTest(count=count):
                 models = []
                 positions = []
-                for index, offset in enumerate((-60, -20, 20, 60)[:count]):
+                for index in range(count):
+                    offset = (-60, -20, 20, 60)[index % 4]
+                    row = (-60, -20, 20, 60)[index // 4]
                     item = {"instance_id": str(index), "x_mm": offset,
-                            "y_mm": 0, "rotation_deg": 0,
+                            "y_mm": row, "rotation_deg": 0,
                             "scale_percent": 100}
                     models.append((item, fixture_stl()))
                     xmin, xmax, ymin, ymax, zmin, zmax = _bounds((item, fixture_stl()), 220, 220)
@@ -74,6 +76,8 @@ class AnycubicSourceLocalMaterialAuditTests(SimpleTestCase):
                 kwargs = {
                     **self.kwargs, "tool_bindings": {
                         "virtual-%d" % tool: tool for tool in range(count)},
+                    "reviewed_expansion": count > 4,
+                    "reviewed_full_expansion": count > 8,
                 }
                 result = audit_anycubic_native_plate(
                     raw, models, tuple(range(count)), **kwargs)

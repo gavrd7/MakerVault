@@ -11,10 +11,11 @@ from .slicer_snapmaker_paint_audit import audit_snapmaker_painted_plate
 
 def audit_elegoo_canvas_plate(output, source_models, native_tool_indices, *,
                               bed_width, bed_depth, tool_bindings=None,
-                              printer_id=None, support_columns=None):
+                              printer_id=None, support_columns=None, max_sources=12):
     if (not isinstance(source_models, (list, tuple)) or
             not isinstance(native_tool_indices, (list, tuple)) or
-            not 1 <= len(source_models) == len(native_tool_indices) <= 12):
+            type(max_sources) is not int or max_sources not in (12, 16) or
+            not 1 <= len(source_models) == len(native_tool_indices) <= max_sources):
         raise MaterialGcodeAuditError("Invalid Elegoo CANVAS source/material mapping.")
     if any(not isinstance(source, tuple) or len(source) != 2
            or not isinstance(source[0], dict) or not isinstance(source[1], bytes)

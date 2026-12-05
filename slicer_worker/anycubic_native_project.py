@@ -65,7 +65,7 @@ def expanded_tool_process(printer, process, tool_count):
     crash. Preserve the original process and emit a private, exact-size copy.
     The caller separately verifies exact-runtime expanded-tool qualification.
     """
-    if (type(tool_count) is not int or not 5 <= tool_count <= 8
+    if (type(tool_count) is not int or not 5 <= tool_count <= 16
             or not isinstance(printer, dict) or not isinstance(process, dict)
             or printer.get("printer_model") != "Anycubic Kobra X"
             or printer.get("nozzle_diameter") != ["0.4"]
@@ -88,7 +88,7 @@ def expanded_tool_process(printer, process, tool_count):
 
 def expanded_tool_filaments(filaments):
     """Prevent CLI name-based collapse of repeated PLA preset identities."""
-    if (not isinstance(filaments, (list, tuple)) or not 5 <= len(filaments) <= 8
+    if (not isinstance(filaments, (list, tuple)) or not 5 <= len(filaments) <= 16
             or any(not isinstance(f, dict) or not isinstance(f.get("name"), str)
                    or not 0 < len(f["name"]) <= 200 for f in filaments)):
         raise WorkerError("Invalid expanded Anycubic filament identities.")

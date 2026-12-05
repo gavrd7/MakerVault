@@ -118,7 +118,8 @@ def documented_kobra_x_material_capacity(ace_2_pro_units):
 
 
 def qualified_kobra_x_offline_palette(machine, version, *, material_count=None,
-                                     reviewed_schema=False, reviewed_expansion=False):
+                                     reviewed_schema=False, reviewed_expansion=False,
+                                     reviewed_full_expansion=False):
     """Kobra X offline palette, expanded only with exact active-binary review.
 
     A vendor preset identifies the machine geometry but cannot identify a
@@ -135,11 +136,11 @@ def qualified_kobra_x_offline_palette(machine, version, *, material_count=None,
             " ".join(name.split()), re.I)):
         raise AnycubicTopologyError("Only the Kobra X native offline tool palette is qualified.")
     inspect_native_topology(machine)
-    maximum = 8 if reviewed_expansion is True else 4
+    maximum = (16 if reviewed_full_expansion is True else 8) if reviewed_expansion is True else 4
     if material_count is not None and (
             type(material_count) is not int or not 2 <= material_count <= maximum):
         raise AnycubicTopologyError("Kobra X offline validation permits two to " +
-                                    ("eight" if maximum == 8 else "four") + " logical tools.")
+                                    {4: "four", 8: "eight", 16: "sixteen"}[maximum] + " logical tools.")
     return {
         "topology": "single_nozzle_changer",
         "maximum_virtual_tools": maximum,

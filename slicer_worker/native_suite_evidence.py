@@ -21,6 +21,8 @@ SUITE_COVERAGE = {
         "anycubicslicernext", ("multi_material_gcode",)),
     "anycubic-expanded-materials-5-8": (
         "anycubicslicernext", ("expanded_material_gcode",)),
+    "anycubic-expanded-materials-9-16": (
+        "anycubicslicernext", ("full_material_gcode",)),
     "anycubic-colour-facets": (
         "anycubicslicernext", ("colour_painting",)),
     "anycubic-seam-placement": (

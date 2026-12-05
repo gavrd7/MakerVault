@@ -267,7 +267,11 @@ def main():
         baseline=baseline, feature_suites=feature_suites,
         effect_suites=effect_suites, extended=extended)
     capacity_suites = ({"anycubic-expanded-materials-5-8": all(
-        value is True for value in extended["capacity"].values()),
+        extended["capacity"][f"{count}-tools-tower-{tower}"] is True
+        for count in range(5, 9) for tower in ("on", "off")),
+        "anycubic-expanded-materials-9-16": all(
+            extended["capacity"][f"{count}-tools-tower-{tower}"] is True
+            for count in range(9, 17) for tower in ("on", "off")),
         "anycubic-two-model-support-masks": extended["independent_support"]}
         if extended is not None else {})
     # Emit a bounded, exact-runtime review artifact directly from subprocess
@@ -336,6 +340,9 @@ def main():
                     "PASS" if extended["independent_support"] else "FAIL"))
                 report.write("  - Flush multiplier: {}\n".format(
                     "PASS" if extended["flush_multiplier"] else "FAIL"))
+                for name, passed in sorted(extended["tower_flush_research"].items()):
+                    report.write("  - Alternate native tower purge (research only), {}: {}\n".format(
+                        name, "PASS" if passed else "FAIL"))
             report.write("- Native baseline: {}\n".format("PASS" if baseline else "FAIL"))
             report.write("- Full tested offline native checks: {}\n".format(
                 "PASS" if full else "NOT QUALIFIED"))

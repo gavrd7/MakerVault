@@ -49,14 +49,15 @@ def _anycubic_native_3mf_qualified(version):
     )
 
 
-def _anycubic_expanded_qualified(version):
+def _anycubic_expanded_qualified(version, *, full=False):
     from .engine_registry import ENGINE_STORE
     from .engine_compatibility_qualification import (
         ANYCUBIC_REVIEWED_NATIVE_3MF, installed_native_features_pass,
     )
     return installed_native_features_pass(
         ENGINE_STORE, configured_engines(), "anycubicslicernext", version,
-        ANYCUBIC_REVIEWED_NATIVE_3MF | {"expanded_material_gcode"},
+        ANYCUBIC_REVIEWED_NATIVE_3MF | {"expanded_material_gcode"}
+        | ({"full_material_gcode"} if full else set()),
     )
 
 
@@ -383,7 +384,7 @@ def _decode_payload(payload):
                     (model_format == "3mf" and payload.get("creality_native_project") is True))))
                 or not isinstance(palette, list) or not 2 <= len(palette) <= 16
                 or (payload["engine"] == "anycubicslicernext" and len(palette) > 4
-                    and (len(palette) > 8 or not _anycubic_expanded_qualified(payload["engine_version"])))):
+                    and not _anycubic_expanded_qualified(payload["engine_version"], full=len(palette) > 8))):
             raise WorkerError("Multi-filament requests require native 3MF and two to sixteen presets.")
         decoded = []
         for entry in palette:

@@ -158,6 +158,7 @@ class NativeEngineCompatibilityTests(TestCase):
                 "anycubicslicernext", version, "a" * 64, cli_passed=True,
                 single_material_gcode=True, feature_results={"multi_material_gcode": "passed"})
             receipt["features"].pop("expanded_material_gcode")
+            receipt["features"].pop("full_material_gcode")
             (stage / FILENAME).write_text(json.dumps(receipt))
             active = {"anycubicslicernext": {"version": version, "binary_sha256": "a" * 64}}
             self.assertTrue(installed_native_features_pass(
