@@ -18,3 +18,5 @@ deps/NLopt/NLopt.cmake	NLopt-v2.5.0.tar.gz	c6dd7a5701fff8ad5ebb45a3dc8e757e61d52
 deps/libnoise/libnoise.cmake	libnoise-1.0.zip	96ffd6cc47898dd8147aab53d7d1b1911b507d9dbaecd5613ca2649468afd8b6	https://github.com/SoftFever/Orca-deps-libnoise/archive/refs/tags/1.0.zip
 deps/CURL/CURL.cmake	CURL-curl-7_75_0.zip	a63ae025bb0a14f119e73250f2c923f4bf89aa93b8d4fafa4a9f5353a96a765a	https://github.com/curl/curl/archive/refs/tags/curl-7_75_0.zip
 deps/wxInspector/wxInspector.cmake	wxInspector-v1.0.0.zip	0ba163956f2d468b19a91b96c5aba66ee9610843ea41dda628ea44cdafde7db7	https://github.com/Noisyfox/wxInspector/archive/refs/tags/v1.0.0.zip
+deps/Assimp/Assimp.cmake	Assimp-v5.3.1.tar.gz	a07666be71afe1ad4bc008c2336b7c688aca391271188eb9108d0c6db1be53f1	https://github.com/assimp/assimp/archive/refs/tags/v5.3.1.tar.gz
+deps/Assimp/Assimp.cmake	Assimp-v5.4.3.tar.gz	66dfbaee288f2bc43172440a55d0235dfc7bf885dda6435c038e8000e79582cb	https://github.com/assimp/assimp/archive/refs/tags/v5.4.3.tar.gz

@@ -78,6 +78,18 @@ jobs:
             (
               cd "$dir/static/external-sources/static-libraries"
               test -s wxwidgets-submodule-commits.txt
+              test -s libdatachannel-443f693.tar.gz
+              grep -Fx '443f6934d9007eb7076ab7825ba330f355fcbead' datachannel-commit.txt
+              test "$(wc -l < datachannel-submodule-commits.txt)" -ge 5
+              if grep -E '^[-+U]' datachannel-submodule-commits.txt; then exit 1; fi
+              for file in libdatachannel-443f693.tar.gz datachannel-commit.txt datachannel-submodule-commits.txt; do
+                grep -E "^[a-f0-9]{64}  $file$" SHA256SUMS
+              done
+              if [ "$version" = "2.5.3" ]; then
+                grep -Fx '5466a341f9c692ef7a958a6881311be597f8e1ce345984cf78414f54793dea4c  expat-2.10.0.tar.gz' SHA256SUMS
+              else
+                grep -Fx './source/deps/EXPAT/expat/CMakeLists.txt' "$GITHUB_WORKSPACE/$dir/archive-paths.txt"
+              fi
               for source in openssl-1.1.1w.tar.gz libjpeg-turbo-3.2.0.zip \
                             libpng-v1.6.59.zip zlib-v1.2.13.zip \
                             orca-wxwidgets-b44c39c.tar.gz; do
