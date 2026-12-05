@@ -50,6 +50,53 @@ class AnycubicManagedInstallTests(TestCase):
                    side_effect=OSError("vendor APT unavailable")):
             self.assertEqual(release_catalogue(), [])
 
+    def test_recent_official_apt_snapshot_survives_catalogue_outage(self):
+        from slicer_worker.anycubic_official_distribution import (
+            official_anycubic_releases, save_official_anycubic_release_snapshot)
+        from slicer_worker.tests.test_anycubic_official_distribution import stanza
+        rows = official_anycubic_releases(stanza("2.0.0.7"))
+        with TemporaryDirectory() as tmp:
+            store = Path(tmp)
+            snapshot = store / "official-anycubic-releases.json"
+            with (
+                patch("slicer_worker.engine_installer_service.STORE", store),
+                patch("slicer_worker.engine_installer_service.SUPPORTED",
+                      {"anycubicslicernext": "ANYCUBIC-3D/AnycubicSlicerNext"}),
+                patch("slicer_worker.engine_installer_service.RELEASE_CACHE",
+                      {"time": 0.0, "items": []}),
+                patch("slicer_worker.engine_installer_service.platform.machine",
+                      return_value="x86_64"),
+                patch("slicer_worker.engine_installer_service.discover_official_anycubic_versions",
+                      return_value=rows),
+            ):
+                self.assertEqual(release_catalogue(), rows)
+            self.assertTrue(snapshot.is_file())
+            with (
+                patch("slicer_worker.engine_installer_service.STORE", store),
+                patch("slicer_worker.engine_installer_service.SUPPORTED",
+                      {"anycubicslicernext": "ANYCUBIC-3D/AnycubicSlicerNext"}),
+                patch("slicer_worker.engine_installer_service.RELEASE_CACHE",
+                      {"time": 0.0, "items": []}),
+                patch("slicer_worker.engine_installer_service.platform.machine",
+                      return_value="x86_64"),
+                patch("slicer_worker.engine_installer_service.discover_official_anycubic_versions",
+                      side_effect=OSError("publisher CDN 403")),
+            ):
+                self.assertEqual(release_catalogue(), rows)
+            snapshot.unlink()
+            with (
+                patch("slicer_worker.engine_installer_service.STORE", store),
+                patch("slicer_worker.engine_installer_service.SUPPORTED",
+                      {"anycubicslicernext": "ANYCUBIC-3D/AnycubicSlicerNext"}),
+                patch("slicer_worker.engine_installer_service.RELEASE_CACHE",
+                      {"time": 0.0, "items": []}),
+                patch("slicer_worker.engine_installer_service.platform.machine",
+                      return_value="x86_64"),
+                patch("slicer_worker.engine_installer_service.discover_official_anycubic_versions",
+                      side_effect=OSError("publisher CDN 403")),
+            ):
+                self.assertEqual(release_catalogue(), [])
+
     def test_installed_four_component_versions_use_existing_lifecycle(self):
         with patch("slicer_worker.engine_installer_service.installed_versions",
                    return_value={"anycubicslicernext": []}):
