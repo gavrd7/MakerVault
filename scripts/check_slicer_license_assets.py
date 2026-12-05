@@ -61,6 +61,31 @@ def main() -> None:
         raise SystemExit("Font acknowledgement missing from third-party notices")
     if "OrcaSlicer 2.4.2" not in notices:
         raise SystemExit("Bed artwork acknowledgement missing from third-party notices")
+    # Pin the shipped engine-logo bytes so upstream artwork changes cannot
+    # silently bypass manual licence/trademark review on subsequent releases.
+    # These Git blobs identify the reviewed local copies, not trademark grants.
+    logo_blobs = {
+        "bambustudio.svg": "b8781be37a94f0a6f67e978aada682399ce37f58",
+        "crealityprint.svg": "013f17bb7768acd278f5a44ed496b3f5858a8c18",
+        "orcaslicer.svg": "f8d677c55578547745ad87ccb99d936ab6b1b04b",
+        "prusaslicer.svg": "927c3e70ba99b04792f432068c1474f1ca8d977f",
+        "snapmakerorca.svg": "5af194dcfe1f51bb67406756ef76823c24442a29",
+    }
+    logo_dir = ROOT / "frontend/public/slicer-engines"
+    actual_names = {item.name for item in logo_dir.iterdir() if item.is_file()}
+    if actual_names != set(logo_blobs):
+        raise SystemExit(
+            "Slicer logo inventory changed; review rights, provenance and attribution "
+            f"(expected {sorted(logo_blobs)}, found {sorted(actual_names)})"
+        )
+    for name, expected in logo_blobs.items():
+        actual = git_blob_sha1((logo_dir / name).read_bytes())
+        if actual != expected:
+            raise SystemExit(
+                f"Slicer logo {name} changed: {actual} != {expected}; "
+                "perform asset rights review before updating this pin"
+            )
+    print("OK: five shipped slicer logo files match reviewed Git blob identities")
     print("OK: bundled font notice and K1/K2 plate provenance retained")
     print("All checked-in upstream licence texts are included in all three image recipes")
 
