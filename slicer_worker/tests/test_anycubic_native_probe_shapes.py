@@ -112,6 +112,19 @@ class AnycubicThreeFourMaterialFixtureTests(TestCase):
         self.assertEqual(*geometry_without_support)
         with self.assertRaises(ValueError):
             build(enforcer="true")
+        with self.assertRaises(ValueError):
+            build(enforcer=True, second_enforcer=1)
+        right_only = build(enforcer=False, second_enforcer=True)
+        self.assertTrue(validate_worker_3mf(
+            right_only, native_tool_count=4, allow_anycubic_semantics=True))
+        with zipfile.ZipFile(io.BytesIO(right_only)) as package:
+            root = ET.fromstring(package.read("3D/3dmodel.model"))
+        models = root.findall("./" + tag + "resources/" + tag + "object")
+        self.assertEqual(len(models), 2)
+        self.assertFalse(any(face.get("paint_supports") is not None
+                             for face in models[0].iter(tag + "triangle")))
+        self.assertTrue(any(face.get("paint_supports") == "4"
+                            for face in models[1].iter(tag + "triangle")))
 
     def test_five_to_eight_tool_probe_uses_distinct_native_material_identity(self):
         script = Path(__file__).resolve().parents[2] / "scripts"
