@@ -5,6 +5,7 @@ allowlisted HTTPS origin is contacted; no community build, guessed URL,
 redirect or user-provided download target enters the managed engine store.
 """
 import hashlib
+import math
 from pathlib import Path
 import re
 import urllib.request
@@ -162,3 +163,107 @@ def copy_verified_official_anycubic_cache(release, cache_dir, destination, progr
         target.unlink(missing_ok=True)
         raise
     return True
+
+
+# A bounded on-disk copy of *previously fetched* official APT release identities.
+# This does not invent provenance and never qualifies a native executable.
+INDEX_SNAPSHOT_AGE_SECONDS = 7 * 24 * 60 * 60
+INDEX_SNAPSHOT_BYTES = 65536
+
+
+def _checked_official_snapshot_rows(rows):
+    """Verify every cached identity, not just the first selected release."""
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 64:
+        raise AnycubicReleaseIndexError("Invalid saved Anycubic release catalogue.")
+    seen = set()
+    checked = []
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {
+            "engine", "version", "bundle_sha256", "bundle_url",
+            "binary_sha256", "asset_size", "architecture", "source",
+            "package_version", "notes",
+        }:
+            raise AnycubicReleaseIndexError("Untrusted Anycubic catalogue entry.")
+        if (row["engine"] != "anycubicslicernext"
+                or row["architecture"] != "linux/amd64"
+                or row["source"] != "official-anycubic-apt"
+                or not isinstance(row["asset_size"], int)
+                or not 0 < row["asset_size"] <= MAX_DOWNLOAD
+                or not isinstance(row["bundle_sha256"], str)
+                or not re.fullmatch(r"[a-f0-9]{64}", row["bundle_sha256"])
+                or row["binary_sha256"] != row["bundle_sha256"]
+                or not isinstance(row["package_version"], str)
+                or not 0 < len(row["package_version"]) <= 80
+                or not isinstance(row["notes"], str)
+                or not 0 < len(row["notes"]) <= 180):
+            raise AnycubicReleaseIndexError("Unverified Anycubic cached identity.")
+        url = validate_official_package_url(row["bundle_url"])
+        match = APP_VERSION.search(url)
+        if not match or match.group(1) != row["version"]:
+            raise AnycubicReleaseIndexError("Cached Anycubic release URL/version mismatch.")
+        key = (row["version"], row["bundle_sha256"])
+        if key in seen or any(prior["version"] == row["version"] for prior in checked):
+            raise AnycubicReleaseIndexError("Conflicting cached Anycubic releases.")
+        seen.add(key)
+        checked.append(dict(row))
+    return checked
+
+
+def save_official_anycubic_release_snapshot(rows, path, *, now=None):
+    """Persist only exact publisher-derived catalogue entries, never a user URL."""
+    import json
+    import os
+    import time
+    import uuid
+    checked = _checked_official_snapshot_rows(rows)
+    timestamp = time.time() if now is None else now
+    if type(timestamp) not in (int, float) or not math.isfinite(timestamp) or timestamp <= 0:
+        raise AnycubicReleaseIndexError("Invalid Anycubic release snapshot timestamp.")
+    target = Path(path)
+    if target.is_symlink() or not target.parent.is_dir() or target.parent.is_symlink():
+        raise AnycubicReleaseIndexError("Unsafe Anycubic snapshot path.")
+    payload = json.dumps({"schema": 1, "created": timestamp, "releases": checked},
+                         sort_keys=True, separators=(",", ":")).encode()
+    if len(payload) > INDEX_SNAPSHOT_BYTES:
+        raise AnycubicReleaseIndexError("Anycubic catalogue snapshot exceeds limit.")
+    temporary = target.parent / (".anycubic-catalogue-" + uuid.uuid4().hex)
+    try:
+        with temporary.open("xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as stream:
+            stream.write(payload)
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def load_official_anycubic_release_snapshot(path, *, now=None):
+    """Use a recent trusted-installer snapshot only when vendor HTTPS is down.
+
+    The installed engine-store owner must match the snapshot file owner.
+    World/group writable or linked files are never trusted. An old or absent
+    snapshot returns no releases rather than silently extending validity.
+    """
+    import json
+    import os
+    import time
+    import stat
+    target = Path(path)
+    if not target.exists() or target.is_symlink() or target.parent.is_symlink():
+        return []
+    try:
+        info = target.stat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_mode & 0o022 or not 0 < info.st_size <= INDEX_SNAPSHOT_BYTES):
+            return []
+        data = json.loads(target.read_bytes())
+        timestamp = time.time() if now is None else now
+        if (not isinstance(data, dict) or set(data) != {"schema", "created", "releases"}
+                or data["schema"] != 1
+                or type(data["created"]) not in (int, float)
+                or type(timestamp) not in (int, float)
+                or not math.isfinite(data["created"])
+                or not math.isfinite(timestamp)
+                or not 0 <= timestamp - data["created"] <= INDEX_SNAPSHOT_AGE_SECONDS):
+            return []
+        return _checked_official_snapshot_rows(data["releases"])
+    except (OSError, ValueError, TypeError, OverflowError):
+        return []
