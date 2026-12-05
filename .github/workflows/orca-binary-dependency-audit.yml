@@ -81,6 +81,29 @@ jobs:
               test -s "../evidence/$version-library-and-notice-digests.txt"
             )
           done
+          # Check the historical SQLite candidate identified in the original
+          # 2.5.0 acceptance build without changing the host's installed libraries.
+          mkdir -p historical-sqlite
+          (
+            cd historical-sqlite
+            if apt-get download libsqlite3-0=3.45.1-1ubuntu2.9; then
+              for deb in *.deb; do
+                dpkg-deb -x "$deb" extracted
+                dpkg-deb -f "$deb" Package Version Source
+              done
+              candidate=extracted/usr/lib/x86_64-linux-gnu/libsqlite3.so.0.8.6
+              if [ -f "$candidate" ]; then
+                sha256sum "$candidate" ../binary-2.5.0/squashfs-root/lib/orca-runtime/libsqlite3.so.0.8.6
+                if cmp -s "$candidate" ../binary-2.5.0/squashfs-root/lib/orca-runtime/libsqlite3.so.0.8.6; then
+                  echo 'Historical SQLite candidate: exact byte match'
+                else
+                  echo 'Historical SQLite candidate: no byte match'
+                fi
+              fi
+            else
+              echo 'Historical SQLite candidate unavailable in live APT index'
+            fi
+          ) | tee evidence/historical-sqlite-candidate.txt
           python3 scripts/orca_binary_manifest_report.py evidence > evidence/runtime-library-comparison.md
           test -s evidence/runtime-library-comparison.md
           cat > evidence/README.txt <<'EOF'
