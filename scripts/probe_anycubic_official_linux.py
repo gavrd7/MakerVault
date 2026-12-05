@@ -22,6 +22,10 @@ from slicer_worker.anycubic_release_index import (
     parse_packages_index, select_official_package, validate_official_package_url,
 )
 from slicer_worker.anycubic_deb_inspection import inspect_official_deb
+from slicer_worker.anycubic_official_distribution import (
+    official_anycubic_releases, copy_verified_official_anycubic_cache,
+    load_official_anycubic_release_snapshot,
+)
 from slicer_worker.anycubic_native_staging import stage_verified_official_deb
 
 PACKAGES_URL = ("https://cdn-universe-slicer.anycubic.com/prod/"
@@ -47,6 +51,69 @@ def download_exact(url, dest, count, sha):
         raise ValueError("Anycubic DEB mismatches its official APT package identity.")
 
 
+def acquire_verified_official_probe_deb(root, *, requested_sha256=None,
+                                       snapshot=None, cache_dir=None, secret=None):
+    """Get immutable official APT identity + unchanged DEB without bypassing provenance.
+
+    The live vendor index is always preferred. When unavailable, a locally
+    staged official index snapshot is accepted only if its installer HMAC and
+    expiry checks pass. The original DEB can be downloaded or read from the
+    SHA-named vendor cache; neither route authorizes feature support.
+    """
+    import urllib.error
+    import urllib.parse
+    from slicer_worker.anycubic_release_index import AnycubicReleaseIndexError
+    if requested_sha256 is not None and not re.fullmatch(r"[0-9a-f]{64}", requested_sha256):
+        raise ValueError("Invalid requested original official DEB digest.")
+    entries = None
+    try:
+        request = urllib.request.Request(PACKAGES_URL, headers={
+            "User-Agent": "MakerVault-Anycubic-Probe/1", "Accept": "text/plain"})
+        with urllib.request.urlopen(request, timeout=35) as response:
+            if response.geturl() != PACKAGES_URL:
+                raise ValueError("APT index redirected.")
+            raw = response.read(8 * 1024 * 1024 + 1)
+        candidates = parse_packages_index(raw)
+        selection = select_official_package(candidates, package_sha256=requested_sha256)
+        entries = official_anycubic_releases(raw)
+        matching = [row for row in entries if
+                    row["bundle_sha256"] == selection["package_sha256"]
+                    and row["package_version"] == selection["package_version"]
+                    and row["asset_size"] == selection["size_bytes"]
+                    and row["bundle_url"] == selection["download_url"]]
+        if len(matching) != 1:
+            raise ValueError("Selected official package has no supported application identity.")
+        release = matching[0]
+    except (OSError, urllib.error.URLError) as exc:
+        if snapshot is None or secret is None:
+            raise ValueError(
+                "Publisher APT index unavailable and no authenticated local snapshot selected.") from exc
+        entries = load_official_anycubic_release_snapshot(snapshot, secret=secret)
+        if not entries:
+            raise ValueError(
+                "Publisher APT index unavailable and cached release identity is untrusted.") from exc
+        matching = [row for row in entries if
+                    requested_sha256 is None or row["bundle_sha256"] == requested_sha256]
+        if len(matching) != 1:
+            raise ValueError("Select one exact official package SHA-256 for cached native acceptance.")
+        release = matching[0]
+
+    deb = root / "official-anycubic.deb"
+    if deb.exists() or deb.is_symlink():
+        raise ValueError("Official probe package destination must be fresh.")
+    try:
+        download_exact(release["bundle_url"], deb, release["asset_size"],
+                       release["bundle_sha256"])
+    except (OSError, urllib.error.URLError) as exc:
+        # No arbitrary local paths or mirror assets: the original vendor
+        # package must match the selected official index SHA-256/byte count.
+        deb.unlink(missing_ok=True)
+        if cache_dir is None or not copy_verified_official_anycubic_cache(
+                release, cache_dir, deb, lambda _: None):
+            raise ValueError("Official DEB download unavailable and verified package not cached.") from exc
+    return release, deb
+
+
 def command_report(label, argv, *, cwd, env, timeout=30):
     try:
         outcome = subprocess.run(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
@@ -63,31 +130,22 @@ def command_report(label, argv, *, cwd, env, timeout=30):
 def main():
     root = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "makervault-anycubic-probe"
     root.mkdir(parents=True, exist_ok=True)
-    request = urllib.request.Request(PACKAGES_URL, headers={
-        "User-Agent": "MakerVault-Anycubic-Probe/1", "Accept": "text/plain"})
-    with urllib.request.urlopen(request, timeout=35) as response:
-        if response.geturl() != PACKAGES_URL:
-            raise ValueError("APT index redirected.")
-        raw = response.read(8 * 1024 * 1024 + 1)
-    candidates = parse_packages_index(raw)
-    release = select_official_package(
-        candidates, package_sha256=os.environ.get("ANYCUBIC_OFFICIAL_PACKAGE_SHA256") or None)
-    print("APT candidates:", len(candidates), flush=True)
-    print("Official package:", release["package_version"], release["filename"], flush=True)
-    deb = root / "official-anycubic.deb"
-    if deb.exists():
-        deb.unlink()
-    download_exact(release["download_url"], deb, release["size_bytes"],
-                   release["package_sha256"])
+    release, deb = acquire_verified_official_probe_deb(
+        root, requested_sha256=os.environ.get("ANYCUBIC_OFFICIAL_PACKAGE_SHA256") or None,
+        snapshot=os.environ.get("ANYCUBIC_OFFICIAL_INDEX_SNAPSHOT") or None,
+        cache_dir=os.environ.get("ANYCUBIC_OFFICIAL_DEB_CACHE") or None,
+        secret=os.environ.get("SLICER_INSTALLER_TOKEN") or None)
+    print("Official package:", release["package_version"],
+          release["bundle_url"], flush=True)
     # Exercise the very same immutable, unmodified-vendor candidate layout
     # that the managed installer would later use. Never approve activation
     # merely because this one manual diagnostic succeeds.
-    meta = inspect_official_deb(deb, expected_sha256=release["package_sha256"])
+    meta = inspect_official_deb(deb, expected_sha256=release["bundle_sha256"])
     candidate_dir = root / "candidate"
     if candidate_dir.exists() or candidate_dir.is_symlink():
         raise ValueError("Candidate probe destination must be fresh.")
     candidate = stage_verified_official_deb(
-        deb, candidate_dir, expected_sha256=release["package_sha256"])
+        deb, candidate_dir, expected_sha256=release["bundle_sha256"])
     app_version = candidate["application_version"]
     executable = candidate_dir / "bin/AnycubicSlicerNext"
     launcher = candidate_dir / "AppRun"
