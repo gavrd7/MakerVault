@@ -27,6 +27,16 @@ Use this checklist for each new engine or engine version, **including old versio
 - [ ] Publish the approved source archives through the controlled source-only workflow; confirm public retrieval and version-specific links before announcing release completion.
 - [ ] Update the [in-app acknowledgements](../../frontend/src/components/AboutPage.jsx), [third-party notices](../../THIRD_PARTY_NOTICES.md), [engine guide](slicer-engine-installer.md) and the [separate user guide](https://github.com/gavrd7/MakerVault-docs).
 
+## PR merge versus source-publication gates
+
+The licensing/attribution code and source-publication workflow can be reviewed and merged into `main` **before** the source-only GitHub release is created, because the publication job intentionally runs only from `main`. Merging the code is **not** an assertion that all outstanding historical corresponding-source obligations or trademark permissions have been satisfied.
+
+**Before merging this PR:** confirm that the last head has successful licence packaging tests (including archive notice unit tests), successful source-review CI for both versioned archives, binary inventory checks, worker and application checks, and no conflicts. Confirm the acknowledgements are accurately scoped to upstream projects without endorsement claims. Inspect the exact original-binary and source-review identity records; do not describe the review archives as complete source merely because those checks pass.
+
+**Before declaring either previously distributed Orca binary fully source-compliant or announcing source publication as complete:** reconcile statically included code and required build/install sources for each historical binary; review any outstanding artwork rights and notices; obtain explicit maintainer approval; then run the controlled `main` source review and source-only publication with the public review record. Confirm unauthenticated downloads and hashes, link the release from every relevant distribution channel, and retain the archives for old versions. If review reveals a gap, improve the source archive rather than altering or silently replacing any installed binary.
+
+This separation keeps the merge workflow technically achievable without misrepresenting a candidate archive as complete Corresponding Source. The publication requirements above remain mandatory for the corresponding distribution obligations, whether or not this PR's credits and tooling have already merged.
+
 ## Current reviewed Orca references
 
 - [Exact source and build revisions](orca-corresponding-source.md)
