@@ -1417,3 +1417,50 @@ vendor project uploads or silently alter placement. The independently
 generated project, shared runner conversion, painting and modifiers remain
 unqualified until their individual real-binary audits pass. No restrictions
 are lifted by these diagnostic results alone.
+
+### 5 December — bounded alternate tower-purge integration
+
+The native firmware-managed stock route still ignores manual directional
+volumes. The earlier alternate-route research found that native
+`purge_in_prime_tower=1`, matching machine and process multipliers and an
+explicit 60 mm tower honour 80–260 mm³ effective volumes on two independent
+plain models. The below-range 40 mm³ leg failed. This is not a reason to
+claim the full manual-flushing range or physical purge is supported.
+
+MakerVault now has the separate `tower_flush_volume_effect` exact-binary
+qualification gate. The official package probe must reproduce the
+asymmetric directional and multiplier A/B and pass the same validated
+native profile mapping and source-local transition audit used by the worker.
+An ordinary stock-flush receipt, legacy runtime version or community
+diagnostic cannot enable this feature. The normal official-publisher
+provenance and explicit evidence promotion are unchanged.
+
+After review, the Prepare workspace exposes the existing flush editor for
+two plain, individually assigned Kobra X 0.4 mm models only. Both ordered
+volumes, an explicit multiplier, enabled 60 mm tower and disabled
+model/support purge are required. The selected machine/process presets,
+tower position and firmware macros remain unchanged on disk. The worker
+creates private copies and independently validates the active binary SHA,
+profile, palette, transformed model geometry and each observed mature-print
+tool transition. Positive moving extrusion tagged Prime tower must match the
+effective requested volume within ±10% (minimum 5 mm³), outside both model
+footprints and inside the bed. Missing directions, stationary-only extrusion,
+wrong volumes or a model-overlapping tower reject the job before storage.
+The normal source-model material audit continues to apply.
+
+This bounded feature is initially **unqualified**: the official DEB/ELF has
+not been available for a new native run. Startup/first-layer/end firmware
+priming, low-volume requests, other tower widths, arbitrary multi-material
+or painted combinations, and physical printer/ACE operations remain
+unqualified. The full offline readiness check still requires the separate
+stock flushing, multiplier, all capacity and combined feature legs; a
+bounded alternate-route pass cannot hide an unresolved defect. PR #227
+remains open/draft.
+
+The independently verified two-model support shape also no longer depends
+on a hardcoded 2.0.0.7 version or a generic all-combinations receipt.
+The exact active binary must have the dedicated independent-support
+receipt; the same disjoint four-tool, two-source, manual-enforcer
+shape and per-model support/deposition audits remain mandatory. A failed
+painted-negative or unrelated combined fixture still blocks that respective
+feature, but cannot mask a successful independently qualified support shape.

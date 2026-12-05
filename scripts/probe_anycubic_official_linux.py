@@ -272,7 +272,9 @@ def main():
         "anycubic-expanded-materials-9-16": all(
             extended["capacity"][f"{count}-tools-tower-{tower}"] is True
             for count in range(9, 17) for tower in ("on", "off")),
-        "anycubic-two-model-support-masks": extended["independent_support"]}
+        "anycubic-two-model-support-masks": extended["independent_support"],
+        "anycubic-native-tower-flush": all(extended["tower_flush_research"][key] is True
+            for key in ("directional", "multiplier", "source_local_contract"))}
         if extended is not None else {})
     # Emit a bounded, exact-runtime review artifact directly from subprocess
     # return codes. This file does not grant installer or worker feature access.

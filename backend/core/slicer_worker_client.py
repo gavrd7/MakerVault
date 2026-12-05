@@ -112,6 +112,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                    creality_native_project=False, native_modifier_project=False, prusa_placed_stl=False,
                    anycubic_native_project=False, anycubic_region_seam_project=False,
                    anycubic_painted_modifier_research=False, anycubic_painted_region_project=False,
+                   anycubic_tower_flush=None,
                    snapmaker_painted_project=False, elegoo_colour_support_project=False,
                    elegoo_multi_support_project=False, elegoo_multi_semantic_project=False, elegoo_colour_semantic_project=None, elegoo_seam_modifier_project=False,
                     elegoo_colour_layer_project=False, elegoo_seam_negative_project=False,
@@ -324,6 +325,13 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
             payload["anycubic_region_seam_project"] = True
     elif anycubic_region_seam_project:
         raise SlicerWorkerError("Anycubic region seam requires native 3MF transport.")
+    if anycubic_tower_flush is not None:
+        from .slicer_native_version_qualification import anycubic_tower_flush_qualified
+        if (engine != "anycubicslicernext" or not anycubic_native_project
+                or native_modifier_project or not isinstance(filament_profiles, (list, tuple))
+                or len(filament_profiles) != 2 or not anycubic_tower_flush_qualified(version)):
+            raise SlicerWorkerError("Unverified Anycubic native tower purge transport.")
+        payload["anycubic_tower_flush"] = anycubic_tower_flush
     if anycubic_painted_modifier_research:
         # Strictly a manually invoked internal research contract; ordinary
         # MakerVault queue admission never sets this flag. The community

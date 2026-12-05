@@ -27,6 +27,7 @@ FEATURES = (
     "negative_volumes",
     "prime_tower_position",
     "flush_volume_effect",
+    "tower_flush_volume_effect",
     "combined_features",
     "printer_submission",
 )
@@ -123,14 +124,14 @@ def read_qualification(store, engine, version, binary_sha256):
             return None
         features = data["features"]
         if (not isinstance(features, dict) or (set(features) - set(FEATURES)
-                    or set(FEATURES) - set(features) - {"expanded_material_gcode", "full_material_gcode", "independent_support_models"})
+                    or set(FEATURES) - set(features) - {"expanded_material_gcode", "full_material_gcode", "independent_support_models", "tower_flush_volume_effect"})
                 or any(type(state) is not str or state not in STATES
                        for state in features.values())
                 or type(data["complete_feature_parity"]) is not bool
                 or data["complete_feature_parity"] != all(
                     features[feature] == "passed" for feature in features)):
             return None
-        for name in ("expanded_material_gcode", "full_material_gcode", "independent_support_models"):
+        for name in ("expanded_material_gcode", "full_material_gcode", "independent_support_models", "tower_flush_volume_effect"):
             if name not in features:
                 features[name] = "not_tested"
                 data["complete_feature_parity"] = False

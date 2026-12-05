@@ -19,7 +19,8 @@ def validate_anycubic_semantic_process(model_bytes, process_bytes, *, version="2
     """Require exact Orca-family process modes for any painted source facets.
 
     Caller must validate the bounded, source-generated 3MF before invocation;
-    no arbitrary external project is accepted here.
+    no arbitrary external project is accepted here. Version-specific
+    admission is independently checked by the worker against exact evidence.
     """
     if not isinstance(model_bytes, bytes) or not isinstance(process_bytes, bytes):
         raise WorkerError("Invalid Anycubic semantic native request.")
@@ -51,7 +52,7 @@ def validate_anycubic_semantic_process(model_bytes, process_bytes, *, version="2
         objects = root.findall("./" + CORE + "resources/" + CORE + "object")
         build = root.findall("./" + CORE + "build/" + CORE + "item")
         if len(build) > 1:
-            if (version != "2.0.0.7" or len(build) != 2 or len(objects) != 2
+            if (len(build) != 2 or len(objects) != 2
                     or native_tool_count != 4 or masks["paint_supports"] != {"4"}
                     or "Metadata/layer_config_ranges.xml" in names or manifest is None
                     or masks["paint_seam"] or masks["paint_fuzzy_skin"]

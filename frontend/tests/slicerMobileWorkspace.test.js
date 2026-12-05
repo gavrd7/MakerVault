@@ -100,7 +100,8 @@ test("flushing settings and CFS profile controls use the new modal rather than a
   assert.match(flushing,/aria-haspopup="dialog"/);
   assert.match(flushing,/createPortal\(/);
   assert.match(flushing,/className="slicerFlushModal"/);
-  assert.match(flushing,/value=\{data.multiplier \?\? effectiveMultiplier\}/);
+  assert.match(flushing,/value=\{data.multiplier \?\? \(anycubicTower \? "" : effectiveMultiplier\)\}/);
+  assert.match(flushing,/Explicit multiplier required/);
   assert.match(flushing,/slicerFlushSlotLabel/);
   assert.match(flushing,/slicerFlushSwatch/);
 });

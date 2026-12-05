@@ -502,7 +502,8 @@ def audit_anycubic_cube_seam_starts(raw):
 
 
 
-def audit_directional_fixture_purge_samples(raw, *, x=30, y=30, radius=25, tower_only=False):
+def audit_directional_fixture_purge_samples(raw, *, x=30, y=30, radius=25, tower_only=False,
+                                            model_exclusions=None, max_z=20):
     """Measure executable tower/stationary E by actual ordered T transition.
 
     The fixed Kobra X fixture's models lie outside the tower box. Count
@@ -511,7 +512,10 @@ def audit_directional_fixture_purge_samples(raw, *, x=30, y=30, radius=25, tower
     """
     if not isinstance(raw, bytes) or not 0 < len(raw) <= 64 * 1024 * 1024:
         raise WorkerError("Invalid directional Anycubic fixture G-code.")
-    lines = raw.decode("utf-8").splitlines()
+    try:
+        lines = raw.decode("utf-8").splitlines()
+    except UnicodeDecodeError as exc:
+        raise WorkerError("Invalid directional Anycubic G-code encoding.") from exc
     if len(lines) > 1_500_000:
         raise WorkerError("Directional Anycubic fixture exceeds audit line limit.")
     axes = re.compile(r"(?<!\S)([XYZE])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=\s|$)", re.I)
@@ -530,7 +534,7 @@ def audit_directional_fixture_purge_samples(raw, *, x=30, y=30, radius=25, tower
         if selected:
             next_tool = int(selected.group(1))
             if tool is not None and next_tool != tool:
-                pair = (tool, next_tool) if 1 < pos["Z"] < 20 else None
+                pair = (tool, next_tool) if 1 < pos["Z"] < max_z else None
                 if pair is not None:
                     totals.setdefault(pair, []).append(0.0)
             tool = next_tool
@@ -556,12 +560,22 @@ def audit_directional_fixture_purge_samples(raw, *, x=30, y=30, radius=25, tower
             if "E" in values:
                 delta = values["E"] - e if absolute_e else values["E"]
                 e = values["E"] if absolute_e or op == "G92" else e + values["E"]
-            if pair is None or op == "G92" or not 0 < delta < 10000 or not 1 < pos["Z"] < 20:
+            if pair is None or op == "G92" or not 0 < delta < 10000 or not 1 < pos["Z"] < max_z:
                 continue
             new = tuple(pos[k] for k in "XYZ")
             tower = (old[:2] != new[:2] and abs(old[2] - new[2]) < 1e-5
                      and all(x-radius <= p[0] <= x+radius and y-radius <= p[1] <= y+radius
                              for p in (old, new)))
+            if model_exclusions is not None:
+                # A conservative segment/box overlap rejects both endpoints
+                # inside a model and lines that cross its footprint.
+                tower = old[:2] != new[:2] and abs(old[2] - new[2]) < 1e-5
+                if tower and role == "prime tower":
+                    if (not all(0 <= p[0] <= 260 and 0 <= p[1] <= 260 for p in (old, new))
+                            or any(min(old[0],new[0]) <= hi_x and max(old[0],new[0]) >= lo_x
+                                   and min(old[1],new[1]) <= hi_y and max(old[1],new[1]) >= lo_y
+                                   for lo_x,hi_x,lo_y,hi_y in model_exclusions)):
+                        raise WorkerError("Native tower extrusion overlaps a model or leaves the bed.")
             stationary = ("X" not in values and "Y" not in values
                           and not (54 <= pos["X"] <= 196 and 90 <= pos["Y"] <= 110))
             if (tower and (not tower_only or role == "prime tower")) or (stationary and not tower_only):

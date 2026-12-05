@@ -92,8 +92,10 @@ class AnycubicSemanticProcessWorkerContract(TestCase):
             self.assertEqual(validate_anycubic_semantic_process(
                 project, json.dumps(process).encode(), native_tool_count=4)
                 ["native_semantic_channels"], ("paint_supports",))
-            for kwargs in ({"version": "2.0.0.8", "native_tool_count": 4},
-                           {"native_tool_count": 3}):
+            self.assertTrue(validate_anycubic_semantic_process(
+                project, json.dumps(process).encode(), native_tool_count=4, version="2.0.0.8")
+                ["independent_support_models"])
+            for kwargs in ({"native_tool_count": 3},):
                 with self.assertRaises(WorkerError):
                     validate_anycubic_semantic_process(
                         project, json.dumps(process).encode(), **kwargs)

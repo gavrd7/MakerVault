@@ -125,6 +125,13 @@ class ReviewedAnycubicVersionTests(unittest.TestCase):
         receipt["installed_versions"]["anycubicslicernext"][0]["active"] = False
         self.assertFalse(anycubic_independent_support_qualified("2.0.0.7", status=receipt))
 
+    def test_future_independent_support_requires_same_exact_binary_evidence(self):
+        from core.slicer_native_version_qualification import anycubic_independent_support_qualified
+        receipt = status("2.0.0.8")
+        self.assertFalse(anycubic_independent_support_qualified("2.0.0.8", status=receipt))
+        receipt["compatibility"]["anycubicslicernext"]["2.0.0.8"]["features"]["independent_support_models"] = "passed"
+        self.assertTrue(anycubic_independent_support_qualified("2.0.0.8", status=receipt))
+
     def test_full_material_gate_is_not_inferred_from_eight_tool_receipt(self):
         from core.slicer_native_version_qualification import anycubic_full_materials_qualified
         for version in ("2.0.0.7", "2.0.0.8"):
@@ -136,3 +143,15 @@ class ReviewedAnycubicVersionTests(unittest.TestCase):
             self.assertTrue(anycubic_full_materials_qualified(version, status=receipt))
             features["expanded_material_gcode"] = "failed"
             self.assertFalse(anycubic_full_materials_qualified(version, status=receipt))
+
+    def test_tower_flush_requires_its_own_exact_receipt_even_on_legacy_version(self):
+        from core.slicer_native_version_qualification import anycubic_tower_flush_qualified
+        for version in ("2.0.0.7", "2.0.0.8"):
+            receipt = status(version)
+            features = receipt["compatibility"]["anycubicslicernext"][version]["features"]
+            features["flush_volume_effect"] = "passed"
+            self.assertFalse(anycubic_tower_flush_qualified(version, status=receipt))
+            features["tower_flush_volume_effect"] = "passed"
+            self.assertTrue(anycubic_tower_flush_qualified(version, status=receipt))
+            receipt["installed_versions"]["anycubicslicernext"][0]["binary_sha256"] = "b"*64
+            self.assertFalse(anycubic_tower_flush_qualified(version, status=receipt))

@@ -1035,7 +1035,7 @@ def probe_asymmetric_flush_controls(home, machine, process, candidates, version)
 
 
 def probe_native_tower_flush_controls(home, machine, process, candidates, version):
-    """Separate, research-only native route: purge on tower and machine multiplier.
+    """Alternate native route: tower purge and machine multiplier qualification.
 
     The stock Kobra X profile deliberately delegates flushing to firmware.
     This experiment enables an existing native tower option and chooses the
@@ -1046,23 +1046,27 @@ def probe_native_tower_flush_controls(home, machine, process, candidates, versio
     from slicer_worker.anycubic_native_effects import (
         native_pair_flush_effect, native_pair_flush_samples_match)
 
+    from slicer_worker.anycubic_tower_flush import (
+        map_native_tower_flush, audit_native_tower_flush, validate_tower_flush_request)
+
     def run(forward, reverse, multiplier):
         with tempfile.TemporaryDirectory(prefix="anycubic-tower-purge-") as scratch:
             work = Path(scratch)
-            (work / "input.3mf").write_bytes(project_four_tools(count=2))
-            for name, preset in (("printer", machine), ("process", process),
-                                 ("filament", candidates[0]),
-                                 *((f"filament-{i}", p) for i, p in enumerate(candidates[:2]))):
-                doc = resolved_test_preset(preset)
-                if name == "printer":
-                    doc.update(purge_in_prime_tower="1", printer_flush_multiplier=str(multiplier))
-                if name == "process":
-                    doc.update(enable_prime_tower="1", wipe_tower_x=["120"], wipe_tower_y=["20"],
-                               prime_tower_width="60", flush_into_support="0",
-                               flush_multiplier=str(multiplier),
-                               flush_volumes_matrix=["0", str(forward), str(reverse), "0"])
-                (work / (name + ".json")).write_text(json.dumps(doc, ensure_ascii=False))
+            source = project_four_tools(count=2)
+            (work / "input.3mf").write_bytes(source)
             try:
+                base_process = resolved_test_preset(process)
+                base_process.update(enable_prime_tower="1", wipe_tower_x=["120"], wipe_tower_y=["20"],
+                                    prime_tower_width="60", flush_into_support="0",
+                                    flush_into_infill="0", flush_into_objects="0")
+                filaments = [resolved_test_preset(p) for p in candidates[:2]]
+                native_printer, native_process = map_native_tower_flush(
+                    resolved_test_preset(machine), base_process, filaments,
+                    forward=forward, reverse=reverse, multiplier=multiplier)
+                for name, doc in (("printer", native_printer), ("process", native_process),
+                                  ("filament", filaments[0]),
+                                  *((f"filament-{i}", f) for i,f in enumerate(filaments))):
+                    (work / (name + ".json")).write_text(json.dumps(doc, ensure_ascii=False))
                 run_orca(home / "squashfs-root/AppRun", work, native_family="anycubic",
                          anycubic_project_version=version, experimental_no_arrange=True,
                          timeout_seconds=140)
@@ -1078,28 +1082,38 @@ def probe_native_tower_flush_controls(home, machine, process, candidates, versio
                 totals = {pair: (len(samples), sum(samples)) for pair, samples in values.items()}
                 print("Anycubic alternate native tower purge:", (forward, reverse, multiplier),
                       passed, totals, flush=True)
-                return passed, totals
+                try:
+                    request = validate_tower_flush_request(
+                        {"forward": forward, "reverse": reverse, "multiplier": multiplier})
+                    audit_native_tower_flush(raw, source, **request)
+                    contract = True
+                except WorkerError as exc:
+                    print("Anycubic source-local tower audit rejected:", str(exc), flush=True)
+                    contract = False
+                return passed, totals, contract
             except (WorkerError, OSError, ValueError) as exc:
                 print("Anycubic alternate native tower purge rejected:", (forward, reverse, multiplier),
                       type(exc).__name__, str(exc)[:200], flush=True)
-                return False, {}
+                return False, {}, False
 
-    base, baseline = run(80, 80, 1)
-    forward, forward_totals = run(260, 80, 1)
-    reverse, reverse_totals = run(80, 260, 1)
+    base, baseline, base_contract = run(80, 80, 1)
+    forward, forward_totals, forward_contract = run(260, 80, 1)
+    reverse, reverse_totals, reverse_contract = run(80, 260, 1)
     directional = (base and forward and reverse
                    and native_pair_flush_effect(baseline, forward_totals, pair=(0, 1), requested_delta_mm3=180)
                    and native_pair_flush_effect(baseline, reverse_totals, pair=(1, 0), requested_delta_mm3=180))
-    low, low_totals = run(160, 160, .5)
-    high, high_totals = run(160, 160, 1.5)
+    low, low_totals, low_contract = run(160, 160, .5)
+    high, high_totals, high_contract = run(160, 160, 1.5)
     # An explicit multiplier must scale BOTH directions, not just one.
     multiplier = low and high and set(low_totals) == set(high_totals) and all(
         low_totals[pair][0] == high_totals[pair][0] for pair in low_totals)
     # Retain the below-tested-volume counterexample rather than implying
     # that passing a bounded multiplier A/B grants the full editable range.
-    below_range, _ = run(80, 80, .5)
+    below_range, _, _ = run(80, 80, .5)
     return {"directional": directional, "multiplier": multiplier,
-            "low_volume": below_range}
+            "low_volume": below_range,
+            "source_local_contract": all((directional, multiplier, base_contract,
+                                          forward_contract, reverse_contract, low_contract, high_contract))}
 
 
 def probe_flush_multiplier_controls(home, machine, process, candidates, version):

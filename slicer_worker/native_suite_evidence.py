@@ -47,6 +47,8 @@ SUITE_COVERAGE = {
         "anycubicslicernext", ("prime_tower_position",)),
     "anycubic-directional-flush": (
         "anycubicslicernext", ("flush_volume_effect",)),
+    "anycubic-native-tower-flush": (
+        "anycubicslicernext", ("tower_flush_volume_effect",)),
     "prusa-native-extrusion": ("prusaslicer", ("single_material_gcode",)),
     "orca-native-stl": ("orcaslicer", ("single_material_gcode",)),
     "creality-native-stl": ("crealityprint", ("single_material_gcode",)),

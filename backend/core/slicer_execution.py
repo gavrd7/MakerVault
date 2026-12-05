@@ -587,7 +587,7 @@ def _validate_plate_execution(job):
     from .slicer_anycubic_native_process import qualified_two_model_support
     from .slicer_native_version_qualification import anycubic_independent_support_qualified
     anycubic_two_support = (
-        anycubic_qualified and job.engine_version == "2.0.0.7"
+        anycubic_qualified
         and settings.get("multi_material_test") is True
         and qualified_two_model_support(objects)
         and anycubic_independent_support_qualified(job.engine_version))
@@ -884,7 +884,11 @@ def _validate_plate_execution(job):
                 "native independent tools; additional tools need a pinned fixture.")
     from .slicer_anycubic_flush import validate_anycubic_flush_overrides
     try:
-        validate_anycubic_flush_overrides(job.engine, settings.get("flush_settings"))
+        validate_anycubic_flush_overrides(job.engine, settings.get("flush_settings"),
+                                          version=getattr(job, "engine_version", None), objects=objects)
+        if (job.engine == "anycubicslicernext" and settings.get("flush_settings") is not None
+                and (settings.get("process_overrides") or {}).get("enable_prime_tower") in ("0", 0, False)):
+            raise ValueError("Anycubic manual tower purge conflicts with Enable prime tower = Off in Process settings.")
     except ValueError as exc:
         raise SlicerExecutionError(str(exc)) from exc
     if job.engine == "snapmakerorca":
@@ -1581,7 +1585,8 @@ def process_queued_job(job_id):
                 validate_orca_variable_support_compatibility(profiles[2], has_variable)
             except ValueError as exc:
                 raise SlicerExecutionError(str(exc)) from exc
-            if material_result is not None and (job.settings or {}).get("flush_settings") is not None:
+            if (material_result is not None and job.engine != "anycubicslicernext"
+                    and (job.settings or {}).get("flush_settings") is not None):
                 # Validated native process derivation, never a printer macro.
                 # Painted regions can select a tool not used as the model's
                 # default extruder, so the full ordered palette must supply
@@ -1834,6 +1839,12 @@ def process_queued_job(job_id):
             from .slicer_native_version_qualification import (
                 anycubic_native_3mf_qualified, anycubic_requested_plate_features)
             requested_features = anycubic_requested_plate_features(plate or [])
+            from .slicer_anycubic_native_process import qualified_two_model_support
+            if qualified_two_model_support(plate or []):
+                # The exact independent-support fixture proves this specific
+                # colour/support combination; it does not certify other mixes.
+                requested_features = tuple(
+                    (set(requested_features) - {"combined_features"}) | {"independent_support_models"})
             if not anycubic_native_3mf_qualified(
                     job.engine_version, required_features=requested_features):
                 raise SlicerExecutionError(
@@ -1853,6 +1864,11 @@ def process_queued_job(job_id):
             model_instances=max(1, len(plate or [])))
         elapsed = max(0, int(time.monotonic() - task_started))
         native_timeout = max(300, min(10800, soft - elapsed - 180))
+        tower_flush_request = None
+        if job.engine == "anycubicslicernext" and (job.settings or {}).get("flush_settings") is not None:
+            from .slicer_anycubic_flush import native_tower_request
+            tower_flush_request = native_tower_request(
+                job.settings["flush_settings"], material_result["tool_bindings"])
         output = run_remote_job(
             job.pk, job.engine, job.engine_version, model,
             profiles[0], profiles[1], profiles[2],
@@ -1867,6 +1883,7 @@ def process_queued_job(job_id):
             native_modifier_project=has_native_modifiers and not snapmaker_painted and job.engine != "prusaslicer",
             anycubic_native_project=(job.engine == "anycubicslicernext" and model_format == "3mf"),
             anycubic_painted_region_project=anycubic_painted_region,
+            **({"anycubic_tower_flush": tower_flush_request} if tower_flush_request else {}),
             anycubic_region_seam_project=(job.engine == "anycubicslicernext"
                 and has_native_modifiers and any(
                     (row.get("seam_paint") or {}).get("regions")
@@ -1903,7 +1920,8 @@ def process_queued_job(job_id):
             stage = "auditing native Anycubic per-model logical filament deposition"
             from .slicer_anycubic_material_audit import audit_anycubic_native_plate
             from .slicer_native_version_qualification import (
-                anycubic_expanded_materials_qualified, anycubic_full_materials_qualified)
+                anycubic_expanded_materials_qualified, anycubic_full_materials_qualified,
+                anycubic_independent_support_qualified)
             width, depth = trusted_plate_dimensions(job.printer_profile)
             try:
                 audit_anycubic_native_plate(
@@ -1912,6 +1930,9 @@ def process_queued_job(job_id):
                     tool_bindings=material_result["tool_bindings"],
                     printer_id=job.printer_id,
                     reviewed_schema=anycubic_native_3mf_qualified(job.engine_version),
+                    reviewed_independent_support=(len(source_models) == 2
+                        and any((item.get("support_paint") or {}).get("regions") for item, _ in source_models)
+                        and anycubic_independent_support_qualified(job.engine_version)),
                     reviewed_expansion=(len(material_result["tool_bindings"]) > 4
                                         and anycubic_expanded_materials_qualified(job.engine_version)),
                     reviewed_full_expansion=(len(material_result["tool_bindings"]) > 8

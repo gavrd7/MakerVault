@@ -127,7 +127,7 @@ def _decode_payload(payload):
                 "elegoo_seam_modifier_project", "elegoo_colour_layer_project",
                 "elegoo_seam_negative_project", "anycubic_native_project",
                 "anycubic_region_seam_project", "anycubic_painted_modifier_research",
-                "anycubic_painted_region_project"}):
+                "anycubic_painted_region_project", "anycubic_tower_flush"}):
         raise WorkerError("Invalid slicing job payload.")
     try:
         uuid.UUID(str(payload["job_id"]))
@@ -147,7 +147,7 @@ def _decode_payload(payload):
         raise WorkerError("Unsupported Snapmaker Orca native runtime version.")
     if payload["engine"] != "anycubicslicernext" and any(key in payload for key in (
             "anycubic_native_project", "anycubic_region_seam_project",
-            "anycubic_painted_modifier_research", "anycubic_painted_region_project")):
+            "anycubic_painted_modifier_research", "anycubic_painted_region_project", "anycubic_tower_flush")):
         raise WorkerError("Anycubic native project flags cannot target another engine.")
     if payload["engine"] == "anycubicslicernext":
         if (not isinstance(payload["engine_version"], str) or not
@@ -175,6 +175,16 @@ def _decode_payload(payload):
                     "filament_profiles", "native_modifier_project",
                     "anycubic_region_seam_project", "anycubic_painted_region_project")))):
             raise WorkerError("Invalid Anycubic native project transport combination.")
+        if "anycubic_tower_flush" in payload:
+            from .engine_registry import ENGINE_STORE
+            from .engine_compatibility_qualification import (
+                ANYCUBIC_REVIEWED_NATIVE_3MF, installed_native_features_pass)
+            if (not project or payload.get("native_modifier_project") is True
+                    or not installed_native_features_pass(
+                        ENGINE_STORE, configured_engines(), "anycubicslicernext",
+                        payload["engine_version"], ANYCUBIC_REVIEWED_NATIVE_3MF |
+                        {"tower_flush_volume_effect"})):
+                raise WorkerError("Native tower purge requires exact official binary evidence.")
         if "anycubic_region_seam_project" in payload and (
                 payload["anycubic_region_seam_project"] is not True
                 or not project or payload.get("native_modifier_project") is not True
@@ -747,12 +757,29 @@ def _decode_payload(payload):
             from .engine_registry import ENGINE_STORE
             from .engine_compatibility_qualification import installed_native_features_pass
             required = required_anycubic_native_features(files["model"])
+            if semantics["independent_support_models"]:
+                required = (required - {"combined_features"}) | {"independent_support_models"}
             if not installed_native_features_pass(
                     ENGINE_STORE, configured_engines(), "anycubicslicernext",
                     payload["engine_version"], required):
                 raise WorkerError(
                     "Selected Anycubic runtime lacks reviewed native evidence "
                     "for one or more source-project features.")
+        if "anycubic_tower_flush" in payload:
+            from .anycubic_tower_flush import (
+                map_native_tower_flush, source_tower_exclusions, validate_tower_flush_request)
+            request = validate_tower_flush_request(payload["anycubic_tower_flush"])
+            source_tower_exclusions(files["model"])
+            process = json.loads(files["process_profile"])
+            # The explicit tower-purge request opts into enabling the tower;
+            # width, position, other settings and machine scripts are preserved.
+            process = {**process, "enable_prime_tower": "1"}
+            printer, process = map_native_tower_flush(
+                json.loads(files["printer_profile"]), process,
+                [json.loads(f) for f in files.get("filament_profiles", [])], **request)
+            files["printer_profile"] = json.dumps(printer).encode("utf-8")
+            files["process_profile"] = json.dumps(process).encode("utf-8")
+            files["anycubic_tower_flush"] = request
         files["anycubic_native_project"] = True
     if payload.get("anycubic_region_seam_project") is True:
         files["anycubic_region_seam_project"] = True
@@ -928,6 +955,7 @@ class Handler(BaseHTTPRequestHandler):
                                      **({"version": current["version"]} if current["engine"] == "bambustudio" else
                                         ({"native_family": "anycubic",
                                           **({"anycubic_project_version": current["version"],
+                                              "experimental_no_arrange": bool(files.get("anycubic_tower_flush")),
                                               "anycubic_semantic_research": (not files.get("native_modifier_project")
                                                   and len(files.get("filament_profiles") or []) <= 4),
                                               "anycubic_region_seam_research": bool(files.get("anycubic_region_seam_project")),
@@ -1097,6 +1125,9 @@ class Handler(BaseHTTPRequestHandler):
                                 if "creality_tool_ids" in files
                                 else expected_native_tools(files["model"]))
                     verify_multi_material_output(data, expected)
+                if files.get("anycubic_tower_flush"):
+                    from .anycubic_tower_flush import audit_native_tower_flush
+                    audit_native_tower_flush(data, files["model"], **files["anycubic_tower_flush"])
                 return self._json(200, {
                     "status": "completed", "bytes": receipt["bytes"],
                     "sha256": hashlib.sha256(data).hexdigest(),
@@ -1106,6 +1137,10 @@ class Handler(BaseHTTPRequestHandler):
             # Only report a bounded diagnostic category, never command output,
             # profile JSON, private paths, bearer tokens or source filenames.
             safe_reasons = {
+                "Native tower purge requires exact official binary evidence.": "anycubic-tower-purge-unqualified",
+                "Native tower purge did not match every requested directional volume.": "anycubic-tower-purge-effect",
+                "Native tower extrusion overlaps a model or leaves the bed.": "anycubic-tower-purge-overlap",
+                "Native tower purge needs an enabled 60 mm tower and no model/support purge.": "anycubic-tower-purge-process",
                 "Invalid Creality modifier upload size.": "creality-region-archive-invalid",
                 "Unsafe Creality modifier XML declaration.": "creality-region-archive-invalid",
                 "Malformed native Creality modifier XML.": "creality-region-archive-invalid",

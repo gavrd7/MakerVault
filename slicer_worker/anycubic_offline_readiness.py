@@ -15,7 +15,7 @@ CAPACITY_KEYS = frozenset(
     for count, disabled in CAPACITY_LEGS)
 
 
-TOWER_FLUSH_RESEARCH_KEYS = frozenset(("directional", "multiplier", "low_volume"))
+TOWER_FLUSH_RESEARCH_KEYS = frozenset(("directional", "multiplier", "low_volume", "source_local_contract"))
 
 
 def extended_report(version, *, capacity, flush_multiplier, independent_support,
@@ -28,7 +28,7 @@ def extended_report(version, *, capacity, flush_multiplier, independent_support,
             or any(type(value) is not bool for value in tower_flush_research.values())):
         raise ValueError("Invalid Anycubic extended native evidence.")
     return {
-        "schema": 2, "engine": "anycubicslicernext", "version": version,
+        "schema": 3, "engine": "anycubicslicernext", "version": version,
         "capacity": {f"{count}-tools-tower-{'off' if disabled else 'on'}": passed
                      for (count, disabled), passed in sorted(capacity.items())},
         "flush_multiplier": flush_multiplier,
@@ -46,7 +46,7 @@ def parse_extended_report(raw, *, expected_version):
         raise ValueError("Malformed Anycubic extended evidence.") from exc
     if (not isinstance(result, dict)
             or set(result) != {"schema", "engine", "version", "capacity", "flush_multiplier", "independent_support", "tower_flush_research"}
-            or type(result["schema"]) is not int or result["schema"] != 2
+            or type(result["schema"]) is not int or result["schema"] != 3
             or result["engine"] != "anycubicslicernext"
             or result["version"] != expected_version
             or not isinstance(expected_version, str) or not VERSION.fullmatch(expected_version)

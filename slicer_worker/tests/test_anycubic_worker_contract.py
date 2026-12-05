@@ -293,3 +293,40 @@ class AnycubicWorkerContractTests(TestCase):
                    return_value=True) as review:
             self.assertTrue(_decode_payload(sample)["anycubic_native_project"])
             self.assertIn("independent_support_models", review.call_args.args[-1])
+        # A future exact-binary receipt for the specific combination must
+        # not require unrelated combined negative/paint qualification.
+        def approved(store, configured, engine, version, required):
+            return "combined_features" not in required
+        with patch("slicer_worker.engine_compatibility_qualification.installed_native_features_pass",
+                   side_effect=approved) as review:
+            self.assertTrue(_decode_payload({**sample, "engine_version": "2.0.0.8"})["anycubic_native_project"])
+            self.assertIn("independent_support_models", review.call_args.args[-1])
+            self.assertNotIn("combined_features", review.call_args.args[-1])
+
+    def test_tower_purge_requires_independent_receipt_and_derives_private_profiles(self):
+        import json
+        from slicer_worker.tests.test_anycubic_tower_flush import project_four_tools
+        encode = lambda value: base64.b64encode(json.dumps(value).encode()).decode()
+        sample = self.fixture()
+        sample.update(model_format="3mf", anycubic_native_project=True,
+            model=base64.b64encode(project_four_tools(2)).decode(),
+            printer_profile=encode({"type":"machine", "printer_model":"Anycubic Kobra X",
+                                    "nozzle_diameter":["0.4"], "single_extruder_multi_material":"1"}),
+            process_profile=encode({"type":"process", "prime_tower_width":"60"}),
+            filament_profile=encode({"type":"filament", "filament_diameter":["1.75"]}),
+            anycubic_tower_flush={"forward":80,"reverse":260,"multiplier":1})
+        sample["filament_profiles"] = [sample["filament_profile"]] * 2
+        with patch("slicer_worker.engine_compatibility_qualification.installed_native_features_pass",
+                   return_value=False), self.assertRaisesRegex(WorkerError, "exact official binary"):
+            _decode_payload(sample)
+        with patch("slicer_worker.engine_compatibility_qualification.installed_native_features_pass",
+                   return_value=True) as reviewed:
+            decoded = _decode_payload(sample)
+            self.assertIn("tower_flush_volume_effect", reviewed.call_args.args[-1])
+            self.assertEqual(json.loads(decoded["printer_profile"])["purge_in_prime_tower"], "1")
+            self.assertEqual(json.loads(decoded["process_profile"])["flush_volumes_matrix"],
+                             ["0","80","260","0"])
+            with self.assertRaises(WorkerError):
+                _decode_payload({**sample, "anycubic_tower_flush": {"forward":40,"reverse":260,"multiplier":1}})
+            with self.assertRaises(WorkerError):
+                _decode_payload({**sample, "engine": "orcaslicer"})

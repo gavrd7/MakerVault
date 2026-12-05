@@ -15,7 +15,7 @@ class AnycubicOfflineReadinessTests(TestCase):
         extended = extended_report("2.0.0.7",
                                    capacity=dict.fromkeys(CAPACITY_LEGS, True),
                                    flush_multiplier=True, independent_support=True,
-                                   tower_flush_research={"directional": True, "multiplier": True, "low_volume": False})
+                                   tower_flush_research={"directional": True, "multiplier": True, "low_volume": False, "source_local_contract": True})
         self.assertEqual(parse_extended_report(json.dumps(extended).encode(),
                                               expected_version="2.0.0.7"), extended)
         pieces = dict(baseline=True, feature_suites=dict.fromkeys(SUITES.values(), True),
@@ -42,7 +42,7 @@ class AnycubicOfflineReadinessTests(TestCase):
     def test_missing_and_stale_legs_cannot_qualify_a_binary(self):
         report = extended_report("2.0.0.7", capacity=dict.fromkeys(CAPACITY_LEGS, True),
                                  flush_multiplier=False, independent_support=True,
-                                 tower_flush_research={"directional": True, "multiplier": True, "low_volume": False})
+                                 tower_flush_research={"directional": True, "multiplier": True, "low_volume": False, "source_local_contract": True})
         for changed in (
             {**report, "version": "2.0.0.8"},
             {**report, "schema": True},

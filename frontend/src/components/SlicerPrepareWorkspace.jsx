@@ -69,7 +69,7 @@ export default function SlicerPrepareWorkspace({
   defaultColor, onManualColorChange, canEdit, busy, error, notice,
   onChangeProfiles, onOpenDevice, onSaveDraft, onSaveProject, onExportProject, onImportProject, onSlice, onSliceAll, engine, printer,
   selectedProfiles, workerConfigured, engineCapabilities = {}, printerId, nativeToolTopology = null,
-  anycubicNativeTowerQualified = false, anycubicNative3mfQualified = false, anycubicExpandedMaterialsQualified = false, anycubicFullMaterialsQualified = false, anycubicIndependentSupportQualified = false,
+  anycubicTowerFlushQualified = false, anycubicNativeTowerQualified = false, anycubicNative3mfQualified = false, anycubicExpandedMaterialsQualified = false, anycubicFullMaterialsQualified = false, anycubicIndependentSupportQualified = false,
   processOverrides = {}, onProcessOverridesChange, onSaveCustomProcessProfile,
   flushSettings = null, onFlushSettingsChange,
   prusaNativeTools = null, onPrusaNativeToolsChange, onUsePrusaSingleMaterial, prusaProfileTopology = null,
@@ -1185,7 +1185,7 @@ export default function SlicerPrepareWorkspace({
           keys[0] === "sparse_infill_density"));
     })();
   const anycubicIndependentSupportReady = anycubicIndependentSupportQualified &&
-    activeEngineVersion === "2.0.0.7" && requiredMultiSlots.length === 4 &&
+    requiredMultiSlots.length === 4 &&
     objects.length === 2 && objects.some(item => item.support_paint?.regions?.length) &&
     objects.every(item => item.colour_paint?.version === 2 && item.colour_paint?.regions?.length &&
       (!item.support_paint?.regions?.length || (item.support_paint.version === 2 &&
@@ -1198,6 +1198,22 @@ export default function SlicerPrepareWorkspace({
       Math.abs(Number(item.scale_percent ?? 100) - 100) < .000001 &&
       (item.scale_xyz_percent || [100, 100, 100]).every(v => Math.abs(Number(v) - 100) < .000001) &&
       (item.rotation_xyz_deg || [0, 0]).every(v => Math.abs(Number(v)) < .000001));
+  const anycubicTowerFlushShape = anycubicTowerFlushQualified &&
+    requiredMultiSlots.length === 2 && objects.length === 2 &&
+    objects.every(item => !item.modifier_volumes?.length && !item.negative_volumes?.length &&
+      !Object.keys(item.process_overrides || {}).length && !item.variable_layer_profile?.bands?.length &&
+      ["colour_paint", "seam_paint", "support_paint", "fuzzy_skin_paint"].every(key =>
+        !item[key]?.regions?.length && !Object.keys(item[key]?.faces || {}).length));
+  const anycubicTowerFlushReady = anycubicTowerFlushShape &&
+    flushSettings?.prime_tower === "enabled" && Number.isFinite(flushSettings.multiplier) &&
+    Number(processOverrides.prime_tower_width ?? nativeProcessFields.prime_tower_width?.current) === 60 &&
+    String(processOverrides.enable_prime_tower ?? "1") !== "0" &&
+    ["flush_into_support", "flush_into_infill", "flush_into_objects"].every(key =>
+      String(processOverrides[key] ?? nativeProcessFields[key]?.current ?? "0") === "0") &&
+    flushSettings.transitions?.length === 2 && requiredMultiSlots.every(from =>
+      requiredMultiSlots.filter(to => to !== from).every(to => flushSettings.transitions.some(row =>
+        row.from_slot_id === from && row.to_slot_id === to &&
+        row.volume_mm3 * flushSettings.multiplier >= 80 && row.volume_mm3 * flushSettings.multiplier <= 260)));
   const anycubicMultiReady = activeEngine === "anycubicslicernext" &&
     (activeEngineVersion === "2.0.0.7" || anycubicNative3mfQualified) &&
     nativeMultiMaterialBaseReady && (requiredMultiSlots.length <= 4 ||
@@ -1207,7 +1223,7 @@ export default function SlicerPrepareWorkspace({
           !item.colour_paint?.regions?.length && !Object.keys(item.colour_paint?.faces || {}).length &&
           !item.support_paint?.regions?.length && !item.seam_paint?.regions?.length &&
           !item.fuzzy_skin_paint?.regions?.length && !item.variable_layer_profile?.bands?.length))) &&
-    objects.length >= 1 && objects.length <= (anycubicFullMaterialsQualified && requiredMultiSlots.length > 8 ? 16 : 12) && !flushSettings &&
+    objects.length >= 1 && objects.length <= (anycubicFullMaterialsQualified && requiredMultiSlots.length > 8 ? 16 : 12) && (!flushSettings || anycubicTowerFlushReady) &&
     objects.every(item => (!item.modifier_volumes?.length || anycubicPaintedRegionReady) &&
       !Object.keys(item.colour_paint?.faces || {}).length &&
       (item.colour_paint?.regions || []).every(region => {
@@ -1570,6 +1586,7 @@ export default function SlicerPrepareWorkspace({
     nativeEditReason ||
     (!activePlateReady ? "Select a plate containing models to slice." : "") ||
     (conflictsBlockSlice ? "Resolve build-plate conflicts or wait for models to finish loading before slicing." : "") ||
+    (activeEngine === "anycubicslicernext" && flushSettings != null && !anycubicTowerFlushReady ? "Anycubic manual purge needs an exact reviewed runtime, two plain assigned models, a 60 mm tower, an explicit multiplier and both effective directional volumes of 80–260 mm³." : "") ||
     (activeEngine === "snapmakerorca" && flushSettings != null ? "Clear the shared-nozzle flushing settings for Snapmaker independent toolheads." : "") ||
     (flushSettings != null && !(multiMaterialReadyForExport || crealityTwoStlReady || crealityPaintReady) ? "Custom flushing requires at least two assigned filaments with matching native profiles. Configure the loaded slot profiles before slicing." : "") ||
     (prusaMaterialRoutingPending ? (missingToolProfile
@@ -2733,7 +2750,12 @@ export default function SlicerPrepareWorkspace({
           <p role="status">{materialMessage}</p>
           {slotOfficialError && <p role="alert">{slotOfficialError}</p>}
           {activeEngine === "snapmakerorca" ? <div><p>Independent toolheads use native Prime volume and Enable prime tower in Process settings, not a shared-nozzle flushing matrix.</p>{flushSettings && <button type="button" disabled={!canEdit || busy} onClick={()=>onFlushSettingsChange?.(null)}>Clear incompatible flushing settings</button>}</div> :
-          activeEngine === "anycubicslicernext" ? <div>
+          activeEngine === "anycubicslicernext" && anycubicTowerFlushShape ? <div>
+            <p>Reviewed offline tower purge: set Prime tower width to 60 mm in Process settings, choose Enabled tower, explicitly enter the multiplier and both directional volumes (effective 80–260 mm³). Turn off Flush into infill, objects and support. Model/support purge is not included. Native output is independently audited before saving; firmware priming and physical printing remain unverified.</p>
+            <SlicerFlushVolumes slots={liveMaterials.filter(slot => requiredMultiSlots.includes(String(slot.id)))} value={flushSettings}
+              processProfileId={selectedProfiles?.process_id} engine={activeEngine} assignedSlotIds={requiredMultiSlots}
+              onChange={onFlushSettingsChange} disabled={!canEdit || busy} />
+          </div> : activeEngine === "anycubicslicernext" ? <div>
             <p>Anycubic Slicer Next calculates purge amounts from native filament colours. Manual directional flushing and flush multipliers are not yet verified by real G-code effects, so MakerVault preserves the original native process rather than silently ignoring your requested amounts. Prime tower placement is controlled separately.</p>
             {flushSettings && <button type="button" disabled={!canEdit || busy}
               onClick={()=>onFlushSettingsChange?.(null)}>Clear unverified custom flushing</button>}

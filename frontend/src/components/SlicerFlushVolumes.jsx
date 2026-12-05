@@ -19,6 +19,7 @@ export default function SlicerFlushVolumes({slots=[],value=null,onChange,disable
   const [hasEditedMultiplier,setHasEditedMultiplier]=useState(false);
   const visible=slots.filter(slot=>slot?.id!=null).slice(0,16);
   const creality=engine==="crealityprint";
+  const anycubicTower=engine==="anycubicslicernext";
   const assignedIds=new Set(assignedSlotIds.map(String));
   const editableTransition=(from,to)=>!creality ||
     (assignedIds.has(String(from.id)) && assignedIds.has(String(to.id)));
@@ -81,7 +82,8 @@ export default function SlicerFlushVolumes({slots=[],value=null,onChange,disable
             <div className="slicerFlushField">
               <label htmlFor="slicer-flush-multiplier">Flush multiplier</label>
               <input id="slicer-flush-multiplier" type="number" min=".1" max="3" step=".1"
-                disabled={disabled} value={data.multiplier ?? effectiveMultiplier}
+                disabled={disabled} value={data.multiplier ?? (anycubicTower ? "" : effectiveMultiplier)}
+                placeholder={anycubicTower ? "Enter multiplier" : undefined}
                 onChange={e=>{
                   const raw=e.target.value;
                   if(!raw.trim()){
@@ -94,7 +96,7 @@ export default function SlicerFlushVolumes({slots=[],value=null,onChange,disable
                   }
                 }}/>
               <small>{data.multiplier==null
-                ? nativeMultiplier!=null?"Inherited from process profile · "+nativeMultiplier
+                ? anycubicTower ? "Explicit multiplier required" : nativeMultiplier!=null?"Inherited from process profile · "+nativeMultiplier
                   :"Native default · 1"
                 :"Custom · "+data.multiplier}
                 {creality?" · Creality native scalar multiplier":""}</small>

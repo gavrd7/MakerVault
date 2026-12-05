@@ -29,7 +29,7 @@ def anycubic_native_3mf_qualified(version, *, status=None, required_features=())
     # The pinned 2.0.0.7 source contract retains its legacy eligibility;
     # later versions need exact binary receipts for every feature requested.
     if (version == "2.0.0.7" and isinstance(required_features, (tuple, list, frozenset))
-            and not {"expanded_material_gcode", "full_material_gcode", "independent_support_models"} & set(required_features)):
+            and not {"expanded_material_gcode", "full_material_gcode", "independent_support_models", "tower_flush_volume_effect"} & set(required_features)):
         return True
     if (not isinstance(required_features, (tuple, list, frozenset))
             or not set(required_features).issubset({
@@ -37,7 +37,7 @@ def anycubic_native_3mf_qualified(version, *, status=None, required_features=())
                 "colour_painting", "seam_painting", "support_painting", "independent_support_models",
                 "fuzzy_painting", "variable_layers", "positive_modifiers",
                 "negative_volumes", "combined_features", "prime_tower_position",
-                "flush_volume_effect", "printer_submission",
+                "flush_volume_effect", "tower_flush_volume_effect", "printer_submission",
             })
             or not isinstance(version, str) or not VERSION.fullmatch(version)):
         return False
@@ -91,7 +91,7 @@ def anycubic_full_materials_qualified(version, *, status=None):
 
 def anycubic_independent_support_qualified(version, *, status=None):
     """Independent two-model support needs its own reviewed A/B native receipt."""
-    return version == "2.0.0.7" and anycubic_native_3mf_qualified(
+    return anycubic_native_3mf_qualified(
         version, status=status, required_features=("independent_support_models",))
 
 
@@ -148,3 +148,9 @@ def anycubic_requested_plate_features(objects):
     if len(flags) > 1:
         flags.add("combined_features")
     return tuple(sorted(flags))
+
+
+def anycubic_tower_flush_qualified(version, *, status=None):
+    """The alternate native mode never inherits legacy or stock purge evidence."""
+    return anycubic_native_3mf_qualified(
+        version, status=status, required_features=("tower_flush_volume_effect",))
