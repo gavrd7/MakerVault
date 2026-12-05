@@ -35,6 +35,12 @@ COPY docker/licenses/ffmpeg-7.0.3-LICENSE.md /opt/makervault-slicer/licenses/ffm
 COPY docker/licenses/ffmpeg-7.0.3-COPYING.LGPLv2.1 /opt/makervault-slicer/licenses/ffmpeg-7.0.3-COPYING.LGPLv2.1
 COPY docker/licenses/ffmpeg-7.0.3-COPYING.GPLv2 /opt/makervault-slicer/licenses/ffmpeg-7.0.3-COPYING.GPLv2
 COPY docker/licenses/python-3.12.13-LICENSE /opt/makervault-slicer/licenses/python-3.12.13-LICENSE
+COPY docker/licenses/orca-openssl-1.1.1w-LICENSE /opt/makervault-slicer/licenses/orca-openssl-1.1.1w-LICENSE
+COPY docker/licenses/orca-libjpeg-turbo-3.2.0-LICENSE.md /opt/makervault-slicer/licenses/orca-libjpeg-turbo-3.2.0-LICENSE.md
+COPY docker/licenses/orca-libjpeg-turbo-3.2.0-README.ijg /opt/makervault-slicer/licenses/orca-libjpeg-turbo-3.2.0-README.ijg
+COPY docker/licenses/orca-libpng-1.6.59-LICENSE /opt/makervault-slicer/licenses/orca-libpng-1.6.59-LICENSE
+COPY docker/licenses/orca-zlib-1.2.13-LICENSE /opt/makervault-slicer/licenses/orca-zlib-1.2.13-LICENSE
+COPY docker/licenses/orca-wxwidgets-b44c39c-LICENCE /opt/makervault-slicer/licenses/orca-wxwidgets-b44c39c-LICENCE
 COPY --chown=10001:10001 slicer_worker/ /opt/makervault-slicer/slicer_worker/
 COPY --chown=10001:10001 slicer-engine-assets/ /opt/engines/
 # AppImages cannot reliably mount their squashfs in a rootless, restricted
