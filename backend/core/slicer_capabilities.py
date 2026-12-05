@@ -19,7 +19,8 @@ FEATURES = {
 
 
 
-def native_capabilities(engine, version, *, reviewed_anycubic_native=False):
+def native_capabilities(engine, version, *, reviewed_anycubic_native=False,
+                        reviewed_anycubic_features=None):
     if engine == "orcaslicer" and version:
         state = "draft_only"
         reason = ("Editable in MakerVault drafts; native Orca export is not "
@@ -153,14 +154,30 @@ def native_capabilities(engine, version, *, reviewed_anycubic_native=False):
         # the authenticated installer, backend and isolated native worker.
         # Runtime permissions remain limited to validated offline 3MF
         # workflows; this is never printer/ACE submission approval.
-        for feature in FEATURES:
+        native_names = {
+            "colour_paint": "colour_painting",
+            "support_paint": "support_painting",
+            "seam_paint": "seam_painting",
+            "fuzzy_skin_paint": "fuzzy_painting",
+            "variable_layer_profile": "variable_layers",
+        }
+        evidence = reviewed_anycubic_features if isinstance(
+            reviewed_anycubic_features, dict) else {}
+        for feature, native_name in native_names.items():
+            passed = evidence.get(native_name) == "passed"
             result[feature] = {
-                "status": "test_only",
+                "status": "test_only" if passed else "unverified",
                 "reason": (
-                    "This installed Anycubic version passed reviewed "
-                    "exact-binary native 3MF feature acceptance for offline "
-                    "MakerVault slicing. Hardware submission and broader "
-                    "unverified combinations remain restricted."),
+                    "This installed Anycubic executable has independently "
+                    "passed reviewed native " + native_name.replace("_", " ") +
+                    " G-code acceptance. Offline painting is available "
+                    "subject to validated project combinations; physical "
+                    "ACE mapping is not established."
+                    if passed else
+                    "This installed Anycubic version has not passed independent "
+                    "native " + native_name.replace("_", " ") +
+                    " G-code effect qualification. Painting remains editable "
+                    "as a draft, not approved for native slicing."),
             }
     if engine == "snapmakerorca" and version:
         for key, reason in {
