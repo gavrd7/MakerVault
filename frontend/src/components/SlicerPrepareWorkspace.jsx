@@ -1160,11 +1160,35 @@ export default function SlicerPrepareWorkspace({
   // Anycubic's reviewed offline palette is logical, not physical ACE routing.
   const anycubicIndependentLayers = activeEngine === "anycubicslicernext" &&
     objects.length === 2 && anycubicIndependentLayerSchedules(objects);
+  // The pinned 2.0.0.7 native research CLI now proved both T0/T1 on a
+  // coloured source and either a regional infill differential or a wholly
+  // empty native negative cutter. Backend and worker revalidate the signed
+  // source, exact tool binding, and output independently.
+  const anycubicPaintedRegionReady = activeEngine === "anycubicslicernext" &&
+    activeEngineVersion === "2.0.0.7" && objects.length === 1 &&
+    requiredMultiSlots.length === 2 &&
+    (objects[0].colour_paint?.regions || []).length > 0 &&
+    !Object.keys(objects[0].process_overrides || {}).length &&
+    !(objects[0].variable_layer_profile?.bands || []).length &&
+    ["support_paint", "seam_paint", "fuzzy_skin_paint"].every(
+      field => !(objects[0][field]?.regions || []).length) &&
+    !processOverrides?.flush_volumes_matrix &&
+    !flushSettings &&
+    !primeTower &&
+    (objects[0].modifier_volumes || []).length === 1 &&
+    (() => {
+      const region = objects[0].modifier_volumes[0];
+      const keys = Object.keys(region?.settings || {});
+      return region?.coordinate_space === "world" &&
+        ((region?.kind === "negative" && keys.length === 0) ||
+         (region?.kind === "modifier" && keys.length === 1 &&
+          keys[0] === "sparse_infill_density"));
+    })();
   const anycubicMultiReady = activeEngine === "anycubicslicernext" &&
     (activeEngineVersion === "2.0.0.7" || anycubicNative3mfQualified) &&
     nativeMultiMaterialBaseReady && requiredMultiSlots.length <= 4 &&
     objects.length >= 1 && objects.length <= 12 && !flushSettings &&
-    objects.every(item => !item.modifier_volumes?.length &&
+    objects.every(item => (!item.modifier_volumes?.length || anycubicPaintedRegionReady) &&
       !Object.keys(item.colour_paint?.faces || {}).length &&
       (item.colour_paint?.regions || []).every(region => {
         const swatch = item.colour_paint?.palette?.[region.slot];
