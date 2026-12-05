@@ -282,7 +282,14 @@ jobs:
             -o /tmp/uv-audit-release.tar.gz
           printf '%s  %s\n' "$uv_archive_sha" /tmp/uv-audit-release.tar.gz | sha256sum -c -
           tar -xOf /tmp/uv-audit-release.tar.gz uv-x86_64-unknown-linux-gnu/uv > /tmp/uv-audit-binary
-          sha256sum /tmp/uv-audit-binary | cut -d' ' -f1 > "$uv_dir/official-binary-sha256.txt"
+          # Binary audit run 47514232438 compared the two official uv binaries
+          # byte-for-byte against the exact shipped AppImage payloads.
+          case "$VERSION" in
+            2.5.0) uv_shipped_sha=2856d1bf7e5bcfba7df20ae6f939340ae1f8022d2d103cada1a6da597df86e32 ;;
+            2.5.3) uv_shipped_sha=4b5e59bc557ff2cd70934beb59d0eaa92820702853d49f0066b50aa11a8f0c52 ;;
+          esac
+          printf '%s  %s\n' "$uv_shipped_sha" /tmp/uv-audit-binary | sha256sum -c -
+          printf '%s\n' "$uv_shipped_sha" > "$uv_dir/official-binary-sha256.txt"
           objcopy --dump-section ".dep-v0=$uv_dir/uv-dep-v0.bin" /tmp/uv-audit-binary /tmp/uv-audit-copy
           test -s "$uv_dir/uv-dep-v0.bin"
           python3 -m unittest discover -s audit-tools/scripts -p test_orca_uv_auditable_evidence.py -v
