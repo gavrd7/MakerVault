@@ -52,6 +52,12 @@ The following root licence files were retrieved and their text inspected. Blob i
 
 The Elegoo SVG and Anycubic embedded PNG have been matched against exact upstream resources; see THIRD_PARTY_NOTICES.md for provenance and limitations. The corrected Orca source inventory workflow [passed for both versions](https://github.com/gavrd7/MakerVault/actions/runs/47436005220). Permanent publication and dependency coverage are still outstanding.
 
+## Updated historical binary evidence (5 December 2026)
+
+[CI run 47465277515](https://github.com/gavrd7/MakerVault/actions/runs/47465277515) identified **both** previously unmatched Orca 2.5.0 libraries by comparing their bytes against original archived Ubuntu binary packages: SQLite `3.45.1-1ubuntu2.9` and Expat `2.6.1-2ubuntu0.6`. Those exact source packages and their Ubuntu copyright notices are now inputs to the 2.5.0 source-review archive. Both versions' archives additionally include checksum-verified FFmpeg n7.0.3, CPython 3.12.13, and the shipped pip 25.0.1 source distribution.
+
+The binary-provenance question is **resolved** for those two libraries. Final source-archive CI, remaining static/linkage provenance, asset-specific notices/rights, durable public publication and checksum/access verification are **separate** gates. Keep those distinctions when updating this checklist; do not repeatedly mark the historical libraries as unknown.
+
 ## Current review and merge gate
 
 The About page, README and third-party notices now acknowledge the independent slicer engines. Local SVG/PNG provenance has been established, but those byte comparisons do not provide trademark permissions or establish asset-specific redistribution rights. Preserve any applicable upstream artwork notices.
