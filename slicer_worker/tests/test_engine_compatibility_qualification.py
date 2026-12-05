@@ -49,7 +49,18 @@ class NativeEngineCompatibilityTests(TestCase):
                 store, {"anycubicslicernext": {
                     "version": version, "binary_sha256": "b" * 64}},
                 "anycubicslicernext", version, ANYCUBIC_REVIEWED_NATIVE_3MF))
+            # A future official binary can qualify basic 3MF material
+            # deposition independently of a failed negative cutout.
+            # Requesting the negative feature itself must still fail closed.
             receipt["features"]["negative_volumes"] = "not_tested"
+            (stage / FILENAME).write_text(json.dumps(receipt))
+            self.assertTrue(installed_native_features_pass(
+                store, active, "anycubicslicernext", version,
+                ANYCUBIC_REVIEWED_NATIVE_3MF))
+            self.assertFalse(installed_native_features_pass(
+                store, active, "anycubicslicernext", version,
+                ANYCUBIC_REVIEWED_NATIVE_3MF | {"negative_volumes"}))
+            receipt["features"]["multi_material_gcode"] = "not_tested"
             (stage / FILENAME).write_text(json.dumps(receipt))
             self.assertFalse(installed_native_features_pass(
                 store, active, "anycubicslicernext", version,
