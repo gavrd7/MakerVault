@@ -15,7 +15,7 @@ from xml.etree import ElementTree as ET
 from .modifier_3mf_validation import NS
 from .runner import WorkerError
 
-_WORD = re.compile(r"(?:^|\s)([XYZE])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?:\s|$)", re.I)
+_WORD = re.compile(r"(?<!\S)([XYZE])([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?=\s|$)", re.I)
 
 
 def audit_anycubic_painted_modifier_model(gcode, project):
