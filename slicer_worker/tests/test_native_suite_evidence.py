@@ -15,14 +15,13 @@ class SuiteEvidenceTests(unittest.TestCase):
                 "anycubic-kobra-x-worker-stl": True,
                 "anycubic-kobra-x-3mf": True,
             })
-        for category in ("single_material_gcode", "multi_material_gcode",
-                         "colour_painting", "seam_painting", "support_painting",
+        for category in ("single_material_gcode", "multi_material_gcode"):
+            self.assertEqual(evidence["features"][category], "passed")
+        for category in ("colour_painting", "seam_painting", "support_painting",
                          "fuzzy_painting", "variable_layers",
                          "positive_modifiers", "negative_volumes",
-                         "combined_features"):
-            self.assertEqual(evidence["features"][category], "passed")
-        for category in ("prime_tower_position", "flush_volume_effect",
-                         "printer_submission"):
+                         "combined_features", "prime_tower_position",
+                         "flush_volume_effect", "printer_submission"):
             self.assertEqual(evidence["features"][category], "not_tested")
         self.assertFalse(evidence["complete_feature_parity"])
         self.assertEqual(evidence["version"], "2.0.0.8")
@@ -34,12 +33,29 @@ class SuiteEvidenceTests(unittest.TestCase):
                 "anycubic-kobra-x-3mf": False,
             })
         self.assertEqual(evidence["features"]["single_material_gcode"], "passed")
-        self.assertEqual(evidence["features"]["combined_features"], "failed")
+        self.assertEqual(evidence["features"]["multi_material_gcode"], "failed")
+        self.assertEqual(evidence["features"]["combined_features"], "not_tested")
         evidence = native_suite_receipt(
             "prusaslicer", "2.9.7", "b" * 64,
             {"prusa-native-extrusion": False})
         self.assertEqual(evidence["features"]["single_material_gcode"], "failed")
         self.assertFalse(evidence["complete_feature_parity"])
+
+    def test_painted_negative_failure_does_not_erase_positive_modifier_success(self):
+        result = native_suite_receipt(
+            "anycubicslicernext", "2.0.0.7", "a" * 64, {
+                "anycubic-kobra-x-worker-stl": True,
+                "anycubic-kobra-x-3mf": True,
+                "anycubic-colour-facets": True,
+                "anycubic-positive-modifier-infill": True,
+                "anycubic-painted-negative-cutout": False,
+                "anycubic-combined-spatial-effects": False,
+            })
+        self.assertEqual(result["features"]["positive_modifiers"], "passed")
+        self.assertEqual(result["features"]["colour_painting"], "passed")
+        self.assertEqual(result["features"]["negative_volumes"], "failed")
+        self.assertEqual(result["features"]["combined_features"], "failed")
+        self.assertEqual(result["features"]["seam_painting"], "not_tested")
 
     def test_suite_identity_cannot_transfer_to_other_engines(self):
         for bad in (
