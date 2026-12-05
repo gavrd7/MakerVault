@@ -116,7 +116,19 @@ jobs:
             apt-get source --download-only ncurses=6.4+20240113-1ubuntu2.2
             apt-get source --download-only zlib=1:1.3.dfsg-3.1ubuntu2.3
             if [ "$VERSION" = "2.5.3" ]; then
-              apt-get source --download-only sqlite3=3.45.1-1ubuntu2.11
+              # The live source index can drop superseded versions. Fall
+              # back to the signed Ubuntu snapshot from the binary audit date.
+              if ! apt-get source --download-only sqlite3=3.45.1-1ubuntu2.11; then
+                snapshot_list=$(mktemp)
+                printf '%s\n' \
+                  'deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg check-valid-until=no] https://snapshot.ubuntu.com/ubuntu/20261205T002300Z noble-updates main' \
+                  'deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg check-valid-until=no] https://snapshot.ubuntu.com/ubuntu/20261205T002300Z noble-security main' > "$snapshot_list"
+                # APT selects the exact version and verifies signed indices.
+                snapshot_opts=(-o "Dir::Etc::sourcelist=$snapshot_list" -o Dir::Etc::sourceparts=-)
+                sudo apt-get "${snapshot_opts[@]}" update
+                apt-get "${snapshot_opts[@]}" source --download-only sqlite3=3.45.1-1ubuntu2.11
+                rm -f "$snapshot_list"
+              fi
             fi
             for descriptor in *.dsc; do
               dpkg-source -x "$descriptor" "${descriptor%.dsc}-notice-review"
@@ -130,7 +142,7 @@ jobs:
             find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
             sha256sum -c SHA256SUMS
           )
-          printf '%s\n' 'The two pinned dependency source archives are supplied as review evidence. Their inclusion does not prove all bundled/statically linked dependency source is complete.' > review/external-sources/README.txt
+          printf '%s\n' 'The pinned upstream and matched Ubuntu dependency source archives are supplied as review evidence. Their inclusion does not prove all bundled/statically linked dependency source is complete.' > review/external-sources/README.txt
           printf 'version=%s\nupstream=%s\ntooling=%s\nworkflow=%s\nbinary_sha256=%s\n' "$VERSION" "$UPSTREAM" "$TOOLING" "$RECIPE" "$BINARY_SHA" > review/build/identity.txt
           printf '%s\n' 'Source reconstruction candidate only. Audit external dependency source, build/install requirements and notices before publishing as complete Corresponding Source.' > review/REVIEW_REQUIRED.txt
           mkdir -p output
