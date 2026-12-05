@@ -727,7 +727,8 @@ def probe_two_painted_support_models(home, machine, process, candidates, version
                 raw = (work / "output.gcode").read_bytes()
                 if not verify_multi_material_output(raw, {0, 1, 2, 3}):
                     raise WorkerError("Missing native four-tool deposition.")
-                model_local = audit_multi_painted_cubes(raw)
+                model_local = audit_multi_painted_cubes(
+                    raw, exclude_support_paths=True)
                 underside = [0.0, 0.0]
                 for first, last, _ in deposited_segments(raw):
                     if 1 < last[2] < 11 and abs(first[2]-last[2]) < 1e-5:
@@ -746,8 +747,9 @@ def probe_two_painted_support_models(home, machine, process, candidates, version
                       model_local["model_tool_positive_moves"],
                       measurements[(first_mask, second_mask)], flush=True)
             except (WorkerError, OSError, ValueError) as exc:
-                print("Anycubic two-model support diagnostic:", enforcer,
-                      type(exc).__name__, str(exc)[:240], flush=True)
+                print("Anycubic two-model support diagnostic:",
+                      (first_mask, second_mask), type(exc).__name__,
+                      str(exc)[:240], flush=True)
                 return False
     none = measurements[(False, False)]
     left = measurements[(True, False)]
