@@ -437,3 +437,34 @@ class AnycubicNativeProjectTests(unittest.TestCase):
                                   version="2.0.0.7", modifier_research=True,
                                   modifier_colour_research=True)
 
+
+    def test_painted_negative_uses_native_nonprinting_subtype_only_in_diagnostic(self):
+        from slicer_worker.tests.test_anycubic_painted_modifier_validator import painted_modifier
+        source = painted_modifier(negative=True)
+        for options in (
+                {"modifier_research": True, "modifier_colour_research": True},
+                {"modifier_research": True, "painted_negative_probe": True},
+                {"modifier_colour_research": True, "painted_negative_probe": True},
+        ):
+            with self.subTest(options=options), self.assertRaises(WorkerError):
+                pack_anycubic_project(
+                    source, self.printer, self.process, self.filaments,
+                    version="2.0.0.7", **options)
+        converted = pack_anycubic_project(
+            source, self.printer, self.process, self.filaments,
+            version="2.0.0.7", modifier_research=True,
+            modifier_colour_research=True, painted_negative_probe=True)
+        with zipfile.ZipFile(io.BytesIO(converted)) as archive:
+            config = ET.fromstring(archive.read("Metadata/model_settings.config"))
+            self.assertEqual([part.get("subtype") for part in
+                              config.find("object").findall("part")],
+                             ["normal_part", "negative_part"])
+            entries = [name for name in archive.namelist()
+                       if name.startswith("3D/Objects/")]
+            self.assertEqual(len(entries), 2)
+            normal = ET.fromstring(archive.read(entries[0]))
+            negative = ET.fromstring(archive.read(entries[1]))
+            self.assertEqual(sum(face.get("paint_color") == "8"
+                                 for face in normal.iter(NS + "triangle")), 1)
+            self.assertFalse(any(face.get("paint_color") is not None
+                                 for face in negative.iter(NS + "triangle")))
