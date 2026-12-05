@@ -65,16 +65,25 @@ class NativeModifierProjectTests(SimpleTestCase):
         from core.slicer_native_support_paint import _fingerprint
         raw = fixture_stl()
         triangles = list(_triangles(raw))
+        extents = [
+            (min(p[axis] for face in triangles for p in face),
+             max(p[axis] for face in triangles for p in face))
+            for axis in range(3)]
+        origin = ((extents[0][0] + extents[0][1]) / 2,
+                  (extents[1][0] + extents[1][1]) / 2, extents[2][0])
+        local_triangles = [
+            [tuple(point[axis] - origin[axis] for axis in range(3))
+             for point in face] for face in triangles]
         triangle = triangles[0]
         parent = item(x=0, y=0, z=5, infill=25)
         parent["colour_paint"] = {
-            "version": 2, "signature": _fingerprint(triangles),
+            "version": 2, "signature": _fingerprint(local_triangles),
             "palette": [
                 {"label": "Base", "color": "#7c7d7e"},
                 {"label": "Painted", "color": "#fadd4d"},
             ],
             "regions": [{"slot": 1, "patches": [{
-                "face": 0, "polygon": [list(point) for point in triangle],
+                "face": 0, "polygon": [list(point) for point in local_triangles[0]],
             }]}],
         }
         result = export_modifier_3mf_fixture(
