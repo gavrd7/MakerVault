@@ -5,7 +5,7 @@ from django.test import SimpleTestCase
 from core.slicer_modifier_volumes import (
     MAX_MODIFIERS_PER_MODEL, validate_modifier_volumes,
     refuse_unverified_native_modifiers, validate_native_modifier_execution,
-    assert_native_plate_volume_coverage,
+    assert_native_plate_volume_coverage, eligible_anycubic_painted_region,
 )
 
 
@@ -193,6 +193,49 @@ class ModifierDraftContractTests(SimpleTestCase):
                     validate_native_modifier_execution(
                         [{"modifier_volumes": [box()]}, {"modifier_volumes": []}],
                         engine=engine, version=version, settings={})
+
+    def test_anycubic_painted_negative_and_infill_have_independent_narrow_admission(self):
+        settings = {"multi_material_test": True,
+                    "slot_filament_profiles": [{"slot_id": "a", "profile_id": 1},
+                                               {"slot_id": "b", "profile_id": 2}],
+                    "material_tool_bindings": [{"slot_id": "a", "tool_index": 0},
+                                               {"slot_id": "b", "tool_index": 1}]}
+        painted = {"regions": [{"slot": 1}], "version": 2}
+        for region in (
+                box(kind="negative", settings={},
+                    coordinate_space="world", rotation_xyz_deg=[0, 0, 0],
+                    scale_xyz_percent=[100, 100, 100]),
+                box(coordinate_space="world", rotation_xyz_deg=[0, 0, 0],
+                    scale_xyz_percent=[100, 100, 100])):
+            item = {"modifier_volumes": [region], "colour_paint": painted}
+            plate = [item]
+            with self.subTest(kind=region.get("kind", "modifier")):
+                self.assertTrue(eligible_anycubic_painted_region(
+                    plate, engine="anycubicslicernext", version="2.0.0.7",
+                    settings=settings))
+                self.assertTrue(validate_native_modifier_execution(
+                    plate, engine="anycubicslicernext", version="2.0.0.7",
+                    settings=settings))
+                for bad_plate, bad_settings in (
+                        ([{**item, "support_paint": {"regions": [{"slot": 0}]}}], settings),
+                        ([{**item, "seam_paint": {"regions": [{"slot": 0}]}}], settings),
+                        ([{**item, "variable_layer_profile": {"bands": [{"height": .1}]}}], settings),
+                        ([{**item, "colour_paint": {}}], settings),
+                        ([{**item, "modifier_volumes": [region, region]}], settings),
+                        (plate, {**settings, "flush_settings": {"multiplier": 2}}),
+                        (plate, {**settings, "multi_material_test": False}),
+                ):
+                    with self.subTest(reason=bad_settings), self.assertFalse(
+                            eligible_anycubic_painted_region(
+                                bad_plate, engine="anycubicslicernext",
+                                version="2.0.0.7", settings=bad_settings))
+                self.assertFalse(eligible_anycubic_painted_region(
+                    plate, engine="anycubicslicernext", version="2.0.0.8",
+                    settings=settings))
+        with self.assertRaises(ValueError):
+            validate_native_modifier_execution(
+                [{"modifier_volumes": [box()]}], engine="orcaslicer",
+                version="2.5.0", settings=settings)
 
     def test_anycubic_new_release_modifiers_require_exact_native_receipt(self):
         from unittest.mock import patch
