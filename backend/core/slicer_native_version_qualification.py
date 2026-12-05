@@ -20,15 +20,20 @@ HEX = re.compile(r"[0-9a-f]{64}\Z")
 VERSION = re.compile(r"[0-9]+(?:\.[0-9]+){3}\Z")
 
 
-def anycubic_native_3mf_qualified(version, *, status=None):
+def anycubic_native_3mf_qualified(version, *, status=None, required_features=()):
     """Only legacy explicitly reviewed 2.0.0.7 or a promoted exact runtime.
 
     Read-only installer status is never proof of physical ACE routing.
     Fail closed on missing, mismatched or inactive binary qualification.
     """
+    # The pinned 2.0.0.7 source contract retains its legacy eligibility;
+    # later versions need exact binary receipts for every feature requested.
     if version == "2.0.0.7":
         return True
-    if not isinstance(version, str) or not VERSION.fullmatch(version):
+    from slicer_worker.engine_compatibility_qualification import FEATURES
+    if (not isinstance(required_features, (tuple, list, frozenset))
+            or not set(required_features).issubset(FEATURES)
+            or not isinstance(version, str) or not VERSION.fullmatch(version)):
         return False
     try:
         data = installer_request("GET", "/status") if status is None else status
@@ -61,7 +66,8 @@ def anycubic_native_3mf_qualified(version, *, status=None):
         return False
     features = receipt.get("features")
     return bool(isinstance(features, dict) and all(
-        features.get(name) == "passed" for name in ANYCUBIC_3MF_FEATURES))
+        features.get(name) == "passed"
+        for name in ANYCUBIC_3MF_FEATURES | set(required_features)))
 
 
 
