@@ -117,6 +117,8 @@ class AnycubicWorkerContractTests(TestCase):
                              frozenset({"single_material_gcode", "multi_material_gcode"}))
         sample["model"] = base64.b64encode(project(
             facets=("paint_color", "paint_seam"))).decode()
+        sample["process_profile"] = base64.b64encode(
+            b'{"type":"process","seam_position":"random"}').decode()
         with (patch("slicer_worker.service._anycubic_native_3mf_qualified",
                     return_value=True),
               patch("slicer_worker.engine_compatibility_qualification.installed_native_features_pass",
