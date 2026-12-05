@@ -46,6 +46,10 @@ jobs:
             gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "orca-$version-source-review" --dir "$dir"
             archive="orca-$version-mv1-source-review.tar.gz"
             (cd "$dir" && sha256sum -c "$archive.sha256")
+            # Inventory the large archive once. Piping tar -tf to grep -F
+            # under pipefail can spuriously fail with SIGPIPE on early matches.
+            tar -tf "$dir/$archive" > "$dir/archive-paths.txt"
+            test -s "$dir/archive-paths.txt"
             tar -xOf "$dir/$archive" ./build/identity.txt > "$dir/identity.txt"
             grep -Fx "version=$version" "$dir/identity.txt"
             for inventory in dependency-recipes.txt dependency-source-references.txt notice-inventory.txt; do
@@ -80,20 +84,20 @@ jobs:
               sha256sum -c SHA256SUMS
             )
             for pkg in bzip2 xz-utils ncurses zlib; do
-              tar -tf "$dir/$archive" | grep -E "^\\./external-sources/ubuntu/${pkg}_.+\\.dsc$"
-              tar -tf "$dir/$archive" | grep -E "^\\./external-sources/ubuntu/notices/${pkg}_.+\\.copyright$"
+              grep -E "^\\./external-sources/ubuntu/${pkg}_.+\\.dsc$" "$dir/archive-paths.txt"
+              grep -E "^\\./external-sources/ubuntu/notices/${pkg}_.+\\.copyright$" "$dir/archive-paths.txt"
             done
             case "$version" in
               2.5.0)
                 for entry in 'sqlite3_3.45.1-1ubuntu2.9' 'expat_2.6.1-2ubuntu0.6'; do
-                  tar -tf "$dir/$archive" | grep -Fx "./external-sources/ubuntu/$entry.dsc"
-                  tar -tf "$dir/$archive" | grep -Fx "./external-sources/ubuntu/notices/$entry.copyright"
+                  grep -Fx "./external-sources/ubuntu/$entry.dsc" "$dir/archive-paths.txt"
+                  grep -Fx "./external-sources/ubuntu/notices/$entry.copyright" "$dir/archive-paths.txt"
                 done
                 grep -Fx 'upstream=40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19' "$dir/identity.txt"
                 grep -Fx 'binary_sha256=b30b0ae933e653692cf85a493287a949215ae4c14d547a00203d16dfcadb8054' "$dir/identity.txt"
                 ;;
               2.5.3)
-                tar -tf "$dir/$archive" | grep -Fx './external-sources/ubuntu/sqlite3_3.45.1-1ubuntu2.11.dsc'
+                grep -Fx './external-sources/ubuntu/sqlite3_3.45.1-1ubuntu2.11.dsc' "$dir/archive-paths.txt"
                 grep -Fx 'upstream=40c05129f566f3aef354ef4f9a6b3761fc678365' "$dir/identity.txt"
                 grep -Fx 'binary_sha256=ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b' "$dir/identity.txt"
                 ;;
