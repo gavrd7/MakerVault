@@ -358,10 +358,18 @@ def audit_four_colour_painted_cube(raw, *, min_moves=10):
             "physical_ace_mapping_verified": False,
             "facet_boundary_quality_verified": False}
 
-def audit_multi_painted_cubes(raw, *, min_moves=10):
-    """Require actual model-local XY motion from each disjoint two-tool palette."""
+def audit_multi_painted_cubes(raw, *, min_moves=10, exclude_support_paths=False):
+    """Require each model's own colours on deposited non-support toolpaths.
+
+    In the independent two-model support experiment, Orca may assign the
+    support material from a *different* tool to a painted model. Those
+    tagged support paths must be measured by the support-specific spatial
+    auditor, not counted as a wrong wall colour. Strict default behaviour
+    for previously validated colour-only fixtures remains unchanged.
+    """
     if (not isinstance(raw, bytes) or not 0 < len(raw) <= 64 * 1024 * 1024
-            or type(min_moves) is not int or not 1 <= min_moves <= 1000):
+            or type(min_moves) is not int or not 1 <= min_moves <= 1000
+            or type(exclude_support_paths) is not bool):
         raise WorkerError("Invalid native multi-painted fixture.")
     try:
         lines = raw.decode("utf-8").splitlines()
@@ -372,9 +380,15 @@ def audit_multi_painted_cubes(raw, *, min_moves=10):
     active = None
     absolute_xy = absolute_e = True
     x = y = e = 0.0
+    role = ""
     hits = [{0: 0, 1: 0}, {2: 0, 3: 0}]
     for line in lines:
-        code = line.partition(";")[0].strip().upper()
+        unmarked, _, note = line.partition(";")
+        if exclude_support_paths:
+            note = note.strip().lower()
+            if note.startswith(("feature:", "type:")):
+                role = note.partition(":")[2].strip()
+        code = unmarked.strip().upper()
         selected = TOOL.fullmatch(code)
         if selected:
             active = int(selected.group(1))
@@ -402,6 +416,10 @@ def audit_multi_painted_cubes(raw, *, min_moves=10):
                 delta = vals["E"] - e if absolute_e else vals["E"]
                 e = vals["E"] if absolute_e or op == "G92" else e + vals["E"]
             if op == "G92" or not 0 < delta < 1000 or math.dist(before, (x,y)) < .01:
+                continue
+            if exclude_support_paths and "support" in role:
+                # Support colour ownership is independently checked by
+                # the support-specific A/B below the painted underside.
                 continue
             for i, (lo, hi) in enumerate(((65,85),(155,175))):
                 if all(lo <= px <= hi and 100 <= py <= 120 for px,py in (before,(x,y))):
