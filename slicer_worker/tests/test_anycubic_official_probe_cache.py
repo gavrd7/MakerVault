@@ -8,7 +8,7 @@ import urllib.error
 from unittest.mock import patch
 
 from scripts.probe_anycubic_official_linux import (
-    acquire_verified_official_probe_deb, PACKAGES_URL)
+    acquire_verified_official_probe_deb, require_fresh_native_evidence, PACKAGES_URL)
 from slicer_worker.anycubic_official_distribution import (
     official_anycubic_releases, save_official_anycubic_release_snapshot)
 from slicer_worker.tests.test_anycubic_official_distribution import stanza, _Response
@@ -64,6 +64,23 @@ class AnycubicOfficialProbeCacheTests(unittest.TestCase):
                     with self.subTest(changes=changes), self.assertRaises(ValueError):
                         acquire_verified_official_probe_deb(Path(tmp), **changes)
                     self.assertFalse((Path(tmp) / "official-anycubic.deb").exists())
+
+    def test_stale_or_symlinked_native_evidence_cannot_be_replayed(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            require_fresh_native_evidence(root)
+            for name in ("anycubic-native-feature-results.json",
+                         "anycubic-native-effect-results.json"):
+                evidence = root / name
+                evidence.write_text('{"version":"2.0.0.7"}')
+                with self.assertRaisesRegex(ValueError, "fresh"):
+                    require_fresh_native_evidence(root)
+                evidence.unlink()
+                evidence.symlink_to(root / "missing-evidence.json")
+                with self.assertRaisesRegex(ValueError, "fresh"):
+                    require_fresh_native_evidence(root)
+                evidence.unlink()
+            require_fresh_native_evidence(root)
 
     def test_live_publisher_metadata_keeps_priority_over_cached_identity(self):
         with TemporaryDirectory() as tmp:
