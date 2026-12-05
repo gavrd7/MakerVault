@@ -78,6 +78,18 @@ FFmpeg's [licensing statement](https://github.com/FFmpeg/FFmpeg/blob/n7.0.3/LICE
 
 Unmodified full upstream texts are also packaged with the MakerVault application and slicer images: `docker/licenses/ffmpeg-7.0.3-LICENSE.md`, `docker/licenses/ffmpeg-7.0.3-COPYING.LGPLv2.1`, `docker/licenses/ffmpeg-7.0.3-COPYING.GPLv2`, and `docker/licenses/python-3.12.13-LICENSE`. The [licence packaging check](https://github.com/gavrd7/MakerVault/blob/main/scripts/check_slicer_license_assets.py) verifies their exact upstream Git blob identities and their inclusion in the three image build recipes. These files supplement, rather than replace, other applicable bundled-component notices.
 
+The 2.5.0 and 2.5.3 binary audits also established byte-identical copies of Ubuntu 24.04 runtime libraries, with their exact source package versions (rather than merely their SONAMEs):
+
+| Packaged library group | Matched Ubuntu source package | Exact source package version |
+| --- | --- | --- |
+| bzip2 (`libbz2`) | [bzip2](https://launchpad.net/ubuntu/+source/bzip2/1.0.8-5.1ubuntu0.1) | `1.0.8-5.1ubuntu0.1` |
+| XZ (`liblzma`) | [xz-utils](https://launchpad.net/ubuntu/+source/xz-utils/5.6.1+really5.4.5-1ubuntu0.4) | `5.6.1+really5.4.5-1ubuntu0.4` |
+| ncurses (`libncursesw`, `libpanelw`, `libtinfo`) | [ncurses](https://launchpad.net/ubuntu/+source/ncurses/6.4+20240113-1ubuntu2.2) | `6.4+20240113-1ubuntu2.2` |
+| zlib (`libz`) | [zlib](https://launchpad.net/ubuntu/+source/zlib/1:1.3.dfsg-3.1ubuntu2.3) | `1:1.3.dfsg-3.1ubuntu2.3` |
+| SQLite (`libsqlite3`, 2.5.3 only) | [sqlite3](https://launchpad.net/ubuntu/+source/sqlite3/3.45.1-1ubuntu2.11) | `3.45.1-1ubuntu2.11` |
+
+The corresponding source archives are being prepared with the Ubuntu source package's original `debian/copyright` notices. This table does **not** identify the unmatched 2.5.0 SQLite or Expat copy or establish the licence of linked/static code; those remain under review. A matching binary is not itself an authorisation to omit notices or source.
+
 The reconstructed Orca source tree and selected dependency source candidates are **not** yet a complete corresponding-source compliance certification. See the [source audit](https://github.com/gavrd7/MakerVault/blob/main/docs/development/orca-corresponding-source.md) for the exact binary identities and remaining checks.
 
 ## Optional slicer engine logos
