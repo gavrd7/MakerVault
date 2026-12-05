@@ -74,9 +74,13 @@ class AnycubicWorkerContractTests(TestCase):
                    return_value=False):
             with self.assertRaisesRegex(WorkerError, "Unverified Anycubic"):
                 _decode_payload(sample)
-        with patch("slicer_worker.service._anycubic_native_3mf_qualified",
-                   return_value=True):
+        with (patch("slicer_worker.service._anycubic_native_3mf_qualified",
+                    return_value=True),
+              patch("slicer_worker.engine_compatibility_qualification.installed_native_features_pass",
+                    return_value=True) as reviewed):
             decoded = _decode_payload(sample)
+            self.assertEqual(reviewed.call_args.args[-1],
+                             frozenset({"single_material_gcode", "multi_material_gcode"}))
         self.assertTrue(decoded["anycubic_native_project"])
         self.assertEqual(len(decoded["filament_profiles"]), 2)
         # Review of a native project is not permission for untested five-
