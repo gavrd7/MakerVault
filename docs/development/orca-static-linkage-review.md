@@ -179,3 +179,36 @@ Source: [distribution audit run 47514232438](https://github.com/gavrd7/MakerVaul
 Both regular symbol tables are present. Counts are matches to API/namespace patterns, including application template instantiations; groups can overlap. These are defined symbols, not imported symbols or a final linker map. Zero matches are not proof of absence. The positive libnoise, GMP, MPFR, OCCT and CGAL patterns warrant explicit reciprocal/relinking review, rather than assuming these candidates were merely downloaded. The 2.5.3 Expat pattern differs from 2.5.0, consistent with separately documented source recipes/shared-library evidence.
 
 Source archives for these candidates are already retained in the versioned reconstruction, with the applicable upstream recipe declarations. The historical final link commands/objects and exact build-cache inputs remain unavailable in the recorded logs and uploaded artifacts. A current rebuild can demonstrate workability or relinking with reconstructed sources but cannot establish historical object identity. Any complete-source approval must explicitly account for applicable LGPL/GPL exceptions and relinking, including whether source/build scripts suffice for the applicable terms or additional build artifacts are necessary. Refer to the exact component licences and [LGPL 2.1 section 6](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html), [LGPL 3 section 4](https://www.gnu.org/licenses/lgpl-3.0.html) as applicable; this record is evidence, not a legal determination.
+
+
+## Verified uv embedded dependency results
+
+[PR-head source review 47546316776](https://github.com/gavrd7/MakerVault/actions/runs/47546316776) succeeded on both versions at commit `fa24fe933127d4320ac0f9050906775690250532`. Both compact evidence artifacts were downloaded and checked against their Actions artifact digests and internal SHA256SUMS before review.
+
+| Cargo-auditable format 1 evidence | Orca 2.5.0 (uv 0.11.21) | Orca 2.5.3 (uv 0.13.7) |
+| --- | ---: | ---: |
+| Embedded packages | 542 | 567 |
+| Embedded registry packages | 476 | 481 |
+| Embedded runtime registry packages | 441 | 446 |
+| Original filename flags | 29 | 23 |
+| Flags in embedded runtime graph | 7 | 9 |
+| Flags in embedded build-only graph | 0 | 0 |
+| Flags not listed in embedded graph | 22 | 14 |
+
+The exact flagged runtime registry packages are below. These are manifest declarations, not independent licence determinations.
+
+| Crate/version | Declared licence | 2.5.0 | 2.5.3 | Evidence/next step |
+| --- | --- | --- | --- | --- |
+| archive-trait 0.0.15 | MIT OR Apache-2.0 | — | Yes | Locate exact upstream notices |
+| asn1-rs-impl 0.2.0 | MIT/Apache-2.0 | Yes | Yes | Locate exact upstream notices |
+| axoupdater 0.10.0 / 0.10.2 | MIT OR Apache-2.0 | Yes | Yes | README declaration, locate exact notices |
+| cyclonedx-bom-macros 0.1.0 | Apache-2.0 | Yes | — | Locate exact upstream notices |
+| defmt-parser 1.0.0 | MIT OR Apache-2.0 | — | Yes | README declaration, locate exact notices |
+| difflib 0.4.0 | MIT | Yes | Yes | Locate exact upstream notices |
+| priority-queue 2.7.0 | LGPL-3.0-or-later OR MPL-2.0 | Yes | Yes | Both SPDX-named text files and source headers present in checksum-verified crate; inventory false negative; review applicable alternative terms |
+| purl 0.1.6 | MIT | Yes | — | Locate exact upstream notices |
+| seahash 4.1.0 | MIT | Yes | Yes | Locate exact upstream notices |
+| tar-codec 0.0.15 | MIT OR Apache-2.0 | — | Yes | Locate exact upstream notices |
+| tar-framing 0.0.15 | MIT OR Apache-2.0 | — | Yes | Locate exact upstream notices |
+
+The source notice inventory now explicitly recognizes `LGPL-3.0-or-later.txt` and `MPL-2.0.txt`, found by the header-evidence scan in priority-queue 2.7.0. On identical source inputs this should reduce runtime filename flags to 6 and 8 respectively; fresh CI must confirm the result. The presence of a notice file does not by itself establish that applicable notice and distribution obligations have been met. Unlisted packages stay in the complete lock-source candidate set; metadata is not definitive proof of absence from the distribution. No changes to runtime or retained artwork, no publication authorization.
