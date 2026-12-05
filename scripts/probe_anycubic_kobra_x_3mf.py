@@ -162,6 +162,31 @@ def probe_three_virtual_tools(home, machine, process, candidates, version):
             return False
 
 
+_VIRTUAL_PROBE_COLOURS = (
+    "#7C7D7E", "#FADD4D", "#19AF37", "#123ABC",
+    "#E8453C", "#9B59B6", "#00B8D9", "#F0932B",
+)
+
+
+def virtual_tool_probe_preset(source, index):
+    """Give each offline research tool its own genuine native preset identity.
+
+    Earlier 5/8-tool probes loaded duplicate vendor names and colours, so
+    Orca's preset merging could collapse the nominal fifth tool. Keep every
+    other official filament parameter and never use these synthetic IDs for
+    an actual MakerVault user's production materials.
+    """
+    if type(index) is not int or not 0 <= index < len(_VIRTUAL_PROBE_COLOURS):
+        raise ValueError("Invalid Anycubic virtual tool fixture index.")
+    doc = resolved_test_preset(source)
+    original_name = doc.get("name")
+    if not isinstance(original_name, str) or not original_name:
+        raise ValueError("Native virtual filament source has no name.")
+    doc["name"] = original_name + " [MV offline T" + str(index) + "]"
+    doc["filament_colour"] = [_VIRTUAL_PROBE_COLOURS[index]]
+    return doc
+
+
 def probe_eight_virtual_tools(home, machine, process, candidates, version):
     """Distinguish a fifth-tool ceiling from a general eight-tool fixture issue.
 
@@ -178,8 +203,12 @@ def probe_eight_virtual_tools(home, machine, process, candidates, version):
             for name, preset in (("printer",machine),("process",process),
                                  ("filament",colours[0]),
                                  *((f"filament-{i}",p) for i,p in enumerate(colours))):
+                doc = (virtual_tool_probe_preset(preset, int(name.split("-")[-1]))
+                       if name.startswith("filament-") else
+                       virtual_tool_probe_preset(preset, 0)
+                       if name == "filament" else resolved_test_preset(preset))
                 (work/(name+".json")).write_text(
-                    json.dumps(resolved_test_preset(preset),ensure_ascii=False))
+                    json.dumps(doc,ensure_ascii=False))
             try:
                 receipt = run_orca(home/"squashfs-root/AppRun",work,
                                    native_family="anycubic",anycubic_project_version=version,
