@@ -32,6 +32,34 @@ class AnycubicSourceLocalDepositionTests(TestCase):
         with self.assertRaisesRegex(WorkerError, "footprints"):
             audit_kobra_x_four_object_deposition(gcode)
 
+    def test_contained_painted_negative_keeps_solid_caps_but_rejects_cutter_extrusion(self):
+        from slicer_worker.anycubic_material_audit import audit_region_cube
+        def candidate(*, inside_cutter=False):
+            rows = ["G90", "M83", "T0"]
+            for index in range(10):
+                rows.extend(["G0 X65 Y100 Z10", "G1 X85 Y100 E0.2"])
+            # Both planes legitimately remain solid for a negative volume
+            # entirely contained between Z=2 and Z=18.
+            for z in (1, 19):
+                rows.extend([f"G0 X71 Y110 Z{z}", "G1 X79 Y110 E0.2"])
+            if inside_cutter:
+                rows.extend(["G0 X71 Y110 Z10", "G1 X79 Y110 E0.2"])
+            return "\n".join(rows).encode()
+        clean = candidate()
+        self.assertEqual(
+            audit_region_cube(clean, negative=True, contained=True)["interior_mm"],
+            0)
+        with self.assertRaises(WorkerError):
+            audit_region_cube(clean, negative=True)
+        dirty = candidate(inside_cutter=True)
+        with self.assertRaises(WorkerError):
+            audit_region_cube(dirty, negative=True, contained=True)
+        self.assertGreater(
+            audit_region_cube(dirty, negative=False, contained=True)["interior_mm"],
+            5)
+        with self.assertRaises(WorkerError):
+            audit_region_cube(clean, negative=True, contained="yes")
+
     def test_wipe_tower_audit_counts_real_deposition_not_comment_or_retraction(self):
         from slicer_worker.anycubic_material_audit import audit_wipe_tower_footprint
         code = ("G90\nM83\n; G1 X30 Y30 E100\n"
