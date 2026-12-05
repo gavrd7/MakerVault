@@ -180,11 +180,18 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
         raise ValueError("Native region slicing exceeds the bounded model or volume limit.")
     reviewed_anycubic = False
     if engine == "anycubicslicernext" and version != "2.0.0.7":
-        # The active installer receipt must match the exact executable hash
-        # and prove the full native 3MF feature set. Startup or installation
-        # alone never authorizes regional modification in a new release.
+        # A newer runtime must prove the actual modifier types independently:
+        # basic four-tool success cannot authorize a painted negative cutter.
         from .slicer_native_version_qualification import anycubic_native_3mf_qualified
-        reviewed_anycubic = anycubic_native_3mf_qualified(version)
+        kinds = {volume["kind"] for row in plate
+                 for volume in validate_modifier_volumes(row.get("modifier_volumes"))}
+        required = set()
+        if "negative" in kinds:
+            required.add("negative_volumes")
+        if "modifier" in kinds:
+            required.add("positive_modifiers")
+        reviewed_anycubic = anycubic_native_3mf_qualified(
+            version, required_features=tuple(sorted(required)))
     if VERIFIED_NATIVE_MODIFIER_VERSIONS.get(engine) != version and not reviewed_anycubic:
         raise ValueError("Native modifier engine/version has not passed pinned real-binary acceptance.")
     if len(plate) > 1 and VERIFIED_NATIVE_COMPOSITE_VERSIONS.get(engine) != version:
