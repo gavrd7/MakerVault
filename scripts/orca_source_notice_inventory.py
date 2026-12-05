@@ -17,7 +17,10 @@ ARCHIVE_SUFFIX = (".zip", ".tar.gz", ".tar.xz", ".tar.bz2", ".tgz")
 
 def is_notice(name):
     path = PurePosixPath(name)
-    return not path.is_absolute() and ".." not in path.parts and bool(NOTICE.match(path.name))
+    return (not path.is_absolute() and ".." not in path.parts
+            and (bool(NOTICE.match(path.name))
+                 or ("licenses" in (part.lower() for part in path.parts[:-1])
+                     and path.suffix.lower() in (".txt", ".md", ".rst", ""))))
 
 
 def inventory(path):
