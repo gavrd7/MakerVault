@@ -64,6 +64,20 @@ jobs:
               grep -Fx '88f96547ea48b940a3a385494e181e29fb8637898f88d88737c5049780f196ea  pip-25.0.1.tar.gz' SHA256SUMS
               sha256sum -c SHA256SUMS
             )
+            # Require the pinned static-library source candidates and their
+            # hash-verified acquisition manifest before publication.
+            mkdir -p "$dir/static"
+            tar -xf "$dir/$archive" -C "$dir/static" ./external-sources/static-libraries
+            (
+              cd "$dir/static/external-sources/static-libraries"
+              for source in openssl-1.1.1w.tar.gz libjpeg-turbo-3.2.0.zip \
+                            libpng-v1.6.59.zip zlib-v1.2.13.zip \
+                            orca-wxwidgets-b44c39c.tar.gz; do
+                test -s "$source"
+              done
+              grep -Fx '2130E8C2FB3B79D1086186F78E59E8BC8D1A6AEDF17AB3907F4CB9AE20918C41  openssl-1.1.1w.tar.gz' SHA256SUMS
+              sha256sum -c SHA256SUMS
+            )
             for pkg in bzip2 xz-utils ncurses zlib; do
               tar -tf "$dir/$archive" | grep -E "^\\./external-sources/ubuntu/${pkg}_.+\\.dsc$"
               tar -tf "$dir/$archive" | grep -E "^\\./external-sources/ubuntu/notices/${pkg}_.+\\.copyright$"
