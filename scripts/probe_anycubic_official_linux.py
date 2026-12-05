@@ -181,17 +181,25 @@ def main():
         if scratch_link.exists() or scratch_link.is_symlink():
             raise ValueError("Official native qualification scratch is not fresh.")
         scratch_link.symlink_to(candidate_dir, target_is_directory=True)
-        fixture = Path(os.environ["GITHUB_WORKSPACE"]) / "scripts/probe_anycubic_worker_runner.py"
+        workspace = Path(os.environ.get(
+            "GITHUB_WORKSPACE", str(Path(__file__).resolve().parent.parent)))
+        fixture = workspace / "scripts/probe_anycubic_worker_runner.py"
         if not fixture.is_file():
             raise ValueError("MakerVault native runner acceptance fixture is missing.")
         native_env = dict(env)
-        native_env["PYTHONPATH"] = os.environ["GITHUB_WORKSPACE"]
+        native_env["PYTHONPATH"] = str(workspace)
+        native_env["GITHUB_WORKSPACE"] = str(workspace)
+        # The native fixture suite writes an evidence summary. Reuse the
+        # caller's GitHub summary when present; otherwise write to the
+        # private local probe directory for an installer/operator audit.
+        native_env.setdefault(
+            "GITHUB_STEP_SUMMARY", str(root / "native-feature-summary.md"))
         worker_code, _ = command_report(
             "Original official Anycubic ELF via MakerVault worker and real G-code",
             [sys.executable, str(fixture)], cwd=root, env=native_env, timeout=235)
     feature_code = None
     if worker_code == 0:
-        features = Path(os.environ["GITHUB_WORKSPACE"]) / "scripts/probe_anycubic_kobra_x_3mf.py"
+        features = workspace / "scripts/probe_anycubic_kobra_x_3mf.py"
         if not features.is_file():
             raise ValueError("Anycubic comprehensive native feature fixtures are missing.")
         feature_code, _ = command_report(
@@ -218,7 +226,7 @@ def main():
                    if feature_code is not None else {}),
                 **effect_suites,
             })
-        evidence_path = Path(os.environ["GITHUB_WORKSPACE"]) / "anycubic-official-native-evidence.json"
+        evidence_path = workspace / "anycubic-official-native-evidence.json"
         evidence_path.write_text(json.dumps({
             "qualification": report,
             "suite_results": {
