@@ -82,6 +82,20 @@ class AnycubicOfficialDistributionTests(TestCase):
                     download_official_anycubic_deb(release, target, lambda _: None)
             self.assertFalse(target.exists())
 
+    def test_boolean_asset_size_never_passes_as_an_integer(self):
+        release = official_anycubic_releases(stanza("2.0.0.7"))[0]
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp) / "downloaded.deb"
+            with self.assertRaises(AnycubicReleaseIndexError):
+                download_official_anycubic_deb(
+                    {**release, "asset_size": True}, output, lambda _: None)
+            with self.assertRaises(AnycubicReleaseIndexError):
+                copy_verified_official_anycubic_cache(
+                    {**release, "asset_size": True},
+                    Path(tmp) / "official-anycubic-cache",
+                    output, lambda _: None)
+            self.assertFalse(output.exists())
+
     def test_download_rejects_nonofficial_or_redirected_source(self):
         release = official_anycubic_releases(stanza("2.0.0.7"))[0]
         with TemporaryDirectory() as tmp:
