@@ -62,7 +62,7 @@ MakerVault acknowledges the developers and contributors of Slic3r, PrusaSlicer, 
 | OrcaSlicer | [AGPL-3.0](https://github.com/OrcaSlicer/OrcaSlicer/blob/40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19/LICENSE.txt) | MakerVault distributes reviewed modified 2.5.0 and 2.5.3 builds; see [source and build information](https://github.com/gavrd7/MakerVault/blob/main/docs/development/orca-corresponding-source.md). |
 | Creality Print | [AGPL-3.0](https://github.com/CrealityOfficial/CrealityPrint/blob/6262848e302b8c0d593f2b341cd01310aa2f58a1/LICENSE.txt) | Upstream-direct downloads |
 | Bambu Studio | [AGPL-3.0](https://github.com/bambulab/BambuStudio/blob/23a33758933e712c6041e1f8f135f7d6b50004aa/LICENSE) | Upstream-direct downloads |
-| PrusaSlicer | [AGPL-3.0](https://github.com/prusa3d/PrusaSlicer/blob/version_2.9.7/LICENSE) | Upstream-published runtime archive (installed on request) |
+| PrusaSlicer | [AGPL-3.0](https://github.com/prusa3d/PrusaSlicer/blob/version_2.9.7/LICENSE) | Publisher-signed Flathub application and matching runtime |
 | Snapmaker Orca | [AGPL-3.0](https://github.com/Snapmaker/OrcaSlicer/blob/v2.4.1/LICENSE.txt) | Upstream-direct downloads |
 | ElegooSlicer | [AGPL-3.0](https://github.com/elegooofficial/ElegooSlicer/blob/v1.5.3.5/LICENSE.txt) | Upstream-direct downloads |
 | Anycubic Slicer Next | [AGPL-3.0](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/blob/main/LICENSE.txt) | Planned integration; no binary distributed by this integration |
