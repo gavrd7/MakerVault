@@ -114,7 +114,8 @@ def _decode_payload(payload):
                 "elegoo_multi_support_project", "elegoo_multi_semantic_project", "elegoo_colour_semantic_project",
                 "elegoo_seam_modifier_project", "elegoo_colour_layer_project",
                 "elegoo_seam_negative_project", "anycubic_native_project",
-                "anycubic_region_seam_project", "anycubic_painted_modifier_research"}):
+                "anycubic_region_seam_project", "anycubic_painted_modifier_research",
+                "anycubic_painted_region_project"}):
         raise WorkerError("Invalid slicing job payload.")
     try:
         uuid.UUID(str(payload["job_id"]))
@@ -133,7 +134,8 @@ def _decode_payload(payload):
             not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", payload["engine_version"])):
         raise WorkerError("Unsupported Snapmaker Orca native runtime version.")
     if payload["engine"] != "anycubicslicernext" and any(key in payload for key in (
-            "anycubic_native_project", "anycubic_region_seam_project", "anycubic_painted_modifier_research")):
+            "anycubic_native_project", "anycubic_region_seam_project",
+            "anycubic_painted_modifier_research", "anycubic_painted_region_project")):
         raise WorkerError("Anycubic native project flags cannot target another engine.")
     if payload["engine"] == "anycubicslicernext":
         if (not isinstance(payload["engine_version"], str) or not
@@ -159,13 +161,22 @@ def _decode_payload(payload):
                 "elegoo_colour_layer_project", "elegoo_seam_negative_project")
                 or (not project and any(key in payload for key in (
                     "filament_profiles", "native_modifier_project",
-                    "anycubic_region_seam_project")))):
+                    "anycubic_region_seam_project", "anycubic_painted_region_project")))):
             raise WorkerError("Invalid Anycubic native project transport combination.")
         if "anycubic_region_seam_project" in payload and (
                 payload["anycubic_region_seam_project"] is not True
                 or not project or payload.get("native_modifier_project") is not True
                 or "filament_profiles" in payload):
             raise WorkerError("Invalid Anycubic seam/region combination.")
+        if "anycubic_painted_region_project" in payload and (
+                payload["anycubic_painted_region_project"] is not True
+                or payload["engine_version"] != "2.0.0.7"
+                or not project or payload.get("native_modifier_project") is not True
+                or "anycubic_region_seam_project" in payload
+                or "anycubic_painted_modifier_research" in payload
+                or not isinstance(payload.get("filament_profiles"), list)
+                or len(payload["filament_profiles"]) != 2):
+            raise WorkerError("Invalid Anycubic qualified painted-region contract.")
         if "anycubic_painted_modifier_research" in payload and (
                 payload["anycubic_painted_modifier_research"] is not True
                 or payload["engine_version"] != "2.0.0.7"
@@ -505,15 +516,27 @@ def _decode_payload(payload):
                     "creality_native_project", "creality_model_stls",
                     "creality_tool_ids"))
                 or ("filament_profiles" in payload and
-                    payload.get("anycubic_painted_modifier_research") is not True)):
+                    payload.get("anycubic_painted_modifier_research") is not True
+                    and payload.get("anycubic_painted_region_project") is not True)):
             raise WorkerError("Unverified modifier project execution contract.")
         if payload["engine"] == "crealityprint":
             from .creality_modifier_validation import validate_creality_modifier_project
             validate_creality_modifier_project(files["model"])
-        elif payload.get("anycubic_painted_modifier_research") is True:
+        elif (payload.get("anycubic_painted_modifier_research") is True
+              or payload.get("anycubic_painted_region_project") is True):
             from .modifier_3mf_validation import validate_modifier_fixture_3mf
+            qualified = payload.get("anycubic_painted_region_project") is True
             validate_modifier_fixture_3mf(
-                files["model"], allow_base_colour=True)
+                files["model"], allow_base_colour=True,
+                allow_painted_negative_probe=qualified)
+            if qualified:
+                from .modifier_gcode_audit import modifier_bounds
+                _, types = modifier_bounds(files["model"], "anycubicslicernext",
+                                           include_kinds=True)
+                if len(types) != 1 or types[0] not in ("modifier_part", "negative_part"):
+                    raise WorkerError("Unqualified Anycubic painted region geometry.")
+                files["anycubic_painted_region_project"] = True
+                files["anycubic_painted_negative_project"] = types[0] == "negative_part"
         else:
             validate_worker_3mf(files["model"], allow_native_modifier_fixture=True,
                                 snapmaker_single_material=(payload["engine"] == "snapmakerorca"
@@ -792,8 +815,13 @@ class Handler(BaseHTTPRequestHandler):
                     (workdir / "creality-native-project.marker").write_text("v1")
                 if files.get("native_modifier_project"):
                     (workdir / "native-modifier-project.marker").write_text("v1")
-                if files.get("anycubic_painted_modifier_research"):
+                if (files.get("anycubic_painted_modifier_research") or
+                        files.get("anycubic_painted_region_project")):
+                    # The internal signed worker path uses the same tightly
+                    # validated exact two-tool 3MF conversion.
                     (workdir / "anycubic-modifier-colour-research.marker").write_bytes(b"v1")
+                if files.get("anycubic_painted_negative_project"):
+                    (workdir / "anycubic-painted-negative-probe.marker").write_bytes(b"probe-v1")
                 if files.get("elegoo_seam_modifier_project"):
                     (workdir / "elegoo-seam-modifier.marker").write_bytes(b"v1")
                 if files.get("elegoo_seam_negative_project"):
@@ -871,7 +899,11 @@ class Handler(BaseHTTPRequestHandler):
                                           **({"anycubic_project_version": current["version"],
                                               "anycubic_semantic_research": not files.get("native_modifier_project"),
                                               "anycubic_region_seam_research": bool(files.get("anycubic_region_seam_project")),
-                                              "anycubic_modifier_colour_research": bool(files.get("anycubic_painted_modifier_research"))}
+                                              "anycubic_modifier_colour_research": bool(
+                                                  files.get("anycubic_painted_modifier_research")
+                                                  or files.get("anycubic_painted_region_project")),
+                                              "anycubic_painted_negative_probe": bool(
+                                                  files.get("anycubic_painted_negative_project"))}
                                              if files.get("anycubic_native_project") else {})}
                                          if current["engine"] == "anycubicslicernext" else {})))
                     data = (workdir / "output.gcode").read_bytes()
@@ -1020,7 +1052,8 @@ class Handler(BaseHTTPRequestHandler):
                     audit_modifier_positive_e(
                         data, files["model"], current["engine"],
                         translation_xy=translation_xy)
-                if files.get("anycubic_painted_modifier_research"):
+                if (files.get("anycubic_painted_modifier_research") or
+                        files.get("anycubic_painted_region_project")):
                     # Supplement the existing source-region positive-E audit.
                     # Two tool selections can otherwise be satisfied by
                     # depositing only on a purge tower, not the painted model.
