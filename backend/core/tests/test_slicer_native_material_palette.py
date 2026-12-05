@@ -217,11 +217,20 @@ class NativeMaterialPaletteTests(SimpleTestCase):
         printer = "11111111-1111-4111-8111-111111111111"
         raw = fixture_stl()
         triangles = list(_triangles(raw))
+        extents = [
+            (min(p[axis] for face in triangles for p in face),
+             max(p[axis] for face in triangles for p in face))
+            for axis in range(3)]
+        origin = ((extents[0][0] + extents[0][1]) / 2,
+                  (extents[1][0] + extents[1][1]) / 2, extents[2][0])
+        local_triangles = [
+            [tuple(point[axis] - origin[axis] for axis in range(3))
+             for point in face] for face in triangles]
         model = modifier_item(infill=25)
         model["material_slot"] = {
             "printer_id": printer, "slot_id": "base", "slot_index": 0}
         model["colour_paint"] = {
-            "version": 2, "signature": _fingerprint(triangles),
+            "version": 2, "signature": _fingerprint(local_triangles),
             "palette": [
                 {"label": "Base", "color": "#7c7d7e",
                  "printer_id": printer, "slot_id": "base", "slot_index": 0},
@@ -229,7 +238,7 @@ class NativeMaterialPaletteTests(SimpleTestCase):
                  "printer_id": printer, "slot_id": "paint", "slot_index": 1},
             ],
             "regions": [{"slot": 1, "patches": [{
-                "face": 0, "polygon": [list(point) for point in triangles[0]]
+                "face": 0, "polygon": [list(point) for point in local_triangles[0]]
             }]}],
         }
         profiles = [
