@@ -58,6 +58,8 @@ The Elegoo SVG and Anycubic embedded PNG have been matched against exact upstrea
 
 The binary-provenance question is **resolved** for those two libraries. Final source-archive CI, remaining static/linkage provenance, asset-specific notices/rights, durable public publication and checksum/access verification are **separate** gates. Keep those distinctions when updating this checklist; do not repeatedly mark the historical libraries as unknown.
 
+The [bundled artwork and typeface review](slicer-artwork-licence-review.md) now enumerates the exact five checked-in engine marks, K1/K2 plate artwork, and four font assets with provenance, notice packaging and non-endorsement constraints. It records a neutral-label fallback for marks whose independent rights cannot be cleared. This completes the *technical asset inventory* but not an independent trademark rights determination.
+
 ## Current review and merge gate
 
 The About page, README and third-party notices now acknowledge the independent slicer engines. Local SVG/PNG provenance has been established, but those byte comparisons do not provide trademark permissions or establish asset-specific redistribution rights. Preserve any applicable upstream artwork notices.
