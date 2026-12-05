@@ -167,6 +167,18 @@ jobs:
             find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
             sha256sum -c SHA256SUMS
           )
+          # Verify that the exact historical sources and copyright notices are
+          # present in the output, before an expiring artifact is created.
+          if [ "$VERSION" = "2.5.0" ]; then
+            for entry in 'sqlite3_3.45.1-1ubuntu2.9' 'expat_2.6.1-2ubuntu0.6'; do
+              test -s "review/external-sources/ubuntu/$entry.dsc"
+              test -s "review/external-sources/ubuntu/notices/$entry.copyright"
+              grep -F "$entry.dsc" review/external-sources/ubuntu/SHA256SUMS
+            done
+          else
+            test -s review/external-sources/ubuntu/sqlite3_3.45.1-1ubuntu2.11.dsc
+            test -s review/external-sources/ubuntu/notices/sqlite3_3.45.1-1ubuntu2.11.copyright
+          fi
           printf '%s\n' 'The pinned upstream and matched Ubuntu dependency source archives are supplied as review evidence. Their inclusion does not prove all bundled/statically linked dependency source is complete.' > review/external-sources/README.txt
           printf 'version=%s\nupstream=%s\ntooling=%s\nworkflow=%s\nbinary_sha256=%s\n' "$VERSION" "$UPSTREAM" "$TOOLING" "$RECIPE" "$BINARY_SHA" > review/build/identity.txt
           printf '%s\n' 'Source reconstruction candidate only. Audit external dependency source, build/install requirements and notices before publishing as complete Corresponding Source.' > review/REVIEW_REQUIRED.txt
