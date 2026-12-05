@@ -108,6 +108,18 @@ The same inventory records GNU build IDs and compiler notes, which may help loca
 
 The source-package identities are `sqlite3 3.45.1-1ubuntu2.9` and `expat 2.6.1-2ubuntu0.6`, respectively. The Orca source-review workflow now retrieves their historical Launchpad source descriptors and referenced files and saves the `debian/copyright` notices in the 2.5.0 archive. **That new source archive change still requires an independent successful workflow run.** This evidence resolves the previously unknown library *binary provenance*, not all statically linked dependency/source obligations.
 
+## Full extracted-payload file and notice review
+
+The retained [2026-12-05 binary inventory](https://github.com/gavrd7/MakerVault/actions/runs/47465277515) lists **21,824 files in 2.5.0** and **21,900 files in 2.5.3**. Across those extracted files, the automated licence-name search finds three explicit standalone notice files per version:
+
+- `lib/python/lib/python3.12/LICENSE.txt` (CPython licence and historical notices).
+- `lib/python/lib/python3.12/site-packages/pip-25.0.1.dist-info/LICENSE.txt` (installed pip distribution licence).
+- `resources/web/include/swiper/LICENSE` (bundled web component).
+
+The only visible `.dist-info` package in each shipped `site-packages` inventory is **pip 25.0.1**, which includes `pip/_vendor/vendor.txt` enumerating vendored Python code. This narrows the Python-wheel review: the archive is **not** shown to contain an unbounded set of separately installed wheel distributions. It does not prove every vendored Python module or JavaScript asset has received all applicable notices, and it does not cover statically linked C++ libraries.
+
+The ELF build-ID inventory records separate GNU build IDs and compiler comments for the FFmpeg/CPython libraries, identifying the Ubuntu GCC 13.3.0 compilation environment for the 2.5.0 candidates. Treat these as provenance evidence, not reproducible-build or licence assertions. A complete corresponding-source determination still requires reconciliation of dependency build recipes and linkage with the final payload.
+
 ## Outstanding evidence to obtain
 
 1. Match dynamic ELF dependencies and bundled Python distributions to the actual dependency source revisions, licence notices and build flags. The updated binary audit emits ELF DT_NEEDED/RPATH/RUNPATH and packaged Python metadata to support this review.
