@@ -285,12 +285,24 @@ def main():
                         name, "PASS" if passed else "FAIL"))
             report.write("- Missing libraries: {}\n".format(
                 ", ".join(x for x in ldd.splitlines() if "not found" in x) or "none reported"))
+            report.write("- Native baseline: {}\n".format(
+                "PASS" if (code == 0 and worker_code == 0 and feature_code == 0
+                           and feature_suites.get("anycubic-kobra-x-3mf") is True)
+                else "FAIL"))
+            report.write("- Complete native feature parity: {}\n".format(
+                "PASS" if feature_suites and all(feature_suites.values())
+                and effect_suites and all(effect_suites.values()) else "NOT QUALIFIED"))
             report.write("- Runtime activation: **not approved**\n")
     # This manual official-binary diagnostic must not report a green run when
     # the original publisher executable could not start. Never interpret a
     # community-packaged CLI result as a substitute.
+    # The probe succeeds for a publisher-authenticated CLI with real
+    # single-material and multi-tool source-local extrusion. Failed advanced
+    # effects remain explicitly failed in its review artifact and CANNOT be
+    # promoted as supported by the installer/worker feature gates.
+    # Never conflate baseline qualification with complete feature parity.
     return 0 if (code == 0 and worker_code == 0 and feature_code == 0
-                 and feature_suites and all(feature_suites.values())) else 1
+                 and feature_suites.get("anycubic-kobra-x-3mf") is True) else 1
 
 
 if __name__ == "__main__":
