@@ -41,10 +41,14 @@ This is source-derived qualification, not a browser-provided flag, and
 cannot authorize external project uploads or physical ACE routing.
 
 The Django backend uses the same minimal native-3MF baseline for future
-versions. Regional volume submission separately requires a reviewed
-`positive_modifiers` or `negative_volumes` feature, as appropriate,
-and composite multi-model modifier admission remains restricted by its
-own tested native-version list. Actual runtime hash, installer status and
+versions, and now derives requested painting, layer and region effects
+from the owned plate configuration **before submitting a job**. Regional
+volume submission separately requires a reviewed `positive_modifiers`
+or `negative_volumes` feature, as appropriate, and composite
+multi-model modifier admission remains restricted by its own tested
+native-version list. The worker does not trust this preflight: it
+independently derives its required features from the validated 3MF
+triangle attributes, layer XML and nonprinting part manifest. Actual runtime hash, installer status and
 worker validator checks still independently fail closed. Existing pinned
 2.0.0.7 behaviour is retained, including blocked combinations.
 
