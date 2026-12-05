@@ -133,11 +133,25 @@ a clean enclosed void passes while extrusion inside the actual cutout
 fails. A passing cutout diagnostic is therefore meaningful G-code
 evidence rather than validation of an XML subtype alone.
 
-Until the native A/B completes successfully, the corresponding
-production mixed painting + negative-volume gate stays closed. An
-upstream Orca fork's support for the subtype does not establish that
-a particular version of Anycubic's binary honours it alongside
-multi-material painting.
+The 2.0.0.7 research CLI subsequently passed the contained painted
+negative A/B: both T0 and T1 deposited on the model and **0.0 mm**
+deposited inside the cutout (the legitimate top/bottom caps are
+excluded). It also passed 25% versus 50% painted positive infill
+differentials. A bounded **one painted model, exactly two verified
+logical material presets, one world-space region** execution path is
+now wired through MakerVault's original 3MF exporter and a separate
+worker payload. The worker still independently validates the source,
+requires both materials to deposit on the printable model, and uses
+the real triangulated negative geometry for the zero-extrusion test.
+Other feature mixes and unreviewed native versions stay fail-closed.
+
+This is **software-only** qualification from a repackaged research
+runtime, not acceptance of the unchanged official published ELF or
+physical Kobra X ACE mappings. The exact vendor DEB and G-code
+behaviour remain a separate version-specific release requirement.
+If the official executable fails the per-job audit, MakerVault rejects
+its G-code rather than silently treating a successful CLI exit as
+approval.
 
 ### Native per-feature evidence cannot be inferred from a green 3MF CLI exit
 
