@@ -26,6 +26,15 @@ def feature_report(version, **results):
             or set(results) != set(SUITES)
             or any(type(value) is not bool for value in results.values())):
         raise ValueError("Invalid Anycubic real-native feature evidence.")
+    # A single combined-effects pass cannot coexist with a failed required
+    # constituent. In particular, an ignored native negative cutout must
+    # never be obscured by successful colour or prime-tower output.
+    if results["combined_features"] and not all(
+            value for name, value in results.items() if name != "combined_features"):
+        raise ValueError("Combined Anycubic proof contradicts a failed native effect.")
+    if not results["multi_material_gcode"] and any(results[name] for name in (
+            "colour_painting", "combined_features")):
+        raise ValueError("Painted material effect lacks a verified multi-tool project.")
     return {"schema": 1, "engine": "anycubicslicernext",
             "version": version, "features": dict(results)}
 
