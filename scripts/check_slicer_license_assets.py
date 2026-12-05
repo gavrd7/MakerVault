@@ -23,7 +23,7 @@ DOCKERFILES = (
 
 
 def git_blob_sha1(data: bytes) -> str:
-    payload = b"blob " + str(len(data)).encode("ascii") + b"\\0" + data
+    payload = b"blob " + str(len(data)).encode("ascii") + b"\0" + data
     return hashlib.sha1(payload).hexdigest()
 
 
