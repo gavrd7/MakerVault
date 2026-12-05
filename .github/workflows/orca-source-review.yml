@@ -120,9 +120,23 @@ jobs:
               # dget checks the source descriptor and its referenced file hashes.
               if ! apt-get source --download-only sqlite3=3.45.1-1ubuntu2.11; then
                 sudo apt-get install -y --no-install-recommends devscripts ubuntu-keyring
-                dget --download-only 'https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/sqlite3/3.45.1-1ubuntu2.11/sqlite3_3.45.1-1ubuntu2.11.dsc'
+                # dscverify cannot know the individual Ubuntu uploader key on
+                # a clean runner. Download without its default keyring gate,
+                # then independently verify the pinned signing fingerprint.
+                dget -u --download-only 'https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/sqlite3/3.45.1-1ubuntu2.11/sqlite3_3.45.1-1ubuntu2.11.dsc'
                 test -s sqlite3_3.45.1-1ubuntu2.11.dsc
                 grep -Fx 'Version: 3.45.1-1ubuntu2.11' sqlite3_3.45.1-1ubuntu2.11.dsc
+                signer=2B914AA19DB183608CD5AB65DA97ACBB35D09C44
+                mkdir -p "$HOME/.gnupg"
+                chmod 0700 "$HOME/.gnupg"
+                curl -fLsS --retry 3 --retry-all-errors \
+                  "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$signer" \
+                  -o sqlite-uploader.asc
+                gpg --batch --import sqlite-uploader.asc
+                gpg --batch --status-fd 1 --verify sqlite3_3.45.1-1ubuntu2.11.dsc \
+                  > sqlite-signature-status.txt
+                grep -F "[GNUPG:] VALIDSIG $signer " sqlite-signature-status.txt
+                rm -f sqlite-uploader.asc sqlite-signature-status.txt
               fi
             fi
             for descriptor in *.dsc; do
