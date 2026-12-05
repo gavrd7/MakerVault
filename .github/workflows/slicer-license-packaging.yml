@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'docker/licenses/ffmpeg-*'
+      - 'docker/licenses/orca-*'
       - 'docker/licenses/python-3.12.13-LICENSE'
       - 'Dockerfile'
       - 'slicer_worker/Dockerfile.generic'
