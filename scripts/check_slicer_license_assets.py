@@ -14,6 +14,12 @@ NOTICES = {
     "ffmpeg-7.0.3-COPYING.LGPLv2.1": "58af0d3787aec7d6f8d833535d64879156e7ec23",
     "ffmpeg-7.0.3-COPYING.GPLv2": "d159169d1050894d3ea3b98e1c965c4058208fe1",
     "python-3.12.13-LICENSE": "f26bcf4d2de6eb136e31006ca3ab447d5e488adf",
+    "orca-openssl-1.1.1w-LICENSE": "9601ab43575f9719ca6d2731580ec31ca5dfb0e7",
+    "orca-libjpeg-turbo-3.2.0-LICENSE.md": "37a489b245eeb16c9ad8fae217b54f07ca00a65c",
+    "orca-libjpeg-turbo-3.2.0-README.ijg": "dbf8070cac812bcfd7eb4d407062919f69c777c8",
+    "orca-libpng-1.6.59-LICENSE": "1b765ae9f96abea77d3d9a88c543e3b5f4725813",
+    "orca-zlib-1.2.13-LICENSE": "ab8ee6f71428c3e4646b12b64ad387cde33462e5",
+    "orca-wxwidgets-b44c39c-LICENCE": "0a25857e6c88e66a3c92e9db5573efb8c9d27a58",
 }
 DOCKERFILES = (
     "Dockerfile",
