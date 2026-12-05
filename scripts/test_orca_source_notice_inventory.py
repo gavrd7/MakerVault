@@ -4,17 +4,38 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import tarfile
 import unittest
+from unittest.mock import patch
+import hashlib
 import zipfile
 
 from orca_source_notice_inventory import collect, is_notice
+from check_orca_source_archive_licenses import declaration_report
 
 
 class SourceNoticeInventoryTests(unittest.TestCase):
     def test_exact_basename_and_unsafe_paths(self):
         self.assertTrue(is_notice("src/vendor/LICENSE-MIT"))
         self.assertTrue(is_notice("foo/debian/copyright"))
+        self.assertTrue(is_notice("c-blosc/LICENSES/BLOSC.txt"))
+        self.assertFalse(is_notice("c-blosc/LICENSES/logo.png"))
         self.assertFalse(is_notice("foo/noticesomething.txt"))
         self.assertFalse(is_notice("../LICENSE"))
+
+    def test_exact_declaration_blob(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            contents = b"licence declaration"
+            blob = hashlib.sha1(b"blob " + str(len(contents)).encode() + b"\0" + contents).hexdigest()
+            with zipfile.ZipFile(root / "a.zip", "w") as archive:
+                archive.writestr("a/README.md", contents)
+            with patch("check_orca_source_archive_licenses.DECLARATIONS", {
+                "a.zip": ("README.md", blob, "readme-declaration")
+            }):
+                self.assertIn(blob, declaration_report(root))
+                with zipfile.ZipFile(root / "a.zip", "w") as archive:
+                    archive.writestr("a/README.md", b"changed")
+                with self.assertRaisesRegex(ValueError, "differs"):
+                    declaration_report(root)
 
     def test_nested_and_empty_archives(self):
         with TemporaryDirectory() as temp:

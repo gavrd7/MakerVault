@@ -55,7 +55,7 @@ jobs:
             test -s "$dir/archive-paths.txt"
             tar -xOf "$dir/$archive" ./build/identity.txt > "$dir/identity.txt"
             grep -Fx "version=$version" "$dir/identity.txt"
-            for inventory in dependency-recipes.txt dependency-source-references.txt notice-inventory.txt dependency-notice-evidence.tsv all-source-notice-inventory.json; do
+            for inventory in dependency-recipes.txt dependency-source-references.txt notice-inventory.txt dependency-notice-evidence.tsv dependency-declaration-evidence.tsv all-source-notice-inventory.json; do
               tar -xOf "$dir/$archive" "./build/$inventory" > "$dir/$inventory"
               test -s "$dir/$inventory"
             done
@@ -106,6 +106,17 @@ jobs:
             awk -F '\t' '{print $3 "  " $2}' scripts/orca_static_source_candidates.tsv > "$dir/expected-candidate-hashes"
             cmp "$dir/expected-candidate-hashes" "$candidate_dir/SHA256SUMS"
             (cd "$candidate_dir" && sha256sum -c SHA256SUMS)
+            # Independently recheck the exact three declaration blobs.
+            python3 - "$dir" "$candidate_dir" <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "scripts")
+          from check_orca_source_archive_licenses import declaration_report
+          root = Path(sys.argv[2]).parent
+          expected = Path(sys.argv[1], "dependency-declaration-evidence.tsv").read_text()
+          if declaration_report(root) != expected:
+              raise SystemExit("Dependency declarations differ from review evidence")
+          PY
             mkdir -p "$dir/uv"
             tar -xf "$dir/$archive" -C "$dir/uv" ./external-sources/uv
             (
@@ -114,6 +125,7 @@ jobs:
               test -s identity.txt
               grep -E '^[a-f0-9]{64}  uv-source.tar.gz$' SHA256SUMS
               grep -E '^[a-f0-9]{64}  identity.txt$' SHA256SUMS
+              grep -E '^[a-f0-9]{64}  crate-notice-inventory.json$' SHA256SUMS
               sha256sum -c SHA256SUMS
               if [ "$version" = "2.5.0" ]; then
                 grep -Fx 'version=0.11.21' identity.txt
@@ -123,6 +135,17 @@ jobs:
                 grep -Fx 'commit=316c827e058c16b71d5c507a20729c2995a7bcce' identity.txt
               fi
             )
+            uv_dir="$dir/uv/external-sources/uv"
+            uv_version=$(sed -n 's/^version=//p' "$uv_dir/identity.txt")
+            tar -xOf "$uv_dir/uv-source.tar.gz" "uv-$uv_version/Cargo.lock" > "$dir/Cargo.lock"
+            case "$version" in
+              2.5.0) lock_blob=055dad421a62cee4674b91d00680b91f616d5d93 ;;
+              2.5.3) lock_blob=8fb832a352695afad8c015fac044df3b84efffc5 ;;
+            esac
+            test "$(git hash-object "$dir/Cargo.lock")" = "$lock_blob"
+            python3 scripts/orca_uv_crate_sources.py --verify-only "$dir/Cargo.lock" \
+              "$uv_dir/crates" "$dir/verified-crate-notice-inventory.json"
+            cmp "$uv_dir/crate-notice-inventory.json" "$dir/verified-crate-notice-inventory.json"
             for pkg in bzip2 xz-utils ncurses zlib; do
               grep -E "^\\./external-sources/ubuntu/${pkg}_.+\\.dsc$" "$dir/archive-paths.txt"
               grep -E "^\\./external-sources/ubuntu/notices/${pkg}_.+\\.copyright$" "$dir/archive-paths.txt"
