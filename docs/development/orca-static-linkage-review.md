@@ -131,3 +131,51 @@ The remaining historical linker command/cache provenance and actual release buil
 The exact uv [0.11.21](https://github.com/astral-sh/uv/blob/5aa65dd7ad0067a6b702bf490c8c2ffe25c50f39/scripts/cargo.sh) and [0.13.7](https://github.com/astral-sh/uv/blob/316c827e058c16b71d5c507a20729c2995a7bcce/scripts/cargo.sh) release build wrappers use cargo-auditable. The respective Linux release workflows select the GNU x86-64 target and use that wrapper. The new source review extracts the compressed `.dep-v0` section from each checksum-pinned official uv release, without launching the executable, and checks every embedded package identity against the exact lock and verified source inventory. It reports runtime/build/unlisted distinctions and samples possible notice declarations for filename flags. The official executable hash and raw metadata are retained for independent review. This metadata is stronger than a full-workspace Cargo.lock list but may include overapproximated build dependencies and does not prove final object-level linkage. Full lock sources are retained unchanged. Small separate evidence artifacts make the actual flags reviewable without downloading both large source archives.
 
 Historical Orca C++ final linker commands/maps and dependency-cache provenance still cannot be inferred from the current reconstructed source. The existing evidence identifies the configured static inputs, shipped library matches and candidate source files; do not assert that LGPL relinking, reciprocal obligations or asset-specific artwork permission are satisfied just because automated checks pass. Original graphics remain unchanged pending permission. No source publication is authorized by this evidence step.
+
+
+## Defined-symbol evidence from the distributed Orca executable
+
+Source: [distribution audit run 47514232438](https://github.com/gavrd7/MakerVault/actions/runs/47514232438), artifact 15930472629, SHA-256 `48baff0ef0c8167e8eaebc41a2994230e3b1e4ed43006e973e156561e13bd3a8`. Downloaded and matched the Actions artifact digest before deriving this table.
+
+| Version | Main executable SHA-256 | Defined regular-table symbols |
+| --- | --- | ---: |
+| 2.5.0 | `d010e146eba0582a3216bfec481c7b517d39b3573d958b1678af82377c88f66c` | 327131 |
+| 2.5.3 | `253f9a7745f1d1f0c5bbafa4890f82e50961133367c1ce5e0cdf4ed8afb516f2` | 327968 |
+
+| Dependency namespace/API pattern | 2.5.0 matches | 2.5.3 matches |
+| --- | ---: | ---: |
+| Boost | 19787 | 19797 |
+| CGAL | 5962 | 5962 |
+| Qhull | 707 | 707 |
+| SolveSpace | 296 | 296 |
+| TBB | 11110 | 11130 |
+| OpenVDB | 13520 | 13520 |
+| Blosc | 72 | 72 |
+| OpenEXR/Imath | 0 | 0 |
+| OCCT | 11517 | 11517 |
+| Draco | 2439 | 2439 |
+| OpenCV | 19406 | 19406 |
+| GMP | 1624 | 1624 |
+| MPFR | 97 | 97 |
+| Eigen | 3868 | 3879 |
+| Cereal | 978 | 978 |
+| GLFW | 141 | 141 |
+| NLopt | 154 | 154 |
+| libnoise | 52 | 52 |
+| CURL | 41 | 41 |
+| wxWidgets | 19398 | 19454 |
+| OpenSSL | 1868 | 1868 |
+| JPEG | 148 | 148 |
+| PNG | 18 | 18 |
+| zlib | 9 | 9 |
+| Assimp | 1940 | 1940 |
+| DataChannel | 401 | 401 |
+| usrsctp | 182 | 182 |
+| libjuice | 45 | 45 |
+| Expat | 0 | 10 |
+| FFmpeg | 0 | 0 |
+| CPython | 0 | 0 |
+
+Both regular symbol tables are present. Counts are matches to API/namespace patterns, including application template instantiations; groups can overlap. These are defined symbols, not imported symbols or a final linker map. Zero matches are not proof of absence. The positive libnoise, GMP, MPFR, OCCT and CGAL patterns warrant explicit reciprocal/relinking review, rather than assuming these candidates were merely downloaded. The 2.5.3 Expat pattern differs from 2.5.0, consistent with separately documented source recipes/shared-library evidence.
+
+Source archives for these candidates are already retained in the versioned reconstruction, with the applicable upstream recipe declarations. The historical final link commands/objects and exact build-cache inputs remain unavailable in the recorded logs and uploaded artifacts. A current rebuild can demonstrate workability or relinking with reconstructed sources but cannot establish historical object identity. Any complete-source approval must explicitly account for applicable LGPL/GPL exceptions and relinking, including whether source/build scripts suffice for the applicable terms or additional build artifacts are necessary. Refer to the exact component licences and [LGPL 2.1 section 6](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html), [LGPL 3 section 4](https://www.gnu.org/licenses/lgpl-3.0.html) as applicable; this record is evidence, not a legal determination.
