@@ -34,6 +34,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          path: audit-tools
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
           ref: ${{ matrix.tooling }}
           path: tooling
           persist-credentials: false
@@ -232,6 +236,9 @@ jobs:
             test -s review/external-sources/ubuntu/sqlite3_3.45.1-1ubuntu2.11.dsc
             test -s review/external-sources/ubuntu/notices/sqlite3_3.45.1-1ubuntu2.11.copyright
           fi
+          python3 audit-tools/scripts/check_orca_source_archive_licenses.py \
+            review/external-sources review/build/dependency-notice-evidence.tsv
+          test -s review/build/dependency-notice-evidence.tsv
           printf '%s\n' 'The pinned upstream and matched Ubuntu dependency source archives are supplied as review evidence. Their inclusion does not prove all bundled/statically linked dependency source is complete.' > review/external-sources/README.txt
           printf 'version=%s\nupstream=%s\ntooling=%s\nworkflow=%s\nbinary_sha256=%s\n' "$VERSION" "$UPSTREAM" "$TOOLING" "$RECIPE" "$BINARY_SHA" > review/build/identity.txt
           printf '%s\n' 'Source reconstruction candidate only. Audit external dependency source, build/install requirements and notices before publishing as complete Corresponding Source.' > review/REVIEW_REQUIRED.txt
