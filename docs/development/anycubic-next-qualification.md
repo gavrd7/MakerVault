@@ -99,6 +99,22 @@ The name's checksum is from MakerVault's verified official release
 catalogue, **not** a value supplied by the browser or from a third-party
 AppImage. Populate this directory only with the unmodified publisher
 package acquired over an independently trusted official connection.
+When Anycubic's publisher APT **index** is online, the installer now
+stores its exact vendor-discovered version, URL, byte count and SHA-256
+identities in a bounded, installer-owned snapshot inside the same
+engine-store volume:
+
+`/opt/engine-store/official-anycubic-releases.json`
+
+If a subsequent refresh receives a network/HTTP error, that snapshot
+can supply the last trusted official release selection for **up to
+seven days**. It is written atomically, cannot be a symlink or a
+group/world-writable file, must be owned by the active installer UID,
+and is revalidated against the fixed official domain, package filename,
+version and SHA-256 shape before use. It is never a source of approved
+features. If neither the current official index nor a valid recent
+snapshot exists, the installer still refuses to invent a release.
+
 The install first attempts the normal official HTTPS download; only
 when that fails with a network/HTTP error does it check this local file.
 The cache may be absent; that simply leaves the original error.
@@ -109,12 +125,13 @@ resource-layout, native ELF and runtime CLI checks. It never runs DEB
 maintainer scripts, trusts a community repackaging or adds a new
 container. The cache is not writable by the slicing worker.
 
-**Limit:** This is a package-download workaround, not a substitute
-for the official APT index itself. If Anycubic also blocks access to
-the index *and no previously validated release selection remains
-available*, MakerVault cannot safely invent a package identity or
-approve an unknown file. An authenticated publisher metadata mirror or
-restored official index access is still required in that case.
+**Limit:** These workarounds recover from publisher outages **only
+after MakerVault has successfully discovered the official release at
+least once**. A first-time APT index outage with no recent installer
+snapshot still cannot be bypassed safely. A matching original vendor
+DEB also has to be available by HTTPS or in the existing checksum-named
+cache. Official executable and per-feature native qualification are
+still independently required.
 The separate full-feature native approval and hardware gates remain
 unchanged.
 
