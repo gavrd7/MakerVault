@@ -78,4 +78,7 @@ def full_offline_readiness(*, baseline, feature_suites, effect_suites, extended)
         and all(value is True for value in extended["capacity"].values())
         and extended.get("flush_multiplier") is True
         and extended.get("independent_support") is True
+        and isinstance(extended.get("tower_flush_research"), dict)
+        and all(extended["tower_flush_research"].get(key) is True
+                for key in ("directional", "multiplier", "source_local_contract"))
     )

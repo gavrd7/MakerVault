@@ -36,6 +36,9 @@ class AnycubicOfflineReadinessTests(TestCase):
         self.assertFalse(full_offline_readiness(**{
             **pieces, "extended": {**extended, "flush_multiplier": False}}))
         self.assertFalse(full_offline_readiness(**{**pieces, "extended": {**extended, "independent_support": False}}))
+        for key in ("directional", "multiplier", "source_local_contract"):
+            self.assertFalse(full_offline_readiness(**{**pieces, "extended": {**extended,
+                "tower_flush_research": {**extended["tower_flush_research"], key: False}}}))
         self.assertFalse(full_offline_readiness(**{**pieces, "baseline": False}))
         self.assertFalse(full_offline_readiness(**{**pieces, "extended": None}))
 
