@@ -60,6 +60,7 @@ jobs:
             slicer_worker.tests.test_anycubic_native_staging \
             slicer_worker.tests.test_anycubic_release_index \
             slicer_worker.tests.test_anycubic_official_distribution \
+            slicer_worker.tests.test_anycubic_official_probe_cache \
             slicer_worker.tests.test_anycubic_deb_inspection \
             slicer_worker.tests.test_native_suite_evidence \
             slicer_worker.tests.test_anycubic_native_effects \
