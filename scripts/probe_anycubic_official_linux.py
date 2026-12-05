@@ -115,6 +115,15 @@ def acquire_verified_official_probe_deb(root, *, requested_sha256=None,
     return release, deb
 
 
+def require_fresh_native_evidence(root):
+    """A previous executable's reports cannot qualify a new native binary."""
+    for name in ("anycubic-native-feature-results.json",
+                 "anycubic-native-effect-results.json"):
+        path = Path(root) / name
+        if path.exists() or path.is_symlink():
+            raise ValueError("Official native probe requires fresh feature evidence paths.")
+
+
 def command_report(label, argv, *, cwd, env, timeout=30):
     try:
         outcome = subprocess.run(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
@@ -204,12 +213,7 @@ def main():
         # evidence produced by the presently verified official executable.
         # Remove nothing silently; stale or symlinked results mean this
         # acceptance scratch cannot be trusted and must be recreated.
-        for report_name in (
-                "anycubic-native-feature-results.json",
-                "anycubic-native-effect-results.json"):
-            report_path = root / report_name
-            if report_path.exists() or report_path.is_symlink():
-                raise ValueError("Official native probe requires fresh feature evidence paths.")
+        require_fresh_native_evidence(root)
         features = workspace / "scripts/probe_anycubic_kobra_x_3mf.py"
         if not features.is_file():
             raise ValueError("Anycubic comprehensive native feature fixtures are missing.")
