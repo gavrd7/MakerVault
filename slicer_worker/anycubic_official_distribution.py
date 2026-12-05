@@ -187,7 +187,7 @@ def _checked_official_snapshot_rows(rows):
         if (row["engine"] != "anycubicslicernext"
                 or row["architecture"] != "linux/amd64"
                 or row["source"] != "official-anycubic-apt"
-                or not isinstance(row["asset_size"], int)
+                or type(row["asset_size"]) is not int
                 or not 0 < row["asset_size"] <= MAX_DOWNLOAD
                 or not isinstance(row["bundle_sha256"], str)
                 or not re.fullmatch(r"[a-f0-9]{64}", row["bundle_sha256"])
