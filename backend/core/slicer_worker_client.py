@@ -111,7 +111,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                    creality_model_stls=None, creality_tool_ids=None,
                    creality_native_project=False, native_modifier_project=False, prusa_placed_stl=False,
                    anycubic_native_project=False, anycubic_region_seam_project=False,
-                   anycubic_painted_modifier_research=False,
+                   anycubic_painted_modifier_research=False, anycubic_painted_region_project=False,
                    snapmaker_painted_project=False, elegoo_colour_support_project=False,
                    elegoo_multi_support_project=False, elegoo_multi_semantic_project=False, elegoo_colour_semantic_project=None, elegoo_seam_modifier_project=False,
                     elegoo_colour_layer_project=False, elegoo_seam_negative_project=False,
@@ -337,11 +337,22 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                 or len(filament_profiles) != 2):
             raise SlicerWorkerError("Unverified Anycubic painted modifier research transport.")
         payload["anycubic_painted_modifier_research"] = True
+    if anycubic_painted_region_project:
+        if (anycubic_painted_region_project is not True
+                or engine != "anycubicslicernext" or version != "2.0.0.7"
+                or model_format != "3mf" or not anycubic_native_project
+                or not native_modifier_project or anycubic_region_seam_project
+                or anycubic_painted_modifier_research
+                or not isinstance(filament_profiles, (tuple, list))
+                or len(filament_profiles) != 2):
+            raise SlicerWorkerError("Invalid Anycubic native painted-region transport.")
+        payload["anycubic_painted_region_project"] = True
     if native_modifier_project:
         approved = _native_modifier_version(engine, version)
         if (native_modifier_project is not True or model_format != "3mf"
                 or not approved
-                or (filament_profiles is not None and not anycubic_painted_modifier_research)
+                or (filament_profiles is not None and not (
+                    anycubic_painted_modifier_research or anycubic_painted_region_project))
                 or creality_native_project or creality_model_stls is not None
                 or creality_tool_ids is not None):
             raise SlicerWorkerError("Unverified native modifier execution contract.")
