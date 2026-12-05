@@ -90,6 +90,8 @@ The 2.5.0 and 2.5.3 binary audits also established byte-identical copies of Ubun
 
 The corresponding source archives are being prepared with the Ubuntu source package's original `debian/copyright` notices. This table does **not** identify the unmatched 2.5.0 SQLite or Expat copy or establish the licence of linked/static code; those remain under review. A matching binary is not itself an authorisation to omit notices or source.
 
+For the historical Orca **2.5.0** AppImage, [binary audit run 47465277515](https://github.com/gavrd7/MakerVault/actions/runs/47465277515) established byte-identical packaged copies of Ubuntu `libsqlite3-0 3.45.1-1ubuntu2.9` ([SQLite source](https://launchpad.net/ubuntu/+source/sqlite3/3.45.1-1ubuntu2.9)) and `libexpat1 2.6.1-2ubuntu0.6` ([Expat source](https://launchpad.net/ubuntu/+source/expat/2.6.1-2ubuntu0.6)). These libraries retain the applicable original upstream and Ubuntu packaging licences and notices. Their exact historical source packages and `debian/copyright` records are included by the version-specific source review workflow; source archive CI and complete dependency correspondence still need independent verification.
+
 The reconstructed Orca source tree and selected dependency source candidates are **not** yet a complete corresponding-source compliance certification. See the [source audit](https://github.com/gavrd7/MakerVault/blob/main/docs/development/orca-corresponding-source.md) for the exact binary identities and remaining checks.
 
 ## Optional slicer engine logos
