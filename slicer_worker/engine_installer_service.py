@@ -46,6 +46,7 @@ from .prusa_flatpak_staging import stage_official_prusa
 from .prusa_flatpak_native_acceptance import verify_official_prusa_native
 from .anycubic_official_distribution import (
     discover_official_anycubic_versions, download_official_anycubic_deb,
+    copy_verified_official_anycubic_cache,
 )
 from .anycubic_native_staging import stage_verified_official_deb
 from .anycubic_display_runtime import (
@@ -1152,8 +1153,22 @@ def _install_official_anycubic(op_id, release):
             raise ValueError("This Anycubic engine version is already installed.")
         stage = Path(tempfile.mkdtemp(prefix=".stage-", dir=base))
         package = stage / "official-anycubic.deb"
-        download_official_anycubic_deb(
-            release, package, lambda percent: _write_operation(op_id, progress=percent))
+        try:
+            download_official_anycubic_deb(
+                release, package, lambda percent: _write_operation(op_id, progress=percent))
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as exc:
+            # Some official Anycubic CDN regions return persistent 403s.
+            # A previously obtained ORIGINAL vendor DEB can be staged from
+            # this same persistent engine-store volume, but only when its
+            # exact SHA-256/size/version match the selected official APT
+            # catalogue entry. This never trusts community AppImages.
+            cached = copy_verified_official_anycubic_cache(
+                release, STORE / "official-anycubic-cache", package,
+                lambda percent: _write_operation(op_id, progress=percent))
+            if not cached:
+                raise ValueError(
+                    "Anycubic official CDN unavailable; no matching official DEB cache is present."
+                ) from exc
         _write_operation(op_id, status="verifying", progress=69,
                          message="Validating the untouched official Anycubic package")
         candidate = stage_verified_official_deb(
