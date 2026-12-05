@@ -83,6 +83,29 @@ legitimately slice a validated plain multi-material plate after its
 own approved evidence, without the UI or worker claiming that a
 negative cutter or 16-tool physical ACE mapping functions.
 
+### Native tool-count ceiling: distinguish fixture bug from upstream crash
+
+The previous research executable slice of Kobra X with five or eight
+independent tools exited with **139**, and the existing worker recorded
+`engine-exited`; this is consistent with a native process crash rather
+than an intentional `unsupported feature` response. The fixture
+reused the same vendor filament profile names/colours as it expanded
+to additional tools. The upstream `src/OrcaSlicer.cpp` CLI specifically
+accumulates selected filament names into `load_filaments_set` and
+uses its cardinality to decide whether to remap all filaments to one;
+these duplicate identities made the earlier test ambiguous.
+
+The revised 5/8 native experiment now uses eight distinct **fixture-only**
+filament colours and names while preserving each original material's
+actual profile parameters. The native package still must deposit every
+logical tool inside its assigned mesh footprint, not just on the wipe
+tower. A green layout/metadata fixture cannot qualify five-plus tools:
+the real native executable must stop crashing and pass the G-code audit.
+The selected Kobra X profile's physical ACE addressing remains separately
+tracked in issue #37. Anycubic's Kobra X product information advertises
+four native colours and expansion to more, but advertised feeder capacity
+does not prove this CLI build handles each extra virtual tool.
+
 ### Painted negative cutter: root-cause isolation (5 December 2026)
 
 Upstream Anycubic still recognises the Orca-family
