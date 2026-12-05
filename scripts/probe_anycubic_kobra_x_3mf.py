@@ -632,7 +632,7 @@ def probe_multi_painted_cubes(home, machine, process, candidates, version):
 
 
 
-def two_painted_support_models_project(*, enforcer):
+def two_painted_support_models_project(*, enforcer, second_enforcer=False):
     """Two painted four-tool overhangs; only model 1 requests support.
 
     Same geometry/process in both A/B legs; the only difference is the
@@ -641,10 +641,9 @@ def two_painted_support_models_project(*, enforcer):
     """
     import copy
     import io
-    if type(enforcer) is not bool:
-        raise ValueError("Select the native support-control leg explicitly.")
-    with zipfile.ZipFile(io.BytesIO(support_blocker_project(
-            "enforced" if enforcer else "auto"))) as package:
+    if type(enforcer) is not bool or type(second_enforcer) is not bool:
+        raise ValueError("Select the native support-control legs explicitly.")
+    with zipfile.ZipFile(io.BytesIO(support_blocker_project("enforced"))) as package:
         members = {name: package.read(name) for name in package.namelist()}
     tag = lambda n: "{" + NS + "}" + n
     root = ET.fromstring(members["3D/3dmodel.model"])
@@ -654,12 +653,16 @@ def two_painted_support_models_project(*, enforcer):
     model = resources.find(tag("object"))
     second = copy.deepcopy(model)
     second.set("id", "2")
+    if not enforcer:
+        for face in model.iter(tag("triangle")):
+            face.attrib.pop("paint_supports", None)
     for vertex in second.iter(tag("vertex")):
         vertex.set("x", str(float(vertex.get("x")) + 90.0))
     for face in second.iter(tag("triangle")):
         if face.get("paint_color") == "8":
             face.set("paint_color", "1C")
-        face.attrib.pop("paint_supports", None)
+        if not second_enforcer:
+            face.attrib.pop("paint_supports", None)
     resources.append(second)
     ET.SubElement(build, tag("item"), {
         "objectid": "2", "transform": "1 0 0 0 1 0 0 0 1 0 0 0"})
@@ -692,11 +695,16 @@ def probe_two_painted_support_models(home, machine, process, candidates, version
     from slicer_worker.anycubic_material_audit import (
         audit_multi_painted_cubes, deposited_segments)
     measurements = {}
-    for enforcer in (False, True):
+    # Probe independent model masks as well as the combined state. The
+    # previous 0-versus-1 A/B could not distinguish a broken first-model
+    # mask from globally disabled multi-model manual supports.
+    for first_mask, second_mask in ((False, False), (True, False),
+                                    (False, True), (True, True)):
         with tempfile.TemporaryDirectory(prefix="anycubic-two-support-") as scratch:
             work = Path(scratch)
             (work / "input.3mf").write_bytes(
-                two_painted_support_models_project(enforcer=enforcer))
+                two_painted_support_models_project(
+                    enforcer=first_mask, second_enforcer=second_mask))
             colours = ("#7C7D7E", "#FADD4D", "#19AF37", "#123ABC")
             for name, preset in (("printer", machine), ("process", process),
                                  ("filament", candidates[0]),
@@ -720,27 +728,37 @@ def probe_two_painted_support_models(home, machine, process, candidates, version
                 if not verify_multi_material_output(raw, {0, 1, 2, 3}):
                     raise WorkerError("Missing native four-tool deposition.")
                 model_local = audit_multi_painted_cubes(raw)
-                underside = 0.0
+                underside = [0.0, 0.0]
                 for first, last, _ in deposited_segments(raw):
                     if 1 < last[2] < 11 and abs(first[2]-last[2]) < 1e-5:
-                        # Only the two unsupported outer wings, excluding
-                        # the centre post and any unrelated prime tower.
-                        # Clip crossing extrusion rather than counting only
-                        # endpoints; an A/B needs real support deposition.
-                        for left, right in ((60.5, 69.5), (80.5, 89.5)):
-                            underside += _support_segment_in_box(
-                                first, last, left, right, 95.5, 124.5)
-                measurements[enforcer] = round(underside, 2)
-                print("Anycubic two-painted-model support A/B:", enforcer,
-                      result["status"], model_local["model_tool_positive_moves"],
-                      measurements[enforcer], flush=True)
+                        for index, shift in enumerate((0, 90)):
+                            # Same independently positioned native overhang
+                            # on each painted model. Exclude their centre
+                            # posts and the purge tower from both regions.
+                            for left, right in ((60.5 + shift, 69.5 + shift),
+                                                (80.5 + shift, 89.5 + shift)):
+                                underside[index] += _support_segment_in_box(
+                                    first, last, left, right, 95.5, 124.5)
+                measurements[(first_mask, second_mask)] = tuple(
+                    round(value, 2) for value in underside)
+                print("Anycubic two-painted-model support A/B:",
+                      (first_mask, second_mask), result["status"],
+                      model_local["model_tool_positive_moves"],
+                      measurements[(first_mask, second_mask)], flush=True)
             except (WorkerError, OSError, ValueError) as exc:
                 print("Anycubic two-model support diagnostic:", enforcer,
                       type(exc).__name__, str(exc)[:240], flush=True)
                 return False
-    passed = measurements[True] > measurements[False] + 150
-    print("Anycubic two-model painted support differential:", passed,
-          measurements, flush=True)
+    none = measurements[(False, False)]
+    left = measurements[(True, False)]
+    right = measurements[(False, True)]
+    both = measurements[(True, True)]
+    passed = (left[0] > none[0] + 150 and right[1] > none[1] + 150
+              and left[1] <= none[1] + 20 and right[0] <= none[0] + 20
+              and both[0] >= left[0] * .7 and both[1] >= right[1] * .7)
+    print("Anycubic independent multi-model painted support effect:", passed,
+          {"baseline": none, "model1": left, "model2": right,
+           "both": both}, flush=True)
     return passed
 
 
