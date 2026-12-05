@@ -7,13 +7,14 @@ A successful mapping is not a qualification receipt or print authorization.
 import io
 import math
 import zipfile
-from defusedxml import ElementTree as ET
+from xml.etree import ElementTree as ET
 
 from .anycubic_native_feature_admission import validate_expanded_plain_project, CORE_NS
 from .anycubic_material_audit import audit_directional_fixture_purge_samples
 from .anycubic_native_effects import native_pair_flush_samples_match
 from .material_gcode_audit import expected_native_tools
 from .runner import WorkerError
+from .three_mf_validation import validate_worker_3mf
 
 
 def _number(value):
@@ -44,9 +45,9 @@ def map_native_tower_flush(printer, process, filaments, *, forward, reverse, mul
             or any(type(v) not in (int, float) or not 0 < _number(v) <= 20000
                    for v in (forward, reverse))):
         raise WorkerError("Invalid native tower purge request.")
-    if (str(process.get("enable_prime_tower")) != "1"
+    if (_number(process.get("enable_prime_tower")) != 1
             or _number(process.get("prime_tower_width")) != 60
-            or any(str(process.get(key, "0")) != "0" for key in
+            or any(_number(process.get(key, "0")) != 0 for key in
                    ("flush_into_support", "flush_into_infill", "flush_into_objects"))):
         raise WorkerError("Native tower purge needs an enabled 60 mm tower and no model/support purge.")
     return (
@@ -69,6 +70,10 @@ def validate_tower_flush_request(request):
 
 def source_tower_exclusions(project):
     """Return transformed full model footprints and top Z of two plain sources."""
+    # Reuse the existing bounded source parser, including archive/XML
+    # declaration, transforms and palette validation. The worker runs
+    # without Django/backend-only XML dependencies.
+    validate_worker_3mf(project, native_tool_count=2)
     validate_expanded_plain_project(project)
     if expected_native_tools(project) != {0, 1}:
         raise WorkerError("Native tower purge requires two independently assigned materials.")

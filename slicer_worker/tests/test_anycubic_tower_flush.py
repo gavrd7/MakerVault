@@ -35,6 +35,9 @@ class NativeTowerFlushTests(TestCase):
         self.assertEqual(process["wipe_tower_x"], ["120"])
         self.assertNotIn("purge_in_prime_tower", self.machine)
         self.assertNotIn("flush_volumes_matrix", self.process)
+        _, vector_process = map_native_tower_flush(self.machine, {**self.process,
+            "enable_prime_tower":["1"], "flush_into_support":["0"]}, self.filaments, **self.request)
+        self.assertEqual(vector_process["flush_volumes_matrix"], process["flush_volumes_matrix"])
         with self.assertRaises(WorkerError):
             map_native_tower_flush(self.machine, {**self.process, "flush_into_infill": "1"},
                                    self.filaments, **self.request)
