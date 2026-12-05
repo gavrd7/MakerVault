@@ -87,6 +87,16 @@ Six of the 13 regular runtime-library paths in 2.5.0 and seven of the 12 in 2.5.
 
 The 2.5.0 SQLite and Expat copies do not match this runner. FFmpeg and CPython remain separately traced to the pinned upstream build recipes and require their own correspondence review. Do not use the newer SQLite package for the older AppImage.
 
+## Historical SQLite and Expat verification gate
+
+The automated binary audit now downloads historical Ubuntu 24.04 AMD64 package candidates directly from Launchpad rather than relying on the runner's moving APT index. It compares the extracted library **bytes** with the original SHA-256-verified Orca 2.5.0 AppImage and records `historical-ubuntu-package-matches.tsv` in the audit artifact.
+
+- SQLite candidate: `libsqlite3-0 3.45.1-1ubuntu2.9`, suggested by the original 2.5.0 test environment. This is not assumed to be the cached AppImage's SQLite until the comparison reports `MATCH`.
+- Expat candidates: Ubuntu's `libexpat1 2.6.1-2ubuntu0.3` through `2.6.1-2ubuntu0.6`. A filename/version match alone is **not** sufficient.
+- On `MATCH`, preserve the candidate package checksum, resolve its exact source package and copyright notice, and add it to the corresponding-source review. An `unavailable` or `different` result leaves the component unverified; never silently substitute an arbitrary newer release.
+
+The same inventory records GNU build IDs and compiler notes, which may help locate unmatched package builds. These fields identify potential provenance, not their corresponding source or licences. The candidate probes do not change or rebuild any binary.
+
 ## Outstanding evidence to obtain
 
 1. Match dynamic ELF dependencies and bundled Python distributions to the actual dependency source revisions, licence notices and build flags. The updated binary audit emits ELF DT_NEEDED/RPATH/RUNPATH and packaged Python metadata to support this review.
