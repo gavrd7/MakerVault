@@ -33,6 +33,15 @@ The [binary distribution audit](../../.github/workflows/orca-binary-dependency-a
 
 Review the workflow artifact alongside the source archive's dependency recipes and licence inventory. The binary scan cannot discover all statically linked code or decide system-library exceptions by itself, and is not a complete corresponding-source determination. No binary or image is rebuilt by the audit.
 
+## Historical Orca 2.5.0 system-library source identities
+
+The exact shipped SQLite and Expat library bytes have now been identified against immutable historical Ubuntu packages in [binary audit run 47465277515](https://github.com/gavrd7/MakerVault/actions/runs/47465277515). Unlike the initial 2.5.0 build-cache inference, this is direct binary correspondence:
+
+- `libsqlite3.so.0.8.6`: Ubuntu source [sqlite3 3.45.1-1ubuntu2.9](https://launchpad.net/ubuntu/+source/sqlite3/3.45.1-1ubuntu2.9); matching downloaded binary package SHA-256 `e04c9d3cf7d0fc4d63332bea2395280550a0b5daef35d19c3c079fc2e96a92e5`.
+- `libexpat.so.1.9.1`: Ubuntu source [expat 2.6.1-2ubuntu0.6](https://launchpad.net/ubuntu/+source/expat/2.6.1-2ubuntu0.6); matching downloaded binary package SHA-256 `494b8e672f722130c6bca6a7bc4cc31a43ca891a31d60d868bfdd699a3c20b13`.
+
+The source-review workflow downloads those historical source files and packages their original Ubuntu copyright notices for 2.5.0. The 2.5.3 review separately includes SQLite `3.45.1-1ubuntu2.11`. Do not substitute the 2.5.3 source for the 2.5.0 binary. All source archives and packaged notices must still pass the latest CI before publication, and byte matching these two shared libraries does not establish full static dependency correspondence.
+
 ## Dependency-source review
 
 The upstream 2.5.3 tree contains separate dependency recipes under [deps](https://github.com/OrcaSlicer/OrcaSlicer/tree/40c05129f566f3aef354ef4f9a6b3761fc678365/deps), including Boost, CGAL, OpenSSL, FFmpeg, wxWidgets, OpenVDB, and other components. The source archive includes these recipes but does not necessarily include the fetched source payloads. Review both versions' Linux dependency recipes, the actual shipped AppImage contents, the dependency cache identities, and any required source or notices for bundled non-system libraries; do not assume all build dependencies are shipped or that all shipped libraries are system libraries. Preserve required source payloads and their licence notices under durable links, recording version and digest. Publication of the reconstruction archive alone does not complete this review.
