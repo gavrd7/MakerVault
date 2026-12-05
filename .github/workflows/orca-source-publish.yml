@@ -30,6 +30,9 @@ jobs:
     if: inputs.confirmation == 'PUBLISH-REVIEWED-ORCA-SOURCE' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Validate review and download source candidates
         env:
           GH_TOKEN: ${{ github.token }}
@@ -83,6 +86,14 @@ jobs:
               grep -Fx '2130E8C2FB3B79D1086186F78E59E8BC8D1A6AEDF17AB3907F4CB9AE20918C41  openssl-1.1.1w.tar.gz' SHA256SUMS
               sha256sum -c SHA256SUMS
             )
+            # Require the additional source candidates from the reviewed manifest.
+            mkdir -p "$dir/candidates"
+            tar -xf "$dir/$archive" -C "$dir/candidates" ./external-sources/static-candidates
+            candidate_dir="$dir/candidates/external-sources/static-candidates"
+            cmp scripts/orca_static_source_candidates.tsv "$candidate_dir/manifest.tsv"
+            awk -F '\t' '{print $3 "  " $2}' scripts/orca_static_source_candidates.tsv > "$dir/expected-candidate-hashes"
+            cmp "$dir/expected-candidate-hashes" "$candidate_dir/SHA256SUMS"
+            (cd "$candidate_dir" && sha256sum -c SHA256SUMS)
             for pkg in bzip2 xz-utils ncurses zlib; do
               grep -E "^\\./external-sources/ubuntu/${pkg}_.+\\.dsc$" "$dir/archive-paths.txt"
               grep -E "^\\./external-sources/ubuntu/notices/${pkg}_.+\\.copyright$" "$dir/archive-paths.txt"
