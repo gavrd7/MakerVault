@@ -59,6 +59,7 @@ class AnycubicManagedInstallTests(TestCase):
             store = Path(tmp)
             snapshot = store / "official-anycubic-releases.json"
             with (
+                patch("slicer_worker.engine_installer_service.TOKEN", "t" * 40),
                 patch("slicer_worker.engine_installer_service.STORE", store),
                 patch("slicer_worker.engine_installer_service.SUPPORTED",
                       {"anycubicslicernext": "ANYCUBIC-3D/AnycubicSlicerNext"}),
@@ -72,6 +73,7 @@ class AnycubicManagedInstallTests(TestCase):
                 self.assertEqual(release_catalogue(), rows)
             self.assertTrue(snapshot.is_file())
             with (
+                patch("slicer_worker.engine_installer_service.TOKEN", "t" * 40),
                 patch("slicer_worker.engine_installer_service.STORE", store),
                 patch("slicer_worker.engine_installer_service.SUPPORTED",
                       {"anycubicslicernext": "ANYCUBIC-3D/AnycubicSlicerNext"}),
@@ -85,6 +87,7 @@ class AnycubicManagedInstallTests(TestCase):
                 self.assertEqual(release_catalogue(), rows)
             snapshot.unlink()
             with (
+                patch("slicer_worker.engine_installer_service.TOKEN", "t" * 40),
                 patch("slicer_worker.engine_installer_service.STORE", store),
                 patch("slicer_worker.engine_installer_service.SUPPORTED",
                       {"anycubicslicernext": "ANYCUBIC-3D/AnycubicSlicerNext"}),
@@ -164,6 +167,7 @@ class OfficialAnycubicVersionLifecycleTests(TestCase):
 
             package_version = ["2.0.0.7"]
             with (
+                patch("slicer_worker.engine_installer_service.TOKEN", "t" * 40),
                 patch("slicer_worker.engine_installer_service.STORE", store),
                 patch("slicer_worker.engine_installer_service._write_operation",
                       side_effect=lambda _, **kw: operations.append(kw)),
@@ -281,6 +285,7 @@ class OfficialAnycubicVersionLifecycleTests(TestCase):
             def staged(package, target, *, expected_sha256):
                 return {"application_version": "2.0.0.6"}
             with (
+                patch("slicer_worker.engine_installer_service.TOKEN", "t" * 40),
                 patch("slicer_worker.engine_installer_service.STORE", store),
                 patch("slicer_worker.engine_installer_service._write_operation",
                       side_effect=lambda _, **kw: events.append(kw)),
