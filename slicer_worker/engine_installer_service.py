@@ -47,6 +47,8 @@ from .prusa_flatpak_native_acceptance import verify_official_prusa_native
 from .anycubic_official_distribution import (
     discover_official_anycubic_versions, download_official_anycubic_deb,
     copy_verified_official_anycubic_cache,
+    save_official_anycubic_release_snapshot,
+    load_official_anycubic_release_snapshot,
 )
 from .anycubic_native_staging import stage_verified_official_deb
 from .anycubic_display_runtime import (
@@ -558,12 +560,31 @@ def _refresh_release_catalogue():
             # URL + package SHA. Every version undergoes native CLI staging
             # before activation; advanced features remain version-qualified.
             try:
-                releases.extend(discover_official_anycubic_versions())
+                discovered = discover_official_anycubic_versions()
+                releases.extend(discovered)
+                if discovered:
+                    # The installer owns the cache inside the existing
+                    # engine-store volume. A fresh official HTTPS response
+                    # takes priority over any previously cached record.
+                    try:
+                        save_official_anycubic_release_snapshot(
+                            discovered, STORE / "official-anycubic-releases.json")
+                    except (OSError, ValueError):
+                        LOGGER.warning("Could not persist the official Anycubic release snapshot.")
             except (OSError, ValueError, urllib.error.URLError):
-                failed_engines.add(engine)
-                # Do not block catalogues for the other six engines when
-                # Anycubic's CDN returns a transient HTTP 403.
-                LOGGER.warning("Official Anycubic APT catalogue is unavailable.")
+                # The publisher's APT index can return HTTP 403 as well as
+                # individual DEB assets. Reuse only a bounded, recent snapshot
+                # written by this installer from a previous official HTTPS
+                # response; never guess versions or source a community mirror.
+                saved = load_official_anycubic_release_snapshot(
+                    STORE / "official-anycubic-releases.json")
+                releases.extend(saved)
+                if not saved:
+                    failed_engines.add(engine)
+                LOGGER.warning(
+                    "Official Anycubic APT catalogue unavailable; %s.",
+                    "using saved publisher identities" if saved
+                    else "no verified recent release identity remains")
             continue
         if engine == "prusaslicer":
             # Show reviewed fallback choices before slow independent history.
