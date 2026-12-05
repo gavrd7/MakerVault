@@ -1802,10 +1802,14 @@ def process_queued_job(job_id):
             # need their own native 3MF qualification before using this route.
             # The isolated worker independently checks the signed-internal
             # request contract and refuses arbitrary vendor 3MF uploads.
-            from .slicer_native_version_qualification import anycubic_native_3mf_qualified
-            if not anycubic_native_3mf_qualified(job.engine_version):
+            from .slicer_native_version_qualification import (
+                anycubic_native_3mf_qualified, anycubic_requested_plate_features)
+            requested_features = anycubic_requested_plate_features(plate or [])
+            if not anycubic_native_3mf_qualified(
+                    job.engine_version, required_features=requested_features):
                 raise SlicerExecutionError(
-                    "This Anycubic version has not passed native 3MF qualification.")
+                    "This Anycubic version has not passed native qualification "
+                    "for the requested painting, layers or modifier features.")
             if has_native_modifiers and (is_multi_test or len(plate or []) != 1):
                 raise SlicerExecutionError(
                     "Anycubic combined multi-tool/composite modifier projects require separate qualification.")
