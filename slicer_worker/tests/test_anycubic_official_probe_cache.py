@@ -8,7 +8,8 @@ import urllib.error
 from unittest.mock import patch
 
 from scripts.probe_anycubic_official_linux import (
-    acquire_verified_official_probe_deb, require_fresh_native_evidence, PACKAGES_URL)
+    acquire_verified_official_probe_deb, require_fresh_native_evidence,
+    official_native_baseline_passes, PACKAGES_URL)
 from slicer_worker.anycubic_official_distribution import (
     official_anycubic_releases, save_official_anycubic_release_snapshot)
 from slicer_worker.tests.test_anycubic_official_distribution import stanza, _Response
@@ -81,6 +82,18 @@ class AnycubicOfficialProbeCacheTests(unittest.TestCase):
                     require_fresh_native_evidence(root)
                 evidence.unlink()
             require_fresh_native_evidence(root)
+
+    def test_original_vendor_baseline_does_not_require_failed_negative_effect(self):
+        subset = {"anycubic-kobra-x-3mf": True,
+                  "anycubic-painted-negative-cutout": False,
+                  "anycubic-combined-spatial-effects": False}
+        self.assertTrue(official_native_baseline_passes(0, 0, 0, subset))
+        for args in ((1, 0, 0, subset), (0, 1, 0, subset),
+                     (0, 0, 1, subset), (0, 0, 0, {}),
+                     (0, 0, 0, {"anycubic-kobra-x-3mf": False}),
+                     (0, 0, 0, {"anycubic-kobra-x-3mf": "true"})):
+            with self.subTest(args=args):
+                self.assertFalse(official_native_baseline_passes(*args))
 
     def test_live_publisher_metadata_keeps_priority_over_cached_identity(self):
         with TemporaryDirectory() as tmp:
