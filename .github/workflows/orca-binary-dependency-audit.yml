@@ -87,29 +87,44 @@ jobs:
               test -s "../evidence/$version-library-and-notice-digests.txt"
             )
           done
-          # Check the historical SQLite candidate identified in the original
-          # 2.5.0 acceptance build without changing the host's installed libraries.
-          mkdir -p historical-sqlite
-          (
-            cd historical-sqlite
-            if apt-get download libsqlite3-0=3.45.1-1ubuntu2.9; then
-              for deb in *.deb; do
-                dpkg-deb -x "$deb" extracted
-                dpkg-deb -f "$deb" Package Version Source
-              done
-              candidate=extracted/usr/lib/x86_64-linux-gnu/libsqlite3.so.0.8.6
-              if [ -f "$candidate" ]; then
-                sha256sum "$candidate" ../binary-2.5.0/squashfs-root/lib/orca-runtime/libsqlite3.so.0.8.6
-                if cmp -s "$candidate" ../binary-2.5.0/squashfs-root/lib/orca-runtime/libsqlite3.so.0.8.6; then
-                  echo 'Historical SQLite candidate: exact byte match'
-                else
-                  echo 'Historical SQLite candidate: no byte match'
-                fi
-              fi
-            else
-              echo 'Historical SQLite candidate unavailable in live APT index'
+          # Probe historical distro packages without relying on today's APT index.
+          # Preserve negative matches. A package filename alone does not prove
+          # provenance; only byte equality to the shipped library can do that.
+          mkdir -p historical-packages
+          : > evidence/historical-ubuntu-package-matches.tsv
+          printf 'version\\tlibrary\\tubuntu_package_version\\tbinary_match\\tpackage_sha256\\n' > evidence/historical-ubuntu-package-matches.tsv
+          probe_package() {
+            local version="$1" package="$2" pkg_version="$3" soname="$4"
+            local filename="${package}_${pkg_version}_amd64.deb"
+            local output="historical-packages/$filename"
+            local url="https://launchpad.net/ubuntu/+archive/primary/+files/$filename"
+            local target="binary-$version/squashfs-root/lib/orca-runtime/$soname"
+            if ! curl -fLsS --retry 2 --connect-timeout 15 --max-time 90 "$url" -o "$output"; then
+              printf '%s\\t%s\\t%s\\tunavailable\\t\\n' "$version" "$soname" "$pkg_version" >> evidence/historical-ubuntu-package-matches.tsv
+              rm -f "$output"
+              return 0
             fi
-          ) | tee evidence/historical-sqlite-candidate.txt
+            test "$(dpkg-deb -f "$output" Package)" = "$package"
+            test "$(dpkg-deb -f "$output" Version)" = "$pkg_version"
+            local unpack="historical-packages/unpack"
+            rm -rf "$unpack"
+            dpkg-deb -x "$output" "$unpack"
+            local candidate
+            candidate=$(find "$unpack" -type f -name "$soname" -print -quit)
+            local digest
+            digest=$(sha256sum "$output" | cut -d' ' -f1)
+            if [ -n "$candidate" ] && cmp -s "$candidate" "$target"; then
+              printf '%s\\t%s\\t%s\\tMATCH\\t%s\\n' "$version" "$soname" "$pkg_version" "$digest" >> evidence/historical-ubuntu-package-matches.tsv
+            else
+              printf '%s\\t%s\\t%s\\tdifferent\\t%s\\n' "$version" "$soname" "$pkg_version" "$digest" >> evidence/historical-ubuntu-package-matches.tsv
+            fi
+            rm -rf "$unpack"
+          }
+          probe_package 2.5.0 libsqlite3-0 3.45.1-1ubuntu2.9 libsqlite3.so.0.8.6
+          for revision in 2.6.1-2ubuntu0.6 2.6.1-2ubuntu0.5 2.6.1-2ubuntu0.4 2.6.1-2ubuntu0.3; do
+            probe_package 2.5.0 libexpat1 "$revision" libexpat.so.1.9.1
+          done
+          cat evidence/historical-ubuntu-package-matches.tsv
           python3 scripts/orca_binary_manifest_report.py evidence > evidence/runtime-library-comparison.md
           test -s evidence/runtime-library-comparison.md
           cat > evidence/README.txt <<'EOF'
