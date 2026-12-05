@@ -1304,6 +1304,33 @@ def main():
                plain.get("base_tool_model_deposits",100000)+100,
            "fuzzy_facet_changed": bool(fuzzy) and fuzzy.get("painted_tool_model_deposits",0) >
                plain.get("painted_tool_model_deposits",100000)*1.4},flush=True)
+    # Emit separately observed native effects, including failed experimental
+    # outcomes. This file is consumed by the unchanged *official* executable
+    # diagnostic only when its exact native process generated these results.
+    # A successful four-tool slice cannot promote a failed painted cutout.
+    from slicer_worker.anycubic_feature_suite_report import feature_report
+    feature_evidence = feature_report(
+        version,
+        multi_material_gcode=bool(accepted and three_tool_passed and four_colour_passed),
+        colour_painting=bool(four_colour_passed and proofs[0]),
+        seam_painting=bool(seam_effect and seam.get("base_tool_model_deposits", 0) >
+                          plain.get("base_tool_model_deposits", 100000) + 100),
+        support_painting=bool(support_passed and blocker_effect),
+        fuzzy_painting=bool(fuzzy and fuzzy.get("painted_tool_model_deposits", 0) >
+                           plain.get("painted_tool_model_deposits", 100000) * 1.4),
+        variable_layers=bool(four_colour_combined_passed and proofs[5]
+                             and all(proofs[6:])),
+        positive_modifiers=bool(regions_passed and coloured_modifier_effect),
+        negative_volumes=bool(coloured_negative_effect),
+        combined_features=bool(
+            accepted and four_colour_combined_passed and all(proofs)
+            and all(multi_paint.values()) and object_density_effect
+            and coloured_modifier_effect and coloured_negative_effect
+            and seam_effect and blocker_effect and support_passed
+            and semantic_effects),
+    )
+    (home / "anycubic-native-feature-results.json").write_text(
+        json.dumps(feature_evidence, separators=(",", ":")), encoding="utf-8")
     if not (accepted and three_tool_passed and four_colour_passed
             and four_colour_combined_passed and all(proofs)
             and regions_passed and support_passed and semantic_effects):
