@@ -62,12 +62,12 @@ The successful [binary audit run 47445270944](https://github.com/gavrd7/MakerVau
 | FFmpeg | `libavcodec.so.61.3.100`, `libavformat.so.61.1.100`, `libavutil.so.59.8.100` | Different SHA-256 values | FFmpeg n7.0.3 is pinned in both upstream build recipes; source tarball included in the source review, full LGPL/GPL texts now packaged, **build configuration not yet independently evidenced** |
 | FFmpeg scaler | `libswscale.so.8.1.100` | Identical | Same upstream source candidate, licence and build-configuration caveat |
 | CPython | `libpython3.12.so.1.0` | Different | CPython 3.12.13 pinned in both recipes; source tarball included, PSF licence now packaged; exact binary build flags remain to be reconciled |
-| SQLite | `libsqlite3.so.0.8.6` | Different | Source version not yet proven from embedded library or original build dependencies |
+| SQLite | `libsqlite3.so.0.8.6` | Different | Exact Ubuntu versions identified from shipped bytes: 2.5.0 = `3.45.1-1ubuntu2.9`; 2.5.3 = `3.45.1-1ubuntu2.11`; corresponding source candidates archived |
 | bzip2 | `libbz2.so.1.0.4` | Identical | Exact packaged binary recorded; source and copyright correspondence still to verify |
 | XZ | `liblzma.so.5.4.5` | Identical | Exact packaged binary recorded; source and copyright correspondence still to verify |
 | ncurses | `libncursesw.so.6.4`, `libpanelw.so.6.4`, `libtinfo.so.6.4` | Identical | Exact packaged binaries recorded; source and copyright correspondence still to verify |
 | zlib | `libz.so.1.3` | Identical | Exact packaged binary recorded; source and copyright correspondence still to verify |
-| Expat | `libexpat.so.1.9.1` | Only 2.5.0 | Exact packaged binary recorded; source and copyright correspondence still to verify |
+| Expat | `libexpat.so.1.9.1` | Only 2.5.0 | Byte-identical to Ubuntu `2.6.1-2ubuntu0.6`; exact source and copyright included in version-specific review archive |
 
 The 2.5.0 and 2.5.3 AppImage runtime-library differences are verified by the `runtime-library-comparison.md` artifact. The full Python standard library, Python wheels, packaged data, source-level static dependencies and any other ELF executables are **additional scope**; thirteen is not a count of *all* third-party works in the AppImage. The explicit pending source/notice rows above must be investigated rather than silently treating host-resolved-library policy as a licence exception for copies bundled inside the AppImage.
 
@@ -83,9 +83,9 @@ The 2.5.0 and 2.5.3 AppImage runtime-library differences are verified by the `ru
 | [zlib](https://launchpad.net/ubuntu/+source/zlib/1:1.3.dfsg-3.1ubuntu2.3) | `1:1.3.dfsg-3.1ubuntu2.3` | libz.so.1.3 | Both |
 | [sqlite3](https://launchpad.net/ubuntu/+source/sqlite3/3.45.1-1ubuntu2.11) | `3.45.1-1ubuntu2.11` | libsqlite3.so.0.8.6 | 2.5.3 only |
 
-Six of the 13 regular runtime-library paths in 2.5.0 and seven of the 12 in 2.5.3 now have exact distro source-package identities. The per-binary SHA-256 evidence is in the linked job log and TSV artifact. These source-package identifiers are not yet verified public source downloads or packaged copyright notices. Obtain and preserve the exact signed distro source packages and copyright files; no system-library exception is inferred.
+The original current-runner comparison identified six packaged Ubuntu runtime-library paths in Orca 2.5.0 and seven in 2.5.3. The later historical-package audit resolved the remaining 2.5.0 SQLite and Expat copies. Matching-version source descriptors and copyright notices are included in the successful version-specific review archives; see the historical correspondence section below. Exact binary identities and source inclusion do not alone establish a system-library exception or complete static-linkage correspondence.
 
-The 2.5.0 SQLite and Expat copies do not match this runner. FFmpeg and CPython remain separately traced to the pinned upstream build recipes and require their own correspondence review. Do not use the newer SQLite package for the older AppImage.
+The historical SQLite and Expat copies were not available on the current audit runner; archived Ubuntu binaries identified them byte-for-byte. FFmpeg and CPython sources are separately pinned and archived, although their full binary build flags still require reconciliation. Do not use the newer SQLite package for the older AppImage.
 
 ## Historical SQLite and Expat verification gate
 
