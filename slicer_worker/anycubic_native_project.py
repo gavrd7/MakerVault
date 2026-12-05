@@ -58,10 +58,12 @@ def native_project_settings(printer, process, filaments, *, version):
 NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
 
 
-def pack_anycubic_project(source, printer, process, filaments, *, version, semantic_research=False, modifier_research=False, region_seam_research=False, flush_matrix_research=False, modifier_colour_research=False):
+def pack_anycubic_project(source, printer, process, filaments, *, version, semantic_research=False, modifier_research=False, region_seam_research=False, flush_matrix_research=False, modifier_colour_research=False, painted_negative_probe=False):
     """Convert a validated common mesh project for a qualified native version.
     Never accepts a vendor archive or arbitrary project settings.
     """
+    if painted_negative_probe and not modifier_colour_research:
+        raise WorkerError("Painted negative research requires isolated modifier colour mode.")
     if region_seam_research and not modifier_research:
         raise WorkerError("Anycubic region seam research requires a region project.")
     if modifier_colour_research and (not modifier_research or semantic_research
@@ -73,7 +75,8 @@ def pack_anycubic_project(source, printer, process, filaments, *, version, seman
         from .modifier_3mf_validation import validate_modifier_fixture_3mf
         validate_modifier_fixture_3mf(
             source, allow_base_seam=region_seam_research,
-            allow_base_colour=modifier_colour_research)
+            allow_base_colour=modifier_colour_research,
+            allow_painted_negative_probe=painted_negative_probe)
     else:
         validate_worker_3mf(source, native_tool_count=len(filaments) if len(filaments)>1 else None,
                             allow_anycubic_semantics=semantic_research)
