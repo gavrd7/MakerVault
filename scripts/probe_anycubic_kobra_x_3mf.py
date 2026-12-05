@@ -603,6 +603,114 @@ def probe_multi_painted_cubes(home, machine, process, candidates, version):
 
 
 
+def two_painted_support_models_project(*, enforcer):
+    """Two painted four-tool overhangs; only model 1 requests support.
+
+    Same geometry/process in both A/B legs; the only difference is the
+    native support triangle mask. Model 2 has T2/T3 coloured walls but no
+    support mask. Neither G-code output nor physical ACE routing is assumed.
+    """
+    import copy
+    import io
+    if type(enforcer) is not bool:
+        raise ValueError("Select the native support-control leg explicitly.")
+    with zipfile.ZipFile(io.BytesIO(support_blocker_project(
+            "enforced" if enforcer else "auto"))) as package:
+        members = {name: package.read(name) for name in package.namelist()}
+    tag = lambda n: "{" + NS + "}" + n
+    root = ET.fromstring(members["3D/3dmodel.model"])
+    resources, build = root.find(tag("resources")), root.find(tag("build"))
+    if resources is None or build is None or len(resources.findall(tag("object"))) != 1:
+        raise ValueError("Unexpected native overhang source graph.")
+    model = resources.find(tag("object"))
+    second = copy.deepcopy(model)
+    second.set("id", "2")
+    for vertex in second.iter(tag("vertex")):
+        vertex.set("x", str(float(vertex.get("x")) + 90.0))
+    for face in second.iter(tag("triangle")):
+        if face.get("paint_color") == "8":
+            face.set("paint_color", "1C")
+        face.attrib.pop("paint_supports", None)
+    resources.append(second)
+    ET.SubElement(build, tag("item"), {
+        "objectid": "2", "transform": "1 0 0 0 1 0 0 0 1 0 0 0"})
+    manifest = ET.fromstring(members["Metadata/model_settings.config"])
+    new_object = ET.Element("object", {"id": "2"})
+    ET.SubElement(new_object, "metadata", {"key": "extruder", "value": "3"})
+    manifest.insert(len(manifest) - 1, new_object)
+    plate = manifest.find("plate")
+    if plate is None:
+        raise ValueError("Missing native overhang plate.")
+    instance = ET.SubElement(plate, "model_instance")
+    for key, val in (("object_id", "2"), ("instance_id", "0"), ("identify_id", "2")):
+        ET.SubElement(instance, "metadata", {"key": key, "value": val})
+    members["3D/3dmodel.model"] = ET.tostring(root)
+    members["Metadata/model_settings.config"] = ET.tostring(manifest)
+    with io.BytesIO() as data:
+        with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as archive:
+            for name, raw in members.items():
+                archive.writestr(name, raw)
+        return data.getvalue()
+
+
+def probe_two_painted_support_models(home, machine, process, candidates, version):
+    """Require four model-local tools and genuine first-model support A/B.
+
+    Two independently painted source models can only qualify mixed support
+    if adding an enforcer actually deposits support under the first model,
+    while the unpainted second model remains in place.
+    """
+    from slicer_worker.anycubic_material_audit import (
+        audit_multi_painted_cubes, deposited_segments)
+    measurements = {}
+    for enforcer in (False, True):
+        with tempfile.TemporaryDirectory(prefix="anycubic-two-support-") as scratch:
+            work = Path(scratch)
+            (work / "input.3mf").write_bytes(
+                two_painted_support_models_project(enforcer=enforcer))
+            colours = ("#7C7D7E", "#FADD4D", "#19AF37", "#123ABC")
+            for name, preset in (("printer", machine), ("process", process),
+                                 ("filament", candidates[0]),
+                                 *((f"filament-{i}", p)
+                                   for i, p in enumerate(candidates[:4]))):
+                profile = resolved_test_preset(preset)
+                if name == "process":
+                    profile.update(enable_support="1", support_type="normal(manual)",
+                                   support_on_build_plate_only="0")
+                elif name.startswith("filament"):
+                    index = int(name.split("-")[-1]) if "-" in name else 0
+                    profile["filament_colour"] = [colours[index]]
+                (work / (name + ".json")).write_text(
+                    json.dumps(profile, ensure_ascii=False))
+            try:
+                result = run_orca(
+                    home / "squashfs-root/AppRun", work, timeout_seconds=180,
+                    native_family="anycubic", anycubic_project_version=version,
+                    anycubic_semantic_research=True)
+                raw = (work / "output.gcode").read_bytes()
+                if not verify_multi_material_output(raw, {0, 1, 2, 3}):
+                    raise WorkerError("Missing native four-tool deposition.")
+                model_local = audit_multi_painted_cubes(raw)
+                underside = 0.0
+                for first, last, _ in deposited_segments(raw):
+                    if (1 < last[2] < 11 and abs(first[2]-last[2]) < 1e-5
+                            and 59 < last[0] < 91 and 94 < last[1] < 126):
+                        underside += _support_segment_in_box(
+                            first, last, 60, 90, 95, 125)
+                measurements[enforcer] = round(underside, 2)
+                print("Anycubic two-painted-model support A/B:", enforcer,
+                      result["status"], model_local["model_tool_positive_moves"],
+                      measurements[enforcer], flush=True)
+            except (WorkerError, OSError, ValueError) as exc:
+                print("Anycubic two-model support diagnostic:", enforcer,
+                      type(exc).__name__, str(exc)[:240], flush=True)
+                return False
+    passed = measurements[True] > measurements[False] + 150
+    print("Anycubic two-model painted support differential:", passed,
+          measurements, flush=True)
+    return passed
+
+
 def multi_painted_object_density_project(second_density):
     """One native per-object infill override on the second of two painted cubes."""
     import io
@@ -1259,8 +1367,13 @@ def main():
     support_passed = probe_support_enforcer(home,machine,process,candidates[:2],version)
     blocker_effect = probe_support_blockers(home,machine,process,candidates[:2],version)
     multi_paint = probe_multi_painted_cubes(home,machine,process,candidates,version)
+    two_painted_support_effect = probe_two_painted_support_models(
+        home, machine, process, candidates, version)
     object_density_effect = probe_multi_painted_object_density(
         home, machine, process, candidates, version)
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+        summary.write("- Two-model four-tool painted support enforcer A/B: {}\n".format(
+            "PASS" if two_painted_support_effect else "FAIL (research)"))
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
         summary.write("- Native painted two-model independent object infill: {}\n".format(
             "PASS" if object_density_effect else "FAIL (research)"))
