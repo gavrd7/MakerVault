@@ -1444,7 +1444,9 @@ export default function SlicerPrepareWorkspace({
   const paintingRoutingNotice = hasPaintedColours && !paintedNativeReady
     ? activeEngine === "prusaslicer"
       ? "Prusa native colour painting needs a selected MMU or XL printer profile, an owned filament preset for each reported tool, an exact painted-swatch mapping and qualified native paint geometry. Check Prusa native tools."
-      : !(activeEngine === "orcaslicer") && activeEngine !== "crealityprint" && activeEngine !== "anycubicslicernext"
+      : activeEngine === "anycubicslicernext"
+      ? "Anycubic native colour painting needs two to four assigned logical material tools, an official native preset for each, and a qualifying owned 3MF source. Four-colour and supported seam/fuzzy/layer combinations have software G-code evidence; untested multi-model support and physical ACE feeder mapping remain separate."
+      : !(activeEngine === "orcaslicer") && activeEngine !== "crealityprint"
       ? "Native multi-colour slicing is not verified for this engine and version."
       : paintedObjectsWithoutBase.length
         ? "The loaded CFS slots have profiles, but the painted model has no base filament slot. Assign its base filament; this is separate from choosing native profiles for loaded slots."
