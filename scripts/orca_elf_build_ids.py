@@ -24,12 +24,12 @@ def collect(root: Path) -> str:
     libdir = root / "lib" / "orca-runtime"
     if not libdir.is_dir():
         raise ValueError(f"missing packaged runtime libraries: {libdir}")
-    rows = ["path\\tbuild_id\\tcompiler_comments"]
+    rows = ["path\tbuild_id\tcompiler_comments"]
     for path in sorted(libdir.glob("*.so*")):
         if not path.is_file() or path.is_symlink():
             continue
         with path.open("rb") as handle:
-            if handle.read(4) != b"\\x7fELF":
+            if handle.read(4) != b"\x7fELF":
                 raise ValueError(f"Unexpected non-ELF runtime library: {path}")
         notes = inspect(path, "-n")
         ids = re.findall(r"Build ID: ([0-9a-fA-F]+)", notes)
@@ -38,16 +38,16 @@ def collect(root: Path) -> str:
         comments = inspect(path, "-p", ".comment")
         compiler = []
         for line in comments.splitlines():
-            match = re.search(r"\\]\\s+(.+)$", line)
+            match = re.search(r"\]\s+(.+)$", line)
             if match:
-                compiler.append(match.group(1).strip().replace("\\t", " "))
+                compiler.append(match.group(1).strip().replace("\t", " "))
         rows.append(
-            f"{path.relative_to(root)}\\t{ids[0] if ids else ''}\\t"
+            f"{path.relative_to(root)}\t{ids[0] if ids else ''}\t"
             + " | ".join(compiler)
         )
     if len(rows) < 2:
         raise ValueError("No regular runtime libraries examined")
-    return "\\n".join(rows) + "\\n"
+    return "\n".join(rows) + "\n"
 
 
 if __name__ == "__main__":
