@@ -110,8 +110,13 @@ If a subsequent refresh receives a network/HTTP error, that snapshot
 can supply the last trusted official release selection for **up to
 seven days**. It is written atomically, cannot be a symlink or a
 group/world-writable file, must be owned by the active installer UID,
-and is revalidated against the fixed official domain, package filename,
-version and SHA-256 shape before use. It is never a source of approved
+and is **HMAC-SHA256 authenticated using the installer token from the
+deployment environment** (never saved in the engine volume). It is
+revalidated against the fixed official domain, package filename,
+version and SHA-256 shape before use. Replacing the file or altering a
+digest, even to a syntactically valid one, cannot forge a publisher
+identity without the installer token; rotating that token invalidates
+prior snapshots and requires a fresh publisher-index fetch. It is never a source of approved
 features. If neither the current official index nor a valid recent
 snapshot exists, the installer still refuses to invent a release.
 
@@ -124,6 +129,23 @@ official package URL, and then pass existing `dpkg-deb` control,
 resource-layout, native ELF and runtime CLI checks. It never runs DEB
 maintainer scripts, trusts a community repackaging or adds a new
 container. The cache is not writable by the slicing worker.
+
+The same provenance-preserving fallback is available to the **official
+native acceptance probe** (not the community research fixture). When
+the official APT index or package CDN is blocked, an operator can run
+`scripts/probe_anycubic_official_linux.py` against a previously
+authenticated snapshot and its SHA-named original vendor package by
+setting `ANYCUBIC_OFFICIAL_INDEX_SNAPSHOT`,
+`ANYCUBIC_OFFICIAL_DEB_CACHE`, `SLICER_INSTALLER_TOKEN`, and, where
+multiple official versions exist, `ANYCUBIC_OFFICIAL_PACKAGE_SHA256`.
+The probe always prefers live HTTPS and refuses missing, expired or
+unauthenticated identities. It runs the unchanged staged ELF through
+MakerVault's existing virtual-display/native worker and writes the
+official G-code/effect acceptance artifact. On local/offline use,
+`GITHUB_WORKSPACE` and `GITHUB_STEP_SUMMARY` are optional; the
+source checkout and a private text summary are used instead.
+Neither a cached package nor the probe itself grants an installation
+qualification receipt or physical ACE authorization.
 
 **Limit:** These workarounds recover from publisher outages **only
 after MakerVault has successfully discovered the official release at
