@@ -94,6 +94,20 @@ For the historical Orca **2.5.0** AppImage, [binary audit run 47465277515](https
 
 The reviewed AppImages also include **pip 25.0.1** with vendored Python modules. The shipped pip distribution has its own licence file and vendor manifest. The source-review archives additionally include the [pip 25.0.1 source distribution](https://pypi.org/project/pip/25.0.1/) with PyPI-verified SHA-256 `88f96547ea48b940a3a385494e181e29fb8637898f88d88737c5049780f196ea` (publisher attestation available on PyPI). Pip's project licence is MIT; individual vendored components continue under their applicable notices. This is source and notice evidence, not a blanket assertion that every embedded dependency has been cleared.
 
+### Pinned Orca static-library licence texts
+
+The original 2.5.3 build configuration selects static-library inputs. MakerVault preserves **byte-identical upstream copyright/licence texts** for these source revisions in all three image recipes, in addition to the upstream source archives:
+
+| Original component and revision | Preserved upstream notice |
+| --- | --- |
+| [OpenSSL 1.1.1w](https://github.com/openssl/openssl/tree/OpenSSL_1_1_1w) | `docker/licenses/orca-openssl-1.1.1w-LICENSE` (original OpenSSL/SSLeay licence text) |
+| [libjpeg-turbo 3.2.0](https://github.com/libjpeg-turbo/libjpeg-turbo/tree/3.2.0) | `docker/licenses/orca-libjpeg-turbo-3.2.0-LICENSE.md` and `docker/licenses/orca-libjpeg-turbo-3.2.0-README.ijg` |
+| [libpng 1.6.59](https://github.com/pnggroup/libpng/tree/v1.6.59) | `docker/licenses/orca-libpng-1.6.59-LICENSE` |
+| [zlib 1.2.13](https://github.com/madler/zlib/tree/v1.2.13) | `docker/licenses/orca-zlib-1.2.13-LICENSE` |
+| [Orca-deps-wxWidgets](https://github.com/OrcaSlicer/Orca-deps-wxWidgets/tree/b44c39c100975a0ac0e46f937aa3f3eae5e18631) at commit `b44c39c` | `docker/licenses/orca-wxwidgets-b44c39c-LICENCE` (wxWindows Library Licence) |
+
+The licence texts are preserved verbatim from the identified revision and verified against upstream Git blobs by CI. Inclusion of these notices is not a finding that every built static archive was incorporated into the distributed program, nor proof that all remaining source and reciprocal requirements are complete. See [static dependency evidence](https://github.com/gavrd7/MakerVault/blob/main/docs/development/orca-static-linkage-review.md).
+
 The reconstructed Orca source tree and selected dependency source candidates are **not** yet a complete corresponding-source compliance certification. See the [source audit](https://github.com/gavrd7/MakerVault/blob/main/docs/development/orca-corresponding-source.md) for the exact binary identities and remaining checks.
 
 ## Optional slicer engine logos
