@@ -74,6 +74,8 @@ jobs:
               python3 ../scripts/orca_runtime_package_match.py squashfs-root \
                 "../evidence/$version-host-package-matches.tsv"
               test -s "../evidence/$version-host-package-matches.tsv"
+              echo "Exact host package matches for Orca $version:"
+              cat "../evidence/$version-host-package-matches.tsv"
               test -s "../evidence/$version-elf-needed.txt"
               test -s "../evidence/$version-file-list.txt"
               test -s "../evidence/$version-library-and-notice-digests.txt"
