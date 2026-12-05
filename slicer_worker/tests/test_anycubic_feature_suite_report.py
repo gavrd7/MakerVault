@@ -45,3 +45,19 @@ class AnycubicFeatureSuiteReportTests(TestCase):
                 parse_feature_report(invalid, expected_version="2.0.0.7")
         with self.assertRaises(ValueError):
             feature_report("2.0.0.7", multi_material_gcode=True)
+
+    def test_combined_success_requires_every_component_and_painted_tool(self):
+        complete = {name: True for name in SUITES}
+        self.assertTrue(feature_report("2.0.0.7", **complete)
+                        ["features"]["combined_features"])
+        for missing in SUITES:
+            if missing == "combined_features":
+                continue
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                feature_report("2.0.0.7", **{**complete, missing: False})
+        for missing in ("multi_material_gcode",):
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                feature_report("2.0.0.7", **{**complete,
+                    "combined_features": False, missing: False,
+                    "colour_painting": True})
+
