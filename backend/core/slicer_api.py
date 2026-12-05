@@ -1226,6 +1226,7 @@ def engines(request):
         # review for the selected *active* executable only: saved projects
         # targeting a different version must remain unqualified.
         reviewed_anycubic = False
+        reviewed_anycubic_features = {}
         if key == "anycubicslicernext" and key in installed:
             from .slicer_native_version_qualification import (
                 anycubic_native_3mf_qualified,
@@ -1242,6 +1243,18 @@ def engines(request):
             reviewed_anycubic = anycubic_native_3mf_qualified(
                 active_version, status=review_status)
             row["native_3mf_reviewed"] = reviewed_anycubic
+            if reviewed_anycubic and active_version != "2.0.0.7":
+                # The active binary SHA and version were verified by the
+                # independent installer-status gate above. Do not present
+                # unrelated painting tools as working merely because its
+                # baseline native 3MF material fixture passed.
+                receipts = (review_status.get("compatibility") or {}).get(
+                    key, {}) if isinstance(review_status, dict) else {}
+                candidate = receipts.get(active_version) if isinstance(
+                    receipts, dict) else None
+                if isinstance(candidate, dict) and isinstance(
+                        candidate.get("features"), dict):
+                    reviewed_anycubic_features = candidate["features"]
             row["native_prime_tower_reviewed"] = anycubic_native_prime_tower_qualified(
                 active_version, status=review_status)
         row["feature_capabilities"] = {
@@ -1250,7 +1263,10 @@ def engines(request):
                 key, version,
                 reviewed_anycubic_native=bool(
                     reviewed_anycubic and
-                    version == installed.get(key, {}).get("version")))
+                    version == installed.get(key, {}).get("version")),
+                reviewed_anycubic_features=(
+                    reviewed_anycubic_features if
+                    version == installed.get(key, {}).get("version") else None))
                for version in sorted(versions)},
         }
     return JsonResponse({
