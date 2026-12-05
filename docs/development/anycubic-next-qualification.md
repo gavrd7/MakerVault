@@ -76,6 +76,48 @@ colour+modifier slicing, validate physical ACE mapping, or approve a
 publisher-authenticated release. Those separate qualification steps remain
 mandatory before removing the production restriction.
 
+### Official Ubuntu DEB runtime without an additional Docker service
+
+MakerVault already runs a single combined `makervault-slicer` service.
+Its reviewed generic worker image has Ubuntu APT dependencies required
+for Anycubic's native Ubuntu 24.04 DEB: WebKitGTK 4.1,
+JavaScriptCoreGTK 4.1, libtiff6, OpenGL/GLU and Xvfb. Alpine is based
+on musl and APK; installing Ubuntu's glibc-linked DEB there would
+introduce an unnecessary runtime compatibility problem and still would
+**not** fix Anycubic's HTTP 403 CDN distribution issue. Keep the
+existing Ubuntu-derived worker image, original vendor binary and
+per-version `/opt/engine-store` runtime staging instead.
+
+For an **already discovered exact official APT release** when the
+publisher's DEB URL is temporarily inaccessible, the installer now
+attempts an operator-seeded, SHA-matched original DEB in the **existing
+engine-store volume** at:
+
+`/opt/engine-store/official-anycubic-cache/<official-package-sha256>.deb`
+
+The name's checksum is from MakerVault's verified official release
+catalogue, **not** a value supplied by the browser or from a third-party
+AppImage. Populate this directory only with the unmodified publisher
+package acquired over an independently trusted official connection.
+The install first attempts the normal official HTTPS download; only
+when that fails with a network/HTTP error does it check this local file.
+The cache may be absent; that simply leaves the original error.
+A present package must be a non-symlink regular file, match the exact
+official indexed byte count and SHA-256, have the same version in the
+official package URL, and then pass existing `dpkg-deb` control,
+resource-layout, native ELF and runtime CLI checks. It never runs DEB
+maintainer scripts, trusts a community repackaging or adds a new
+container. The cache is not writable by the slicing worker.
+
+**Limit:** This is a package-download workaround, not a substitute
+for the official APT index itself. If Anycubic also blocks access to
+the index *and no previously validated release selection remains
+available*, MakerVault cannot safely invent a package identity or
+approve an unknown file. An authenticated publisher metadata mirror or
+restored official index access is still required in that case.
+The separate full-feature native approval and hardware gates remain
+unchanged.
+
 ### Shared palette, verified transport, and painted-region qualification status
 
 MakerVault's shared `prepare_multimaterial_plate` now selects the existing
