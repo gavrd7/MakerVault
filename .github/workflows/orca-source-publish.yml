@@ -70,6 +70,7 @@ jobs:
             tar -xf "$dir/$archive" -C "$dir/static" ./external-sources/static-libraries
             (
               cd "$dir/static/external-sources/static-libraries"
+              test -s wxwidgets-submodule-commits.txt
               for source in openssl-1.1.1w.tar.gz libjpeg-turbo-3.2.0.zip \
                             libpng-v1.6.59.zip zlib-v1.2.13.zip \
                             orca-wxwidgets-b44c39c.tar.gz; do
