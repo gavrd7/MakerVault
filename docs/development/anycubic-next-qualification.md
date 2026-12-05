@@ -125,8 +125,13 @@ It authorises exactly one painted printable + one unconfigured native
 retains the original painted facets and the nonprinting negative
 component. The native CLI must still deposit two colours on the
 source model *and* deposit no material inside the target cutout.
-A passing cutout diagnostic is therefore meaningful G-code evidence
-rather than validation of an XML subtype alone.
+The source diagnostic uses a **contained** negative cutter, Z=2..18 mm,
+so the corrected positive-extrusion audit samples the interior cutter
+Z interval only. It explicitly does **not** count legitimate solid
+top/bottom caps as a failed hole. A synthetic G-code regression proves
+a clean enclosed void passes while extrusion inside the actual cutout
+fails. A passing cutout diagnostic is therefore meaningful G-code
+evidence rather than validation of an XML subtype alone.
 
 Until the native A/B completes successfully, the corresponding
 production mixed painting + negative-volume gate stays closed. An
