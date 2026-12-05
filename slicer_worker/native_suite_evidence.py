@@ -14,12 +14,27 @@ from .engine_compatibility_qualification import (
 SUITE_COVERAGE = {
     "anycubic-kobra-x-worker-stl": (
         "anycubicslicernext", ("single_material_gcode",)),
+    # The coarse native 3MF result demonstrates only successful four-tool
+    # project slicing. A broad green suite cannot prove every facet effect
+    # or a painted negative cutout (which failed on the 2.0.0.7 fixture).
     "anycubic-kobra-x-3mf": (
-        "anycubicslicernext", (
-            "multi_material_gcode", "colour_painting", "seam_painting",
-            "support_painting", "fuzzy_painting", "variable_layers",
-            "positive_modifiers", "negative_volumes", "combined_features",
-        )),
+        "anycubicslicernext", ("multi_material_gcode",)),
+    "anycubic-colour-facets": (
+        "anycubicslicernext", ("colour_painting",)),
+    "anycubic-seam-placement": (
+        "anycubicslicernext", ("seam_painting",)),
+    "anycubic-support-masks": (
+        "anycubicslicernext", ("support_painting",)),
+    "anycubic-fuzzy-placement": (
+        "anycubicslicernext", ("fuzzy_painting",)),
+    "anycubic-variable-layer-z": (
+        "anycubicslicernext", ("variable_layers",)),
+    "anycubic-positive-modifier-infill": (
+        "anycubicslicernext", ("positive_modifiers",)),
+    "anycubic-painted-negative-cutout": (
+        "anycubicslicernext", ("negative_volumes",)),
+    "anycubic-combined-spatial-effects": (
+        "anycubicslicernext", ("combined_features",)),
     # These two effect-only suites run A/B native G-code audits, not
     # merely a configured process option or generated prime tower.
     "anycubic-prime-tower-position": (
