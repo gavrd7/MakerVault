@@ -114,7 +114,7 @@ The reconstructed Orca source tree and selected dependency source candidates are
 
 The following original engine artwork is bundled locally in the MakerVault frontend and displayed solely to identify independently developed slicer engines:
 
-- `frontend/public/slicer-engines/orcaslicer.svg` — copied from [OrcaSlicer/OrcaSlicer, resources/images/OrcaSlicer.svg](https://github.com/OrcaSlicer/OrcaSlicer/blob/main/resources/images/OrcaSlicer.svg). The upstream project's source licence is AGPL-3.0.
+- `frontend/public/slicer-engines/orcaslicer.svg` — copied from [OrcaSlicer/OrcaSlicer, resources/images/OrcaSlicer.svg](https://github.com/OrcaSlicer/OrcaSlicer/blob/main/resources/images/OrcaSlicer.svg). The upstream project's source licence is AGPL-3.0. The exact [upstream README](https://github.com/OrcaSlicer/OrcaSlicer/blob/40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19/README.md) credits Justin Levine as the logo designer.
 - `frontend/public/slicer-engines/crealityprint.svg` — copied from [CrealityOfficial/CrealityPrint, resources/images/CrealityPrint.svg, v7.3.0](https://github.com/CrealityOfficial/CrealityPrint/blob/v7.3.0/resources/images/CrealityPrint.svg). The upstream project's source licence is AGPL-3.0.
 
 OrcaSlicer and Creality Print names and logos identify their respective upstream products. They are not MakerVault marks, and their inclusion does not imply endorsement, sponsorship or a verified engine installation. These files retain their upstream rights and attribution; no ownership or trademark rights are asserted.
