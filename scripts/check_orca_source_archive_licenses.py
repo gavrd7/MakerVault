@@ -28,7 +28,7 @@ def inspect_archive(path: Path, expected: str) -> tuple[str, int]:
     if zipfile.is_zipfile(path):
         with zipfile.ZipFile(path) as archive:
             entries = [x for x in archive.infolist() if not x.is_dir()]
-            matching = [x for x in entries if x.filename.lstrip("./").endswith("/" + expected)]
+            matching = [x for x in entries if (x.filename.lstrip("./") == expected or x.filename.lstrip("./").endswith("/" + expected))]
             if len(matching) != 1:
                 raise ValueError(f"{path}: expected exactly one {expected}; found {len(matching)}")
             with archive.open(matching[0]) as source:
@@ -37,7 +37,7 @@ def inspect_archive(path: Path, expected: str) -> tuple[str, int]:
 
     with tarfile.open(path, mode="r:*") as archive:
         entries = [x for x in archive.getmembers() if x.isfile()]
-        matching = [x for x in entries if x.name.lstrip("./").endswith("/" + expected)]
+        matching = [x for x in entries if (x.name.lstrip("./") == expected or x.name.lstrip("./").endswith("/" + expected))]
         if len(matching) != 1:
             raise ValueError(f"{path}: expected exactly one {expected}; found {len(matching)}")
         stream = archive.extractfile(matching[0])
