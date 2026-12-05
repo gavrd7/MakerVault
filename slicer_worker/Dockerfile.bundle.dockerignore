@@ -18,3 +18,9 @@
 !docker/licenses/ffmpeg-7.0.3-COPYING.LGPLv2.1
 !docker/licenses/ffmpeg-7.0.3-COPYING.GPLv2
 !docker/licenses/python-3.12.13-LICENSE
+!docker/licenses/orca-openssl-1.1.1w-LICENSE
+!docker/licenses/orca-libjpeg-turbo-3.2.0-LICENSE.md
+!docker/licenses/orca-libjpeg-turbo-3.2.0-README.ijg
+!docker/licenses/orca-libpng-1.6.59-LICENSE
+!docker/licenses/orca-zlib-1.2.13-LICENSE
+!docker/licenses/orca-wxwidgets-b44c39c-LICENCE
