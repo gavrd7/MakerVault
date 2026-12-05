@@ -1312,7 +1312,8 @@ def main():
     feature_evidence = feature_report(
         version,
         multi_material_gcode=bool(accepted and three_tool_passed and four_colour_passed),
-        colour_painting=bool(four_colour_passed and proofs[0]),
+        colour_painting=bool(accepted and three_tool_passed
+                             and four_colour_passed and proofs[0]),
         seam_painting=bool(seam_effect and seam.get("base_tool_model_deposits", 0) >
                           plain.get("base_tool_model_deposits", 100000) + 100),
         support_painting=bool(support_passed and blocker_effect),
@@ -1323,7 +1324,8 @@ def main():
         positive_modifiers=bool(regions_passed and coloured_modifier_effect),
         negative_volumes=bool(coloured_negative_effect),
         combined_features=bool(
-            accepted and four_colour_combined_passed and all(proofs)
+            accepted and three_tool_passed and four_colour_passed
+            and four_colour_combined_passed and all(proofs)
             and all(multi_paint.values()) and object_density_effect
             and coloured_modifier_effect and coloured_negative_effect
             and seam_effect and blocker_effect and support_passed
