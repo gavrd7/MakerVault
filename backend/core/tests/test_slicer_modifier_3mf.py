@@ -135,8 +135,39 @@ class NativeModifierProjectTests(SimpleTestCase):
                  manifest.find("object").findall("part")],
                 ["normal_part", "modifier_part"])
             self.assertIn("Metadata/project_settings.config", native.namelist())
-        # Native executable G-code differential and independent physical
-        # feeder checks still gate production use.
+        # Exercise the identical production geometry exporter with an actual
+        # subtractive volume as well. The native CLI research probe proved
+        # a painted cutout; these assertions protect the input transport.
+        import copy
+        negative_parent = copy.deepcopy(parent)
+        negative_parent["modifier_volumes"][0]["kind"] = "negative"
+        negative_parent["modifier_volumes"][0]["settings"] = {}
+        negative_input = export_modifier_3mf_fixture(
+            [(negative_parent, raw)], bed_width=220, bed_depth=220,
+            native_tool_indices=(0,), native_colour_tools=({1: 1},))
+        from slicer_worker.modifier_3mf_validation import validate_modifier_fixture_3mf
+        self.assertTrue(validate_modifier_fixture_3mf(
+            negative_input, allow_base_colour=True,
+            allow_painted_negative_probe=True))
+        with self.assertRaises(Exception):
+            validate_modifier_fixture_3mf(
+                negative_input, allow_base_colour=True)
+        negative_native = pack_anycubic_project(
+            negative_input, printer, process, filaments, version="2.0.0.7",
+            modifier_research=True, modifier_colour_research=True,
+            painted_negative_probe=True)
+        with zipfile.ZipFile(io.BytesIO(negative_native)) as native:
+            manifest = ET.fromstring(native.read("Metadata/model_settings.config"))
+            self.assertEqual(
+                [part.get("subtype") for part in
+                 manifest.find("object").findall("part")],
+                ["normal_part", "negative_part"])
+            source = ET.fromstring(native.read(
+                next(name for name in native.namelist()
+                     if name.startswith("3D/Objects/"))))
+            self.assertTrue(any(
+                face.get("paint_color") == "8"
+                for face in source.iter(f"{ns}triangle")))
 
 
     def test_modifier_respects_rotated_anisotropic_parent_and_bed_elevation(self):
