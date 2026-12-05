@@ -113,6 +113,26 @@ class AnycubicThreeFourMaterialFixtureTests(TestCase):
         with self.assertRaises(ValueError):
             build(enforcer="true")
 
+    def test_five_to_eight_tool_probe_uses_distinct_native_material_identity(self):
+        script = Path(__file__).resolve().parents[2] / "scripts"
+        with patch.object(sys, "path", [str(script), *sys.path]):
+            namespace = runpy.run_path(str(script / "probe_anycubic_kobra_x_3mf.py"))
+        make = namespace["virtual_tool_probe_preset"]
+        original = {"name": "Anycubic PLA", "filament_type": ["PLA"],
+                    "filament_colour": ["#F2754E"], "filament_id": ["PLA"],
+                    "filament_diameter": ["1.75"]}
+        with patch.dict(make.__globals__, {
+            "resolved_test_preset": lambda source: dict(source)}):
+            rows = [make(original, i) for i in range(8)]
+        self.assertEqual(len({row["name"] for row in rows}), 8)
+        self.assertEqual(len({row["filament_colour"][0] for row in rows}), 8)
+        self.assertEqual([row["filament_id"] for row in rows],
+                         [["PLA"]] * 8)
+        self.assertEqual(original["filament_colour"], ["#F2754E"])
+        for value in (-1, 8, True, "0"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                make(original, value)
+
     def test_other_counts_are_not_accidentally_accepted_as_qualified(self):
         builder = self.project_builder()
         for count in (0, 1, 2, 5, 8, True, None, "4"):
