@@ -20,6 +20,17 @@ The source-review archive already preserves the exact upstream `deps/` recipes a
 
 The original [2.5.0 acceptance run](https://github.com/gavrd7/MakerVault/actions/runs/43789319270) restored its dependency prefix and AppImage from caches rather than rebuilding all dependencies. Do not infer its precise static linkage or source inputs from the later 2.5.3 build.
 
+## Original final-application configure evidence
+
+The same 2.5.3 job records specific libraries being selected for **application configuration** rather than merely built in the dependency prefix:
+
+- At 2026-12-02 05:17 UTC, the application CMake configure output reports `OpenSSL libraries: .../libssl.a;.../libcrypto.a`.
+- The same configure stage reports `Found wxWidgets` with explicitly named static `libwx_gtk3u_*.a` archives.
+- Another configure output lists `libjpeg.a`, `libpng.a` and `libzlibstatic.a` as extra dependencies.
+- At 06:16 UTC the build logs the final application executable `src/Release/orca-slicer`.
+
+This is **stronger evidence that static archives were configured as application inputs** than the standalone dependency-build count. It is still not a complete final-link map or proof of every linked archive's inclusion. The exact sources/patches, reciprocal licence obligations and packaged notices for **OpenSSL, wxWidgets, JPEG, PNG and zlib**, in particular, must be covered by the Corresponding Source review.
+
 ## Release gate
 
 Before labelling the archives **complete Corresponding Source** or distributing them as a compliance offer, compare the actual linker link maps/commands and packaged ELF symbols with these build outputs; identify which external packages were incorporated into the distributed binary; preserve their exact source, modifications, applicable notices and installation scripts. Retain version-specific evidence for both AppImages and inherited GHCR layers. Upstream build recipes and the verified source tarballs already collected remain useful, but these additional checks are not automatically satisfied by passing CI.
