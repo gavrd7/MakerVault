@@ -217,7 +217,8 @@ def _execution_binary(binary: Path):
 
 def orca_command(binary: Path, workdir: Path, *,
                  experimental_all_plates=False, experimental_no_arrange=False,
-                 native_family="orca", anycubic_project_version=None, anycubic_semantic_research=False, anycubic_region_seam_research=False, anycubic_flush_matrix_research=False, anycubic_modifier_colour_research=False):
+                 native_family="orca", anycubic_project_version=None, anycubic_semantic_research=False, anycubic_region_seam_research=False, anycubic_flush_matrix_research=False, anycubic_modifier_colour_research=False,
+                 anycubic_painted_negative_probe=False):
     """Fixed slicing command; experimental flags are for isolated probes only."""
     if anycubic_region_seam_research and (native_family != "anycubic" or anycubic_project_version is None or not (workdir / "native-modifier-project.marker").is_file() or anycubic_semantic_research):
         raise WorkerError("Invalid Anycubic region seam research request.")
@@ -243,6 +244,16 @@ def orca_command(binary: Path, workdir: Path, *,
             raise WorkerError("Invalid isolated Anycubic modifier-colour research request.")
     elif modifier_colour_marker.exists() or modifier_colour_marker.is_symlink():
         raise WorkerError("Unexpected Anycubic modifier-colour research marker.")
+    negative_marker = workdir / "anycubic-painted-negative-probe.marker"
+    if anycubic_painted_negative_probe:
+        if (native_family != "anycubic" or anycubic_project_version is None
+                or not anycubic_modifier_colour_research
+                or negative_marker.is_symlink()
+                or not negative_marker.is_file()
+                or negative_marker.read_bytes() != b"probe-v1"):
+            raise WorkerError("Invalid isolated Anycubic negative-paint CLI diagnostic.")
+    elif negative_marker.exists() or negative_marker.is_symlink():
+        raise WorkerError("Unexpected Anycubic negative-paint diagnostic marker.")
     if native_family not in ("orca", "anycubic"):
         raise WorkerError("Unrecognized native slicer command family.")
     if binary.is_symlink() or not binary.is_file() or not os.access(binary, os.X_OK):
@@ -385,7 +396,9 @@ def orca_command(binary: Path, workdir: Path, *,
         elif not native_painted:
             if anycubic_modifier_colour_research:
                 from .modifier_3mf_validation import validate_modifier_fixture_3mf
-                validate_modifier_fixture_3mf(model_bytes, allow_base_colour=True)
+                validate_modifier_fixture_3mf(
+                    model_bytes, allow_base_colour=True,
+                    allow_painted_negative_probe=anycubic_painted_negative_probe)
             else:
                 validate_worker_3mf(model_bytes,
                                 native_tool_count=len(palette) if palette else None,
@@ -442,7 +455,8 @@ def orca_command(binary: Path, workdir: Path, *,
             modifier_research=native_modifiers,
             region_seam_research=anycubic_region_seam_research,
             flush_matrix_research=anycubic_flush_matrix_research,
-            modifier_colour_research=anycubic_modifier_colour_research)
+            modifier_colour_research=anycubic_modifier_colour_research,
+            painted_negative_probe=anycubic_painted_negative_probe)
         model = workdir / "anycubic-native.3mf"
         # Exclusive creation prevents following pre-existing links or replacing
         # files. The original validated input remains intact.
@@ -475,7 +489,8 @@ def orca_command(binary: Path, workdir: Path, *,
 
 def run_orca(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
              experimental_all_plates=False, experimental_no_arrange=False,
-             native_family="orca", anycubic_project_version=None, anycubic_semantic_research=False, anycubic_region_seam_research=False, anycubic_flush_matrix_research=False, anycubic_modifier_colour_research=False):
+             native_family="orca", anycubic_project_version=None, anycubic_semantic_research=False, anycubic_region_seam_research=False, anycubic_flush_matrix_research=False, anycubic_modifier_colour_research=False,
+                 anycubic_painted_negative_probe=False):
     """Run the proposed Orca integration inside an already isolated worker."""
     if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= MAX_NATIVE_SLICE_TIMEOUT_SECONDS:
         raise WorkerError("Invalid slice timeout.")
@@ -490,7 +505,8 @@ def run_orca(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIME
                            anycubic_semantic_research=anycubic_semantic_research,
                            anycubic_region_seam_research=anycubic_region_seam_research,
                            anycubic_flush_matrix_research=anycubic_flush_matrix_research,
-                           anycubic_modifier_colour_research=anycubic_modifier_colour_research)
+                           anycubic_modifier_colour_research=anycubic_modifier_colour_research,
+                           anycubic_painted_negative_probe=anycubic_painted_negative_probe)
     environment = slicing_environment(workdir)
     if native_family == "anycubic":
         # Official native Linux acceptance uses a real virtual X display.
