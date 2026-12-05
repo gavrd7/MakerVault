@@ -1,7 +1,11 @@
 """Worker rejects validated native 3MF paint if its CLI process disables it."""
 import io
 import json
+from pathlib import Path
+import runpy
+import sys
 from unittest import TestCase
+from unittest.mock import patch
 import zipfile
 from xml.etree import ElementTree as ET
 
@@ -75,7 +79,11 @@ class AnycubicSemanticProcessWorkerContract(TestCase):
             validate_anycubic_semantic_process(b"not a 3mf", b"{}")
 
     def test_two_model_independent_support_requires_exact_native_shape(self):
-        from scripts.probe_anycubic_kobra_x_3mf import two_painted_support_models_project
+        script = Path(__file__).resolve().parents[2] / "scripts"
+        with patch.object(sys, "path", [str(script), *sys.path]):
+            two_painted_support_models_project = runpy.run_path(
+                str(script / "probe_anycubic_kobra_x_3mf.py"))[
+                    "two_painted_support_models_project"]
         process = {"enable_support": "1", "support_type": "normal(manual)",
                    "support_on_build_plate_only": "0"}
         for first, second in ((True, False), (False, True), (True, True)):
