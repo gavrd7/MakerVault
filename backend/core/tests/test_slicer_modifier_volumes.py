@@ -225,10 +225,10 @@ class ModifierDraftContractTests(SimpleTestCase):
                         (plate, {**settings, "flush_settings": {"multiplier": 2}}),
                         (plate, {**settings, "multi_material_test": False}),
                 ):
-                    with self.subTest(reason=bad_settings), self.assertFalse(
-                            eligible_anycubic_painted_region(
-                                bad_plate, engine="anycubicslicernext",
-                                version="2.0.0.7", settings=bad_settings))
+                    with self.subTest(reason=bad_settings):
+                        self.assertFalse(eligible_anycubic_painted_region(
+                            bad_plate, engine="anycubicslicernext",
+                            version="2.0.0.7", settings=bad_settings))
                 self.assertFalse(eligible_anycubic_painted_region(
                     plate, engine="anycubicslicernext", version="2.0.0.8",
                     settings=settings))
