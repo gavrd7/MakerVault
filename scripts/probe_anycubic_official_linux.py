@@ -14,6 +14,7 @@ import urllib.request
 import json
 from slicer_worker.native_suite_evidence import native_suite_receipt
 from slicer_worker.anycubic_native_effects import parse_effect_report
+from slicer_worker.anycubic_feature_suite_report import parse_feature_report
 from slicer_worker.anycubic_display_runtime import (
     anycubic_display_command, anycubic_display_environment,
 )
@@ -206,15 +207,24 @@ def main():
             "Official Anycubic Kobra X four-colour, painting, region and layer acceptance",
             [sys.executable, str(features)], cwd=root,
             env=native_env, timeout=1650)
-    # Native A/B tests produce separate effect evidence. A broad 3MF
-    # suite success must never imply flush-volume or prime-tower changes.
+    # Treat each native spatial outcome independently. A broad CLI exit
+    # cannot approve a painted negative cutter (the research fixture has
+    # failed), multi-colour modifiers, seam blockers or flush overrides.
+    feature_suites = {}
     effect_suites = {}
-    if feature_code == 0:
+    if feature_code is not None:
+        feature_file = root / "anycubic-native-feature-results.json"
+        if feature_file.is_file() and not feature_file.is_symlink():
+            feature_suites = parse_feature_report(
+                feature_file.read_bytes(), expected_version=app_version)
+        elif feature_code == 0:
+            raise ValueError("Official CLI succeeded without per-feature effect evidence.")
         effect_file = root / "anycubic-native-effect-results.json"
-        if not effect_file.is_file() or effect_file.is_symlink():
-            raise ValueError("Required Anycubic effect-proof report was not produced.")
-        effect_suites = parse_effect_report(
-            effect_file.read_bytes(), expected_version=app_version)
+        if effect_file.is_file() and not effect_file.is_symlink():
+            effect_suites = parse_effect_report(
+                effect_file.read_bytes(), expected_version=app_version)
+        elif feature_code == 0:
+            raise ValueError("Required Anycubic A/B effect report was not produced.")
     # Emit a bounded, exact-runtime review artifact directly from subprocess
     # return codes. This file does not grant installer or worker feature access.
     if code == 0 and worker_code is not None:
@@ -222,8 +232,7 @@ def main():
             "anycubicslicernext", app_version,
             candidate["candidate_entrypoint_sha256"], {
                 "anycubic-kobra-x-worker-stl": worker_code == 0,
-                **({"anycubic-kobra-x-3mf": feature_code == 0}
-                   if feature_code is not None else {}),
+                **feature_suites,
                 **effect_suites,
             })
         evidence_path = workspace / "anycubic-official-native-evidence.json"
@@ -231,8 +240,7 @@ def main():
             "qualification": report,
             "suite_results": {
                 "anycubic-kobra-x-worker-stl": worker_code == 0,
-                **({"anycubic-kobra-x-3mf": feature_code == 0}
-                   if feature_code is not None else {}),
+                **feature_suites,
                 **effect_suites,
             },
             "source_binary_sha256": candidate["binary_sha256"],
@@ -258,7 +266,8 @@ def main():
     # This manual official-binary diagnostic must not report a green run when
     # the original publisher executable could not start. Never interpret a
     # community-packaged CLI result as a substitute.
-    return 0 if code == 0 and worker_code == 0 and feature_code == 0 else 1
+    return 0 if (code == 0 and worker_code == 0 and feature_code == 0
+                 and feature_suites and all(feature_suites.values())) else 1
 
 
 if __name__ == "__main__":
