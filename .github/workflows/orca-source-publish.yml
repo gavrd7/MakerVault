@@ -63,6 +63,57 @@ jobs:
               grep -Fx 'c08bc65a81971c1dd5783182826503369466c7e67374d1646519adf05207b684  Python-3.12.13.tar.xz' SHA256SUMS
               sha256sum -c SHA256SUMS
             )
+            # A candidate is not adequate if its exact matched distro
+            # source files/copyright notices are absent. Keep this fail-closed.
+            for pkg in bzip2 xz-utils ncurses zlib; do
+              tar -tf "$dir/$archive" | grep -E "^\\./external-sources/ubuntu/${pkg}_.+\\.dsc$"
+              tar -tf "$dir/$archive" | grep -E "^\\./external-sources/ubuntu/notices/${pkg}_.+\\.copyright$"
+            done
+            if [ "$version" = 2.5.3 ]; then
+              tar -tf "$dir/$archive" | grep -Fx './external-sources/ubuntu/sqlite3_3.45.1-1ubuntu2.11.dsc'
+              tar -tf "$dir/$archive" | grep -E '^\\./external-sources/ubuntu/notices/sqlite3_.+\\.copyright
+              2.5.0)
+                grep -Fx 'upstream=40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19' "$dir/identity.txt"
+                grep -Fx 'binary_sha256=b30b0ae933e653692cf85a493287a949215ae4c14d547a00203d16dfcadb8054' "$dir/identity.txt"
+                ;;
+              2.5.3)
+                grep -Fx 'upstream=40c05129f566f3aef354ef4f9a6b3761fc678365' "$dir/identity.txt"
+                grep -Fx 'binary_sha256=ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b' "$dir/identity.txt"
+                ;;
+            esac
+          done
+      - name: Publish dedicated source-only release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.review_run }}
+          REVIEW_RECORD: ${{ inputs.review_record }}
+        run: |
+          set -euo pipefail
+          tag="orca-reviewed-source-mv1"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Source release already exists; refusing to overwrite assets."
+            exit 1
+          fi
+          printf 'Patched Orca source reconstruction archives for MakerVault 2.5.0-mv1 and 2.5.3-mv1. See the review record for dependency source and build/install information.\n\nReview: %s\nSource review run: https://github.com/%s/actions/runs/%s\n' "$REVIEW_RECORD" "$GITHUB_REPOSITORY" "$RUN_ID" > notes.md
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Reviewed Orca source archives" --notes-file notes.md --latest=false \
+            review-2.5.0/*.tar.gz review-2.5.0/*.sha256 review-2.5.3/*.tar.gz review-2.5.3/*.sha256
+          # Link the durable source offer from the already published 2.5.3
+          # binary release. Never overwrite the original binary notes/assets.
+          binary_tag=orcaslicer-2.5.3-mv1
+          gh release view "$binary_tag" --repo "$GITHUB_REPOSITORY" --json body -q .body > binary-notes.md
+          source_url="https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
+          if ! grep -Fq "$source_url" binary-notes.md; then
+            printf '\n\n### Source and third-party notices\nReviewed Orca 2.5.3 source and verified source archive checksums: %s\nSee the review record for dependency correspondence and build/install details.\n' "$source_url" >> binary-notes.md
+            gh release edit "$binary_tag" --repo "$GITHUB_REPOSITORY" --notes-file binary-notes.md
+          fi
+
+            fi
+            mkdir -p "$dir/ubuntu"
+            tar -xf "$dir/$archive" -C "$dir/ubuntu" ./external-sources/ubuntu
+            (
+              cd "$dir/ubuntu/external-sources/ubuntu"
+              sha256sum -c SHA256SUMS
+            )
             case "$version" in
               2.5.0)
                 grep -Fx 'upstream=40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19' "$dir/identity.txt"
