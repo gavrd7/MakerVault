@@ -9,6 +9,7 @@ on:
       - 'scripts/audit_orca_binary_elf.py'
       - 'scripts/orca_binary_manifest_report.py'
       - 'scripts/orca_runtime_package_match.py'
+      - 'scripts/orca_elf_build_ids.py'
 
 permissions:
   contents: read
@@ -76,6 +77,11 @@ jobs:
               test -s "../evidence/$version-host-package-matches.tsv"
               echo "Exact host package matches for Orca $version:"
               cat "../evidence/$version-host-package-matches.tsv"
+              # Build IDs and compiler comments can identify provenance even
+              # when otherwise similar binaries have different SHA-256 values.
+              python3 ../scripts/orca_elf_build_ids.py squashfs-root \
+                "../evidence/$version-elf-build-identities.tsv"
+              test -s "../evidence/$version-elf-build-identities.tsv"
               test -s "../evidence/$version-elf-needed.txt"
               test -s "../evidence/$version-file-list.txt"
               test -s "../evidence/$version-library-and-notice-digests.txt"
