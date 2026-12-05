@@ -96,6 +96,13 @@ def audit_anycubic_painted_modifier_model(gcode, project):
             previous = last_e.get(active, 0.)
             delta = values["E"] - previous if absolute_e else values["E"]
             last_e[active] = values["E"] if absolute_e else previous + values["E"]
+            # The global material checker requires the requested tools but
+            # does not reject additional depositing tools. Extra-tool purge
+            # outside the model or stationary extrusion is still unsafe on
+            # a two-material candidate (and must not imply ACE routing).
+            if delta > 1e-6 and active not in counted:
+                raise WorkerError(
+                    "Unexpected native tool deposited during painted modifier slicing.")
             if (op not in ("G1", "G01") or delta <= 1e-6
                     or any(old[k] is None or xyz[k] is None for k in xyz)
                     or old["X"] == xyz["X"] and old["Y"] == xyz["Y"]):
