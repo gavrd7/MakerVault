@@ -1224,6 +1224,10 @@ def process_queued_job(job_id):
                              and isinstance(plate,list) and 1 <= len(plate) <= 200
                              and any(isinstance(row, dict) and (row.get("colour_paint") or {}).get("regions")
                                      for row in plate))
+        from .slicer_modifier_volumes import eligible_anycubic_painted_region
+        anycubic_painted_region = eligible_anycubic_painted_region(
+            plate, engine=job.engine, version=job.engine_version,
+            settings=job.settings or {})
         stage = "verifying independent modifier and negative-volume coverage"
         try:
             assert_native_plate_volume_coverage(plate, job.settings or {})
@@ -1280,16 +1284,28 @@ def process_queued_job(job_id):
                 model = build_prusa_native_3mf(source_models, bed_width=width, bed_depth=depth)
                 model_format = "3mf"
             elif has_native_modifiers and not snapmaker_painted:
-                if is_multi_test:
+                width, depth = trusted_plate_dimensions(job.printer_profile)
+                if is_multi_test and not anycubic_painted_region:
                     raise SlicerExecutionError(
                         "Native modifier and multi-material combinations require separate real-binary acceptance.")
-                stage = "assembling non-printing native modifier components"
-                from .slicer_modifier_3mf import export_modifier_3mf_fixture
-                width, depth = trusted_plate_dimensions(job.printer_profile)
-                # Every parent source is already owner-scoped and SHA-checked
-                # above. Do not load an arbitrary 3MF from the browser.
-                model = export_modifier_3mf_fixture(
-                    source_models, bed_width=width, bed_depth=depth)
+                if anycubic_painted_region:
+                    # Reuse the owner-scoped two-tool native material exporter:
+                    # it already carries painted base facets and signed native
+                    # region component metadata. Never fabricate T0/T1 bindings.
+                    stage = "assembling audited Anycubic painted native region"
+                    material_result = prepare_job_multimaterial(
+                        job, source_models, bed_width=width, bed_depth=depth)
+                    if (len(material_result["filament_profiles"]) != 2
+                            or set(material_result["expected_tools"]) != {0, 1}):
+                        raise SlicerExecutionError(
+                            "Anycubic painted regions require exactly two bound native materials.")
+                    model = material_result["model_3mf"]
+                else:
+                    stage = "assembling non-printing native modifier components"
+                    from .slicer_modifier_3mf import export_modifier_3mf_fixture
+                    # Every source remains owner-scoped and SHA-verified.
+                    model = export_modifier_3mf_fixture(
+                        source_models, bed_width=width, bed_depth=depth)
                 model_format = "3mf"
             elif is_multi_test:
                 stage = "preparing the native multi-filament test plate"
@@ -1810,7 +1826,9 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "This Anycubic version has not passed native qualification "
                     "for the requested painting, layers or modifier features.")
-            if has_native_modifiers and (is_multi_test or len(plate or []) != 1):
+            if has_native_modifiers and (
+                    (is_multi_test and not anycubic_painted_region)
+                    or len(plate or []) != 1):
                 raise SlicerExecutionError(
                     "Anycubic combined multi-tool/composite modifier projects require separate qualification.")
         elif job.engine == "anycubicslicernext" and is_multi_test:
@@ -1835,6 +1853,7 @@ def process_queued_job(job_id):
                                      job.engine == "crealityprint"),
             native_modifier_project=has_native_modifiers and not snapmaker_painted and job.engine != "prusaslicer",
             anycubic_native_project=(job.engine == "anycubicslicernext" and model_format == "3mf"),
+            anycubic_painted_region_project=anycubic_painted_region,
             anycubic_region_seam_project=(job.engine == "anycubicslicernext"
                 and has_native_modifiers and any(
                     (row.get("seam_paint") or {}).get("regions")
