@@ -76,7 +76,7 @@ def download_official_anycubic_deb(release, destination, progress):
     """Download only the exact APT-indexed vendor DEB, hash before staging."""
     if (not isinstance(release, dict) or release.get("source") != "official-anycubic-apt"
             or release.get("engine") != "anycubicslicernext"
-            or not isinstance(release.get("asset_size"), int)
+            or type(release.get("asset_size")) is not int
             or not 0 < release["asset_size"] <= MAX_DOWNLOAD
             or not isinstance(release.get("bundle_sha256"), str)
             or not re.fullmatch(r"[a-f0-9]{64}", release["bundle_sha256"])):
@@ -120,7 +120,7 @@ def copy_verified_official_anycubic_cache(release, cache_dir, destination, progr
     if (not isinstance(release, dict)
             or release.get("source") != "official-anycubic-apt"
             or release.get("engine") != "anycubicslicernext"
-            or not isinstance(release.get("asset_size"), int)
+            or type(release.get("asset_size")) is not int
             or not 0 < release["asset_size"] <= MAX_DOWNLOAD
             or not isinstance(release.get("bundle_sha256"), str)
             or not re.fullmatch(r"[a-f0-9]{64}", release["bundle_sha256"])):
