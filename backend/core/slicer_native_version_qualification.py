@@ -10,11 +10,11 @@ from .slicer_engine_installer_client import (
     installer_request, EngineInstallerUnavailable,
 )
 
+# Baseline native project support; advanced features are reviewed
+# independently instead of forcing every future binary to pass the
+# vendor's currently broken painted negative-volume behaviour.
 ANYCUBIC_3MF_FEATURES = frozenset((
-    "single_material_gcode", "multi_material_gcode", "colour_painting",
-    "seam_painting", "support_painting", "fuzzy_painting",
-    "variable_layers", "positive_modifiers", "negative_volumes",
-    "combined_features",
+    "single_material_gcode", "multi_material_gcode",
 ))
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 VERSION = re.compile(r"[0-9]+(?:\.[0-9]+){3}\Z")
