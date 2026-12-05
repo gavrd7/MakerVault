@@ -45,6 +45,10 @@ class ReviewedNativePromotionTests(TestCase):
         suites = {
             "anycubic-kobra-x-worker-stl": True,
             "anycubic-kobra-x-3mf": True,
+            # The official 3MF suite alone proves only basic material output.
+            # Colour painting needs an independent native facet-effect proof.
+            "anycubic-colour-facets": True,
+            "anycubic-painted-negative-cutout": False,
         }
         return {
             "qualification": native_suite_receipt(
@@ -69,6 +73,8 @@ class ReviewedNativePromotionTests(TestCase):
                 result = promote_reviewed_suite_evidence(
                     store, report, reviewed=True)
             self.assertEqual(result["features"]["colour_painting"], "passed")
+            self.assertEqual(result["features"]["negative_volumes"], "failed")
+            self.assertEqual(result["features"]["combined_features"], "not_tested")
             self.assertEqual(result["features"]["flush_volume_effect"], "not_tested")
             self.assertFalse(result["complete_feature_parity"])
             self.assertEqual(
