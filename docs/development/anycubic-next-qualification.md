@@ -83,6 +83,34 @@ legitimately slice a validated plain multi-material plate after its
 own approved evidence, without the UI or worker claiming that a
 negative cutter or 16-tool physical ACE mapping functions.
 
+### Painted negative cutter: root-cause isolation (5 December 2026)
+
+Upstream Anycubic still recognises the Orca-family
+`negative_part` volume subtype (`src/libslic3r/Model.cpp`).
+The earlier **painted** negative cutout probe was being rejected by
+MakerVault's own strict `validate_modifier_fixture_3mf` guard *before the
+slicer started*. This was not evidence that Anycubic's slicer fails
+native negative cutting. In contrast, an unpainted negative with seam
+painting already passed software-only cutout G-code testing.
+
+The diagnostic now has a distinct `painted_negative_probe` flag and
+`anycubic-painted-negative-probe.marker` requiring the fixed bytes
+`probe-v1`, in addition to the original research-only two-colour
+modifier marker. This cannot be selected by normal worker requests.
+It authorises exactly one painted printable + one unconfigured native
+`negative_part` in the **research fixture only**. The converter
+retains the original painted facets and the nonprinting negative
+component. The native CLI must still deposit two colours on the
+source model *and* deposit no material inside the target cutout.
+A passing cutout diagnostic is therefore meaningful G-code evidence
+rather than validation of an XML subtype alone.
+
+Until the native A/B completes successfully, the corresponding
+production mixed painting + negative-volume gate stays closed. An
+upstream Orca fork's support for the subtype does not establish that
+a particular version of Anycubic's binary honours it alongside
+multi-material painting.
+
 ### Native per-feature evidence cannot be inferred from a green 3MF CLI exit
 
 The official Anycubic Kobra X diagnostic now emits a separate, bounded
