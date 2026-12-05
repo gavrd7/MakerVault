@@ -10,6 +10,10 @@ on:
       - 'slicer_worker/Dockerfile.bundle'
       - 'slicer_worker/Dockerfile.bundle.dockerignore'
       - 'scripts/check_slicer_license_assets.py'
+      - 'frontend/public/slicer-engines/**'
+      - 'frontend/public/slicer-bed-art/**'
+      - 'frontend/src/assets/slicer-fonts/**'
+      - 'THIRD_PARTY_NOTICES.md'
       - '.github/workflows/slicer-license-packaging.yml'
   workflow_dispatch:
 
