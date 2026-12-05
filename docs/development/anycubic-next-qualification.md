@@ -26,6 +26,34 @@ combination only when the user explicitly selects
 `enable_prime_tower=0` in the native process overrides. It does not
 automatically disable the tower or generalize to future binaries.
 
+### Future-version partial feature approval and independent runtime gates
+
+A reviewed official release no longer needs to pass the upstream's broken
+painted-negative cutout merely to admit **basic two-to-four-tool native 3MF**.
+Its minimal exact active executable receipt must show both
+`single_material_gcode` and `multi_material_gcode` passed. This does
+**not** permit arbitrary features: the isolated worker inspects the
+already validated **source-generated** 3MF for paint attributes, native
+variable-layer metadata and positive/negative parts, and independently
+requires each corresponding verified feature. Two or more advanced
+controls require a separate `combined_features=passed` receipt as well.
+This is source-derived qualification, not a browser-provided flag, and
+cannot authorize external project uploads or physical ACE routing.
+
+The Django backend uses the same minimal native-3MF baseline for future
+versions. Regional volume submission separately requires a reviewed
+`positive_modifiers` or `negative_volumes` feature, as appropriate,
+and composite multi-model modifier admission remains restricted by its
+own tested native-version list. Actual runtime hash, installer status and
+worker validator checks still independently fail closed. Existing pinned
+2.0.0.7 behaviour is retained, including blocked combinations.
+
+This removes an artificial **version-update dependency**, not an
+unverified capability restriction: official version 2.0.0.8 could
+legitimately slice a validated plain multi-material plate after its
+own approved evidence, without the UI or worker claiming that a
+negative cutter or 16-tool physical ACE mapping functions.
+
 ### Native per-feature evidence cannot be inferred from a green 3MF CLI exit
 
 The official Anycubic Kobra X diagnostic now emits a separate, bounded
