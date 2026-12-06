@@ -2319,7 +2319,7 @@ def profile_plate(request, profile_id):
         geometry["artwork_url"] = reverse(
             "api-slicer-profile-artwork", kwargs={"profile_id": profile.pk}
         )
-        geometry["artwork_source"] = "Imported official OrcaSlicer profile"
+        geometry["artwork_source"] = profile.provenance
     if official_bed_model_source(profile):
         geometry["bed_model_url"] = reverse(
             "api-slicer-profile-bed-model", kwargs={"profile_id": profile.pk}
@@ -2332,14 +2332,14 @@ def profile_plate(request, profile_id):
 def profile_artwork(request, profile_id):
     """Serve only vetted same-origin artwork associated with an owned profile."""
     profile = SlicerProfile.objects.filter(
-        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"], kind="printer",
+        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer", "anycubicslicernext"], kind="printer",
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned native printer profile not found.", 404)
     raw = cached_official_artwork(profile)
     if raw is None:
         return _error("Native artwork unavailable; use the MakerVault plate.", 404)
-    response = HttpResponse(raw, content_type="image/svg+xml")
+    response = HttpResponse(raw, content_type="image/png" if raw.startswith(b"\x89PNG\r\n\x1a\n") else "image/svg+xml")
     response["X-Content-Type-Options"] = "nosniff"
     response["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
     response["Cache-Control"] = "private, max-age=3600"
@@ -2352,7 +2352,7 @@ def profile_bed_model(request, profile_id):
     """Serve a bounded, validated native STL underneath the interactive bed."""
     profile = SlicerProfile.objects.filter(
         pk=profile_id, owner=request.user,
-        engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"], kind="printer",
+        engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer", "anycubicslicernext"], kind="printer",
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned native printer profile not found.", 404)
