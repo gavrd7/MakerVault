@@ -186,3 +186,35 @@ class SlicerBedArtworkTests(SimpleTestCase):
         self.assertEqual(_verify_svg(svg), svg)
         with self.assertRaises(ValueError):
             _verify_svg(b'<svg xmlns="http://www.w3.org/2000/svg" xml:base="https://example.com"/>')
+
+    @patch("core.slicer_bed_artwork.default_storage")
+    @patch("core.slicer_bed_artwork.requests.get")
+    @patch("core.slicer_bed_artwork._inspect_source")
+    def test_cache_hit_revalidates_and_invalid_cache_is_replaced(self, inspect, get, storage):
+        from io import BytesIO
+        from core.slicer_bed_artwork import cached_official_artwork
+        inspect.return_value = {"bed_texture": "bed.svg"}
+        good = b'<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>'
+        storage.exists.return_value = True
+        storage.open.return_value = BytesIO(good)
+        self.assertEqual(cached_official_artwork(self.profile), good)
+        get.assert_not_called()
+        storage.open.return_value = BytesIO(b"malformed")
+        get.return_value.status_code = 200
+        get.return_value.headers = {}
+        get.return_value.iter_content.return_value = [good]
+        self.assertEqual(cached_official_artwork(self.profile), good)
+        storage.delete.assert_called_once()
+        storage.save.assert_called_once()
+        self.assertFalse(get.call_args.kwargs["allow_redirects"])
+
+    @patch("core.slicer_bed_artwork.default_storage")
+    @patch("core.slicer_bed_artwork.requests.get")
+    @patch("core.slicer_bed_artwork._inspect_source")
+    def test_missing_asset_never_populates_cache(self, inspect, get, storage):
+        from core.slicer_bed_artwork import cached_official_artwork
+        inspect.return_value = {"bed_texture": "bed.svg"}
+        storage.exists.return_value = False
+        get.return_value.status_code = 404
+        self.assertIsNone(cached_official_artwork(self.profile))
+        storage.save.assert_not_called()
