@@ -238,3 +238,20 @@ class SlicerBedArtworkTests(SimpleTestCase):
         Image.new("1", (8193, 1)).save(stream, format="PNG")
         with self.assertRaises(ValueError):
             _verify_png(stream.getvalue())
+
+    @patch("core.slicer_bed_artwork._get_json")
+    @patch("core.slicer_bed_artwork.resolved_native_profile")
+    def test_elegoo_model_manifest_accepts_upstream_plus_and_parentheses(self, resolve, get):
+        self.profile.engine = "elegooslicer"
+        self.profile.engine_version = "1.5.3.5"
+        self.profile.provenance = "elegooofficial/ElegooSlicer@v1.5.3.5/Afinia/machine/Afinia H+1(HS) (0.4 nozzle).json"
+        resolve.return_value = b'{"printer_model":"Afinia H+1(HS)"}'
+        def source(url, max_bytes):
+            if url.endswith("/Afinia.json"):
+                return {"machine_model_list":[{"name":"Afinia H+1(HS)","sub_path":"machine/Afinia H+1(HS).json"}]}, b""
+            self.assertTrue(url.endswith("/Afinia/machine/Afinia H+1(HS).json"))
+            return {"type":"machine_model","name":"Afinia H+1(HS)","bed_texture":"bed.svg"}, b""
+        get.side_effect = source
+        _official_machine_model.cache_clear()
+        self.addCleanup(_official_machine_model.cache_clear)
+        self.assertTrue(official_artwork_source(self.profile)[0].endswith("/Afinia/bed.svg"))
