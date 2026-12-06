@@ -7,6 +7,8 @@ No external URLs from imported profiles are followed.
 """
 import hashlib
 import json
+from io import BytesIO
+from PIL import Image
 import re
 from configparser import ConfigParser, Error as ConfigError
 from functools import lru_cache
@@ -18,6 +20,8 @@ from django.core.files.storage import default_storage
 
 from .slicer_official_profiles import VENDORS as ORCA_VENDORS
 from .slicer_creality_official_profiles import VENDORS as CREALITY_VENDORS
+from .slicer_elegoo_official_profiles import SOURCE as ELEGOO_SOURCE, VENDORS as ELEGOO_VENDORS
+from .slicer_official_release_resolver import resolve_official_release
 from .slicer_mesh import inspect_stl, MeshInspectionError
 from .slicer_profile_lineage import _inspect_source
 from .slicer_native_resolution import resolved_native_profile
@@ -34,6 +38,7 @@ SOURCES = {
     "crealityprint": ("CrealityOfficial/CrealityPrint", CREALITY_VENDORS),
     "bambustudio": ("bambulab/BambuStudio", ("BBL",)),
     "prusaslicer": ("prusa3d/PrusaSlicer", ("PrusaResearch",)),
+    "elegooslicer": (ELEGOO_SOURCE, ELEGOO_VENDORS),
     "snapmakerorca": ("Snapmaker/OrcaSlicer", ("Snapmaker",)),
 }
 _VERSION = re.compile(r"^v?([0-9]+(?:\.[0-9]+){1,3})$")
@@ -92,7 +97,7 @@ def _official_machine_model(source, ref, vendor, model):
         row["sub_path"] for row in records
         if isinstance(row, dict) and row.get("name") == model
         and isinstance(row.get("sub_path"), str)
-        and re.fullmatch(r"machine/[A-Za-z0-9_. -]+\.json", row["sub_path"])
+        and re.fullmatch(r"machine/(?:[A-Za-z0-9_ -]+/){0,2}[A-Za-z0-9_. -]+\.json", row["sub_path"])
     ]
     if len(matches) != 1:
         return None
@@ -123,6 +128,14 @@ def official_asset_source(profile, kind="texture"):
         return None
     version = match.group(1)
     ref = ("version_" if profile.engine == "prusaslicer" else "v") + version
+    if profile.engine == "elegooslicer":
+        try:
+            release = resolve_official_release(profile.engine, profile.engine_version)
+        except OfficialProfileError:
+            return None
+        if release.source != source:
+            return None
+        ref = release.ref
     if profile.engine == "prusaslicer":
         provenance = re.fullmatch(
             re.escape(source) + "@" + re.escape(ref) +
@@ -132,7 +145,7 @@ def official_asset_source(profile, kind="texture"):
     else:
         provenance = re.fullmatch(
             re.escape(source) + "@" + re.escape(ref) +
-            r"/([A-Za-z0-9_-]+)/machine/([A-Za-z0-9_. -]+\.json)",
+            r"/([A-Za-z0-9_ -]+)/machine/((?:[A-Za-z0-9_ -]+/){0,2}[A-Za-z0-9_. -]+\.json)",
             str(profile.provenance or ""),
         )
     if not provenance or provenance.group(1) not in vendors:
@@ -140,7 +153,7 @@ def official_asset_source(profile, kind="texture"):
     try:
         if profile.engine == "orcaslicer":
             data = _inspect_source(profile)
-        elif profile.engine == "crealityprint":
+        elif profile.engine in ("crealityprint", "elegooslicer"):
             data = json.loads(resolved_native_profile(profile))
         else:
             data = _owned_profile_data(profile)
@@ -153,13 +166,15 @@ def official_asset_source(profile, kind="texture"):
             filename = json.loads(resolved_native_profile(profile)).get(key)
         except (SlicerProfileError, ValueError, UnicodeDecodeError, OSError):
             return None
-    if not filename and profile.engine in ("orcaslicer", "crealityprint", "bambustudio"):
+    if not filename and profile.engine in ("orcaslicer", "crealityprint", "bambustudio", "elegooslicer"):
         model = data.get("printer_model")
         if isinstance(model, str) and 0 < len(model) <= 200:
             model_data = _official_machine_model(source, ref, provenance.group(1), model)
             if model_data is not None:
                 filename = model_data.get(key)
     extension = ".svg" if kind == "texture" else ".stl"
+    if kind == "texture" and profile.engine == "elegooslicer" and isinstance(filename, str) and filename.lower().endswith(".png"):
+        extension = ".png"
     if not isinstance(filename, str) or not _ASSET_PATH.fullmatch(filename) or not filename.lower().endswith(extension):
         return None
     # No file paths, percent escapes, query strings, or user-provided hosts.
@@ -213,6 +228,21 @@ def _verify_svg(raw):
     return raw
 
 
+def _verify_png(raw):
+    if not raw or len(raw) > MAX_ARTWORK_BYTES:
+        raise ValueError("Native PNG exceeds size limit.")
+    try:
+        with Image.open(BytesIO(raw)) as img:
+            if img.format != "PNG" or img.width * img.height > 4096 * 4096:
+                raise ValueError("Invalid native PNG dimensions or format.")
+            img.verify()
+        with Image.open(BytesIO(raw)) as img:
+            img.load()
+    except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise ValueError("Invalid native PNG.") from exc
+    return raw
+
+
 def _verify_stl(raw):
     if not raw or len(raw) > MAX_BED_MODEL_BYTES:
         raise ValueError("Bed-model STL is empty or exceeds the size limit.")
@@ -232,7 +262,7 @@ def cached_official_asset(profile, kind="texture"):
         return None
     url, name = source
     limit = MAX_ARTWORK_BYTES if kind == "texture" else MAX_BED_MODEL_BYTES
-    verify = _verify_svg if kind == "texture" else _verify_stl
+    verify = (_verify_png if name.endswith(".png") else _verify_svg) if kind == "texture" else _verify_stl
     if default_storage.exists(name):
         with default_storage.open(name, "rb") as stream:
             raw = stream.read(limit + 1)
@@ -243,7 +273,7 @@ def cached_official_asset(profile, kind="texture"):
     try:
         response = requests.get(
             url, timeout=(3, 12), stream=True, allow_redirects=False,
-            headers={"Accept": "image/svg+xml" if kind == "texture" else "model/stl",
+            headers={"Accept": ("image/png" if name.endswith(".png") else "image/svg+xml") if kind == "texture" else "model/stl",
                      "User-Agent": "MakerVault-BedArtwork/1"},
         )
         try:
