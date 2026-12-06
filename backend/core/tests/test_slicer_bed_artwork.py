@@ -143,3 +143,18 @@ class SlicerBedArtworkTests(SimpleTestCase):
         ):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
                 _verify_svg(payload)
+
+    @patch("core.slicer_bed_artwork.resolved_native_profile")
+    def test_installed_anycubic_cache_identity_includes_resolved_parent(self, resolve):
+        self.profile.engine = "anycubicslicernext"
+        self.profile.engine_version = "2.0.0.7"
+        self.profile.source_scope = "installed-official-anycubic@2.0.0.7/Anycubic"
+        self.profile.provenance = self.profile.source_scope + "/machine/Kobra.json"
+        self.profile.content_sha256 = "a" * 64
+        resolve.return_value = b'{"printer_model":"Kobra"}'
+        original = official_artwork_source(self.profile)
+        self.assertIsNotNone(original)
+        resolve.return_value = b'{"printer_model":"Kobra","bed_texture":"other.svg"}'
+        self.assertNotEqual(official_artwork_source(self.profile), original)
+        self.profile.engine_version = "2.0.0.8"
+        self.assertIsNone(official_artwork_source(self.profile))
