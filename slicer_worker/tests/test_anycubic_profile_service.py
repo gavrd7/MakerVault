@@ -118,3 +118,33 @@ class AnycubicInstalledProfileIPCTests(TestCase):
                 (machine / "model.json").write_text(json.dumps({"type":"machine_model","name":"Anycubic Kobra X","bed_texture":"../bed.svg"}))
                 with self.assertRaises(AnycubicBundleError):
                     read_installed_anycubic_catalogue(store, request)
+
+    def test_cross_vendor_discovery_and_artwork_stay_in_exact_manifest(self):
+        import base64
+        with TemporaryDirectory() as folder:
+            store, _ = self.prepare(folder)
+            root = store / "versions/anycubicslicernext/2.0.0.7/resources/profiles"
+            vendor = root / "Creality"
+            machine = vendor / "machine"
+            machine.mkdir(parents=True)
+            data = {"name":"Creality K1 0.4 nozzle", "printer_model":"Creality K1"}
+            raw = json.dumps(data).encode()
+            (machine / "K1.json").write_bytes(raw)
+            (machine / "model.json").write_text(json.dumps({"name":"Creality K1","type":"machine_model","bed_texture":"K1.svg"}))
+            (vendor / "K1.svg").write_bytes(b"official artwork")
+            (root / "Creality.json").write_text(json.dumps({"name":"Creality",
+                "machine_list":[{"name":data["name"],"sub_path":"machine/K1.json"}],
+                "machine_model_list":[{"name":"Creality K1","sub_path":"machine/model.json"}]}))
+            (root / "Alias").symlink_to(vendor, target_is_directory=True)
+            (root / "Alias.json").write_text((root / "Creality.json").read_text())
+            base = {"engine":"anycubicslicernext","version":"2.0.0.7","kind":"printer"}
+            with patch("slicer_worker.anycubic_profile_service._approved_versions", return_value=[{"version":"2.0.0.7"}]):
+                self.assertEqual(read_installed_anycubic_catalogue(store,{**base,"action":"vendors"})["vendors"], ["Anycubic","Creality"])
+                result = read_installed_anycubic_catalogue(store,{**base,"action":"search","vendor":"Creality"})
+                self.assertEqual(result["total_matches"],1)
+                request = {**base,"action":"artwork","asset_kind":"texture","vendor":"Creality",
+                           "name":data["name"],"sub_path":"machine/K1.json","sha256":hashlib.sha256(raw).hexdigest()}
+                self.assertEqual(base64.b64decode(read_installed_anycubic_catalogue(store,request)["base64"]), b"official artwork")
+                for bad in ("Anycubic","Alias","../Creality"):
+                    with self.assertRaises(AnycubicBundleError):
+                        read_installed_anycubic_catalogue(store,{**request,"vendor":bad})
