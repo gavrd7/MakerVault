@@ -37,11 +37,14 @@ class CommunityEvidenceTests(unittest.TestCase):
             tower_flush_research={key: False for key in TOWER_FLUSH_RESEARCH_KEYS})).encode()
 
     def assemble(self, **overrides):
-        return assemble_community_evidence(
-            overrides.get("candidate", self.candidate),
-            self.feature, self.effect, self.extended,
-            provider="MineTech13/anycubic-slicer-next", archive_sha=self.arch,
-            worker_passed=overrides.get("worker_passed", True))
+        from unittest.mock import patch
+        with patch.dict("slicer_worker.anycubic_community_policy.REVIEWED_NATIVE_ELF",
+                        {("MineTech13/anycubic-slicer-next", "2.0.0.7"): "b"*64}):
+            return assemble_community_evidence(
+                overrides.get("candidate", self.candidate),
+                self.feature, self.effect, self.extended,
+                provider="MineTech13/anycubic-slicer-next", archive_sha=self.arch,
+                worker_passed=overrides.get("worker_passed", True))
 
     def test_source_specific_failure_receipts(self):
         report = self.assemble()

@@ -176,7 +176,10 @@ class ReviewedNativePromotionTests(TestCase):
                 "payload_manifest_sha256": manifest,
                 "installation_approved": False,
             }
-            with patch("slicer_worker.native_suite_promotion.installed_versions",
+            with patch.dict("slicer_worker.anycubic_community_policy.REVIEWED_NATIVE_ELF",
+                            {("MineTech13/anycubic-slicer-next", "2.0.0.7"):
+                             report["source_binary_sha256"]}), patch(
+                       "slicer_worker.native_suite_promotion.installed_versions",
                        return_value={"anycubicslicernext": [{
                            "version": "2.0.0.7", "binary_sha256": digest}]}):
                 result = promote_reviewed_suite_evidence(store, report, reviewed=True)

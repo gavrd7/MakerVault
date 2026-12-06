@@ -7,7 +7,7 @@ comprehensive feature fixture. No live engine-store mutation occurs here.
 import json
 from pathlib import Path
 
-from slicer_worker.anycubic_community_policy import REVIEWED_ARCHIVES
+from slicer_worker.anycubic_community_policy import REVIEWED_ARCHIVES, REVIEWED_NATIVE_ELF
 from slicer_worker.anycubic_feature_suite_report import parse_feature_report
 from slicer_worker.anycubic_native_effects import parse_effect_report
 from slicer_worker.anycubic_offline_readiness import parse_extended_report
@@ -26,8 +26,10 @@ def assemble_community_evidence(candidate, feature_raw, effect_raw, extended_raw
     if not isinstance(version, str) or REVIEWED_ARCHIVES.get(
             (provider, version), (None,))[0] != archive_sha:
         raise ValueError("Community research archive does not match reviewed source.")
-    if candidate.get("archive_sha256") != archive_sha:
-        raise ValueError("Community stage archive identity differs.")
+    if (candidate.get("archive_sha256") != archive_sha
+            or candidate.get("native_elf_sha256") != REVIEWED_NATIVE_ELF.get(
+                (provider, version))):
+        raise ValueError("Community stage archive or native ELF identity differs.")
     staged = candidate.get("staged_files")
     digest = candidate.get("launcher_sha256")
     if (not isinstance(staged, dict) or not isinstance(digest, str)

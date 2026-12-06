@@ -125,13 +125,16 @@ class AnycubicPublisherNativeIdentityTests(TestCase):
                     inspect_tree(runtime, "2.0.0.7")["files"]),
             }
             (root / "anycubic-origin.json").write_text(json.dumps(data))
-            self.assertTrue(verify_anycubic_native_elf(
-                folder, "2.0.0.7", wrapper, digest_file=digest_file))
-            (runtime / "lib/extra.so").write_bytes(b"replaced")
-            self.assertFalse(verify_anycubic_native_elf(
-                folder, "2.0.0.7", wrapper, digest_file=digest_file))
-            (runtime / "lib/extra.so").unlink()
-            (root / "anycubic-origin.json").write_text(json.dumps({
-                **data, "archive_sha256": "a"*64}))
-            self.assertFalse(verify_anycubic_native_elf(
-                folder, "2.0.0.7", wrapper, digest_file=digest_file))
+            with patch.dict("slicer_worker.anycubic_community_policy.REVIEWED_NATIVE_ELF",
+                            {("MineTech13/anycubic-slicer-next", "2.0.0.7"):
+                             data["native_elf_sha256"]}):
+                self.assertTrue(verify_anycubic_native_elf(
+                    folder, "2.0.0.7", wrapper, digest_file=digest_file))
+                (runtime / "lib/extra.so").write_bytes(b"replaced")
+                self.assertFalse(verify_anycubic_native_elf(
+                    folder, "2.0.0.7", wrapper, digest_file=digest_file))
+                (runtime / "lib/extra.so").unlink()
+                (root / "anycubic-origin.json").write_text(json.dumps({
+                    **data, "archive_sha256": "a"*64}))
+                self.assertFalse(verify_anycubic_native_elf(
+                    folder, "2.0.0.7", wrapper, digest_file=digest_file))
