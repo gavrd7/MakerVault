@@ -37,3 +37,18 @@ compatibility with object layer schedules; see
 [OrcaSlicer #11648](https://github.com/OrcaSlicer/OrcaSlicer/issues/11648)
 and [#16938](https://github.com/OrcaSlicer/OrcaSlicer/issues/16938).
 Those upstream fixes must not be assumed present in Anycubic's repackaged ELF.
+
+## Distinguishing proven combinations from blanket combined parity
+
+The native 2.0.0.7 diagnostic proves ten explicit **single-source model**
+colour/semantic/variable-layer shapes and two independent two-material painted
+modifier tests. MakerVault assigns those supported shapes separate evidence
+categories: `semantic_paint_combinations`, `painted_positive_region`, and
+`painted_negative_region`. Backend and worker derive admission from the
+actual requested objects and source 3MF, respectively. They do **not** infer
+general `combined_features` from these observations. Other multi-model,
+multi-volume, different-layer/tower and arbitrary mixed-feature projects still
+require their own native G-code test. The semantic-combination receipt is
+not activated for the pinned 2.0.0.7 source until the new suite artifact is
+reviewed and committed to its exact-source allowlist. The paired painted
+positive/negative tests were already present in the reviewed pinned suite.

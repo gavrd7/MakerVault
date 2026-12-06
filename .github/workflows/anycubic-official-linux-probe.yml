@@ -148,6 +148,10 @@ jobs:
         env:
           PYTHONPATH: .
         run: python3 scripts/audit_anycubic_community_artwork.py
+      - name: Publish exact-source offline parity and installation evidence
+        env:
+          PYTHONPATH: .
+        run: python3 scripts/summarize_anycubic_community_review.py
       - name: Retain source-specific research evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -137,6 +137,9 @@ def accept(archive, evidence, output):
                 {"single_material_gcode", "multi_material_gcode"}):
             raise ValueError("Approved exact-native software features were not admitted.")
         if installed_native_features_pass(
+                store, configured, "anycubicslicernext", VERSION, {"combined_features"}):
+            raise ValueError("Unverified native feature combinations were admitted.")
+        if installed_native_features_pass(
                 store, configured, "anycubicslicernext", VERSION, {"printer_submission"}):
             raise ValueError("Community package incorrectly permits physical submission.")
 
