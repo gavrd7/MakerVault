@@ -97,7 +97,7 @@ def _official_machine_model(source, ref, vendor, model):
         row["sub_path"] for row in records
         if isinstance(row, dict) and row.get("name") == model
         and isinstance(row.get("sub_path"), str)
-        and re.fullmatch(r"machine/(?:[A-Za-z0-9_ -]+/){0,2}[A-Za-z0-9_. -]+\.json", row["sub_path"])
+        and re.fullmatch(r"machine/(?:[A-Za-z0-9_ +()-]+/){0,2}[A-Za-z0-9_. +()-]+\.json", row["sub_path"])
     ]
     if len(matches) != 1:
         return None
@@ -145,7 +145,7 @@ def official_asset_source(profile, kind="texture"):
     else:
         provenance = re.fullmatch(
             re.escape(source) + "@" + re.escape(ref) +
-            r"/([A-Za-z0-9_ -]+)/machine/((?:[A-Za-z0-9_ -]+/){0,2}[A-Za-z0-9_. -]+\.json)",
+            r"/([A-Za-z0-9_ -]+)/machine/((?:[A-Za-z0-9_ +()-]+/){0,2}[A-Za-z0-9_. +()-]+\.json)",
             str(profile.provenance or ""),
         )
     if not provenance or provenance.group(1) not in vendors:
