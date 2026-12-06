@@ -143,3 +143,31 @@ class SlicerBedArtworkTests(SimpleTestCase):
         ):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
                 _verify_svg(payload)
+
+    @patch("core.slicer_bed_artwork._official_machine_model")
+    @patch("core.slicer_bed_artwork.resolved_native_profile")
+    def test_elegoo_nested_model_and_versioned_vendor(self, resolve, lookup):
+        self.profile.engine = "elegooslicer"
+        self.profile.engine_version = "1.5.3.4"
+        self.profile.provenance = (
+            "elegooofficial/ElegooSlicer@06333543f6298edd7783ccf75b7507949b1797ab/"
+            "Elegoo/machine/ECC2/Centauri 0.4 nozzle.json"
+        )
+        resolve.return_value = b'{"printer_model":"Centauri"}'
+        lookup.return_value = {"bed_texture": "bed.png", "bed_model": "bed.stl"}
+        self.assertTrue(official_artwork_source(self.profile)[0].endswith("/Elegoo/bed.png"))
+        self.assertTrue(official_bed_model_source(self.profile)[0].endswith("/Elegoo/bed.stl"))
+        self.profile.provenance = self.profile.provenance.replace("/Elegoo/", "/Creality/")
+        self.assertTrue(official_artwork_source(self.profile)[0].endswith("/Creality/bed.png"))
+        self.profile.provenance = self.profile.provenance.replace("06333543f6298edd7783ccf75b7507949b1797ab", "v1.5.3.5")
+        self.assertIsNone(official_artwork_source(self.profile))
+
+    def test_png_validation(self):
+        from io import BytesIO
+        from PIL import Image
+        from core.slicer_bed_artwork import _verify_png
+        stream = BytesIO()
+        Image.new("RGB", (16, 16)).save(stream, format="PNG")
+        self.assertEqual(_verify_png(stream.getvalue()), stream.getvalue())
+        with self.assertRaises(ValueError):
+            _verify_png(b"not an image")
