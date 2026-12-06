@@ -1225,12 +1225,26 @@ def _install_community_anycubic(op_id, release):
         digest = _sha256(launcher)
         if digest != candidate["launcher_sha256"]:
             raise ValueError("Community launcher changed after static staging.")
-        # Rehash the native file tree AFTER CLI execution: the untrusted process
-        # must not replace resources or libraries before publication.
+        # Publish worker-readable file modes before recording the installed
+        # manifest. The native ELF may require an explicit +x bit that is not
+        # present in the source archive; permission-only normalization must
+        # never invalidate the worker's subsequently rechecked identity.
+        make_runtime_worker_readable(
+            stage / "runtime", required_executables=("bin/AnycubicSlicerNext",))
         from .anycubic_community_inspection import native_manifest_sha256
-        payload_digest = native_manifest_sha256(inspect_tree(stage / "runtime", version)["files"])
-        if payload_digest != candidate["payload_manifest_sha256"]:
+        observed_files = inspect_tree(stage / "runtime", version)["files"]
+        source_files = candidate["staged_files"]
+        if set(observed_files) != set(source_files):
             raise ValueError("Community native files changed during CLI qualification.")
+        for name, entry in observed_files.items():
+            prior = source_files[name]
+            if (entry.get("sha256") != prior.get("sha256")
+                    or entry.get("size") != prior.get("size")
+                    or entry.get("link") != prior.get("link")
+                    or (entry.get("executable") != prior.get("executable")
+                        and name != "bin/AnycubicSlicerNext")):
+                raise ValueError("Community native files changed during CLI qualification.")
+        payload_digest = native_manifest_sha256(observed_files)
         (stage / "anycubic-origin.json").write_text(json.dumps({
             "source": "community-anycubic-appimage",
             "provider": release["provider"],
@@ -1247,8 +1261,6 @@ def _install_community_anycubic(op_id, release):
             "binary_sha256": digest,
         }, separators=(",", ":")), encoding="utf-8")
         write_qualification(stage, qualification_record(engine, version, digest, cli_passed=True))
-        make_runtime_worker_readable(
-            stage / "runtime", required_executables=("bin/AnycubicSlicerNext",))
         stage.chmod(0o755)
         os.rename(stage, target)
         stage = None
