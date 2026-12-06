@@ -6,6 +6,7 @@ The trusted installer records both identities at staging time.
 """
 import json
 from pathlib import Path
+from .anycubic_community_policy import REVIEWED_ARCHIVES
 import re
 
 HEX = re.compile(r"[a-f0-9]{64}\Z")
@@ -33,13 +34,34 @@ def verify_anycubic_native_elf(store, version, launcher, *, digest_file):
                 or not 0 < executable.stat().st_size <= 1024 * 1024 * 1024):
             return False
         metadata = json.loads(provenance.read_text(encoding="utf-8"))
-        if not isinstance(metadata, dict) or (
-                metadata.get("source") != "official-anycubic-apt"
+        if (not isinstance(metadata, dict)
                 or metadata.get("application_version") != version
                 or not isinstance(metadata.get("native_elf_sha256"), str)
-                or not HEX.fullmatch(metadata["native_elf_sha256"])
-                or not isinstance(metadata.get("package_sha256"), str)
-                or not HEX.fullmatch(metadata["package_sha256"])):
+                or not HEX.fullmatch(metadata["native_elf_sha256"])):
+            return False
+        if metadata.get("source") == "official-anycubic-apt":
+            if (not isinstance(metadata.get("package_sha256"), str)
+                    or not HEX.fullmatch(metadata["package_sha256"])):
+                return False
+        elif metadata.get("source") == "community-anycubic-appimage":
+            from .anycubic_community_inspection import inspect_tree, native_manifest_sha256
+            expected = REVIEWED_ARCHIVES.get((metadata.get("provider"), version))
+            if (expected is None
+                    or metadata.get("archive_sha256") != expected[0]
+                    or type(metadata.get("archive_size")) is not int
+                    or metadata.get("archive_size") != expected[1]
+                    or not isinstance(metadata.get("payload_manifest_sha256"), str)
+                    or not HEX.fullmatch(metadata["payload_manifest_sha256"])):
+                return False
+            try:
+                observed = inspect_tree(root / "runtime", version)
+                if (native_manifest_sha256(observed["files"])
+                        != metadata["payload_manifest_sha256"]
+                        or observed["native_elf_sha256"] != metadata["native_elf_sha256"]):
+                    return False
+            except (OSError, ValueError, RuntimeError):
+                return False
+        else:
             return False
         # Do not resolve the ELF through a symlink into a different runtime.
         if not executable.resolve(strict=True).is_relative_to(root.resolve(strict=True)):

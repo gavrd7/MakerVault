@@ -100,3 +100,33 @@ class AnycubicPublisherNativeIdentityTests(TestCase):
             binary.symlink_to(external)
             self.assertFalse(verify_anycubic_native_elf(
                 folder, "2.0.0.7", wrapper, digest_file=digest_file))
+
+    def test_reviewed_community_payload_bound_to_archive_and_files(self):
+        from slicer_worker.anycubic_community_inspection import inspect_tree, native_manifest_sha256
+        with TemporaryDirectory() as folder:
+            root, binary, wrapper, data = self.make_staged(folder)
+            runtime = root / "runtime"
+            for path in ("lib", "resources/profiles"):
+                (runtime / path).mkdir(parents=True)
+            (runtime / "resources/build-version.txt").write_text("2.0.0.7")
+            digest = "df56cbca6ff6a2b7c148b03e717e345ec2744285e4b841d7afc83ce8344ab5bf"
+            data = {
+                "source": "community-anycubic-appimage",
+                "provider": "MineTech13/anycubic-slicer-next",
+                "application_version": "2.0.0.7",
+                "native_elf_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+                "archive_sha256": digest, "archive_size": 144144888,
+                "payload_manifest_sha256": native_manifest_sha256(
+                    inspect_tree(runtime, "2.0.0.7")["files"]),
+            }
+            (root / "anycubic-origin.json").write_text(json.dumps(data))
+            self.assertTrue(verify_anycubic_native_elf(
+                folder, "2.0.0.7", wrapper, digest_file=digest_file))
+            (runtime / "lib/extra.so").write_bytes(b"replaced")
+            self.assertFalse(verify_anycubic_native_elf(
+                folder, "2.0.0.7", wrapper, digest_file=digest_file))
+            (runtime / "lib/extra.so").unlink()
+            (root / "anycubic-origin.json").write_text(json.dumps({
+                **data, "archive_sha256": "a"*64}))
+            self.assertFalse(verify_anycubic_native_elf(
+                folder, "2.0.0.7", wrapper, digest_file=digest_file))

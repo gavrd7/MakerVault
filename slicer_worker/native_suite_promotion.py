@@ -31,7 +31,10 @@ def promote_reviewed_suite_evidence(store, report, *, reviewed=False):
     if set(report) not in (
         {"qualification", "suite_results"},
         {"qualification", "suite_results", "source_binary_sha256",
-         "official_package_sha256", "installation_approved"}):
+         "official_package_sha256", "installation_approved"},
+        {"qualification", "suite_results", "source_binary_sha256",
+         "community_archive_sha256", "community_provider",
+         "payload_manifest_sha256", "installation_approved"}):
         raise ValueError("Unrecognized native suite review envelope.")
     candidate = report.get("qualification")
     suites = report.get("suite_results")
@@ -42,13 +45,18 @@ def promote_reviewed_suite_evidence(store, report, *, reviewed=False):
     expected = native_suite_receipt(engine, version, digest, suites)
     if candidate != expected:
         raise ValueError("Native suite evidence does not match tested feature categories.")
-    # An Anycubic review must be derived from its unchanged official vendor
-    # binary as well as the staged launcher identity.
+    # An Anycubic review must bind exactly one independently checked source.
+    official_envelope = {"qualification", "suite_results",
+                         "source_binary_sha256", "official_package_sha256",
+                         "installation_approved"}
+    community_envelope = {"qualification", "suite_results",
+                          "source_binary_sha256", "community_archive_sha256",
+                          "community_provider", "payload_manifest_sha256",
+                          "installation_approved"}
     if engine == "anycubicslicernext":
-        if set(report) != {"qualification", "suite_results",
-                          "source_binary_sha256", "official_package_sha256",
-                          "installation_approved"} or report["installation_approved"] is not False:
-            raise ValueError("Anycubic official vendor provenance is required.")
+        if (set(report) not in (official_envelope, community_envelope)
+                or report["installation_approved"] is not False):
+            raise ValueError("Anycubic exact distribution provenance is required.")
     elif set(report) != {"qualification", "suite_results"}:
         raise ValueError("Unexpected native source identity for this engine.")
 
@@ -79,14 +87,32 @@ def promote_reviewed_suite_evidence(store, report, *, reviewed=False):
             raise ValueError("Original official Anycubic package evidence is absent.")
         provenance = json.loads(origin.read_text(encoding="utf-8"))
         native_elf = base / "runtime/bin/AnycubicSlicerNext"
-        if (provenance.get("source") != "official-anycubic-apt"
-                or provenance.get("native_elf_sha256") != report["source_binary_sha256"]
-                or provenance.get("package_sha256") != report["official_package_sha256"]
+        if (provenance.get("native_elf_sha256") != report["source_binary_sha256"]
                 or provenance.get("application_version") != version
                 or native_elf.is_symlink() or not native_elf.is_file()
                 or not native_elf.resolve(strict=True).is_relative_to(base.resolve(strict=True))
                 or _sha256(native_elf) != provenance.get("native_elf_sha256")):
-            raise ValueError("Official native vendor executable provenance does not match.")
+            raise ValueError("Anycubic native vendor executable provenance does not match.")
+        if set(report) == official_envelope:
+            if (provenance.get("source") != "official-anycubic-apt"
+                    or provenance.get("package_sha256") != report["official_package_sha256"]):
+                raise ValueError("Official native vendor executable provenance does not match.")
+        else:
+            from .anycubic_community_policy import REVIEWED_ARCHIVES
+            from .anycubic_community_inspection import inspect_tree, native_manifest_sha256
+            approved = REVIEWED_ARCHIVES.get((report["community_provider"], version))
+            if (provenance.get("source") != "community-anycubic-appimage"
+                    or approved is None
+                    or report["community_archive_sha256"] != approved[0]
+                    or provenance.get("archive_sha256") != approved[0]
+                    or provenance.get("archive_size") != approved[1]
+                    or provenance.get("provider") != report["community_provider"]
+                    or provenance.get("payload_manifest_sha256") != report["payload_manifest_sha256"]):
+                raise ValueError("Reviewed community archive identity does not match.")
+            observed = inspect_tree(base / "runtime", version)
+            if (native_manifest_sha256(observed["files"]) != report["payload_manifest_sha256"]
+                    or observed["native_elf_sha256"] != report["source_binary_sha256"]):
+                raise ValueError("Reviewed community native payload was modified.")
 
     # Never turn a prior failed test into passed without explicit new suite
     # evidence for that feature. A new report may cover only some categories.

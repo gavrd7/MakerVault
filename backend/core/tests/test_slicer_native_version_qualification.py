@@ -22,8 +22,8 @@ def status(version="2.0.0.8", sha="a" * 64):
 
 
 class ReviewedAnycubicVersionTests(unittest.TestCase):
-    def test_legacy_native_version_unchanged(self):
-        self.assertTrue(anycubic_native_3mf_qualified("2.0.0.7", status={}))
+    def test_legacy_version_requires_exact_active_runtime(self):
+        self.assertFalse(anycubic_native_3mf_qualified("2.0.0.7", status={}))
         self.assertFalse(anycubic_native_3mf_qualified("../../tmp", status={}))
 
     def test_newer_version_needs_exact_active_sha_and_source_required_features(self):
@@ -46,7 +46,7 @@ class ReviewedAnycubicVersionTests(unittest.TestCase):
         self.assertFalse(anycubic_native_3mf_qualified("2.0.0.8", status=bad))
 
     def test_prime_tower_needs_independent_a_b_proof(self):
-        self.assertTrue(anycubic_native_prime_tower_qualified("2.0.0.7", status={}))
+        self.assertFalse(anycubic_native_prime_tower_qualified("2.0.0.7", status={}))
         approved = status()
         self.assertFalse(anycubic_native_prime_tower_qualified(
             "2.0.0.8", status=approved))

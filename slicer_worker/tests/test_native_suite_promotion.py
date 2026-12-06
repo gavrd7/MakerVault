@@ -138,3 +138,45 @@ class ReviewedNativePromotionTests(TestCase):
                     store, report, reviewed=True)
             self.assertEqual(result["features"]["single_material_gcode"], "passed")
             self.assertEqual(result["features"]["multi_material_gcode"], "not_tested")
+
+    def test_community_promotion_requires_matching_full_payload(self):
+        from slicer_worker.anycubic_community_inspection import inspect_tree, native_manifest_sha256
+        with TemporaryDirectory() as directory:
+            store = Path(directory)
+            root, digest = self.make_version(store, version="2.0.0.7")
+            native = root / "runtime/bin/AnycubicSlicerNext"
+            (root / "runtime/lib").mkdir()
+            (root / "runtime/resources/profiles").mkdir(parents=True)
+            (root / "runtime/resources/build-version.txt").write_text("2.0.0.7")
+            manifest = native_manifest_sha256(inspect_tree(root / "runtime", "2.0.0.7")["files"])
+            archive_sha = "df56cbca6ff6a2b7c148b03e717e345ec2744285e4b841d7afc83ce8344ab5bf"
+            (root / "anycubic-origin.json").write_text(json.dumps({
+                "source": "community-anycubic-appimage",
+                "provider": "MineTech13/anycubic-slicer-next",
+                "application_version": "2.0.0.7",
+                "native_elf_sha256": hashlib.sha256(native.read_bytes()).hexdigest(),
+                "archive_sha256": archive_sha, "archive_size": 144144888,
+                "payload_manifest_sha256": manifest,
+            }))
+            suites = {"anycubic-kobra-x-worker-stl": True,
+                      "anycubic-painted-negative-cutout": True,
+                      "anycubic-directional-flush": False}
+            report = {
+                "qualification": native_suite_receipt(
+                    "anycubicslicernext", "2.0.0.7", digest, suites),
+                "suite_results": suites,
+                "source_binary_sha256": hashlib.sha256(native.read_bytes()).hexdigest(),
+                "community_archive_sha256": archive_sha,
+                "community_provider": "MineTech13/anycubic-slicer-next",
+                "payload_manifest_sha256": manifest,
+                "installation_approved": False,
+            }
+            with patch("slicer_worker.native_suite_promotion.installed_versions",
+                       return_value={"anycubicslicernext": [{
+                           "version": "2.0.0.7", "binary_sha256": digest}]}):
+                result = promote_reviewed_suite_evidence(store, report, reviewed=True)
+                self.assertEqual(result["features"]["negative_volumes"], "passed")
+                self.assertEqual(result["features"]["flush_volume_effect"], "failed")
+                (root / "runtime/resources/new-library.so").write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "payload was modified"):
+                    promote_reviewed_suite_evidence(store, report, reviewed=True)

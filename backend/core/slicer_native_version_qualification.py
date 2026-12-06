@@ -26,11 +26,6 @@ def anycubic_native_3mf_qualified(version, *, status=None, required_features=())
     Read-only installer status is never proof of physical ACE routing.
     Fail closed on missing, mismatched or inactive binary qualification.
     """
-    # The pinned 2.0.0.7 source contract retains its legacy eligibility;
-    # later versions need exact binary receipts for every feature requested.
-    if (version == "2.0.0.7" and isinstance(required_features, (tuple, list, frozenset))
-            and not {"expanded_material_gcode", "full_material_gcode", "independent_support_models", "tower_flush_volume_effect"} & set(required_features)):
-        return True
     if (not isinstance(required_features, (tuple, list, frozenset))
             or not set(required_features).issubset({
                 "single_material_gcode", "multi_material_gcode", "expanded_material_gcode", "full_material_gcode",
@@ -101,8 +96,6 @@ def anycubic_native_prime_tower_qualified(version, *, status=None):
     Existing 2.0.0.7 editing behaviour stays unchanged; later versions
     require a reviewed native 3MF suite AND a separate tower-position test.
     """
-    if version == "2.0.0.7":
-        return True
     if not isinstance(version, str) or not VERSION.fullmatch(version):
         return False
     if status is None:

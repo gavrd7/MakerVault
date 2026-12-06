@@ -37,8 +37,6 @@ def _anycubic_native_3mf_qualified(version):
     require the installer's reviewed receipt for the *active* SHA-verified
     worker executable. Physical printer submission remains an independent gate.
     """
-    if version == "2.0.0.7":
-        return True
     from .engine_registry import ENGINE_STORE
     from .engine_compatibility_qualification import (
         ANYCUBIC_REVIEWED_NATIVE_3MF, installed_native_features_pass,
@@ -747,9 +745,9 @@ def _decode_payload(payload):
             expanded_tool_process(json.loads(files["printer_profile"]),
                                   json.loads(files["process_profile"]),
                                   len(files["filament_profiles"]))
-        if payload["engine_version"] != "2.0.0.7":
-            # A newer vendor binary may have proven plain material
-            # deposition but still fail negative cutouts or painted seams.
+        if payload.get("anycubic_native_project") is True:
+            # Every runtime, including the historical 2.0.0.7 research build,
+            # requires source-specific exact native deposition/effect evidence.
             # Inspect the validated source, not client-selected feature
             # flags, and check each native effect against the active ELF.
             from .anycubic_native_feature_admission import (
