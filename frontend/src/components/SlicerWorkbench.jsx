@@ -1890,6 +1890,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           : (Number(selectedPrinter?.build_volume?.x) > 0 && Number(selectedPrinter?.build_volume?.y) > 0
             ? { size_mm: [Number(selectedPrinter.build_volume.x), Number(selectedPrinter.build_volume.y)],
                 artwork_url: nativePlate?.plate?.artwork_url || null,
+                artwork_source: nativePlate?.plate?.artwork_source || null,
+                artwork_rect: nativePlate?.plate?.artwork_rect || null,
+                bed_model_origin: nativePlate?.plate?.bed_model_origin || null,
                 bed_model_url: nativePlate?.plate?.bed_model_url || null } : null))}
       canEdit={canPrepare} busy={busy || loading} error={error} notice={notice}
       engine={form.engine + " " + form.engine_version} printer={selectedPrinter?.name}
@@ -2128,7 +2131,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     </div>
 
 
-    <SlicerPlateEditor key={workspaceEpoch} plateType={form.plate}
+    <SlicerPlateEditor key={workspaceEpoch} plateType={form.plate} allowBundledArtwork={!form.engine}
       printerLabel={form.printer_preset || selectedPrinter?.model || selectedPrinter?.name || ""}
       plateLabel={plateLabel} onPlateLabelChange={setPlateLabel}
       files={stlFiles}
@@ -2144,6 +2147,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         : (Number(selectedPrinter?.build_volume?.x) > 0 && Number(selectedPrinter?.build_volume?.y) > 0
           ? { size_mm: [Number(selectedPrinter.build_volume.x), Number(selectedPrinter.build_volume.y)],
                 artwork_url: nativePlate?.plate?.artwork_url || null,
+                artwork_source: nativePlate?.plate?.artwork_source || null,
+                artwork_rect: nativePlate?.plate?.artwork_rect || null,
+                bed_model_origin: nativePlate?.plate?.bed_model_origin || null,
                 bed_model_url: nativePlate?.plate?.bed_model_url || null } : null))}
       canEdit={canPrepare}
       onFilesUploaded={onFilesUploaded}
