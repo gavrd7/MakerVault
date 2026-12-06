@@ -135,6 +135,10 @@ jobs:
         env:
           PYTHONPATH: .
         run: python3 scripts/probe_anycubic_kobra_x_3mf.py
+      - name: Assemble community native review evidence (never automatic promotion)
+        env:
+          PYTHONPATH: .
+        run: python3 scripts/assemble_anycubic_community_evidence.py
       - name: Retain source-specific research evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -142,6 +146,7 @@ jobs:
           name: anycubic-community-native-research
           path: |
             community-candidate.json
+            anycubic-community-native-review.json
             anycubic-native-feature-results.json
             anycubic-native-effect-results.json
             anycubic-native-extended-results.json
