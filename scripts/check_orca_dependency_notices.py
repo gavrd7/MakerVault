@@ -117,7 +117,7 @@ def verify_uv(manifest, evidence, crates):
     if flagged - covered:
         raise ValueError(f"Unreviewed embedded runtime notice flags: {sorted(flagged - covered)}")
     print(f"All {len(flagged)} embedded runtime filename flags have pinned supplemental evidence "
-          "(SeaHash is secondary evidence, not upstream clearance)")
+          "(SeaHash upstream licence-only successor and Debian attribution retained)")
 
 
 def main():

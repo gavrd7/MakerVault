@@ -1,5 +1,5 @@
 {
-  "scope": "Selected licence and copyright evidence for reviewed Orca builds; source candidates do not establish historical linkage or complete corresponding source. SeaHash is secondary evidence, not an original upstream licence file.",
+  "scope": "Selected licence and copyright evidence for reviewed Orca builds; source candidates do not establish historical linkage or complete corresponding source. SeaHash includes the original MIT text added by the exact source commit's immediate license-only successor, plus the Debian copyright attribution record.",
   "static": [
     {
       "archive": "static-candidates/Assimp-v5.3.1.tar.gz",
@@ -740,6 +740,23 @@
       "git_blob": "f5172e991cdeb12587fe81d20a61fa595c337c2d",
       "sha256": "93dd22d1a0fbb1ccb4e320a7ac1f5f58c7338eb11f8893756b7819cd1b62b5e3",
       "source": "https://raw.githubusercontent.com/phylum-dev/purl/93152aae4005766d3ea7dcd0e5d8beaee3f0fad8/LICENSE"
+    },
+    {
+      "crates": [
+        {
+          "name": "seahash",
+          "sha256": "1c107b6f4780854c8b126e228ea8869f4d7b71260f962fefb57b996b8959ba6b",
+          "vcs": "94b632aeac099031c373599313d5b5f0acbbaec0",
+          "version": "4.1.0"
+        }
+      ],
+      "evidence": "upstream-license-only-successor",
+      "file": "uv-seahash-4.1.0-LICENSE",
+      "git_blob": "31aa79387f27e730e33d871925e152e35e428031",
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+      "source": "https://gitlab.redox-os.org/redox-os/seahash/-/raw/3088c5c912b70b586d27bf553fbe964e025a2c89/LICENSE",
+      "upstream_commit": "3088c5c912b70b586d27bf553fbe964e025a2c89",
+      "upstream_parent": "94b632aeac099031c373599313d5b5f0acbbaec0"
     },
     {
       "crates": [
