@@ -2324,6 +2324,8 @@ def profile_plate(request, profile_id):
         geometry["bed_model_url"] = reverse(
             "api-slicer-profile-bed-model", kwargs={"profile_id": profile.pk}
         )
+        if profile.engine in ("elegooslicer", "anycubicslicernext"):
+            geometry["bed_model_origin"] = "center"
     return JsonResponse({"profile_id": str(profile.pk), "plate": geometry})
 
 
