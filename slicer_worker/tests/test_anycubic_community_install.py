@@ -86,12 +86,19 @@ class ReviewedCommunityInstallerTests(unittest.TestCase):
                         "payload_manifest_sha256": native_manifest_sha256(files),
                         "staged_files": files}
 
+            def cli_in_disposable_workdir(command, **kwargs):
+                work = kwargs["cwd"]
+                self.assertEqual(work.name, ".startup-probe")
+                self.assertNotIn("runtime", work.parts)
+                (work / "result.json").write_text('{"status": "completed"}')
+                return subprocess.CompletedProcess(command, 0)
+
             with (patch("slicer_worker.engine_installer_service.STORE", store),
                   patch("slicer_worker.engine_installer_service._download", side_effect=download),
                   patch("slicer_worker.engine_installer_service.stage_community_candidate",
                         side_effect=stage),
                   patch("slicer_worker.engine_installer_service.subprocess.run",
-                        return_value=subprocess.CompletedProcess([], 0)),
+                        side_effect=cli_in_disposable_workdir),
                   patch("slicer_worker.engine_installer_service._manifest",
                         return_value={"schema_version": 1, "engines": {}}),
                   patch("slicer_worker.engine_installer_service._write",
@@ -104,6 +111,9 @@ class ReviewedCommunityInstallerTests(unittest.TestCase):
                 _install_community_anycubic("synthetic-first", row)
             target = store / "versions/anycubicslicernext/2.0.0.7"
             self.assertTrue((target / "runtime/AppRun").is_file())
+            self.assertFalse((target / "result.json").exists())
+            self.assertFalse((target / "runtime/result.json").exists())
+            self.assertFalse((target / ".startup-probe").exists())
             provenance = json.loads((target / "anycubic-origin.json").read_text())
             self.assertEqual(provenance["source"], "community-anycubic-appimage")
             self.assertEqual(provenance["native_elf_sha256"], digest)

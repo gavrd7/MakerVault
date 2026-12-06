@@ -1208,10 +1208,16 @@ def _install_community_anycubic(op_id, release):
         launcher = stage / "runtime/AppRun"
         if launcher.is_symlink() or not launcher.is_file() or not os.access(launcher, os.X_OK):
             raise ValueError("MakerVault native community launcher is invalid.")
+        # The actual Anycubic CLI writes result.json in its current working
+        # directory even for --help. Never run it from the immutable native
+        # library/profile tree or preserve that untrusted output in the store.
+        # Use a fresh throwaway HOME/workdir, not the published runtime.
+        probe_dir = stage / ".startup-probe"
+        probe_dir.mkdir(mode=0o700)
         env = anycubic_display_environment({
-            "HOME": str(stage), "TMPDIR": str(stage),
-            "XDG_CONFIG_HOME": str(stage / "config"),
-            "XDG_CACHE_HOME": str(stage / "cache"),
+            "HOME": str(probe_dir), "TMPDIR": str(probe_dir),
+            "XDG_CONFIG_HOME": str(probe_dir / "config"),
+            "XDG_CACHE_HOME": str(probe_dir / "cache"),
             "PATH": "/usr/bin:/bin", "LC_ALL": "C",
             "WEBKIT_DISABLE_DMABUF_RENDERER": "1",
         })
@@ -1219,12 +1225,14 @@ def _install_community_anycubic(op_id, release):
                          message="Testing community native CLI in isolated environment")
         try:
             probe = subprocess.run(
-                anycubic_display_command([str(launcher), "--help"], workdir=stage / "runtime"),
-                cwd=stage / "runtime", env=env,
+                anycubic_display_command([str(launcher), "--help"], workdir=probe_dir),
+                cwd=probe_dir, env=env,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE, timeout=45, check=False)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ValueError("Community Anycubic native CLI did not start.") from exc
+        finally:
+            shutil.rmtree(probe_dir, ignore_errors=True)
         if probe.returncode != 0:
             raise ValueError("Community Anycubic CLI startup qualification failed.")
         digest = _sha256(launcher)
