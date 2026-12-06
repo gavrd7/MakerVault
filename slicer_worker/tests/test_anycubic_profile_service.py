@@ -143,11 +143,11 @@ class AnycubicInstalledProfileIPCTests(TestCase):
             data = {"name":"Creality K1 0.4 nozzle", "printer_model":"Creality K1"}
             raw = json.dumps(data).encode()
             (machine / "K1.json").write_bytes(raw)
-            (machine / "model.json").write_text(json.dumps({"name":"Creality K1","type":"machine_model","bed_texture":"K1.svg"}))
+            (machine / "K1+ (2026).json").write_text(json.dumps({"name":"Creality K1","type":"machine_model","bed_texture":"K1.svg"}))
             (vendor / "K1.svg").write_bytes(b"official artwork")
             (root / "Creality.json").write_text(json.dumps({"name":"Creality",
                 "machine_list":[{"name":data["name"],"sub_path":"machine/K1.json"}],
-                "machine_model_list":[{"name":"Creality K1","sub_path":"machine/model.json"}]}))
+                "machine_model_list":[{"name":"Creality K1","sub_path":"machine/K1+ (2026).json"}]}))
             (root / "Alias").symlink_to(vendor, target_is_directory=True)
             (root / "Alias.json").write_text((root / "Creality.json").read_text())
             base = {"engine":"anycubicslicernext","version":"2.0.0.7","kind":"printer"}

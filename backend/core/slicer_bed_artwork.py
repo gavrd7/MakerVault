@@ -180,7 +180,7 @@ def _installed_anycubic_source(profile, kind):
     scope = profile.source_scope or ""
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", version) or not re.fullmatch(re.escape(prefix) + r"[A-Za-z0-9][A-Za-z0-9_ -]{0,79}", scope):
         return None
-    provenance = re.fullmatch(re.escape(scope) + r"/(machine/(?:[A-Za-z0-9_ -]+/){0,2}[A-Za-z0-9_. -]+\.json)", profile.provenance or "")
+    provenance = re.fullmatch(re.escape(scope) + r"/(machine/(?:[A-Za-z0-9_ +()-]+/){0,3}[A-Za-z0-9_. +()-]+\.json)", profile.provenance or "")
     if not provenance:
         return None
     try:
@@ -243,7 +243,10 @@ def _verify_svg(raw):
     if not raw or len(raw) > MAX_ARTWORK_BYTES:
         raise ValueError("Native SVG artwork has an invalid size.")
     lower = raw.lower()
-    # No active content, external loads, DTDs, referenced resources, or CSS URLs.
+    # Permit only the exact local paint-server reference used by official
+    # assets; decoded attributes are validated again below.
+    lower = re.sub(rb"url\(#[a-z0-9_-]+\)", b"", lower)
+    # No active content, external loads, DTDs or non-local CSS URLs.
     if any(token in lower for token in (
         b"<!doctype", b"<!entity", b"<script", b"foreignobject",
         b"href=", b"url(", b"@import", b"javascript:", b"<animate",
@@ -274,6 +277,12 @@ def _verify_svg(raw):
             local = key.rsplit("}", 1)[-1].lower()
             if local.startswith("on") or local in ("href", "src"):
                 raise ValueError("Native SVG contains an unsafe attribute.")
+            value = element.attrib[key]
+            if re.search(r"url\s*\(", value, re.IGNORECASE):
+                safe_ref = r"url\(#[A-Za-z0-9_-]+\)"
+                if not ((local in ("fill", "stroke") and re.fullmatch(safe_ref, value))
+                        or (local == "style" and re.fullmatch(r"(?:fill|stroke):" + safe_ref + r";?", value))):
+                    raise ValueError("Native SVG contains an unsafe paint reference.")
     return raw
 
 
@@ -282,7 +291,7 @@ def _verify_png(raw):
         raise ValueError("Native PNG exceeds size limit.")
     try:
         with Image.open(BytesIO(raw)) as img:
-            if img.format != "PNG" or img.width * img.height > 4096 * 4096:
+            if img.format != "PNG" or max(img.width, img.height) > 8192 or img.width * img.height > 32 * 1024 * 1024:
                 raise ValueError("Invalid native PNG dimensions or format.")
             img.verify()
         with Image.open(BytesIO(raw)) as img:

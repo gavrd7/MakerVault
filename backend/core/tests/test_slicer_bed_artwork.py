@@ -195,3 +195,36 @@ class SlicerBedArtworkTests(SimpleTestCase):
         request.return_value["vendor"] = "Anycubic"
         self.assertIsNone(cached_official_artwork(self.profile))
         storage.save.assert_called_once()
+
+
+    @patch("core.slicer_bed_artwork.resolved_native_profile")
+    def test_installed_manifest_path_allows_official_model_punctuation(self, resolve):
+        self.profile.engine = "anycubicslicernext"
+        self.profile.engine_version = "2.0.0.7"
+        self.profile.source_scope = "installed-official-anycubic@2.0.0.7/Afinia"
+        self.profile.content_sha256 = "a" * 64
+        self.profile.provenance = self.profile.source_scope + "/machine/Afinia H+1(HS) (0.4 nozzle).json"
+        resolve.return_value = b'{"printer_model":"Afinia H+1(HS)"}'
+        self.assertIsNotNone(official_artwork_source(self.profile))
+        self.profile.provenance = self.profile.source_scope + "/machine/../Afinia H+1(HS).json"
+        self.assertIsNone(official_artwork_source(self.profile))
+
+    def test_official_local_gradient_without_external_resource_loading(self):
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="b"/></defs><path style="fill:url(#b);"/></svg>'
+        self.assertEqual(_verify_svg(svg), svg)
+        for value in (b"fill:url(https://example.com/a);", b"fill:url(#b);stroke:url(https://example.com/a);",
+                      b"fill:url(&#104;ttps://example.com/a);"):
+            with self.assertRaises(ValueError):
+                _verify_svg(b'<svg xmlns="http://www.w3.org/2000/svg"><path style="' + value + b'"/></svg>')
+
+    def test_native_high_resolution_png_is_bounded(self):
+        from io import BytesIO
+        from PIL import Image
+        from core.slicer_bed_artwork import _verify_png
+        stream = BytesIO()
+        Image.new("1", (5080, 5198)).save(stream, format="PNG")
+        self.assertEqual(_verify_png(stream.getvalue()), stream.getvalue())
+        stream = BytesIO()
+        Image.new("1", (8193, 1)).save(stream, format="PNG")
+        with self.assertRaises(ValueError):
+            _verify_png(stream.getvalue())

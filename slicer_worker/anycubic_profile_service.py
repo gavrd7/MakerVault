@@ -115,7 +115,7 @@ def read_installed_anycubic_catalogue(store, request):
                 raise AnycubicBundleError("Invalid model index.")
             model = data.get("printer_model")
             matches = [r.get("sub_path") for r in records if isinstance(r, dict) and r.get("name") == model]
-            if len(matches) != 1 or not isinstance(matches[0], str) or not re.fullmatch(r"machine/(?:[A-Za-z0-9_ -]+/){0,2}[A-Za-z0-9_. -]+\.json", matches[0]):
+            if len(matches) != 1 or not isinstance(matches[0], str) or not re.fullmatch(r"machine/(?:[A-Za-z0-9_ +()-]+/){0,3}[A-Za-z0-9_. +()-]+\.json", matches[0]):
                 raise AnycubicBundleError("Native model artwork is unavailable.")
             model_data = json.loads(_file(vendor_root, matches[0], 1024 * 1024))
             if model_data.get("type") != "machine_model" or model_data.get("name") != model:
