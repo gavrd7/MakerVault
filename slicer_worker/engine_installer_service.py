@@ -1240,15 +1240,24 @@ def _install_community_anycubic(op_id, release):
         observed_files = inspect_tree(stage / "runtime", version)["files"]
         source_files = candidate["staged_files"]
         if set(observed_files) != set(source_files):
-            raise ValueError("Community native files changed during CLI qualification.")
+            unexpected = sorted(set(observed_files) - set(source_files))
+            missing = sorted(set(source_files) - set(observed_files))
+            # File names are package-relative, never absolute host paths.
+            raise ValueError(
+                "Community native file inventory changed during CLI qualification "
+                f"(added={unexpected[:2]}, missing={missing[:2]}).")
         for name, entry in observed_files.items():
             prior = source_files[name]
-            if (entry.get("sha256") != prior.get("sha256")
-                    or entry.get("size") != prior.get("size")
-                    or entry.get("link") != prior.get("link")
-                    or (entry.get("executable") != prior.get("executable")
-                        and name != "bin/AnycubicSlicerNext")):
-                raise ValueError("Community native files changed during CLI qualification.")
+            for field in ("sha256", "size", "link"):
+                if entry.get(field) != prior.get(field):
+                    raise ValueError(
+                        f"Community native payload changed after CLI qualification "
+                        f"({name}: {field}).")
+            if (entry.get("executable") != prior.get("executable")
+                    and name != "bin/AnycubicSlicerNext"):
+                raise ValueError(
+                    f"Community native executable bit changed after CLI qualification "
+                    f"({name}).")
         payload_digest = native_manifest_sha256(observed_files)
         (stage / "anycubic-origin.json").write_text(json.dumps({
             "source": "community-anycubic-appimage",
