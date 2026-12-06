@@ -575,6 +575,21 @@ def _validate_plate_execution(job):
     # require that exact explicit user setting rather than disable a tower
     # behind the user's back. Independent manual supports use a separate gate.
     from .slicer_snapmaker_adapter import independent_layer_schedules
+    # The reviewed Anycubic 2.0.0.7 native CLI rejects a two-object plate
+    # with differing layer schedules and a prime tower (CLI validation 205).
+    # Never silently disable the user's tower; explain both supported choices.
+    # Newer versions must be qualified against their own exact executable.
+    if (job.engine == "anycubicslicernext" and job.engine_version == "2.0.0.7"
+            and anycubic_qualified and len(objects) == 2
+            and settings.get("multi_material_test") is True
+            and all((row.get("colour_paint") or {}).get("regions")
+                    for row in objects)
+            and independent_layer_schedules(objects)
+            and (settings.get("process_overrides") or {}).get("enable_prime_tower") != "0"):
+        raise SlicerExecutionError(
+            "Anycubic 2.0.0.7 cannot combine two different variable-layer "
+            "schedules with its prime tower. Give both models matching layer "
+            "schedules or explicitly disable the prime tower in process settings.")
     anycubic_group = (
         anycubic_qualified and len(objects) == 2 and settings.get("multi_material_test") is True
         and all((row.get("colour_paint") or {}).get("regions")

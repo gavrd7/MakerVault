@@ -19,3 +19,21 @@ Native profile and artwork discovery is read-only from the installed, identity-v
 ## External security boundaries
 
 AppImage packaging is not sandboxing. Runtime subprocesses retain the installer/worker's existing isolation policy, with no Docker socket or MakerVault database credentials. A future release cannot inherit an earlier archive digest, installed native manifest or qualified feature report. Community vendor impersonation or publisher authentication is never asserted.
+
+## Native prime-tower / variable-layer limitation
+
+The reviewed Anycubic 2.0.0.7 CLI successfully slices two independently
+painted objects with distinct variable-layer schedules **when the user
+explicitly disables the prime tower**. With the tower enabled, it rejects
+that same plate during native validation (exit 205). MakerVault must not
+silently change the user's prime-tower setting or imply the requested
+purge exists. The backend now gives an actionable error, offering matching
+layer schedules or an explicit tower-off choice. This is scoped to the
+reviewed 2.0.0.7 behaviour; future binaries require new actual G-code
+proof rather than inherited permission.
+
+The Orca-family upstream has separately investigated prime-tower
+compatibility with object layer schedules; see
+[OrcaSlicer #11648](https://github.com/OrcaSlicer/OrcaSlicer/issues/11648)
+and [#16938](https://github.com/OrcaSlicer/OrcaSlicer/issues/16938).
+Those upstream fixes must not be assumed present in Anycubic's repackaged ELF.
