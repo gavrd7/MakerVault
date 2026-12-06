@@ -9,6 +9,7 @@ on:
     paths:
       - "slicer_worker/**"
       - "scripts/probe_anycubic_*.py"
+      - "scripts/accept_anycubic_community_install.py"
       - ".github/workflows/anycubic-official-linux-probe.yml"
   workflow_dispatch:
     inputs:
@@ -139,6 +140,10 @@ jobs:
         env:
           PYTHONPATH: .
         run: python3 scripts/assemble_anycubic_community_evidence.py
+      - name: Exercise production community install, admission, promotion and uninstall in disposable store
+        env:
+          PYTHONPATH: .
+        run: python3 scripts/accept_anycubic_community_install.py
       - name: Audit real native printer artwork formats and geometry
         env:
           PYTHONPATH: .
@@ -152,6 +157,7 @@ jobs:
             community-candidate.json
             anycubic-community-native-review.json
             anycubic-community-artwork-review.json
+            anycubic-community-install-lifecycle.json
             anycubic-native-feature-results.json
             anycubic-native-effect-results.json
             anycubic-native-extended-results.json
