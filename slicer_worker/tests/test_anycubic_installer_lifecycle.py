@@ -23,7 +23,7 @@ class AnycubicManagedInstallTests(TestCase):
         with self.assertRaisesRegex(ValueError, "Unknown engine release"):
             start_install("anycubicslicernext", "2.0.0", "a" * 64)
 
-    def test_manager_lists_only_versioned_official_candidates(self):
+    def test_manager_lists_official_candidates_and_reviewed_community_fallback(self):
         candidates = [
             {"engine": "anycubicslicernext", "version": "2.0.0.7",
              "source": "official-anycubic-apt", "bundle_sha256": "a" * 64},
@@ -37,7 +37,9 @@ class AnycubicManagedInstallTests(TestCase):
                    "slicer_worker.engine_installer_service.platform.machine",
                    return_value="x86_64"), patch(
                    "slicer_worker.engine_installer_service.discover_official_anycubic_versions",
-                   return_value=candidates):
+                   return_value=candidates), patch(
+                   "slicer_worker.engine_installer_service.discover_community_anycubic_candidates",
+                   return_value=[]):
             self.assertEqual([v["version"] for v in release_catalogue()],
                              ["2.0.0.7", "2.0.0.8"])
         with patch("slicer_worker.engine_installer_service.SUPPORTED",
@@ -47,7 +49,9 @@ class AnycubicManagedInstallTests(TestCase):
                    "slicer_worker.engine_installer_service.platform.machine",
                    return_value="x86_64"), patch(
                    "slicer_worker.engine_installer_service.discover_official_anycubic_versions",
-                   side_effect=OSError("vendor APT unavailable")):
+                   side_effect=OSError("vendor APT unavailable")), patch(
+                   "slicer_worker.engine_installer_service.discover_community_anycubic_candidates",
+                   return_value=[]):
             self.assertEqual(release_catalogue(), [])
 
     def test_recent_official_apt_snapshot_survives_catalogue_outage(self):

@@ -50,6 +50,8 @@ from .anycubic_official_distribution import (
     save_official_anycubic_release_snapshot,
     load_official_anycubic_release_snapshot,
 )
+from .anycubic_community_distribution import discover_community_anycubic_candidates
+from .anycubic_community_policy import eligible_community_candidates
 from .anycubic_native_staging import stage_verified_official_deb
 from .anycubic_display_runtime import (
     anycubic_display_command, anycubic_display_environment,
@@ -587,6 +589,15 @@ def _refresh_release_catalogue():
                     "Official Anycubic APT catalogue unavailable; %s.",
                     "using saved publisher identities" if saved
                     else "no verified recent release identity remains")
+            # Official APT remains preferred. Community candidates are distinct
+            # approved-digest alternatives, not silent replacements for vendor
+            # provenance. List them after official rows even if a known vendor
+            # DEB is temporarily inaccessible. Future releases must be reviewed.
+            community = eligible_community_candidates(
+                discover_community_anycubic_candidates())
+            releases.extend(community)
+            if community:
+                failed_engines.discard(engine)
             continue
         if engine == "prusaslicer":
             # Show reviewed fallback choices before slow independent history.
