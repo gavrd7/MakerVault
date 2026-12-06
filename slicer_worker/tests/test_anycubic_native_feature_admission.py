@@ -9,8 +9,8 @@ from slicer_worker.runner import WorkerError
 from slicer_worker.tests.test_anycubic_native_project import fixture, NS
 
 
-def project(*, facets=(), layer=False, modifiers=()):
-    with zipfile.ZipFile(io.BytesIO(fixture())) as archive:
+def project(*, facets=(), layer=False, modifiers=(), single=False):
+    with zipfile.ZipFile(io.BytesIO(fixture(painted=single))) as archive:
         members = {name: archive.read(name) for name in archive.namelist()}
     model = ET.fromstring(members["3D/3dmodel.model"])
     face = next(model.iter(NS + "triangle"))
@@ -78,7 +78,7 @@ class AnycubicFutureNativeAdmissionTests(unittest.TestCase):
         ):
             with self.subTest(channels=channels, layers=layer):
                 required = required_anycubic_native_features(
-                    project(facets=channels, layer=layer))
+                    project(facets=channels, layer=layer, single=True))
                 self.assertIn("semantic_paint_combinations", required)
                 self.assertNotIn("combined_features", required)
         for params in (
