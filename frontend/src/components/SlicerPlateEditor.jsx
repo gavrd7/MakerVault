@@ -313,7 +313,7 @@ export default function SlicerPlateEditor({
   variableLayerPreview = null, onVariableLayerHeightPick, onVariableLayerHeightCommit,
   localAssets = [], onLocalAssetsChange, onExitToolMode, onPlateIssuesChange, toolbar = null, paintControls = null,
   primeTower = null, onPrimeTowerChange, primeTowerEnabled = false, primeTowerWidth = 35,
-  validationRefreshKey = 0,
+  validationRefreshKey = 0, allowBundledArtwork = true,
 }) {
   const hostRef = useRef(null);
   const sceneRef = useRef(null);
@@ -1785,7 +1785,7 @@ export default function SlicerPlateEditor({
     const profileArtwork = /^\/api\/printing\/slicer\/profiles\/[0-9a-f-]{36}\/artwork\/$/i.test(
       String(plate?.artwork_url || "")
     ) ? plate.artwork_url : null;
-    const bundledArtwork = nativeBedArtwork(printerLabel, bedX, bedY);
+    const bundledArtwork = (allowBundledArtwork ? nativeBedArtwork(printerLabel, bedX, bedY) : null);
     const artworkPath = showNativeArtwork
       ? (profileArtwork || bundledArtwork) : null;
     const useMakerVaultBed = !artworkPath;
@@ -1880,19 +1880,36 @@ export default function SlicerPlateEditor({
     if (artworkPath) {
       const controller = new AbortController();
       artworkTextureController = controller;
-      const loadArtwork = async (url, fallback = false) => {
+      const loadArtwork = async (url) => {
         const response = await fetch(url, {
           credentials: "same-origin", signal: controller.signal,
         });
         if (!response.ok || Number(response.headers.get("Content-Length") || 0) > 512 * 1024)
           throw new Error("Official bed artwork unavailable.");
-        const svgText = await response.text();
-        if (svgText.length > 512 * 1024 ||
-            !/^\s*(?:<\?xml[^>]*>\s*)?<svg\b/i.test(svgText))
-          throw new Error("Official bed artwork must be an SVG.");
-        // Keep the upstream vector markings rasterised once onto the same bed.
-        const svg = svgText.replace(/<svg\b/i, '<svg width="2048" height="2048"');
-        const blobUrl = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+        const raw = await response.arrayBuffer();
+        if (raw.byteLength > 512 * 1024) throw new Error("Official artwork exceeds limit.");
+        let blob;
+        if (response.headers.get("Content-Type")?.split(";")[0] === "image/png") {
+          blob = new Blob([raw], { type: "image/png" });
+        } else {
+          const svgText = new TextDecoder().decode(raw);
+          if (!/^\s*(?:<\?xml[^>]*>\s*)?<svg\b/i.test(svgText))
+            throw new Error("Official bed artwork must be an SVG or PNG.");
+          // Do not inject duplicate width/height attributes. Preserve the
+          // original viewBox and aspect ratio when rasterising.
+          const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
+          const svg = doc.documentElement;
+          if (svg.localName !== "svg" || doc.querySelector("parsererror"))
+            throw new Error("Malformed native SVG.");
+          const view = svg.getAttribute("viewBox")?.trim().split(/[\s,]+/).map(Number);
+          if (view?.length === 4 && view.every(Number.isFinite) && view[2] > 0 && view[3] > 0) {
+            const scale = 2048 / Math.max(view[2], view[3]);
+            svg.setAttribute("width", String(Math.max(1, view[2] * scale)));
+            svg.setAttribute("height", String(Math.max(1, view[3] * scale)));
+          }
+          blob = new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml" });
+        }
+        const blobUrl = URL.createObjectURL(blob);
         try {
           const artworkImage = new Image();
           await new Promise((resolve, reject) => {
@@ -1907,21 +1924,31 @@ export default function SlicerPlateEditor({
           context.clearRect(0, 0, canvas.width, canvas.height);
           context.fillStyle = PLATE_SURFACE[plateType]?.base || "#263342";
           context.fillRect(0, 0, canvas.width, canvas.height);
-          context.drawImage(artworkImage, 0, 0, canvas.width, canvas.height);
+          const rect = url === profileArtwork ? plate?.artwork_rect : null;
+          if (Array.isArray(rect) && rect.length === 4 && rect.every(v => Number.isFinite(v) && Math.abs(v) <= 2)
+              && rect[2] > 0 && rect[3] > 0) {
+            context.drawImage(artworkImage, rect[0] * canvas.width, rect[1] * canvas.height,
+              rect[2] * canvas.width, rect[3] * canvas.height);
+          } else context.drawImage(artworkImage, 0, 0, canvas.width, canvas.height);
           bedTexture.needsUpdate = true;
-          setNativeArtworkError(fallback
-            ? "Profile artwork was unavailable; displaying bundled printer artwork." : "");
+          setNativeArtworkError("");
         } finally {
           URL.revokeObjectURL(blobUrl);
         }
       };
+      const useProceduralFallback = () => {
+        if (disposed || controller.signal.aborted) return;
+        const fallbackTexture = makeMakerVaultPlateTexture(plateType, bedX, bedY);
+        if (fallbackTexture) {
+          bed.material.map?.dispose();
+          bed.material.map = fallbackTexture;
+          bed.material.needsUpdate = true;
+        }
+        setNativeArtworkError("Official artwork is unavailable; displaying the MakerVault plate.");
+      };
       void loadArtwork(artworkPath).catch(() => {
         if (disposed || controller.signal.aborted) return;
-        if (profileArtwork && bundledArtwork && profileArtwork !== bundledArtwork) {
-          void loadArtwork(bundledArtwork, true).catch(() => {
-            if (!disposed) setNativeArtworkError("Official artwork is unavailable; the 3D plate remains usable.");
-          });
-        } else setNativeArtworkError("Official artwork is unavailable; the 3D plate remains usable.");
+        useProceduralFallback();
       });
     }
     // The native STL is strictly decorative: never add it to the editable
@@ -1959,7 +1986,10 @@ export default function SlicerPlateEditor({
             color: "#465968", metalness: 0.35, roughness: 0.78,
             side: THREE.DoubleSide,
           }));
-          nativeBedMesh.position.set(-centerX, -centerY, -bounds.max.z - 0.55);
+          // Elegoo/Anycubic upstream Bed3D::update_model_offset places
+          // the STL origin at the printable-area centre, not machine zero.
+          const centered = plate?.bed_model_origin === "center";
+          nativeBedMesh.position.set(centered ? 0 : -centerX, centered ? 0 : -centerY, -bounds.max.z - 0.55);
           nativeBedMesh.userData.decorativeBed = true;
           plateBody.visible = false;
           plateRim.visible = false;
@@ -3088,7 +3118,7 @@ export default function SlicerPlateEditor({
       if (mount.contains(renderer.domElement)) mount.removeChild(renderer.domElement);
     };
   }, [bedX, bedY, plate?.polygon_mm, plate?.bounds_mm, plateType, printerLabel,
-    showNativeArtwork, showOrientationLabels, showMachineLabel, showDimensionsLabel, showAxisLabels, plate?.bed_model_url, plate?.artwork_url]);
+    showNativeArtwork, showOrientationLabels, showMachineLabel, showDimensionsLabel, showAxisLabels, plate?.bed_model_url, plate?.artwork_url, plate?.bed_model_origin, plate?.artwork_rect, allowBundledArtwork]);
 
   // Modifier meshes are non-printing, independently selectable region overlays.
   // World-space modifiers are scene siblings, never printable STL meshes.
@@ -3239,7 +3269,7 @@ export default function SlicerPlateEditor({
     }
     return () => { live = false; controller.abort(); };
   }, [objectKey, sourceFiles, bedX, bedY, plate?.polygon_mm, plate?.bounds_mm, plateType, printerLabel,
-    showNativeArtwork, showOrientationLabels, showMachineLabel, showDimensionsLabel, showAxisLabels, plate?.bed_model_url, plate?.artwork_url]);
+    showNativeArtwork, showOrientationLabels, showMachineLabel, showDimensionsLabel, showAxisLabels, plate?.bed_model_url, plate?.artwork_url, plate?.bed_model_origin, plate?.artwork_rect, allowBundledArtwork]);
 
   // Keep the visible Z band in sync with the number inputs, slider, model
   // selection and tool changes, even before the pointer enters the canvas.
@@ -3976,7 +4006,7 @@ export default function SlicerPlateEditor({
     <fieldset className="slicerPlateDisplayOptions">
       <legend>Build plate display</legend>
       <div className="slicerPlateDisplayOptionsRow">
-        {(nativeBedArtwork(printerLabel, bedX, bedY) || plate?.artwork_url || plate?.bed_model_url) && <label>
+        {((allowBundledArtwork ? nativeBedArtwork(printerLabel, bedX, bedY) : null) || plate?.artwork_url || plate?.bed_model_url) && <label>
           <input type="checkbox" checked={showNativeArtwork}
             onChange={event => {
               setNativeArtworkError("");
@@ -4018,13 +4048,13 @@ export default function SlicerPlateEditor({
       </div>
     </fieldset>
     {showNativeArtwork && nativeArtworkError && <p role="status" className="integrationError">{nativeArtworkError}</p>}
-    {showNativeArtwork && (plate?.artwork_url || nativeBedArtwork(printerLabel, bedX, bedY)) &&
+    {showNativeArtwork && !nativeArtworkError && (plate?.artwork_url || (allowBundledArtwork ? nativeBedArtwork(printerLabel, bedX, bedY) : null)) &&
       !plate?.bed_model_url && <p className="slicerPlateHint">
-        Official vector surface artwork on a 3D plate. This printer profile does not provide
+        Official surface artwork on a 3D plate. This printer profile does not provide
         a manufacturer 3D bed model, so MakerVault generates the underlying plate geometry.
       </p>}
-    <p className="slicerPlateHint"><strong>Selected surface:</strong> {PLATE_SURFACE[plateType]?.label || "Native default"} · Physical plate not detected. {!showNativeArtwork || !(plate?.artwork_url || plate?.bed_model_url || nativeBedArtwork(printerLabel, bedX, bedY)) ? "MakerVault 3D build plate." : ""} {showNativeArtwork && (plate?.artwork_url || nativeBedArtwork(printerLabel, bedX, bedY)) &&
-      <small>Native artwork: {plate?.artwork_url ? "Imported official OrcaSlicer profile" : "OrcaSlicer v2.4.2"} (AGPL-3.0)</small>}</p>
+    <p className="slicerPlateHint"><strong>Selected surface:</strong> {PLATE_SURFACE[plateType]?.label || "Native default"} · Physical plate not detected. {!showNativeArtwork || !(plate?.artwork_url || plate?.bed_model_url || (allowBundledArtwork ? nativeBedArtwork(printerLabel, bedX, bedY) : null)) ? "MakerVault 3D build plate." : ""} {showNativeArtwork && !nativeArtworkError && (plate?.artwork_url || (allowBundledArtwork ? nativeBedArtwork(printerLabel, bedX, bedY) : null)) &&
+      <small>Native artwork: {plate?.artwork_url ? (plate.artwork_source || "Imported official native profile") : "OrcaSlicer v2.4.2 (AGPL-3.0)"}</small>}</p>
     {primeTowerEnabled && <section className="slicerPlateControlsGroup" aria-label="Prime tower placement">
        <strong>Prime tower placement</strong>
        <span className="slicerPlateHint">The translucent tower is a footprint estimate. Drag it on the plate, or enter its X/Y anchor (mm). Orca calculates final height and depth during slicing.</span>
