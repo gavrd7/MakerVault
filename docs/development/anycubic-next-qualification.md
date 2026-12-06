@@ -1,5 +1,28 @@
 # Anycubic Slicer Next integration qualification
 
+## Current distribution and native permission policy — 6 December 2026
+
+The project now supports reviewed community AppImages as a distinct, fixed-digest
+fallback to the publisher's official Ubuntu DEB. Only explicitly pinned exact
+release assets enter the installer catalogue; no new release or changed checksum
+is automatically approved. The worker re-verifies both native executable and
+bundled libraries/profiles/artwork. Installed versions remain independently
+selectable and aren't silently overwritten or downgraded.
+
+Both repositories' version 2.0.0.5 native payloads matched across 2,374 files;
+MineTech13 2.0.0.7 passed static inspection and independent CLI/G-code research.
+Neither result is publisher signature verification. A new source-specific
+`anycubic-community-native-review.json` provides per-feature evidence for
+explicit native-suite promotion, not automatic runtime or physical approval.
+The previously inherited 2.0.0.7 version-only feature bypass has been removed.
+Advanced or broken capabilities remain per-ELF gated, and printer/ACE hardware
+verification remains issue #37.
+
+Earlier sections below preserve historical research and vendor-only assumptions
+as the record of how the integration progressed; where they conflict with this
+section, refer to [the current community distribution policy](anycubic-community-distribution.md).
+
+
 ## Full logical palette and alternate native purge research (5 December 2026)
 
 PR #227 remains draft; offline qualification is not physical ACE or printer

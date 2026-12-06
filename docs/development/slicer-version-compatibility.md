@@ -9,9 +9,11 @@ version activation, rollback and compatibility reporting use common contracts.
 
 1. **Package provenance and installed executable identity.** Install only
    allowlisted, versioned publisher distributions with the package checksum
-   validated against publisher-provided metadata. The installer records the
-   exact native entrypoint SHA-256. New versions can coexist with the selected
-   working version.
+   validated against publisher-provided metadata. Anycubic additionally supports
+   explicitly reviewed community AppImage digests and independently measured
+   native ELF hashes, never an unreviewed 'latest' executable. The installer
+   records the exact native entrypoint SHA-256. New versions can coexist with
+   the selected working version.
 2. **Native test evidence.** `native-compatibility.json` in each versioned
    engine directory records the same feature categories: real single/multi
    G-code, colour/seam/support/fuzzy painting, variable layers, positive and
@@ -43,8 +45,13 @@ executable through the MakerVault worker on real Kobra X STL and advanced
 3MF fixtures. The workflow produces the review artifact
 `anycubic-official-native-evidence.json`, keyed to both the original ELF
 digest and its MakerVault launcher digest. The manual workflow currently
-depends on a vendor CDN which has returned HTTP 403 to GitHub runners; no
-community AppImage is an approved production fallback.
+depends on a vendor CDN which has returned HTTP 403 to GitHub runners.
+Independently reviewed community archives are now an alternative *distribution*
+source, not publisher-authenticated releases. Their separate
+`anycubic-community-native-review.json` artifact binds the original archive
+digest, ELF identity, full native file manifest and MakerVault launcher identity.
+The research workflow does not automatically promote feature permissions.
+See [Anycubic community policy](anycubic-community-distribution.md).
 
 Only independently asserted Anycubic categories are marked passed by that
 workflow. Its research-only flush-volume and prime-tower position diagnostics
@@ -74,21 +81,26 @@ Anycubic, checks the package and original ELF provenance identities. It
 re-derives feature outcomes from named suite results rather than trusting an
 arbitrary submitted list of passed capabilities. It atomically updates only
 the selected version's reporting receipt, without switching versions or
-changing printer permission.
+changing printer permission. Both official DEB and reviewed community
+distributions are independently validated against their own archive/ELF
+identity, rather than treating the community package as an official one.
 
 For Anycubic's future native 3MF releases, the backend and worker also
 require promoted evidence for real G-code, multi-material, colour/seam/
 support/fuzzy painting, variable layers, modifiers and combinations for the
 **currently active exact executable**, before enabling its offline native
-project workflow. The legacy reviewed 2.0.0.7 gate is preserved. The
-qualified Kobra X path remains capped at four logical tools; a larger ACE
-capacity is a separate validation task. Source-local actual G-code auditing
-still runs on every job.
+project workflow. The former version-number-only 2.0.0.7 exception has been
+removed; even an installed 2.0.0.7 executable needs its own native receipts.
+Expanded 5–16 logical tools require independent exact-native evidence; they
+are not conferred by baseline four-tool acceptance. Source-local actual
+G-code auditing still runs on every job.
 
 ## Qualification gaps
 
-The official full-feature Anycubic suite needs a successful native-package
-run before any new release can be promoted. Other engines already have
+The official full-feature Anycubic suite still needs a successful native
+publisher-package run for publisher-specific qualification. A separately
+reviewed community source can be promoted only against its exact installed
+archive, native ELF, file manifest, launcher and actual G-code evidence. Other engines already have
 dedicated real-binary CI diagnostics, but those workflows still need to
 produce the same machine-readable, version-and-binary-bound review artifact;
 the generic one-suite identifiers in `native_suite_evidence.py` do **not**
