@@ -11,6 +11,7 @@ import re
 from .slicer_engine_installer_client import installer_request, EngineInstallerUnavailable
 
 _VERSION = re.compile(r"^[0-9]+(?:\.[0-9]+){3}$")
+VENDOR = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_ -]{0,79}$")
 _SHA = re.compile(r"^[a-f0-9]{64}$")
 _KINDS = {"printer", "filament", "process"}
 SOURCE = "installed-official-anycubic"
@@ -20,12 +21,14 @@ class AnycubicInstalledProfileError(ValueError):
     pass
 
 
-def _header(version, kind):
+def _header(version, kind, vendor="Anycubic"):
     if not isinstance(version, str) or not _VERSION.fullmatch(version):
         raise AnycubicInstalledProfileError("Select the exact installed Anycubic application version.")
     if kind not in _KINDS:
         raise AnycubicInstalledProfileError("Invalid native Anycubic profile kind.")
-    return {"engine": "anycubicslicernext", "version": version, "kind": kind}
+    if not isinstance(vendor, str) or not VENDOR.fullmatch(vendor):
+        raise AnycubicInstalledProfileError("Invalid installed vendor.")
+    return {"engine": "anycubicslicernext", "version": version, "kind": kind, "vendor": vendor}
 
 
 def _read(payload, expected):
@@ -36,14 +39,15 @@ def _read(payload, expected):
     if (not isinstance(reply, dict) or reply.get("engine") != "anycubicslicernext"
             or reply.get("engine_version") != expected["version"]
             or reply.get("kind") != expected["kind"]
+            or ("vendor" in expected and reply.get("vendor", "Anycubic") != expected["vendor"])
             or reply.get("source") != "installed-official-vendor-runtime"
             or reply.get("import_status") != "candidate_only"):
         raise AnycubicInstalledProfileError("Native profile source identity does not match the requested engine.")
     return reply
 
 
-def search_installed_anycubic(version, kind, *, query="", offset=0):
-    expected = _header(version, kind)
+def search_installed_anycubic(version, kind, *, query="", offset=0, vendor="Anycubic"):
+    expected = _header(version, kind, vendor)
     if (not isinstance(query, str) or len(query) > 80
             or type(offset) is not int or not 0 <= offset <= 5000):
         raise AnycubicInstalledProfileError("Invalid native Anycubic search.")
@@ -63,8 +67,8 @@ def search_installed_anycubic(version, kind, *, query="", offset=0):
     return reply
 
 
-def fetch_installed_anycubic_chain(version, kind, *, name, sub_path):
-    expected = _header(version, kind)
+def fetch_installed_anycubic_chain(version, kind, *, name, sub_path, vendor="Anycubic"):
+    expected = _header(version, kind, vendor)
     if (not isinstance(name, str) or not 0 < len(name) <= 200 or
             not isinstance(sub_path, str) or not 0 < len(sub_path) <= 300):
         raise AnycubicInstalledProfileError("Invalid native preset selection.")
@@ -101,3 +105,14 @@ def fetch_installed_anycubic_chain(version, kind, *, name, sub_path):
     if result[-1][0] != name or result[-1][1] != sub_path:
         raise AnycubicInstalledProfileError("Native preset selection changed during retrieval.")
     return result
+
+
+def installed_anycubic_vendors(version, kind):
+    expected = _header(version, kind)
+    expected.pop("vendor")
+    reply = _read({**expected,"action":"vendors"}, expected)
+    vendors = reply.get("vendors")
+    if (not isinstance(vendors, list) or len(vendors) > 256
+            or any(not isinstance(v, str) or not VENDOR.fullmatch(v) for v in vendors)):
+        raise AnycubicInstalledProfileError("Invalid installed vendor catalogue.")
+    return vendors
