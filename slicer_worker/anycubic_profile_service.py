@@ -51,7 +51,7 @@ def _verified_root(store, version):
 def read_installed_anycubic_catalogue(store, request):
     if not isinstance(request, dict) or set(request) - {
             "engine", "version", "kind", "action", "query", "offset",
-            "name", "sub_path", "asset_kind", "sha256", "vendor"}:
+            "name", "sub_path", "asset_kind", "sha256", "resolved_sha256", "vendor"}:
         raise AnycubicBundleError("Invalid native catalogue request.")
     if request.get("engine") != "anycubicslicernext":
         raise AnycubicBundleError("Unsupported native catalogue engine.")
@@ -86,10 +86,10 @@ def read_installed_anycubic_catalogue(store, request):
             root, version=version, kind=kind,
             query=request.get("query", ""), offset=request.get("offset", 0), vendor=vendor)
     if action == "artwork":
-        if (kind != "printer" or selectors != {"engine", "version", "kind", "action", "name", "sub_path", "asset_kind", "sha256"}
+        if (kind != "printer" or selectors != {"engine", "version", "kind", "action", "name", "sub_path", "asset_kind", "sha256", "resolved_sha256"}
                 or request["asset_kind"] not in {"texture", "model"}):
             raise AnycubicBundleError("Invalid native artwork selector.")
-        selection = {k: v for k, v in request.items() if k not in {"asset_kind", "sha256"}}
+        selection = {k: v for k, v in request.items() if k not in {"asset_kind", "sha256", "resolved_sha256"}}
         selection["action"] = "chain"
         chain = read_installed_anycubic_catalogue(store, selection)["profiles"]
         if chain[-1]["sha256"] != request["sha256"]:
@@ -97,6 +97,13 @@ def read_installed_anycubic_catalogue(store, request):
         data = {}
         for entry in chain:
             data.update(json.loads(base64.b64decode(entry["base64"])))
+        # Match the backend's resolved_native_profile serialization exactly:
+        # parent first, child overrides, and no unresolved inheritance key.
+        data.pop("inherits", None)
+        resolved = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        resolved_sha256 = hashlib.sha256(resolved).hexdigest()
+        if resolved_sha256 != request["resolved_sha256"]:
+            raise AnycubicBundleError("Artwork inherited profile identity changed.")
         catalog_root, _ = _entries(root, version, "printer", vendor)
         vendor_root = _vendor_root(catalog_root, vendor)
         key = "bed_texture" if request["asset_kind"] == "texture" else "bed_model"
@@ -119,7 +126,7 @@ def read_installed_anycubic_catalogue(store, request):
             raise AnycubicBundleError("Unsafe or unavailable native artwork.")
         raw = _file(vendor_root, filename, 256 * 1024 if key == "bed_texture" else 4 * 1024 * 1024)
         return {"engine": "anycubicslicernext", "engine_version": version, "vendor": vendor, "sha256": request["sha256"],
-                "asset_kind": request["asset_kind"], "base64": base64.b64encode(raw).decode("ascii")}
+                "asset_kind": request["asset_kind"], "resolved_sha256": resolved_sha256, "base64": base64.b64encode(raw).decode("ascii")}
     if selectors != {"engine", "version", "kind", "action", "name", "sub_path"}:
         raise AnycubicBundleError("Exact native preset selection is required.")
     requested_name, requested_path = request["name"], request["sub_path"]

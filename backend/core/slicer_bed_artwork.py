@@ -187,13 +187,15 @@ def _installed_anycubic_source(profile, kind):
         resolved = resolved_native_profile(profile)
     except (SlicerProfileError, ValueError, OSError, AttributeError):
         return None
-    digest = hashlib.sha256((profile.provenance + ":" + profile.content_sha256 + ":" + hashlib.sha256(resolved).hexdigest() + ":" + kind).encode()).hexdigest()
-    return provenance.group(1), f"slicer-reviewed-native-artwork/{digest}.installed"
+    resolved_sha256 = hashlib.sha256(resolved).hexdigest()
+    # Invalidate entries from before the installer checked the entire chain.
+    digest = hashlib.sha256(("chain-v2:" + profile.provenance + ":" + profile.content_sha256 + ":" + resolved_sha256 + ":" + kind).encode()).hexdigest()
+    return provenance.group(1), f"slicer-reviewed-native-artwork/{digest}.installed", resolved_sha256
 
 
 def _cached_anycubic_asset(profile, kind, source):
     from .slicer_engine_installer_client import installer_request, EngineInstallerUnavailable
-    path, name = source
+    path, name, resolved_sha256 = source
     limit = MAX_ARTWORK_BYTES if kind == "texture" else MAX_BED_MODEL_BYTES
     def verify(raw):
         if kind == "model":
@@ -211,11 +213,13 @@ def _cached_anycubic_asset(profile, kind, source):
             "engine": profile.engine, "version": profile.engine_version,
             "kind": "printer", "action": "artwork", "asset_kind": kind,
             "name": profile.name, "sub_path": path, "sha256": profile.content_sha256,
+            "resolved_sha256": resolved_sha256,
             "vendor": profile.source_scope.rsplit("/", 1)[-1],
         })
         if (result.get("engine") != profile.engine or result.get("engine_version") != profile.engine_version
                 or result.get("vendor") != profile.source_scope.rsplit("/", 1)[-1]
-                or result.get("sha256") != profile.content_sha256 or result.get("asset_kind") != kind):
+                or result.get("sha256") != profile.content_sha256 or result.get("asset_kind") != kind
+                or result.get("resolved_sha256") != resolved_sha256):
             return None
         encoded = result.get("base64")
         if not isinstance(encoded, str) or len(encoded) > (limit + 2) // 3 * 4:

@@ -164,6 +164,7 @@ class SlicerBedArtworkTests(SimpleTestCase):
     @patch("core.slicer_bed_artwork.resolved_native_profile")
     def test_installed_anycubic_cache_validates_and_uses_exact_vendor(self, resolve, storage, request):
         import base64
+        import hashlib
         from io import BytesIO
         from core.slicer_bed_artwork import cached_official_artwork
         self.profile.engine = "anycubicslicernext"
@@ -181,12 +182,16 @@ class SlicerBedArtworkTests(SimpleTestCase):
         storage.open.return_value = BytesIO(b"invalid")
         request.return_value = {"engine":self.profile.engine,"engine_version":self.profile.engine_version,
             "vendor":"Creality","asset_kind":"texture","sha256":self.profile.content_sha256,
+            "resolved_sha256":hashlib.sha256(resolve.return_value).hexdigest(),
             "base64":base64.b64encode(good).decode()}
         self.assertEqual(cached_official_artwork(self.profile), good)
         self.assertEqual(request.call_args.args[2]["vendor"], "Creality")
         storage.delete.assert_called_once()
         storage.save.assert_called_once()
         storage.exists.return_value = False
+        request.return_value["resolved_sha256"] = "0" * 64
+        self.assertIsNone(cached_official_artwork(self.profile))
+        request.return_value["resolved_sha256"] = hashlib.sha256(resolve.return_value).hexdigest()
         request.return_value["vendor"] = "Anycubic"
         self.assertIsNone(cached_official_artwork(self.profile))
         storage.save.assert_called_once()

@@ -107,14 +107,27 @@ class AnycubicInstalledProfileIPCTests(TestCase):
             (machine / "model.json").write_text(json.dumps({"type":"machine_model","name":"Anycubic Kobra X","bed_texture":"bed.svg"}))
             raw = b'<svg xmlns="http://www.w3.org/2000/svg"/>'
             (root / "Anycubic/bed.svg").write_bytes(raw)
+            parent = machine / "Anycubic Kobra X base.json"
+            resolved = json.loads(parent.read_text())
+            resolved.update(data)
+            resolved.pop("inherits", None)
+            resolved_hash = hashlib.sha256(json.dumps(resolved, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
             request = {"engine":"anycubicslicernext","version":"2.0.0.7","kind":"printer","action":"artwork",
                        "asset_kind":"texture","name":data["name"],"sub_path":"machine/"+child.name,
-                       "sha256":hashlib.sha256(child.read_bytes()).hexdigest()}
+                       "sha256":hashlib.sha256(child.read_bytes()).hexdigest(), "resolved_sha256":resolved_hash}
             with patch("slicer_worker.anycubic_profile_service._approved_versions", return_value=[{"version":"2.0.0.7"}]):
                 result = read_installed_anycubic_catalogue(store, request)
                 self.assertEqual(base64.b64decode(result["base64"]), raw)
                 with self.assertRaises(AnycubicBundleError):
                     read_installed_anycubic_catalogue(store, {**request,"sha256":"0"*64})
+                self.assertEqual(result["resolved_sha256"], resolved_hash)
+                original_parent = parent.read_bytes()
+                changed = json.loads(original_parent)
+                changed["bed_texture"] = "different.svg"
+                parent.write_text(json.dumps(changed))
+                with self.assertRaisesRegex(AnycubicBundleError, "inherited profile identity"):
+                    read_installed_anycubic_catalogue(store, request)
+                parent.write_bytes(original_parent)
                 (machine / "model.json").write_text(json.dumps({"type":"machine_model","name":"Anycubic Kobra X","bed_texture":"../bed.svg"}))
                 with self.assertRaises(AnycubicBundleError):
                     read_installed_anycubic_catalogue(store, request)
@@ -143,7 +156,8 @@ class AnycubicInstalledProfileIPCTests(TestCase):
                 result = read_installed_anycubic_catalogue(store,{**base,"action":"search","vendor":"Creality"})
                 self.assertEqual(result["total_matches"],1)
                 request = {**base,"action":"artwork","asset_kind":"texture","vendor":"Creality",
-                           "name":data["name"],"sub_path":"machine/K1.json","sha256":hashlib.sha256(raw).hexdigest()}
+                           "name":data["name"],"sub_path":"machine/K1.json","sha256":hashlib.sha256(raw).hexdigest(),
+                           "resolved_sha256":hashlib.sha256(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()}
                 self.assertEqual(base64.b64decode(read_installed_anycubic_catalogue(store,request)["base64"]), b"official artwork")
                 for bad in ("Anycubic","Alias","../Creality"):
                     with self.assertRaises(AnycubicBundleError):
