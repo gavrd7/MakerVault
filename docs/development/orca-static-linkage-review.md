@@ -242,3 +242,36 @@ The exact checksum-matched SeaHash 4.1.0 crate declares MIT and lists upstream a
 The dedicated `Verify Orca static-library rebuild and relink` workflow performs a fresh isolated upstream release-target build for each exact version and original compatibility-patch revision, without restoring a dependency or binary cache. It captures a final application link map and SHA-256 inventory of installed static archives. The test compares the actual libnoise source member with the original recipe-pinned ZIP, adds a test-only volatile marker to the two coherent-noise functions (without changing their calculated values), rebuilds and installs the library from that modified source, and forces a new final application link. Both maps must show the libnoise object being linked; the original executable must lack the marker and the relinked executable must contain it, with changed archive and executable hashes. The evidence artifacts contain maps, build configuration, source patches and checksums, not executable binaries. No runtime source in MakerVault is modified.
 
 This experiment tests the practical ability to rebuild and relink with a modified libnoise using the reconstructed source recipe. It does not establish the historical linker inputs, prove an offline build from the source-review archive alone, test modified versions of every other static dependency, or authorize distribution. The other dependencies' actual new-build linkage can be reviewed using the maps; component-specific licence and relinking obligations and the final source publication approval remain separate. Results must be inspected after the jobs complete; a queued workflow is not evidence of success.
+
+
+### Completed rebuild and relink evidence (6 December 2026)
+
+Both jobs in [run 47595898200](https://github.com/gavrd7/MakerVault/actions/runs/47595898200) passed at head `e0158ece47b1283d7fafe3563ed1c6ca2bdab739`, including the fail-closed source-member, baseline marker absence, modified archive and executable marker presence, and changed-hash gates in the reviewed script. Both evidence ZIPs were downloaded and independently SHA-256 checked:
+
+| Version | Artifact ID | ZIP SHA-256 |
+| --- | --- | --- |
+| 2.5.0 | 15970316511 | `6e3af7f9e723f5ac7fb72b62afd54512c6cbd2b4418f4b8dc9d24f0025a21c7c` |
+| 2.5.3 | 15970264381 | `abe186b1acc54b4117d245ba34217f394b443d0393bb41ff2bfca35d4f7109af` |
+
+The artifacts expire on 20 December 2026. Both contain the pinned libnoise ZIP, independently checked against SHA-256 `96ffd6cc47898dd8147aab53d7d1b1911b507d9dbaecd5613ca2649468afd8b6`, the two-function marker patch, CMake caches, environment records, original compatibility patch, link maps and successful result record. No executable is included; marker presence/absence is verified by the successful CI script, not independently by inspecting executable bytes after download.
+
+| Rebuilt output | Baseline SHA-256 | Modified/relinked SHA-256 |
+| --- | --- | --- |
+| libnoise (both versions) | `d3748ae5eb5f0b934142b9ef9ca469ba4e274de8bd14abc8a30aadfa76e85c73` | `1cccd2f2fe33e31cc0dbaa3bea5b3e76913126d552dab84ff1750d635246c276` |
+| 2.5.0 application | `08eee707299fac294dda811ae40febe4d8cddf2111467f2d9e71f4bf36df9d70` | `ca41667b2a3557c846a4be1bb4415674b4f3614c201216b1e169db1a776eee2c` |
+| 2.5.3 application | `1fd4f0771df4ec81cf6f930c0266c9f15c4d38f66ffd105bbd6ee74261d28cf7` | `0f15d90f2e7eca6bb5c321e49113b5d1fb09a5c43c1dc5684cc4be69ef0e57a3` |
+
+All four maps were inspected. Each identifies the following distinct archive members in the archive-inclusion records (not symbol counts or counts of every section retained):
+
+| Component | Included archive members in each map |
+| --- | ---: |
+| libnoise | 6 |
+| OCCT (25 libTK archives) | 3852 |
+| GMP | 169 |
+| MPFR | 24 |
+| Orca CGAL integration archive (liblibslic3r_cgal.a) | 5 |
+| SolveSpace (libslvs.a) | 7 |
+
+CGAL integration members are CutSurface, IntersectionPoints, MeshBoolean, MeshRepair and Triangulation; this is not a separate CGAL binary archive or a complete inventory of instantiated CGAL headers. In both versions the linked libnoise noisegen.cpp.o text section grows from 0x984 to 0x99c and gains a 0x69-byte rodata section after the test modification. This corroborates the successful final executable marker gate.
+
+**Bounded technical outcome:** clean reconstructed release-target builds and modified-libnoise relinking are demonstrated for both versions. No modified-library test was performed for OCCT, GMP, MPFR, CGAL or SolveSpace. Their inclusion warrants the component-specific LGPL/GPL, exception and header-level licence decisions described above; no commercial licence or blanket clearance is asserted. The historical cache inputs, exact original linker commands and object identity remain unavailable; the experiment is not a byte-identical historical reproduction or an offline build from the review archive alone. The source publication decision remains explicitly separate and subject to approval. No runtime or artwork change or release publication is made by this evidence record. The expensive workflow and script are unchanged by this documentation-only update; retain the passing same-script run as evidence rather than restarting the experiment solely for this record.
