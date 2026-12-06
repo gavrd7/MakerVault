@@ -146,6 +146,13 @@ jobs:
             python3 scripts/orca_uv_crate_sources.py --verify-only "$dir/Cargo.lock" \
               "$uv_dir/crates" "$dir/verified-crate-notice-inventory.json"
             cmp "$uv_dir/crate-notice-inventory.json" "$dir/verified-crate-notice-inventory.json"
+            # Reject pre-supplemental-notice artifacts and verify the archived copies.
+            tar -xf "$dir/$archive" -C "$dir" ./orca-dependency-notices
+            diff -r docker/licenses/orca-dependency-notices "$dir/orca-dependency-notices"
+            python3 scripts/check_orca_dependency_notices.py \
+              --bundle "$dir/orca-dependency-notices" \
+              --archive-root "$dir/static/external-sources" --archive-root "$dir/candidates/external-sources" \
+              --uv-evidence "$uv_dir/uv-binary-dependency-evidence.json" --crates "$uv_dir/crates"
             for pkg in bzip2 xz-utils ncurses zlib; do
               grep -E "^\\./external-sources/ubuntu/${pkg}_.+\\.dsc$" "$dir/archive-paths.txt"
               grep -E "^\\./external-sources/ubuntu/notices/${pkg}_.+\\.copyright$" "$dir/archive-paths.txt"

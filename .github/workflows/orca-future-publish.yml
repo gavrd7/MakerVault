@@ -1,0 +1,98 @@
+name: Publish future reviewed Orca candidate
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Reviewed manifest ID (version-mvN)
+        required: true
+        type: string
+      run_id:
+        description: Successful main candidate run ID
+        required: true
+        type: string
+      binary_sha:
+        description: Approved binary SHA-256
+        required: true
+        type: string
+      source_sha:
+        description: Approved source SHA-256
+        required: true
+        type: string
+      review_record:
+        description: Public GitHub review record URL
+        required: true
+        type: string
+      confirmation:
+        description: Enter PUBLISH-REVIEWED-ORCA-CANDIDATE
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: orca-future-publish-${{ inputs.release }}
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'PUBLISH-REVIEWED-ORCA-CANDIDATE'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify candidate identity and approved hashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+          RUN_ID: ${{ inputs.run_id }}
+          BINARY_SHA: ${{ inputs.binary_sha }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          RECORD: ${{ inputs.review_record }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+-mv[1-9][0-9]*$ ]]
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$BINARY_SHA" =~ ^[a-f0-9]{64}$ && "$SOURCE_SHA" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$RECORD" =~ ^https://github\.com/gavrd7/MakerVault/[^[:space:]]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          jq -e --arg repo "$GITHUB_REPOSITORY" '.conclusion == "success" and .event == "workflow_dispatch" and .head_branch == "main" and .head_repository.full_name == $repo and .path == ".github/workflows/orca-future-build.yml"' run.json
+          tooling=$(jq -er .head_sha run.json)
+          [[ "$tooling" =~ ^[a-f0-9]{40}$ ]]
+          git fetch --no-tags origin "$tooling"
+          git show "$tooling:scripts/orca-release-manifests/$RELEASE.json" > approved-manifest.json
+          cmp approved-manifest.json "scripts/orca-release-manifests/$RELEASE.json"
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "orca-candidate-$RELEASE" --dir candidate
+          python3 scripts/orca_future_release.py verify "$RELEASE" "$tooling" candidate --binary-sha "$BINARY_SHA" --source-sha "$SOURCE_SHA"
+      - name: Stage verified assets in a draft, then publish together
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+          RUN_ID: ${{ inputs.run_id }}
+          RECORD: ${{ inputs.review_record }}
+        run: |
+          set -euo pipefail
+          tag="orcaslicer-$RELEASE"
+          tooling=$(jq -er .head_sha run.json)
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Existing release; refusing overwrite" >&2
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "Existing tag; refusing overwrite" >&2
+            exit 1
+          else
+            test "$?" -eq 2
+          fi
+          printf 'Reviewed MakerVault Orca compatibility binary and source.\n\nReview: %s\nCandidate: https://github.com/%s/actions/runs/%s\n' "$RECORD" "$GITHUB_REPOSITORY" "$RUN_ID" > notes.md
+          gh release create "$tag" candidate/* --repo "$GITHUB_REPOSITORY" --target "$tooling" --title "MakerVault OrcaSlicer $RELEASE" --notes-file notes.md --draft --latest=false
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir downloaded
+          (cd downloaded && sha256sum -c SHA256SUMS)
+          cmp candidate/SHA256SUMS downloaded/SHA256SUMS
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
+          for file in candidate/*; do
+            name=$(basename "$file")
+            curl -fLsS --retry 3 --max-time 1200 "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$name" -o "downloaded/$name"
+            cmp "$file" "downloaded/$name"
+          done

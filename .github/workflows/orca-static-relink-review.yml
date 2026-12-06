@@ -1,0 +1,74 @@
+name: Verify Orca static-library rebuild and relink
+
+# Expensive, isolated release-build evidence. Never publish a binary or source release.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rebuild-and-relink:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '2.5.0'
+            upstream: '40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19'
+            tooling: '8f08e4556951cbc62a693cf04692c036d9499abe'
+            patch: 'orca_compatibility_patch.py'
+          - version: '2.5.3'
+            upstream: '40c05129f566f3aef354ef4f9a6b3761fc678365'
+            tooling: '242478fb2178c25bc4a88c688cc7ef396c786dfe'
+            patch: 'orca_253_compatibility_patch.py'
+    env:
+      ORCA_DOCKER_IMAGE: makervault-orca-relink:local
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: audit-tools
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.tooling }}
+          path: tooling
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: OrcaSlicer/OrcaSlicer
+          ref: ${{ matrix.upstream }}
+          submodules: recursive
+          path: upstream
+          persist-credentials: false
+      - name: Reconstruct reviewed upstream source
+        env:
+          UPSTREAM: ${{ matrix.upstream }}
+          TOOLING: ${{ matrix.tooling }}
+          PATCH: ${{ matrix.patch }}
+        run: |
+          set -euo pipefail
+          test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM"
+          test "$(git -C tooling rev-parse HEAD)" = "$TOOLING"
+          python3 "tooling/scripts/$PATCH" upstream
+          git -C upstream diff --check
+          test "$(git -C upstream diff --name-only)" = src/libslic3r/PrintConfig.cpp
+          mkdir -p evidence
+          git -C upstream diff > evidence/makervault.patch
+          printf 'upstream=%s\ntooling=%s\n' "$UPSTREAM" "$TOOLING" > evidence/identity.txt
+          bash -n audit-tools/scripts/orca_static_relink_review.sh
+      - name: Clean build, replace modified libnoise, and verify final relink
+        run: bash audit-tools/scripts/orca_static_relink_review.sh upstream evidence
+      - name: Upload only review evidence, not reconstructed binaries
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: orca-${{ matrix.version }}-static-relink-evidence
+          path: evidence/
+          retention-days: 14
+          if-no-files-found: error

@@ -2,17 +2,6 @@ name: Review Orca source archives
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/orca-source-review.yml'
-      - 'scripts/orca*compatibility_patch.py'
-      - 'scripts/orca_static_source_candidates.tsv'
-      - 'scripts/check_orca_source_archive_licenses.py'
-      - 'scripts/orca_source_notice_inventory.py'
-      - 'scripts/test_orca_source_notice_inventory.py'
-      - 'scripts/orca_uv_crate_sources.py'
-      - 'scripts/test_orca_uv_crate_sources.py'
-      - 'docker/licenses/orca-blosc-1.17.0-LICENSE'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -273,6 +262,29 @@ jobs:
             /tmp/orca-reviewed-uv/Cargo.lock "$uv_dir/crates" "$uv_dir/crate-notice-inventory.json"
           test -s "$uv_dir/crate-notice-inventory.json"
           (cd "$uv_dir" && sha256sum crate-notice-inventory.json >> SHA256SUMS && sha256sum -c SHA256SUMS)
+          # Both pinned uv release workflows build via cargo-auditable. Extract
+          # dependency metadata from the exact official archive without running uv.
+          curl -fLsS --retry 3 --retry-all-errors --connect-timeout 30 --max-time 300 \
+            "https://github.com/astral-sh/uv/releases/download/$uv_version/uv-x86_64-unknown-linux-gnu.tar.gz" \
+            -o /tmp/uv-audit-release.tar.gz
+          printf '%s  %s\n' "$uv_archive_sha" /tmp/uv-audit-release.tar.gz | sha256sum -c -
+          tar -xOf /tmp/uv-audit-release.tar.gz uv-x86_64-unknown-linux-gnu/uv > /tmp/uv-audit-binary
+          # Binary audit run 47514232438 compared the two official uv binaries
+          # byte-for-byte against the exact shipped AppImage payloads.
+          case "$VERSION" in
+            2.5.0) uv_shipped_sha=2856d1bf7e5bcfba7df20ae6f939340ae1f8022d2d103cada1a6da597df86e32 ;;
+            2.5.3) uv_shipped_sha=4b5e59bc557ff2cd70934beb59d0eaa92820702853d49f0066b50aa11a8f0c52 ;;
+          esac
+          printf '%s  %s\n' "$uv_shipped_sha" /tmp/uv-audit-binary | sha256sum -c -
+          printf '%s\n' "$uv_shipped_sha" > "$uv_dir/official-binary-sha256.txt"
+          objcopy --dump-section ".dep-v0=$uv_dir/uv-dep-v0.bin" /tmp/uv-audit-binary /tmp/uv-audit-copy
+          test -s "$uv_dir/uv-dep-v0.bin"
+          python3 -m unittest discover -s audit-tools/scripts -p test_orca_uv_auditable_evidence.py -v
+          python3 audit-tools/scripts/orca_uv_auditable_evidence.py \
+            "$uv_dir/uv-dep-v0.bin" /tmp/orca-reviewed-uv/Cargo.lock \
+            "$uv_dir/crate-notice-inventory.json" "$uv_dir/crates" "$uv_version" \
+            "$uv_dir/uv-binary-dependency-evidence.json"
+          (cd "$uv_dir" && sha256sum official-binary-sha256.txt uv-dep-v0.bin uv-binary-dependency-evidence.json >> SHA256SUMS && sha256sum -c SHA256SUMS)
           # Retrieve the exact distro source versions established by byte-level
           # binary matching in audit run 47451511502. APT verifies the source
           # index signatures and source file hashes; never substitute a newer version.
@@ -353,12 +365,25 @@ jobs:
             review/external-sources review/build/dependency-notice-evidence.tsv --version "$VERSION"
           test -s review/build/dependency-notice-evidence.tsv
           test -s review/build/dependency-declaration-evidence.tsv
+          python3 audit-tools/scripts/check_orca_dependency_notices.py \
+            --archive-root review/external-sources \
+            --uv-evidence "$uv_dir/uv-binary-dependency-evidence.json" --crates "$uv_dir/crates"
+          cp -r audit-tools/docker/licenses/orca-dependency-notices review/orca-dependency-notices
           python3 -m unittest discover -s audit-tools/scripts -p test_orca_source_notice_inventory.py -v
           python3 audit-tools/scripts/orca_source_notice_inventory.py review/external-sources review/build/all-source-notice-inventory.json
           test -s review/build/all-source-notice-inventory.json
           printf '%s\n' 'The pinned upstream and matched Ubuntu dependency source archives are supplied as review evidence. Their inclusion does not prove all bundled/statically linked dependency source is complete.' > review/external-sources/README.txt
           printf 'version=%s\nupstream=%s\ntooling=%s\nworkflow=%s\nbinary_sha256=%s\n' "$VERSION" "$UPSTREAM" "$TOOLING" "$RECIPE" "$BINARY_SHA" > review/build/identity.txt
           printf '%s\n' 'Source reconstruction candidate only. Audit external dependency source, build/install requirements and notices before publishing as complete Corresponding Source.' > review/REVIEW_REQUIRED.txt
+          # A compact separately downloadable review artifact avoids retrieving
+          # the ~935 MB archive just to inspect manifests and flagged entries.
+          mkdir -p audit-evidence
+          cp review/build/{dependency-notice-evidence.tsv,dependency-declaration-evidence.tsv,all-source-notice-inventory.json} audit-evidence/
+          cp "$uv_dir"/{identity.txt,official-binary-sha256.txt,uv-dep-v0.bin,uv-binary-dependency-evidence.json,crate-notice-inventory.json} audit-evidence/
+          mv audit-evidence/identity.txt audit-evidence/uv-identity.txt
+          cp review/build/identity.txt audit-evidence/orca-identity.txt
+          cp /tmp/orca-reviewed-uv/Cargo.lock audit-evidence/
+          (cd audit-evidence && sha256sum * > SHA256SUMS)
           mkdir -p output
           archive="orca-$VERSION-mv1-source-review.tar.gz"
           tar -czf "output/$archive" -C review .
@@ -367,6 +392,12 @@ jobs:
           tar -tzf "output/$archive" > /tmp/orca-archive-list
           grep -Fx './source/src/libslic3r/PrintConfig.cpp' /tmp/orca-archive-list
           (cd output && sha256sum "$archive" > "$archive.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orca-${{ matrix.version }}-review-evidence
+          path: audit-evidence/
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: orca-${{ matrix.version }}-source-review
