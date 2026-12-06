@@ -25,6 +25,7 @@ from slicer_worker.engine_store_lifecycle import (
     activate_installed, installed_versions, uninstall_engine,
 )
 from slicer_worker.native_suite_promotion import promote_reviewed_suite_evidence
+from slicer_worker.anycubic_profile_service import read_installed_anycubic_catalogue
 
 PROVIDER = "MineTech13/anycubic-slicer-next"
 VERSION = "2.0.0.7"
@@ -88,6 +89,24 @@ def accept(archive, evidence, output):
         if not verify_anycubic_native_elf(
                 store, VERSION, launcher, digest_file=digest_file):
             raise ValueError("Installed native executable/profile identity failed.")
+        # Verify the real installed source serves native printer models
+        # through the same authenticated, read-only path used for bed artwork.
+        vendors = read_installed_anycubic_catalogue(store, {
+            "engine": "anycubicslicernext", "version": VERSION,
+            "kind": "printer", "action": "vendors",
+        })
+        if (vendors.get("source") != "community-anycubic-appimage"
+                or not isinstance(vendors.get("vendors"), list)
+                or "Anycubic" not in vendors["vendors"]):
+            raise ValueError("Installed Anycubic printer resources were not discoverable.")
+        models = read_installed_anycubic_catalogue(store, {
+            "engine": "anycubicslicernext", "version": VERSION,
+            "kind": "printer", "action": "models", "vendor": "Anycubic",
+        })
+        if (models.get("source") != "community-anycubic-appimage"
+                or not isinstance(models.get("models"), list)
+                or not models["models"]):
+            raise ValueError("Installed Anycubic native printer models were not discoverable.")
         qualification = read_qualification(
             store, "anycubicslicernext", VERSION, active["binary_sha256"])
         if (not qualification or qualification["features"]["multi_material_gcode"] != "not_tested"
@@ -138,6 +157,8 @@ def accept(archive, evidence, output):
             "archive_sha256": release["bundle_sha256"],
             "installed_launcher_sha256": active["binary_sha256"],
             "source_integrity": True, "installer_lifecycle": True,
+            "installed_native_profile_vendors": len(vendors["vendors"]),
+            "installed_native_printer_models": len(models["models"]),
             "offline_feature_receipt": True, "printer_submission_approved": False,
             "real_printer_tested": False,
         }
