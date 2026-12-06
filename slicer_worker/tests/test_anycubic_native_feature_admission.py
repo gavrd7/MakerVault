@@ -98,7 +98,7 @@ class AnycubicFutureNativeAdmissionTests(unittest.TestCase):
         ):
             with self.subTest(subtype=subtype):
                 required = required_anycubic_native_features(project(
-                    facets=("paint_color",), modifiers=(subtype,)))
+                    facets=("paint_color",), modifiers=(subtype,), single=True))
                 self.assertIn(feature, required)
                 self.assertIn(native_feature, required)
                 self.assertNotIn("combined_features", required)
