@@ -41,7 +41,7 @@ from .slicer_resource_budget import (
     input_model_budget, source_input_budget, memory_budget, project_archive_budget)
 from .slicer_bed import inspect_orca_plate, inspect_creality_plate, inspect_bambu_plate
 from .slicer_bed_artwork import (official_artwork_source, cached_official_artwork,
-    official_bed_model_source, cached_official_bed_model)
+    official_bed_model_source, cached_official_bed_model, official_texture_rect)
 from .slicer_native_filament_catalogues import native_filament_manufacturers, search_native_filaments
 from .slicer_official_chain import official_profile_chain
 from .slicer_official_release_resolver import (
@@ -2320,6 +2320,9 @@ def profile_plate(request, profile_id):
             "api-slicer-profile-artwork", kwargs={"profile_id": profile.pk}
         )
         geometry["artwork_source"] = profile.provenance
+        rect = official_texture_rect(profile)
+        if rect is not None:
+            geometry["artwork_rect"] = rect
     if official_bed_model_source(profile):
         geometry["bed_model_url"] = reverse(
             "api-slicer-profile-bed-model", kwargs={"profile_id": profile.pk}

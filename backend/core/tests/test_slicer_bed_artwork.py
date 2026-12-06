@@ -209,6 +209,81 @@ class SlicerBedArtworkTests(SimpleTestCase):
         self.profile.provenance = self.profile.source_scope + "/machine/../Afinia H+1(HS).json"
         self.assertIsNone(official_artwork_source(self.profile))
 
+    @patch("core.slicer_bed_artwork._official_machine_model")
+    @patch("core.slicer_bed_artwork.resolved_native_profile")
+    def test_elegoo_nested_model_and_versioned_vendor(self, resolve, lookup):
+        self.profile.engine = "elegooslicer"
+        self.profile.engine_version = "1.5.3.4"
+        self.profile.provenance = (
+            "elegooofficial/ElegooSlicer@06333543f6298edd7783ccf75b7507949b1797ab/"
+            "Elegoo/machine/ECC2/Centauri 0.4 nozzle.json"
+        )
+        resolve.return_value = b'{"printer_model":"Centauri"}'
+        lookup.return_value = {"bed_texture": "bed.png", "bed_model": "bed.stl"}
+        self.assertTrue(official_artwork_source(self.profile)[0].endswith("/Elegoo/bed.png"))
+        self.assertTrue(official_bed_model_source(self.profile)[0].endswith("/Elegoo/bed.stl"))
+        self.profile.provenance = self.profile.provenance.replace("/Elegoo/", "/Creality/")
+        self.assertTrue(official_artwork_source(self.profile)[0].endswith("/Creality/bed.png"))
+        self.profile.provenance = self.profile.provenance.replace("06333543f6298edd7783ccf75b7507949b1797ab", "v1.5.3.5")
+        self.assertIsNone(official_artwork_source(self.profile))
+
+    def test_png_validation(self):
+        from io import BytesIO
+        from PIL import Image
+        from core.slicer_bed_artwork import _verify_png
+        stream = BytesIO()
+        Image.new("RGB", (16, 16)).save(stream, format="PNG")
+        self.assertEqual(_verify_png(stream.getvalue()), stream.getvalue())
+        with self.assertRaises(ValueError):
+            _verify_png(b"not an image")
+
+    @patch("core.slicer_bed_artwork.resolved_native_profile")
+    def test_elegoo_texture_extent_does_not_change_printable_area(self, resolve):
+        from core.slicer_bed_artwork import official_texture_rect
+        self.profile.engine = "elegooslicer"
+        resolve.return_value = b'{"printable_area":["0x0","256x0","256x256","0x256"],"bed_texture_area":["0x-10","256x-10","256x256","0x256"]}'
+        self.assertEqual(official_texture_rect(self.profile), [0, 0, 1, 266/256])
+        resolve.return_value = b'{"printable_area":["0x0","256x0","256x256","0x256"],"bed_texture_area":["0x0","0x0","256x256","0x256"]}'
+        self.assertIsNone(official_texture_rect(self.profile))
+
+    def test_svg_allows_xml_space_used_by_elegoo_neptune(self):
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve"><path d="M0 0"/></svg>'
+        self.assertEqual(_verify_svg(svg), svg)
+        with self.assertRaises(ValueError):
+            _verify_svg(b'<svg xmlns="http://www.w3.org/2000/svg" xml:base="https://example.com"/>')
+
+    @patch("core.slicer_bed_artwork.default_storage")
+    @patch("core.slicer_bed_artwork.requests.get")
+    @patch("core.slicer_bed_artwork._inspect_source")
+    def test_cache_hit_revalidates_and_invalid_cache_is_replaced(self, inspect, get, storage):
+        from io import BytesIO
+        from core.slicer_bed_artwork import cached_official_artwork
+        inspect.return_value = {"bed_texture": "bed.svg"}
+        good = b'<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>'
+        storage.exists.return_value = True
+        storage.open.return_value = BytesIO(good)
+        self.assertEqual(cached_official_artwork(self.profile), good)
+        get.assert_not_called()
+        storage.open.return_value = BytesIO(b"malformed")
+        get.return_value.status_code = 200
+        get.return_value.headers = {}
+        get.return_value.iter_content.return_value = [good]
+        self.assertEqual(cached_official_artwork(self.profile), good)
+        storage.delete.assert_called_once()
+        storage.save.assert_called_once()
+        self.assertFalse(get.call_args.kwargs["allow_redirects"])
+
+    @patch("core.slicer_bed_artwork.default_storage")
+    @patch("core.slicer_bed_artwork.requests.get")
+    @patch("core.slicer_bed_artwork._inspect_source")
+    def test_missing_asset_never_populates_cache(self, inspect, get, storage):
+        from core.slicer_bed_artwork import cached_official_artwork
+        inspect.return_value = {"bed_texture": "bed.svg"}
+        storage.exists.return_value = False
+        get.return_value.status_code = 404
+        self.assertIsNone(cached_official_artwork(self.profile))
+        storage.save.assert_not_called()
+
     def test_official_local_gradient_without_external_resource_loading(self):
         svg = b'<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="b"/></defs><path style="fill:url(#b);"/></svg>'
         self.assertEqual(_verify_svg(svg), svg)
@@ -228,3 +303,20 @@ class SlicerBedArtworkTests(SimpleTestCase):
         Image.new("1", (8193, 1)).save(stream, format="PNG")
         with self.assertRaises(ValueError):
             _verify_png(stream.getvalue())
+
+    @patch("core.slicer_bed_artwork._get_json")
+    @patch("core.slicer_bed_artwork.resolved_native_profile")
+    def test_elegoo_model_manifest_accepts_upstream_plus_and_parentheses(self, resolve, get):
+        self.profile.engine = "elegooslicer"
+        self.profile.engine_version = "1.5.3.5"
+        self.profile.provenance = "elegooofficial/ElegooSlicer@v1.5.3.5/Afinia/machine/Afinia H+1(HS) (0.4 nozzle).json"
+        resolve.return_value = b'{"printer_model":"Afinia H+1(HS)"}'
+        def source(url, max_bytes):
+            if url.endswith("/Afinia.json"):
+                return {"machine_model_list":[{"name":"Afinia H+1(HS)","sub_path":"machine/Afinia H+1(HS).json"}]}, b""
+            self.assertTrue(url.endswith("/Afinia/machine/Afinia H+1(HS).json"))
+            return {"type":"machine_model","name":"Afinia H+1(HS)","bed_texture":"bed.svg"}, b""
+        get.side_effect = source
+        _official_machine_model.cache_clear()
+        self.addCleanup(_official_machine_model.cache_clear)
+        self.assertTrue(official_artwork_source(self.profile)[0].endswith("/Afinia/bed.svg"))

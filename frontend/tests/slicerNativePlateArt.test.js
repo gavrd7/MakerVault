@@ -48,7 +48,13 @@ test("failed official artwork keeps the user's toggle selected and reports a use
   const editor = fs.readFileSync(new URL("../src/components/SlicerPlateEditor.jsx", import.meta.url), "utf8");
   assert.ok(!editor.includes("setShowNativeArtwork(false)"));
   assert.ok(editor.includes("setNativeArtworkError("));
-  assert.ok(editor.includes("profileArtwork && bundledArtwork"));
+  assert.ok(editor.includes("useProceduralFallback();"));
+  assert.ok(!editor.includes("loadArtwork(bundledArtwork"));
+  assert.match(editor, /allowBundledArtwork \? nativeBedArtwork/);
+  for (const [component, engine] of [["SlicerWorkbench", "form.engine"], ["SlicerPrepareWorkspace", "activeEngine"]]) {
+    const workspace = fs.readFileSync(new URL(`../src/components/${component}.jsx`, import.meta.url), "utf8");
+    assert.ok(workspace.includes(`allowBundledArtwork={!${engine}}`));
+  }
   assert.ok(editor.includes('role="status" className="integrationError"'));
 });
 

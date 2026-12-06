@@ -21,6 +21,8 @@ from django.core.files.storage import default_storage
 
 from .slicer_official_profiles import VENDORS as ORCA_VENDORS
 from .slicer_creality_official_profiles import VENDORS as CREALITY_VENDORS
+from .slicer_elegoo_official_profiles import SOURCE as ELEGOO_SOURCE, VENDORS as ELEGOO_VENDORS
+from .slicer_official_release_resolver import resolve_official_release
 from .slicer_mesh import inspect_stl, MeshInspectionError
 from .slicer_profile_lineage import _inspect_source
 from .slicer_native_resolution import resolved_native_profile
@@ -37,10 +39,11 @@ SOURCES = {
     "crealityprint": ("CrealityOfficial/CrealityPrint", CREALITY_VENDORS),
     "bambustudio": ("bambulab/BambuStudio", ("BBL",)),
     "prusaslicer": ("prusa3d/PrusaSlicer", ("PrusaResearch",)),
+    "elegooslicer": (ELEGOO_SOURCE, ELEGOO_VENDORS),
     "snapmakerorca": ("Snapmaker/OrcaSlicer", ("Snapmaker",)),
 }
 _VERSION = re.compile(r"^v?([0-9]+(?:\.[0-9]+){1,3})$")
-_ASSET_PATH = re.compile(r"^(?:[A-Za-z0-9_-]+/){0,2}[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")
+_ASSET_PATH = re.compile(r"^(?:[A-Za-z0-9_ -]+/){0,2}[A-Za-z0-9][A-Za-z0-9_. -]{0,119}$")
 _XML_SVG = "{http://www.w3.org/2000/svg}"
 
 
@@ -95,7 +98,7 @@ def _official_machine_model(source, ref, vendor, model):
         row["sub_path"] for row in records
         if isinstance(row, dict) and row.get("name") == model
         and isinstance(row.get("sub_path"), str)
-        and re.fullmatch(r"machine/[A-Za-z0-9_. -]+\.json", row["sub_path"])
+        and re.fullmatch(r"machine/(?:[A-Za-z0-9_ +()-]+/){0,2}[A-Za-z0-9_. +()-]+\.json", row["sub_path"])
     ]
     if len(matches) != 1:
         return None
@@ -128,6 +131,14 @@ def official_asset_source(profile, kind="texture"):
         return None
     version = match.group(1)
     ref = ("version_" if profile.engine == "prusaslicer" else "v") + version
+    if profile.engine == "elegooslicer":
+        try:
+            release = resolve_official_release(profile.engine, profile.engine_version)
+        except OfficialProfileError:
+            return None
+        if release.source != source:
+            return None
+        ref = release.ref
     if profile.engine == "prusaslicer":
         provenance = re.fullmatch(
             re.escape(source) + "@" + re.escape(ref) +
@@ -137,7 +148,7 @@ def official_asset_source(profile, kind="texture"):
     else:
         provenance = re.fullmatch(
             re.escape(source) + "@" + re.escape(ref) +
-            r"/([A-Za-z0-9_-]+)/machine/([A-Za-z0-9_. -]+\.json)",
+            r"/([A-Za-z0-9_ -]+)/machine/((?:[A-Za-z0-9_ +()-]+/){0,2}[A-Za-z0-9_. +()-]+\.json)",
             str(profile.provenance or ""),
         )
     if not provenance or provenance.group(1) not in vendors:
@@ -145,7 +156,7 @@ def official_asset_source(profile, kind="texture"):
     try:
         if profile.engine == "orcaslicer":
             data = _inspect_source(profile)
-        elif profile.engine == "crealityprint":
+        elif profile.engine in ("crealityprint", "elegooslicer"):
             data = json.loads(resolved_native_profile(profile))
         else:
             data = _owned_profile_data(profile)
@@ -158,13 +169,15 @@ def official_asset_source(profile, kind="texture"):
             filename = json.loads(resolved_native_profile(profile)).get(key)
         except (SlicerProfileError, ValueError, UnicodeDecodeError, OSError):
             return None
-    if not filename and profile.engine in ("orcaslicer", "crealityprint", "bambustudio"):
+    if not filename and profile.engine in ("orcaslicer", "crealityprint", "bambustudio", "elegooslicer"):
         model = data.get("printer_model")
         if isinstance(model, str) and 0 < len(model) <= 200:
             model_data = _official_machine_model(source, ref, provenance.group(1), model)
             if model_data is not None:
                 filename = model_data.get(key)
     extension = ".svg" if kind == "texture" else ".stl"
+    if kind == "texture" and profile.engine == "elegooslicer" and isinstance(filename, str) and filename.lower().endswith(".png"):
+        extension = ".png"
     if not isinstance(filename, str) or not _ASSET_PATH.fullmatch(filename) or not filename.lower().endswith(extension):
         return None
     # No file paths, percent escapes, query strings, or user-provided hosts.
@@ -229,6 +242,41 @@ def _cached_anycubic_asset(profile, kind, source):
         return None
     default_storage.save(name, ContentFile(raw))
     return raw
+
+def official_texture_rect(profile):
+    """Decorative image destination relative to the printable rectangle.
+
+    Elegoo's PartPlate::generate_logo_polygon defines bed_texture_area
+    relative to the first printable-area vertex. Only a bounded rectangle
+    covering the complete printable area is admitted; never change the bed.
+    """
+    if profile.engine != "elegooslicer":
+        return None
+    from .slicer_bed import POINT
+    try:
+        data = json.loads(resolved_native_profile(profile))
+        def rectangle(values):
+            if not isinstance(values, list) or len(values) != 4:
+                raise ValueError("Invalid texture rectangle")
+            points = [tuple(map(float, POINT.fullmatch(v).groups())) for v in values]
+            if any(abs(c) > 10000 for point in points for c in point):
+                raise ValueError("Unbounded texture coordinates")
+            x0, y0 = map(min, zip(*points))
+            x1, y1 = map(max, zip(*points))
+            if x1 <= x0 or y1 <= y0 or set(points) != {(x0,y0),(x0,y1),(x1,y0),(x1,y1)}:
+                raise ValueError("Nonrectangular texture")
+            return points[0], (x0,y0,x1,y1)
+        origin, (bx,by,bx1,by1) = rectangle(data.get("printable_area"))
+        _, (x,y,x1,y1) = rectangle(data.get("bed_texture_area"))
+        x += origin[0]; x1 += origin[0]
+        y += origin[1]; y1 += origin[1]
+        if x > bx or y > by or x1 < bx1 or y1 < by1:
+            return None
+        w,h = bx1-bx,by1-by
+        rect = [(x-bx)/w, (by1-y1)/h, (x1-x)/w, (y1-y)/h]
+        return rect if all(abs(v) <= 2 for v in rect) else None
+    except (SlicerProfileError, ValueError, TypeError, AttributeError, OSError):
+        return None
 
 
 def official_artwork_source(profile):
@@ -322,7 +370,7 @@ def cached_official_asset(profile, kind="texture"):
         return _cached_anycubic_asset(profile, kind, source)
     url, name = source
     limit = MAX_ARTWORK_BYTES if kind == "texture" else MAX_BED_MODEL_BYTES
-    verify = _verify_svg if kind == "texture" else _verify_stl
+    verify = (_verify_png if name.endswith(".png") else _verify_svg) if kind == "texture" else _verify_stl
     if default_storage.exists(name):
         with default_storage.open(name, "rb") as stream:
             raw = stream.read(limit + 1)
@@ -333,7 +381,7 @@ def cached_official_asset(profile, kind="texture"):
     try:
         response = requests.get(
             url, timeout=(3, 12), stream=True, allow_redirects=False,
-            headers={"Accept": "image/svg+xml" if kind == "texture" else "model/stl",
+            headers={"Accept": ("image/png" if name.endswith(".png") else "image/svg+xml") if kind == "texture" else "model/stl",
                      "User-Agent": "MakerVault-BedArtwork/1"},
         )
         try:

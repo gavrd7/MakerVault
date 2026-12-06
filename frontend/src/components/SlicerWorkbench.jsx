@@ -2188,7 +2188,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     </div>
 
 
-    <SlicerPlateEditor key={workspaceEpoch} plateType={form.plate}
+    <SlicerPlateEditor key={workspaceEpoch} plateType={form.plate} allowBundledArtwork={!form.engine}
       printerLabel={form.printer_preset || selectedPrinter?.model || selectedPrinter?.name || ""}
       plateLabel={plateLabel} onPlateLabelChange={setPlateLabel}
       files={stlFiles}

@@ -2882,7 +2882,7 @@ export default function SlicerPrepareWorkspace({
           onColourPaintError={setPaintError}
           onPrimaryChange={onPrimaryChange} onFilesUploaded={onFilesUploaded}
           onManualColorChange={onManualColorChange} defaultColor={defaultColor}
-          plate={plate} plateType={plateType} plateLabel={plateLabel}
+          plate={plate} allowBundledArtwork={!activeEngine} plateType={plateType} plateLabel={plateLabel}
           printerLabel={selectedProfiles?.printer || printerDetails?.model || printerDetails?.name || ""}
           onPlateLabelChange={onPlateLabelChange} canEdit={canEdit && !busy} toolMode={toolMode} selectedInstanceId={selectedId}
           autoOrientGoal={autoOrientGoal} autoOrientRequest={autoOrientRequest}
