@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 
 from .anycubic_profile_bundle import (
-    search_installed_anycubic_profiles, _entries, _file, AnycubicBundleError,
+    search_installed_anycubic_profiles, _entries, _file, _vendor_root, installed_vendors, AnycubicBundleError,
 )
 from .engine_store_lifecycle import _approved_versions, IDENTITY
 from .engine_store_admin import _manifest, _sha256
@@ -51,34 +51,42 @@ def _verified_root(store, version):
 def read_installed_anycubic_catalogue(store, request):
     if not isinstance(request, dict) or set(request) - {
             "engine", "version", "kind", "action", "query", "offset",
-            "name", "sub_path", "asset_kind", "sha256"}:
+            "name", "sub_path", "asset_kind", "sha256", "vendor"}:
         raise AnycubicBundleError("Invalid native catalogue request.")
     if request.get("engine") != "anycubicslicernext":
         raise AnycubicBundleError("Unsupported native catalogue engine.")
     version = request.get("version")
     kind = request.get("kind")
     action = request.get("action")
-    if action not in {"search", "chain", "models", "artwork"}:
+    vendor = request.get("vendor", "Anycubic")
+    selectors = set(request) - {"vendor"}
+    if action not in {"search", "chain", "models", "artwork", "vendors"}:
         raise AnycubicBundleError("Unsupported native catalogue operation.")
     root = _verified_root(store, version)
+    if action == "vendors":
+        if set(request) != {"engine", "version", "kind", "action"}:
+            raise AnycubicBundleError("Invalid vendor discovery.")
+        return {"engine": "anycubicslicernext", "engine_version": version,
+                "kind": kind, "source": "installed-official-vendor-runtime",
+                "vendors": installed_vendors(root, version, kind), "import_status": "candidate_only"}
     if action == "models":
-        if set(request) != {"engine", "version", "kind", "action"} or kind != "printer":
+        if selectors != {"engine", "version", "kind", "action"} or kind != "printer":
             raise AnycubicBundleError("Invalid native printer-model discovery.")
-        _base, entries = _entries(root, version, "printer")
+        _base, entries = _entries(root, version, "printer", vendor)
         return {
             "engine": "anycubicslicernext", "engine_version": version,
-            "kind": "printer", "source": "installed-official-vendor-runtime",
+            "kind": "printer", "vendor": vendor, "source": "installed-official-vendor-runtime",
             "models": sorted({row["name"] for row in entries}, key=str.casefold),
             "import_status": "candidate_only",
         }
     if action == "search":
-        if set(request) - {"engine", "version", "kind", "action", "query", "offset"}:
+        if selectors - {"engine", "version", "kind", "action", "query", "offset"}:
             raise AnycubicBundleError("Search options are invalid.")
         return search_installed_anycubic_profiles(
             root, version=version, kind=kind,
-            query=request.get("query", ""), offset=request.get("offset", 0))
+            query=request.get("query", ""), offset=request.get("offset", 0), vendor=vendor)
     if action == "artwork":
-        if (kind != "printer" or set(request) != {"engine", "version", "kind", "action", "name", "sub_path", "asset_kind", "sha256"}
+        if (kind != "printer" or selectors != {"engine", "version", "kind", "action", "name", "sub_path", "asset_kind", "sha256"}
                 or request["asset_kind"] not in {"texture", "model"}):
             raise AnycubicBundleError("Invalid native artwork selector.")
         selection = {k: v for k, v in request.items() if k not in {"asset_kind", "sha256"}}
@@ -89,12 +97,12 @@ def read_installed_anycubic_catalogue(store, request):
         data = {}
         for entry in chain:
             data.update(json.loads(base64.b64decode(entry["base64"])))
-        catalog_root, _ = _entries(root, version, "printer")
-        vendor_root = catalog_root / "Anycubic"
+        catalog_root, _ = _entries(root, version, "printer", vendor)
+        vendor_root = _vendor_root(catalog_root, vendor)
         key = "bed_texture" if request["asset_kind"] == "texture" else "bed_model"
         filename = data.get(key)
         if not filename:
-            index = json.loads(_file(catalog_root, "Anycubic.json", 512 * 1024))
+            index = json.loads(_file(catalog_root, vendor + ".json", 512 * 1024))
             records = index.get("machine_model_list", [])
             if not isinstance(records, list) or len(records) > 5000:
                 raise AnycubicBundleError("Invalid model index.")
@@ -110,12 +118,12 @@ def read_installed_anycubic_catalogue(store, request):
         if not isinstance(filename, str) or not re.fullmatch(r"(?:[A-Za-z0-9_ -]+/){0,2}[A-Za-z0-9][A-Za-z0-9_. -]{0,119}", filename) or not filename.lower().endswith(extensions):
             raise AnycubicBundleError("Unsafe or unavailable native artwork.")
         raw = _file(vendor_root, filename, 256 * 1024 if key == "bed_texture" else 4 * 1024 * 1024)
-        return {"engine": "anycubicslicernext", "engine_version": version, "sha256": request["sha256"],
+        return {"engine": "anycubicslicernext", "engine_version": version, "vendor": vendor, "sha256": request["sha256"],
                 "asset_kind": request["asset_kind"], "base64": base64.b64encode(raw).decode("ascii")}
-    if set(request) != {"engine", "version", "kind", "action", "name", "sub_path"}:
+    if selectors != {"engine", "version", "kind", "action", "name", "sub_path"}:
         raise AnycubicBundleError("Exact native preset selection is required.")
     requested_name, requested_path = request["name"], request["sub_path"]
-    catalog_root, entries = _entries(root, version, kind)
+    catalog_root, entries = _entries(root, version, kind, vendor)
     by_name = {}
     for row in entries:
         by_name.setdefault(row["name"], []).append(row)
@@ -129,7 +137,7 @@ def read_installed_anycubic_catalogue(store, request):
         if current["name"] in seen:
             raise AnycubicBundleError("Native parent profile inheritance is circular.")
         seen.add(current["name"])
-        data = _file(catalog_root / "Anycubic", current["sub_path"], 1024 * 1024)
+        data = _file(_vendor_root(catalog_root, vendor), current["sub_path"], 1024 * 1024)
         parsed = json.loads(data.decode("utf-8-sig"))
         if not isinstance(parsed, dict) or parsed.get("name") != current["name"]:
             raise AnycubicBundleError("Bundled native profile identity is invalid.")
@@ -159,5 +167,5 @@ def read_installed_anycubic_catalogue(store, request):
     else:
         raise AnycubicBundleError("Native parent depth exceeds safety limit.")
     return {"engine": "anycubicslicernext", "engine_version": version,
-            "kind": kind, "source": "installed-official-vendor-runtime",
+            "kind": kind, "vendor": vendor, "source": "installed-official-vendor-runtime",
             "profiles": list(reversed(chain)), "import_status": "candidate_only"}
