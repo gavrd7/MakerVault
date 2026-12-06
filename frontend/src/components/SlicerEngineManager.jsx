@@ -41,9 +41,12 @@ function EngineReleasePicker({engine, releases, installedVersions, installed, di
     : <small>Installation package not yet available.</small>;
   const current = installed && chosen.local && chosen.version === activeVersion;
   const sameVersionInstalled = !chosen.local && installedVersions.some(row=>row.version===chosen.version);
-  const sourceLabel = row => row.local ? "installed" :
-    row.source==="community-anycubic-appimage" ? "community: "+(row.provider||"reviewed") :
-    row.source==="official-anycubic-apt" ? "official Anycubic" : "official release";
+  const sourceLabel = row => {
+    const origin = row.source==="community-anycubic-appimage"
+      ? "community: "+(row.provider||"reviewed")
+      : row.source==="official-anycubic-apt" ? "official Anycubic" : "official release";
+    return row.local ? (row.source && row.source!=="installed" ? "installed · "+origin : "installed") : origin;
+  };
   const canSelect = available.length>1 || !current;
   return <div className="slicerEngineManagerControls" style={{display:"flex",flexDirection:"column",gap:"0.5rem"}}>
     <label className="slicerEngineManagerRelease"
@@ -71,7 +74,7 @@ function EngineReleasePicker({engine, releases, installedVersions, installed, di
         Uninstall
       </button>}
     </div>
-    {sameVersionInstalled && <small role="status">This application version is already installed from another source. Version replacement is intentionally blocked to protect existing installations.</small>}
+    {sameVersionInstalled && <small role="status">This application version is already installed. In-place replacement is blocked; remove it before installing a different distribution of the same version.</small>}
   </div>;
 }
 
@@ -127,7 +130,9 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
       : action==="activate"
         ? "Switch "+label+" to the already installed version "+version+"? Active slicing jobs must finish first."
         : action==="update"
-          ? "Install "+label+" "+version+" alongside the current version? Your active version stays selected until you explicitly switch. Existing jobs and versions are preserved."
+          ? "Install "+label+" "+version+" from "+
+            (source==="community-anycubic-appimage" ? "a reviewed community source" : "the approved distribution")+
+            " alongside the current version? Your active version stays selected until you explicitly switch. Existing jobs and versions are preserved."
           : "Install "+label+" "+version+"? MakerVault will verify the "+
             (source==="community-anycubic-appimage" ? "reviewed community archive and native compatibility." : "official download and compatibility.");
     if(!window.confirm(question))return;
