@@ -32,7 +32,8 @@ class CommunityArtworkAuditTests(unittest.TestCase):
     def test_real_asset_inventory_and_bounds(self):
         evidence = audit_native_bed_artwork(self.root, expected_version="2.0.0.7")
         self.assertEqual((evidence["texture_count"], evidence["geometry_count"]), (1, 1))
-        self.assertEqual(evidence["assets"][1]["bounds_xyz_mm"][:2],
+        geometry = next(row for row in evidence["assets"] if row["kind"] == "model")
+        self.assertEqual(geometry["bounds_xyz_mm"][:2],
                          [[0.0, 20.0], [0.0, 20.0]])
         self.assertFalse(evidence["runtime_approved"])
         self.assertFalse(evidence["slicing_required"])
