@@ -176,8 +176,9 @@ def official_asset_source(profile, kind="texture"):
 
 def _installed_anycubic_source(profile, kind):
     version = str(profile.engine_version or "")
-    scope = "installed-official-anycubic@" + version + "/Anycubic"
-    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", version) or profile.source_scope != scope:
+    prefix = "installed-official-anycubic@" + version + "/"
+    scope = profile.source_scope or ""
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", version) or not re.fullmatch(re.escape(prefix) + r"[A-Za-z0-9][A-Za-z0-9_ -]{0,79}", scope):
         return None
     provenance = re.fullmatch(re.escape(scope) + r"/(machine/(?:[A-Za-z0-9_ -]+/){0,2}[A-Za-z0-9_. -]+\.json)", profile.provenance or "")
     if not provenance:
@@ -210,8 +211,10 @@ def _cached_anycubic_asset(profile, kind, source):
             "engine": profile.engine, "version": profile.engine_version,
             "kind": "printer", "action": "artwork", "asset_kind": kind,
             "name": profile.name, "sub_path": path, "sha256": profile.content_sha256,
+            "vendor": profile.source_scope.rsplit("/", 1)[-1],
         })
         if (result.get("engine") != profile.engine or result.get("engine_version") != profile.engine_version
+                or result.get("vendor") != profile.source_scope.rsplit("/", 1)[-1]
                 or result.get("sha256") != profile.content_sha256 or result.get("asset_kind") != kind):
             return None
         encoded = result.get("base64")
