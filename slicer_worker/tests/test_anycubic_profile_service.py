@@ -14,9 +14,9 @@ class AnycubicInstalledProfileIPCTests(TestCase):
     def prepare(self, base):
         store = Path(base)
         root = store / "versions/anycubicslicernext/2.0.0.7"
-        machine = root / "resources/profiles/Anycubic/machine"
+        machine = root / "runtime/resources/profiles/Anycubic/machine"
         machine.mkdir(parents=True)
-        (root / "resources/build-version.txt").write_text("2.0.0.7")
+        (root / "runtime/resources/build-version.txt").write_text("2.0.0.7")
         parent = {"name":"Anycubic Kobra X base", "printable_height":"260"}
         child = {"name":"Anycubic Kobra X 0.4 nozzle",
                  "inherits":"Anycubic Kobra X base", "post_process":[]}
@@ -27,8 +27,8 @@ class AnycubicInstalledProfileIPCTests(TestCase):
             entries.append({"name":obj["name"],"sub_path":"machine/"+filename})
         index = {"name":"Anycubic","machine_list":entries,
                  "process_list":[],"filament_list":[]}
-        (root / "resources/profiles/Anycubic.json").write_text(json.dumps(index))
-        binary = root / "bin/AnycubicSlicerNext"
+        (root / "runtime/resources/profiles/Anycubic.json").write_text(json.dumps(index))
+        binary = root / "runtime/bin/AnycubicSlicerNext"
         binary.parent.mkdir()
         binary.write_bytes(b"\x7fELFfixture")
         digest = hashlib.sha256(binary.read_bytes()).hexdigest()
@@ -75,13 +75,13 @@ class AnycubicInstalledProfileIPCTests(TestCase):
                     read_installed_anycubic_catalogue(store,request)
             # The real inventory recognises the fixture identity. Verify that
             # tampering with the executable still blocks access.
-            binary = store / "versions/anycubicslicernext/2.0.0.7/bin/AnycubicSlicerNext"
+            binary = store / "versions/anycubicslicernext/2.0.0.7/runtime/bin/AnycubicSlicerNext"
             original = binary.read_bytes()
             binary.write_bytes(original + b"tampered")
             with self.assertRaisesRegex(AnycubicBundleError, "identity differs"):
                 read_installed_anycubic_catalogue(store,request)
             binary.write_bytes(original)
-            file=store/"versions/anycubicslicernext/2.0.0.7/resources/profiles/Anycubic/machine/Anycubic Kobra X 0.4 nozzle.json"
+            file=store/"versions/anycubicslicernext/2.0.0.7/runtime/resources/profiles/Anycubic/machine/Anycubic Kobra X 0.4 nozzle.json"
             obj=json.loads(file.read_text())
             obj["post_process"]=["echo command"]
             file.write_text(json.dumps(obj))
@@ -94,7 +94,7 @@ class AnycubicInstalledProfileIPCTests(TestCase):
         import base64
         with TemporaryDirectory() as folder:
             store, _ = self.prepare(folder)
-            root = store / "versions/anycubicslicernext/2.0.0.7/resources/profiles"
+            root = store / "versions/anycubicslicernext/2.0.0.7/runtime/resources/profiles"
             machine = root / "Anycubic/machine"
             child = machine / "Anycubic Kobra X 0.4 nozzle.json"
             data = json.loads(child.read_text())
@@ -136,7 +136,7 @@ class AnycubicInstalledProfileIPCTests(TestCase):
         import base64
         with TemporaryDirectory() as folder:
             store, _ = self.prepare(folder)
-            root = store / "versions/anycubicslicernext/2.0.0.7/resources/profiles"
+            root = store / "versions/anycubicslicernext/2.0.0.7/runtime/resources/profiles"
             vendor = root / "Creality"
             machine = vendor / "machine"
             machine.mkdir(parents=True)

@@ -72,6 +72,11 @@ def read_installed_anycubic_catalogue(store, request):
     if action not in {"search", "chain", "models", "artwork", "vendors"}:
         raise AnycubicBundleError("Unsupported native catalogue operation.")
     root = _verified_root(store, version)
+    # Installed engines keep approval metadata at the version root, but
+    # native build-version and printer resources live inside runtime/.
+    # The previous code passed the version root into _package_root and
+    # could not browse any real installed official/community profiles.
+    runtime = root / "runtime"
     origin_file = root / "anycubic-origin.json"
     origin_source = "installed-native-slicer-runtime"
     if origin_file.is_file() and not origin_file.is_symlink() and origin_file.stat().st_size <= 4096:
@@ -86,11 +91,11 @@ def read_installed_anycubic_catalogue(store, request):
             raise AnycubicBundleError("Invalid vendor discovery.")
         return {"engine": "anycubicslicernext", "engine_version": version,
                 "kind": kind, "source": origin_source,
-                "vendors": installed_vendors(root, version, kind), "import_status": "candidate_only"}
+                "vendors": installed_vendors(runtime, version, kind), "import_status": "candidate_only"}
     if action == "models":
         if selectors != {"engine", "version", "kind", "action"} or kind != "printer":
             raise AnycubicBundleError("Invalid native printer-model discovery.")
-        _base, entries = _entries(root, version, "printer", vendor)
+        _base, entries = _entries(runtime, version, "printer", vendor)
         return {
             "engine": "anycubicslicernext", "engine_version": version,
             "kind": "printer", "vendor": vendor, "source": origin_source,
@@ -100,9 +105,10 @@ def read_installed_anycubic_catalogue(store, request):
     if action == "search":
         if selectors - {"engine", "version", "kind", "action", "query", "offset"}:
             raise AnycubicBundleError("Search options are invalid.")
-        return search_installed_anycubic_profiles(
-            root, version=version, kind=kind,
+        result = search_installed_anycubic_profiles(
+            runtime, version=version, kind=kind,
             query=request.get("query", ""), offset=request.get("offset", 0), vendor=vendor)
+        return {**result, "source": origin_source}
     if action == "artwork":
         if (kind != "printer" or selectors != {"engine", "version", "kind", "action", "name", "sub_path", "asset_kind", "sha256", "resolved_sha256"}
                 or request["asset_kind"] not in {"texture", "model"}):
@@ -122,7 +128,7 @@ def read_installed_anycubic_catalogue(store, request):
         resolved_sha256 = hashlib.sha256(resolved).hexdigest()
         if resolved_sha256 != request["resolved_sha256"]:
             raise AnycubicBundleError("Artwork inherited profile identity changed.")
-        catalog_root, _ = _entries(root, version, "printer", vendor)
+        catalog_root, _ = _entries(runtime, version, "printer", vendor)
         vendor_root = _vendor_root(catalog_root, vendor)
         key = "bed_texture" if request["asset_kind"] == "texture" else "bed_model"
         filename = data.get(key)
@@ -148,7 +154,7 @@ def read_installed_anycubic_catalogue(store, request):
     if selectors != {"engine", "version", "kind", "action", "name", "sub_path"}:
         raise AnycubicBundleError("Exact native preset selection is required.")
     requested_name, requested_path = request["name"], request["sub_path"]
-    catalog_root, entries = _entries(root, version, kind, vendor)
+    catalog_root, entries = _entries(runtime, version, kind, vendor)
     by_name = {}
     for row in entries:
         by_name.setdefault(row["name"], []).append(row)
