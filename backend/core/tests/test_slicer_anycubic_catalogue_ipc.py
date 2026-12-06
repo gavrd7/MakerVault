@@ -55,3 +55,12 @@ class AnycubicInstalledNativeProfileReplyTests(SimpleTestCase):
                 fetch_installed_anycubic_chain(
                     "2.0.0.7","printer",name="Kobra X 0.4 nozzle",
                     sub_path="machine/Kobra X 0.4 nozzle.json")
+
+    def test_cross_vendor_reply_never_accepts_other_vendor_identity(self):
+        reply={"engine":"anycubicslicernext","engine_version":"2.0.0.7",
+               "kind":"printer","source":"installed-official-vendor-runtime",
+               "vendor":"Creality","profiles":[],"import_status":"candidate_only","total_matches":0}
+        with patch("core.slicer_anycubic_installed_profiles.installer_request",return_value=reply):
+            self.assertEqual(search_installed_anycubic("2.0.0.7","printer",vendor="Creality")["total_matches"],0)
+            with self.assertRaises(AnycubicInstalledProfileError):
+                search_installed_anycubic("2.0.0.7","printer",vendor="Elegoo")
