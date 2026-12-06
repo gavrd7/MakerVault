@@ -56,3 +56,40 @@ jobs:
           name: community-static-${{ matrix.provider }}-${{ matrix.version }}
           path: evidence.json
           retention-days: 14
+  compare:
+    needs: inspect
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: community-static-*
+          path: manifests
+      - name: Compare both independent 2.0.0.5 payloads
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from slicer_worker.anycubic_community_inspection import compare_native_payloads
+          root = Path("manifests")
+          left = json.loads((root / "community-static-MineTech13-2.0.0.5/evidence.json").read_text())
+          right = json.loads((root / "community-static-develonrails-2.0.0.5/evidence.json").read_text())
+          comparison = compare_native_payloads(left, right)
+          Path("comparison.json").write_text(json.dumps(comparison, indent=2))
+          print(json.dumps(comparison, indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("## Independent community payload comparison\n")
+              for key in ("native_elf_matches", "identical_native_files", "native_payload_matches"):
+                  summary.write(f"- {key}: {comparison[key]}\n")
+              for key in ("changed", "only_left", "only_right"):
+                  summary.write(f"- {key}: {len(comparison[key])}\n")
+              summary.write("- Publisher authentication and installation approval: not granted\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: community-native-payload-comparison
+          path: comparison.json
+          retention-days: 14

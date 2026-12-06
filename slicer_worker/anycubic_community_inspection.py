@@ -12,6 +12,8 @@ import stat
 import struct
 import subprocess
 import tempfile
+from contextlib import contextmanager
+import shutil
 
 from .anycubic_community_distribution import MAX_ASSET, VERSION
 
@@ -101,8 +103,9 @@ def inspect_tree(root, expected_version):
             "publisher_signature_verified": False}
 
 
-def inspect_appimage(package, *, expected_sha256, expected_size, expected_version):
-    """Inspect an independently selected digest inside a disposable runner."""
+@contextmanager
+def extracted_appimage(package, *, expected_sha256, expected_size, expected_version):
+    """Yield verified files only inside a disposable, resource-limited runner."""
     package = Path(package)
     if (package.is_symlink() or not package.is_file()
             or type(expected_size) is not int or not 0 < expected_size <= MAX_ASSET
@@ -115,11 +118,75 @@ def inspect_appimage(package, *, expected_sha256, expected_size, expected_versio
     with tempfile.TemporaryDirectory(prefix="anycubic-static-") as tmp:
         root = Path(tmp) / "payload"
         subprocess.run(
-            ["/usr/bin/unsquashfs", "-no-progress", "-no-xattrs",
+            ["/usr/bin/prlimit", "--as=2147483648", "--fsize=1073741824",
+             "--cpu=180", "--", "/usr/bin/unsquashfs", "-no-progress", "-no-xattrs",
              "-strict-errors", "-processors", "1", "-offset", str(offset),
              "-dest", str(root), str(package.resolve(strict=True))],
             check=True, timeout=180, stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
         report = inspect_tree(root, expected_version)
-        return {**report, "archive_sha256": expected_sha256,
-                "archive_size": expected_size}
+        yield root, {**report, "archive_sha256": expected_sha256,
+                     "archive_size": expected_size}
+
+
+def inspect_appimage(package, **identity):
+    with extracted_appimage(package, **identity) as (_, report):
+        return report
+
+
+# Do not copy or run the community AppRun, AppImage ELF stub or desktop files.
+# This launcher matches the vendor-DEB staging environment, including resource
+# paths and locale. The native binary is still untrusted community content.
+LAUNCHER = """#!/bin/sh
+set -eu
+ROOT="$(dirname "$(readlink -f "$0")")"
+export LD_LIBRARY_PATH="$ROOT/lib:$ROOT/lib/AnycubicSlicerNext:$ROOT/lib/x86_64-linux-gnu:$ROOT/bin"
+export ANYCUBIC_RESOURCES_PATH="$ROOT/resources"
+export LC_ALL=C
+exec "$ROOT/bin/AnycubicSlicerNext" "$@"
+"""
+
+
+def stage_community_candidate(package, destination, **identity):
+    """Stage only the native payload, for disposable qualification, not install."""
+    target = Path(destination)
+    if target.exists() or target.is_symlink() or target.parent.is_symlink():
+        raise ValueError("Community staging destination must be fresh")
+    with extracted_appimage(package, **identity) as (root, report):
+        target.mkdir(mode=0o700)
+        try:
+            for name in ("bin", "lib", "resources"):
+                shutil.copytree(root / name, target / name, symlinks=True)
+            launcher = target / "AppRun"
+            launcher.write_text(LAUNCHER, encoding="utf-8")
+            launcher.chmod(0o555)
+            staged = inspect_tree(target, identity["expected_version"])
+            native = {k: v for k, v in report["files"].items()
+                      if k.split("/", 1)[0] in ("bin", "lib", "resources")}
+            if native != {k: v for k, v in staged["files"].items() if k != "AppRun"}:
+                raise ValueError("Staged community native payload changed")
+            return {**report, "staged_files": staged["files"],
+                    "launcher_sha256": staged["files"]["AppRun"]["sha256"]}
+        except Exception:
+            shutil.rmtree(target, ignore_errors=True)
+            raise
+
+
+def compare_native_payloads(left, right):
+    """Compare only native content; packaging-only duplicates are excluded."""
+    if left["application_version"] != right["application_version"]:
+        raise ValueError("Compare the same application version")
+    def payload(report):
+        return {k: v for k, v in report["files"].items()
+                if k.split("/", 1)[0] in ("bin", "lib", "resources")}
+    a, b = payload(left), payload(right)
+    shared = set(a) & set(b)
+    changed = sorted(k for k in shared if a[k] != b[k])
+    only_left, only_right = sorted(set(a) - set(b)), sorted(set(b) - set(a))
+    return {"application_version": left["application_version"],
+            "native_elf_matches": left["native_elf_sha256"] == right["native_elf_sha256"],
+            "identical_native_files": len(shared) - len(changed),
+            "changed": changed, "only_left": only_left, "only_right": only_right,
+            "native_payload_matches": bool(shared) and not (changed or only_left or only_right),
+            "publisher_signature_verified": False, "runtime_approved": False}
+

@@ -1,12 +1,13 @@
-import hashlib
 from pathlib import Path
 import struct
+from contextlib import contextmanager
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from slicer_worker.anycubic_community_inspection import (
-    inspect_appimage, inspect_tree, squashfs_offset,
+    inspect_appimage, inspect_tree, squashfs_offset, stage_community_candidate,
+    compare_native_payloads,
 )
 
 
@@ -69,3 +70,35 @@ class CommunityInspectionTests(unittest.TestCase):
                 inspect_appimage(path, expected_sha256="a"*64, expected_size=3,
                                  expected_version="2.0.0.7")
             run.assert_not_called()
+
+    def test_staging_excludes_community_launcher(self):
+        (self.payload / "AppRun").write_text("untrusted launcher")
+        original = inspect_tree(self.payload, "2.0.0.7")
+        @contextmanager
+        def extracted(*args, **kwargs):
+            yield self.payload, original
+        destination = self.root / "staged"
+        with patch("slicer_worker.anycubic_community_inspection.extracted_appimage", extracted):
+            report = stage_community_candidate("unused", destination,
+                                               expected_version="2.0.0.7")
+        self.assertNotIn("untrusted launcher", (destination / "AppRun").read_text())
+        self.assertEqual(report["native_elf_sha256"], original["native_elf_sha256"])
+        self.assertFalse(report["runtime_approved"])
+
+    def test_compare_detects_library_differences(self):
+        lib = self.payload / "lib/example.so"
+        lib.write_bytes(b"old")
+        left = inspect_tree(self.payload, "2.0.0.7")
+        lib.write_bytes(b"new")
+        right = inspect_tree(self.payload, "2.0.0.7")
+        result = compare_native_payloads(left, right)
+        self.assertTrue(result["native_elf_matches"])
+        self.assertFalse(result["native_payload_matches"])
+        self.assertEqual(result["changed"], ["lib/example.so"])
+        self.assertFalse(result["runtime_approved"])
+
+    def test_compare_ignores_launcher(self):
+        left = inspect_tree(self.payload, "2.0.0.7")
+        (self.payload / "AppRun").write_text("different wrapper")
+        right = inspect_tree(self.payload, "2.0.0.7")
+        self.assertTrue(compare_native_payloads(left, right)["native_payload_matches"])
