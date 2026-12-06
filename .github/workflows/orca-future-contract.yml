@@ -1,0 +1,32 @@
+name: Orca future release contract
+on:
+  pull_request:
+    paths:
+      - 'scripts/orca_future*'
+      - 'scripts/test_orca_future_release.py'
+      - 'scripts/orca-release-manifests/**'
+      - '.github/workflows/orca-future-*.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts -p test_orca_future_release.py -v
+      - run: bash -n scripts/orca_future_build.sh
+      - run: python3 -m py_compile scripts/orca_future_probe.py scripts/orca_future_release.py
+      - name: Check any registered release manifests
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for file in scripts/orca-release-manifests/*.json; do
+            release=$(basename "$file" .json)
+            python3 scripts/orca_future_release.py manifest "$release"
+            patch=$(jq -er .patch "$file")
+            sha=$(jq -er .patch_sha256 "$file")
+            printf '%s  %s\n' "$sha" "$patch" | sha256sum -c -
+          done
