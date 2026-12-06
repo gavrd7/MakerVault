@@ -139,6 +139,10 @@ jobs:
         env:
           PYTHONPATH: .
         run: python3 scripts/assemble_anycubic_community_evidence.py
+      - name: Audit real native printer artwork formats and geometry
+        env:
+          PYTHONPATH: .
+        run: python3 scripts/audit_anycubic_community_artwork.py
       - name: Retain source-specific research evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -147,6 +151,7 @@ jobs:
           path: |
             community-candidate.json
             anycubic-community-native-review.json
+            anycubic-community-artwork-review.json
             anycubic-native-feature-results.json
             anycubic-native-effect-results.json
             anycubic-native-extended-results.json
