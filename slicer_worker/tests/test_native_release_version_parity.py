@@ -16,6 +16,13 @@ class NativeReleaseVersionParityTests(unittest.TestCase):
     def setUp(self):
         installer.RELEASE_CACHE["items"] = []
         installer.RELEASE_CACHE["time"] = 0
+        # General engine-discovery fixtures must remain deterministic and
+        # must not fetch real Anycubic publisher or community releases.
+        for name in ("discover_official_anycubic_versions",
+                     "discover_community_anycubic_candidates"):
+            fixture = patch.object(installer, name, return_value=[])
+            fixture.start()
+            self.addCleanup(fixture.stop)
 
     def test_elegoo_and_snapmaker_discover_stable_versions(self):
         publishers = {
