@@ -250,6 +250,8 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
         with self.assertRaisesRegex(SlicerExecutionError, "one .*model"):
             _validate_plate_execution(job)
 
+    @patch("core.slicer_native_version_qualification.anycubic_native_3mf_qualified",
+           new=lambda *args, **kwargs: True)
     def test_qualified_anycubic_single_source_semantics_and_layers_reach_cli(self):
         from types import SimpleNamespace
         painted = {"version": 2, "signature": "2:abcdef01",
@@ -292,6 +294,8 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
     @patch("core.slicer_execution.plan_native_multimaterial",
            return_value=("single_nozzle_changer",
                          {"slot-a": 0, "slot-b": 1}, ()))
+    @patch("core.slicer_native_version_qualification.anycubic_native_3mf_qualified",
+           new=lambda *args, **kwargs: True)
     def test_anycubic_one_model_coloured_semantics_require_offline_material_mode(self,
                                                                                 _plan, _bed):
         from types import SimpleNamespace
@@ -324,6 +328,8 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
     @patch("core.slicer_execution.plan_native_multimaterial",
            return_value=("single_nozzle_changer", dict(zip("abcd", range(4))), ()))
     @patch("core.slicer_native_version_qualification.anycubic_independent_support_qualified", return_value=True)
+    @patch("core.slicer_native_version_qualification.anycubic_native_3mf_qualified",
+           new=lambda *args, **kwargs: True)
     def test_anycubic_independent_two_colour_support_admission(self, support_review, plan):
         from types import SimpleNamespace
         printer = "12345678-1234-1234-1234-123456789abc"
@@ -361,6 +367,8 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
     @patch("core.slicer_execution.plan_native_multimaterial",
            return_value=("single_nozzle_changer",
                          {"slot-a": 0, "slot-b": 1}, ()))
+    @patch("core.slicer_native_version_qualification.anycubic_native_3mf_qualified",
+           new=lambda *args, **kwargs: True)
     def test_anycubic_two_painted_models_with_matching_layer_bands(self, _plan, _bed):
         from types import SimpleNamespace
         painted = {"version": 2, "signature": "2:abcdef01",

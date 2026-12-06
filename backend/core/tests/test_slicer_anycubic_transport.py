@@ -11,6 +11,15 @@ from core.slicer_worker_client import health, run_remote_job, SlicerWorkerError
 
 
 class AnycubicWorkerTransportTests(SimpleTestCase):
+    def setUp(self):
+        super().setUp()
+        # Protocol fixtures assert transport shape, not executable approval.
+        # Installed ELF/feature admission is tested independently.
+        gate = patch("core.slicer_native_version_qualification.anycubic_native_3mf_qualified",
+                     return_value=True)
+        gate.start()
+        self.addCleanup(gate.stop)
+
     @patch("core.slicer_worker_client._session")
     @patch("core.slicer_worker_client.worker_settings",
            return_value=("http://slicer-worker:8088", "x" * 40))

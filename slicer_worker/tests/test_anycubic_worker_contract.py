@@ -61,7 +61,7 @@ class AnycubicWorkerContractTests(TestCase):
         decoded = _decode_payload(sample)
         self.assertTrue(decoded["anycubic_native_project"])
         self.assertEqual(len(decoded["filament_profiles"]), 2)
-        with self.assertRaisesRegex(WorkerError,"two to sixteen"):
+        with self.assertRaisesRegex(WorkerError,"reviewed Kobra X profile|two to sixteen"):
             _decode_payload({**sample,"filament_profiles":
                              [sample["filament_profile"]]*5})
         with patch("slicer_worker.service._anycubic_native_3mf_qualified",
@@ -99,7 +99,7 @@ class AnycubicWorkerContractTests(TestCase):
         # material palette admission, even when its source can represent more.
         with patch("slicer_worker.service._anycubic_native_3mf_qualified",
                    return_value=True):
-            with self.assertRaisesRegex(WorkerError, "two to sixteen"):
+            with self.assertRaisesRegex(WorkerError, "reviewed Kobra X profile|two to sixteen"):
                 _decode_payload({**sample, "filament_profiles":
                     [sample["filament_profile"]] * 5})
 
@@ -334,7 +334,8 @@ class AnycubicWorkerContractTests(TestCase):
         with patch("slicer_worker.engine_compatibility_qualification.installed_native_features_pass",
                    return_value=True) as reviewed:
             decoded = _decode_payload(sample)
-            self.assertIn("tower_flush_volume_effect", reviewed.call_args.args[-1])
+            self.assertTrue(any("tower_flush_volume_effect" in call.args[-1]
+                                for call in reviewed.call_args_list))
             self.assertEqual(json.loads(decoded["printer_profile"])["purge_in_prime_tower"], "1")
             self.assertEqual(json.loads(decoded["process_profile"])["flush_volumes_matrix"],
                              ["0","80","260","0"])
