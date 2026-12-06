@@ -98,7 +98,9 @@ class ReviewedCommunityInstallerTests(unittest.TestCase):
                         side_effect=lambda root, record: saved.append(record)),
                   patch("slicer_worker.engine_installer_service._write_operation"),
                   patch.dict("slicer_worker.anycubic_community_policy.REVIEWED_NATIVE_ELF",
-                             {("MineTech13/anycubic-slicer-next", "2.0.0.7"): digest})):
+                             {("MineTech13/anycubic-slicer-next", "2.0.0.7"): digest}),
+                  patch("slicer_worker.engine_installer_service.reviewed_community_offline_receipt",
+                        return_value=None)):
                 _install_community_anycubic("synthetic-first", row)
             target = store / "versions/anycubicslicernext/2.0.0.7"
             self.assertTrue((target / "runtime/AppRun").is_file())

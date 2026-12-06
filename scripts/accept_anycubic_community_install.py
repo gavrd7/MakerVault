@@ -109,14 +109,22 @@ def accept(archive, evidence, output):
             raise ValueError("Installed Anycubic native printer models were not discoverable.")
         qualification = read_qualification(
             store, "anycubicslicernext", VERSION, active["binary_sha256"])
-        if (not qualification or qualification["features"]["multi_material_gcode"] != "not_tested"
+        # For this exact pinned source the reviewed native fixture was
+        # explicitly approved in source control. A new version or community
+        # packager must not inherit these receipts. Full physical approval
+        # and the known failed effects are still withheld.
+        if (not qualification or
+                qualification["features"]["multi_material_gcode"] != "passed"
+                or qualification["features"]["negative_volumes"] != "passed"
+                or qualification["features"]["combined_features"] != "failed"
+                or qualification["features"]["flush_volume_effect"] != "failed"
                 or qualification["features"]["printer_submission"] != "not_tested"):
-            raise ValueError("Startup has improperly granted native capabilities.")
+            raise ValueError("Exact community software evidence was not correctly installed.")
         configured = {"anycubicslicernext": active}
-        if installed_native_features_pass(
+        if not installed_native_features_pass(
                 store, configured, "anycubicslicernext", VERSION,
                 {"single_material_gcode", "multi_material_gcode"}):
-            raise ValueError("Unreviewed native project admitted.")
+            raise ValueError("Reviewed native software project was not admitted.")
 
         # Review promotion is exercised ONLY within this temporary test store
         # and does not imply any production approval or physical printer grant.
