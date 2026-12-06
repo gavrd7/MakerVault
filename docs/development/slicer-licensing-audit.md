@@ -72,7 +72,7 @@ The source-review CI produces both patched Orca source trees, the original build
 
   Initial extracted-payload inventories and concrete dependency gaps are now recorded in [the distributed binary audit](orca-distributed-binary-audit.md), with a second CI pass adding ELF linkage and packaged Python metadata; exact component source/notice correspondence remains open.
 - [ ] Match every shipped non-system component requiring corresponding source to a durable public source download, with a verifiable identity and build/install instructions; record exceptions justified as system libraries.
-- [ ] Verify all bundled artwork/font permissions or appropriate applicable notices; source equality alone is insufficient.
+- [x] Record the bundled artwork/font provenance, attribution and maintainer retention decision for descriptive product identification; see [artwork review](slicer-artwork-licence-review.md). Reassess any explicit restriction, rights-holder objection or different use; this is not an independent legal clearance.
 - [ ] Execute the controlled source publication only after the above review, verify the public download and checksums for both versions, and link the immutable source assets from the corresponding binary release and runtime documentation.
 - [ ] Confirm the final PR head's required checks pass, and confirm the source delivery remains available for historical published builds.
 

@@ -5,6 +5,7 @@ Git blob IDs were independently checked against FFmpeg n7.0.3 and CPython v3.12.
 This checks packaging, not overall licensing or corresponding-source completeness.
 """
 import hashlib
+from check_orca_dependency_notices import verify_bundle
 from pathlib import Path
 
 
@@ -50,6 +51,14 @@ def main() -> None:
         if f"!{path}" not in ignore:
             raise SystemExit(f"Candidate bundle excludes required notice {path}")
         print(f"OK: {path} matches upstream Git blob {expected}")
+    verify_bundle()
+    bundle_path = "docker/licenses/orca-dependency-notices/"
+    for dockerfile in DOCKERFILES:
+        if f"COPY {bundle_path} " not in (ROOT / dockerfile).read_text(encoding="utf-8"):
+            raise SystemExit(f"Missing supplemental notice directory in {dockerfile}")
+    ignore = (ROOT / "slicer_worker/Dockerfile.bundle.dockerignore").read_text(encoding="utf-8")
+    if f"!{bundle_path}**" not in ignore or f"!{bundle_path}\n" not in ignore:
+        raise SystemExit("Candidate bundle excludes supplemental notices")
     # The frontend bundles third-party typefaces and build-plate artwork.
     # Keep their notices accessible in the published image and source tree.
     font_notice = ROOT / "frontend/src/assets/slicer-fonts/LICENSE"

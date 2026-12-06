@@ -12,6 +12,7 @@ import tarfile
 import zipfile
 
 NOTICE = re.compile(r"^(?:licen[cs]e|copying|copyright|notice|third[-_ ]party)(?:$|[._ -])", re.I)
+SPDX_NOTICE_NAMES = frozenset(("lgpl-3.0-or-later.txt", "mpl-2.0.txt"))
 ARCHIVE_SUFFIX = (".zip", ".tar.gz", ".tar.xz", ".tar.bz2", ".tgz")
 
 
@@ -19,6 +20,7 @@ def is_notice(name):
     path = PurePosixPath(name)
     return (not path.is_absolute() and ".." not in path.parts
             and (bool(NOTICE.match(path.name))
+                 or path.name.lower() in SPDX_NOTICE_NAMES
                  or ("licenses" in (part.lower() for part in path.parts[:-1])
                      and path.suffix.lower() in (".txt", ".md", ".rst", ""))))
 
