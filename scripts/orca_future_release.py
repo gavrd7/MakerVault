@@ -96,7 +96,7 @@ def prepare(root, upstream, release, review):
     data = load(root, release)
     require(git(upstream, "rev-parse", "HEAD") == data["upstream"], "Unexpected Orca revision")
     require(not git(upstream, "status", "--porcelain"), "Upstream checkout must be clean")
-    status = git(upstream, "submodule", "status", "--recursive")
+    status = subprocess.check_output(["git", "-C", str(upstream), "submodule", "status", "--recursive"], text=True).rstrip("\n")
     require(not any(line.startswith(("-", "+", "U")) for line in status.splitlines()),
             "Unverified submodule checkout")
     patch = inside(root, data["patch"])
@@ -197,12 +197,13 @@ def verify_bundle(directory, release, tooling, expected_binary=None, expected_so
                 "build/build-script.sh", "build/candidate-fixtures.py", "build/candidate-probe.py",
                 "build/fixture-models.py", "build/probe-wrapper.py", "build/Dockerfile.bundle",
                 "build/captured-dependency-sources.tar.gz", "build/dependency-source-paths.txt",
-                "build/notices.tar.gz", "build/REVIEW_REQUIRED.txt"}
+                "build/notices.tar.gz", "build/REVIEW_REQUIRED.txt", "build/applied.patch", "build/link-configuration.tar.gz"}
     require(required <= found.keys(), "Missing source/build evidence")
     require(isinstance(config, dict) and isinstance(identity, dict), "Invalid source identity")
     require(identity == {"release": release, "upstream": config["upstream"],
                          "tooling": tooling, "binary_sha256": actual[binary]},
             "Source/binary identity mismatch")
+    require(config == load(Path.cwd(), release), "Archived manifest differs from reviewed manifest")
     require(config["release"] == release and found["build/makervault.patch"] == config["patch_sha256"],
             "Source manifest or patch mismatch")
     for item in config["sources"]:
