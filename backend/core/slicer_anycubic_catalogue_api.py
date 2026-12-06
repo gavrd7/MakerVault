@@ -15,7 +15,7 @@ from .models import FileAsset, SlicerProfile
 from .slicer_engine_installer_client import installer_request, EngineInstallerUnavailable
 from .slicer_anycubic_installed_profiles import (
     search_installed_anycubic, fetch_installed_anycubic_chain,
-    AnycubicInstalledProfileError, SOURCE)
+    AnycubicInstalledProfileError, SOURCE, installed_anycubic_vendors, VENDOR)
 from .slicer_profiles import inspect_native_profile, SlicerProfileError
 
 
@@ -27,6 +27,7 @@ def installed_anycubic_profiles(request):
     if request.method == "GET":
         version = request.GET.get("version", "")
         kind = request.GET.get("kind", "printer")
+        vendor = request.GET.get("vendor", "Anycubic")
         try:
             if not isinstance(version, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", version):
                 raise AnycubicInstalledProfileError("Select the exact installed Anycubic version.")
@@ -34,24 +35,26 @@ def installed_anycubic_profiles(request):
                 result = installer_request("GET", "/status")
                 installed = result.get("installed_versions", {}).get("anycubicslicernext", [])
                 available = any(row.get("version") == version for row in installed)
+                vendors = installed_anycubic_vendors(version, kind) if available else []
                 return JsonResponse({
                     "engine": "anycubicslicernext",
-                    "vendors": [{"id": "Anycubic", "label": "Anycubic"}],
+                    "vendors": [{"id": v, "label": v} for v in vendors],
                     "versions": [version], "selected_version": version,
                     "source_engine_version": version, "ref": "installed-" + version,
                     "native_profile_format": "anycubic-json",
                     "manual_import_available": True,
-                    "official_search_available": available,
+                    "official_search_available": bool(vendors),
                     "verified_for_execution": False,
                 })
             if request.GET.get("brands") == "1":
-                return JsonResponse({"brands": ["Anycubic"], "engine_version": version})
+                return JsonResponse({"brands": installed_anycubic_vendors(version, kind), "engine_version": version})
             if request.GET.get("models") == "1":
                 result = installer_request("POST", "/native-profiles", {
                     "engine": "anycubicslicernext", "version": version,
-                    "kind": "printer", "action": "models"})
+                    "kind": "printer", "action": "models", "vendor": vendor})
                 if (result.get("engine") != "anycubicslicernext"
                         or result.get("engine_version") != version
+                        or result.get("vendor", "Anycubic") != vendor
                         or not isinstance(result.get("models"), list)
                         or len(result["models"]) > 5000):
                     raise AnycubicInstalledProfileError("Installed model catalogue is invalid.")
@@ -62,12 +65,10 @@ def installed_anycubic_profiles(request):
             page = int(page_value)
             if not 1 <= page <= 126:
                 raise AnycubicInstalledProfileError("Native preset page is outside the bounded index.")
-            if request.GET.get("vendor", "Anycubic") != "Anycubic":
-                raise AnycubicInstalledProfileError("Only installed Anycubic vendor presets are available.")
             result = search_installed_anycubic(version, kind,
-                query=request.GET.get("q", ""), offset=(page - 1) * 40)
+                query=request.GET.get("q", ""), offset=(page - 1) * 40, vendor=vendor)
             result.update({
-                "vendor": "Anycubic",
+                "vendor": vendor,
                 "page": page, "page_size": 40,
                 "total_pages": max(1, (result["total_matches"] + 39) // 40),
                 "printer_model_filter": request.GET.get("model", "")[:200],
@@ -86,12 +87,14 @@ def installed_anycubic_profiles(request):
                 or set(selection) - {"engine", "engine_version", "vendor",
                                      "kind", "name", "sub_path"}
                 or selection.get("engine") != "anycubicslicernext"
-                or selection.get("vendor", "Anycubic") != "Anycubic"):
+                or not isinstance(selection.get("vendor", "Anycubic"), str)
+                or not VENDOR.fullmatch(selection.get("vendor", "Anycubic"))):
             raise AnycubicInstalledProfileError("Invalid native profile selection.")
         version, kind = selection.get("engine_version"), selection.get("kind")
         name, path = selection.get("name"), selection.get("sub_path")
-        chain = fetch_installed_anycubic_chain(version, kind, name=name, sub_path=path)
-        scope = SOURCE + "@" + version + "/Anycubic"
+        vendor = selection.get("vendor", "Anycubic")
+        chain = fetch_installed_anycubic_chain(version, kind, name=name, sub_path=path, vendor=vendor)
+        scope = SOURCE + "@" + version + "/" + vendor
         prepared = []
         for preset_name, relative_path, raw in chain:
             digest = hashlib.sha256(raw).hexdigest()
