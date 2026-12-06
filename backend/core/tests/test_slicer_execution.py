@@ -251,7 +251,7 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
             _validate_plate_execution(job)
 
     @patch("core.slicer_native_version_qualification.anycubic_native_3mf_qualified",
-           new=lambda *args, **kwargs: True)
+           new=lambda version, **kwargs: version == "2.0.0.7")
     def test_qualified_anycubic_single_source_semantics_and_layers_reach_cli(self):
         from types import SimpleNamespace
         painted = {"version": 2, "signature": "2:abcdef01",
