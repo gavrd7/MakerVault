@@ -13,6 +13,12 @@ from slicer_worker.engine_installer_service import (
 
 
 class AnycubicManagedInstallTests(TestCase):
+    def setUp(self):
+        source = patch("slicer_worker.engine_installer_service.discover_community_anycubic_candidates",
+                       return_value=[])
+        source.start()
+        self.addCleanup(source.stop)
+
     def test_official_download_remains_unavailable_without_vendor_provenance(self):
         self.assertEqual(SUPPORTED["anycubicslicernext"],
                          "ANYCUBIC-3D/AnycubicSlicerNext")
@@ -114,6 +120,12 @@ class AnycubicManagedInstallTests(TestCase):
 
 
 class OfficialAnycubicVersionLifecycleTests(TestCase):
+    def setUp(self):
+        source = patch("slicer_worker.engine_installer_service.discover_community_anycubic_candidates",
+                       return_value=[])
+        source.start()
+        self.addCleanup(source.stop)
+
     def release(self, version):
         return {
             "engine": "anycubicslicernext", "version": version,

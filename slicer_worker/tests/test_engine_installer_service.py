@@ -35,6 +35,10 @@ class InstallerTests(unittest.TestCase):
                                  return_value=[])
         publisher.start()
         self.addCleanup(publisher.stop)
+        community = patch.object(installer, "discover_community_anycubic_candidates",
+                                 return_value=[])
+        community.start()
+        self.addCleanup(community.stop)
 
     def test_gui_token_is_encrypted_and_authenticated(self):
         token = "github_pat_" + "a" * 48

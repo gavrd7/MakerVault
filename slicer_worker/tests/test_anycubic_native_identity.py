@@ -109,6 +109,11 @@ class AnycubicPublisherNativeIdentityTests(TestCase):
             for path in ("lib", "resources/profiles"):
                 (runtime / path).mkdir(parents=True)
             (runtime / "resources/build-version.txt").write_text("2.0.0.7")
+            import struct
+            original_native = bytearray(64)
+            original_native[:7] = b"\x7fELF\x02\x01\x01"
+            struct.pack_into("<H", original_native, 18, 62)
+            binary.write_bytes(original_native)
             digest = "df56cbca6ff6a2b7c148b03e717e345ec2744285e4b841d7afc83ce8344ab5bf"
             data = {
                 "source": "community-anycubic-appimage",

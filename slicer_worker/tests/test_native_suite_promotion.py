@@ -148,6 +148,11 @@ class ReviewedNativePromotionTests(TestCase):
             (root / "runtime/lib").mkdir()
             (root / "runtime/resources/profiles").mkdir(parents=True)
             (root / "runtime/resources/build-version.txt").write_text("2.0.0.7")
+            import struct
+            original_native = bytearray(64)
+            original_native[:7] = b"\x7fELF\x02\x01\x01"
+            struct.pack_into("<H", original_native, 18, 62)
+            native.write_bytes(original_native)
             manifest = native_manifest_sha256(inspect_tree(root / "runtime", "2.0.0.7")["files"])
             archive_sha = "df56cbca6ff6a2b7c148b03e717e345ec2744285e4b841d7afc83ce8344ab5bf"
             (root / "anycubic-origin.json").write_text(json.dumps({
