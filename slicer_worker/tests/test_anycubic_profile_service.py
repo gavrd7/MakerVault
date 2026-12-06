@@ -89,3 +89,32 @@ class AnycubicInstalledProfileIPCTests(TestCase):
                        return_value=[{"version":"2.0.0.7"}]):
                 with self.assertRaisesRegex(AnycubicBundleError,"executable script"):
                     read_installed_anycubic_catalogue(store,request)
+
+    def test_artwork_resolves_model_manifest_and_rejects_wrong_hash(self):
+        import base64
+        with TemporaryDirectory() as folder:
+            store, _ = self.prepare(folder)
+            root = store / "versions/anycubicslicernext/2.0.0.7/resources/profiles"
+            machine = root / "Anycubic/machine"
+            child = machine / "Anycubic Kobra X 0.4 nozzle.json"
+            data = json.loads(child.read_text())
+            data["printer_model"] = "Anycubic Kobra X"
+            child.write_text(json.dumps(data))
+            index_path = root / "Anycubic.json"
+            index = json.loads(index_path.read_text())
+            index["machine_model_list"] = [{"name":"Anycubic Kobra X", "sub_path":"machine/model.json"}]
+            index_path.write_text(json.dumps(index))
+            (machine / "model.json").write_text(json.dumps({"type":"machine_model","name":"Anycubic Kobra X","bed_texture":"bed.svg"}))
+            raw = b'<svg xmlns="http://www.w3.org/2000/svg"/>'
+            (root / "Anycubic/bed.svg").write_bytes(raw)
+            request = {"engine":"anycubicslicernext","version":"2.0.0.7","kind":"printer","action":"artwork",
+                       "asset_kind":"texture","name":data["name"],"sub_path":"machine/"+child.name,
+                       "sha256":hashlib.sha256(child.read_bytes()).hexdigest()}
+            with patch("slicer_worker.anycubic_profile_service._approved_versions", return_value=[{"version":"2.0.0.7"}]):
+                result = read_installed_anycubic_catalogue(store, request)
+                self.assertEqual(base64.b64decode(result["base64"]), raw)
+                with self.assertRaises(AnycubicBundleError):
+                    read_installed_anycubic_catalogue(store, {**request,"sha256":"0"*64})
+                (machine / "model.json").write_text(json.dumps({"type":"machine_model","name":"Anycubic Kobra X","bed_texture":"../bed.svg"}))
+                with self.assertRaises(AnycubicBundleError):
+                    read_installed_anycubic_catalogue(store, request)
