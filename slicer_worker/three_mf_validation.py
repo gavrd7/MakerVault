@@ -102,7 +102,9 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                         allow_elegoo_research_colour_support=False,
                         allow_elegoo_research_fuzzy_object=False,
                         allow_elegoo_colour_layer_ranges=False,
-                         elegoo_research_colour_semantic=None):
+                         elegoo_research_colour_semantic=None, allow_anycubic_semantics=False):
+    if allow_anycubic_semantics and (allow_native_modifier_fixture or allow_bambu_project or allow_snapmaker_semantics or allow_creality_combined_paint):
+        raise WorkerError("Anycubic semantic research cannot combine engine-specific admission modes.")
     if allow_elegoo_colour_layer_ranges and (
             native_tool_count not in (2, 4) or allow_native_modifier_fixture
             or allow_snapmaker_semantics or snapmaker_single_material
@@ -281,9 +283,9 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
         raise WorkerError("3MF build references unknown objects.")
     # Accept only simple, bounded per-object layer heights, never script keys.
     if layer_ranges is not None:
-        if (len(objects) != 1 and not (snapmaker_single_material or allow_snapmaker_semantics)) or (native_tool_count is not None and not (
+        if (len(objects) != 1 and not (snapmaker_single_material or allow_snapmaker_semantics or allow_anycubic_semantics)) or (native_tool_count is not None and not (
                 allow_creality_layer_ranges or allow_bambu_layer_ranges or
-                allow_snapmaker_semantics or allow_elegoo_colour_layer_ranges)):
+                allow_snapmaker_semantics or allow_elegoo_colour_layer_ranges or allow_anycubic_semantics)):
             raise WorkerError("Native variable layer test requires an approved single object.")
         validate_layer_ranges(layer_ranges, ids)
     count = 0
@@ -309,11 +311,11 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                 raise WorkerError("Unsupported native 3MF triangle attributes.")
             combined = (allow_creality_combined_paint or allow_bambu_combined_paint or
                         allow_snapmaker_semantics or allow_elegoo_research_colour_support
-                        or elegoo_research_colour_semantic is not None)
+                        or elegoo_research_colour_semantic is not None or allow_anycubic_semantics)
             if paint_attrs:
                 # Semantic paint remains independently constrained to a
                 # single filament until joint material/tool verification.
-                group_semantics = (allow_snapmaker_semantics or allow_elegoo_research_colour_support
+                group_semantics = (allow_anycubic_semantics or allow_snapmaker_semantics or allow_elegoo_research_colour_support
                                    or allow_elegoo_research_fuzzy_object
                                    or (snapmaker_single_material and native_tool_count is None))
                 if allow_elegoo_research_fuzzy_object and (

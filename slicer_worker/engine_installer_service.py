@@ -33,6 +33,10 @@ from .engine_store_admin import (
 )
 from .engine_store_lifecycle import installed_versions, activate_installed, uninstall_engine, preserve_active_identities, IDENTITY
 from .engine_registry import SUPPORTED as INSTALLED_ENGINE_TYPES, BAMBU_VERSION, BAMBU_RUNTIME_SHA256
+from .engine_update_policy import automatically_activate_installed_engine
+from .engine_compatibility_qualification import (
+    qualification_record, write_qualification, installed_qualification_reports,
+)
 from .engine_store_permissions import make_runtime_worker_readable
 from .prusa_flatpak_distribution import (
     discover_official_prusa, discover_official_prusa_versions,
@@ -40,6 +44,19 @@ from .prusa_flatpak_distribution import (
 from .prusa_flatpak_identity import parse_official_prusa_info
 from .prusa_flatpak_staging import stage_official_prusa
 from .prusa_flatpak_native_acceptance import verify_official_prusa_native
+from .anycubic_official_distribution import (
+    discover_official_anycubic_versions, download_official_anycubic_deb,
+    copy_verified_official_anycubic_cache,
+    save_official_anycubic_release_snapshot,
+    load_official_anycubic_release_snapshot,
+)
+from .anycubic_community_distribution import discover_community_anycubic_candidates
+from .anycubic_community_policy import eligible_community_candidates, verify_community_release
+from .anycubic_community_inspection import stage_community_candidate
+from .anycubic_native_staging import stage_verified_official_deb
+from .anycubic_display_runtime import (
+    anycubic_display_command, anycubic_display_environment,
+)
 
 STORE = Path(os.environ.get("SLICER_ENGINE_STORE", "/opt/engine-store"))
 TOKEN = os.environ.get("SLICER_INSTALLER_TOKEN", "")
@@ -51,6 +68,7 @@ SUPPORTED["bambustudio"] = "bambulab/BambuStudio"
 SUPPORTED["prusaslicer"] = "prusa3d/PrusaSlicer"
 SUPPORTED["snapmakerorca"] = "Snapmaker/OrcaSlicer"
 SUPPORTED["elegooslicer"] = "elegooofficial/ElegooSlicer"
+SUPPORTED["anycubicslicernext"] = "ANYCUBIC-3D/AnycubicSlicerNext"
 # Exact official Elegoo Linux v1.5.3.5 release identity: verified from
 # the publisher's GitHub release metadata. Native slicing qualification
 # remains a separate gate, not implied by the asset's published checksum.
@@ -523,7 +541,7 @@ def _reviewed_rate_limit_fallback():
 
 
 def _refresh_release_catalogue():
-    """Return only official, digest-bearing Linux x86_64 AppImages."""
+    """Return verified official native Linux releases from all providers."""
     if platform.machine() not in {"x86_64", "AMD64"}:
         return []
     with LOCK:
@@ -540,6 +558,48 @@ def _refresh_release_catalogue():
                 identities = {(row["engine"], row["version"]) for row in releases}
                 CATALOGUE_PARTIAL[:] = releases + [row for row in previous
                     if (row["engine"], row["version"]) not in identities]
+        if engine == "anycubicslicernext":
+            # Only Anycubic's published Ubuntu APT index supplies exact DEB
+            # URL + package SHA. Every version undergoes native CLI staging
+            # before activation; advanced features remain version-qualified.
+            try:
+                discovered = discover_official_anycubic_versions()
+                releases.extend(discovered)
+                if discovered:
+                    # The installer owns the cache inside the existing
+                    # engine-store volume. A fresh official HTTPS response
+                    # takes priority over any previously cached record.
+                    try:
+                        save_official_anycubic_release_snapshot(
+                            discovered, STORE / "official-anycubic-releases.json",
+                            secret=TOKEN)
+                    except (OSError, ValueError):
+                        LOGGER.warning("Could not persist the official Anycubic release snapshot.")
+            except (OSError, ValueError, urllib.error.URLError):
+                # The publisher's APT index can return HTTP 403 as well as
+                # individual DEB assets. Reuse only a bounded, recent snapshot
+                # written by this installer from a previous official HTTPS
+                # response; never guess versions or source a community mirror.
+                saved = load_official_anycubic_release_snapshot(
+                    STORE / "official-anycubic-releases.json",
+                    secret=TOKEN)
+                releases.extend(saved)
+                if not saved:
+                    failed_engines.add(engine)
+                LOGGER.warning(
+                    "Official Anycubic APT catalogue unavailable; %s.",
+                    "using saved publisher identities" if saved
+                    else "no verified recent release identity remains")
+            # Official APT remains preferred. Community candidates are distinct
+            # approved-digest alternatives, not silent replacements for vendor
+            # provenance. List them after official rows even if a known vendor
+            # DEB is temporarily inaccessible. Future releases must be reviewed.
+            community = eligible_community_candidates(
+                discover_community_anycubic_candidates())
+            releases.extend(community)
+            if community:
+                failed_engines.discard(engine)
+            continue
         if engine == "prusaslicer":
             # Show reviewed fallback choices before slow independent history.
             if time.time() < GITHUB_RETRY_AT:
@@ -922,6 +982,10 @@ def _write_operation(op_id, **changes):
 
 def _install(op_id, release):
     engine, version = release["engine"], release["version"]
+    if engine == "anycubicslicernext":
+        if release.get("source") == "community-anycubic-appimage":
+            return _install_community_anycubic(op_id, release)
+        return _install_official_anycubic(op_id, release)
     if engine == "prusaslicer":
         # Existing legacy installations remain active through engine_store
         # identity and version management. New installations use only the
@@ -1048,6 +1112,8 @@ def _install(op_id, release):
             "binary": str(target / "squashfs-root" / "AppRun"),
             "binary_sha256": binary_hash,
         }, separators=(",", ":")), encoding="utf-8")
+        write_qualification(stage, qualification_record(
+            engine, version, binary_hash, cli_passed=True))
         # mkdtemp creates a 0700 staging root. The installer (UID 10002)
         # can inspect it, but the worker (UID 10001) cannot traverse a
         # published version directory unless the root is made searchable.
@@ -1068,7 +1134,13 @@ def _install(op_id, release):
             "binary": str(target / "squashfs-root" / "AppRun"),
             "version": version, "binary_sha256": binary_hash,
         }
-        # Keep other engines, including the existing Orca runtime, untouched.
+        # Install but do not silently replace any already active slicer.
+        # This is shared across AppImage, Prusa Flatpak and Anycubic DEB.
+        if not automatically_activate_installed_engine(existing, engine):
+            _write_operation(op_id, status="completed", progress=100,
+                             message="New version installed; existing engine version remains active",
+                             binary_sha256=binary_hash)
+            return
         new_manifest = {"schema_version": 1,
                         "engines": {**existing, engine: new_record}}
         if existing:
@@ -1087,6 +1159,286 @@ def _install(op_id, release):
         )
         LOGGER.error("Engine installation %s %s failed: %s", engine, version, reason[:180])
         _write_operation(op_id, status="failed", message=reason[:180], progress=0)
+    finally:
+        if stage is not None:
+            shutil.rmtree(stage, ignore_errors=True)
+
+
+def _install_community_anycubic(op_id, release):
+    """Install only a reviewed exact community archive, never its AppRun.
+
+    A community build is a distinct provenance and remains feature-unqualified
+    until its *installed* native executable receives independent suite evidence.
+    Any upgrade to an installed version requires explicit removal; never
+    replace another distribution in-place.
+    """
+    from .anycubic_community_inspection import inspect_tree, sha256_file
+    engine = "anycubicslicernext"
+    stage = None
+    version = release.get("version", "?")
+    try:
+        if not verify_community_release(release):
+            raise ValueError("Anycubic community distribution is not independently reviewed.")
+        version = release["version"]
+        base = STORE / "versions" / engine
+        target = base / version
+        if any(p.is_symlink() for p in (STORE, STORE / "versions", base, target)):
+            raise ValueError("Unsafe Anycubic engine store path.")
+        base.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            raise ValueError("An Anycubic installation already owns this version; no in-place overwrite.")
+        stage = Path(tempfile.mkdtemp(prefix=".stage-", dir=base))
+        archive = stage / "community.AppImage"
+        _write_operation(op_id, status="downloading", progress=2,
+                         message="Downloading exact reviewed community AppImage")
+        _download(release, archive, lambda p: _write_operation(op_id, progress=p))
+        _write_operation(op_id, status="verifying", progress=68,
+                         message="Statically inspecting community payload without AppImage execution")
+        candidate = stage_community_candidate(
+            archive, stage / "runtime", expected_sha256=release["bundle_sha256"],
+            expected_size=release["asset_size"], expected_version=version)
+        archive.unlink()
+        from .anycubic_community_policy import REVIEWED_NATIVE_ELF
+        if (candidate["application_version"] != version
+                or candidate["archive_sha256"] != release["bundle_sha256"]
+                or candidate["native_elf_sha256"] != REVIEWED_NATIVE_ELF.get(
+                    (release["provider"], version))):
+            raise ValueError("Community native payload differs from reviewed archive and ELF.")
+        launcher = stage / "runtime/AppRun"
+        if launcher.is_symlink() or not launcher.is_file() or not os.access(launcher, os.X_OK):
+            raise ValueError("MakerVault native community launcher is invalid.")
+        env = anycubic_display_environment({
+            "HOME": str(stage), "TMPDIR": str(stage),
+            "XDG_CONFIG_HOME": str(stage / "config"),
+            "XDG_CACHE_HOME": str(stage / "cache"),
+            "PATH": "/usr/bin:/bin", "LC_ALL": "C",
+            "WEBKIT_DISABLE_DMABUF_RENDERER": "1",
+        })
+        _write_operation(op_id, status="staged", progress=85,
+                         message="Testing community native CLI in isolated environment")
+        try:
+            probe = subprocess.run(
+                anycubic_display_command([str(launcher), "--help"], workdir=stage / "runtime"),
+                cwd=stage / "runtime", env=env,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE, timeout=45, check=False)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ValueError("Community Anycubic native CLI did not start.") from exc
+        if probe.returncode != 0:
+            raise ValueError("Community Anycubic CLI startup qualification failed.")
+        digest = _sha256(launcher)
+        if digest != candidate["launcher_sha256"]:
+            raise ValueError("Community launcher changed after static staging.")
+        # Publish worker-readable file modes before recording the installed
+        # manifest. The native ELF may require an explicit +x bit that is not
+        # present in the source archive; permission-only normalization must
+        # never invalidate the worker's subsequently rechecked identity.
+        make_runtime_worker_readable(
+            stage / "runtime", required_executables=("bin/AnycubicSlicerNext",))
+        from .anycubic_community_inspection import native_manifest_sha256
+        observed_files = inspect_tree(stage / "runtime", version)["files"]
+        source_files = candidate["staged_files"]
+        if set(observed_files) != set(source_files):
+            raise ValueError("Community native files changed during CLI qualification.")
+        for name, entry in observed_files.items():
+            prior = source_files[name]
+            if (entry.get("sha256") != prior.get("sha256")
+                    or entry.get("size") != prior.get("size")
+                    or entry.get("link") != prior.get("link")
+                    or (entry.get("executable") != prior.get("executable")
+                        and name != "bin/AnycubicSlicerNext")):
+                raise ValueError("Community native files changed during CLI qualification.")
+        payload_digest = native_manifest_sha256(observed_files)
+        (stage / "anycubic-origin.json").write_text(json.dumps({
+            "source": "community-anycubic-appimage",
+            "provider": release["provider"],
+            "application_version": version,
+            "archive_sha256": release["bundle_sha256"],
+            "archive_size": release["asset_size"],
+            "native_elf_sha256": candidate["native_elf_sha256"],
+            "payload_manifest_sha256": payload_digest,
+            "advanced_features_qualified": False,
+        }, separators=(",", ":")), encoding="utf-8")
+        (stage / IDENTITY).write_text(json.dumps({
+            "engine": engine, "version": version,
+            "binary": str(target / "runtime/AppRun"),
+            "binary_sha256": digest,
+        }, separators=(",", ":")), encoding="utf-8")
+        write_qualification(stage, qualification_record(engine, version, digest, cli_passed=True))
+        stage.chmod(0o755)
+        os.rename(stage, target)
+        stage = None
+        current = _manifest(STORE)
+        if not automatically_activate_installed_engine(current["engines"], engine):
+            _write_operation(op_id, status="completed", progress=100,
+                             message="Community candidate installed; active version preserved pending reviewed native features",
+                             binary_sha256=digest)
+            return
+        if current["engines"]:
+            preserve_active_identities(STORE)
+            (STORE / "previous.json").write_text(
+                json.dumps(current, separators=(",", ":")), encoding="utf-8")
+        _write(STORE, {"schema_version": 1,
+                       "engines": {**current["engines"], engine: {
+                           "binary": str(target / "runtime/AppRun"),
+                           "version": version, "binary_sha256": digest}}})
+        _write_operation(op_id, status="completed", progress=100,
+                         message="Community native CLI installed; source-specific slicing features await review",
+                         binary_sha256=digest)
+    except Exception as exc:
+        reason = str(exc) if isinstance(exc, ValueError) else (
+            "Anycubic community installation failed (" + type(exc).__name__ + ").")
+        LOGGER.error("Anycubic community install %s failed: %s", version, reason[:180])
+        _write_operation(op_id, status="failed", progress=0, message=reason[:180])
+    finally:
+        if stage is not None:
+            shutil.rmtree(stage, ignore_errors=True)
+
+
+def _install_official_anycubic(op_id, release):
+    """Install an unchanged official DEB, preserving all other engine versions.
+
+    The official publisher APT URL and SHA originate in our authenticated
+    catalogue, never in the user's request. Native CLI acceptance is mandatory
+    for *every* version before the atomic manifest activation. Advanced
+    painting and material combinations have separate per-version gates.
+    """
+    engine, version = "anycubicslicernext", release["version"]
+    base = STORE / "versions" / engine
+    target = base / version
+    stage = None
+    try:
+        if (release.get("source") != "official-anycubic-apt"
+                or not ELEGOO_RELEASE_VERSION.fullmatch(version)
+                or release.get("architecture") != "linux/amd64"):
+            raise ValueError("Anycubic selection does not identify an official Linux release.")
+        _write_operation(op_id, status="downloading", progress=2,
+                         message="Downloading checksum-identified official Anycubic DEB")
+        if any(node.is_symlink() for node in (STORE, STORE / "versions", base, target)):
+            raise ValueError("Unsafe Anycubic engine store path.")
+        base.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            raise ValueError("This Anycubic engine version is already installed.")
+        stage = Path(tempfile.mkdtemp(prefix=".stage-", dir=base))
+        package = stage / "official-anycubic.deb"
+        try:
+            download_official_anycubic_deb(
+                release, package, lambda percent: _write_operation(op_id, progress=percent))
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as exc:
+            # Some official Anycubic CDN regions return persistent 403s.
+            # A previously obtained ORIGINAL vendor DEB can be staged from
+            # this same persistent engine-store volume, but only when its
+            # exact SHA-256/size/version match the selected official APT
+            # catalogue entry. This never trusts community AppImages.
+            cached = copy_verified_official_anycubic_cache(
+                release, STORE / "official-anycubic-cache", package,
+                lambda percent: _write_operation(op_id, progress=percent))
+            if not cached:
+                # An exact-version community alternative can recover a vendor
+                # package HTTP outage, but must be independently reviewed.
+                # Never silently downgrade a user's selected application version.
+                candidates = eligible_community_candidates(
+                    discover_community_anycubic_candidates())
+                selected = next((row for row in candidates
+                                 if row["version"] == version), None)
+                if selected is None:
+                    raise ValueError(
+                        "Official Anycubic package unavailable; choose an independently reviewed community version."
+                    ) from exc
+                shutil.rmtree(stage, ignore_errors=True)
+                stage = None
+                return _install_community_anycubic(op_id, selected)
+        _write_operation(op_id, status="verifying", progress=69,
+                         message="Validating the untouched official Anycubic package")
+        candidate = stage_verified_official_deb(
+            package, stage / "runtime", expected_sha256=release["bundle_sha256"])
+        if candidate["application_version"] != version:
+            raise ValueError("Official Anycubic application version differs from the selected release.")
+        if candidate["package_version"] != release.get("package_version"):
+            raise ValueError("Official Anycubic DEB control version differs from the indexed release.")
+        if candidate["package_sha256"] != release["bundle_sha256"]:
+            raise ValueError("Official Anycubic DEB checksum differs from the indexed release.")
+        package.unlink()  # Never expose unnecessary vendor installation scripts to worker.
+        launcher = stage / "runtime" / "AppRun"
+        if not launcher.is_file() or launcher.is_symlink() or not os.access(launcher, os.X_OK):
+            raise ValueError("Official Anycubic candidate is not executable.")
+        _write_operation(op_id, status="staged", progress=85,
+                         message="Checking native Anycubic CLI compatibility")
+        env = {
+            "HOME": str(stage), "TMPDIR": str(stage),
+            "XDG_CONFIG_HOME": str(stage / "config"),
+            "XDG_CACHE_HOME": str(stage / "cache"),
+            "PATH": "/usr/bin:/bin", "LC_ALL": "C",
+            "QT_QPA_PLATFORM": "offscreen",
+            "WEBKIT_DISABLE_DMABUF_RENDERER": "1",
+        }
+        env = anycubic_display_environment(env)
+        try:
+            probe = subprocess.run(
+                anycubic_display_command(
+                    [str(launcher), "--help"], workdir=stage / "runtime"),
+                cwd=stage / "runtime", env=env,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE, timeout=45, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ValueError("Official Anycubic native CLI did not start.") from exc
+        if probe.returncode != 0:
+            raise ValueError("Official Anycubic native CLI compatibility check failed.")
+        digest = _sha256(launcher)
+        if digest != candidate["candidate_entrypoint_sha256"]:
+            raise ValueError("Anycubic staged launcher changed after extraction.")
+        # Keep publisher-origin evidence separately from the active manifest's
+        # launcher identity; neither a successful --help nor a DEB checksum
+        # automatically qualifies all native 3MF/painting features.
+        (stage / "anycubic-origin.json").write_text(json.dumps({
+            "source": "official-anycubic-apt",
+            "package_sha256": candidate["package_sha256"],
+            "package_version": candidate["package_version"],
+            "native_elf_sha256": candidate["binary_sha256"],
+            "application_version": version,
+            "advanced_features_qualified": False,
+        }, separators=(",", ":")), encoding="utf-8")
+        (stage / IDENTITY).write_text(json.dumps({
+            "engine": engine, "version": version,
+            "binary": str(target / "runtime" / "AppRun"),
+            "binary_sha256": digest,
+        }, separators=(",", ":")), encoding="utf-8")
+        write_qualification(stage, qualification_record(
+            engine, version, digest, cli_passed=True))
+        make_runtime_worker_readable(
+            stage / "runtime", required_executables=("bin/AnycubicSlicerNext",))
+        stage.chmod(0o755)
+        os.rename(stage, target)
+        stage = None
+        _write_operation(op_id, status="activating", progress=94,
+                         message="Activating the validated official Anycubic version")
+        current = _manifest(STORE)
+        record = {"binary": str(target / "runtime" / "AppRun"),
+                  "version": version, "binary_sha256": digest}
+        # The shared update policy applies to Anycubic exactly as it does
+        # to every other engine. An installed update remains selectable, but
+        # never silently replaces a working active runtime.
+        if not automatically_activate_installed_engine(current["engines"], engine):
+            _write_operation(
+                op_id, status="completed", progress=100,
+                message="Official version installed; prior engine remains active until native feature qualification",
+                binary_sha256=digest)
+            return
+        if current["engines"]:
+            preserve_active_identities(STORE)
+            previous = STORE / "previous.json"
+            previous.write_text(json.dumps(current, separators=(",", ":")), encoding="utf-8")
+        _write(STORE, {"schema_version": 1,
+                       "engines": {**current["engines"], engine: record}})
+        _write_operation(op_id, status="completed", progress=100,
+                         message="Official Anycubic version installed; advanced features require qualification",
+                         binary_sha256=digest)
+    except Exception as exc:
+        reason = str(exc) if isinstance(exc, ValueError) else (
+            "Official Anycubic installation failed (" + type(exc).__name__ + ").")
+        LOGGER.error("Anycubic install %s failed: %s", version, reason[:180])
+        _write_operation(op_id, status="failed", progress=0, message=reason[:180])
     finally:
         if stage is not None:
             shutil.rmtree(stage, ignore_errors=True)
@@ -1164,12 +1516,20 @@ def _install_official_prusa(op_id, release):
         positive = verify_official_prusa_native(stage)
         if positive < 20:
             raise ValueError("Native Prusa release did not pass G-code acceptance.")
+        write_qualification(stage, qualification_record(
+            engine, version, metadata["binary_sha256"],
+            cli_passed=True, single_material_gcode=True))
         stage.chmod(0o755)
         os.rename(stage, target)
         stage = None
         _write_operation(op_id, status="activating", progress=94,
-                         message="Activating official verified PrusaSlicer version")
+                         message="Checking official PrusaSlicer version activation")
         current = _manifest(STORE)
+        if not automatically_activate_installed_engine(current["engines"], engine):
+            _write_operation(op_id, status="completed", progress=100,
+                             message="New version installed; existing engine version remains active",
+                             binary_sha256=metadata["binary_sha256"])
+            return
         if current["engines"]:
             preserve_active_identities(STORE)
             (STORE / "previous.json").write_text(
@@ -1194,7 +1554,7 @@ def _install_official_prusa(op_id, release):
 
 
 def start_install(engine, version, digest):
-    version_ok = (isinstance(version, str) and bool(ELEGOO_RELEASE_VERSION.fullmatch(version)) if engine == "elegooslicer"
+    version_ok = (isinstance(version, str) and bool(ELEGOO_RELEASE_VERSION.fullmatch(version)) if engine in {"elegooslicer", "anycubicslicernext"}
                   else isinstance(version, str) and bool(BAMBU_RELEASE_VERSION.fullmatch(version)) if engine == "bambustudio"
                   else isinstance(version, str) and bool(VERSION.fullmatch(version)) if engine == "prusaslicer"
                   else isinstance(version, str) and bool(VERSION.fullmatch(version)))
@@ -1294,7 +1654,7 @@ def start_lifecycle(engine, version, action):
     if action not in {"activate", "uninstall"} or engine not in INSTALLED_ENGINE_TYPES:
         raise ValueError("Unsupported engine operation.")
     if not isinstance(version, str) or (action == "activate" and not (VERSION.fullmatch(version) or (engine == "bambustudio" and BAMBU_RELEASE_VERSION.fullmatch(version))
-                                                                          or (engine == "elegooslicer" and ELEGOO_RELEASE_VERSION.fullmatch(version)))):
+                                                                          or (engine in {"elegooslicer", "anycubicslicernext"} and ELEGOO_RELEASE_VERSION.fullmatch(version)))):
         raise ValueError("Invalid installed engine version.")
     if action == "uninstall" and version != "all":
         raise ValueError("Uninstall requires an explicit all-versions selection.")
@@ -1342,15 +1702,53 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(503, {"error": "Official engine releases are unavailable."})
         if self.path == "/status":
             with LOCK:
+                versions = installed_versions(STORE)
                 return self.respond(200, {"operations": list(OPERATIONS.values())[-30:],
                                           "installed_versions": installed_versions(STORE),
+                                          "compatibility": installed_qualification_reports(STORE, installed_versions(STORE)),
                                           "github_token_configured": bool(_github_token()),
                                           "github_token_environment": bool(os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip()),
                                           "rollback_available": (STORE / "previous.json").is_file()})
         return self.respond(404, {"error": "Not found"})
     def do_POST(self):
-        if self.path not in {"/install", "/rollback", "/activate", "/uninstall", "/github-token", "/profile-metadata"} or not self.authenticated():
+        if self.path not in {"/install", "/rollback", "/activate", "/uninstall", "/github-token", "/profile-metadata", "/native-profiles"} or not self.authenticated():
             return self.respond(403, {"error": "Unauthorized"})
+        if self.path == "/native-profiles":
+            # Read-only, auth-protected native-profile IPC. Browser clients
+            # supply only exact typed selectors, never paths or URLs; the
+            # approved engine store owns the source identity.
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 2048:
+                    raise ValueError("Invalid native catalogue request size.")
+                data = json.loads(self.rfile.read(length))
+                from .anycubic_profile_service import read_installed_anycubic_catalogue
+                from .anycubic_profile_bundle import AnycubicBundleError
+                result = read_installed_anycubic_catalogue(STORE, data)
+                encoded = json.dumps(result, separators=(",", ":")).encode()
+                if len(encoded) > 6 * 1024 * 1024:
+                    raise ValueError("Native catalogue response exceeds its size limit.")
+                return self.respond(200, result)
+            except (ValueError, TypeError, OSError, UnicodeError):
+                return self.respond(422, {"error": "Native installed profile selection unavailable."})
+        if self.path == "/native-profiles":
+            # Read-only, auth-protected native-profile IPC. Browser clients
+            # supply only exact typed selectors, never paths or URLs; the
+            # approved engine store owns the source identity.
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 2048:
+                    raise ValueError("Invalid native catalogue request size.")
+                data = json.loads(self.rfile.read(length))
+                from .anycubic_profile_service import read_installed_anycubic_catalogue
+                from .anycubic_profile_bundle import AnycubicBundleError
+                result = read_installed_anycubic_catalogue(STORE, data)
+                encoded = json.dumps(result, separators=(",", ":")).encode()
+                if len(encoded) > 6 * 1024 * 1024:
+                    raise ValueError("Native catalogue response exceeds its size limit.")
+                return self.respond(200, result)
+            except (ValueError, TypeError, OSError, UnicodeError):
+                return self.respond(422, {"error": "Native installed profile selection unavailable."})
         if self.path == "/rollback":
             try:
                 return self.respond(202, {"operation": start_rollback()})

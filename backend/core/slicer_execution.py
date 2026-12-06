@@ -105,7 +105,7 @@ def _execution_printer_profile(printer_profile, resolved_printer, resolved_proce
     No stored profiles, process compatibility lists, or printer hardware
     are modified. Unknown or changed machine geometry fails closed.
     """
-    if printer_profile.engine not in {"orcaslicer", "snapmakerorca", "elegooslicer"}:
+    if printer_profile.engine not in {"orcaslicer", "snapmakerorca", "elegooslicer", "anycubicslicernext"}:
         return resolved_printer
     try:
         current = json.loads(resolved_printer)
@@ -294,7 +294,7 @@ def _check_profile_integrity(profile, job, kind):
         inspection = inspect_native_profile(profile.file_asset, profile.engine)
         if inspection["sha256"] != profile.content_sha256:
             raise SlicerExecutionError("Native profile contents changed after import.")
-        if profile.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"}:
+        if profile.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer", "anycubicslicernext"}:
             resolved_native_profile(profile)
     except (SlicerProfileError, ValueError, OSError) as exc:
         raise SlicerExecutionError("Native profile is invalid or its parent presets are incomplete: " +
@@ -543,6 +543,58 @@ def _validate_plate_execution(job):
                         raise ValueError("Unsupported Elegoo semantic paint channel.")
             except (ValueError, TypeError, KeyError, MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError("Elegoo native painted source: " + str(exc)) from exc
+    # Anycubic shares the native Orca 3MF paint/layer schema, but only the
+    # exact offline-qualified runtime may enter it. Do not infer physical
+    # ACE routing or unlock future versions merely because the CLI starts.
+    anycubic_qualified = False
+    if job.engine == "anycubicslicernext":
+        from .slicer_native_version_qualification import anycubic_native_3mf_qualified
+        anycubic_qualified = anycubic_native_3mf_qualified(job.engine_version)
+    # The 2.0.0.7 native A/B changed 15% to 55% sparse infill on model
+    # two while model one's source-local extrusion remained identical.
+    # This does not certify arbitrary per-object settings, modifiers,
+    # layer schedules or support combinations.
+    anycubic_object_infill = (
+        anycubic_qualified and job.engine_version == "2.0.0.7"
+        and isinstance(objects, list) and len(objects) == 2
+        and settings.get("multi_material_test") is True
+        and not (objects[0].get("process_overrides") or {})
+        and set((objects[1].get("process_overrides") or {})) == {"sparse_infill_density"}
+        and all(not (row.get("variable_layer_profile") or {}).get("bands")
+                and not (row.get("support_paint") or {}).get("regions")
+                and not row.get("modifier_volumes") for row in objects))
+    if anycubic_object_infill:
+        from .slicer_process_settings import validate_process_overrides
+        try:
+            validate_process_overrides(objects[1]["process_overrides"])
+        except ValueError as exc:
+            raise SlicerExecutionError("Invalid Anycubic per-model infill density.") from exc
+    # The reviewed native two-cube fixture uses distinct painted materials,
+    # seam/fuzzy facets and matching layer bands. Opposing layer schedules
+    # also passed native source-local G-code audits with prime tower OFF;
+    # require that exact explicit user setting rather than disable a tower
+    # behind the user's back. Independent manual supports use a separate gate.
+    from .slicer_snapmaker_adapter import independent_layer_schedules
+    anycubic_group = (
+        anycubic_qualified and len(objects) == 2 and settings.get("multi_material_test") is True
+        and all((row.get("colour_paint") or {}).get("regions")
+                and not (row.get("support_paint") or {}).get("regions")
+                and not row.get("modifier_volumes")
+                and (not row.get("process_overrides") or anycubic_object_infill)
+                for row in objects)
+        and (not independent_layer_schedules(objects)
+             or (settings.get("process_overrides") or {}).get("enable_prime_tower") == "0"))
+    from .slicer_anycubic_native_process import qualified_two_model_support
+    from .slicer_native_version_qualification import anycubic_independent_support_qualified
+    anycubic_two_support = (
+        anycubic_qualified
+        and settings.get("multi_material_test") is True
+        and qualified_two_model_support(objects)
+        and anycubic_independent_support_qualified(job.engine_version))
+    anycubic_painted_palette = (
+        anycubic_qualified and settings.get("multi_material_test") is True
+        and (anycubic_group or anycubic_two_support or (len(objects) == 1
+             and bool((objects[0].get("colour_paint") or {}).get("regions")))))
     snapmaker_group = job.engine == "snapmakerorca" and 2 <= len(objects) <= 200
     if any(isinstance(item, dict) and isinstance(item.get("support_paint"), dict)
            and item["support_paint"].get("regions") for item in objects):
@@ -550,18 +602,20 @@ def _validate_plate_execution(job):
         if not ((job.engine == "elegooslicer") or (job.engine == "prusaslicer") or
                 (job.engine == "orcaslicer") or
                 (job.engine == "snapmakerorca") or
+                anycubic_qualified or
                 (job.engine == "bambustudio") or
                 (job.engine == "crealityprint" and
                  settings.get("multi_material_test") is True)):
             raise SlicerExecutionError(
                 "Native support painting test requires OrcaSlicer 2.5.0 or Creality Print 7.3.x CFS test mode.")
         prusa_multi_support = (job.engine == "prusaslicer" and
+
                                2 <= len(objects) <= 12)
         if ((len(objects) != 1 and not (
-                    prusa_multi_support or snapmaker_group or elegoo_multi_support or elegoo_multi_semantic)) or
+                    prusa_multi_support or snapmaker_group or elegoo_multi_support or elegoo_multi_semantic or anycubic_two_support)) or
                 (settings.get("multi_material_test") and
                  job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"}
-                 and not elegoo_combined_colour_support)):
+                 and not (elegoo_combined_colour_support or anycubic_painted_palette))):
             raise SlicerExecutionError(
                 "Support painting test requires one upright model (Creality: one two-colour CFS model).")
         if prusa_multi_support:
@@ -571,7 +625,7 @@ def _validate_plate_execution(job):
             except (ValueError, TypeError) as exc:
                 raise SlicerExecutionError(str(exc)) from exc
         for item in (objects if (
-                prusa_multi_support or snapmaker_group or elegoo_multi_support or elegoo_multi_semantic)
+                prusa_multi_support or snapmaker_group or elegoo_multi_support or elegoo_multi_semantic or anycubic_two_support)
                 else objects[:1]):
             overrides = item.get("process_overrides") or {}
             if overrides and job.engine != "snapmakerorca" and not (job.engine == "elegooslicer" and
@@ -605,20 +659,22 @@ def _validate_plate_execution(job):
                 (job.engine == "prusaslicer") or
                 (job.engine == "orcaslicer") or
                 (job.engine == "snapmakerorca") or
+                anycubic_qualified or
                 (job.engine == "bambustudio") or
                 (job.engine == "crealityprint" and
                  settings.get("multi_material_test") is True)):
             raise SlicerExecutionError("Native seam painting requires a compatible native engine and material configuration.")
         prusa_multi_seam = (job.engine == "prusaslicer" and
+
                             2 <= len(objects) <= 200)
-        if ((len(objects) != 1 and not (prusa_multi_seam or snapmaker_group or elegoo_multi_semantic)) or
+        if ((len(objects) != 1 and not (prusa_multi_seam or snapmaker_group or elegoo_multi_semantic or anycubic_group)) or
                 (settings.get("multi_material_test") and
-                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"} and not elegoo_canvas_semantic)):
+                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"} and not (elegoo_canvas_semantic or anycubic_painted_palette))):
             raise SlicerExecutionError(
                 "Seam painting requires one model (Prusa supports independent multi-model seam audit).")
         if job.engine == "prusaslicer":
             from .slicer_prusa_seam_audit import prusa_qualified_seam_direction
-        for item in (objects if prusa_multi_seam or snapmaker_group or elegoo_multi_semantic else objects[:1]):
+        for item in (objects if prusa_multi_seam or snapmaker_group or elegoo_multi_semantic or anycubic_group else objects[:1]):
             if not (item.get("seam_paint") or {}).get("regions"):
                 continue
             if job.engine == "prusaslicer":
@@ -626,7 +682,7 @@ def _validate_plate_execution(job):
                     prusa_qualified_seam_direction(item)
                 except ValueError as exc:
                     raise SlicerExecutionError(str(exc)) from exc
-            if item.get("process_overrides") and job.engine != "snapmakerorca" and not (job.engine == "elegooslicer" and
+            if item.get("process_overrides") and not anycubic_object_infill and job.engine != "snapmakerorca" and not (job.engine == "elegooslicer" and
                     eligible_elegoo_paint_infill(objects, version=job.engine_version,
                                                 multimaterial=settings.get("multi_material_test"))):
                 raise SlicerExecutionError("Seam painting with per-object overrides is not yet verified.")
@@ -647,6 +703,7 @@ def _validate_plate_execution(job):
                 (job.engine == "prusaslicer") or
                 (job.engine == "orcaslicer") or
                 (job.engine == "snapmakerorca") or
+                anycubic_qualified or
                 (job.engine == "bambustudio") or
                 (job.engine == "crealityprint" and
                  settings.get("multi_material_test") is True)):
@@ -654,17 +711,17 @@ def _validate_plate_execution(job):
                 "Native fuzzy skin painting test requires OrcaSlicer 2.5.0 or Creality Print 7.3.x CFS test mode.")
         prusa_multi_fuzzy = (job.engine == "prusaslicer" and
                             2 <= len(objects) <= 200)
-        if ((len(objects) != 1 and not (prusa_multi_fuzzy or snapmaker_group or elegoo_multi_semantic)) or
+        if ((len(objects) != 1 and not (prusa_multi_fuzzy or snapmaker_group or elegoo_multi_semantic or anycubic_group)) or
                 (settings.get("multi_material_test") and
-                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"} and not elegoo_canvas_semantic)):
+                 job.engine not in {"crealityprint", "bambustudio", "snapmakerorca"} and not (elegoo_canvas_semantic or anycubic_painted_palette))):
             raise SlicerExecutionError(
                 "Selective fuzzy skin requires one model (Prusa 2.9.7 allows up to 200 independently audited models).")
         if prusa_multi_fuzzy and not any((row.get("fuzzy_skin_paint") or {}).get("regions")
                                      for row in objects):
             raise SlicerExecutionError(
                 "Prusa 2.9.7 multi-model fuzzy skin requires at least one painted model.")
-        for item in (objects if prusa_multi_fuzzy or snapmaker_group or elegoo_multi_semantic else objects[:1]):
-            if item.get("process_overrides") and job.engine != "snapmakerorca" and not (job.engine == "elegooslicer" and
+        for item in (objects if prusa_multi_fuzzy or snapmaker_group or elegoo_multi_semantic or anycubic_group else objects[:1]):
+            if item.get("process_overrides") and not anycubic_object_infill and job.engine != "snapmakerorca" and not (job.engine == "elegooslicer" and
                     eligible_elegoo_paint_infill(objects, version=job.engine_version,
                                                 multimaterial=settings.get("multi_material_test"))):
                 raise SlicerExecutionError(
@@ -688,6 +745,7 @@ def _validate_plate_execution(job):
         if not ((job.engine == "orcaslicer") or
                 (job.engine == "elegooslicer") or
                 (job.engine == "snapmakerorca") or
+                anycubic_qualified or
                 (job.engine == "bambustudio") or
                 (job.engine == "prusaslicer") or
                 (job.engine == "crealityprint" and
@@ -695,10 +753,10 @@ def _validate_plate_execution(job):
             raise SlicerExecutionError(
                 "Variable layer slicing requires a compatible native engine and profile.")
         prusa_native = job.engine == "prusaslicer"
-        independent_layers = prusa_native or job.engine == "snapmakerorca"
+        independent_layers = prusa_native or job.engine == "snapmakerorca" or anycubic_group
         if (len(objects) != 1 and (not independent_layers or len(objects) > 200)) or (
                 settings.get("multi_material_test") and
-                job.engine not in {"crealityprint", "bambustudio"} and not (
+                job.engine not in {"crealityprint", "bambustudio"} and not anycubic_painted_palette and not (
                     job.engine == "elegooslicer" and eligible_elegoo_colour_layers(
                         objects, version=job.engine_version,
                         multimaterial=settings.get("multi_material_test"))) and not (
@@ -824,6 +882,15 @@ def _validate_plate_execution(job):
             raise SlicerExecutionError(
                 "Snapmaker 2.4.1 has offline deposition proof for two to four "
                 "native independent tools; additional tools need a pinned fixture.")
+    from .slicer_anycubic_flush import validate_anycubic_flush_overrides
+    try:
+        validate_anycubic_flush_overrides(job.engine, settings.get("flush_settings"),
+                                          version=getattr(job, "engine_version", None), objects=objects)
+        if (job.engine == "anycubicslicernext" and settings.get("flush_settings") is not None
+                and (settings.get("process_overrides") or {}).get("enable_prime_tower") in ("0", 0, False)):
+            raise ValueError("Anycubic manual tower purge conflicts with Enable prime tower = Off in Process settings.")
+    except ValueError as exc:
+        raise SlicerExecutionError(str(exc)) from exc
     if job.engine == "snapmakerorca":
         if settings.get("flush_settings") is not None:
             raise SlicerExecutionError(
@@ -876,6 +943,12 @@ def _validate_plate_execution(job):
                     raise ValueError(
                         "Native Elegoo CANVAS execution requires "
                         "a single-nozzle MMS printer.")
+            elif anycubic_two_support:
+                from .slicer_anycubic_native_process import validate_two_model_support_tools
+                topology, bindings, _palette = plan_native_multimaterial(job, settings=settings)
+                if topology != "single_nozzle_changer":
+                    raise ValueError("Anycubic painted supports require the native single-nozzle topology.")
+                validate_two_model_support_tools(objects, printer_id=job.printer_id, bindings=bindings)
             else:
                 # Preserve the existing planner call contract for the other
                 # engines; their admission tests may use independently mocked
@@ -883,7 +956,7 @@ def _validate_plate_execution(job):
                 # shape.
                 plan_native_multimaterial(job, settings=settings)
             trusted_plate_dimensions(job.printer_profile)
-        except (MaterialRoutingError, ValueError) as exc:
+        except (MaterialRoutingError, ValueError, KeyError, TypeError) as exc:
             raise SlicerExecutionError(str(exc)) from exc
         for item in objects:
             overrides = item.get("process_overrides") or {}
@@ -913,7 +986,7 @@ def _validate_plate_execution(job):
         if objects and not 1 <= len(objects) <= 200:
             raise SlicerExecutionError("Prusa plate model count is invalid.")
         return True
-    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"}:
+    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"}:
         raise SlicerExecutionError("This engine does not yet support native build-plate slicing.")
     # Bambu and Orca both import 3MF per-object extruder settings and native
     # paint_color facets. Other object-specific channels follow the same
@@ -1168,6 +1241,10 @@ def process_queued_job(job_id):
                              and isinstance(plate,list) and 1 <= len(plate) <= 200
                              and any(isinstance(row, dict) and (row.get("colour_paint") or {}).get("regions")
                                      for row in plate))
+        from .slicer_modifier_volumes import eligible_anycubic_painted_region
+        anycubic_painted_region = eligible_anycubic_painted_region(
+            plate, engine=job.engine, version=job.engine_version,
+            settings=job.settings or {})
         stage = "verifying independent modifier and negative-volume coverage"
         try:
             assert_native_plate_volume_coverage(plate, job.settings or {})
@@ -1224,16 +1301,28 @@ def process_queued_job(job_id):
                 model = build_prusa_native_3mf(source_models, bed_width=width, bed_depth=depth)
                 model_format = "3mf"
             elif has_native_modifiers and not snapmaker_painted:
-                if is_multi_test:
+                width, depth = trusted_plate_dimensions(job.printer_profile)
+                if is_multi_test and not anycubic_painted_region:
                     raise SlicerExecutionError(
                         "Native modifier and multi-material combinations require separate real-binary acceptance.")
-                stage = "assembling non-printing native modifier components"
-                from .slicer_modifier_3mf import export_modifier_3mf_fixture
-                width, depth = trusted_plate_dimensions(job.printer_profile)
-                # Every parent source is already owner-scoped and SHA-checked
-                # above. Do not load an arbitrary 3MF from the browser.
-                model = export_modifier_3mf_fixture(
-                    source_models, bed_width=width, bed_depth=depth)
+                if anycubic_painted_region:
+                    # Reuse the owner-scoped two-tool native material exporter:
+                    # it already carries painted base facets and signed native
+                    # region component metadata. Never fabricate T0/T1 bindings.
+                    stage = "assembling audited Anycubic painted native region"
+                    material_result = prepare_job_multimaterial(
+                        job, source_models, bed_width=width, bed_depth=depth)
+                    if (len(material_result["filament_profiles"]) != 2
+                            or set(material_result["expected_tools"]) != {0, 1}):
+                        raise SlicerExecutionError(
+                            "Anycubic painted regions require exactly two bound native materials.")
+                    model = material_result["model_3mf"]
+                else:
+                    stage = "assembling non-printing native modifier components"
+                    from .slicer_modifier_3mf import export_modifier_3mf_fixture
+                    # Every source remains owner-scoped and SHA-verified.
+                    model = export_modifier_3mf_fixture(
+                        source_models, bed_width=width, bed_depth=depth)
                 model_format = "3mf"
             elif is_multi_test:
                 stage = "preparing the native multi-filament test plate"
@@ -1360,7 +1449,7 @@ def process_queued_job(job_id):
             if hashlib.sha256(data).hexdigest() != profile.content_sha256:
                 raise SlicerExecutionError("Native profile contents changed since verification.")
             profiles.append(resolved_native_profile(profile)
-                            if job.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"} else data)
+                            if job.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer", "anycubicslicernext"} else data)
         if job.engine == "prusaslicer":
             from .slicer_prusa_process_settings import apply_prusa_process_overrides
             stage = "applying verified native Prusa process settings"
@@ -1435,7 +1524,7 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "The selected Snapmaker U1 native tool presets or plate temperatures are incompatible: "
                     + str(exc)) from exc
-        if job.engine in {"orcaslicer", "elegooslicer"}:
+        if job.engine in {"orcaslicer", "elegooslicer", "anycubicslicernext"}:
             stage = "checking native printer/process compatibility"
             profiles[0] = _execution_printer_profile(
                 job.printer_profile, profiles[0], profiles[2]
@@ -1470,6 +1559,21 @@ def process_queued_job(job_id):
                 # Left-face placement remains independently fail-closed.
                 apply_semantic_modes(native, plate, elegoo_semantic_channels)
                 profiles[2] = json.dumps(native, separators=(",", ":")).encode("utf-8")
+            if job.engine == "anycubicslicernext" and plate:
+                # All three native facet channels share the Orca-family
+                # process settings. Previous code enabled support alone,
+                # so a saved seam/fuzzy mask could reach the CLI while its
+                # corresponding native process mode was never selected.
+                # Admission is exact-version and limited to the reviewed source shapes.
+                from .slicer_anycubic_native_process import map_anycubic_native_semantics
+                from .slicer_native_version_qualification import anycubic_native_3mf_qualified
+                try:
+                    profiles[2] = map_anycubic_native_semantics(
+                        profiles[2], plate, multi_model_qualified=(
+                            anycubic_native_3mf_qualified(job.engine_version)
+                            and is_multi_test and len(plate) == 2))
+                except ValueError as exc:
+                    raise SlicerExecutionError(str(exc)) from exc
             # Orca CLI otherwise exits 205 without identifying the conflicting
             # process setting. Keep the user's preset and requested paint intact.
             has_variable = any(
@@ -1481,7 +1585,8 @@ def process_queued_job(job_id):
                 validate_orca_variable_support_compatibility(profiles[2], has_variable)
             except ValueError as exc:
                 raise SlicerExecutionError(str(exc)) from exc
-            if material_result is not None and (job.settings or {}).get("flush_settings") is not None:
+            if (material_result is not None and job.engine != "anycubicslicernext"
+                    and (job.settings or {}).get("flush_settings") is not None):
                 # Validated native process derivation, never a printer macro.
                 # Painted regions can select a tool not used as the model's
                 # default extruder, so the full ordered palette must supply
@@ -1503,6 +1608,21 @@ def process_queued_job(job_id):
             # Preserve the existing Orca process mapping exactly.
             profiles[2] = _apply_orca_prime_tower_position(
                 profiles[2], (job.settings or {}).get("prime_tower"), job.printer_profile)
+            if (job.engine == "anycubicslicernext" and is_multi_test and
+                    isinstance(plate, list) and len(plate) == 2 and has_variable):
+                # The native Kobra X two-model fixture only proved different Z
+                # schedules with its shared tower disabled. Do not silently
+                # discard a user-requested tower or reenable an untested mix.
+                from .slicer_anycubic_native_process import map_anycubic_independent_layer_tower
+                requested = (job.settings or {})
+                explicit_tower = requested.get("prime_tower") is not None or (
+                    (requested.get("process_overrides") or {}).get("enable_prime_tower") in
+                    ("1", 1, True))
+                try:
+                    profiles[2] = map_anycubic_independent_layer_tower(
+                        profiles[2], plate, explicit_tower=explicit_tower)
+                except ValueError as exc:
+                    raise SlicerExecutionError(str(exc)) from exc
             if material_result is not None:
                 # The worker protocol checks byte equality between the legacy
                 # first preset and the first member of the ordered palette.
@@ -1710,6 +1830,33 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "Snapmaker painted project could not map owned native components: "
                     + str(exc)) from exc
+        if job.engine == "anycubicslicernext" and model_format == "3mf":
+            # Admission is scoped to the software-qualified native 2.0.0.7
+            # schema; other published engine versions remain installable but
+            # need their own native 3MF qualification before using this route.
+            # The isolated worker independently checks the signed-internal
+            # request contract and refuses arbitrary vendor 3MF uploads.
+            from .slicer_native_version_qualification import (
+                anycubic_native_3mf_qualified, anycubic_requested_plate_features)
+            requested_features = anycubic_requested_plate_features(plate or [])
+            from .slicer_anycubic_native_process import qualified_two_model_support
+            if qualified_two_model_support(plate or []):
+                # The exact independent-support fixture proves this specific
+                # colour/support combination; it does not certify other mixes.
+                requested_features = tuple(
+                    (set(requested_features) - {"combined_features"}) | {"independent_support_models"})
+            if not anycubic_native_3mf_qualified(
+                    job.engine_version, required_features=requested_features):
+                raise SlicerExecutionError(
+                    "This Anycubic version has not passed native qualification "
+                    "for the requested painting, layers or modifier features.")
+            if has_native_modifiers and (
+                    (is_multi_test and not anycubic_painted_region)
+                    or len(plate or []) != 1):
+                raise SlicerExecutionError(
+                    "Anycubic combined multi-tool/composite modifier projects require separate qualification.")
+        elif job.engine == "anycubicslicernext" and is_multi_test:
+            raise SlicerExecutionError("Anycubic multi-material jobs require a native 3MF source plate.")
         if model_format == "stl" and not (prusa_placed_stl or creality_placed_stl) and job.input_asset.sha256 and hashlib.sha256(model).hexdigest() != job.input_asset.sha256:
             raise SlicerExecutionError("Model contents changed since the job was prepared.")
         stage = "executing the isolated slicer worker"
@@ -1717,6 +1864,11 @@ def process_queued_job(job_id):
             model_instances=max(1, len(plate or [])))
         elapsed = max(0, int(time.monotonic() - task_started))
         native_timeout = max(300, min(10800, soft - elapsed - 180))
+        tower_flush_request = None
+        if job.engine == "anycubicslicernext" and (job.settings or {}).get("flush_settings") is not None:
+            from .slicer_anycubic_flush import native_tower_request
+            tower_flush_request = native_tower_request(
+                job.settings["flush_settings"], material_result["tool_bindings"])
         output = run_remote_job(
             job.pk, job.engine, job.engine_version, model,
             profiles[0], profiles[1], profiles[2],
@@ -1729,6 +1881,13 @@ def process_queued_job(job_id):
             creality_native_project=(material_result is not None and
                                      job.engine == "crealityprint"),
             native_modifier_project=has_native_modifiers and not snapmaker_painted and job.engine != "prusaslicer",
+            anycubic_native_project=(job.engine == "anycubicslicernext" and model_format == "3mf"),
+            anycubic_painted_region_project=anycubic_painted_region,
+            **({"anycubic_tower_flush": tower_flush_request} if tower_flush_request else {}),
+            anycubic_region_seam_project=(job.engine == "anycubicslicernext"
+                and has_native_modifiers and any(
+                    (row.get("seam_paint") or {}).get("regions")
+                    for row in (plate or []) if isinstance(row, dict))),
             snapmaker_painted_project=snapmaker_painted,
             **({"elegoo_colour_semantic_project": elegoo_canvas_semantic} if elegoo_canvas_semantic else {}),
             **({"elegoo_colour_support_project": True} if elegoo_combined_colour_support else {}),
@@ -1754,6 +1913,34 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "Multi-colour test G-code did not pass the native tool/extrusion audit."
                 ) from exc
+        if material_result is not None and job.engine == "anycubicslicernext":
+            # A tool appearing in G-code or on the purge tower is not proof
+            # that its assigned owner-model actually prints with that tool.
+            # Reuse the existing source-local, positive-E spatial auditor.
+            stage = "auditing native Anycubic per-model logical filament deposition"
+            from .slicer_anycubic_material_audit import audit_anycubic_native_plate
+            from .slicer_native_version_qualification import (
+                anycubic_expanded_materials_qualified, anycubic_full_materials_qualified,
+                anycubic_independent_support_qualified)
+            width, depth = trusted_plate_dimensions(job.printer_profile)
+            try:
+                audit_anycubic_native_plate(
+                    output, source_models, material_result["native_tool_indices"],
+                    version=job.engine_version, bed_width=width, bed_depth=depth,
+                    tool_bindings=material_result["tool_bindings"],
+                    printer_id=job.printer_id,
+                    reviewed_schema=anycubic_native_3mf_qualified(job.engine_version),
+                    reviewed_independent_support=(len(source_models) == 2
+                        and any((item.get("support_paint") or {}).get("regions") for item, _ in source_models)
+                        and anycubic_independent_support_qualified(job.engine_version)),
+                    reviewed_expansion=(len(material_result["tool_bindings"]) > 4
+                                        and anycubic_expanded_materials_qualified(job.engine_version)),
+                    reviewed_full_expansion=(len(material_result["tool_bindings"]) > 8
+                                             and anycubic_full_materials_qualified(job.engine_version)))
+            except (ValueError, MaterialGcodeAuditError) as exc:
+                raise SlicerExecutionError(
+                    "Anycubic native G-code did not deposit each selected "
+                    "logical filament within the assigned model.") from exc
         if material_result is not None and job.engine == "elegooslicer":
             stage = "auditing native Elegoo CANVAS per-model filament deposition"
             from .slicer_elegoo_material_audit import audit_elegoo_canvas_plate
@@ -1939,7 +2126,17 @@ def process_queued_job(job_id):
         if variable_test:
             stage = "auditing native variable layer height"
             try:
-                if job.engine == "elegooslicer":
+                if job.engine == "anycubicslicernext" and len(source_models) == 2:
+                    # Global Z intervals can falsely approve a two-model
+                    # project when only the first object's layers were
+                    # honoured. Audit positive extrusion in both footprints.
+                    from .slicer_anycubic_layer_audit import audit_anycubic_multi_object_layers
+                    width, depth = trusted_plate_dimensions(job.printer_profile)
+                    audit_anycubic_multi_object_layers(
+                        output, source_models, bed_width=width, bed_depth=depth,
+                        base_layer_mm=float(json.loads(profiles[2])["layer_height"]))
+                elif job.engine in {"elegooslicer", "anycubicslicernext"}:
+                    # Single-object deposited-Z audit, not CLI comments.
                     from .slicer_variable_layers import audit_native_positive_e_variable_layers
                     audit_native_positive_e_variable_layers(output, variable_test)
                 elif job.engine == "bambustudio":
@@ -1968,6 +2165,7 @@ def process_queued_job(job_id):
                 engine_name = ("Bambu Studio" if job.engine == "bambustudio"
                                else "PrusaSlicer" if job.engine == "prusaslicer"
                                else "Elegoo Slicer" if job.engine == "elegooslicer"
+                               else "Anycubic Slicer Next" if job.engine == "anycubicslicernext"
                                else "Orca")
                 raise SlicerExecutionError(
                     engine_name + " did not produce the requested variable layer "

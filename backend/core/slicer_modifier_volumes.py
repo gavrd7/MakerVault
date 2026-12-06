@@ -99,6 +99,9 @@ VERIFIED_NATIVE_MODIFIER_VERSIONS = {
     "elegooslicer": "1.5.3.5",
     "crealityprint": "7.3.1",
     "bambustudio": "02.09.01.70",
+    # Native 2.0.0.7 community-binary fixture: verified contained modifier
+    # wall loops and 25%/50% infill effect; official provenance remains gated.
+    "anycubicslicernext": "2.0.0.7",
 }
 
 # Exact pinned real-binary two-model acceptance passed for all three
@@ -121,6 +124,8 @@ VERIFIED_NATIVE_NEGATIVE_VERSIONS = {
     "elegooslicer": "1.5.3.5",
     "crealityprint": "7.3.1",
     "bambustudio": "02.09.01.70",
+    # Native 2.0.0.7 G-code cutout audit, with and without original seam paint.
+    "anycubicslicernext": "2.0.0.7",
 }
 MAX_NATIVE_COMPOSITE_MODELS = 12
 
@@ -160,6 +165,42 @@ def assert_native_plate_volume_coverage(plate, settings):
         )
 
 
+def eligible_anycubic_painted_region(plate, *, engine, version, settings):
+    """Exact software-tested two-tool source paint with one native region.
+
+    The 2.0.0.7 native A/B verified both printed tool regions and either a
+    25/50% positive infill effect or an empty *contained* negative cutter.
+    The worker must still verify original mesh/paint metadata and the
+    actual generated G-code; this predicate alone never grants binary
+    compatibility or physical ACE routing.
+    """
+    if (engine != "anycubicslicernext" or version != "2.0.0.7"
+            or not isinstance(plate, list) or len(plate) != 1
+            or not isinstance(settings, dict)
+            or settings.get("multi_material_test") is not True
+            or settings.get("flush_settings") or settings.get("prime_tower")
+            or (settings.get("process_overrides") or {}).get("flush_volumes_matrix")):
+        return False
+    item = plate[0]
+    if not isinstance(item, dict) or not (item.get("colour_paint") or {}).get("regions"):
+        return False
+    if (item.get("process_overrides")
+            or (item.get("variable_layer_profile") or {}).get("bands")
+            or any((item.get(name) or {}).get("regions") for name in
+                   ("seam_paint", "support_paint", "fuzzy_skin_paint"))):
+        return False
+    try:
+        volumes = validate_modifier_volumes(item.get("modifier_volumes"))
+    except (TypeError, ValueError):
+        return False
+    if len(volumes) != 1 or volumes[0].get("coordinate_space") != "world":
+        return False
+    region = volumes[0]
+    return ((region["kind"] == "negative" and not region["settings"])
+            or (region["kind"] == "modifier" and
+                set(region["settings"]) == {"sparse_infill_density"}))
+
+
 def validate_native_modifier_execution(plate, *, engine, version, settings):
     """Strict exact-version native region admission. No unverified combinations."""
     if not isinstance(plate, list):
@@ -173,7 +214,21 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
     model_limit = 200 if engine == "snapmakerorca" else MAX_NATIVE_COMPOSITE_MODELS
     if not 1 <= len(plate) <= model_limit or count > MAX_TOTAL_MODIFIERS:
         raise ValueError("Native region slicing exceeds the bounded model or volume limit.")
-    if VERIFIED_NATIVE_MODIFIER_VERSIONS.get(engine) != version:
+    reviewed_anycubic = False
+    if engine == "anycubicslicernext" and version != "2.0.0.7":
+        # A newer runtime must prove the actual modifier types independently:
+        # basic four-tool success cannot authorize a painted negative cutter.
+        from .slicer_native_version_qualification import anycubic_native_3mf_qualified
+        kinds = {volume["kind"] for row in plate
+                 for volume in validate_modifier_volumes(row.get("modifier_volumes"))}
+        required = set()
+        if "negative" in kinds:
+            required.add("negative_volumes")
+        if "modifier" in kinds:
+            required.add("positive_modifiers")
+        reviewed_anycubic = anycubic_native_3mf_qualified(
+            version, required_features=tuple(sorted(required)))
+    if VERIFIED_NATIVE_MODIFIER_VERSIONS.get(engine) != version and not reviewed_anycubic:
         raise ValueError("Native modifier engine/version has not passed pinned real-binary acceptance.")
     if len(plate) > 1 and VERIFIED_NATIVE_COMPOSITE_VERSIONS.get(engine) != version:
         raise ValueError("Composite native modifier slicing requires real-binary multi-model acceptance for this engine/version.")
@@ -186,13 +241,15 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
     elegoo_seam_negative = (engine == "elegooslicer"
         and eligible_elegoo_seam_negative(
             plate, version=version, multimaterial=settings.get("multi_material_test")))
+    anycubic_painted_region = eligible_anycubic_painted_region(
+        plate, engine=engine, version=version, settings=settings)
     painted_region = (engine == "snapmakerorca" and len(plate) <= 200
                       and settings.get("multi_material_test") is True
                       and any((row.get("colour_paint") or {}).get("regions") for row in plate)
                       and all(volume.get("coordinate_space") == "world" for row in plate
                               for volume in validate_modifier_volumes(row.get("modifier_volumes")))
                       and not settings.get("flush_settings"))
-    if not painted_region and (settings.get("multi_material_test") or settings.get("flush_settings")
+    if not (painted_region or anycubic_painted_region) and (settings.get("multi_material_test") or settings.get("flush_settings")
             or settings.get("material_tool_bindings")
             or settings.get("slot_filament_profiles") or settings.get("prime_tower")):
         raise ValueError("Combining regions with native multi-material routing is unverified.")
@@ -201,11 +258,18 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
     for model in plate:
         fields = ("colour_paint", "support_paint", "seam_paint",
                   "fuzzy_skin_paint", "negative_volumes", "variable_layer_profile")
-        admitted_paint = {"colour_paint", "seam_paint", "support_paint", "fuzzy_skin_paint", "variable_layer_profile"} if painted_region else set()
+        admitted_paint = ({"colour_paint", "seam_paint", "support_paint",
+                          "fuzzy_skin_paint", "variable_layer_profile"}
+                         if painted_region else {"colour_paint"}
+                         if anycubic_painted_region else set())
         if (engine == "snapmakerorca" and len(plate) == 1 and
                 not settings.get("multi_material_test") and (model.get("seam_paint") or {}).get("regions")):
             admitted_paint.add("seam_paint")
         if elegoo_seam_modifier or elegoo_seam_negative:
+            admitted_paint.add("seam_paint")
+        if engine == "anycubicslicernext" and len(plate) == 1 and not settings.get("multi_material_test"):
+            # Software-only native 2.0.0.7 fixture covers seam + contained
+            # modifier and seam + negative cutter. No colour/region mix yet.
             admitted_paint.add("seam_paint")
         if any(model.get(field) for field in fields if field not in admitted_paint):
             raise ValueError("Native regions with other geometry extensions require separate verification.")
@@ -226,7 +290,8 @@ def validate_native_modifier_execution(plate, *, engine, version, settings):
                 raise ValueError("Composite regions require independent world-space coordinates.")
     if len(seen) != count:
         raise ValueError("Invalid native region count.")
-    if negative and VERIFIED_NATIVE_NEGATIVE_VERSIONS.get(engine) != version:
+    if (negative and VERIFIED_NATIVE_NEGATIVE_VERSIONS.get(engine) != version
+            and not reviewed_anycubic):
         raise ValueError("Native negative-volume slicing requires pinned real-binary subtraction evidence for this engine/version.")
     return True
 

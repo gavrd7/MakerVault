@@ -739,10 +739,10 @@ def _draft(user, data):
         native_labels[f"{kind}_preset"] = label
 
     plate_type = _preset(data, "plate", 80) if "plate" in data else "default"
-    if engine.key in ("orcaslicer", "crealityprint", "bambustudio", "elegooslicer"):
+    if engine.key in ("orcaslicer", "crealityprint", "bambustudio", "elegooslicer", "anycubicslicernext"):
         if plate_type not in ORCA_PLATES:
             raise ValueError("Choose a supported native build plate type.")
-        if engine.key in ("crealityprint", "bambustudio") and plate_type != "default":
+        if engine.key in ("crealityprint", "bambustudio", "anycubicslicernext") and plate_type != "default":
             printer_profile = native_profiles.get("printer_profile")
             if not printer_profile:
                 raise ValueError("Select a native printer profile before choosing a plate.")
@@ -1222,9 +1222,63 @@ def engines(request):
                         "installed_version": version})
         if key not in installed and worker_status not in {"ready", "not_configured"}:
             row["status"] = "unknown"
+        # Native 3MF updates need exact-version test evidence. Report the
+        # review for the selected *active* executable only: saved projects
+        # targeting a different version must remain unqualified.
+        reviewed_anycubic = False
+        reviewed_anycubic_features = {}
+        if key == "anycubicslicernext" and key in installed:
+            from .slicer_native_version_qualification import (
+                anycubic_native_3mf_qualified,
+                anycubic_native_prime_tower_qualified,
+                anycubic_expanded_materials_qualified,
+                anycubic_full_materials_qualified,
+                anycubic_independent_support_qualified,
+                anycubic_tower_flush_qualified,
+            )
+            from .slicer_engine_installer_client import (
+                installer_request, EngineInstallerUnavailable,
+            )
+            try:
+                review_status = installer_request("GET", "/status")
+            except (EngineInstallerUnavailable, ValueError, TypeError, OSError):
+                review_status = {}
+            active_version = installed[key]["version"]
+            reviewed_anycubic = anycubic_native_3mf_qualified(
+                active_version, status=review_status)
+            row["native_3mf_reviewed"] = reviewed_anycubic
+            row["native_independent_support_reviewed"] = anycubic_independent_support_qualified(
+                active_version, status=review_status)
+            row["native_expanded_materials_reviewed"] = anycubic_expanded_materials_qualified(
+                active_version, status=review_status)
+            row["native_tower_flush_reviewed"] = anycubic_tower_flush_qualified(
+                active_version, status=review_status)
+            row["native_full_materials_reviewed"] = anycubic_full_materials_qualified(
+                active_version, status=review_status)
+            if reviewed_anycubic and active_version != "2.0.0.7":
+                # The active binary SHA and version were verified by the
+                # independent installer-status gate above. Do not present
+                # unrelated painting tools as working merely because its
+                # baseline native 3MF material fixture passed.
+                receipts = (review_status.get("compatibility") or {}).get(
+                    key, {}) if isinstance(review_status, dict) else {}
+                candidate = receipts.get(active_version) if isinstance(
+                    receipts, dict) else None
+                if isinstance(candidate, dict) and isinstance(
+                        candidate.get("features"), dict):
+                    reviewed_anycubic_features = candidate["features"]
+            row["native_prime_tower_reviewed"] = anycubic_native_prime_tower_qualified(
+                active_version, status=review_status)
         row["feature_capabilities"] = {
             "default": native_capabilities(key, ""),
-            **{version: native_capabilities(key, version)
+            **{version: native_capabilities(
+                key, version,
+                reviewed_anycubic_native=bool(
+                    reviewed_anycubic and
+                    version == installed.get(key, {}).get("version")),
+                reviewed_anycubic_features=(
+                    reviewed_anycubic_features if
+                    version == installed.get(key, {}).get("version") else None))
                for version in sorted(versions)},
         }
     return JsonResponse({
@@ -1417,6 +1471,17 @@ def _profile_summary(profile):
 @require_http_methods(["GET", "POST"])
 def official_profiles(request):
     """Search/import native candidates from pinned official engine catalogues."""
+    if request.method == "GET" and request.GET.get("engine") == "anycubicslicernext":
+        from .slicer_anycubic_catalogue_api import installed_anycubic_profiles
+        return installed_anycubic_profiles(request)
+    if request.method == "POST" and len(request.body) <= 4096:
+        try:
+            selection = json.loads(request.body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            selection = None
+        if isinstance(selection, dict) and selection.get("engine") == "anycubicslicernext":
+            from .slicer_anycubic_catalogue_api import installed_anycubic_profiles
+            return installed_anycubic_profiles(request)
     if request.method == "GET":
         selected = request.GET.get("engine", "orcaslicer")
         try:
@@ -1733,7 +1798,7 @@ def _native_parent_ids(rows):
                     row.kind, row.name, row.source_scope): row.pk for row in rows}
     parent_ids = set()
     for row in rows:
-        if row.engine not in {"orcaslicer", "crealityprint"}:
+        if row.engine not in {"orcaslicer", "crealityprint", "anycubicslicernext"}:
             continue
         try:
             with row.file_asset.file.open("rb") as stream:
@@ -1945,7 +2010,7 @@ def save_process_profile(request, profile_id):
     if not request.user.has_perm("core.add_fileasset"):
         return _error("You do not have permission to save custom profiles.", 403)
     profile = SlicerProfile.objects.filter(
-        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"], kind="process"
+        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer", "anycubicslicernext"], kind="process"
     ).select_related("file_asset").first()
     if not profile:
         return _error("An owned native slicing process profile is required.", 404)
@@ -2147,7 +2212,7 @@ def delete_profile(request, profile_id):
 def profile_process_settings(request, profile_id):
     """Read editable native process settings from the user's resolved preset."""
     profile = SlicerProfile.objects.filter(
-        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"], kind="process"
+        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer", "anycubicslicernext"], kind="process"
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned native slicing process profile not found.", 404)
@@ -2176,7 +2241,7 @@ def profile_flush_defaults(request, profile_id):
     """
     profile = SlicerProfile.objects.filter(
         pk=profile_id, owner=request.user,
-        engine__in=["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"], kind="process"
+        engine__in=["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"], kind="process"
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned slicer process profile not found.", 404)
@@ -2220,11 +2285,11 @@ def profile_flush_defaults(request, profile_id):
 @require_http_methods(["GET"])
 def profile_plate(request, profile_id):
     profile = SlicerProfile.objects.filter(
-        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"], kind="printer"
+        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer", "anycubicslicernext"], kind="printer"
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned Orca or Creality machine profile not found.", 404)
-    if profile.engine in ("orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"):
+    if profile.engine in ("orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"):
         try:
             geometry = (inspect_creality_plate(profile) if profile.engine == "crealityprint"
                         else inspect_bambu_plate(profile) if profile.engine == "bambustudio"
@@ -2236,7 +2301,7 @@ def profile_plate(request, profile_id):
         # The frontend may display approved artwork against the configured
         # printer dimensions, but this never changes slice-fit validation.
         geometry = {"status": "unavailable", "reason": "Use printer build dimensions."}
-    if profile.engine in ("orcaslicer", "crealityprint", "snapmakerorca", "elegooslicer"):
+    if profile.engine in ("orcaslicer", "crealityprint", "snapmakerorca", "elegooslicer", "anycubicslicernext"):
         try:
             geometry["bed_types"] = inspect_engine_plates(profile)
         except (SlicerProfileError, ValueError, OSError, TypeError):
@@ -2272,7 +2337,7 @@ def profile_plate(request, profile_id):
 def profile_artwork(request, profile_id):
     """Serve only vetted same-origin artwork associated with an owned profile."""
     profile = SlicerProfile.objects.filter(
-        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"], kind="printer",
+        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer", "anycubicslicernext"], kind="printer",
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned native printer profile not found.", 404)
@@ -2292,7 +2357,7 @@ def profile_bed_model(request, profile_id):
     """Serve a bounded, validated native STL underneath the interactive bed."""
     profile = SlicerProfile.objects.filter(
         pk=profile_id, owner=request.user,
-        engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer"], kind="printer",
+        engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer", "anycubicslicernext"], kind="printer",
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned native printer profile not found.", 404)
@@ -2314,8 +2379,8 @@ def profile_dependencies(request, profile_id):
     ).select_related("file_asset").first()
     if not profile:
         return _error("Native profile not found.", 404)
-    if profile.engine != "orcaslicer":
-        return _error("Dependency inspection currently supports OrcaSlicer only.", 409)
+    if profile.engine not in {"orcaslicer", "anycubicslicernext"}:
+        return _error("Dependency inspection requires an Orca-family native preset.", 409)
     candidates = list(SlicerProfile.objects.filter(
         owner=request.user, engine=profile.engine,
         engine_version=profile.engine_version, kind=profile.kind

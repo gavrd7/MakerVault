@@ -68,6 +68,39 @@ class OrcaRunnerTests(TestCase):
             with self.assertRaisesRegex(WorkerError, "Non-contiguous"):
                 orca_command(self.binary, self.root)
 
+    def test_anycubic_painted_negative_requires_explicit_research_marker(self):
+        # An ordinary worker job may request painted positive regions, but
+        # cannot opt into native negative cutouts through that same marker.
+        with self.assertRaisesRegex(WorkerError, "negative-paint"):
+            orca_command(
+                self.binary, self.root, native_family="anycubic",
+                anycubic_project_version="2.0.0.7",
+                anycubic_painted_negative_probe=True)
+        (self.root / "native-modifier-project.marker").write_bytes(b"v1")
+        (self.root / "anycubic-modifier-colour-research.marker").write_bytes(b"v1")
+        path = self.root / "anycubic-painted-negative-probe.marker"
+        path.write_bytes(b"wrong")
+        with self.assertRaisesRegex(WorkerError, "negative-paint"):
+            orca_command(
+                self.binary, self.root, native_family="anycubic",
+                anycubic_project_version="2.0.0.7",
+                anycubic_modifier_colour_research=True,
+                anycubic_painted_negative_probe=True)
+        path.write_bytes(b"probe-v1")
+        with self.assertRaisesRegex(WorkerError, "negative-paint"):
+            orca_command(
+                self.binary, self.root, native_family="anycubic",
+                anycubic_project_version="2.0.0.7",
+                anycubic_modifier_colour_research=True)
+        path.unlink()
+        path.symlink_to(self.root / "filament.json")
+        with self.assertRaisesRegex(WorkerError, "negative-paint"):
+            orca_command(
+                self.binary, self.root, native_family="anycubic",
+                anycubic_project_version="2.0.0.7",
+                anycubic_modifier_colour_research=True,
+                anycubic_painted_negative_probe=True)
+
     def test_experimental_native_plate_modes_are_probe_only(self):
         with self.assertRaisesRegex(WorkerError, "requires a 3MF input"):
             orca_command(self.binary, self.root, experimental_all_plates=True)
@@ -321,6 +354,22 @@ class OrcaRunnerTests(TestCase):
                 run_orca(self.binary, self.root)
         self.assertEqual(str(error.exception), "OrcaSlicer CLI exited: engine-exited.")
         self.assertNotIn("not-for-logs", str(error.exception))
+
+    def test_anycubic_native_segfault_is_distinguished_from_config_rejection(self):
+        class FakeProcess:
+            def __init__(self, code):
+                self.stderr = io.BytesIO(b"private native output")
+                self.returncode = code
+            def wait(self, timeout=None):
+                return self.returncode
+        for status in (-11, 139):
+            with self.subTest(status=status), patch(
+                    "slicer_worker.orca_runner.orca_command", return_value=[str(self.binary)]), patch(
+                    "slicer_worker.orca_runner.anycubic_display_command", return_value=[str(self.binary)]), patch(
+                    "slicer_worker.orca_runner.anycubic_display_environment", return_value={}), patch(
+                    "slicer_worker.orca_runner.subprocess.Popen", return_value=FakeProcess(status)):
+                with self.assertRaisesRegex(WorkerError, "native-process-segfault"):
+                    run_orca(self.binary, self.root, native_family="anycubic")
 
     def test_exit_205_diagnostic_patterns(self):
         self.assertEqual(_engine_exit_reason(

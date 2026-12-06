@@ -1,0 +1,95 @@
+name: Anycubic community static inspection
+on:
+  push:
+    branches: [feature/anycubic-next-integration]
+    paths:
+      - 'slicer_worker/anycubic_community_*.py'
+      - 'slicer_worker/tests/test_anycubic_community_*.py'
+      - 'scripts/inspect_anycubic_community.py'
+      - '.github/workflows/anycubic-community-inspection.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - provider: MineTech13
+            tag: v2.0.0.7
+            version: 2.0.0.7
+            size: 144144888
+            sha: df56cbca6ff6a2b7c148b03e717e345ec2744285e4b841d7afc83ce8344ab5bf
+          - provider: MineTech13
+            tag: v2.0.0.5
+            version: 2.0.0.5
+            size: 143960568
+            sha: 9a88a16ec669d034571bc74f972f70fee17e87fe425d4ef1b3694409dcdc4b0d
+          - provider: develonrails
+            tag: 2.0.0.5
+            version: 2.0.0.5
+            size: 144005624
+            sha: 1af861100345135f221953847d90bddc37f1f43538f053fedbffd2744c394999
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest -v slicer_worker.tests.test_anycubic_community_distribution slicer_worker.tests.test_anycubic_community_inspection
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends squashfs-tools
+      - name: Download exact research archive
+        env:
+          URL: https://github.com/${{ matrix.provider }}/anycubic-slicer-next/releases/download/${{ matrix.tag }}/AnycubicSlicer-${{ matrix.version }}-x86_64.AppImage
+          SIZE: ${{ matrix.size }}
+        run: curl --proto '=https' --proto-redir '=https' -fL --retry 2 --max-time 180 --max-filesize "$SIZE" -o candidate.AppImage "$URL"
+      - name: Static inspection (no vendor execution)
+        env:
+          PYTHONPATH: .
+          SHA: ${{ matrix.sha }}
+          SIZE: ${{ matrix.size }}
+          VERSION: ${{ matrix.version }}
+        run: python3 scripts/inspect_anycubic_community.py candidate.AppImage --sha256 "$SHA" --size "$SIZE" --version "$VERSION" --output evidence.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: community-static-${{ matrix.provider }}-${{ matrix.version }}
+          path: evidence.json
+          retention-days: 14
+  compare:
+    needs: inspect
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: community-static-*
+          path: manifests
+      - name: Compare both independent 2.0.0.5 payloads
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from slicer_worker.anycubic_community_inspection import compare_native_payloads
+          root = Path("manifests")
+          left = json.loads((root / "community-static-MineTech13-2.0.0.5/evidence.json").read_text())
+          right = json.loads((root / "community-static-develonrails-2.0.0.5/evidence.json").read_text())
+          comparison = compare_native_payloads(left, right)
+          Path("comparison.json").write_text(json.dumps(comparison, indent=2))
+          print(json.dumps(comparison, indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("## Independent community payload comparison\n")
+              for key in ("native_elf_matches", "identical_native_files", "native_payload_matches"):
+                  summary.write(f"- {key}: {comparison[key]}\n")
+              for key in ("changed", "only_left", "only_right"):
+                  summary.write(f"- {key}: {len(comparison[key])}\n")
+              summary.write("- Publisher authentication and installation approval: not granted\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: community-native-payload-comparison
+          path: comparison.json
+          retention-days: 14

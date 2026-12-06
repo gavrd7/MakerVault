@@ -6,7 +6,7 @@ same slot-to-logical-tool mapping without needing a configured database.
 from .slicer_material_routing import MaterialRoutingError
 
 
-def native_colour_tool_maps(objects, *, printer_id, tool_bindings):
+def native_colour_tool_maps(objects, *, printer_id, tool_bindings, maximum_tools=16):
     """Bind logical paint palette entries to explicit, verified slot→tool IDs.
 
     Swatch colours and physical slot indices must never imply tool IDs. A
@@ -14,6 +14,8 @@ def native_colour_tool_maps(objects, *, printer_id, tool_bindings):
     available slot; no fallback to a similarly coloured filament is safe.
     """
     from .slicer_colour_painting import validate_colour_paint
+    if type(maximum_tools) is not int or not 2 <= maximum_tools <= 64:
+        raise MaterialRoutingError("Invalid qualified painted tool limit.")
     maps = []
     for item in objects:
         painting = item.get("colour_paint")
@@ -38,7 +40,7 @@ def native_colour_tool_maps(objects, *, printer_id, tool_bindings):
             if tool is None:
                 raise MaterialRoutingError(
                     "Painted colour slot has no verified native filament/tool binding.")
-            if isinstance(tool, bool) or not isinstance(tool, int) or not 0 <= tool < 16:
+            if isinstance(tool, bool) or not isinstance(tool, int) or not 0 <= tool < maximum_tools:
                 raise MaterialRoutingError("Painted colour references an invalid native tool.")
             mapping[index] = tool
         maps.append(mapping)

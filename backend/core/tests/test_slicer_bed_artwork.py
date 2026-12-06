@@ -144,6 +144,71 @@ class SlicerBedArtworkTests(SimpleTestCase):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
                 _verify_svg(payload)
 
+    @patch("core.slicer_bed_artwork.resolved_native_profile")
+    def test_installed_anycubic_cache_identity_includes_resolved_parent(self, resolve):
+        self.profile.engine = "anycubicslicernext"
+        self.profile.engine_version = "2.0.0.7"
+        self.profile.source_scope = "installed-official-anycubic@2.0.0.7/Anycubic"
+        self.profile.provenance = self.profile.source_scope + "/machine/Kobra.json"
+        self.profile.content_sha256 = "a" * 64
+        resolve.return_value = b'{"printer_model":"Kobra"}'
+        original = official_artwork_source(self.profile)
+        self.assertIsNotNone(original)
+        resolve.return_value = b'{"printer_model":"Kobra","bed_texture":"other.svg"}'
+        self.assertNotEqual(official_artwork_source(self.profile), original)
+        self.profile.engine_version = "2.0.0.8"
+        self.assertIsNone(official_artwork_source(self.profile))
+
+    @patch("core.slicer_engine_installer_client.installer_request")
+    @patch("core.slicer_bed_artwork.default_storage")
+    @patch("core.slicer_bed_artwork.resolved_native_profile")
+    def test_installed_anycubic_cache_validates_and_uses_exact_vendor(self, resolve, storage, request):
+        import base64
+        import hashlib
+        from io import BytesIO
+        from core.slicer_bed_artwork import cached_official_artwork
+        self.profile.engine = "anycubicslicernext"
+        self.profile.engine_version = "2.0.0.7"
+        self.profile.source_scope = "installed-official-anycubic@2.0.0.7/Creality"
+        self.profile.provenance = self.profile.source_scope + "/machine/K1.json"
+        self.profile.content_sha256 = "a" * 64
+        self.profile.name = "K1"
+        resolve.return_value = b'{"printer_model":"K1"}'
+        good = b'<svg xmlns="http://www.w3.org/2000/svg"/>'
+        storage.exists.return_value = True
+        storage.open.return_value = BytesIO(good)
+        self.assertEqual(cached_official_artwork(self.profile), good)
+        request.assert_not_called()
+        storage.open.return_value = BytesIO(b"invalid")
+        request.return_value = {"engine":self.profile.engine,"engine_version":self.profile.engine_version,
+            "vendor":"Creality","asset_kind":"texture","sha256":self.profile.content_sha256,
+            "resolved_sha256":hashlib.sha256(resolve.return_value).hexdigest(),
+            "base64":base64.b64encode(good).decode()}
+        self.assertEqual(cached_official_artwork(self.profile), good)
+        self.assertEqual(request.call_args.args[2]["vendor"], "Creality")
+        storage.delete.assert_called_once()
+        storage.save.assert_called_once()
+        storage.exists.return_value = False
+        request.return_value["resolved_sha256"] = "0" * 64
+        self.assertIsNone(cached_official_artwork(self.profile))
+        request.return_value["resolved_sha256"] = hashlib.sha256(resolve.return_value).hexdigest()
+        request.return_value["vendor"] = "Anycubic"
+        self.assertIsNone(cached_official_artwork(self.profile))
+        storage.save.assert_called_once()
+
+
+    @patch("core.slicer_bed_artwork.resolved_native_profile")
+    def test_installed_manifest_path_allows_official_model_punctuation(self, resolve):
+        self.profile.engine = "anycubicslicernext"
+        self.profile.engine_version = "2.0.0.7"
+        self.profile.source_scope = "installed-official-anycubic@2.0.0.7/Afinia"
+        self.profile.content_sha256 = "a" * 64
+        self.profile.provenance = self.profile.source_scope + "/machine/Afinia H+1(HS) (0.4 nozzle).json"
+        resolve.return_value = b'{"printer_model":"Afinia H+1(HS)"}'
+        self.assertIsNotNone(official_artwork_source(self.profile))
+        self.profile.provenance = self.profile.source_scope + "/machine/../Afinia H+1(HS).json"
+        self.assertIsNone(official_artwork_source(self.profile))
+
     @patch("core.slicer_bed_artwork._official_machine_model")
     @patch("core.slicer_bed_artwork.resolved_native_profile")
     def test_elegoo_nested_model_and_versioned_vendor(self, resolve, lookup):

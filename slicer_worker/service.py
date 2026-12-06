@@ -30,11 +30,42 @@ from .resource_budget import model_input_budget, gcode_output_budget
 from .material_gcode_audit import expected_native_tools, verify_multi_material_output
 
 
+def _anycubic_native_3mf_qualified(version):
+    """Native schema gates for old reviewed and newly reviewed installed versions.
+
+    No feature metadata from the slicing request is trusted: new versions
+    require the installer's reviewed receipt for the *active* SHA-verified
+    worker executable. Physical printer submission remains an independent gate.
+    """
+    from .engine_registry import ENGINE_STORE
+    from .engine_compatibility_qualification import (
+        ANYCUBIC_REVIEWED_NATIVE_3MF, installed_native_features_pass,
+    )
+    return installed_native_features_pass(
+        ENGINE_STORE, configured_engines(), "anycubicslicernext", version,
+        ANYCUBIC_REVIEWED_NATIVE_3MF,
+    )
+
+
+def _anycubic_expanded_qualified(version, *, full=False):
+    from .engine_registry import ENGINE_STORE
+    from .engine_compatibility_qualification import (
+        ANYCUBIC_REVIEWED_NATIVE_3MF, installed_native_features_pass,
+    )
+    return installed_native_features_pass(
+        ENGINE_STORE, configured_engines(), "anycubicslicernext", version,
+        ANYCUBIC_REVIEWED_NATIVE_3MF | {"expanded_material_gcode"}
+        | ({"full_material_gcode"} if full else set()),
+    )
+
+
 def _native_modifier_version(engine, version):
     """Allow native project contracts for supported installed schema families."""
     if not isinstance(version, str):
         return False
-    return engine in {"elegooslicer", "snapmakerorca", "orcaslicer", "crealityprint", "bambustudio"} and bool(version)
+    return (engine == "anycubicslicernext" and _anycubic_native_3mf_qualified(version)
+            or engine in {"elegooslicer", "snapmakerorca", "orcaslicer",
+                          "crealityprint", "bambustudio"} and bool(version))
 
 
 logger = logging.getLogger(__name__)
@@ -92,15 +123,18 @@ def _decode_payload(payload):
                 "orca_streamed_plate", "orca_streamed_sha256", "slice_timeout_seconds", "snapmaker_painted_project", "elegoo_colour_support_project",
                 "elegoo_multi_support_project", "elegoo_multi_semantic_project", "elegoo_colour_semantic_project",
                 "elegoo_seam_modifier_project", "elegoo_colour_layer_project",
-                "elegoo_seam_negative_project"}):
+                "elegoo_seam_negative_project", "anycubic_native_project",
+                "anycubic_region_seam_project", "anycubic_painted_modifier_research",
+                "anycubic_painted_region_project", "anycubic_tower_flush"}):
         raise WorkerError("Invalid slicing job payload.")
     try:
         uuid.UUID(str(payload["job_id"]))
     except (TypeError, ValueError):
         raise WorkerError("Invalid job identifier.") from None
-    if payload["engine"] not in {"orcaslicer", "crealityprint", "prusaslicer", "bambustudio", "snapmakerorca", "elegooslicer"}:
+    if payload["engine"] not in {"orcaslicer", "crealityprint", "prusaslicer", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"}:
         raise WorkerError("Unsupported isolated worker engine.")
-    if (not isinstance(payload["engine_version"], str) or not payload["engine_version"].strip()
+    if (not isinstance(payload["engine_version"], str)
+            or not payload["engine_version"].strip()
             or len(payload["engine_version"]) > 80):
         raise WorkerError("Invalid engine version identity.")
     if payload["engine"] == "elegooslicer" and (not isinstance(payload["engine_version"], str) or
@@ -109,6 +143,68 @@ def _decode_payload(payload):
     if payload["engine"] == "snapmakerorca" and (not isinstance(payload["engine_version"], str) or
             not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", payload["engine_version"])):
         raise WorkerError("Unsupported Snapmaker Orca native runtime version.")
+    if payload["engine"] != "anycubicslicernext" and any(key in payload for key in (
+            "anycubic_native_project", "anycubic_region_seam_project",
+            "anycubic_painted_modifier_research", "anycubic_painted_region_project", "anycubic_tower_flush")):
+        raise WorkerError("Anycubic native project flags cannot target another engine.")
+    if payload["engine"] == "anycubicslicernext":
+        if (not isinstance(payload["engine_version"], str) or not
+                re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", payload["engine_version"])):
+            raise WorkerError("Unsupported Anycubic native runtime version.")
+        project = payload.get("anycubic_native_project") is True
+        if "anycubic_native_project" in payload and not project:
+            raise WorkerError("Invalid Anycubic native project transport flag.")
+        if project:
+            if (not _anycubic_native_3mf_qualified(payload["engine_version"])
+                    or payload.get("model_format") != "3mf"):
+                raise WorkerError("Unverified Anycubic native project schema.")
+        elif payload.get("model_format", "stl") != "stl":
+            raise WorkerError("Anycubic 3MF requires verified native project transport.")
+        if any(key in payload for key in (
+                "creality_native_project", "snapmaker_painted_project",
+                "orca_streamed_plate", "orca_streamed_sha256", "creality_model_stls",
+                "prusa_placed_stl", "prusa_offline_mmu", "prusa_offline_xl",
+                "prusa_offline_colour", "prusa_offline_xl_colour",
+                "prusa_offline_multi_colour", "elegoo_colour_support_project",
+                "elegoo_multi_support_project", "elegoo_multi_semantic_project",
+                "elegoo_colour_semantic_project", "elegoo_seam_modifier_project",
+                "elegoo_colour_layer_project", "elegoo_seam_negative_project")
+                or (not project and any(key in payload for key in (
+                    "filament_profiles", "native_modifier_project",
+                    "anycubic_region_seam_project", "anycubic_painted_region_project")))):
+            raise WorkerError("Invalid Anycubic native project transport combination.")
+        if "anycubic_tower_flush" in payload:
+            from .engine_registry import ENGINE_STORE
+            from .engine_compatibility_qualification import (
+                ANYCUBIC_REVIEWED_NATIVE_3MF, installed_native_features_pass)
+            if (not project or payload.get("native_modifier_project") is True
+                    or not installed_native_features_pass(
+                        ENGINE_STORE, configured_engines(), "anycubicslicernext",
+                        payload["engine_version"], ANYCUBIC_REVIEWED_NATIVE_3MF |
+                        {"tower_flush_volume_effect"})):
+                raise WorkerError("Native tower purge requires exact official binary evidence.")
+        if "anycubic_region_seam_project" in payload and (
+                payload["anycubic_region_seam_project"] is not True
+                or not project or payload.get("native_modifier_project") is not True
+                or "filament_profiles" in payload):
+            raise WorkerError("Invalid Anycubic seam/region combination.")
+        if "anycubic_painted_region_project" in payload and (
+                payload["anycubic_painted_region_project"] is not True
+                or payload["engine_version"] != "2.0.0.7"
+                or not project or payload.get("native_modifier_project") is not True
+                or "anycubic_region_seam_project" in payload
+                or "anycubic_painted_modifier_research" in payload
+                or not isinstance(payload.get("filament_profiles"), list)
+                or len(payload["filament_profiles"]) != 2):
+            raise WorkerError("Invalid Anycubic qualified painted-region contract.")
+        if "anycubic_painted_modifier_research" in payload and (
+                payload["anycubic_painted_modifier_research"] is not True
+                or payload["engine_version"] != "2.0.0.7"
+                or not project or payload.get("native_modifier_project") is not True
+                or payload.get("anycubic_region_seam_project") is True
+                or not isinstance(payload.get("filament_profiles"), list)
+                or len(payload["filament_profiles"]) != 2):
+            raise WorkerError("Invalid isolated Anycubic painted modifier research contract.")
     model_format = payload.get("model_format", "stl")
     if model_format not in {"stl", "3mf"}:
         raise WorkerError("Unsupported model input format.")
@@ -290,11 +386,13 @@ def _decode_payload(payload):
         files["prusa_placed_stl"] = True
     if "filament_profiles" in payload:
         palette = payload["filament_profiles"]
-        if (not ((payload["engine"] in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer"} and model_format == "3mf") or
+        if (not ((payload["engine"] in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"} and model_format == "3mf") or
                  (payload["engine"] == "crealityprint" and (
                     (model_format == "stl" and "creality_model_stls" in payload) or
                     (model_format == "3mf" and payload.get("creality_native_project") is True))))
-                or not isinstance(palette, list) or not 2 <= len(palette) <= 16):
+                or not isinstance(palette, list) or not 2 <= len(palette) <= 16
+                or (payload["engine"] == "anycubicslicernext" and len(palette) > 4
+                    and not _anycubic_expanded_qualified(payload["engine_version"], full=len(palette) > 8))):
             raise WorkerError("Multi-filament requests require native 3MF and two to sixteen presets.")
         decoded = []
         for entry in palette:
@@ -436,23 +534,47 @@ def _decode_payload(payload):
                 or not approved
                 or model_format != "3mf"
                 or any(key in payload for key in (
-                    "filament_profiles", "creality_native_project",
-                    "creality_model_stls", "creality_tool_ids"))):
+                    "creality_native_project", "creality_model_stls",
+                    "creality_tool_ids"))
+                or ("filament_profiles" in payload and
+                    payload.get("anycubic_painted_modifier_research") is not True
+                    and payload.get("anycubic_painted_region_project") is not True)):
             raise WorkerError("Unverified modifier project execution contract.")
         if payload["engine"] == "crealityprint":
             from .creality_modifier_validation import validate_creality_modifier_project
             validate_creality_modifier_project(files["model"])
+        elif (payload.get("anycubic_painted_modifier_research") is True
+              or payload.get("anycubic_painted_region_project") is True):
+            from .modifier_3mf_validation import validate_modifier_fixture_3mf
+            qualified = payload.get("anycubic_painted_region_project") is True
+            validate_modifier_fixture_3mf(
+                files["model"], allow_base_colour=True,
+                allow_painted_negative_probe=qualified)
+            if qualified:
+                from .modifier_gcode_audit import modifier_bounds
+                _, types = modifier_bounds(files["model"], "anycubicslicernext",
+                                           include_kinds=True)
+                if len(types) != 1 or types[0] not in ("modifier_part", "negative_part"):
+                    raise WorkerError("Unqualified Anycubic painted region geometry.")
+                files["anycubic_painted_region_project"] = True
+                files["anycubic_painted_negative_project"] = types[0] == "negative_part"
         else:
             validate_worker_3mf(files["model"], allow_native_modifier_fixture=True,
                                 snapmaker_single_material=(payload["engine"] == "snapmakerorca"
-                                    or elegoo_seam_modifier or elegoo_seam_negative))
+                                    or elegoo_seam_modifier or elegoo_seam_negative
+                                    or payload.get("anycubic_region_seam_project") is True))
             if elegoo_seam_modifier:
                 from .modifier_3mf_validation import validate_elegoo_seam_modifier_3mf
                 validate_elegoo_seam_modifier_3mf(files["model"])
             if elegoo_seam_negative:
                 from .modifier_3mf_validation import validate_elegoo_seam_negative_3mf
                 validate_elegoo_seam_negative_3mf(files["model"])
+        if payload.get("anycubic_region_seam_project") is True:
+            from .modifier_3mf_validation import validate_anycubic_seam_region_3mf
+            validate_anycubic_seam_region_3mf(files["model"])
         files["native_modifier_project"] = True
+        if payload.get("anycubic_painted_modifier_research") is True:
+            files["anycubic_painted_modifier_research"] = True
         if elegoo_seam_modifier:
             files["elegoo_seam_modifier_project"] = True
         if elegoo_seam_negative:
@@ -570,6 +692,8 @@ def _decode_payload(payload):
             if "filament_profiles" in files:
                 options["allow_bambu_combined_paint"] = True
                 options["allow_bambu_layer_ranges"] = True
+        if payload["engine"] == "anycubicslicernext" and payload.get("anycubic_native_project") is True:
+            options["allow_anycubic_semantics"] = True
         if payload["engine"] == "snapmakerorca":
             options["snapmaker_single_material" if "filament_profiles" not in files else "allow_snapmaker_semantics"] = True
         if files.get("elegoo_colour_semantic_project"):
@@ -596,6 +720,67 @@ def _decode_payload(payload):
         if files.get("elegoo_multi_support_project"):
             from .elegoo_multi_support_research import validate_elegoo_multi_support_research
             validate_elegoo_multi_support_research(files["model"])
+    if payload.get("anycubic_native_project") is True:
+        # The backend maps the semantic paint controls; independently make
+        # sure the native process actually enables those source 3MF facets.
+        # Otherwise a valid archive could silently slice without the
+        # requested support, seam or painted-only fuzzy effect.
+        from .anycubic_process_contract import validate_anycubic_semantic_process
+        semantics = validate_anycubic_semantic_process(
+            files["model"], files["process_profile"], version=payload["engine_version"],
+            native_tool_count=len(files.get("filament_profiles") or []))
+        if semantics["independent_support_models"]:
+            from .engine_registry import ENGINE_STORE
+            from .engine_compatibility_qualification import (
+                ANYCUBIC_REVIEWED_NATIVE_3MF, installed_native_features_pass)
+            if not installed_native_features_pass(
+                    ENGINE_STORE, configured_engines(), "anycubicslicernext",
+                    payload["engine_version"], ANYCUBIC_REVIEWED_NATIVE_3MF |
+                    {"independent_support_models"}):
+                raise WorkerError("Independent Anycubic support requires reviewed native A/B evidence.")
+        if len(files.get("filament_profiles") or []) > 4:
+            from .anycubic_native_feature_admission import validate_expanded_plain_project
+            from .anycubic_native_project import expanded_tool_process
+            validate_expanded_plain_project(files["model"])
+            expanded_tool_process(json.loads(files["printer_profile"]),
+                                  json.loads(files["process_profile"]),
+                                  len(files["filament_profiles"]))
+        if payload.get("anycubic_native_project") is True:
+            # Every runtime, including the historical 2.0.0.7 research build,
+            # requires source-specific exact native deposition/effect evidence.
+            # Inspect the validated source, not client-selected feature
+            # flags, and check each native effect against the active ELF.
+            from .anycubic_native_feature_admission import (
+                required_anycubic_native_features)
+            from .engine_registry import ENGINE_STORE
+            from .engine_compatibility_qualification import installed_native_features_pass
+            required = required_anycubic_native_features(files["model"])
+            if semantics["independent_support_models"]:
+                required = (required - {"combined_features"}) | {"independent_support_models"}
+            if not installed_native_features_pass(
+                    ENGINE_STORE, configured_engines(), "anycubicslicernext",
+                    payload["engine_version"], required):
+                raise WorkerError(
+                    "Selected Anycubic runtime lacks reviewed native evidence "
+                    "for one or more source-project features.")
+        if "anycubic_tower_flush" in payload:
+            from .anycubic_tower_flush import (
+                map_native_tower_flush, source_tower_exclusions, validate_tower_flush_request)
+            request = validate_tower_flush_request(payload["anycubic_tower_flush"])
+            source_tower_exclusions(files["model"])
+            process = json.loads(files["process_profile"])
+            # The explicit tower-purge request opts into enabling the tower;
+            # width, position, other settings and machine scripts are preserved.
+            process = {**process, "enable_prime_tower": "1"}
+            printer, process = map_native_tower_flush(
+                json.loads(files["printer_profile"]), process,
+                [json.loads(f) for f in files.get("filament_profiles", [])], **request)
+            files["printer_profile"] = json.dumps(printer).encode("utf-8")
+            files["process_profile"] = json.dumps(process).encode("utf-8")
+            files["anycubic_tower_flush"] = request
+        files["anycubic_native_project"] = True
+    if payload.get("anycubic_region_seam_project") is True:
+        files["anycubic_region_seam_project"] = True
     return files
 
 
@@ -617,8 +802,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
-            # A health probe may disconnect while cold engine verification runs.
-            # The registry checks still complete; do not emit a socket traceback.
+            # Health probe may disconnect during cold native verification.
             return
 
     def do_GET(self):
@@ -673,7 +857,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise WorkerError("Unverified streamed Orca request envelope.")
             with tempfile.TemporaryDirectory(prefix="makervault-slice-") as tmp:
                 workdir = Path(tmp)
-                extension = ".json" if current["engine"] in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer"} else ".ini"
+                extension = ".json" if current["engine"] in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"} else ".ini"
                 for field, name in (
                     ("model", "input." + files["model_format"]), ("printer_profile", "printer" + extension),
                     ("filament_profile", "filament" + extension),
@@ -687,6 +871,13 @@ class Handler(BaseHTTPRequestHandler):
                     (workdir / "creality-native-project.marker").write_text("v1")
                 if files.get("native_modifier_project"):
                     (workdir / "native-modifier-project.marker").write_text("v1")
+                if (files.get("anycubic_painted_modifier_research") or
+                        files.get("anycubic_painted_region_project")):
+                    # The internal signed worker path uses the same tightly
+                    # validated exact two-tool 3MF conversion.
+                    (workdir / "anycubic-modifier-colour-research.marker").write_bytes(b"v1")
+                if files.get("anycubic_painted_negative_project"):
+                    (workdir / "anycubic-painted-negative-probe.marker").write_bytes(b"probe-v1")
                 if files.get("elegoo_seam_modifier_project"):
                     (workdir / "elegoo-seam-modifier.marker").write_bytes(b"v1")
                 if files.get("elegoo_seam_negative_project"):
@@ -737,6 +928,7 @@ class Handler(BaseHTTPRequestHandler):
                 runner = {"orcaslicer": run_orca,
                           "snapmakerorca": run_orca,
                           "elegooslicer": run_orca,
+                          "anycubicslicernext": run_orca,
                           "crealityprint": run_creality,
                           "prusaslicer": run_prusa,
                           "bambustudio": run_bambu}[current["engine"]]
@@ -758,7 +950,20 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     receipt = runner(current["binary"], workdir,
                                      timeout_seconds=files["slice_timeout_seconds"],
-                                     **({"version": current["version"]} if current["engine"] == "bambustudio" else {}))
+                                     **({"version": current["version"]} if current["engine"] == "bambustudio" else
+                                        ({"native_family": "anycubic",
+                                          **({"anycubic_project_version": current["version"],
+                                              "experimental_no_arrange": bool(files.get("anycubic_tower_flush")),
+                                              "anycubic_semantic_research": (not files.get("native_modifier_project")
+                                                  and len(files.get("filament_profiles") or []) <= 4),
+                                              "anycubic_region_seam_research": bool(files.get("anycubic_region_seam_project")),
+                                              "anycubic_modifier_colour_research": bool(
+                                                  files.get("anycubic_painted_modifier_research")
+                                                  or files.get("anycubic_painted_region_project")),
+                                              "anycubic_painted_negative_probe": bool(
+                                                  files.get("anycubic_painted_negative_project"))}
+                                             if files.get("anycubic_native_project") else {})}
+                                         if current["engine"] == "anycubicslicernext" else {})))
                     data = (workdir / "output.gcode").read_bytes()
                     if not data or len(data) > gcode_output_budget():
                         raise WorkerError("Generated G-code exceeded the output size limit.")
@@ -905,11 +1110,22 @@ class Handler(BaseHTTPRequestHandler):
                     audit_modifier_positive_e(
                         data, files["model"], current["engine"],
                         translation_xy=translation_xy)
+                if (files.get("anycubic_painted_modifier_research") or
+                        files.get("anycubic_painted_region_project")):
+                    # Supplement the existing source-region positive-E audit.
+                    # Two tool selections can otherwise be satisfied by
+                    # depositing only on a purge tower, not the painted model.
+                    from .anycubic_painted_modifier_audit import (
+                        audit_anycubic_painted_modifier_model)
+                    audit_anycubic_painted_modifier_model(data, files["model"])
                 if "filament_profiles" in files:
                     expected = (set(tool - 1 for tool in files["creality_tool_ids"])
                                 if "creality_tool_ids" in files
                                 else expected_native_tools(files["model"]))
                     verify_multi_material_output(data, expected)
+                if files.get("anycubic_tower_flush"):
+                    from .anycubic_tower_flush import audit_native_tower_flush
+                    audit_native_tower_flush(data, files["model"], **files["anycubic_tower_flush"])
                 return self._json(200, {
                     "status": "completed", "bytes": receipt["bytes"],
                     "sha256": hashlib.sha256(data).hexdigest(),
@@ -919,6 +1135,10 @@ class Handler(BaseHTTPRequestHandler):
             # Only report a bounded diagnostic category, never command output,
             # profile JSON, private paths, bearer tokens or source filenames.
             safe_reasons = {
+                "Native tower purge requires exact official binary evidence.": "anycubic-tower-purge-unqualified",
+                "Native tower purge did not match every requested directional volume.": "anycubic-tower-purge-effect",
+                "Native tower extrusion overlaps a model or leaves the bed.": "anycubic-tower-purge-overlap",
+                "Native tower purge needs an enabled 60 mm tower and no model/support purge.": "anycubic-tower-purge-process",
                 "Invalid Creality modifier upload size.": "creality-region-archive-invalid",
                 "Unsafe Creality modifier XML declaration.": "creality-region-archive-invalid",
                 "Malformed native Creality modifier XML.": "creality-region-archive-invalid",
@@ -1049,6 +1269,15 @@ class Handler(BaseHTTPRequestHandler):
                 "G-code exceeded size limit.": "output-too-large",
                 "Isolated worker could not run OrcaSlicer.": "engine-launch-failed",
                 "Modifier fixtures cannot activate other native project extensions.": "invalid-3mf",
+                "Anycubic modifier volume extends below build plate.": "native-volume-out-of-bed",
+                "Invalid Anycubic native project transport flag.": "invalid-3mf",
+                "Anycubic native project flags cannot target another engine.": "invalid-3mf",
+                "Anycubic seam/region requires painted printable facets.": "invalid-native-paint-facets",
+                "Unverified Anycubic native project schema.": "invalid-3mf",
+                "Anycubic 3MF requires verified native project transport.": "invalid-3mf",
+                "Invalid Anycubic native project transport combination.": "invalid-3mf",
+                "Invalid Anycubic seam/region combination.": "invalid-3mf",
+                "Anycubic semantic research cannot combine engine-specific admission modes.": "invalid-3mf",
                 "3MF input exceeds worker limits.": "invalid-3mf",
                 "3MF triangle count exceeds worker limit.": "invalid-3mf",
                 "3MF vertex count exceeds worker limit.": "invalid-3mf",
@@ -1150,7 +1379,7 @@ class Handler(BaseHTTPRequestHandler):
                     "unsupported-cli-option", "native-profile-load-failed", "engine-exited",
                     "native-project-settings-invalid", "native-project-load-failed",
                     "cli-validation-exit-238", "cli-validation-exit-239",
-                    "cli-print-validation-exit-205", "native-line-width-invalid",
+                    "cli-print-validation-exit-205", "native-line-width-invalid", "native-process-segfault",
                 }
                 reason = candidate if candidate in categories else "engine-exited"
             else:

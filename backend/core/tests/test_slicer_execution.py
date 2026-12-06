@@ -250,6 +250,203 @@ class IntendedMaterialSafetyTests(SimpleTestCase):
         with self.assertRaisesRegex(SlicerExecutionError, "one .*model"):
             _validate_plate_execution(job)
 
+    def test_qualified_anycubic_single_source_semantics_and_layers_reach_cli(self):
+        from types import SimpleNamespace
+        painted = {"version": 2, "signature": "2:abcdef01",
+                   "regions": [{"slot": 0, "patches": [{
+                       "face": 0, "polygon": [
+                           [0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]
+                   }]}]}
+        model = {
+            "instance_id": "one", "asset_id": "source",
+            "x_mm": 0, "y_mm": 0, "rotation_deg": 0,
+            "rotation_xyz_deg": [0, 0], "scale_percent": 100,
+            "scale_xyz_percent": [100, 100, 100],
+            "support_paint": painted, "seam_paint": painted,
+            "fuzzy_skin_paint": painted,
+            "variable_layer_profile": {"version": 1, "bands": [
+                {"from_mm": 4, "to_mm": 10, "layer_mm": .12}]},
+        }
+        job = SimpleNamespace(
+            settings={"plate_objects": [model]},
+            engine="anycubicslicernext", engine_version="2.0.0.7",
+            printer_id="printer", filament_profile_id="filament",
+            printer_profile_id="profile", printer_profile=SimpleNamespace(),
+        )
+        self.assertTrue(_validate_plate_execution(job))
+        self.assertFalse(_single_unmodified_stl([model]))
+        job.settings["plate_objects"] = [model, {**model, "instance_id": "two"}]
+        with self.assertRaisesRegex(SlicerExecutionError, "one .*model"):
+            _validate_plate_execution(job)
+        job.settings["plate_objects"] = [{**model, "z_mm": 5}]
+        with self.assertRaisesRegex(SlicerExecutionError, "upright|non-elevated"):
+            _validate_plate_execution(job)
+        job.settings["plate_objects"] = [model]
+        job.engine_version = "2.0.0.8"
+        with patch("core.slicer_native_version_qualification.installer_request",
+                   return_value={}):
+            with self.assertRaises(SlicerExecutionError):
+                _validate_plate_execution(job)
+
+    @patch("core.slicer_execution.trusted_plate_dimensions", return_value=(220, 220))
+    @patch("core.slicer_execution.plan_native_multimaterial",
+           return_value=("single_nozzle_changer",
+                         {"slot-a": 0, "slot-b": 1}, ()))
+    def test_anycubic_one_model_coloured_semantics_require_offline_material_mode(self,
+                                                                                _plan, _bed):
+        from types import SimpleNamespace
+        painted = {"version": 2, "signature": "2:abcdef01",
+                   "regions": [{"slot": 0, "patches": [{
+                       "face": 0, "polygon": [
+                           [0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]
+                   }]}]}
+        model = {
+            "instance_id": "one", "asset_id": "source",
+            "x_mm": 0, "y_mm": 0, "rotation_deg": 0,
+            "rotation_xyz_deg": [0, 0], "scale_percent": 100,
+            "scale_xyz_percent": [100, 100, 100],
+            "colour_paint": painted, "support_paint": painted,
+            "seam_paint": painted, "fuzzy_skin_paint": painted,
+            "variable_layer_profile": {"version": 1, "bands": [
+                {"from_mm": 4, "to_mm": 10, "layer_mm": .12}]},
+        }
+        job = SimpleNamespace(
+            settings={"plate_objects": [model], "multi_material_test": True},
+            engine="anycubicslicernext", engine_version="2.0.0.7",
+            printer_id="printer", filament_profile_id="filament",
+            printer_profile_id="profile", printer_profile=SimpleNamespace(),
+        )
+        self.assertTrue(_validate_plate_execution(job))
+        job.settings["multi_material_test"] = False
+        with self.assertRaisesRegex(SlicerExecutionError, "multi-material"):
+            _validate_plate_execution(job)
+
+    @patch("core.slicer_execution.plan_native_multimaterial",
+           return_value=("single_nozzle_changer", dict(zip("abcd", range(4))), ()))
+    @patch("core.slicer_native_version_qualification.anycubic_independent_support_qualified", return_value=True)
+    def test_anycubic_independent_two_colour_support_admission(self, support_review, plan):
+        from types import SimpleNamespace
+        printer = "12345678-1234-1234-1234-123456789abc"
+        mask = {"version": 2, "signature": "2:abcd",
+                "regions": [{"slot": 0, "patches": [{"face": 0,
+                    "polygon": [[0, 0, 10], [4, 0, 10], [0, 4, 10]]}]}]}
+        def model(base, paint, x):
+            return {"instance_id": base, "asset_id": "source", "x_mm": x, "y_mm": 0,
+                    "rotation_deg": 0, "scale_percent": 100,
+                    "material_slot": {"slot_id": base, "printer_id": printer, "slot_index": 0},
+                    "colour_paint": {**mask, "palette": [
+                        {"color": "#123456", "label": paint, "printer_id": printer,
+                         "slot_id": paint, "slot_index": 1}]}}
+        a, b = model("a", "b", -40), model("c", "d", 40)
+        job = SimpleNamespace(engine="anycubicslicernext", engine_version="2.0.0.7",
+                              settings={"multi_material_test": True},
+                              printer_id=printer, filament_profile_id="filament",
+                              printer_profile_id="profile", printer_profile=SimpleNamespace())
+        for first, second in ((True, False), (False, True), (True, True)):
+            job.settings["plate_objects"] = [{**row, **({"support_paint": mask} if selected else {})}
+                for row, selected in zip((a, b), (first, second))]
+            self.assertTrue(_validate_plate_execution(job))
+        support_review.return_value = False
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
+        support_review.return_value = True
+        plan.return_value = ("single_nozzle_changer", {"a":0, "b":1, "c":2, "d":1}, ())
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
+        job.settings["plate_objects"] = [{**a, "support_paint": mask, "rotation_deg":90}, b]
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
+
+    @patch("core.slicer_execution.trusted_plate_dimensions", return_value=(220, 220))
+    @patch("core.slicer_execution.plan_native_multimaterial",
+           return_value=("single_nozzle_changer",
+                         {"slot-a": 0, "slot-b": 1}, ()))
+    def test_anycubic_two_painted_models_with_matching_layer_bands(self, _plan, _bed):
+        from types import SimpleNamespace
+        painted = {"version": 2, "signature": "2:abcdef01",
+                   "regions": [{"slot": 0, "patches": [{
+                       "face": 0, "polygon": [
+                           [0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]}]}]}
+        first = {
+            "instance_id": "one", "asset_id": "source",
+            "x_mm": 0, "y_mm": 0, "rotation_deg": 0,
+            "rotation_xyz_deg": [0, 0], "scale_percent": 100,
+            "scale_xyz_percent": [100, 100, 100],
+            "colour_paint": painted, "seam_paint": painted,
+            "variable_layer_profile": {"version": 1, "bands": [
+                {"from_mm": 4, "to_mm": 10, "layer_mm": .12}]},
+        }
+        second = {**first, "instance_id": "two", "x_mm": 40,
+                  "fuzzy_skin_paint": painted}
+        job = SimpleNamespace(
+            settings={"plate_objects": [first, second], "multi_material_test": True},
+            engine="anycubicslicernext", engine_version="2.0.0.7",
+            printer_id="printer", filament_profile_id="filament",
+            printer_profile_id="profile", printer_profile=SimpleNamespace(),
+        )
+        self.assertTrue(_validate_plate_execution(job))
+        # An exact-installed-binary native 3MF receipt is the future-version
+        # compatibility gate. Newer releases are not automatically denied by
+        # a hard-coded 2.0.0.7 UI/adapter branch, nor implicitly trusted.
+        job.engine_version = "2.0.0.8"
+        with patch("core.slicer_native_version_qualification.anycubic_native_3mf_qualified",
+                   return_value=False):
+            with self.assertRaises(SlicerExecutionError):
+                _validate_plate_execution(job)
+        with patch("core.slicer_native_version_qualification.anycubic_native_3mf_qualified",
+                   return_value=True):
+            self.assertTrue(_validate_plate_execution(job))
+        job.engine_version = "2.0.0.7"
+        # The same Z schedule in a different editor order must not require
+        # an unrelated tower override or be rejected by the native gate.
+        bands = [
+            {"from_mm": 0, "to_mm": 4, "layer_mm": .2},
+            {"from_mm": 4, "to_mm": 10, "layer_mm": .12},
+        ]
+        job.settings["plate_objects"] = [
+            {**first, "variable_layer_profile": {"version": 1, "bands": bands}},
+            {**second, "variable_layer_profile": {"version": 1, "bands": list(reversed(bands))}},
+        ]
+        self.assertTrue(_validate_plate_execution(job))
+        job.settings["plate_objects"] = [
+            first, {**second, "variable_layer_profile": {"version": 1, "bands": [
+                {"from_mm": 4, "to_mm": 10, "layer_mm": .20}]}}]
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
+        job.settings["process_overrides"] = {"enable_prime_tower": "0"}
+        self.assertTrue(_validate_plate_execution(job))
+        job.settings["process_overrides"] = {"enable_prime_tower": "1"}
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
+        job.settings["process_overrides"] = {"enable_prime_tower": "0"}
+        job.settings["plate_objects"] = [first, {**second, "support_paint": painted}]
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
+        # The native A/B qualified one *second-model* sparse infill override
+        # on the separate painted two-object plate, not arbitrary settings.
+        clean_first = {**first, "variable_layer_profile": {"version": 1, "bands": []}}
+        clean_second = {**second, "variable_layer_profile": {"version": 1, "bands": []},
+                        "process_overrides": {"sparse_infill_density": 55}}
+        job.settings["plate_objects"] = [clean_first, clean_second]
+        job.settings.pop("process_overrides", None)
+        self.assertTrue(_validate_plate_execution(job))
+        job.settings["plate_objects"] = [
+            {**clean_first, "process_overrides": {"sparse_infill_density": 30}}, clean_second]
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
+        job.settings["plate_objects"] = [
+            clean_first, {**clean_second, "process_overrides": {"wall_loops": 4}}]
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
+        job.settings["plate_objects"] = [
+            clean_first, {**clean_second, "process_overrides": {"sparse_infill_density": 150}}]
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
+        job.settings["plate_objects"] = [
+            first, {**clean_second, "variable_layer_profile": first["variable_layer_profile"]}]
+        with self.assertRaises(SlicerExecutionError):
+            _validate_plate_execution(job)
+
     @patch("core.slicer_execution.plan_native_multimaterial",
            return_value=("single_nozzle_changer", {"slot-a": 0, "slot-b": 1}, ()))
     def test_creality_native_combined_paint_requires_explicit_cfs_test(self, _plan):

@@ -6,6 +6,10 @@ alone as a definitive diagnosis, and never echo untrusted CLI output.
 """
 
 REASONS = {
+    "anycubic-tower-purge-unqualified": "Selected Anycubic executable has not passed official native tower-purge qualification.",
+    "anycubic-tower-purge-effect": "Native output did not deliver each requested directional tower-purge volume; no G-code was saved.",
+    "anycubic-tower-purge-overlap": "Native tower purge crossed a model footprint or the printable bed boundary.",
+    "anycubic-tower-purge-process": "Native tower purge requires a 60 mm enabled tower and no purge into supports or models.",
     "creality-profile-json-invalid": (
         "Creality Print rejected an invalid native JSON profile. Check the imported printer, filament and process presets."
     ),
@@ -216,6 +220,11 @@ REASONS = {
     "creality-region-profiles-invalid": (
         "The Creality native modifier project contains an invalid embedded profile "
         "vector or project settings structure. Inspect MakerVault's wrapper."
+    ),
+    "native-process-segfault": (
+        "The native Anycubic slicer crashed (segmentation fault). No G-code was accepted. "
+        "Try a qualified plate with at most four logical materials; report repeat crashes "
+        "with the selected engine version and native profiles."
     ),
     "engine-exited": (
         "The selected slicer exited without a recognised diagnostic. "

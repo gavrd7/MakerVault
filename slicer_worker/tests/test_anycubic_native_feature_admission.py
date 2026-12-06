@@ -1,0 +1,80 @@
+"""Future Anycubic releases admit only independently reviewed source effects."""
+import io
+import unittest
+import zipfile
+from xml.etree import ElementTree as ET
+
+from slicer_worker.anycubic_native_feature_admission import required_anycubic_native_features
+from slicer_worker.runner import WorkerError
+from slicer_worker.tests.test_anycubic_native_project import fixture, NS
+
+
+def project(*, facets=(), layer=False, modifiers=()):
+    with zipfile.ZipFile(io.BytesIO(fixture())) as archive:
+        members = {name: archive.read(name) for name in archive.namelist()}
+    model = ET.fromstring(members["3D/3dmodel.model"])
+    face = next(model.iter(NS + "triangle"))
+    for attribute in facets:
+        face.set(attribute, "8" if attribute == "paint_color" else "4")
+    members["3D/3dmodel.model"] = ET.tostring(model)
+    settings = ET.fromstring(members["Metadata/model_settings.config"])
+    parent = settings.find("object")
+    for subtype in modifiers:
+        ET.SubElement(parent, "part", {"id": "100", "subtype": subtype})
+    members["Metadata/model_settings.config"] = ET.tostring(settings)
+    if layer:
+        members["Metadata/layer_config_ranges.xml"] = b"<objects/>"
+    with io.BytesIO() as output:
+        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+            for name, data in members.items():
+                archive.writestr(name, data)
+        return output.getvalue()
+
+
+class AnycubicFutureNativeAdmissionTests(unittest.TestCase):
+    def test_plain_multitool_requires_only_existing_proven_baseline(self):
+        self.assertEqual(required_anycubic_native_features(project()),
+                         frozenset({"single_material_gcode", "multi_material_gcode"}))
+
+    def test_each_source_effect_needs_its_own_native_receipt(self):
+        for attr, feature in (
+            ("paint_color", "colour_painting"),
+            ("paint_seam", "seam_painting"),
+            ("paint_supports", "support_painting"),
+            ("paint_fuzzy_skin", "fuzzy_painting"),
+        ):
+            with self.subTest(attr=attr):
+                result = required_anycubic_native_features(project(facets=(attr,)))
+                self.assertIn(feature, result)
+                self.assertNotIn("combined_features", result)
+        self.assertIn("variable_layers", required_anycubic_native_features(
+            project(layer=True)))
+        self.assertIn("positive_modifiers", required_anycubic_native_features(
+            project(modifiers=("modifier_part",))))
+        self.assertIn("negative_volumes", required_anycubic_native_features(
+            project(modifiers=("negative_part",))))
+
+    def test_combined_source_requires_independent_combination_and_each_effect(self):
+        required = required_anycubic_native_features(project(
+            facets=("paint_color", "paint_seam", "paint_fuzzy_skin"),
+            layer=True, modifiers=("modifier_part", "negative_part")))
+        self.assertEqual(required, frozenset({
+            "single_material_gcode", "multi_material_gcode", "colour_painting",
+            "seam_painting", "fuzzy_painting", "variable_layers",
+            "positive_modifiers", "negative_volumes", "combined_features",
+        }))
+
+    def test_corrupt_metadata_cannot_weaken_feature_requirements(self):
+        for bad in (b"not 3mf", b"", b"x" * 100):
+            with self.subTest(length=len(bad)), self.assertRaises(WorkerError):
+                required_anycubic_native_features(bad)
+
+
+    def test_expanded_tools_accept_only_plain_source(self):
+        from slicer_worker.anycubic_native_feature_admission import validate_expanded_plain_project
+        validate_expanded_plain_project(project())
+        for kwargs in ({"facets": ("paint_color",)}, {"facets": ("paint_supports",)},
+                       {"layer": True}, {"modifiers": ("negative_part",)},
+                       {"modifiers": ("modifier_part",)}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(WorkerError):
+                validate_expanded_plain_project(project(**kwargs))

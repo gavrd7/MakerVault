@@ -79,7 +79,7 @@ def approve_profiles_for_worker(*, owner, engine, version, profile_ids):
         if hashlib.sha256(data).hexdigest() != profile.content_sha256:
             raise SlicerExecutionError("A native profile has changed since import.")
         profiles[kind] = profile
-        inputs[kind] = resolved_native_profile(profile) if engine in {"orcaslicer", "crealityprint"} else data
+        inputs[kind] = resolved_native_profile(profile) if engine in {"orcaslicer", "crealityprint", "anycubicslicernext"} else data
         check_native_compatibility(engine, version, kind, inputs[kind])
 
     output = run_remote_job(
