@@ -51,14 +51,14 @@ def _verified_root(store, version):
 def read_installed_anycubic_catalogue(store, request):
     if not isinstance(request, dict) or set(request) - {
             "engine", "version", "kind", "action", "query", "offset",
-            "name", "sub_path"}:
+            "name", "sub_path", "asset_kind", "sha256"}:
         raise AnycubicBundleError("Invalid native catalogue request.")
     if request.get("engine") != "anycubicslicernext":
         raise AnycubicBundleError("Unsupported native catalogue engine.")
     version = request.get("version")
     kind = request.get("kind")
     action = request.get("action")
-    if action not in {"search", "chain", "models"}:
+    if action not in {"search", "chain", "models", "artwork"}:
         raise AnycubicBundleError("Unsupported native catalogue operation.")
     root = _verified_root(store, version)
     if action == "models":
@@ -77,6 +77,41 @@ def read_installed_anycubic_catalogue(store, request):
         return search_installed_anycubic_profiles(
             root, version=version, kind=kind,
             query=request.get("query", ""), offset=request.get("offset", 0))
+    if action == "artwork":
+        if (kind != "printer" or set(request) != {"engine", "version", "kind", "action", "name", "sub_path", "asset_kind", "sha256"}
+                or request["asset_kind"] not in {"texture", "model"}):
+            raise AnycubicBundleError("Invalid native artwork selector.")
+        selection = {k: v for k, v in request.items() if k not in {"asset_kind", "sha256"}}
+        selection["action"] = "chain"
+        chain = read_installed_anycubic_catalogue(store, selection)["profiles"]
+        if chain[-1]["sha256"] != request["sha256"]:
+            raise AnycubicBundleError("Artwork profile identity changed.")
+        data = {}
+        for entry in chain:
+            data.update(json.loads(base64.b64decode(entry["base64"])))
+        catalog_root, _ = _entries(root, version, "printer")
+        vendor_root = catalog_root / "Anycubic"
+        key = "bed_texture" if request["asset_kind"] == "texture" else "bed_model"
+        filename = data.get(key)
+        if not filename:
+            index = json.loads(_file(catalog_root, "Anycubic.json", 512 * 1024))
+            records = index.get("machine_model_list", [])
+            if not isinstance(records, list) or len(records) > 5000:
+                raise AnycubicBundleError("Invalid model index.")
+            model = data.get("printer_model")
+            matches = [r.get("sub_path") for r in records if isinstance(r, dict) and r.get("name") == model]
+            if len(matches) != 1 or not isinstance(matches[0], str) or not re.fullmatch(r"machine/(?:[A-Za-z0-9_ -]+/){0,2}[A-Za-z0-9_. -]+\.json", matches[0]):
+                raise AnycubicBundleError("Native model artwork is unavailable.")
+            model_data = json.loads(_file(vendor_root, matches[0], 1024 * 1024))
+            if model_data.get("type") != "machine_model" or model_data.get("name") != model:
+                raise AnycubicBundleError("Native model identity changed.")
+            filename = model_data.get(key)
+        extensions = (".svg", ".png") if key == "bed_texture" else (".stl",)
+        if not isinstance(filename, str) or not re.fullmatch(r"(?:[A-Za-z0-9_ -]+/){0,2}[A-Za-z0-9][A-Za-z0-9_. -]{0,119}", filename) or not filename.lower().endswith(extensions):
+            raise AnycubicBundleError("Unsafe or unavailable native artwork.")
+        raw = _file(vendor_root, filename, 256 * 1024 if key == "bed_texture" else 4 * 1024 * 1024)
+        return {"engine": "anycubicslicernext", "engine_version": version, "sha256": request["sha256"],
+                "asset_kind": request["asset_kind"], "base64": base64.b64encode(raw).decode("ascii")}
     if set(request) != {"engine", "version", "kind", "action", "name", "sub_path"}:
         raise AnycubicBundleError("Exact native preset selection is required.")
     requested_name, requested_path = request["name"], request["sub_path"]
