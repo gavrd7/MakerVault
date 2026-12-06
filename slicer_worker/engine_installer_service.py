@@ -51,7 +51,8 @@ from .anycubic_official_distribution import (
     load_official_anycubic_release_snapshot,
 )
 from .anycubic_community_distribution import discover_community_anycubic_candidates
-from .anycubic_community_policy import eligible_community_candidates
+from .anycubic_community_policy import eligible_community_candidates, verify_community_release
+from .anycubic_community_inspection import stage_community_candidate
 from .anycubic_native_staging import stage_verified_official_deb
 from .anycubic_display_runtime import (
     anycubic_display_command, anycubic_display_environment,
@@ -982,6 +983,8 @@ def _write_operation(op_id, **changes):
 def _install(op_id, release):
     engine, version = release["engine"], release["version"]
     if engine == "anycubicslicernext":
+        if release.get("source") == "community-anycubic-appimage":
+            return _install_community_anycubic(op_id, release)
         return _install_official_anycubic(op_id, release)
     if engine == "prusaslicer":
         # Existing legacy installations remain active through engine_store
@@ -1161,6 +1164,121 @@ def _install(op_id, release):
             shutil.rmtree(stage, ignore_errors=True)
 
 
+def _install_community_anycubic(op_id, release):
+    """Install only a reviewed exact community archive, never its AppRun.
+
+    A community build is a distinct provenance and remains feature-unqualified
+    until its *installed* native executable receives independent suite evidence.
+    Any upgrade to an installed version requires explicit removal; never
+    replace another distribution in-place.
+    """
+    from .anycubic_community_inspection import inspect_tree, sha256_file
+    engine = "anycubicslicernext"
+    stage = None
+    version = release.get("version", "?")
+    try:
+        if not verify_community_release(release):
+            raise ValueError("Anycubic community distribution is not independently reviewed.")
+        version = release["version"]
+        base = STORE / "versions" / engine
+        target = base / version
+        if any(p.is_symlink() for p in (STORE, STORE / "versions", base, target)):
+            raise ValueError("Unsafe Anycubic engine store path.")
+        base.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            raise ValueError("An Anycubic installation already owns this version; no in-place overwrite.")
+        stage = Path(tempfile.mkdtemp(prefix=".stage-", dir=base))
+        archive = stage / "community.AppImage"
+        _write_operation(op_id, status="downloading", progress=2,
+                         message="Downloading exact reviewed community AppImage")
+        _download(release, archive, lambda p: _write_operation(op_id, progress=p))
+        _write_operation(op_id, status="verifying", progress=68,
+                         message="Statically inspecting community payload without AppImage execution")
+        candidate = stage_community_candidate(
+            archive, stage / "runtime", expected_sha256=release["bundle_sha256"],
+            expected_size=release["asset_size"], expected_version=version)
+        archive.unlink()
+        if candidate["application_version"] != version or candidate["archive_sha256"] != release["bundle_sha256"]:
+            raise ValueError("Community native payload differs from reviewed archive.")
+        launcher = stage / "runtime/AppRun"
+        if launcher.is_symlink() or not launcher.is_file() or not os.access(launcher, os.X_OK):
+            raise ValueError("MakerVault native community launcher is invalid.")
+        env = anycubic_display_environment({
+            "HOME": str(stage), "TMPDIR": str(stage),
+            "XDG_CONFIG_HOME": str(stage / "config"),
+            "XDG_CACHE_HOME": str(stage / "cache"),
+            "PATH": "/usr/bin:/bin", "LC_ALL": "C",
+            "WEBKIT_DISABLE_DMABUF_RENDERER": "1",
+        })
+        _write_operation(op_id, status="staged", progress=85,
+                         message="Testing community native CLI in isolated environment")
+        try:
+            probe = subprocess.run(
+                anycubic_display_command([str(launcher), "--help"], workdir=stage / "runtime"),
+                cwd=stage / "runtime", env=env,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE, timeout=45, check=False)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ValueError("Community Anycubic native CLI did not start.") from exc
+        if probe.returncode != 0:
+            raise ValueError("Community Anycubic CLI startup qualification failed.")
+        digest = _sha256(launcher)
+        if digest != candidate["launcher_sha256"]:
+            raise ValueError("Community launcher changed after static staging.")
+        # Rehash the native file tree AFTER CLI execution: the untrusted process
+        # must not replace resources or libraries before publication.
+        from .anycubic_community_inspection import native_manifest_sha256
+        payload_digest = native_manifest_sha256(inspect_tree(stage / "runtime", version)["files"])
+        if payload_digest != candidate["payload_manifest_sha256"]:
+            raise ValueError("Community native files changed during CLI qualification.")
+        (stage / "anycubic-origin.json").write_text(json.dumps({
+            "source": "community-anycubic-appimage",
+            "provider": release["provider"],
+            "application_version": version,
+            "archive_sha256": release["bundle_sha256"],
+            "archive_size": release["asset_size"],
+            "native_elf_sha256": candidate["native_elf_sha256"],
+            "payload_manifest_sha256": payload_digest,
+            "advanced_features_qualified": False,
+        }, separators=(",", ":")), encoding="utf-8")
+        (stage / IDENTITY).write_text(json.dumps({
+            "engine": engine, "version": version,
+            "binary": str(target / "runtime/AppRun"),
+            "binary_sha256": digest,
+        }, separators=(",", ":")), encoding="utf-8")
+        write_qualification(stage, qualification_record(engine, version, digest, cli_passed=True))
+        make_runtime_worker_readable(
+            stage / "runtime", required_executables=("bin/AnycubicSlicerNext",))
+        stage.chmod(0o755)
+        os.rename(stage, target)
+        stage = None
+        current = _manifest(STORE)
+        if not automatically_activate_installed_engine(current["engines"], engine):
+            _write_operation(op_id, status="completed", progress=100,
+                             message="Community candidate installed; active version preserved pending reviewed native features",
+                             binary_sha256=digest)
+            return
+        if current["engines"]:
+            preserve_active_identities(STORE)
+            (STORE / "previous.json").write_text(
+                json.dumps(current, separators=(",", ":")), encoding="utf-8")
+        _write(STORE, {"schema_version": 1,
+                       "engines": {**current["engines"], engine: {
+                           "binary": str(target / "runtime/AppRun"),
+                           "version": version, "binary_sha256": digest}}})
+        _write_operation(op_id, status="completed", progress=100,
+                         message="Community native CLI installed; source-specific slicing features await review",
+                         binary_sha256=digest)
+    except Exception as exc:
+        reason = str(exc) if isinstance(exc, ValueError) else (
+            "Anycubic community installation failed (" + type(exc).__name__ + ").")
+        LOGGER.error("Anycubic community install %s failed: %s", version, reason[:180])
+        _write_operation(op_id, status="failed", progress=0, message=reason[:180])
+    finally:
+        if stage is not None:
+            shutil.rmtree(stage, ignore_errors=True)
+
+
 def _install_official_anycubic(op_id, release):
     """Install an unchanged official DEB, preserving all other engine versions.
 
@@ -1200,9 +1318,20 @@ def _install_official_anycubic(op_id, release):
                 release, STORE / "official-anycubic-cache", package,
                 lambda percent: _write_operation(op_id, progress=percent))
             if not cached:
-                raise ValueError(
-                    "Anycubic official CDN unavailable; no matching official DEB cache is present."
-                ) from exc
+                # An exact-version community alternative can recover a vendor
+                # package HTTP outage, but must be independently reviewed.
+                # Never silently downgrade a user's selected application version.
+                candidates = eligible_community_candidates(
+                    discover_community_anycubic_candidates())
+                selected = next((row for row in candidates
+                                 if row["version"] == version), None)
+                if selected is None:
+                    raise ValueError(
+                        "Official Anycubic package unavailable; choose an independently reviewed community version."
+                    ) from exc
+                shutil.rmtree(stage, ignore_errors=True)
+                stage = None
+                return _install_community_anycubic(op_id, selected)
         _write_operation(op_id, status="verifying", progress=69,
                          message="Validating the untouched official Anycubic package")
         candidate = stage_verified_official_deb(

@@ -21,7 +21,7 @@ RUN sed -i -e 's|http://archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubu
     && apt-get -o Acquire::Retries=3 -o Acquire::https::Timeout=30 install -y --no-install-recommends \
       libgstreamer-plugins-base1.0-0 libwebkit2gtk-4.1-0 \
       libjavascriptcoregtk-4.1-0 libopengl0 libglu1-mesa libtiff6 ca-certificates python3-defusedxml python3-cryptography \
-      flatpak dbus-x11 xvfb xauth \
+      flatpak dbus-x11 xvfb xauth squashfs-tools util-linux \
     && rm -rf /var/lib/apt/lists/*
 COPY LICENSE THIRD_PARTY_NOTICES.md docs/development/orca-corresponding-source.md /opt/makervault-slicer/licenses/
 COPY frontend/src/assets/slicer-fonts/LICENSE /opt/makervault-slicer/licenses/slicer-fonts-LICENSE

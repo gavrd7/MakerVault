@@ -5,6 +5,7 @@ The caller must use a disposable, resource-limited environment; this is
 not a production installer or a sandbox for the SquashFS parser.
 """
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -166,10 +167,23 @@ def stage_community_candidate(package, destination, **identity):
             if native != {k: v for k, v in staged["files"].items() if k != "AppRun"}:
                 raise ValueError("Staged community native payload changed")
             return {**report, "staged_files": staged["files"],
+                    "payload_manifest_sha256": native_manifest_sha256(staged["files"]),
                     "launcher_sha256": staged["files"]["AppRun"]["sha256"]}
         except Exception:
             shutil.rmtree(target, ignore_errors=True)
             raise
+
+
+def native_manifest_sha256(files):
+    """Canonical exact-file identity including libraries and profiles."""
+    if not isinstance(files, dict) or not files:
+        raise ValueError("Empty community payload manifest")
+    native = {k: v for k, v in files.items()
+              if k.split("/", 1)[0] in ("bin", "lib", "resources")}
+    if not native:
+        raise ValueError("Missing native community payload")
+    raw = json.dumps(native, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
 
 
 def compare_native_payloads(left, right):
