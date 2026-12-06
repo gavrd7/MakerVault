@@ -1,0 +1,47 @@
+name: Build future reviewed Orca candidate
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Reviewed manifest ID (version-mvN)
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: orca-future-build-${{ inputs.release }}
+  cancel-in-progress: false
+jobs:
+  candidate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate manifest
+        id: manifest
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          python3 scripts/orca_future_release.py manifest "$RELEASE" > /tmp/orca-manifest.json
+          echo "upstream=$(jq -er .upstream /tmp/orca-manifest.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: OrcaSlicer/OrcaSlicer
+          ref: ${{ steps.manifest.outputs.upstream }}
+          path: upstream
+          submodules: recursive
+          persist-credentials: false
+      - name: Fresh build and native acceptance
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: bash scripts/orca_future_build.sh "$RELEASE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orca-candidate-${{ inputs.release }}
+          path: output/
+          if-no-files-found: error
+          retention-days: 14
