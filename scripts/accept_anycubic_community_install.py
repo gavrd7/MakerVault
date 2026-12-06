@@ -123,7 +123,7 @@ def accept(archive, evidence, output):
         configured = {"anycubicslicernext": active}
         if not installed_native_features_pass(
                 store, configured, "anycubicslicernext", VERSION,
-                {"single_material_gcode", "multi_material_gcode"}):
+                frozenset(("single_material_gcode", "multi_material_gcode"))):
             raise ValueError("Reviewed native software project was not admitted.")
 
         # Review promotion is exercised ONLY within this temporary test store
@@ -134,13 +134,13 @@ def accept(archive, evidence, output):
             raise ValueError("Community promotion escaped its offline scope.")
         if not installed_native_features_pass(
                 store, configured, "anycubicslicernext", VERSION,
-                {"single_material_gcode", "multi_material_gcode"}):
+                frozenset(("single_material_gcode", "multi_material_gcode"))):
             raise ValueError("Approved exact-native software features were not admitted.")
         if installed_native_features_pass(
-                store, configured, "anycubicslicernext", VERSION, {"combined_features"}):
+                store, configured, "anycubicslicernext", VERSION, frozenset(("combined_features",))):
             raise ValueError("Unverified native feature combinations were admitted.")
         if installed_native_features_pass(
-                store, configured, "anycubicslicernext", VERSION, {"printer_submission"}):
+                store, configured, "anycubicslicernext", VERSION, frozenset(("printer_submission",))):
             raise ValueError("Community package incorrectly permits physical submission.")
 
         # A forged future version or archive identity cannot replace this install.
