@@ -1,9 +1,11 @@
 import hashlib
 import json
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+import subprocess
 
 from slicer_worker.anycubic_community_policy import (
     REVIEWED_ARCHIVES, eligible_community_candidates,
@@ -44,3 +46,67 @@ class ReviewedCommunityInstallerTests(unittest.TestCase):
             _install_community_anycubic("missing", row)
             download.assert_not_called()
             self.assertFalse((Path(tmp) / "versions/anycubicslicernext").exists())
+
+    def test_first_reviewed_community_install_stages_source_bound_candidate(self):
+        import struct
+        from slicer_worker.anycubic_community_inspection import (
+            inspect_tree, native_manifest_sha256,
+        )
+        from slicer_worker.engine_installer_service import _install_community_anycubic
+        from slicer_worker.engine_compatibility_qualification import read_qualification
+        with TemporaryDirectory() as tmp:
+            store = Path(tmp)
+            (store / "versions").mkdir()
+            row = self.release()
+            saved = []
+            elf = bytearray(64)
+            elf[:7] = b"\x7fELF\x02\x01\x01"
+            struct.pack_into("<H", elf, 18, 62)
+            digest = hashlib.sha256(elf).hexdigest()
+
+            def download(release, path, progress):
+                path.write_bytes(b"preverified-by-transport")
+                progress(60)
+
+            def stage(archive, target, **identity):
+                target.mkdir()
+                for name in ("bin", "lib", "resources/profiles"):
+                    (target / name).mkdir(parents=True)
+                (target / "bin/AnycubicSlicerNext").write_bytes(elf)
+                (target / "bin/AnycubicSlicerNext").chmod(0o755)
+                (target / "resources/build-version.txt").write_text("2.0.0.7")
+                launcher = target / "AppRun"
+                launcher.write_text("#!/bin/sh\nexit 0\n")
+                launcher.chmod(0o555)
+                files = inspect_tree(target, "2.0.0.7")["files"]
+                return {"application_version": "2.0.0.7",
+                        "archive_sha256": row["bundle_sha256"],
+                        "native_elf_sha256": digest,
+                        "launcher_sha256": hashlib.sha256(launcher.read_bytes()).hexdigest(),
+                        "payload_manifest_sha256": native_manifest_sha256(files),
+                        "staged_files": files}
+
+            with (patch("slicer_worker.engine_installer_service.STORE", store),
+                  patch("slicer_worker.engine_installer_service._download", side_effect=download),
+                  patch("slicer_worker.engine_installer_service.stage_community_candidate",
+                        side_effect=stage),
+                  patch("slicer_worker.engine_installer_service.subprocess.run",
+                        return_value=subprocess.CompletedProcess([], 0)),
+                  patch("slicer_worker.engine_installer_service._manifest",
+                        return_value={"schema_version": 1, "engines": {}}),
+                  patch("slicer_worker.engine_installer_service._write",
+                        side_effect=lambda root, record: saved.append(record)),
+                  patch("slicer_worker.engine_installer_service._write_operation"),
+                  patch.dict("slicer_worker.anycubic_community_policy.REVIEWED_NATIVE_ELF",
+                             {("MineTech13/anycubic-slicer-next", "2.0.0.7"): digest})):
+                _install_community_anycubic("synthetic-first", row)
+            target = store / "versions/anycubicslicernext/2.0.0.7"
+            self.assertTrue((target / "runtime/AppRun").is_file())
+            provenance = json.loads((target / "anycubic-origin.json").read_text())
+            self.assertEqual(provenance["source"], "community-anycubic-appimage")
+            self.assertEqual(provenance["native_elf_sha256"], digest)
+            self.assertEqual(saved[0]["engines"]["anycubicslicernext"]["version"], "2.0.0.7")
+            receipt = read_qualification(store, "anycubicslicernext", "2.0.0.7",
+                                         saved[0]["engines"]["anycubicslicernext"]["binary_sha256"])
+            self.assertEqual(receipt["features"]["colour_painting"], "not_tested")
+            self.assertEqual(receipt["features"]["printer_submission"], "not_tested")
