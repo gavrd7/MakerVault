@@ -1652,15 +1652,14 @@ def main():
                              and all(proofs[6:])),
         positive_modifiers=bool(regions_passed and coloured_modifier_effect),
         negative_volumes=bool(coloured_negative_effect),
+        # Ten actual one-object colour/semantic/variable-layer combinations.
+        # Keep this narrow proof separate from multi-object prime-tower A/B.
+        semantic_paint_combinations=bool(len(proofs) == 10
+                                         and all(value is True for value in proofs)
+                                         and semantic_effects),
     )
     feature_evidence = feature_report(
         version, **individual_features,
-        # Ten real one-object colour/semantic/variable layer compositions
-        # have their own exact-native proof. Their successful effects should
-        # not be disabled by an unrelated *multi-object* prime tower failure.
-        semantic_paint_combinations=bool(len(proofs) == 10 and
-                                         all(value is True for value in proofs)
-                                         and semantic_effects),
         combined_features=combined_feature_effect(
             individual=individual_features, multi_paint=multi_paint,
             two_model_support=two_painted_support_effect,

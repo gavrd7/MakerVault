@@ -64,6 +64,33 @@ class AnycubicFutureNativeAdmissionTests(unittest.TestCase):
             "positive_modifiers", "negative_volumes", "combined_features",
         }))
 
+    def test_only_exactly_proven_single_model_semantic_combinations_are_admitted(self):
+        for channels, layer in (
+            (("paint_color", "paint_seam"), False),
+            (("paint_color", "paint_supports"), False),
+            (("paint_color", "paint_fuzzy_skin"), False),
+            (("paint_color", "paint_seam", "paint_supports", "paint_fuzzy_skin"), False),
+            (("paint_color",), True),
+            (("paint_color", "paint_seam"), True),
+            (("paint_color", "paint_supports"), True),
+            (("paint_color", "paint_fuzzy_skin"), True),
+            (("paint_color", "paint_seam", "paint_supports", "paint_fuzzy_skin"), True),
+        ):
+            with self.subTest(channels=channels, layers=layer):
+                required = required_anycubic_native_features(
+                    project(facets=channels, layer=layer))
+                self.assertIn("semantic_paint_combinations", required)
+                self.assertNotIn("combined_features", required)
+        for params in (
+            {"facets": ("paint_seam", "paint_supports")},
+            {"facets": ("paint_color", "paint_seam"), "modifiers": ("negative_part",)},
+            {"facets": ("paint_color", "paint_supports"), "modifiers": ("modifier_part",)},
+        ):
+            with self.subTest(params=params):
+                required = required_anycubic_native_features(project(**params))
+                self.assertIn("combined_features", required)
+                self.assertNotIn("semantic_paint_combinations", required)
+
     def test_corrupt_metadata_cannot_weaken_feature_requirements(self):
         for bad in (b"not 3mf", b"", b"x" * 100):
             with self.subTest(length=len(bad)), self.assertRaises(WorkerError):
