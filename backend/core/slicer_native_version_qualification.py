@@ -32,7 +32,8 @@ def anycubic_native_3mf_qualified(version, *, status=None, required_features=())
                 "colour_painting", "seam_painting", "support_painting", "independent_support_models",
                 "fuzzy_painting", "variable_layers", "positive_modifiers",
                 "negative_volumes", "combined_features",
-                "semantic_paint_combinations", "prime_tower_position",
+                "semantic_paint_combinations", "painted_negative_region",
+                "painted_positive_region", "prime_tower_position",
                 "flush_volume_effect", "tower_flush_volume_effect", "printer_submission",
             })
             or not isinstance(version, str) or not VERSION.fullmatch(version)):
@@ -160,6 +161,15 @@ def anycubic_requested_plate_features(objects):
         if (len(objects) == 1 and frozenset(flags)
                 in PROVEN_SINGLE_MODEL_SEMANTIC_COMBINATIONS):
             flags.add("semantic_paint_combinations")
+        elif (len(objects) == 1
+              and frozenset(flags) in (
+                  frozenset(("colour_painting", "negative_volumes")),
+                  frozenset(("colour_painting", "positive_modifiers")))
+              and len(objects[0].get("modifier_volumes") or []) == 1):
+            # A distinct real G-code volume A/B, not blanket permission for
+            # arbitrary painted-modifier/source combinations.
+            flags.add("painted_negative_region" if "negative_volumes" in flags
+                      else "painted_positive_region")
         else:
             flags.add("combined_features")
     return tuple(sorted(flags))

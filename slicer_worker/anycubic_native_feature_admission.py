@@ -60,6 +60,7 @@ def required_anycubic_native_features(project):
             native_objects = list(root.iter(CORE_NS + "object"))
             has_native_parts = False
             manifest_objects = []
+            modifier_parts = []
             for triangle in root.iter(CORE_NS + "triangle"):
                 for attribute, feature in FEATURES_BY_FACET.items():
                     if triangle.get(attribute) is not None:
@@ -70,7 +71,8 @@ def required_anycubic_native_features(project):
                 manifest = ET.fromstring(read("Metadata/model_settings.config"))
                 manifest_objects = manifest.findall("./object")
                 has_native_parts = any(obj.findall("./part") for obj in manifest_objects)
-                for part in manifest.findall("./object/part"):
+                modifier_parts = manifest.findall("./object/part")
+                for part in modifier_parts:
                     subtype = part.get("subtype")
                     if subtype == "negative_part":
                         required.add("negative_volumes")
@@ -82,6 +84,14 @@ def required_anycubic_native_features(project):
                         and not has_native_parts
                         and frozenset(advanced) in PROVEN_SINGLE_MODEL_SEMANTIC_COMBINATIONS):
                     required.add("semantic_paint_combinations")
+                elif (len(native_objects) == 1 and len(manifest_objects) == 1
+                      and len(modifier_parts) == 1
+                      and frozenset(advanced) in (
+                          frozenset(("colour_painting", "negative_volumes")),
+                          frozenset(("colour_painting", "positive_modifiers")))):
+                    required.add("painted_negative_region"
+                                 if "negative_volumes" in advanced
+                                 else "painted_positive_region")
                 else:
                     required.add("combined_features")
             return frozenset(required)

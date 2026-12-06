@@ -91,6 +91,28 @@ class AnycubicFutureNativeAdmissionTests(unittest.TestCase):
                 self.assertIn("combined_features", required)
                 self.assertNotIn("semantic_paint_combinations", required)
 
+    def test_painted_positive_and_negative_volumes_have_narrow_independent_proofs(self):
+        for subtype, feature, native_feature in (
+            ("negative_part", "painted_negative_region", "negative_volumes"),
+            ("modifier_part", "painted_positive_region", "positive_modifiers"),
+        ):
+            with self.subTest(subtype=subtype):
+                required = required_anycubic_native_features(project(
+                    facets=("paint_color",), modifiers=(subtype,)))
+                self.assertIn(feature, required)
+                self.assertIn(native_feature, required)
+                self.assertNotIn("combined_features", required)
+                self.assertNotIn("semantic_paint_combinations", required)
+        # The same cutter with untested extra seam effects, multiple parts,
+        # or without colour must not inherit a painting-combination receipt.
+        for params in (
+            {"facets": ("paint_color", "paint_seam"), "modifiers": ("negative_part",)},
+            {"facets": ("paint_color",), "modifiers": ("negative_part", "modifier_part")},
+        ):
+            required = required_anycubic_native_features(project(**params))
+            self.assertIn("combined_features", required)
+            self.assertNotIn("painted_negative_region", required)
+
     def test_corrupt_metadata_cannot_weaken_feature_requirements(self):
         for bad in (b"not 3mf", b"", b"x" * 100):
             with self.subTest(length=len(bad)), self.assertRaises(WorkerError):

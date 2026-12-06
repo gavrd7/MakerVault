@@ -86,7 +86,13 @@ class ReviewedAnycubicVersionTests(unittest.TestCase):
              ("colour_painting", "combined_features", "seam_painting")),
             ([{"colour_paint": {"regions": [1]},
                "modifier_volumes": [{"kind": "negative"}]}],
-             ("colour_painting", "combined_features", "negative_volumes")),
+             ("colour_painting", "negative_volumes", "painted_negative_region")),
+            ([{"colour_paint": {"regions": [1]},
+               "modifier_volumes": [{"kind": "modifier"}]}],
+             ("colour_painting", "painted_positive_region", "positive_modifiers")),
+            ([{"colour_paint": {"regions": [1]}, "seam_paint": {"regions": [1]},
+               "modifier_volumes": [{"kind": "negative"}]}],
+             ("colour_painting", "combined_features", "negative_volumes", "seam_painting")),
         )
         for plate, requested in examples:
             with self.subTest(requested=requested):

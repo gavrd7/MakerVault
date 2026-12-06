@@ -36,9 +36,9 @@ SUITE_COVERAGE = {
     "anycubic-variable-layer-z": (
         "anycubicslicernext", ("variable_layers",)),
     "anycubic-positive-modifier-infill": (
-        "anycubicslicernext", ("positive_modifiers",)),
+        "anycubicslicernext", ("positive_modifiers", "painted_positive_region")),
     "anycubic-painted-negative-cutout": (
-        "anycubicslicernext", ("negative_volumes",)),
+        "anycubicslicernext", ("negative_volumes", "painted_negative_region")),
     "anycubic-combined-spatial-effects": (
         "anycubicslicernext", ("combined_features",)),
     # Exactly ten native single-object colour/semantic/layer fixture shapes,

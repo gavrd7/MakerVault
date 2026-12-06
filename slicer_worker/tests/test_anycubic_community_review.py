@@ -54,6 +54,8 @@ class CommunityOfflineReviewTests(unittest.TestCase):
         self.assertEqual(receipt["features"]["full_material_gcode"], "passed")
         self.assertEqual(receipt["features"]["independent_support_models"], "passed")
         self.assertEqual(receipt["features"]["negative_volumes"], "passed")
+        self.assertEqual(receipt["features"]["painted_negative_region"], "passed")
+        self.assertEqual(receipt["features"]["painted_positive_region"], "passed")
         self.assertEqual(receipt["features"]["tower_flush_volume_effect"], "passed")
         self.assertEqual(receipt["features"]["flush_volume_effect"], "failed")
         self.assertEqual(receipt["features"]["combined_features"], "failed")
