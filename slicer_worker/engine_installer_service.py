@@ -53,6 +53,7 @@ from .anycubic_official_distribution import (
 from .anycubic_community_distribution import discover_community_anycubic_candidates
 from .anycubic_community_policy import eligible_community_candidates, verify_community_release
 from .anycubic_community_inspection import stage_community_candidate
+from .anycubic_community_review import reviewed_community_offline_receipt
 from .anycubic_native_staging import stage_verified_official_deb
 from .anycubic_display_runtime import (
     anycubic_display_command, anycubic_display_environment,
@@ -1264,7 +1265,10 @@ def _install_community_anycubic(op_id, release):
             "binary": str(target / "runtime/AppRun"),
             "binary_sha256": digest,
         }, separators=(",", ":")), encoding="utf-8")
-        write_qualification(stage, qualification_record(engine, version, digest, cli_passed=True))
+        audited = reviewed_community_offline_receipt(
+            release, candidate, installed_launcher_sha256=digest)
+        write_qualification(stage, audited if audited is not None else
+                            qualification_record(engine, version, digest, cli_passed=True))
         stage.chmod(0o755)
         os.rename(stage, target)
         stage = None
