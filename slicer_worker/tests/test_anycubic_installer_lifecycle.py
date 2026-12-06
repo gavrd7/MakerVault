@@ -263,6 +263,77 @@ class OfficialAnycubicVersionLifecycleTests(TestCase):
                     (store / "versions/anycubicslicernext/2.0.0.7").exists())
                 self.assertEqual(inspect.call_count, 1 if cache_hit else 0)
 
+    def test_official_cdn_failure_falls_back_only_to_reviewed_same_version(self):
+        """A publisher 403 cannot select an unreviewed or downgraded build."""
+        import urllib.error
+        from slicer_worker.anycubic_community_policy import (
+            REVIEWED_ARCHIVES, eligible_community_candidates,
+        )
+        from slicer_worker.anycubic_community_distribution import community_candidates
+
+        def reviewed(version):
+            provider = "MineTech13/anycubic-slicer-next"
+            digest, size = REVIEWED_ARCHIVES[(provider, version)]
+            tag = "v" + version
+            filename = f"AnycubicSlicer-{version}-x86_64.AppImage"
+            rows = community_candidates(provider, [{
+                "tag_name": tag, "draft": False, "prerelease": False,
+                "assets": [{"name": filename, "digest": "sha256:" + digest,
+                            "size": size,
+                            "browser_download_url":
+                                f"https://github.com/{provider}/releases/download/{tag}/{filename}"}],
+            }])
+            self.assertEqual(len(rows), 1)
+            return rows[0]
+
+        with TemporaryDirectory() as tmp:
+            store = Path(tmp)
+            (store / "versions/anycubicslicernext").mkdir(parents=True)
+            events = []
+            with (
+                patch("slicer_worker.engine_installer_service.STORE", store),
+                patch("slicer_worker.engine_installer_service._write_operation",
+                      side_effect=lambda _, **kw: events.append(kw)),
+                patch("slicer_worker.engine_installer_service.download_official_anycubic_deb",
+                      side_effect=urllib.error.HTTPError(
+                          "https://cdn-universe-slicer.anycubic.com", 403,
+                          "publisher unavailable", {}, None)),
+                patch("slicer_worker.engine_installer_service.copy_verified_official_anycubic_cache",
+                      return_value=False),
+                patch("slicer_worker.engine_installer_service.discover_community_anycubic_candidates",
+                      return_value=[reviewed("2.0.0.5"), reviewed("2.0.0.7")]),
+                patch("slicer_worker.engine_installer_service._install_community_anycubic")
+                      as alternate,
+            ):
+                _install_official_anycubic("fallback", self.release("2.0.0.7"))
+                alternate.assert_called_once()
+                selection = alternate.call_args.args[1]
+                self.assertEqual(selection["version"], "2.0.0.7")
+                self.assertTrue(selection["distribution_reviewed"])
+                self.assertEqual(selection["source"], "community-anycubic-appimage")
+                self.assertFalse(list((store / "versions/anycubicslicernext").glob(".stage-*")))
+                alternate.reset_mock()
+                _install_official_anycubic("unavailable", self.release("2.0.0.8"))
+                alternate.assert_not_called()
+                self.assertEqual(events[-1]["status"], "failed")
+                self.assertFalse((store / "versions/anycubicslicernext/2.0.0.8").exists())
+
+    def test_official_integrity_failure_must_not_select_community(self):
+        """Publisher integrity errors must stop, rather than trigger a mirror."""
+        with TemporaryDirectory() as tmp:
+            store = Path(tmp)
+            (store / "versions/anycubicslicernext").mkdir(parents=True)
+            with (
+                patch("slicer_worker.engine_installer_service.STORE", store),
+                patch("slicer_worker.engine_installer_service._write_operation"),
+                patch("slicer_worker.engine_installer_service.download_official_anycubic_deb",
+                      side_effect=ValueError("publisher digest mismatch")),
+                patch("slicer_worker.engine_installer_service._install_community_anycubic")
+                      as community,
+            ):
+                _install_official_anycubic("tamper", self.release("2.0.0.7"))
+                community.assert_not_called()
+
     def test_official_deb_control_mismatch_never_publishes_version(self):
         for changed in ("package_version", "package_sha256"):
             with self.subTest(changed=changed), TemporaryDirectory() as tmp:
