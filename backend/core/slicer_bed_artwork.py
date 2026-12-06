@@ -7,6 +7,9 @@ No external URLs from imported profiles are followed.
 """
 import hashlib
 import json
+import base64
+from io import BytesIO
+from PIL import Image
 import re
 from configparser import ConfigParser, Error as ConfigError
 from functools import lru_cache
@@ -114,6 +117,8 @@ def official_asset_source(profile, kind="texture"):
     """
     if profile.kind != "printer" or kind not in ("texture", "model"):
         return None
+    if profile.engine == "anycubicslicernext":
+        return _installed_anycubic_source(profile, kind)
     provider = SOURCES.get(profile.engine)
     if provider is None:
         return None
@@ -169,6 +174,56 @@ def official_asset_source(profile, kind="texture"):
     return url, f"slicer-reviewed-native-artwork/{digest}{extension}"
 
 
+def _installed_anycubic_source(profile, kind):
+    version = str(profile.engine_version or "")
+    scope = "installed-official-anycubic@" + version + "/Anycubic"
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", version) or profile.source_scope != scope:
+        return None
+    provenance = re.fullmatch(re.escape(scope) + r"/(machine/(?:[A-Za-z0-9_ -]+/){0,2}[A-Za-z0-9_. -]+\.json)", profile.provenance or "")
+    if not provenance:
+        return None
+    try:
+        resolved_native_profile(profile)
+    except (SlicerProfileError, ValueError, OSError, AttributeError):
+        return None
+    digest = hashlib.sha256((profile.provenance + ":" + profile.content_sha256 + ":" + kind).encode()).hexdigest()
+    return provenance.group(1), f"slicer-reviewed-native-artwork/{digest}.installed"
+
+
+def _cached_anycubic_asset(profile, kind, source):
+    from .slicer_engine_installer_client import installer_request, EngineInstallerUnavailable
+    path, name = source
+    limit = MAX_ARTWORK_BYTES if kind == "texture" else MAX_BED_MODEL_BYTES
+    def verify(raw):
+        if kind == "model":
+            return _verify_stl(raw)
+        return _verify_png(raw) if raw.startswith(b"\x89PNG\r\n\x1a\n") else _verify_svg(raw)
+    if default_storage.exists(name):
+        with default_storage.open(name, "rb") as stream:
+            raw = stream.read(limit + 1)
+        try:
+            return verify(raw)
+        except ValueError:
+            default_storage.delete(name)
+    try:
+        result = installer_request("POST", "/native-profiles", {
+            "engine": profile.engine, "version": profile.engine_version,
+            "kind": "printer", "action": "artwork", "asset_kind": kind,
+            "name": profile.name, "sub_path": path, "sha256": profile.content_sha256,
+        })
+        if (result.get("engine") != profile.engine or result.get("engine_version") != profile.engine_version
+                or result.get("sha256") != profile.content_sha256 or result.get("asset_kind") != kind):
+            return None
+        encoded = result.get("base64")
+        if not isinstance(encoded, str) or len(encoded) > (limit + 2) // 3 * 4:
+            return None
+        raw = verify(base64.b64decode(encoded, validate=True))
+    except (EngineInstallerUnavailable, ValueError, OSError):
+        return None
+    default_storage.save(name, ContentFile(raw))
+    return raw
+
+
 def official_artwork_source(profile):
     return official_asset_source(profile, "texture")
 
@@ -213,6 +268,21 @@ def _verify_svg(raw):
     return raw
 
 
+def _verify_png(raw):
+    if not raw or len(raw) > MAX_ARTWORK_BYTES:
+        raise ValueError("Native PNG exceeds size limit.")
+    try:
+        with Image.open(BytesIO(raw)) as img:
+            if img.format != "PNG" or img.width * img.height > 4096 * 4096:
+                raise ValueError("Invalid native PNG dimensions or format.")
+            img.verify()
+        with Image.open(BytesIO(raw)) as img:
+            img.load()
+    except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise ValueError("Invalid native PNG.") from exc
+    return raw
+
+
 def _verify_stl(raw):
     if not raw or len(raw) > MAX_BED_MODEL_BYTES:
         raise ValueError("Bed-model STL is empty or exceeds the size limit.")
@@ -230,6 +300,8 @@ def cached_official_asset(profile, kind="texture"):
     source = official_asset_source(profile, kind)
     if source is None:
         return None
+    if profile.engine == "anycubicslicernext":
+        return _cached_anycubic_asset(profile, kind, source)
     url, name = source
     limit = MAX_ARTWORK_BYTES if kind == "texture" else MAX_BED_MODEL_BYTES
     verify = _verify_svg if kind == "texture" else _verify_stl
