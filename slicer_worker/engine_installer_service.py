@@ -1198,8 +1198,12 @@ def _install_community_anycubic(op_id, release):
             archive, stage / "runtime", expected_sha256=release["bundle_sha256"],
             expected_size=release["asset_size"], expected_version=version)
         archive.unlink()
-        if candidate["application_version"] != version or candidate["archive_sha256"] != release["bundle_sha256"]:
-            raise ValueError("Community native payload differs from reviewed archive.")
+        from .anycubic_community_policy import REVIEWED_NATIVE_ELF
+        if (candidate["application_version"] != version
+                or candidate["archive_sha256"] != release["bundle_sha256"]
+                or candidate["native_elf_sha256"] != REVIEWED_NATIVE_ELF.get(
+                    (release["provider"], version))):
+            raise ValueError("Community native payload differs from reviewed archive and ELF.")
         launcher = stage / "runtime/AppRun"
         if launcher.is_symlink() or not launcher.is_file() or not os.access(launcher, os.X_OK):
             raise ValueError("MakerVault native community launcher is invalid.")

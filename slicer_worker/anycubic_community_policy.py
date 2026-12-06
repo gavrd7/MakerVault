@@ -18,6 +18,17 @@ REVIEWED_ARCHIVES = {
 }
 
 
+# Independently extracted native ELF SHA-256 from the approved immutable
+# AppImage archives; version 2.0.0.5 was cross-checked across both providers.
+REVIEWED_NATIVE_ELF = {
+    ("MineTech13/anycubic-slicer-next", "2.0.0.7"):
+        "18562b63fa9da65d6b8f7dfb7292a2bb5e4fb93a7e704702b93298b957714df4",
+    ("MineTech13/anycubic-slicer-next", "2.0.0.5"):
+        "1aaed17d8b37bec26a3396f2a6105ec7bda154bc2b2208a8bb74ed4bb32983e8",
+    ("develonrails/anycubic-slicer-next", "2.0.0.5"):
+        "1aaed17d8b37bec26a3396f2a6105ec7bda154bc2b2208a8bb74ed4bb32983e8",
+}
+
 def eligible_community_candidates(discovered):
     """Never offer an unreviewed GitHub asset for installation."""
     if not isinstance(discovered, list):

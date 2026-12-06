@@ -98,12 +98,14 @@ def promote_reviewed_suite_evidence(store, report, *, reviewed=False):
                     or provenance.get("package_sha256") != report["official_package_sha256"]):
                 raise ValueError("Official native vendor executable provenance does not match.")
         else:
-            from .anycubic_community_policy import REVIEWED_ARCHIVES
+            from .anycubic_community_policy import REVIEWED_ARCHIVES, REVIEWED_NATIVE_ELF
             from .anycubic_community_inspection import inspect_tree, native_manifest_sha256
             approved = REVIEWED_ARCHIVES.get((report["community_provider"], version))
             if (provenance.get("source") != "community-anycubic-appimage"
                     or approved is None
                     or report["community_archive_sha256"] != approved[0]
+                    or report["source_binary_sha256"] != REVIEWED_NATIVE_ELF.get(
+                        (report["community_provider"], version))
                     or provenance.get("archive_sha256") != approved[0]
                     or provenance.get("archive_size") != approved[1]
                     or provenance.get("provider") != report["community_provider"]

@@ -6,7 +6,7 @@ The trusted installer records both identities at staging time.
 """
 import json
 from pathlib import Path
-from .anycubic_community_policy import REVIEWED_ARCHIVES
+from .anycubic_community_policy import REVIEWED_ARCHIVES, REVIEWED_NATIVE_ELF
 import re
 
 HEX = re.compile(r"[a-f0-9]{64}\Z")
@@ -48,6 +48,8 @@ def verify_anycubic_native_elf(store, version, launcher, *, digest_file):
             expected = REVIEWED_ARCHIVES.get((metadata.get("provider"), version))
             if (expected is None
                     or metadata.get("archive_sha256") != expected[0]
+                    or metadata.get("native_elf_sha256") != REVIEWED_NATIVE_ELF.get(
+                        (metadata.get("provider"), version))
                     or type(metadata.get("archive_size")) is not int
                     or metadata.get("archive_size") != expected[1]
                     or not isinstance(metadata.get("payload_manifest_sha256"), str)
