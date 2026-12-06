@@ -1570,7 +1570,7 @@ class Handler(BaseHTTPRequestHandler):
                 from .anycubic_profile_bundle import AnycubicBundleError
                 result = read_installed_anycubic_catalogue(STORE, data)
                 encoded = json.dumps(result, separators=(",", ":")).encode()
-                if len(encoded) > 4 * 1024 * 1024:
+                if len(encoded) > 6 * 1024 * 1024:
                     raise ValueError("Native catalogue response exceeds its size limit.")
                 return self.respond(200, result)
             except (ValueError, TypeError, OSError, UnicodeError):
@@ -1588,7 +1588,7 @@ class Handler(BaseHTTPRequestHandler):
                 from .anycubic_profile_bundle import AnycubicBundleError
                 result = read_installed_anycubic_catalogue(STORE, data)
                 encoded = json.dumps(result, separators=(",", ":")).encode()
-                if len(encoded) > 4 * 1024 * 1024:
+                if len(encoded) > 6 * 1024 * 1024:
                     raise ValueError("Native catalogue response exceeds its size limit.")
                 return self.respond(200, result)
             except (ValueError, TypeError, OSError, UnicodeError):
