@@ -1886,13 +1886,19 @@ export default function SlicerPlateEditor({
         });
         if (!response.ok || Number(response.headers.get("Content-Length") || 0) > 512 * 1024)
           throw new Error("Official bed artwork unavailable.");
-        const svgText = await response.text();
-        if (svgText.length > 512 * 1024 ||
-            !/^\s*(?:<\?xml[^>]*>\s*)?<svg\b/i.test(svgText))
-          throw new Error("Official bed artwork must be an SVG.");
-        // Keep the upstream vector markings rasterised once onto the same bed.
-        const svg = svgText.replace(/<svg\b/i, '<svg width="2048" height="2048"');
-        const blobUrl = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+        const raw = await response.arrayBuffer();
+        if (raw.byteLength > 512 * 1024) throw new Error("Official artwork exceeds limit.");
+        let blob;
+        if (response.headers.get("Content-Type")?.split(";")[0] === "image/png") {
+          blob = new Blob([raw], { type: "image/png" });
+        } else {
+          const svgText = new TextDecoder().decode(raw);
+          if (!/^\s*(?:<\?xml[^>]*>\s*)?<svg\b/i.test(svgText))
+            throw new Error("Official bed artwork must be an SVG or PNG.");
+          const svg = svgText.replace(/<svg\b/i, '<svg width="2048" height="2048"');
+          blob = new Blob([svg], { type: "image/svg+xml" });
+        }
+        const blobUrl = URL.createObjectURL(blob);
         try {
           const artworkImage = new Image();
           await new Promise((resolve, reject) => {
