@@ -41,6 +41,10 @@ SUITE_COVERAGE = {
         "anycubicslicernext", ("negative_volumes",)),
     "anycubic-combined-spatial-effects": (
         "anycubicslicernext", ("combined_features",)),
+    # Exactly ten native single-object colour/semantic/layer fixture shapes,
+    # distinct from independent multi-object prime-tower compatibility.
+    "anycubic-semantic-paint-combinations": (
+        "anycubicslicernext", ("semantic_paint_combinations",)),
     # These two effect-only suites run A/B native G-code audits, not
     # merely a configured process option or generated prime tower.
     "anycubic-prime-tower-position": (

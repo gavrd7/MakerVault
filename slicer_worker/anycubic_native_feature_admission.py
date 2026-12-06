@@ -18,6 +18,23 @@ FEATURES_BY_FACET = {
     "paint_fuzzy_skin": "fuzzy_painting",
 }
 CORE_NS = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
+
+# Precisely the ten reviewed single-source variants (including colour only,
+# which needs no combined receipt). Other mixes, modifiers and multi-object
+# plates still require the separate combined-features receipt.
+PROVEN_SINGLE_MODEL_SEMANTIC_COMBINATIONS = frozenset(map(frozenset, (
+    ("colour_painting", "seam_painting"),
+    ("colour_painting", "support_painting"),
+    ("colour_painting", "fuzzy_painting"),
+    ("colour_painting", "seam_painting", "support_painting", "fuzzy_painting"),
+    ("colour_painting", "variable_layers"),
+    ("colour_painting", "seam_painting", "variable_layers"),
+    ("colour_painting", "support_painting", "variable_layers"),
+    ("colour_painting", "fuzzy_painting", "variable_layers"),
+    ("colour_painting", "seam_painting", "support_painting",
+     "fuzzy_painting", "variable_layers"),
+)))
+
 MAX_XML = 32 * 1024 * 1024
 
 
@@ -40,6 +57,9 @@ def required_anycubic_native_features(project):
                     raise WorkerError("Anycubic feature metadata exceeds XML budget.")
                 return archive.read(info)
             root = ET.fromstring(read("3D/3dmodel.model"))
+            native_objects = list(root.iter(CORE_NS + "object"))
+            has_native_parts = False
+            manifest_objects = []
             for triangle in root.iter(CORE_NS + "triangle"):
                 for attribute, feature in FEATURES_BY_FACET.items():
                     if triangle.get(attribute) is not None:
@@ -48,6 +68,8 @@ def required_anycubic_native_features(project):
                 required.add("variable_layers")
             if "Metadata/model_settings.config" in names:
                 manifest = ET.fromstring(read("Metadata/model_settings.config"))
+                manifest_objects = manifest.findall("./object")
+                has_native_parts = any(obj.findall("./part") for obj in manifest_objects)
                 for part in manifest.findall("./object/part"):
                     subtype = part.get("subtype")
                     if subtype == "negative_part":
@@ -56,7 +78,12 @@ def required_anycubic_native_features(project):
                         required.add("positive_modifiers")
             advanced = required - {"single_material_gcode", "multi_material_gcode"}
             if len(advanced) > 1:
-                required.add("combined_features")
+                if (len(native_objects) == 1 and len(manifest_objects) == 1
+                        and not has_native_parts
+                        and frozenset(advanced) in PROVEN_SINGLE_MODEL_SEMANTIC_COMBINATIONS):
+                    required.add("semantic_paint_combinations")
+                else:
+                    required.add("combined_features")
             return frozenset(required)
     except WorkerError:
         raise

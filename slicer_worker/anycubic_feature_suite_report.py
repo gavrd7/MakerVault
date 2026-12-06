@@ -17,6 +17,7 @@ SUITES = {
     "positive_modifiers": "anycubic-positive-modifier-infill",
     "negative_volumes": "anycubic-painted-negative-cutout",
     "combined_features": "anycubic-combined-spatial-effects",
+    "semantic_paint_combinations": "anycubic-semantic-paint-combinations",
 }
 VERSION = re.compile(r"[0-9]+(?:\.[0-9]+){3}\Z")
 

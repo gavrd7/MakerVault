@@ -31,7 +31,8 @@ def anycubic_native_3mf_qualified(version, *, status=None, required_features=())
                 "single_material_gcode", "multi_material_gcode", "expanded_material_gcode", "full_material_gcode",
                 "colour_painting", "seam_painting", "support_painting", "independent_support_models",
                 "fuzzy_painting", "variable_layers", "positive_modifiers",
-                "negative_volumes", "combined_features", "prime_tower_position",
+                "negative_volumes", "combined_features",
+                "semantic_paint_combinations", "prime_tower_position",
                 "flush_volume_effect", "tower_flush_volume_effect", "printer_submission",
             })
             or not isinstance(version, str) or not VERSION.fullmatch(version)):
@@ -108,6 +109,23 @@ def anycubic_native_prime_tower_qualified(version, *, status=None):
     return (status["compatibility"]["anycubicslicernext"][version]
             ["features"].get("prime_tower_position") == "passed")
 
+
+# Precisely the ten reviewed single-source variants (including colour only,
+# which needs no combined receipt). Other mixes, modifiers and multi-object
+# plates still require the separate combined-features receipt.
+PROVEN_SINGLE_MODEL_SEMANTIC_COMBINATIONS = frozenset(map(frozenset, (
+    ("colour_painting", "seam_painting"),
+    ("colour_painting", "support_painting"),
+    ("colour_painting", "fuzzy_painting"),
+    ("colour_painting", "seam_painting", "support_painting", "fuzzy_painting"),
+    ("colour_painting", "variable_layers"),
+    ("colour_painting", "seam_painting", "variable_layers"),
+    ("colour_painting", "support_painting", "variable_layers"),
+    ("colour_painting", "fuzzy_painting", "variable_layers"),
+    ("colour_painting", "seam_painting", "support_painting",
+     "fuzzy_painting", "variable_layers"),
+)))
+
 def anycubic_requested_plate_features(objects):
     """Backend preflight counterpart to worker source-3MF capability scanning.
 
@@ -139,7 +157,11 @@ def anycubic_requested_plate_features(objects):
             else:
                 flags.add("positive_modifiers")
     if len(flags) > 1:
-        flags.add("combined_features")
+        if (len(objects) == 1 and frozenset(flags)
+                in PROVEN_SINGLE_MODEL_SEMANTIC_COMBINATIONS):
+            flags.add("semantic_paint_combinations")
+        else:
+            flags.add("combined_features")
     return tuple(sorted(flags))
 
 
