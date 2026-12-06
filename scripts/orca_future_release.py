@@ -87,6 +87,7 @@ def manifest(path, release):
 
 
 def load(root, release):
+    require(RELEASE.fullmatch(release), "Invalid compatibility release")
     return manifest(Path(root) / "scripts/orca-release-manifests" / (release + ".json"), release)
 
 
@@ -118,7 +119,8 @@ def prepare(root, upstream, release, review):
     build = review / "build"
     build.mkdir()
     (build / "manifest.json").write_text(json.dumps(data, indent=2) + "\n")
-    (build / "makervault.patch").write_text(git(upstream, "diff", "--binary") + "\n")
+    (build / "makervault.patch").write_bytes(patch.read_bytes())
+    (build / "applied.patch").write_text(git(upstream, "diff", "--binary") + "\n")
     (build / "submodule-commits.txt").write_text(status + "\n")
     (build / "tooling-commit.txt").write_text(git(root, "rev-parse", "HEAD") + "\n")
     # Snapshot the actual patched checkout before compilation adds generated files.
@@ -168,13 +170,16 @@ def verify_bundle(directory, release, tooling, expected_binary=None, expected_so
                 "Approved asset digests do not match")
     # Inspect only regular named members; never extract an untrusted archive.
     found = {}
+    seen = set()
+    identity = config = None
     with tarfile.open(directory / archive, "r:gz") as tar:
         for member in tar:
             name = member.name.removeprefix("./")
             if name == ".":
                 continue
             relative(name.rstrip("/"))
-            require(name not in found and (member.isfile() or member.isdir()), "Unsafe archive member")
+            require(name not in seen and (member.isfile() or member.isdir()), "Unsafe archive member")
+            seen.add(name)
             if member.isfile():
                 stream = tar.extractfile(member)
                 found[name] = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -194,6 +199,7 @@ def verify_bundle(directory, release, tooling, expected_binary=None, expected_so
                 "build/captured-dependency-sources.tar.gz", "build/dependency-source-paths.txt",
                 "build/notices.tar.gz", "build/REVIEW_REQUIRED.txt"}
     require(required <= found.keys(), "Missing source/build evidence")
+    require(isinstance(config, dict) and isinstance(identity, dict), "Invalid source identity")
     require(identity == {"release": release, "upstream": config["upstream"],
                          "tooling": tooling, "binary_sha256": actual[binary]},
             "Source/binary identity mismatch")
