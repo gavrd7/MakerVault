@@ -4,9 +4,9 @@ These results were audited from the actual source-bound native G-code suite,
 not inferred from a successful installation, application version or GitHub
 release name. Future archives and other packagers require separate review.
 
-Evidence: MakerVault Actions run 47682936294, artifact 16001763036,
+Evidence: MakerVault Actions run 47693404721, artifact 16006207274,
 anycubic-community-native-review.json SHA-256:
-e4a7de28679ce4f0dc01bcfeac3d30898965940c11315042582c6af568d56d8f
+655e1cf8b0829566a88590fa1d6c51988d64007acb6ccdc152107bf10c6316de
 No physical ACE validation or printer submission is granted.
 """
 from .anycubic_community_policy import (
@@ -30,6 +30,9 @@ REVIEWED_SUITE_207 = {
     "anycubic-positive-modifier-infill": True,
     "anycubic-painted-negative-cutout": True,
     "anycubic-combined-spatial-effects": False,
+    # All ten one-model colour/semantic/variable-layer fixture legs passed
+    # independently of the known multi-object prime tower incompatibility.
+    "anycubic-semantic-paint-combinations": True,
     "anycubic-prime-tower-position": True,
     "anycubic-directional-flush": False,
     "anycubic-native-tower-flush": True,
@@ -76,6 +79,7 @@ def reviewed_community_offline_receipt(release, candidate, *, installed_launcher
     features = receipt["features"]
     if (features["printer_submission"] != "not_tested"
             or features["combined_features"] != "failed"
+            or features["semantic_paint_combinations"] != "passed"
             or features["flush_volume_effect"] != "failed"
             or features["tower_flush_volume_effect"] != "passed"):
         raise ValueError("Anycubic offline review has unexpected feature scope.")

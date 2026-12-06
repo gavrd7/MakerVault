@@ -48,7 +48,10 @@ categories: `semantic_paint_combinations`, `painted_positive_region`, and
 actual requested objects and source 3MF, respectively. They do **not** infer
 general `combined_features` from these observations. Other multi-model,
 multi-volume, different-layer/tower and arbitrary mixed-feature projects still
-require their own native G-code test. The semantic-combination receipt is
-not activated for the pinned 2.0.0.7 source until the new suite artifact is
-reviewed and committed to its exact-source allowlist. The paired painted
-positive/negative tests were already present in the reviewed pinned suite.
+require their own native G-code test. The semantic-combination receipt is now activated **only** for the
+previously audited exact MineTech13 2.0.0.7 native ELF following review of
+Actions run 47693404721 / artifact 16006207274: all ten one-object
+paint/semantic/layer checks passed and the broader multi-object combined suite
+still failed. The paired painted positive/negative tests also passed. No
+unverified arbitrary combination, stock flush or physical submission is
+implicitly approved.
