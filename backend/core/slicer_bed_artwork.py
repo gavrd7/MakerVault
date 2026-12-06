@@ -42,7 +42,7 @@ SOURCES = {
     "snapmakerorca": ("Snapmaker/OrcaSlicer", ("Snapmaker",)),
 }
 _VERSION = re.compile(r"^v?([0-9]+(?:\.[0-9]+){1,3})$")
-_ASSET_PATH = re.compile(r"^(?:[A-Za-z0-9_-]+/){0,2}[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")
+_ASSET_PATH = re.compile(r"^(?:[A-Za-z0-9_ -]+/){0,2}[A-Za-z0-9][A-Za-z0-9_. -]{0,119}$")
 _XML_SVG = "{http://www.w3.org/2000/svg}"
 
 
@@ -184,6 +184,42 @@ def official_asset_source(profile, kind="texture"):
     return url, f"slicer-reviewed-native-artwork/{digest}{extension}"
 
 
+def official_texture_rect(profile):
+    """Decorative image destination relative to the printable rectangle.
+
+    Elegoo's PartPlate::generate_logo_polygon defines bed_texture_area
+    relative to the first printable-area vertex. Only a bounded rectangle
+    covering the complete printable area is admitted; never change the bed.
+    """
+    if profile.engine != "elegooslicer":
+        return None
+    from .slicer_bed import POINT
+    try:
+        data = json.loads(resolved_native_profile(profile))
+        def rectangle(values):
+            if not isinstance(values, list) or len(values) != 4:
+                raise ValueError("Invalid texture rectangle")
+            points = [tuple(map(float, POINT.fullmatch(v).groups())) for v in values]
+            if any(abs(c) > 10000 for point in points for c in point):
+                raise ValueError("Unbounded texture coordinates")
+            x0, y0 = map(min, zip(*points))
+            x1, y1 = map(max, zip(*points))
+            if x1 <= x0 or y1 <= y0 or set(points) != {(x0,y0),(x0,y1),(x1,y0),(x1,y1)}:
+                raise ValueError("Nonrectangular texture")
+            return points[0], (x0,y0,x1,y1)
+        origin, (bx,by,bx1,by1) = rectangle(data.get("printable_area"))
+        _, (x,y,x1,y1) = rectangle(data.get("bed_texture_area"))
+        x += origin[0]; x1 += origin[0]
+        y += origin[1]; y1 += origin[1]
+        if x > bx or y > by or x1 < bx1 or y1 < by1:
+            return None
+        w,h = bx1-bx,by1-by
+        rect = [(x-bx)/w, (by1-y1)/h, (x1-x)/w, (y1-y)/h]
+        return rect if all(abs(v) <= 2 for v in rect) else None
+    except (SlicerProfileError, ValueError, TypeError, AttributeError, OSError):
+        return None
+
+
 def official_artwork_source(profile):
     return official_asset_source(profile, "texture")
 
@@ -220,6 +256,8 @@ def _verify_svg(raw):
         if element.tag[len(_XML_SVG):] not in allowed_tags:
             raise ValueError("Native SVG contains unsupported elements.")
         for key in element.attrib:
+            if key == "{http://www.w3.org/XML/1998/namespace}space":
+                continue
             if not key.startswith(_XML_SVG) and "}" in key:
                 raise ValueError("Native SVG contains a foreign attribute.")
             local = key.rsplit("}", 1)[-1].lower()
