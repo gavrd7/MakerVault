@@ -3,10 +3,6 @@ name: Verify Orca static-library rebuild and relink
 # Expensive, isolated release-build evidence. Never publish a binary or source release.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/orca-static-relink-review.yml'
-      - 'scripts/orca_static_relink_review.sh'
 
 permissions:
   contents: read
