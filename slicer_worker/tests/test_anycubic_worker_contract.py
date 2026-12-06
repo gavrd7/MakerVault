@@ -9,6 +9,17 @@ from slicer_worker.runner import WorkerError
 
 
 class AnycubicWorkerContractTests(TestCase):
+    def setUp(self):
+        # These are protocol fixtures, not real installed-runtime approvals.
+        # Each test exercises request structure with a separately mocked
+        # reviewed source. Production never accepts a version-only bypass.
+        for name in ("_anycubic_native_3mf_qualified",
+                     "slicer_worker.engine_compatibility_qualification.installed_native_features_pass"):
+            target = ("slicer_worker.service." + name if not "." in name else name)
+            checked = patch(target, return_value=True)
+            checked.start()
+            self.addCleanup(checked.stop)
+
     @staticmethod
     def fixture():
         return {
@@ -53,7 +64,8 @@ class AnycubicWorkerContractTests(TestCase):
         with self.assertRaisesRegex(WorkerError,"two to sixteen"):
             _decode_payload({**sample,"filament_profiles":
                              [sample["filament_profile"]]*5})
-        with self.assertRaises(WorkerError):
+        with patch("slicer_worker.service._anycubic_native_3mf_qualified",
+                   return_value=False), self.assertRaises(WorkerError):
             _decode_payload({**sample,"engine_version":"2.0.0.8"})
         with self.assertRaises(WorkerError):
             _decode_payload({**sample,"anycubic_native_project":False})

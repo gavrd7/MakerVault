@@ -48,7 +48,6 @@ def _verified_root(store, version):
     # Catalogue and artwork are independent of running a slice, but must
     # still be sourced from an intact installed native payload.
     from .anycubic_native_identity import verify_anycubic_native_elf
-    from .engine_store_admin import _sha256
     def digest_file(path, size, mtime_ns, inode):
         return _sha256(Path(path))
     # Legacy unit fixtures do not provision the complete native runtime.
