@@ -183,10 +183,10 @@ def _installed_anycubic_source(profile, kind):
     if not provenance:
         return None
     try:
-        resolved_native_profile(profile)
+        resolved = resolved_native_profile(profile)
     except (SlicerProfileError, ValueError, OSError, AttributeError):
         return None
-    digest = hashlib.sha256((profile.provenance + ":" + profile.content_sha256 + ":" + kind).encode()).hexdigest()
+    digest = hashlib.sha256((profile.provenance + ":" + profile.content_sha256 + ":" + hashlib.sha256(resolved).hexdigest() + ":" + kind).encode()).hexdigest()
     return provenance.group(1), f"slicer-reviewed-native-artwork/{digest}.installed"
 
 
@@ -260,6 +260,8 @@ def _verify_svg(raw):
         if element.tag[len(_XML_SVG):] not in allowed_tags:
             raise ValueError("Native SVG contains unsupported elements.")
         for key in element.attrib:
+            if key == "{http://www.w3.org/XML/1998/namespace}space":
+                continue
             if not key.startswith(_XML_SVG) and "}" in key:
                 raise ValueError("Native SVG contains a foreign attribute.")
             local = key.rsplit("}", 1)[-1].lower()
