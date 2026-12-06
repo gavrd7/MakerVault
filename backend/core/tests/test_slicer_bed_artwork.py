@@ -171,3 +171,18 @@ class SlicerBedArtworkTests(SimpleTestCase):
         self.assertEqual(_verify_png(stream.getvalue()), stream.getvalue())
         with self.assertRaises(ValueError):
             _verify_png(b"not an image")
+
+    @patch("core.slicer_bed_artwork.resolved_native_profile")
+    def test_elegoo_texture_extent_does_not_change_printable_area(self, resolve):
+        from core.slicer_bed_artwork import official_texture_rect
+        self.profile.engine = "elegooslicer"
+        resolve.return_value = b'{"printable_area":["0x0","256x0","256x256","0x256"],"bed_texture_area":["0x-10","256x-10","256x256","0x256"]}'
+        self.assertEqual(official_texture_rect(self.profile), [0, 0, 1, 266/256])
+        resolve.return_value = b'{"printable_area":["0x0","256x0","256x256","0x256"],"bed_texture_area":["0x0","0x0","256x256","0x256"]}'
+        self.assertIsNone(official_texture_rect(self.profile))
+
+    def test_svg_allows_xml_space_used_by_elegoo_neptune(self):
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve"><path d="M0 0"/></svg>'
+        self.assertEqual(_verify_svg(svg), svg)
+        with self.assertRaises(ValueError):
+            _verify_svg(b'<svg xmlns="http://www.w3.org/2000/svg" xml:base="https://example.com"/>')
