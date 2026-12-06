@@ -45,6 +45,16 @@ def _verified_root(store, version):
             not binary.resolve(strict=True).is_relative_to(root.resolve(strict=True)) or
             _sha256(binary) != record["binary_sha256"]):
         raise AnycubicBundleError("Anycubic executable identity differs from installed manifest.")
+    # Catalogue and artwork are independent of running a slice, but must
+    # still be sourced from an intact installed native payload.
+    from .anycubic_native_identity import verify_anycubic_native_elf
+    from .engine_store_admin import _sha256
+    def digest_file(path, size, mtime_ns, inode):
+        return _sha256(Path(path))
+    # Legacy unit fixtures do not provision the complete native runtime.
+    if (root / "anycubic-origin.json").exists() and not verify_anycubic_native_elf(
+            store, version, root / "runtime/AppRun", digest_file=digest_file):
+        raise AnycubicBundleError("Native Anycubic source identity or resources changed.")
     return root
 
 
@@ -63,11 +73,20 @@ def read_installed_anycubic_catalogue(store, request):
     if action not in {"search", "chain", "models", "artwork", "vendors"}:
         raise AnycubicBundleError("Unsupported native catalogue operation.")
     root = _verified_root(store, version)
+    origin_file = root / "anycubic-origin.json"
+    origin_source = "installed-native-slicer-runtime"
+    if origin_file.is_file() and not origin_file.is_symlink() and origin_file.stat().st_size <= 4096:
+        try:
+            meta = json.loads(origin_file.read_text(encoding="utf-8"))
+            if meta.get("source") in {"official-anycubic-apt", "community-anycubic-appimage"}:
+                origin_source = meta["source"]
+        except (OSError, ValueError, TypeError):
+            pass
     if action == "vendors":
         if set(request) != {"engine", "version", "kind", "action"}:
             raise AnycubicBundleError("Invalid vendor discovery.")
         return {"engine": "anycubicslicernext", "engine_version": version,
-                "kind": kind, "source": "installed-official-vendor-runtime",
+                "kind": kind, "source": origin_source,
                 "vendors": installed_vendors(root, version, kind), "import_status": "candidate_only"}
     if action == "models":
         if selectors != {"engine", "version", "kind", "action"} or kind != "printer":
@@ -75,7 +94,7 @@ def read_installed_anycubic_catalogue(store, request):
         _base, entries = _entries(root, version, "printer", vendor)
         return {
             "engine": "anycubicslicernext", "engine_version": version,
-            "kind": "printer", "vendor": vendor, "source": "installed-official-vendor-runtime",
+            "kind": "printer", "vendor": vendor, "source": origin_source,
             "models": sorted({row["name"] for row in entries}, key=str.casefold),
             "import_status": "candidate_only",
         }
@@ -174,5 +193,5 @@ def read_installed_anycubic_catalogue(store, request):
     else:
         raise AnycubicBundleError("Native parent depth exceeds safety limit.")
     return {"engine": "anycubicslicernext", "engine_version": version,
-            "kind": kind, "vendor": vendor, "source": "installed-official-vendor-runtime",
+            "kind": kind, "vendor": vendor, "source": origin_source,
             "profiles": list(reversed(chain)), "import_status": "candidate_only"}

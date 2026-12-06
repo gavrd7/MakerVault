@@ -11,47 +11,59 @@ function EngineReleasePicker({engine, releases, installedVersions, installed, di
     const options = [];
     const seen = new Set();
     for (const row of installedVersions) {
-      if (!row || typeof row.version !== "string" || seen.has(row.version)) continue;
-      seen.add(row.version);
-      options.push({version:row.version, local:true, digest:"", active:!!row.active});
+      if (!row || typeof row.version !== "string" || seen.has("local:"+row.version)) continue;
+      seen.add("local:"+row.version);
+      options.push({id:"local:"+row.version,version:row.version,local:true,digest:"",
+        source:row.source||"installed",provider:row.provider,active:!!row.active});
     }
     for (const row of releases) {
-      if (!row || typeof row.version !== "string" || seen.has(row.version)) continue;
-      seen.add(row.version);
-      options.push({version:row.version, local:false, digest:row.bundle_sha256, active:false});
+      if (!row || typeof row.version !== "string" || typeof row.bundle_sha256 !== "string") continue;
+      const id="release:"+row.bundle_sha256;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      options.push({id,version:row.version,local:false,digest:row.bundle_sha256,
+        source:row.source||"official",provider:row.provider,active:false});
     }
-    if (installed && engine.installed_version && !seen.has(engine.installed_version)) {
-      options.push({version:engine.installed_version,local:true,digest:"",active:true});
+    if (installed && engine.installed_version && !seen.has("local:"+engine.installed_version)) {
+      options.push({id:"local:"+engine.installed_version,version:engine.installed_version,
+        local:true,digest:"",source:"installed",active:true});
     }
-    return options.sort((a,b)=>b.version.localeCompare(a.version,undefined,{numeric:true}));
+    return options.sort((a,b)=>b.version.localeCompare(a.version,undefined,{numeric:true}) ||
+      Number(b.local)-Number(a.local) ||
+      Number(b.source==="official-anycubic-apt")-Number(a.source==="official-anycubic-apt"));
   },[installedVersions,releases,installed,engine.installed_version]);
   const activeVersion = engine.installed_version || installedVersions.find(row=>row.active)?.version;
-  const chosen = available.find(row=>row.version===selection) ||
-    available.find(row=>row.version===activeVersion) || available[0];
+  const chosen = available.find(row=>row.id===selection) ||
+    available.find(row=>row.local && row.version===activeVersion) || available[0];
 
   if (!chosen) return engine.key === "anycubicslicernext"
-    ? <small role="status">No supported official Anycubic Linux release is currently available. The publisher's APT service may be inaccessible, or this host may not be supported (official packages target Ubuntu 24.04 x86_64). MakerVault does not install unofficial replacements. <a href="https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/issues/21" target="_blank" rel="noopener noreferrer">Publisher repository issue</a></small>
+    ? <small role="status">No approved Anycubic Linux release is currently available. Official packages are preferred; independently reviewed community AppImages can be offered if available. <a href="https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/issues/21" target="_blank" rel="noopener noreferrer">Publisher repository issue</a></small>
     : <small>Installation package not yet available.</small>;
-  const current = installed && chosen.version === activeVersion;
+  const current = installed && chosen.local && chosen.version === activeVersion;
+  const sameVersionInstalled = !chosen.local && installedVersions.some(row=>row.version===chosen.version);
+  const sourceLabel = row => row.local ? "installed" :
+    row.source==="community-anycubic-appimage" ? "community: "+(row.provider||"reviewed") :
+    row.source==="official-anycubic-apt" ? "official Anycubic" : "official release";
   const canSelect = available.length>1 || !current;
   return <div className="slicerEngineManagerControls" style={{display:"flex",flexDirection:"column",gap:"0.5rem"}}>
     <label className="slicerEngineManagerRelease"
       style={{display:"flex",alignItems:"center",gap:"0.5rem",minWidth:0}}>
       <span>Version</span>
-      <select aria-label={engine.label+" version"} value={chosen.version}
+      <select aria-label={engine.label+" version"} value={chosen.id}
         onChange={event=>setSelection(event.target.value)}
         disabled={disabled || !canSelect}
         style={{flex:"1 1 auto",minWidth:0,width:"100%"}}>
-        {available.map(row=><option key={row.version} value={row.version}>
-          {row.version}{installed && activeVersion===row.version ? " (installed)" : row.local ? " (available locally)" : ""}
+        {available.map(row=><option key={row.id} value={row.id}>
+          {row.version} ({sourceLabel(row)}){row.local && activeVersion===row.version ? " — active" : ""}
         </option>)}
       </select>
     </label>
     <div className="slicerEngineManagerActions"
       style={{display:"grid",gridTemplateColumns:installed?"1fr 1fr":"1fr",gap:"0.5rem",minWidth:0}}>
-      {!current ? <button type="button" disabled={disabled}
+      {!current ? <button type="button" disabled={disabled || sameVersionInstalled}
+        title={sameVersionInstalled ? "Remove the existing installation of this version before changing its distribution source." : undefined}
         onClick={()=>onRequest(engine.key, chosen.version,
-          chosen.local ? "activate" : installed ? "update" : "install",chosen.digest)}>
+          chosen.local ? "activate" : installed ? "update" : "install",chosen.digest,chosen.source)}>
         {chosen.local ? "Switch" : installed ? "Install version" : "Install"}
       </button> : installed ? <span aria-hidden="true"/> : null}
       {installed && <button type="button" disabled={disabled} className="secondary"
@@ -59,6 +71,7 @@ function EngineReleasePicker({engine, releases, installedVersions, installed, di
         Uninstall
       </button>}
     </div>
+    {sameVersionInstalled && <small role="status">This application version is already installed from another source. Version replacement is intentionally blocked to protect existing installations.</small>}
   </div>;
 }
 
@@ -106,7 +119,7 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
   const canManage=state?.can_manage !== false;
   const canOperate=!!state?.host_updater_connected && !busy && !operation && canManage;
 
-  const request=async(engine,version,action,digest)=>{
+  const request=async(engine,version,action,digest,source)=>{
     if(!canOperate || (action!=="activate" && action!=="uninstall" && !state?.installation_available))return;
     const label=engines.find(row=>row.key===engine)?.label||engine;
     const question=action==="uninstall"
@@ -115,7 +128,8 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
         ? "Switch "+label+" to the already installed version "+version+"? Active slicing jobs must finish first."
         : action==="update"
           ? "Install "+label+" "+version+" alongside the current version? Your active version stays selected until you explicitly switch. Existing jobs and versions are preserved."
-          : "Install "+label+" "+version+"? MakerVault will verify the official download and compatibility.";
+          : "Install "+label+" "+version+"? MakerVault will verify the "+
+            (source==="community-anycubic-appimage" ? "reviewed community archive and native compatibility." : "official download and compatibility.");
     if(!window.confirm(question))return;
     setBusy(true);setError("");setNotice("");
     try {
@@ -180,7 +194,7 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
         : !state ? "Checking installation service…"
         : state.installer_configured ? "Installer unreachable. Check service connectivity; installed engines have not been removed."
         : "Installer not configured on this server."}</p>
-      {state?.catalogue_status === "refreshing" && <p role="status">Checking official releases… verified packages will appear as they become available.</p>}
+      {state?.catalogue_status === "refreshing" && <p role="status">Checking official and reviewed community releases… approved packages will appear as available.</p>}
       {state?.github_retry_at && <p role="status">GitHub API rate limit reached. Previously verified releases remain usable. MakerVault will retry automatically after {new Date(state.github_retry_at * 1000).toLocaleTimeString()}.</p>}
       {!state?.github_retry_at && state?.catalogue_status === "unavailable" && <p role="alert">Release catalogue temporarily unavailable. Existing installed versions remain accessible.</p>}
       {state?.catalogue_status === "empty" && <p role="status">No release packages returned. Check upstream availability or retry later.</p>}
