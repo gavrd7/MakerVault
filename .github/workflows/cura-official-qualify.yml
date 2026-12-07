@@ -77,7 +77,19 @@ jobs:
           root=/tmp/mv-cura/squashfs-root
           readelf -l "$root/CuraEngine" | grep -F 'Requesting program interpreter' > /tmp/mv-cura/elf-interpreter.txt || true
           find "$root" -type f \( -name 'ld-linux*' -o -name 'libArcus.so*' -o -name 'libpolyclipping.so*' -o -name 'libcura-formulae-engine.so*' -o -name 'libssl.so.3' -o -name 'libtbb.so*' \) -print > /tmp/mv-cura/native-library-paths.txt
-          find "$root" -maxdepth 3 -type d | head -80 > /tmp/mv-cura/package-directories.txt
+          find "$root" -maxdepth 3 -type d > /tmp/mv-cura/package-directories.txt
+      - name: Try signed AppImage compatibility loader directly
+        id: loader-probe
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=/tmp/mv-cura/squashfs-root
+          loader="$root/runtime/compat/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"
+          test -x "$loader"
+          paths="$root:$root/runtime/compat/lib/x86_64-linux-gnu:$root/usr/lib/x86_64-linux-gnu"
+          timeout 30s "$loader" --library-path "$paths" "$root/CuraEngine" --help > /tmp/mv-cura/loader-help.txt 2>&1
+          test -s /tmp/mv-cura/loader-help.txt
       - name: Probe actual signed CuraEngine with staging manifest (diagnostic)
         id: actual-slice
         continue-on-error: true
@@ -125,6 +137,7 @@ jobs:
             /tmp/mv-cura/elf-interpreter.txt
             /tmp/mv-cura/native-library-paths.txt
             /tmp/mv-cura/package-directories.txt
+            /tmp/mv-cura/loader-help.txt
             /tmp/mv-cura/native-slice.json
           if-no-files-found: warn
           retention-days: 14
