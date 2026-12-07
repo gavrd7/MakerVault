@@ -257,6 +257,47 @@ jobs:
           print("Native ACE four-tool evidence:", json.dumps(evidence, sort_keys=True))
           assert all(evidence["deposition_moves"].get(i, 0) > 0 for i in range(4))
           PY
+      - name: Verify native infill and wall settings alter real Cura toolpaths
+        id: quality-controls
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          for selection in minimal dense; do
+            dir="/tmp/mv-cura/quality-$selection"
+            mkdir "$dir"
+            cp slicer_worker/fixtures/tetrahedron.stl "$dir/input.stl"
+            if [ "$selection" = minimal ]; then infill=0; walls=1; else infill=100; walls=4; fi
+            PYTHONPATH=. timeout 120s python3 -m slicer_worker.cura_acceptance \
+              --runtime /tmp/mv-cura/squashfs-root --machine creality_ender3 \
+              --scratch "$dir" --layer-height 0.2 \
+              --infill-density "$infill" --wall-count "$walls" --supports off \
+              | tee "/tmp/mv-cura/quality-$selection.json"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          from hashlib import sha256
+          import json
+          from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
+          results = {}
+          for name in ("minimal", "dense"):
+              root = Path("/tmp/mv-cura/quality-" + name)
+              gcode = root / "output.gcode"
+              output = json.loads(Path(str(root) + ".json").read_text())
+              evidence = inspect_cura_gcode_tools(gcode)
+              results[name] = {
+                  "sha256": sha256(gcode.read_bytes()).hexdigest(),
+                  "bytes": gcode.stat().st_size,
+                  "deposition": evidence["deposition_moves"],
+                  "controls": output["controls"],
+              }
+          assert results["minimal"]["sha256"] != results["dense"]["sha256"]
+          assert results["minimal"]["controls"]["infill_sparse_density"] == 0
+          assert results["dense"]["controls"]["infill_sparse_density"] == 100
+          report = Path("/tmp/mv-cura/native-quality-controls.json")
+          report.write_text(json.dumps(results, sort_keys=True))
+          print("Native Cura settings effect:", json.dumps(results, sort_keys=True))
+          PY
       - name: Diagnose native CuraEngine settings if staged slice fails
         if: ${{ steps.actual-slice.outcome == 'failure' }}
         shell: bash
@@ -311,6 +352,7 @@ jobs:
             /tmp/mv-cura/native-s5-tool-evidence.json
             /tmp/mv-cura/native-slice-four-tools.json
             /tmp/mv-cura/native-ace-tool-evidence.json
+            /tmp/mv-cura/native-quality-controls.json
             /tmp/mv-cura/native-cli.log
           if-no-files-found: warn
           retention-days: 14
