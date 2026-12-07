@@ -197,3 +197,34 @@ The trusted installer/controller must retain the receipt SHA-256 independently o
 The operator-only `slicer_worker.cura_runtime_qualification` command requires the source receipt digest before executing a fixed repository-owned tetrahedron. It creates its own temporary work directory, runs the existing restricted runner with a bounded timeout, requires real positive-E XY deposition only on T0, records the G-code and fixture SHA-256, removes its scratch output and rechecks the source-bound runtime. Its `baseline_qualified` report is candidate-only. CI now requires this check against the **minimal installer output**, not just the full extracted desktop distribution. Authentic native success for this new path must be confirmed by the targeted workflow.
 
 Literal settings previews now follow Uranium 5.14.0's DefinitionContainer inheritance ordering for scalar properties: merge inherited settings and overrides separately, then apply the merged overrides. An inherited dynamic value is not discarded solely because a child overrides its default; partial child settings preserve inherited type information. Large/malformed numeric tokens remain unresolved. Native formula execution and the complete material/variant stack remain unimplemented.
+
+
+### Installed candidate versioning and source sealing (7 December 2026)
+
+The installer-owned `cura_version_store` now publishes a separately
+qualified, receipt-bound version atomically and retains older versions without
+silently selecting an active production engine. `cura_qualified_runner` is
+an operator-only bridge from exact published versions to the real offline
+CuraEngine runner, with independent source verification before **and after**
+execution. The version inventory returns candidate-only states and refuses
+corrupt qualification reports; the report fixture identity is pinned to the
+repository-owned reference mesh.
+
+Native per-tool temperature and retraction overrides now travel from logical
+MakerVault material slots to CuraEngine's individual `-eN` settings contexts
+in the offline runner. Strict bounds, duplicate indices, script injection and
+mismatched tool counts are rejected before reading the runtime. These settings
+still require full software compatibility testing for each printer/material
+combination; this is not a production filament-profile importer.
+
+Security review found that an optional `runtime-manifests/` directory was
+allowlisted but not itself hash-bound by the signed source receipt. Per-printer
+runtime contracts affect executable settings and must be treated as security-
+relevant. The source receipt now binds the entire optional per-machine manifest
+tree, or explicitly binds its absence. Source-sealed runtimes refuse later
+in-place generation of mutable machine manifests. Future per-printer variants
+must instead use a separate installer-managed and independently verified
+qualification receipt, preserving the original signed package unchanged.
+
+**Cura remains draft and disabled in public engine management, normal worker
+HTTP slicing, production model editing and printer submission.**
