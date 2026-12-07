@@ -130,7 +130,7 @@ class CuraOfficialStageTests(unittest.TestCase):
 
         def bad_extract(args, *, cwd, **kwargs):
             self._extract_fixture(args, cwd=cwd, **kwargs)
-            (Path(cwd) / "squashfs-root" / "outside").symlink_to(self.appimage)
+            (Path(cwd) / "squashfs-root" / "share" / "cura" / "resources" / "outside").symlink_to(self.appimage)
             return subprocess.CompletedProcess(args, 0)
 
         execute.side_effect = bad_extract
