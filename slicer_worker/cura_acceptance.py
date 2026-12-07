@@ -48,7 +48,7 @@ def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
     }
 
 
-_MESH_ASSIGNMENT = re.compile(r"^(model_[1-9][0-9]?\\.stl):([0-9]{1,2})$")
+_MESH_ASSIGNMENT = re.compile(r"^(model_[1-9][0-9]?\.stl):([0-9]{1,2})$")
 
 
 def _parse_mesh_assignments(items):
