@@ -10,6 +10,7 @@ import re
 from zipfile import ZipFile, BadZipFile
 
 from defusedxml import ElementTree as ET
+from defusedxml.common import DefusedXmlException
 
 from .slicer_mesh import MeshInspectionError, inspect_stl
 
@@ -101,7 +102,7 @@ def _three_mf(raw):
         raise MeshInspectionError("Malformed Cura bed 3MF archive.") from None
     try:
         root = ET.fromstring(model)
-    except ET.ParseError:
+    except (ET.ParseError, DefusedXmlException):
         raise MeshInspectionError("Invalid Cura bed 3MF model XML.") from None
     if root.tag != _CORE + "model":
         raise MeshInspectionError("Unsupported Cura bed 3MF model namespace.")
