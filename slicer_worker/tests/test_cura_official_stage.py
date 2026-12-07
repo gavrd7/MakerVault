@@ -1,0 +1,143 @@
+"""Offline installer staging fixture: never execute a real AppImage in tests."""
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+import json
+import subprocess
+import unittest
+
+from slicer_worker.cura_official_stage import (
+    OFFICIAL_CURA_SIGNER, prepare_official_cura_staging,
+)
+from slicer_worker.cura_signature import CuraSignatureError
+from slicer_worker.cura_runtime_libraries import REQUIRED_LIBRARIES
+from slicer_worker.cura_runtime_manifest import read_staged_cura_runtime
+from slicer_worker.runner import WorkerError
+
+
+class CuraOfficialStageTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name)
+        self.appimage = self.base / "official.AppImage"
+        self.appimage.write_bytes(b"fake offline signed Cura AppImage")
+        self.signature = self.base / "official.asc"
+        self.signature.write_bytes(b"fake detached signature fixture")
+        self.keyring = self.base / "official.gpg"
+        self.keyring.write_bytes(b"fake trusted public key fixture")
+        self.digest = sha256(self.appimage.read_bytes()).hexdigest()
+        self.target = self.base / "5.14.0"
+
+    def _extract_fixture(self, args, *, cwd, **kwargs):
+        self.assertEqual(args[1:], ["--appimage-extract"])
+        root = Path(cwd) / "squashfs-root"
+        root.mkdir()
+        binary = root / "CuraEngine"
+        binary.write_bytes(b"offline fake CuraEngine binary")
+        binary.chmod(0o500)
+        for library in REQUIRED_LIBRARIES:
+            (root / library).write_bytes(("library:" + library).encode())
+        definitions = root / "share" / "cura" / "resources" / "definitions"
+        definitions.mkdir(parents=True)
+        (definitions / "fdmprinter.def.json").write_text(
+            json.dumps({"version": 2, "name": "Generic FDM printer"})
+        )
+        return subprocess.CompletedProcess(args, 0)
+
+    @patch("slicer_worker.cura_official_stage.subprocess.run")
+    @patch("slicer_worker.cura_official_stage.verify_official_cura_appimage")
+    def test_verified_bundle_produces_worker_staging_contract(self, verify, execute):
+        verify.return_value = {
+            "sha256": self.digest, "bytes": self.appimage.stat().st_size,
+            "signer": OFFICIAL_CURA_SIGNER,
+        }
+        execute.side_effect = self._extract_fixture
+        root = prepare_official_cura_staging(
+            version="5.14.0", appimage=self.appimage,
+            signature=self.signature, trusted_keyring=self.keyring,
+            expected_appimage_sha256=self.digest, destination=self.target,
+        )
+        self.assertEqual(root, self.target)
+        self.assertTrue((root / "CuraEngine").exists())
+        self.assertTrue((root / "resources" / "definitions" / "fdmprinter.def.json").exists())
+        contract = read_staged_cura_runtime(root)
+        self.assertEqual(contract.version, "5.14.0")
+        self.assertEqual(contract.loader_mode, "system-elf")
+        self.assertEqual(set(contract.library_hashes), set(REQUIRED_LIBRARIES))
+        verify.assert_called_once_with(
+            self.appimage, self.signature, self.keyring, OFFICIAL_CURA_SIGNER,
+        )
+        execute.assert_called_once()
+
+    @patch("slicer_worker.cura_official_stage.subprocess.run")
+    @patch("slicer_worker.cura_official_stage.verify_official_cura_appimage")
+    def test_signature_failure_never_extracts(self, verify, execute):
+        verify.side_effect = CuraSignatureError("bad signature")
+        with self.assertRaises(WorkerError):
+            prepare_official_cura_staging(
+                version="5.14.0", appimage=self.appimage,
+                signature=self.signature, trusted_keyring=self.keyring,
+                expected_appimage_sha256=self.digest, destination=self.target,
+            )
+        execute.assert_not_called()
+        self.assertFalse(self.target.exists())
+
+    @patch("slicer_worker.cura_official_stage.subprocess.run")
+    @patch("slicer_worker.cura_official_stage.verify_official_cura_appimage")
+    def test_tampered_image_refused_before_verification(self, verify, execute):
+        with self.assertRaises(WorkerError):
+            prepare_official_cura_staging(
+                version="5.14.0", appimage=self.appimage,
+                signature=self.signature, trusted_keyring=self.keyring,
+                expected_appimage_sha256="0" * 64, destination=self.target,
+            )
+        verify.assert_not_called()
+        execute.assert_not_called()
+
+    @patch("slicer_worker.cura_official_stage.subprocess.run")
+    @patch("slicer_worker.cura_official_stage.verify_official_cura_appimage")
+    def test_extraction_error_removes_temporary_directory(self, verify, execute):
+        verify.return_value = {"sha256": self.digest}
+        execute.return_value = subprocess.CompletedProcess([], 1)
+        with self.assertRaises(WorkerError):
+            prepare_official_cura_staging(
+                version="5.14.0", appimage=self.appimage,
+                signature=self.signature, trusted_keyring=self.keyring,
+                expected_appimage_sha256=self.digest, destination=self.target,
+            )
+        self.assertFalse(self.target.exists())
+        self.assertFalse(list(self.base.glob(".cura-verify-*")))
+
+    @patch("slicer_worker.cura_official_stage.subprocess.run")
+    @patch("slicer_worker.cura_official_stage.verify_official_cura_appimage")
+    def test_cannot_overwrite_existing_qualified_stage(self, verify, execute):
+        self.target.mkdir()
+        with self.assertRaises(WorkerError):
+            prepare_official_cura_staging(
+                version="5.14.0", appimage=self.appimage,
+                signature=self.signature, trusted_keyring=self.keyring,
+                expected_appimage_sha256=self.digest, destination=self.target,
+            )
+        verify.assert_not_called()
+        execute.assert_not_called()
+
+    @patch("slicer_worker.cura_official_stage.subprocess.run")
+    @patch("slicer_worker.cura_official_stage.verify_official_cura_appimage")
+    def test_release_symlink_escape_fails_before_manifest(self, verify, execute):
+        verify.return_value = {"sha256": self.digest}
+
+        def bad_extract(args, *, cwd, **kwargs):
+            self._extract_fixture(args, cwd=cwd, **kwargs)
+            (Path(cwd) / "squashfs-root" / "outside").symlink_to(self.appimage)
+            return subprocess.CompletedProcess(args, 0)
+
+        execute.side_effect = bad_extract
+        with self.assertRaises(WorkerError):
+            prepare_official_cura_staging(
+                version="5.14.0", appimage=self.appimage,
+                signature=self.signature, trusted_keyring=self.keyring,
+                expected_appimage_sha256=self.digest, destination=self.target,
+            )
+        self.assertFalse(self.target.exists())
