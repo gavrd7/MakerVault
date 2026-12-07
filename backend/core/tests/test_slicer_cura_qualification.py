@@ -185,3 +185,28 @@ class CuraQualificationTests(SimpleTestCase):
         for index in (1, True, "0"):
             with self.subTest(index=index), self.assertRaises(CuraDefinitionError):
                 self._inspect(tool_selections={index: {}})
+
+    def test_tool_variant_is_bound_to_verified_machine(self):
+        additions = {
+            "extruders/fdmextruder.def.json": b'{"version":2,"name":"Base extruder"}',
+            "variants/ender3_06.inst.cfg": (
+                b'[general]\nname = 0.6 mm\ndefinition = creality_ender3\n'
+                b'[metadata]\ntype = variant\n[values]\nmachine_nozzle_size = 0.6\n'
+            ),
+            "variants/unrelated.inst.cfg": (
+                b'[general]\nname = Other\ndefinition = anycubic_kobra\n'
+                b'[metadata]\ntype = variant\n[values]\nmachine_nozzle_size = 0.4\n'
+            ),
+        }
+        for path, raw in additions.items():
+            target = self.root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+            self.manifest[path] = sha256(raw).hexdigest()
+        candidate = self._inspect(tool_selections={
+            0: {"variant_path": "variants/ender3_06.inst.cfg"},
+        })
+        self.assertEqual(candidate.tool_stacks[0]["variant"]["nozzle_diameter"], 0.6)
+        for path in ("variants/unrelated.inst.cfg", "variants/missing.inst.cfg"):
+            with self.subTest(path=path), self.assertRaises(CuraDefinitionError):
+                self._inspect(tool_selections={0: {"variant_path": path}})
