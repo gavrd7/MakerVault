@@ -33,10 +33,10 @@ def _literal(value, kind):
     if kind == "bool":
         if type(value) is bool:
             return value
-        if isinstance(value, str) and value.lower() in ("true", "false"):
-            return value.lower() == "true"
+        if isinstance(value, str) and len(value) <= _MAX_NUMERIC_TOKEN and value.strip().lower() in ("true", "false"):
+            return value.strip().lower() == "true"
     elif kind == "int":
-        if type(value) is int and not isinstance(value, bool):
+        if type(value) is int and value.bit_length() <= 426:
             return value
         if isinstance(value, str) and len(value) <= _MAX_NUMERIC_TOKEN and _INT.fullmatch(value.strip()):
             return int(value.strip())
