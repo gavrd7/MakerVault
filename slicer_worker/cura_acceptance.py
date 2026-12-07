@@ -19,7 +19,28 @@ from .cura_runner import run_cura_offline
 
 def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
                           layer_height=0.2, extruder_count=1, extra_models=(),
+                          infill_density=None, wall_count=None, supports=None,
                           timeout_seconds=300):
+    if (type(layer_height) not in (int, float) or
+            not 0.04 <= layer_height <= 0.8):
+        raise ValueError("Invalid Cura offline layer height.")
+    if (infill_density is not None and (
+            type(infill_density) not in (int, float)
+            or not 0 <= infill_density <= 100)):
+        raise ValueError("Invalid Cura offline infill density.")
+    if wall_count is not None and (
+            type(wall_count) is not int or not 0 <= wall_count <= 20):
+        raise ValueError("Invalid Cura offline wall count.")
+    if supports is not None and type(supports) is not bool:
+        raise ValueError("Invalid Cura offline support selection.")
+    settings = {"layer_height": layer_height,
+                "machine_extruder_count": extruder_count}
+    if infill_density is not None:
+        settings["infill_sparse_density"] = infill_density
+    if wall_count is not None:
+        settings["wall_line_count"] = wall_count
+    if supports is not None:
+        settings["support_enable"] = supports
     runtime = read_staged_cura_runtime(Path(runtime_root), machine_id=machine_id)
     result = run_cura_offline(
         runtime.binary,
@@ -31,8 +52,7 @@ def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
         binary_sha256=runtime.binary_sha256,
         loader_mode=runtime.loader_mode,
         library_hashes=runtime.library_hashes,
-        settings={"layer_height": layer_height,
-                  "machine_extruder_count": extruder_count},
+        settings=settings,
         extruder_count=extruder_count, extra_models=extra_models,
         timeout_seconds=timeout_seconds,
     )
@@ -45,6 +65,8 @@ def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
         "candidate_only": True,
         "models": 1 + len(extra_models),
         "extruders": extruder_count,
+        "controls": {key: value for key, value in settings.items()
+                     if key != "machine_extruder_count"},
     }
 
 
@@ -72,6 +94,9 @@ def main(argv=None):
     parser.add_argument("--machine", help="Existing installer-pinned machine manifest ID")
     parser.add_argument("--layer-height", default=0.2, type=float)
     parser.add_argument("--extruders", default=1, type=int)
+    parser.add_argument("--infill-density", type=float)
+    parser.add_argument("--wall-count", type=int)
+    parser.add_argument("--supports", choices=("on", "off"))
     parser.add_argument("--extra-mesh", action="append", default=[],
                         help="Additional staged model_N.stl:extruder assignment")
     parser.add_argument("--timeout", default=300, type=int)
@@ -82,6 +107,9 @@ def main(argv=None):
         layer_height=arguments.layer_height,
         extruder_count=arguments.extruders,
         extra_models=_parse_mesh_assignments(arguments.extra_mesh),
+        infill_density=arguments.infill_density,
+        wall_count=arguments.wall_count,
+        supports=None if arguments.supports is None else arguments.supports == "on",
         timeout_seconds=arguments.timeout,
     )
     print(json.dumps(result, sort_keys=True))
