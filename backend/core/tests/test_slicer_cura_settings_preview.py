@@ -64,3 +64,43 @@ class CuraLiteralSettingsTests(SimpleTestCase):
             preview_literal_settings("child", {"child": self.definitions["child"]}, ["layer_height"])
         with self.assertRaises(CuraDefinitionError):
             preview_literal_settings("child", self.definitions, ["../layer_height"])
+
+    def test_explicit_machine_quality_family_supplies_literal_overrides(self):
+        definitions = {
+            **self.definitions,
+            "child": (
+                b'{"version":2,"name":"Child","inherits":"base",'
+                b'"metadata":{"quality_definition":"base"}}'
+            ),
+        }
+        result = preview_literal_settings(
+            "child", definitions, ["layer_height", "wall_line_count"],
+            quality={
+                "definition": "base", "type": "quality", "name": "Family quality",
+                "values": {"layer_height": "0.18", "wall_line_count": "3"},
+            },
+        )
+        self.assertEqual(result.settings, {"layer_height": 0.18, "wall_line_count": 3})
+
+    def test_parent_quality_rejected_without_declared_family(self):
+        with self.assertRaises(CuraDefinitionError):
+            preview_literal_settings(
+                "child", self.definitions, ["layer_height"],
+                quality={"definition": "base", "type": "quality",
+                         "values": {"layer_height": "0.28"}},
+            )
+
+    def test_unrelated_family_rejected_even_when_declared(self):
+        definitions = {
+            **self.definitions,
+            "child": (
+                b'{"version":2,"name":"Child","inherits":"base",'
+                b'"metadata":{"quality_definition":"unrelated"}}'
+            ),
+        }
+        with self.assertRaises(CuraDefinitionError):
+            preview_literal_settings(
+                "child", definitions, ["layer_height"],
+                quality={"definition": "unrelated", "type": "quality",
+                         "values": {"layer_height": "0.28"}},
+            )
