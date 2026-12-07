@@ -45,3 +45,16 @@ class CuraDefinitionTests(SimpleTestCase):
             parse_machine_definition(b"x" * (1024 * 1024 + 1))
         with self.assertRaises(CuraDefinitionError):
             parse_machine_definition(b'{"version":1,"name":"Old"}')
+
+    def test_official_spaced_3mf_and_uppercase_stl_platform_names(self):
+        for filename in ("Atom 3 bed.3mf", "SH65_platform.STL",
+                         "FelixPro2_platform.obj"):
+            with self.subTest(filename=filename):
+                result = machine_artwork_names({"metadata": {"platform": filename}})
+                self.assertEqual(result["platform"], filename)
+
+    def test_artwork_basename_still_rejects_traversal(self):
+        for filename in ("../Atom 3 bed.3mf", "folder/bed.3mf",
+                         "https://example.com/bed.3mf", "evil\\\\bed.3mf"):
+            with self.subTest(filename=filename), self.assertRaises(CuraDefinitionError):
+                machine_artwork_names({"metadata": {"platform": filename}})
