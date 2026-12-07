@@ -62,7 +62,7 @@ def parse_instance(raw):
     return {
         "name": config.get("general", "name", fallback=""),
         "type": config.get("metadata", "type", fallback=""),
-        "definition": config.get("metadata", "definition", fallback=""),
+        "definition": config.get("general", "definition", fallback=config.get("metadata", "definition", fallback="")),
         "values": dict(config.items("values")) if config.has_section("values") else {},
         "metadata": dict(config.items("metadata")),
     }
