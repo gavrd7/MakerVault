@@ -129,3 +129,14 @@ class CuraRunnerTests(unittest.TestCase):
         ):
             with self.subTest(extra=extra), self.assertRaises(WorkerError):
                 self._command(extruder_count=2, extra_models=extra)
+
+    def test_invalid_settings_keys_and_extruder_count(self):
+        for settings in (
+            {1: 20},
+            {"machine_extruder_count": 2},
+            {"machine_extruder_count": True},
+        ):
+            with self.subTest(settings=settings), self.assertRaises(WorkerError):
+                self._command(settings=settings)
+        valid = self._command(extruder_count=2, settings={"machine_extruder_count": 2})
+        self.assertIn("machine_extruder_count=2", valid)
