@@ -85,7 +85,11 @@ class CuraStagingIntegrationTests(unittest.TestCase):
             self.runtime, version="5.14.0", machine_id="creality_ender3",
         )
         runtime = read_staged_cura_runtime(self.runtime)
+        # CuraEngine is 0500 by design; replace the staged file to model
+        # a compromised install rather than assuming write permission.
+        self.binary.unlink()
         self.binary.write_bytes(b"tampered binary")
+        self.binary.chmod(0o500)
         with self.assertRaises(WorkerError):
             cura_offline_command(
                 runtime.binary, self.scratch, runtime.resources,
