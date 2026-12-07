@@ -10,7 +10,7 @@ import re
 
 from .runner import MAX_GCODE_BYTES, WorkerError
 
-_MOVE = re.compile(rb"^\s*G0?1(?=\s|$)", re.I)
+_MOVE = re.compile(rb"^\s*G0?[01](?=\s|$)", re.I)
 _AXIS = re.compile(rb"(?:^|\s)([XYE])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?)", re.I)
 _MAX_LINE = 128 * 1024
 
