@@ -22,7 +22,6 @@ on:
       - "slicer_worker/tests/test_elegoo_*.py"
       - "backend/core/slicer_execution.py"
       - "backend/core/slicer_official_chain.py"
-      - ".github/workflows/elegoo-native-smoke.yml"
   push:
     branches: [main]
   release:
