@@ -40,9 +40,12 @@ class ReviewedAnycubicVersionTests(unittest.TestCase):
             matching_first, matching_second])), {
                 "colour_painting", "seam_painting", "fuzzy_painting",
                 "variable_layers", "two_model_painted_shared_layers"})
+        different = [matching_first, {**matching_second,
+                     "variable_layer_profile": {"bands": [{"z": 5, "height": .3}]}}]
+        self.assertEqual(set(anycubic_requested_plate_features(different)), {
+            "colour_painting", "seam_painting", "fuzzy_painting",
+            "variable_layers", "two_model_painted_independent_layers"})
         for objects in (
-            [matching_first, {**matching_second,
-                              "variable_layer_profile": {"bands": [{"z": 5, "height": .3}]}}],
             [second, first],
             [first, {**second, "support_paint": {"regions": [1]}}],
             [first, {**second, "variable_layer_profile": {"bands": [1]}}],

@@ -169,6 +169,26 @@ def required_anycubic_native_features(project):
         raise WorkerError("Cannot derive Anycubic native feature qualification.") from exc
 
 
+def validate_anycubic_independent_tower(required, process):
+    """Keep the actual native process tower OFF for differing layer bands.
+
+    The reviewed 2.0.0.7 source-local G-code test proved independent height
+    schedules only with an explicitly disabled tower. No silent correction
+    and no unreviewed extension to future executables is permitted.
+    """
+    if "two_model_painted_independent_layers" not in required:
+        return
+    if not isinstance(process, dict):
+        raise WorkerError("Invalid native process for independent layer heights.")
+    setting = process.get("enable_prime_tower")
+    if isinstance(setting, list) and len(setting) == 1:
+        setting = setting[0]
+    if str(setting) != "0":
+        raise WorkerError(
+            "Independent Anycubic layer schedules require the "
+            "prime tower explicitly disabled in the native process.")
+
+
 def validate_expanded_plain_project(project):
     """No painted, regional, layer or per-object overrides on expanded tools."""
     if required_anycubic_native_features(project) != frozenset(

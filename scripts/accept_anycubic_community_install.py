@@ -119,6 +119,7 @@ def accept(archive, evidence, output):
                 or qualification["features"]["semantic_paint_combinations"] != "passed"
                 or qualification["features"]["two_model_painted_semantics"] != "passed"
                 or qualification["features"]["two_model_painted_shared_layers"] != "passed"
+                or qualification["features"]["two_model_painted_independent_layers"] != "passed"
                 or qualification["features"]["combined_features"] != "failed"
                 or qualification["features"]["flush_volume_effect"] != "failed"
                 or qualification["features"]["printer_submission"] != "not_tested"):

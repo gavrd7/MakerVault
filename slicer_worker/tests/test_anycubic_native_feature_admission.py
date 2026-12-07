@@ -134,9 +134,24 @@ class AnycubicFutureNativeAdmissionTests(unittest.TestCase):
         self.assertNotIn("combined_features", matching)
         independent = required_anycubic_native_features(
             source["multi_painted_cube_project"](layers=True, independent=True))
-        self.assertIn("combined_features", independent)
+        self.assertIn("two_model_painted_independent_layers", independent)
+        self.assertNotIn("combined_features", independent)
         self.assertNotIn("two_model_painted_semantics", independent)
         self.assertNotIn("two_model_painted_shared_layers", independent)
+        from slicer_worker.anycubic_native_feature_admission import (
+            validate_anycubic_independent_tower)
+        self.assertIsNone(validate_anycubic_independent_tower(
+            independent, {"enable_prime_tower": "0"}))
+        self.assertIsNone(validate_anycubic_independent_tower(
+            independent, {"enable_prime_tower": ["0"]}))
+        for setting in ("1", ["1"], None, True):
+            with self.subTest(tower=setting), self.assertRaisesRegex(
+                    WorkerError, "prime tower explicitly disabled"):
+                validate_anycubic_independent_tower(
+                    independent, {"enable_prime_tower": setting})
+        # Matching bands may use the normal reviewed native tower.
+        self.assertIsNone(validate_anycubic_independent_tower(
+            matching, {"enable_prime_tower": "1"}))
         with zipfile.ZipFile(io.BytesIO(project_bytes)) as archive:
             members = {name: archive.read(name) for name in archive.namelist()}
         model = ET.fromstring(members["3D/3dmodel.model"])
