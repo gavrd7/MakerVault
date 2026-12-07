@@ -1,0 +1,109 @@
+"""Read-only CuraEngine multi-tool G-code deposition audit.
+
+CuraEngine's slice CLI can accept -e0/-e1 without necessarily emitting real
+deposition for both tools. This diagnostic tracks tool changes and actual
+positive-E XY motion, with G90/G91, M82/M83 and G92 E0 state. It does not
+approve a printer, bound temperatures, or replace MakerVault's G-code safety
+and print admission checks.
+"""
+from pathlib import Path
+import math
+import re
+
+from .runner import WorkerError, MAX_GCODE_BYTES
+
+_TOOL = re.compile(rb"^T([0-9]{1,2})$", re.I)
+_MOVE = re.compile(rb"^G0?[01](?=\s|$)", re.I)
+_AXIS = re.compile(
+    rb"(?:^|\s)([XYZE])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)",
+    re.I,
+)
+_MAX_LINE = 128 * 1024
+_MAX_TOOLS = 16
+
+
+def inspect_cura_gcode_tools(path):
+    """Report bounded per-tool deposition evidence, without running commands."""
+    source = Path(path)
+    if (source.is_symlink() or not source.is_file() or
+            not 0 < source.stat().st_size <= MAX_GCODE_BYTES):
+        raise WorkerError("Invalid Cura native G-code toolpath evidence.")
+    active = 0
+    xy_absolute = True
+    e_absolute = True
+    pos = {b"X": 0.0, b"Y": 0.0}
+    last_e = {}
+    counts = {}
+    bounds = {}
+    tool_commands = {}
+    with source.open("rb") as stream:
+        for line in stream:
+            if len(line) > _MAX_LINE or b"\x00" in line:
+                raise WorkerError("Malformed Cura native toolpath line.")
+            command = line.split(b";", 1)[0].strip().upper()
+            if not command:
+                continue
+            match = _TO.fullmatch(command)
+            if match is not None:
+                active = int(match.group(1))
+                if active >= _MAX_TOOLS:
+                    raise WorkerError("Cura native toolpath exceeds the extruder limit.")
+                tool_commands[active] = tool_commands.get(active, 0) + 1
+                continue
+            if command == b"G90":
+                xy_absolute = True
+                continue
+            if command == b"G91":
+                xy_absolute = False
+                continue
+            if command == b"M82":
+                e_absolute = True
+                continue
+            if command == b"M83":
+                e_absolute = False
+                continue
+            if command.startswith(b"G92") and (len(command) == 3 or command[3:4] == b" "):
+                for m in _AXIS.finditer(command):
+                    value = float(m.group(2))
+                    if not math.isfinite(value):
+                        raise WorkerError("Nonfinite Cura G-code coordinate.")
+                    axis = m.group(1).upper()
+                    if axis == b"E":
+                        last_e[active] = value
+                    elif axis in pos:
+                        pos[axis] = value
+                continue
+            if not _MOVE.match(command):
+                continue
+            axes = {}
+            for m in _AXIS.finditer(command):
+                value = float(m.group(2))
+                if not math.isfinite(value) or abs(value) > 1_000_000:
+                    raise WorkerError("Extreme Cura G-code coordinate.")
+                axes[m.group(1).upper()] = value
+            old = dict(pos)
+            for axis in (b"X", b"Y"):
+                if axis in axes:
+                    pos[axis] = axes[axis] if xy_absolute else pos[axis] + axes[axis]
+            if b"E" not in axes:
+                continue
+            value = axes[b"E"]
+            previous = last_e.get(active, 0.0)
+            delta = value - previous if e_absolute else value
+            last_e[active] = value if e_absolute else previous + value
+            if delta <= 1e-8 or not any(abs(pos[axis] - old[axis]) > 1e-8 for axis in pos):
+                continue
+            counts[active] = counts.get(active, 0) + 1
+            low, high = bounds.setdefault(active, ([float("inf")] * 2, [float("-inf")] * 2))
+            for index, axis in enumerate((b"X", b"Y")):
+                low[index] = min(low[index], old[axis], pos[axis])
+                high[index] = max(high[index], old[axis], pos[axis])
+    return {
+        "tool_change_counts": dict(sorted(tool_commands.items())),
+        "deposition_moves": dict(sorted(counts.items())),
+        "deposition_bounds_xy": {
+            tool: {"min": [round(value, 3) for value in low],
+                   "max": [round(value, 3) for value in high]}
+            for tool, (low, high) in sorted(bounds.items())
+        },
+    }
