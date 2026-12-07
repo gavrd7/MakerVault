@@ -104,6 +104,38 @@ jobs:
           print("Authentic Cura staging contract:", root, candidate.version,
                 candidate.machine_id, candidate.binary_sha256)
           PY
+      - name: Inspect actual signed Cura machine and quality catalogue
+        id: real-profile-preview
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/mv-cura/profile-venv
+          /tmp/mv-cura/profile-venv/bin/python -m pip install -q 'defusedxml==0.7.1' 'Pillow>=10,<13'
+          PYTHONPATH=backend /tmp/mv-cura/profile-venv/bin/python - <<'PY'
+          from pathlib import Path
+          from os import environ
+          from core.slicer_cura_installed_catalogue import (
+              inspect_cura_installed_catalogue, inspect_cura_installed_printer,
+          )
+          root = Path("/tmp/mv-cura/installer-qualification") / environ["CURA_VERSION"]
+          result = inspect_cura_installed_catalogue(root, environ["CURA_VERSION"])
+          ids = {item["definition_id"] for item in result.printers}
+          assert len(ids) > 100
+          assert "creality_ender3" in ids
+          assert "anycubic_kobra3v2_ACE_PRO" in ids
+          print("Official Cura visible printers:", len(result.printers))
+          print("Official Cura quality/variant instances:", len(result.instance_candidates))
+          print("Official Cura material profiles:", len(result.material_candidates))
+          for machine in ("creality_ender3", "anycubic_kobra3v2_ACE_PRO"):
+              candidate = inspect_cura_installed_printer(
+                  root, environ["CURA_VERSION"], machine,
+              )
+              print("Official Cura machine candidate:", machine,
+                    candidate.extruders, candidate.status,
+                    candidate.needs_procedural_artwork)
+              assert candidate.status == "preview_only"
+          PY
       - name: Inspect signed bundled ELF loader and shared libraries
         shell: bash
         run: |
