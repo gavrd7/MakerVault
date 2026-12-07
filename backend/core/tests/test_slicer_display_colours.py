@@ -101,3 +101,17 @@ class DisplayColourTests(TestCase):
         self.assertEqual(first, palette[0])
         self.assertEqual(tuple(json.loads(p)["default_filament_colour"][0]
                                for p in palette), colours)
+
+    def test_palette_rejects_extra_or_missing_colours(self):
+        raw = b'{"default_filament_colour":["#F2754E"]}'
+        for colours in ((), ("#000000",), ("#000000", "#FFFFFF", "#112233")):
+            with self.subTest(colours=colours), self.assertRaises(ValueError):
+                apply_job_palette(raw, (raw, raw), colours)
+
+    def test_nonconsecutive_slots_use_logical_order_not_bay_order(self):
+        objects = [{"color": "#F2754E", "material_slot": {"slot_id": slot}}
+                   for slot in ("1C", "1A", "2D", "1B")]
+        bindings = {"1C": 0, "1A": 1, "2D": 2, "1B": 3}
+        loaded = {"1C": "#000000", "1A": "#112233", "2D": "#FADD4D", "1B": "#FFFFFF"}
+        self.assertEqual(resolve_job_colours(objects, bindings, 4, loaded),
+                         ("#000000", "#112233", "#FADD4D", "#FFFFFF"))
