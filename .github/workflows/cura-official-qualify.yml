@@ -126,7 +126,7 @@ jobs:
           export CURA_ENGINE_SEARCH_PATH="$root/resources/definitions:$root/resources/extruders"
           set +e
           timeout 45s "$loader" --library-path "$root" "$root/CuraEngine" slice \
-            -j "$root/resources/definitions/fdmprinter.def.json" \
+            --force-read-parent -j "$root/resources/definitions/fdmprinter.def.json" \
             -s machine_extruder_count=1 -s layer_height=0.2 \
             -e0 -l /tmp/mv-cura/scratch/input.stl \
             -o /tmp/mv-cura/scratch/direct.gcode \
