@@ -1,0 +1,142 @@
+"""Read-only Cura resource catalogue inspection for a trusted, pinned bundle.
+
+The caller must supply files from one verified Cura release. No network calls,
+plugin loads, filesystem walks or expression evaluation happen in this module.
+These are discovery previews, *not* runnable setting stacks or verified profiles.
+"""
+from configparser import ConfigParser, Error as ConfigError
+from dataclasses import dataclass
+from defusedxml import ElementTree as ET
+import re
+
+from .slicer_cura_definitions import (
+    CuraDefinitionError, parse_machine_definition,
+    resolve_machine_definition, machine_artwork_names,
+)
+
+MAX_CATALOGUE_FILES = 20000
+MAX_INSTANCE_BYTES = 256 * 1024
+MAX_MATERIAL_BYTES = 512 * 1024
+_RESOURCE = re.compile(
+    r"^(definitions/[A-Za-z0-9_.-]+\\.def\\.json|"
+    r"(?:quality|variants|intent|quality_changes|variant_buildplates)/"
+    r"(?:[A-Za-z0-9_.-]+/){0,3}[A-Za-z0-9_.-]+\\.inst\\.cfg|"
+    r"materials/(?:[A-Za-z0-9_.-]+/){0,2}[A-Za-z0-9_.-]+\\.xml\\.fdm_material)$"
+)
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")
+_MATERIAL_NS = "{http://www.ultimaker.com/material}"
+
+
+@dataclass(frozen=True)
+class CuraMachinePreview:
+    definition_id: str
+    name: str
+    manufacturer: str
+    extruder_trains: tuple
+    artwork: dict
+
+
+def validate_resource_path(path):
+    if not isinstance(path, str) or len(path) > 240 or not _RESOURCE.fullmatch(path):
+        raise CuraDefinitionError("Unapproved Cura resource path.")
+    return path
+
+
+def parse_instance(raw):
+    """Parse a Cura instance profile into inert metadata and literal values."""
+    if isinstance(raw, str):
+        raw = raw.encode("utf-8")
+    if not isinstance(raw, bytes) or not raw or len(raw) > MAX_INSTANCE_BYTES or b"\\x00" in raw:
+        raise CuraDefinitionError("Invalid Cura instance profile size/type.")
+    try:
+        value = raw.decode("utf-8-sig")
+        config = ConfigParser(interpolation=None, strict=True)
+        config.optionxform = str
+        config.read_string(value)
+    except (UnicodeDecodeError, ConfigError, ValueError) as exc:
+        raise CuraDefinitionError("Invalid Cura instance profile.") from exc
+    if not config.has_section("general") or not config.has_section("metadata"):
+        raise CuraDefinitionError("Cura instance requires general and metadata.")
+    if len(config.sections()) > 20 or sum(len(config.items(s)) for s in config.sections()) > 1000:
+        raise CuraDefinitionError("Cura instance is too complex.")
+    return {
+        "name": config.get("general", "name", fallback=""),
+        "type": config.get("metadata", "type", fallback=""),
+        "definition": config.get("metadata", "definition", fallback=""),
+        "values": dict(config.items("values")) if config.has_section("values") else {},
+        "metadata": dict(config.items("metadata")),
+    }
+
+
+def parse_material(raw):
+    """Extract only harmless display metadata from Cura XML materials."""
+    if isinstance(raw, str):
+        raw = raw.encode("utf-8")
+    if not isinstance(raw, bytes) or not raw or len(raw) > MAX_MATERIAL_BYTES or b"\\x00" in raw:
+        raise CuraDefinitionError("Invalid Cura material size/type.")
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError as exc:
+        raise CuraDefinitionError("Invalid Cura material XML.") from exc
+    if root.tag != _MATERIAL_NS + "fdmmaterial":
+        raise CuraDefinitionError("Unsupported Cura material XML root.")
+    metadata = root.find(_MATERIAL_NS + "metadata")
+    if metadata is None:
+        raise CuraDefinitionError("Cura material metadata is missing.")
+    name = metadata.find(_MATERIAL_NS + "name")
+    def field(parent, key):
+        value = parent.findtext(_MATERIAL_NS + key, default="") if parent is not None else ""
+        return value.strip()[:200] if isinstance(value, str) else ""
+    return {
+        "brand": field(name, "brand"),
+        "material": field(name, "material"),
+        "color": field(name, "color"),
+        "color_code": field(metadata, "color_code"),
+        "guid": field(metadata, "GUID"),
+    }
+
+
+def inspect_resource_bundle(files):
+    """Index a supplied, verified single-release resource mapping.
+
+    Returns only parsed candidate discovery metadata. Does not download,
+    register, approve or invoke any engine or user's printer.
+    """
+    if not isinstance(files, dict) or len(files) > MAX_CATALOGUE_FILES:
+        raise CuraDefinitionError("Cura resource catalogue is invalid or too large.")
+    definitions = {}
+    instances = {}
+    materials = {}
+    for path, raw in files.items():
+        validate_resource_path(path)
+        if path.startswith("definitions/"):
+            identifier = path[len("definitions/"):-len(".def.json")]
+            if not _ID.fullmatch(identifier):
+                raise CuraDefinitionError("Invalid Cura definition identity.")
+            definitions[identifier] = raw
+        elif path.endswith(".inst.cfg"):
+            instances[path] = parse_instance(raw)
+        elif path.endswith(".xml.fdm_material"):
+            materials[path] = parse_material(raw)
+    machines = []
+    for identifier, raw in sorted(definitions.items()):
+        native = parse_machine_definition(raw)
+        # Hidden bases remain available for inheritance, but not selection.
+        if native.get("metadata", {}).get("visible") is not True:
+            continue
+        resolved = resolve_machine_definition(identifier, definitions)
+        metadata = resolved.get("metadata", {})
+        trains = metadata.get("machine_extruder_trains", {})
+        if not isinstance(trains, dict) or len(trains) > 32:
+            raise CuraDefinitionError("Invalid Cura extruder train metadata.")
+        if any(not str(k).isdigit() or not isinstance(v, str) or
+               not _ID.fullmatch(v) for k, v in trains.items()):
+            raise CuraDefinitionError("Unsafe Cura extruder train reference.")
+        machines.append(CuraMachinePreview(
+            definition_id=identifier,
+            name=resolved["name"],
+            manufacturer=str(metadata.get("manufacturer", "Unknown"))[:200],
+            extruder_trains=tuple(sorted(trains.items(), key=lambda pair: int(pair[0]))),
+            artwork=machine_artwork_names(resolved),
+        ))
+    return {"machines": machines, "instances": instances, "materials": materials}
