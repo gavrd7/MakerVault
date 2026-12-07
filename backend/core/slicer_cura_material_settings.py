@@ -36,10 +36,11 @@ class CuraMaterialCandidate:
     machine_values: dict
     exact_machine_match: bool
     status: str = "preview_only"
+    exact_hotend_match: bool = False
 
 
 def _numeric(raw):
-    if not isinstance(raw, str) or not _NUM.fullmatch(raw.strip()):
+    if not isinstance(raw, str) or len(raw) > 128 or not _NUM.fullmatch(raw.strip()):
         raise CuraDefinitionError("Cura material contains non-literal setting.")
     value = float(raw.strip())
     if not math.isfinite(value) or abs(value) > 100000:
@@ -75,7 +76,7 @@ def inspect_cura_material_settings(raw, *, manufacturer=None, product=None,
         not isinstance(value, str) or not 0 < len(value) <= 200
     ) for value in (manufacturer, product, hotend)):
         raise CuraDefinitionError("Invalid Cura material compatibility selector.")
-    if (manufacturer is None) != (product is None):
+    if (manufacturer is None) != (product is None) or (hotend is not None and manufacturer is None):
         raise CuraDefinitionError("Cura material machine identity must be complete.")
     try:
         root = ET.fromstring(raw)
@@ -110,6 +111,7 @@ def inspect_cura_material_settings(raw, *, manufacturer=None, product=None,
         if len(matched) > 1:
             raise CuraDefinitionError("Ambiguous Cura material machine overrides.")
     machine_values = {}
+    hotends = []
     if matched:
         machine = matched[0]
         machine_values.update(_mapped_settings(machine))
@@ -123,5 +125,5 @@ def inspect_cura_material_settings(raw, *, manufacturer=None, product=None,
     return CuraMaterialCandidate(
         identity=guid, generic_values=generic,
         machine_values=machine_values,
-        exact_machine_match=bool(matched),
+        exact_machine_match=bool(matched), exact_hotend_match=bool(hotends),
     )
