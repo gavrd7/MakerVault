@@ -18,10 +18,10 @@ MAX_CATALOGUE_FILES = 20000
 MAX_INSTANCE_BYTES = 256 * 1024
 MAX_MATERIAL_BYTES = 512 * 1024
 _RESOURCE = re.compile(
-    r"^(definitions/[A-Za-z0-9_.-]+\\.def\\.json|"
+    r"^(definitions/[A-Za-z0-9_.-]+\.def\.json|"
     r"(?:quality|variants|intent|quality_changes|variant_buildplates)/"
-    r"(?:[A-Za-z0-9_.-]+/){0,3}[A-Za-z0-9_.-]+\\.inst\\.cfg|"
-    r"materials/(?:[A-Za-z0-9_.-]+/){0,2}[A-Za-z0-9_.-]+\\.xml\\.fdm_material)$"
+    r"(?:[A-Za-z0-9_.-]+/){0,3}[A-Za-z0-9_.-]+\.inst\.cfg|"
+    r"materials/(?:[A-Za-z0-9_.-]+/){0,2}[A-Za-z0-9_.-]+\.xml\.fdm_material)$"
 )
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")
 _MATERIAL_NS = "{http://www.ultimaker.com/material}"
@@ -46,7 +46,7 @@ def parse_instance(raw):
     """Parse a Cura instance profile into inert metadata and literal values."""
     if isinstance(raw, str):
         raw = raw.encode("utf-8")
-    if not isinstance(raw, bytes) or not raw or len(raw) > MAX_INSTANCE_BYTES or b"\\x00" in raw:
+    if not isinstance(raw, bytes) or not raw or len(raw) > MAX_INSTANCE_BYTES or b"\x00" in raw:
         raise CuraDefinitionError("Invalid Cura instance profile size/type.")
     try:
         value = raw.decode("utf-8-sig")
@@ -72,7 +72,7 @@ def parse_material(raw):
     """Extract only harmless display metadata from Cura XML materials."""
     if isinstance(raw, str):
         raw = raw.encode("utf-8")
-    if not isinstance(raw, bytes) or not raw or len(raw) > MAX_MATERIAL_BYTES or b"\\x00" in raw:
+    if not isinstance(raw, bytes) or not raw or len(raw) > MAX_MATERIAL_BYTES or b"\x00" in raw:
         raise CuraDefinitionError("Invalid Cura material size/type.")
     try:
         root = ET.fromstring(raw)
