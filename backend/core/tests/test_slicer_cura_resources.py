@@ -1,0 +1,80 @@
+"""Offline Cura resource catalogue tests: no network or worker needed."""
+from django.test import SimpleTestCase
+
+from core.slicer_cura_definitions import CuraDefinitionError
+from core.slicer_cura_resources import (
+    inspect_resource_bundle, parse_instance, parse_material, validate_resource_path,
+)
+
+
+class CuraResourceTests(SimpleTestCase):
+    def test_cross_manufacturer_printer_and_profiles(self):
+        resources = {
+            "definitions/fdmprinter.def.json":
+                b'{"version":2,"name":"Base","metadata":{"visible":false,"manufacturer":"Generic"}}',
+            "definitions/creality_test.def.json":
+                b'{"version":2,"name":"Creality test","inherits":"fdmprinter",'
+                b'"metadata":{"visible":true,"manufacturer":"Creality3D",'
+                b'"machine_extruder_trains":{"0":"test_extruder"},'
+                b'"platform":"test_platform.obj","platform_texture":"test.png"}}',
+            "quality/creality/test.inst.cfg":
+                b"[general]\nname = Test quality\n[metadata]\ntype = quality\n"
+                b"definition = creality_test\n[values]\nlayer_height = 0.2\n",
+            "materials/generic_pla.xml.fdm_material":
+                b'<fdmmaterial xmlns="http://www.ultimaker.com/material">'
+                b'<metadata><name><brand>Generic</brand><material>PLA</material>'
+                b'<color>Yellow</color></name><GUID>abc</GUID>'
+                b'<color_code>#ffff00</color_code></metadata></fdmmaterial>',
+        }
+        result = inspect_resource_bundle(resources)
+        self.assertEqual(len(result["machines"]), 1)
+        machine = result["machines"][0]
+        self.assertEqual(machine.definition_id, "creality_test")
+        self.assertEqual(machine.manufacturer, "Creality3D")
+        self.assertEqual(machine.extruder_trains, (("0", "test_extruder"),))
+        self.assertEqual(machine.artwork["platform_texture"], "test.png")
+        self.assertEqual(result["instances"]["quality/creality/test.inst.cfg"]["values"]["layer_height"], "0.2")
+        self.assertEqual(result["materials"]["materials/generic_pla.xml.fdm_material"]["material"], "PLA")
+
+    def test_never_evaluate_quality_expressions(self):
+        parsed = parse_instance(
+            "[general]\nname = Quality\n[metadata]\ntype = quality\n"
+            "[values]\nspeed = __import__('os').system('false')\n"
+        )
+        self.assertIn("__import__", parsed["values"]["speed"])
+
+    def test_reject_unapproved_resource_paths(self):
+        for path in ("../resources/definitions/a.def.json",
+                     "definitions/../../x.def.json",
+                     "https://example.test/resources/definitions/x.def.json",
+                     "plugins/arbitrary.py", "materials/fake.xml"):
+            with self.subTest(path=path), self.assertRaises(CuraDefinitionError):
+                validate_resource_path(path)
+
+    def test_reject_duplicate_and_malformed_ini(self):
+        with self.assertRaises(CuraDefinitionError):
+            parse_instance("[general]\nname = A\nname = B\n[metadata]\ntype = quality\n")
+        with self.assertRaises(CuraDefinitionError):
+            parse_instance("[general]\nname = A\n")
+
+    def test_xml_external_entity_rejected(self):
+        malicious = (b'<!DOCTYPE fdmmaterial [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>'
+                     b'<fdmmaterial xmlns="http://www.ultimaker.com/material">'
+                     b'<metadata><name><brand>&xxe;</brand></name></metadata></fdmmaterial>')
+        with self.assertRaises(Exception):
+            parse_material(malicious)
+
+    def test_extruder_path_and_metadata_rejected(self):
+        with self.assertRaises(CuraDefinitionError):
+            inspect_resource_bundle({
+                "definitions/bad.def.json":
+                    b'{"version":2,"name":"Bad","metadata":{"visible":true,'
+                    b'"machine_extruder_trains":{"0":"../unsafe"}}}'
+            })
+
+    def test_missing_parent_fails_closed(self):
+        with self.assertRaises(CuraDefinitionError):
+            inspect_resource_bundle({
+                "definitions/test.def.json":
+                    b'{"version":2,"name":"Test","inherits":"missing","metadata":{"visible":true}}'
+            })
