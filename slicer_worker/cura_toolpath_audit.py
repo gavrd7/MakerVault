@@ -47,7 +47,7 @@ def inspect_cura_gcode_tools(path):
             command = line.split(b";", 1)[0].strip().upper()
             if not command:
                 continue
-            match = _TO.fullmatch(command)
+            match = _TOOL.fullmatch(command)
             if match is not None:
                 active = int(match.group(1))
                 if active >= _MAX_TOOLS:
