@@ -1,0 +1,134 @@
+"""Build a CuraEngine test-only runtime manifest from a reviewed staged install.
+
+This is an *installer-side* bridge. Call only AFTER authenticating the signed
+official distribution, auditing extraction, and placing files in an
+administrator-owned staging directory. SHA-256 integrity is not proof of
+upstream authenticity. Does not register an engine or enable printer submission.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+
+from .runner import WorkerError
+
+_VERSION = re.compile(r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$")
+_IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")
+_MAX_DEFINITION = 1024 * 1024
+_MAX_INHERITANCE = 12
+_MAX_BINARY = 256 * 1024 * 1024
+
+
+def _sha_file(path, max_bytes):
+    if path.is_symlink() or not path.is_file():
+        raise WorkerError("Untrusted staged Cura runtime file.")
+    if not 0 < path.stat().st_size <= max_bytes:
+        raise WorkerError("Staged Cura runtime file exceeds its size limit.")
+    h = hashlib.sha256()
+    with path.open("rb") as reader:
+        while data := reader.read(1024 * 1024):
+            h.update(data)
+    return h.hexdigest()
+
+
+def _unique_object(pairs):
+    found = {}
+    for key, value in pairs:
+        if key in found:
+            raise WorkerError("Duplicate Cura staging definition JSON key.")
+        found[key] = value
+    return found
+
+
+def _no_nonfinite(_value):
+    raise WorkerError("Non-finite Cura staging definition JSON value.")
+
+
+def build_cura_staging_manifest(root, *, version, machine_id):
+    """Write an exclusive, read-only manifest for a local verified staging tree.
+
+    The caller is the trusted installer, with a root created privately from
+    one verified release. This routine does not download, trust, install or
+    authenticate a release; it only generates its exact local hash contract.
+    """
+    root = Path(root)
+    if (not root.is_absolute() or root.is_symlink() or not root.is_dir()
+            or not isinstance(version, str) or not _VERSION.fullmatch(version)
+            or not isinstance(machine_id, str)
+            or not _IDENTIFIER.fullmatch(machine_id)):
+        raise WorkerError("Invalid Cura staging manifest request.")
+    resources = root / "resources"
+    definitions = resources / "definitions"
+    if (resources.is_symlink() or not resources.is_dir()
+            or definitions.is_symlink() or not definitions.is_dir()):
+        raise WorkerError("Invalid Cura staging resource tree.")
+    binary = root / "CuraEngine"
+    binary_sha = _sha_file(binary, _MAX_BINARY)
+    if not os.access(binary, os.X_OK):
+        raise WorkerError("Staged CuraEngine is not executable.")
+    root_resolved = root.resolve(strict=True)
+    current = machine_id
+    visited = set()
+    hashes = {}
+    parent_hashes = {}
+    for _ in range(_MAX_INHERITANCE):
+        if current in visited:
+            raise WorkerError("Circular Cura staging machine ancestry.")
+        visited.add(current)
+        path = definitions / (current + ".def.json")
+        if not path.resolve(strict=False).is_relative_to(root_resolved):
+            raise WorkerError("Unsafe Cura staging resource path.")
+        hashes[current] = _sha_file(path, _MAX_DEFINITION)
+        try:
+            parsed = json.loads(
+                path.read_text(encoding="utf-8-sig"),
+                object_pairs_hook=_unique_object,
+                parse_constant=_no_nonfinite,
+            )
+        except (ValueError, UnicodeError, OSError):
+            raise WorkerError("Malformed Cura staging definition.") from None
+        if (not isinstance(parsed, dict) or type(parsed.get("version")) is not int
+                or parsed["version"] != 2 or not isinstance(parsed.get("name"), str)):
+            raise WorkerError("Invalid Cura staging machine schema.")
+        parent = parsed.get("inherits")
+        if parent is None:
+            break
+        if not isinstance(parent, str) or not _IDENTIFIER.fullmatch(parent):
+            raise WorkerError("Unsafe Cura staging machine parent.")
+        current = parent
+    else:
+        raise WorkerError("Cura staging inheritance chain is too deep.")
+    for ident in visited:
+        if ident != machine_id:
+            parent_hashes[ident + ".def.json"] = hashes[ident]
+    manifest = {
+        "schema_version": 1,
+        "version": version,
+        "source": "Ultimaker/Cura",
+        "source_tag": version,
+        "engine_path": "CuraEngine",
+        "engine_sha256": binary_sha,
+        "resource_root": "resources",
+        "machine_definition": machine_id,
+        "definition_sha256": hashes[machine_id],
+        "parent_hashes": dict(sorted(parent_hashes.items())),
+    }
+    target = root / "runtime-manifest.json"
+    # Never overwrite another provenance contract. Fail closed on a preexisting
+    # file/symlink rather than accidentally endorsing an untrusted staged tree.
+    fd = None
+    try:
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
+            fd = None
+            json.dump(manifest, output, sort_keys=True, separators=(",", ":"))
+            output.write("\n")
+            output.flush()
+            os.fsync(output.fileno())
+        os.chmod(target, 0o444)
+    except OSError as exc:
+        if fd is not None:
+            os.close(fd)
+        raise WorkerError("Cannot safely create Cura staging manifest.") from exc
+    return target
