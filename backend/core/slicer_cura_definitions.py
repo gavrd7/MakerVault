@@ -17,6 +17,15 @@ class CuraDefinitionError(ValueError):
     """An unsupported or malformed Cura machine definition."""
 
 
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise CuraDefinitionError("Duplicate Cura definition property.")
+        result[key] = value
+    return result
+
+
 def parse_machine_definition(raw):
     """Parse a bounded Cura .def.json document without evaluating formulas."""
     if isinstance(raw, str):
@@ -24,7 +33,7 @@ def parse_machine_definition(raw):
     if not isinstance(raw, bytes) or not raw or len(raw) > MAX_DEFINITION_BYTES or b"\x00" in raw:
         raise CuraDefinitionError("Invalid or oversized Cura definition.")
     try:
-        value = json.loads(raw.decode("utf-8-sig"))
+        value = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_unique_object)
     except (UnicodeDecodeError, ValueError) as exc:
         raise CuraDefinitionError("Invalid Cura definition JSON.") from exc
     if not isinstance(value, dict) or value.get("version") != 2:
