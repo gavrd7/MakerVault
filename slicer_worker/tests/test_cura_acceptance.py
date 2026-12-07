@@ -34,7 +34,7 @@ class CuraAcceptanceTests(unittest.TestCase):
         self.assertEqual(options["settings"]["machine_extruder_count"], 1)
 
     @patch("slicer_worker.cura_acceptance.run_cura_offline")
-    @patch("slicer_worker.cura_acceptance.read_staged_cura_runtime")
+    @patch("slicer_worker.cura_acceptance.derive_cura_machine_contract")
     def test_multi_model_extruder_count_reaches_verified_worker(self, reader, run):
         reader.return_value = CuraStagingRuntime(
             version="5.14.0", binary=Path("/staging/CuraEngine"),
@@ -52,7 +52,7 @@ class CuraAcceptanceTests(unittest.TestCase):
         )
         self.assertEqual(result["models"], 2)
         self.assertEqual(result["extruders"], 2)
-        reader.assert_called_once_with(Path("/staging"), machine_id="ultimaker_s5")
+        reader.assert_called_once_with(Path("/staging"), "ultimaker_s5")
         self.assertEqual(run.call_args.kwargs["extruder_count"], 2)
         self.assertEqual(run.call_args.kwargs["extra_models"], (("model_1.stl", 1),))
         self.assertEqual(run.call_args.kwargs["settings"]["machine_extruder_count"], 2)
@@ -71,7 +71,7 @@ class CuraAcceptanceTests(unittest.TestCase):
                 _parse_mesh_assignments(bad)
 
     @patch("slicer_worker.cura_acceptance.run_cura_offline")
-    @patch("slicer_worker.cura_acceptance.read_staged_cura_runtime")
+    @patch("slicer_worker.cura_acceptance.derive_cura_machine_contract")
     def test_native_infill_walls_support_controls_are_bounded_and_forwarded(self, reader, run):
         reader.return_value = CuraStagingRuntime(
             version="5.14.0", binary=Path("/staging/CuraEngine"),

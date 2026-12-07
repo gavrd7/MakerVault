@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 
 from .cura_runtime_manifest import read_staged_cura_runtime
+from .cura_machine_profile import derive_cura_machine_contract
 from .cura_runner import run_cura_offline
 
 
@@ -61,7 +62,9 @@ def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
         settings["wall_line_count"] = wall_count
     if supports is not None:
         settings["support_enable"] = supports
-    runtime = read_staged_cura_runtime(Path(runtime_root), machine_id=machine_id)
+    runtime = (read_staged_cura_runtime(Path(runtime_root))
+               if machine_id is None else
+               derive_cura_machine_contract(Path(runtime_root), machine_id))
     result = run_cura_offline(
         runtime.binary,
         Path(scratch_root),
