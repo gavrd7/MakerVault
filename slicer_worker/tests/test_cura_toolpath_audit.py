@@ -1,0 +1,65 @@
+"""Real CuraEngine multi-tool evidence must distinguish motion from deposition."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
+from slicer_worker.runner import WorkerError
+
+
+class CuraToolpathAuditTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.file = Path(temp.name) / "output.gcode"
+
+    def _inspect(self, data):
+        self.file.write_bytes(data)
+        return inspect_cura_gcode_tools(self.file)
+
+    def test_absolute_extrusion_uses_distinct_native_tools(self):
+        result = self._inspect(
+            b"G90\nM82\nG92 E0\n"
+            b"G0 X0 Y0\nG1 X10 Y0 E1\nG1 X10 Y10 E2\n"
+            b"T1\nG92 E0\nG0 X35 Y0\nG1 X45 Y0 E1\n"
+        )
+        self.assertEqual(result["deposition_moves"], {0: 2, 1: 1})
+        self.assertEqual(result["tool_change_counts"], {1: 1})
+        self.assertGreater(result["deposition_bounds_xy"][1]["min"][0], 25)
+
+    def test_retract_and_prime_without_xy_do_not_count(self):
+        result = self._inspect(
+            b"G90\nM82\nG92 E0\n"
+            b"G1 X1 Y1 E1\nG1 E-1\nG1 E1\n"
+            b"G1 X2 Y1 E0\nG1 X3 Y1 E2\n"
+        )
+        self.assertEqual(result["deposition_moves"], {0: 2})
+
+    def test_relative_extrusion_and_xy_motion(self):
+        result = self._inspect(
+            b"G91\nM83\n"
+            b"G1 X10 Y0 E0.1\nG1 X0 Y10 E0.5\n"
+            b"G1 X10 Y0 E-2\nG1 X10 Y0 E0.2\n"
+        )
+        self.assertEqual(result["deposition_moves"], {0: 3})
+        self.assertEqual(result["deposition_bounds_xy"][0]["max"], [30, 10])
+
+    def test_comment_is_not_a_tool_command(self):
+        result = self._inspect(
+            b"; T1\nG0 X1 Y0\nG1 X2 Y0 E1 ;T1\nM104 T1 S210\n"
+        )
+        self.assertEqual(result["deposition_moves"], {0: 1})
+        self.assertEqual(result["tool_change_counts"], {})
+
+    def test_unsafe_tool_and_gcode_are_rejected(self):
+        for data in (b"T16\nG1 X2 Y2 E1\n", b"G1 XNaN Y1 E1\nG1 X5 Y5 E2\n",
+                     b"G1 X1 Y1 E1\n;evil\x00\n", b""):
+            with self.subTest(data=data), self.assertRaises(WorkerError):
+                self._inspect(data)
+
+    def test_symlink_path_is_refused(self):
+        original = self.file.with_name("original.gcode")
+        original.write_bytes(b"G1 X1 Y1 E1\n")
+        self.file.symlink_to(original)
+        with self.assertRaises(WorkerError):
+            inspect_cura_gcode_tools(self.file)
