@@ -68,12 +68,12 @@ class CuraArtworkSourceTests(SimpleTestCase):
         with self.assertRaises(CuraDefinitionError):
             resolve_verified_cura_artwork(self.metadata, self.files, invalid)
 
-    def test_mesh_only_is_not_procedural_fallback(self):
+    def test_mesh_only_keeps_procedural_background_until_mesh_rendering(self):
         files = {"meshes/Atom 3 bed.3mf": self.mesh}
         manifest = {"meshes/Atom 3 bed.3mf": sha256(self.mesh).hexdigest()}
         result = resolve_verified_cura_artwork(self.metadata, files, manifest)
         self.assertIsNone(result.texture_png)
-        self.assertFalse(result.fallback)
+        self.assertTrue(result.fallback)
 
     def test_hash_valid_but_invalid_native_mesh_is_rejected(self):
         files = dict(self.files)
