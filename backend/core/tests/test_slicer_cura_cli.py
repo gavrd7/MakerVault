@@ -13,7 +13,7 @@ class CuraCLIPlanTests(SimpleTestCase):
             extruder_count=2,
             settings={"layer_height": 0.2, "support_enable": True},
         )
-        self.assertEqual(args[:3], ("slice", "-j", "definitions/creality_test.def.json"))
+        self.assertEqual(args[:4], ("slice", "--force-read-parent", "-j", "definitions/creality_test.def.json"))
         self.assertIn("-e0", args)
         self.assertIn("-e1", args)
         self.assertEqual(args[-2:], ("-o", "output/plate.gcode"))
@@ -73,7 +73,7 @@ class CuraCLIPlanTests(SimpleTestCase):
         )
         self.assertEqual(
             args,
-            ("slice", "-j", "definitions/printer.def.json",
+            ("slice", "--force-read-parent", "-j", "definitions/printer.def.json",
              "-s", "layer_height=0.2",
              "-e0", "-s", "material_print_temperature=210",
              "-e1", "-s", "material_print_temperature=220",
