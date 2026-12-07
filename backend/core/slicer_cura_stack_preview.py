@@ -28,6 +28,7 @@ def preview_tool_stacks(files, machine, extruders, definitions, keys, quality,
     }
     if "fdmextruder" not in train_definitions and "fdmextruder" in definitions:
         train_definitions["fdmextruder"] = definitions["fdmextruder"]
+    # Preserve the original source selections for the native container loader.
     machine_metadata = resolve_machine_definition(machine.definition_id, definitions).get("metadata", {})
     result = []
     for index, train in extruders:
@@ -82,6 +83,10 @@ def preview_tool_stacks(files, machine, extruders, definitions, keys, quality,
         train_preview = preview_literal_settings(train, train_definitions, keys)
         result.append({
             "tool": index, "extruder_definition": train,
+            "source_selection": {
+                "material_path": path, "hotend": hotend,
+                "variant_path": variant_path,
+            },
             "machine_quality_values": dict(machine_preview.settings),
             "machine_quality_unresolved": machine_preview.unresolved,
             "extruder_values": dict(train_preview.settings),
