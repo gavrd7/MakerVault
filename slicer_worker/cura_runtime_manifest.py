@@ -35,7 +35,7 @@ class CuraStagingRuntime:
     library_hashes: dict | None = None
 
 
-def read_staged_cura_runtime(install_dir):
+def read_staged_cura_runtime(install_dir, *, machine_id=None):
     """Read one installer-owned immutable runtime contract, not user input.
 
     The root and manifest must be created by the trusted host-side installer.
@@ -44,7 +44,15 @@ def read_staged_cura_runtime(install_dir):
     root = Path(install_dir)
     if not root.is_absolute() or root.is_symlink() or not root.is_dir():
         raise WorkerError("Invalid staged Cura runtime root.")
-    manifest = root / "runtime-manifest.json"
+    if machine_id is not None:
+        if not isinstance(machine_id, str) or not _ID.fullmatch(machine_id):
+            raise WorkerError("Invalid selected Cura staging printer.")
+        directory = root / "runtime-manifests"
+        if directory.is_symlink() or not directory.is_dir():
+            raise WorkerError("Unsafe Cura per-printer staging directory.")
+        manifest = directory / (machine_id + ".json")
+    else:
+        manifest = root / "runtime-manifest.json"
     if manifest.is_symlink() or not manifest.is_file():
         raise WorkerError("Missing staged Cura runtime manifest.")
     if not 0 < manifest.stat().st_size <= _MAX_BYTES:
@@ -79,6 +87,8 @@ def read_staged_cura_runtime(install_dir):
                 or any(not isinstance(digest, str) or not _SHA.fullmatch(digest)
                        for digest in libs.values())):
             raise WorkerError("Malformed Cura library manifest.")
+    if machine_id is not None and item["machine_definition"] != machine_id:
+        raise WorkerError("Cura staging manifest printer identity mismatch.")
     parent_hashes = item["parent_hashes"]
     if (not isinstance(parent_hashes, dict) or len(parent_hashes) > _MAX_PARENTS
             or any(not isinstance(k, str) or not k.endswith(".def.json")
