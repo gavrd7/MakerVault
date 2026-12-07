@@ -20,6 +20,7 @@ from .runner import (
     MAX_NATIVE_SLICE_TIMEOUT_SECONDS, WorkerError, _output_path, _regular_file,
 )
 from .stl_validation import validate_stl, StlValidationError
+from .cura_gcode_audit import audit_cura_offline_gcode
 
 _MODEL = re.compile(r"^(?:input|model_[1-9][0-9]?)\.stl$")
 _DEFINITION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\.def\.json$")
@@ -192,17 +193,12 @@ def run_cura_offline(binary, workdir, resource_root, *,
         if proc.returncode != 0:
             raise WorkerError("CuraEngine offline slice failed.")
         output = _regular_file(scratch, "output.gcode", MAX_GCODE_BYTES)
-        with output.open("rb") as stream:
-            head = stream.read(min(output.stat().st_size, 65536))
-        if b"\x00" in head or not any(
-            line.lstrip().startswith((b"G0 ", b"G1 ", b"G0\t", b"G1\t"))
-            for line in head.splitlines()
-        ):
-            raise WorkerError("CuraEngine output does not resemble G-code.")
+        audit = audit_cura_offline_gcode(output)
         return {
             "status": "completed",
             "gcode_path": str(output),
             "bytes": output.stat().st_size,
+            "audit": audit,
         }
     except OSError as exc:
         raise WorkerError("Could not launch the approved CuraEngine fixture.") from exc
