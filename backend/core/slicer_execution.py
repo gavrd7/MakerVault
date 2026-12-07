@@ -2241,6 +2241,15 @@ def process_queued_job(job_id):
                     "Prusa multi-object fuzzy skin G-code did not preserve "
                     "the selected painted model and smooth neighbour."
                 ) from exc
+        # Physical metadata must not inherit thumbnail-only overrides.
+        from .slicer_display_colours import preserve_generated_filament_colours
+        if job.engine != "prusaslicer":
+            physical_colours = resolve_loaded_job_colours(
+                job, plate,
+                material_result["tool_bindings"] if material_result is not None else None,
+                len(material_result["filament_profiles"]) if material_result is not None else 1,
+                physical=True)
+            output = preserve_generated_filament_colours(output, physical_colours)
         stage = "validating and storing generated G-code"
         mesh_pngs = None
         try:
