@@ -204,3 +204,24 @@ class CuraRunnerTests(unittest.TestCase):
         ):
             with self.subTest(scoped=scoped), self.assertRaises(WorkerError):
                 self._command(extruder_count=2, extruder_settings=scoped)
+
+    @patch("slicer_worker.cura_runner.subprocess.Popen")
+    def test_machine_and_extruder_search_paths_remain_within_official_bundle(self, popen):
+        (self.resources / "extruders").mkdir()
+        def finish(*_args, **_kwargs):
+            (self.scratch / "output.gcode").write_bytes(b"G1 X10 Y10 E1\n")
+            return (None, None)
+        popen.return_value.communicate.side_effect = finish
+        popen.return_value.returncode = 0
+        run_cura_offline(self.binary, self.scratch, self.resources, **self.options)
+        self.assertEqual(
+            popen.call_args.kwargs["env"]["CURA_ENGINE_SEARCH_PATH"],
+            str(self.resources / "definitions") + ":" + str(self.resources / "extruders"),
+        )
+
+    def test_untrusted_extruder_search_path_is_rejected(self):
+        elsewhere = self.scratch / "external-extruders"
+        elsewhere.mkdir()
+        (self.resources / "extruders").symlink_to(elsewhere, target_is_directory=True)
+        with self.assertRaises(WorkerError):
+            run_cura_offline(self.binary, self.scratch, self.resources, **self.options)
