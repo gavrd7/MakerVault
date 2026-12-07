@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "../api";
 import { createSubmissionId } from "../utils/submissionId";
-import { findSlicedRequirement } from "../utils/gcodeMapping";
+import { buildCfsSelections, findSlicedRequirement } from "../utils/gcodeMapping";
 import { Modal } from "./Common";
 
 export default function PrinterStartGcodeModal({ printer, connection, canEdit, onConfigureMoonraker, onClose, onChanged, onSubmissionConfirmed, onSubmissionDispatched, initialAsset = null, initialAction = "upload" }) {
@@ -55,10 +55,7 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
     && !!selectedAnalysis && !selectedAnalysis.usage_confident;
   const sameMaterial = (left, right) => Boolean(left && right) && left.trim().toUpperCase() === right.trim().toUpperCase();
   const matches = (requirement, slot) => sameMaterial(requirement.material, slot.material);
-  const suggestedSlot = (requirement) => (cfs?.slots || []).find(slot =>
-    matches(requirement, slot) && requirement.color_hex &&
-    slot.color_hex?.toLowerCase() === requirement.color_hex.toLowerCase()
-  )?.label || "";
+  const cfsSelections = buildCfsSelections(requirements, cfs, cfsAssignments);
   const current = files.find(f => String(f.id) === String(assetId)) || (initialAsset && String(initialAsset.id) === String(assetId) ? initialAsset : null);
   const supervisedTestEligible = source === "makervault" &&
     typeof current?.creality_test_sha256 === "string" &&
@@ -247,12 +244,13 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
         : "Original slicer mapping is unavailable on this connection. Select compatible CFS slots instead.");
       return;
     }
-    const selections = requirements.map(r => ({
-      tool_index: r.tool_index, slot_label: cfsAssignments[r.tool_index] ?? suggestedSlot(r)
-    }));
+    const selections = cfsSelections;
     if (mappedCfs) {
       if (!selections.length || selections.some(item => !item.slot_label)) {
         setError("Select a loaded CFS slot for each filament actually used by this print."); return;
+      }
+      if (new Set(selections.map(item => item.slot_label)).size !== selections.length) {
+        setError("Select a different CFS slot for each used filament."); return;
       }
       for (const item of selections) {
         const required = findSlicedRequirement(requirements, item.tool_index);
@@ -430,9 +428,9 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
         </div>
         {source !== "new" && (source === "printer" ? !!remotePath : !!assetId) && ((checking || printerInspecting) ? <p>Reading sliced filament requirements…</p> : requirements.length ? <>
           <strong>Filaments used by this print</strong>
-          <p>Only tools with detected extrusion are listed. Choose the loaded filament to use for each tool; changing colour within the same material is allowed.</p>
+          <p>Only tools with detected extrusion are listed. A bay is suggested only for a unique material and colour match. You can choose a different colour of the same material.</p>
           {requirements.map(requirement => {
-            const chosen = cfsAssignments[requirement.tool_index] ?? suggestedSlot(requirement);
+            const chosen = findSlicedRequirement(cfsSelections, requirement.tool_index)?.slot_label ?? "";
             const selected = (cfs.slots || []).find(slot => slot.label === chosen);
             const materialMatch = selected && matches(requirement, selected);
             const colourMatch = materialMatch && !!requirement.color_hex && selected.color_hex?.toLowerCase() === requirement.color_hex.toLowerCase();

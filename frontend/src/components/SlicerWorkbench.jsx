@@ -693,8 +693,14 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       });
     return () => { active = false; };
   }, [form.engine, form.printer_profile_id]);
-  const bedTypes = nativePlate?.id === form.printer_profile_id
-    ? nativePlate?.plate?.bed_types : null;
+  const currentNativePlate = nativePlate?.id === form.printer_profile_id ? nativePlate?.plate : null;
+  const bedTypes = currentNativePlate?.bed_types;
+  const printerBedX = Number(selectedPrinter?.build_volume?.x);
+  const printerBedY = Number(selectedPrinter?.build_volume?.y);
+  const displayedPlate = customBed.enabled ? {size_mm: [Number(customBed.x), Number(customBed.y)]}
+    : ["available", "partial"].includes(currentNativePlate?.status) ? currentNativePlate
+    : printerBedX > 0 && printerBedY > 0 ? {...currentNativePlate, size_mm: [printerBedX, printerBedY]}
+    : currentNativePlate;
   const availablePlateOptions = plateOptions(form.engine, bedTypes);
   useEffect(() => {
     if (!bedTypes || availablePlateOptions.some(([key]) => key === form.plate)) return;
@@ -1490,13 +1496,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     // upstream candidate. Missing or unavailable assets never fail import.
     try {
       const payload = await apiFetch("/api/printing/slicer/profiles/" + profile.id + "/plate/");
-      const plate = payload.plate || {};
-      const URLs = [plate.artwork_url, plate.bed_model_url].filter(url =>
-        /^\/api\/printing\/slicer\/profiles\/[0-9a-f-]{36}\/(artwork|bed-model)\/$/i.test(String(url || "")));
-      await Promise.allSettled(URLs.map(url =>
-        fetch(url, { credentials: "same-origin" }).then(response => {
-          if (!response.ok) throw new Error("Native artwork is unavailable.");
-        })));
+      const url = payload.plate?.artwork_url;
+      if (/^\/api\/printing\/slicer\/profiles\/[0-9a-f-]{36}\/artwork\/$/i.test(String(url || "")))
+        await fetch(url, { credentials: "same-origin" });
     } catch {
       // The procedural MakerVault bed is always an acceptable offline fallback.
     }
@@ -1918,16 +1920,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       onPrimaryChange={id => update("input_asset_id", String(id))}
       onFilesUploaded={onFilesUploaded} defaultColor={selectedSpoolHex}
       onManualColorChange={instanceId => manuallyColouredModels.current.add(instanceId)}
-      plateType={form.plate}
-      plate={customBed.enabled ? { size_mm: [Number(customBed.x), Number(customBed.y)] }
-        : (nativePlate?.plate && ["available", "partial"].includes(nativePlate.plate.status) ? nativePlate.plate
-          : (Number(selectedPrinter?.build_volume?.x) > 0 && Number(selectedPrinter?.build_volume?.y) > 0
-            ? { size_mm: [Number(selectedPrinter.build_volume.x), Number(selectedPrinter.build_volume.y)],
-                artwork_url: nativePlate?.plate?.artwork_url || null,
-                artwork_source: nativePlate?.plate?.artwork_source || null,
-                artwork_rect: nativePlate?.plate?.artwork_rect || null,
-                bed_model_origin: nativePlate?.plate?.bed_model_origin || null,
-                bed_model_url: nativePlate?.plate?.bed_model_url || null } : null))}
+      plateType={form.plate} allowBundledArtwork={!customBed.enabled}
+      plate={displayedPlate}
       canEdit={canPrepare} busy={busy || loading} error={error} notice={notice}
       engine={form.engine + " " + form.engine_version} printer={selectedPrinter?.name}
       printerDetails={selectedPrinter} nozzleMm={form.nozzle_mm} plateType={form.plate}
@@ -2188,7 +2182,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     </div>
 
 
-    <SlicerPlateEditor key={workspaceEpoch} plateType={form.plate} allowBundledArtwork={!form.engine}
+    <SlicerPlateEditor key={workspaceEpoch} plateType={form.plate} allowBundledArtwork={!customBed.enabled}
       printerLabel={form.printer_preset || selectedPrinter?.model || selectedPrinter?.name || ""}
       plateLabel={plateLabel} onPlateLabelChange={setPlateLabel}
       files={stlFiles}
@@ -2199,15 +2193,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       defaultColor={selectedSpoolHex}
       onManualColorChange={instanceId => manuallyColouredModels.current.add(instanceId)}
       onPrimaryChange={id => update("input_asset_id", String(id))}
-      plate={customBed.enabled ? { size_mm: [Number(customBed.x), Number(customBed.y)] }
-        : (nativePlate?.plate && ["available", "partial"].includes(nativePlate.plate.status) ? nativePlate.plate
-        : (Number(selectedPrinter?.build_volume?.x) > 0 && Number(selectedPrinter?.build_volume?.y) > 0
-          ? { size_mm: [Number(selectedPrinter.build_volume.x), Number(selectedPrinter.build_volume.y)],
-                artwork_url: nativePlate?.plate?.artwork_url || null,
-                artwork_source: nativePlate?.plate?.artwork_source || null,
-                artwork_rect: nativePlate?.plate?.artwork_rect || null,
-                bed_model_origin: nativePlate?.plate?.bed_model_origin || null,
-                bed_model_url: nativePlate?.plate?.bed_model_url || null } : null))}
+      plate={displayedPlate}
       canEdit={canPrepare}
       onFilesUploaded={onFilesUploaded}
       footer={<>

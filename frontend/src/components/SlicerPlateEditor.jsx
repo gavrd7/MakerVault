@@ -13,6 +13,7 @@ import { plateExtentWarning, plateEnvelope, plateFootprintsOverlap, autoArrangeP
   measurementDistance, measurementCircle, measurementFormat,
   findFreeDuplicatePosition } from "./slicerPlateGeometry";
 import { nativeBedArtwork } from "./slicerNativePlateArt";
+import { loadPreferredBedArtwork } from "./slicerNativePlateMatcher.js";
 import {autoPrimeTowerPosition,towerFits} from "./slicerPrimeTower";
 import { detectMeshMeasurement, formatDetectedMeasurement } from "./slicerAutoMeasure";
 import { evaluateAutoOrient, AUTO_ORIENT_GOALS } from "./slicerAutoOrient";
@@ -355,6 +356,7 @@ export default function SlicerPlateEditor({
   const undersidePlateModeRef = useRef(undersidePlateMode);
   undersidePlateModeRef.current = undersidePlateMode;
   const [nativeArtworkError, setNativeArtworkError] = useState("");
+  const [nativeArtworkSource, setNativeArtworkSource] = useState("");
   const [showOrientationLabels, setShowOrientationLabels] = useState(false);
   const [showMachineLabel, setShowMachineLabel] = useState(false);
   const [showDimensionsLabel, setShowDimensionsLabel] = useState(false);
@@ -1788,6 +1790,8 @@ export default function SlicerPlateEditor({
     const bundledArtwork = (allowBundledArtwork ? nativeBedArtwork(printerLabel, bedX, bedY) : null);
     const artworkPath = showNativeArtwork
       ? (profileArtwork || bundledArtwork) : null;
+    setNativeArtworkSource("");
+    setNativeArtworkError("");
     const useMakerVaultBed = !artworkPath;
     // An official bed uses one stable, non-repeating surface. Drawing its
     // artwork on that same texture avoids coplanar z-fighting during orbit.
@@ -1831,7 +1835,8 @@ export default function SlicerPlateEditor({
       }),
     );
     scene.add(bed);
-    // Separate the printable sheet (Z=0) from the *underlying* machine bed.
+    // Use the same generated body for every slicer; native artwork is
+    // only a texture on the printable sheet at Z=0.
     // The supporting chassis extends beyond the print surface and has a
     // recessed top: no nearly-coplanar faces or interpenetrating rims.
     const plateDepth = Math.max(5, Math.min(9, Math.min(bedX, bedY) * 0.028));
@@ -1931,7 +1936,6 @@ export default function SlicerPlateEditor({
               rect[2] * canvas.width, rect[3] * canvas.height);
           } else context.drawImage(artworkImage, 0, 0, canvas.width, canvas.height);
           bedTexture.needsUpdate = true;
-          setNativeArtworkError("");
         } finally {
           URL.revokeObjectURL(blobUrl);
         }
@@ -1946,56 +1950,14 @@ export default function SlicerPlateEditor({
         }
         setNativeArtworkError("Official artwork is unavailable; displaying the MakerVault plate.");
       };
-      void loadArtwork(artworkPath).catch(() => {
-        if (disposed || controller.signal.aborted) return;
-        useProceduralFallback();
-      });
-    }
-    // The native STL is strictly decorative: never add it to the editable
-    // model collection or include it in slicing, collision or auto-arrange.
-    const nativeBedModelUrl = /^\/api\/printing\/slicer\/profiles\/[0-9a-f-]{36}\/bed-model\/$/i.test(
-      String(plate?.bed_model_url || "")
-    ) ? plate.bed_model_url : null;
-    let nativeBedMesh = null;
-    const nativeBedController = new AbortController();
-    if (showNativeArtwork && nativeBedModelUrl) {
-      fetch(nativeBedModelUrl, { credentials: "same-origin", signal: nativeBedController.signal })
-        .then(async response => {
-          if (!response.ok || Number(response.headers.get("Content-Length") || 0) > 4 * 1024 * 1024)
-            throw new Error("Native bed model unavailable.");
-          const raw = await response.arrayBuffer();
-          if (raw.byteLength > 4 * 1024 * 1024) throw new Error("Native bed model exceeds limit.");
-          return raw;
-        })
-        .then(raw => {
-          if (disposed) return;
-          const geometry = new STLLoader().parse(raw);
-          geometry.computeBoundingBox();
-          const bounds = geometry.boundingBox;
-          if (!bounds || bounds.isEmpty()) { geometry.dispose(); return; }
-          // Native STL coordinates are in machine space. Preserve XY and move
-          // the uppermost face below the actual printable surface at Z=0.
-          const size = new THREE.Vector3();
-          bounds.getSize(size);
-          if (size.x > bedX * 1.5 || size.y > bedY * 1.5 ||
-              !Number.isFinite(size.z) || size.z > 100) {
-            geometry.dispose();
-            return;
-          }
-          nativeBedMesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-            color: "#465968", metalness: 0.35, roughness: 0.78,
-            side: THREE.DoubleSide,
-          }));
-          // Elegoo/Anycubic upstream Bed3D::update_model_offset places
-          // the STL origin at the printable-area centre, not machine zero.
-          const centered = plate?.bed_model_origin === "center";
-          nativeBedMesh.position.set(centered ? 0 : -centerX, centered ? 0 : -centerY, -bounds.max.z - 0.55);
-          nativeBedMesh.userData.decorativeBed = true;
-          plateBody.visible = false;
-          plateRim.visible = false;
-          scene.add(nativeBedMesh);
-        })
-        .catch(() => { /* Missing/unavailable native bed mesh uses generated fallback geometry. */ });
+      void loadPreferredBedArtwork(profileArtwork, bundledArtwork, loadArtwork, controller.signal)
+        .then(source => {
+          if (disposed || controller.signal.aborted) return;
+          if (!source) return useProceduralFallback();
+          setNativeArtworkSource(source === "profile"
+            ? (plate?.artwork_source || "Imported official native profile")
+            : "OrcaSlicer v2.4.2 (AGPL-3.0)");
+        });
     }
     // Millimetre-accurate 10 mm minor / 50 mm major divisions. Clip grid
     // lines to the native polygon, rather than drawing an oversized square.
@@ -2995,15 +2957,14 @@ export default function SlicerPlateEditor({
     const observer = new ResizeObserver(resize);
     observer.observe(mount);
     resize();
-    // Both the generated bed and an optional native decorative STL must
-    // become translucent beneath the surface. Changing only the print sheet
-    // leaves the opaque chassis in front of the model from underneath.
+    // The whole generated bed becomes translucent below the surface, not
+    // just the print sheet that sits above the chassis.
     let lastBedAppearance = "";
     const updateBedAppearance = () => {
       const mode = undersidePlateModeRef.current;
       const translucent = mode === "transparent" ||
         (mode === "auto" && camera.position.z < -0.5);
-      const key = mode + ":" + translucent + ":" + Boolean(nativeBedMesh);
+      const key = mode + ":" + translucent;
       if (key === lastBedAppearance) return;
       lastBedAppearance = key;
       const setMaterial = (material, opacity) => {
@@ -3019,7 +2980,6 @@ export default function SlicerPlateEditor({
       setMaterials(bed, 0.22);
       setMaterials(plateBody, 0.12);
       setMaterials(plateRim, 0.18);
-      if (nativeBedMesh) setMaterials(nativeBedMesh, 0.12);
       // Reference grid and labels must not obscure the underside model.
       for (const line of gridLines) line.visible = !translucent;
       for (const mark of markings) mark.visible = !translucent;
@@ -3087,13 +3047,7 @@ export default function SlicerPlateEditor({
         mesh.geometry.dispose();
         mesh.material.dispose();
       }
-      nativeBedController.abort();
       artworkTextureController?.abort();
-      if (nativeBedMesh) {
-        scene.remove(nativeBedMesh);
-        nativeBedMesh.geometry.dispose();
-        nativeBedMesh.material.dispose();
-      }
       plateRim.geometry.dispose();
       plateRim.material.forEach(material => material.dispose());
       plateBody.geometry.dispose();
@@ -3118,7 +3072,7 @@ export default function SlicerPlateEditor({
       if (mount.contains(renderer.domElement)) mount.removeChild(renderer.domElement);
     };
   }, [bedX, bedY, plate?.polygon_mm, plate?.bounds_mm, plateType, printerLabel,
-    showNativeArtwork, showOrientationLabels, showMachineLabel, showDimensionsLabel, showAxisLabels, plate?.bed_model_url, plate?.artwork_url, plate?.bed_model_origin, plate?.artwork_rect, allowBundledArtwork]);
+    showNativeArtwork, showOrientationLabels, showMachineLabel, showDimensionsLabel, showAxisLabels, plate?.artwork_url, plate?.artwork_rect, plate?.artwork_source, allowBundledArtwork]);
 
   // Modifier meshes are non-printing, independently selectable region overlays.
   // World-space modifiers are scene siblings, never printable STL meshes.
@@ -3269,7 +3223,7 @@ export default function SlicerPlateEditor({
     }
     return () => { live = false; controller.abort(); };
   }, [objectKey, sourceFiles, bedX, bedY, plate?.polygon_mm, plate?.bounds_mm, plateType, printerLabel,
-    showNativeArtwork, showOrientationLabels, showMachineLabel, showDimensionsLabel, showAxisLabels, plate?.bed_model_url, plate?.artwork_url, plate?.bed_model_origin, plate?.artwork_rect, allowBundledArtwork]);
+    showNativeArtwork, showOrientationLabels, showMachineLabel, showDimensionsLabel, showAxisLabels, plate?.artwork_url, plate?.artwork_rect, plate?.artwork_source, allowBundledArtwork]);
 
   // Keep the visible Z band in sync with the number inputs, slider, model
   // selection and tool changes, even before the pointer enters the canvas.
@@ -4006,7 +3960,7 @@ export default function SlicerPlateEditor({
     <fieldset className="slicerPlateDisplayOptions">
       <legend>Build plate display</legend>
       <div className="slicerPlateDisplayOptionsRow">
-        {((allowBundledArtwork ? nativeBedArtwork(printerLabel, bedX, bedY) : null) || plate?.artwork_url || plate?.bed_model_url) && <label>
+        {((allowBundledArtwork ? nativeBedArtwork(printerLabel, bedX, bedY) : null) || plate?.artwork_url) && <label>
           <input type="checkbox" checked={showNativeArtwork}
             onChange={event => {
               setNativeArtworkError("");
@@ -4048,13 +4002,11 @@ export default function SlicerPlateEditor({
       </div>
     </fieldset>
     {showNativeArtwork && nativeArtworkError && <p role="status" className="integrationError">{nativeArtworkError}</p>}
-    {showNativeArtwork && !nativeArtworkError && (plate?.artwork_url || (allowBundledArtwork ? nativeBedArtwork(printerLabel, bedX, bedY) : null)) &&
-      !plate?.bed_model_url && <p className="slicerPlateHint">
-        Official surface artwork on a 3D plate. This printer profile does not provide
-        a manufacturer 3D bed model, so MakerVault generates the underlying plate geometry.
-      </p>}
-    <p className="slicerPlateHint"><strong>Selected surface:</strong> {PLATE_SURFACE[plateType]?.label || "Native default"} · Physical plate not detected. {!showNativeArtwork || !(plate?.artwork_url || plate?.bed_model_url || (allowBundledArtwork ? nativeBedArtwork(printerLabel, bedX, bedY) : null)) ? "MakerVault 3D build plate." : ""} {showNativeArtwork && !nativeArtworkError && (plate?.artwork_url || (allowBundledArtwork ? nativeBedArtwork(printerLabel, bedX, bedY) : null)) &&
-      <small>Native artwork: {plate?.artwork_url ? (plate.artwork_source || "Imported official native profile") : "OrcaSlicer v2.4.2 (AGPL-3.0)"}</small>}</p>
+    {showNativeArtwork && nativeArtworkSource && <p className="slicerPlateHint">
+      Official surface artwork on the standard MakerVault 3D build plate.
+    </p>}
+    <p className="slicerPlateHint"><strong>Selected surface:</strong> {PLATE_SURFACE[plateType]?.label || "Native default"} · Physical plate not detected. {!showNativeArtwork || !nativeArtworkSource ? "MakerVault 3D build plate." : ""} {showNativeArtwork && nativeArtworkSource &&
+      <small>Native artwork: {nativeArtworkSource}</small>}</p>
     {primeTowerEnabled && <section className="slicerPlateControlsGroup" aria-label="Prime tower placement">
        <strong>Prime tower placement</strong>
        <span className="slicerPlateHint">The translucent tower is a footprint estimate. Drag it on the plate, or enter its X/Y anchor (mm). Orca calculates final height and depth during slicing.</span>

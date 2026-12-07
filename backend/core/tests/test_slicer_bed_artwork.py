@@ -27,7 +27,7 @@ class SlicerBedArtworkTests(SimpleTestCase):
     @patch("core.slicer_bed_artwork._inspect_source")
     def test_rejects_unpinned_urls_and_path_traversal(self, inspect):
         for filename in ("../../bad.svg", "https://example.com/bad.svg",
-                         "javascript:bad.svg", "bad.png", "/var/unsafe/bad.svg"):
+                         "javascript:bad.svg", "bad.jpg", "/var/unsafe/bad.svg"):
             inspect.return_value = {"bed_texture": filename}
             self.assertIsNone(official_artwork_source(self.profile), filename)
         inspect.return_value = {"bed_texture": "valid.svg"}
@@ -67,10 +67,10 @@ class SlicerBedArtworkTests(SimpleTestCase):
     @patch("core.slicer_bed_artwork.resolved_native_profile")
     def test_creality_native_artwork_adapter(self, resolve):
         self.profile.engine = "crealityprint"
-        self.profile.engine_version = "7.3.0"
-        self.profile.provenance = "CrealityOfficial/CrealityPrint@v7.3.0/Creality/machine/K2.json"
+        self.profile.engine_version = "7.3.1"
+        self.profile.provenance = "CrealityOfficial/CrealityPrint@v7.3.1/Creality/machine/K2.json"
         resolve.return_value = b'{"bed_texture":"creality_k2.svg","bed_model":"creality_k2.stl"}'
-        self.assertIn("CrealityPrint/v7.3.0", official_artwork_source(self.profile)[0])
+        self.assertIn("CrealityPrint/v7.3.1", official_artwork_source(self.profile)[0])
         self.assertTrue(official_bed_model_source(self.profile)[0].endswith("/creality_k2.stl"))
 
     @patch("core.slicer_bed_artwork._inspect_source")
@@ -117,19 +117,19 @@ class SlicerBedArtworkTests(SimpleTestCase):
         data.return_value = {"type": "machine_model", "bed_texture": "bbl-3dp-logo.svg"}
         self.assertIn("bambulab/BambuStudio/v02.09.01.70", official_artwork_source(self.profile)[0])
         self.profile.engine = "prusaslicer"
-        self.profile.engine_version = "2.9.6"
-        self.profile.provenance = "prusa3d/PrusaSlicer@version_2.9.6/PrusaResearch/PrusaResearch.ini"
+        self.profile.engine_version = "2.9.7"
+        self.profile.provenance = "prusa3d/PrusaSlicer@version_2.9.7/PrusaResearch/PrusaResearch.ini"
         data.return_value = {"bed_texture": "mk3.svg", "bed_model": "mk3_bed.stl"}
-        self.assertIn("PrusaSlicer/version_2.9.6", official_artwork_source(self.profile)[0])
+        self.assertIn("PrusaSlicer/version_2.9.7", official_artwork_source(self.profile)[0])
         self.assertTrue(official_bed_model_source(self.profile)[0].endswith("/mk3_bed.stl"))
 
-    @patch("core.slicer_bed_artwork._owned_profile_data")
+    @patch("core.slicer_bed_artwork._inspect_source")
     def test_snapmaker_orca_source_is_pinned(self, data):
         self.profile.engine = "snapmakerorca"
-        self.profile.engine_version = "2.3.3"
-        self.profile.provenance = "Snapmaker/OrcaSlicer@v2.3.3/Snapmaker/machine/U1.json"
+        self.profile.engine_version = "2.4.1"
+        self.profile.provenance = "Snapmaker/OrcaSlicer@v2.4.1/Snapmaker/machine/U1.json"
         data.return_value = {"bed_texture": "u1.svg"}
-        self.assertIn("Snapmaker/OrcaSlicer/v2.3.3", official_artwork_source(self.profile)[0])
+        self.assertIn("Snapmaker/OrcaSlicer/v2.4.1", official_artwork_source(self.profile)[0])
 
     def test_svg_validation_rejects_active_content_and_external_resources(self):
         good = b'<svg xmlns="http://www.w3.org/2000/svg"><path d="M1 2" style="fill:#abc"/></svg>'
@@ -320,3 +320,82 @@ class SlicerBedArtworkTests(SimpleTestCase):
         _official_machine_model.cache_clear()
         self.addCleanup(_official_machine_model.cache_clear)
         self.assertTrue(official_artwork_source(self.profile)[0].endswith("/Afinia/bed.svg"))
+
+    @patch("core.slicer_bed_artwork._inspect_source")
+    def test_commit_pinned_orca_and_snapmaker_use_the_catalogue_release_ref(self, inspect):
+        inspect.return_value = {"bed_texture": "k2.svg"}
+        cases = [
+            ("orcaslicer", "2.5.3", "OrcaSlicer/OrcaSlicer",
+             "40c05129f566f3aef354ef4f9a6b3761fc678365", "Creality"),
+            ("snapmakerorca", "2.4.0", "Snapmaker/OrcaSlicer",
+             "b1831e5dcb464172de33783142425aafda834fbc", "Snapmaker"),
+        ]
+        for engine, version, repo, ref, vendor in cases:
+            with self.subTest(engine=engine):
+                self.profile.engine = engine
+                self.profile.engine_version = version
+                self.profile.provenance = f"{repo}@{ref}/{vendor}/machine/variant.json"
+                self.assertIn(f"/{repo}/{ref}/", official_artwork_source(self.profile)[0])
+                self.profile.provenance = f"{repo}@v{version}/{vendor}/machine/variant.json"
+                self.assertIsNone(official_artwork_source(self.profile))
+
+    @patch("core.slicer_bed_artwork._native_sections")
+    @patch("core.slicer_bed_artwork._owned_profile_data")
+    def test_prusa_flattened_machine_resolves_exact_vendor_model(self, data, sections):
+        self.profile.engine = "prusaslicer"
+        self.profile.engine_version = "2.9.7"
+        self.profile.provenance = "prusa3d/PrusaSlicer@version_2.9.7/Creality/Creality.ini"
+        data.return_value = {"printer_model": "K1"}
+        sections.return_value = {"printer_model:K1": {"bed_texture": "k1.svg"}}
+        self.assertTrue(official_artwork_source(self.profile)[0].endswith("/Creality/k1.svg"))
+        sections.assert_called_once_with("Creality", "2.9.7")
+
+    @patch("core.slicer_bed_artwork._official_machine_model")
+    @patch("core.slicer_bed_artwork._owned_profile_data")
+    def test_bambu_executable_machine_uses_vendor_model_metadata(self, data, model):
+        self.profile.engine = "bambustudio"
+        self.profile.engine_version = "02.09.01.70"
+        self.profile.provenance = "bambulab/BambuStudio@v02.09.01.70/BBL/machine/Bambu Lab X1 Carbon 0.4 nozzle.json"
+        data.return_value = {"type": "machine", "printer_model": "Bambu Lab X1 Carbon"}
+        model.return_value = {"bed_texture": "bbl-3dp-logo.svg"}
+        self.assertTrue(official_artwork_source(self.profile)[0].endswith("/BBL/bbl-3dp-logo.svg"))
+        model.assert_called_once_with("bambulab/BambuStudio", "v02.09.01.70", "BBL", "Bambu Lab X1 Carbon")
+
+    def test_bed_mesh_origin_follows_native_asset_conventions(self):
+        from core.slicer_bed_artwork import official_bed_model_origin
+        for engine in ("crealityprint", "orcaslicer", "bambustudio", "snapmakerorca",
+                       "prusaslicer", "elegooslicer", "anycubicslicernext"):
+            with self.subTest(engine=engine):
+                self.profile.engine = engine
+                self.assertEqual(official_bed_model_origin(self.profile, ("vendor/bed.stl", "cache")), "center")
+        for engine in ("crealityprint", "orcaslicer", "bambustudio"):
+            with self.subTest(engine=engine):
+                self.profile.engine = engine
+                self.assertEqual(
+                    official_bed_model_origin(self.profile, ("BBL/bbl-3dp-X1.stl", "cache")), "machine")
+
+    @patch("core.slicer_api.inspect_engine_plates", return_value={})
+    @patch("core.slicer_api.official_artwork_source", return_value=None)
+    @patch("core.slicer_api.official_bed_model_source")
+    @patch("core.slicer_api.SlicerProfile.objects.filter")
+    @patch("core.slicer_bed._inspect_source")
+    def test_creality_k2_api_centres_only_the_decorative_mesh(self, inspect, lookup, model, artwork, beds):
+        import json
+        from uuid import uuid4
+        from django.test import RequestFactory
+        from core.slicer_api import profile_plate
+
+        self.profile.pk = uuid4()
+        self.profile.engine = "crealityprint"
+        inspect.return_value = {"printable_area": "0x0,260x0,260x260,0x260", "printable_height": "260"}
+        lookup.return_value.select_related.return_value.first.return_value = self.profile
+        model.return_value = ("https://raw.githubusercontent.com/example/Creality K2_buildplate_model.stl", "cache")
+        request = RequestFactory().get("/plate/")
+        request.user = SimpleNamespace(is_authenticated=True)
+        response = profile_plate(request, self.profile.pk)
+        self.assertEqual(response.status_code, 200)
+        plate = json.loads(response.content)["plate"]
+        self.assertEqual(plate["bed_model_origin"], "center")
+        self.assertTrue(plate["bed_model_url"].endswith("/bed-model/"))
+        self.assertEqual(plate["polygon_mm"], [[0, 0], [260, 0], [260, 260], [0, 260]])
+        self.assertNotIn("artwork_url", plate)

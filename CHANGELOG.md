@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.7.8 — Slicer filament and bed preview hotfix
+
+- Preserve the selected filament colour in newly generated G-code metadata and print previews, including the Creality K2 case where black CR-ABS appeared orange. Thumbnail-only overrides do not change the filament used for print matching; existing G-code is not rewritten.
+- Suggest a CFS bay only when the material and colour uniquely match a fresh reading from the printer. Uncertain matches stay unassigned for manual review, and two tools cannot be submitted to the same bay.
+- Restore **Find official profiles** in the loaded-filament list and slot profile dialog across the seven integrated slicer engines. Search uses the selected engine and version.
+- Use the same MakerVault 3D bed body beneath manufacturer artwork when switching slicers, without changing printable dimensions or the slicing origin.
+
+See [PR #240](https://github.com/gavrd7/MakerVault/pull/240) and the [upgrade guide](docs/guide/administration/updates.md).
+
 ## v1.7.7 — Anycubic Slicer Next native integration
 
 - Integrate **Anycubic Slicer Next** into MakerVault's existing multi-engine workbench for software-verified offline slicing, with native printer/process/filament profile discovery, version-aware engine management, compatible bed artwork and procedural plate fallback. ([#227](https://github.com/gavrd7/MakerVault/pull/227))

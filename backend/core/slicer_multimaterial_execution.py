@@ -283,17 +283,20 @@ def prepare_creality_multistl(job, source_models):
 
 
 
-def creality_selected_tool_colours(source_models, tools):
+def creality_selected_tool_colours(source_models, tools, *, slot_colours=None):
     """Resolve display colours by logical tool, never by physical bay number.
 
     The caller must derive tools from verified slot_id bindings. This helper
     only prepares offline native 3MF colour metadata, not printer commands.
     """
+    from .slicer_display_colours import selected_slot_colour
+
     if (len(source_models) != len(tools) or set(tools) != {0, 1}):
         raise MaterialRoutingError("Creality colour palette needs two logical tools.")
     tool_colours = {}
     for (item, _raw), tool in zip(source_models, tools):
-        colour = item.get("color")
+        slot = item.get("material_slot") or {}
+        colour = selected_slot_colour(item.get("color"), slot.get("slot_id"), slot_colours)
         if (not isinstance(colour, str) or len(colour) != 7
                 or colour[0] != "#" or
                 any(ch not in "0123456789abcdefABCDEF" for ch in colour[1:])):
@@ -335,7 +338,8 @@ def _require_creality_two_material_single_nozzle(job, topology):
             "verified nozzle for the two-material project encoder.") from exc
 
 
-def prepare_creality_positioned_project(job, source_models, *, bed_width, bed_depth):
+def prepare_creality_positioned_project(job, source_models, *, bed_width, bed_depth,
+                                         slot_colours=None):
     """Prepare one painted or two independently assigned Creality 3MF objects.
 
     A single painted model must reference both physically assigned CFS slots,
@@ -343,6 +347,7 @@ def prepare_creality_positioned_project(job, source_models, *, bed_width, bed_de
     This produces test G-code, NOT proof of printed paint boundaries.
     """
     from .slicer_creality_project import build_creality_positioned_plate
+    from .slicer_display_colours import selected_slot_colour
     from .slicer_native_material_palette import native_colour_tool_maps
     from .slicer_native_resolution import resolved_native_profile
     from .slicer_variable_layers import orca_layer_config_ranges
@@ -388,9 +393,12 @@ def prepare_creality_positioned_project(job, source_models, *, bed_width, bed_de
         # Both native palette positions must be bound to an actual selected
         # printer slot. The object's base colour and the painted swatch must
         # not guess an unassigned physical bay from an RGB value.
-        colours = {tools[0]: objects[0].get("color")}
+        base = objects[0]
+        colours = {tools[0]: selected_slot_colour(
+            base.get("color"), base["material_slot"]["slot_id"], slot_colours)}
         for index, tool in colour_maps[0].items():
-            selected = painted_data["palette"][index]["color"]
+            swatch = painted_data["palette"][index]
+            selected = selected_slot_colour(swatch["color"], swatch["slot_id"], slot_colours)
             current = colours.setdefault(tool, selected)
             if (not isinstance(selected, str) or
                     not isinstance(current, str) or
@@ -404,7 +412,7 @@ def prepare_creality_positioned_project(job, source_models, *, bed_width, bed_de
             raise MaterialRoutingError("Creality painted colours require two valid selected filament colours.")
         tool_colours = tuple(colours[tool].upper() for tool in (0, 1))
     else:
-        tool_colours = creality_selected_tool_colours(source_models, tools)
+        tool_colours = creality_selected_tool_colours(source_models, tools, slot_colours=slot_colours)
     project_geometry = build_creality_positioned_plate(
         source_models, bed_width=bed_width, bed_depth=bed_depth, tool_ids=tools,
         colour_tool_maps=colour_maps if len(objects) == 1 else None)

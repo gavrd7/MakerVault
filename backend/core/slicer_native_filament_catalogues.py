@@ -4,9 +4,10 @@ Read-only candidate search. Each result retains its actual engine-native source
 vendor and is imported through the existing provenance-checked import path.
 """
 from concurrent.futures import ThreadPoolExecutor
+import re
 
 from .slicer_official_profiles import OfficialProfileError
-from .slicer_official_filter import is_internal_official_preset
+from .slicer_official_filter import fuzzy_name_match, is_internal_official_preset, profile_matches_printer
 from .slicer_filament_brand_filter import GENERIC_FILAMENT_BRAND, is_generic_filament_preset
 from .slicer_official_release_resolver import resolve_official_release
 
@@ -58,8 +59,39 @@ def native_filament_manufacturers(engine, version):
     return sorted(vendors, key=str.casefold)
 
 
+def rank_native_slot_filaments(rows, *, printer_model, product, material, manufacturer, engine=None):
+    """Rank candidates before truncation; never present other machines' explicit presets."""
+    if engine == "bambustudio":
+        # Upstream qualifies filament presets with short model IDs (for
+        # example BBL X1C), while the machine record says Bambu Lab X1 Carbon.
+        printer_model = re.sub(r"^bambu(?:lab| lab)?\s+", "", str(printer_model or ""), flags=re.I)
+        if printer_model.casefold() == "x1 carbon":
+            printer_model = "X1C"
+    ranked = []
+    for row in rows:
+        name, path = row["name"], row["sub_path"]
+        if is_internal_official_preset(name, path):
+            continue
+        title, separator, suffix = name.rpartition("@")
+        if not separator:
+            title = name
+        system = suffix.strip().casefold() == "system"
+        if not profile_matches_printer(title if system else name, "filament", printer_model):
+            continue
+        exact = fuzzy_name_match(title, product)
+        if not exact and (not material or not fuzzy_name_match(title, material)):
+            continue
+        manufacturer_match = fuzzy_name_match(title, manufacturer)
+        generic = is_generic_filament_preset(title)
+        priority = (not exact, not manufacturer_match, not generic,
+                    not bool(separator and not system), name.casefold(),
+                    row["vendor"].casefold(), path.casefold())
+        ranked.append((priority, row))
+    return [row for _, row in sorted(ranked, key=lambda entry: entry[0])]
+
+
 def search_native_filaments(engine, query="", *, brand="", version, offset=0,
-                            printer_model=None):
+                            printer_model=None, slot_material=None, slot_manufacturer=""):
     """Search every compatible upstream manifest without mixing native formats."""
     resolve_official_release(engine, version)
     if engine == "orcaslicer":
@@ -88,22 +120,30 @@ def search_native_filaments(engine, query="", *, brand="", version, offset=0,
     else:
         raise OfficialProfileError("Unsupported native filament engine.")
 
+    slot_search = slot_material is not None
+    # Use the product and material together, still rank before pagination.
+    terms = tuple(dict.fromkeys(term.strip() for term in (query, slot_material or "") if term.strip())) if slot_search else (query,)
+    provider_printer = None if slot_search else printer_model
+
     def collect(vendor):
         try:
             # Fetch the full upstream index by using the engine-native provider.
             # Individual providers paginate results at 40; walk bounded pages.
-            first = search(query, "filament", vendor, printer_model=printer_model,
-                           version=version, offset=0)
-            total = first["total_matches"]
-            if type(total) is not int or not 0 <= total <= 10000:
-                raise OfficialProfileError("Native filament catalogue exceeds its bounds.")
-            rows = list(first["profiles"])
-            for position in range(40, total, 40):
-                next_page = search(query, "filament", vendor,
-                                   printer_model=printer_model,
-                                   version=version, offset=position)
-                rows.extend(next_page["profiles"])
-            return vendor, rows, None
+            rows = {}
+            for term in terms:
+                first = search(term, "filament", vendor, printer_model=provider_printer,
+                               version=version, offset=0)
+                total = first["total_matches"]
+                if type(total) is not int or not 0 <= total <= 10000:
+                    raise OfficialProfileError("Native filament catalogue exceeds its bounds.")
+                candidates = list(first["profiles"])
+                for position in range(40, total, 40):
+                    next_page = search(term, "filament", vendor,
+                                       printer_model=provider_printer,
+                                       version=version, offset=position)
+                    candidates.extend(next_page["profiles"])
+                rows.update(((row["name"], row["sub_path"]), row) for row in candidates)
+            return vendor, list(rows.values()), None
         except OfficialProfileError as exc:
             return vendor, [], str(exc)
 
@@ -138,9 +178,14 @@ def search_native_filaments(engine, query="", *, brand="", version, offset=0,
         or library_brand or brand == "OrcaFilamentLibrary"
         or row["sub_path"].startswith("filament/" + brand + "/")
     ]
-    matches.sort(key=lambda row: (
-        row["name"].casefold(), row["vendor"].casefold(),
-        row["sub_path"].casefold()))
+    if slot_search:
+        matches = rank_native_slot_filaments(
+            matches, printer_model=printer_model, product=query,
+            material=slot_material, manufacturer=slot_manufacturer, engine=engine)
+    else:
+        matches.sort(key=lambda row: (
+            row["name"].casefold(), row["vendor"].casefold(),
+            row["sub_path"].casefold()))
     release = resolve_official_release(engine, version)
     return {
         "engine": engine, "engine_version": version, "kind": "filament",

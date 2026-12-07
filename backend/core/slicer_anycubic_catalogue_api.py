@@ -6,21 +6,55 @@ resources; browser requests never select a network host or filesystem root.
 import hashlib
 import json
 import re
+from uuid import UUID
 
 from django.core.files.base import ContentFile
 from django.db import transaction, IntegrityError
 from django.http import JsonResponse
 
-from .models import FileAsset, SlicerProfile
+from .models import FileAsset, Printer, SlicerProfile
 from .slicer_engine_installer_client import installer_request, EngineInstallerUnavailable
 from .slicer_anycubic_installed_profiles import (
     search_installed_anycubic, fetch_installed_anycubic_chain,
     AnycubicInstalledProfileError, SOURCE, installed_anycubic_vendors, VENDOR)
 from .slicer_profiles import inspect_native_profile, SlicerProfileError
+from .slicer_native_filament_catalogues import rank_native_slot_filaments
 
 
 def _error(message, status=400):
     return JsonResponse({"error": str(message)[:240]}, status=status)
+
+
+def _search_slot_filaments(version, printer, product, material, manufacturer, offset):
+    # Only consult the publisher's catalogue and relevant verified vendor indexes.
+    # Bound installer requests independently of the size of the native store.
+    vendors = installed_anycubic_vendors(version, "filament")
+    identities = {"anycubic", str(printer.manufacturer or "").strip().casefold(),
+                  manufacturer.strip().casefold()}
+    chosen = [v for v in dict.fromkeys(vendors) if v.casefold() in identities]
+    if not chosen and len(vendors) == 1:
+        chosen = vendors
+    terms = list(dict.fromkeys(term.strip() for term in (product, material) if term.strip()))
+    candidates = {}
+    valid_sources = 0
+    for vendor in chosen:
+        try:
+            for term in terms:
+                result = search_installed_anycubic(version, "filament", query=term, vendor=vendor)
+                for row in result["profiles"]:
+                    candidates[(vendor, row["sub_path"], row["name"])] = {**row, "vendor": vendor}
+            valid_sources += 1
+        except (AnycubicInstalledProfileError, EngineInstallerUnavailable):
+            continue
+    if chosen and not valid_sources:
+        raise AnycubicInstalledProfileError("Selected installed filament sources are unavailable.")
+    model = (printer.model or printer.name or "").strip()
+    ranked = rank_native_slot_filaments(candidates.values(), printer_model=model,
+                                        product=product, material=material, manufacturer=manufacturer)
+    return {"profiles": ranked[offset:offset + 40], "total_matches": len(ranked),
+            "engine": "anycubicslicernext", "engine_version": version, "kind": "filament",
+            "source": "installed-official-vendor-runtime", "import_status": "candidate_only",
+            "printer_model_filter": model}
 
 
 def installed_anycubic_profiles(request):
@@ -65,13 +99,28 @@ def installed_anycubic_profiles(request):
             page = int(page_value)
             if not 1 <= page <= 126:
                 raise AnycubicInstalledProfileError("Native preset page is outside the bounded index.")
-            result = search_installed_anycubic(version, kind,
-                query=request.GET.get("q", ""), offset=(page - 1) * 40, vendor=vendor)
+            query = request.GET.get("q", "")
+            if request.GET.get("slot_discovery") == "1":
+                try:
+                    printer_id = UUID(request.GET.get("printer_id", ""))
+                except ValueError:
+                    return _error("Slot profile discovery requires a selected printer.")
+                if kind != "filament" or request.GET.get("model") or len(query) > 80:
+                    return _error("Invalid slot filament search.")
+                printer = Printer.objects.filter(pk=printer_id, owner=request.user, is_active=True).first()
+                if not printer:
+                    return _error("Selected printer is not available to this account.", 404)
+                result = _search_slot_filaments(
+                    version, printer, query, request.GET.get("material", "")[:32],
+                    request.GET.get("manufacturer", "")[:80], (page - 1) * 40)
+            else:
+                result = search_installed_anycubic(version, kind, query=query,
+                                                   offset=(page - 1) * 40, vendor=vendor)
             result.update({
                 "vendor": vendor,
                 "page": page, "page_size": 40,
                 "total_pages": max(1, (result["total_matches"] + 39) // 40),
-                "printer_model_filter": request.GET.get("model", "")[:200],
+                "printer_model_filter": result.get("printer_model_filter", request.GET.get("model", "")[:200]),
             })
             return JsonResponse(result)
         except (EngineInstallerUnavailable, AnycubicInstalledProfileError,

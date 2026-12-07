@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import SlicerPlateEditor from "./SlicerPlateEditor";
 import {addVariableLayerBand} from "./slicerVariableLayers.js";
@@ -77,7 +77,7 @@ export default function SlicerPrepareWorkspace({
   processProfiles = [], onSelectProcessProfile, onResetProcessSettings,
   printerDetails, nozzleMm, selectedPlateType = "Native / profile default",
   localAssets = [], onLocalAssetsChange, onPlateIssuesChange, plateIssues = null,
-  validationRefreshKey = 0,
+  validationRefreshKey = 0, allowBundledArtwork = true,
 }) {
   const editorRef = useRef(null);
   const [sceneHeight, setSceneHeight] = useState(0);
@@ -428,10 +428,15 @@ export default function SlicerPrepareWorkspace({
   };
   const [suppressedSlotMatches, setSuppressedSlotMatches] = useState([]);
   const [slotImportBusy, setSlotImportBusy] = useState(false);
-  const currentPrinterIdRef = useRef(String(printerId || ""));
-  currentPrinterIdRef.current = String(printerId || "");
   const lookupEngine = String(engine).split(" ")[0];
   const lookupVersion = String(engine).split(" ").slice(1).join(" ");
+  const canSearchSlotProfiles = Boolean(printerId && lookupVersion && [
+    "orcaslicer", "crealityprint", "bambustudio", "prusaslicer",
+    "snapmakerorca", "elegooslicer", "anycubicslicernext",
+  ].includes(lookupEngine));
+  const slotProfileContext = useMemo(() => ({}), [printerId, lookupEngine, lookupVersion]);
+  const slotProfileContextRef = useRef(slotProfileContext);
+  slotProfileContextRef.current = slotProfileContext;
   // Selections are durable material preferences, not just this draft's
   // slot bindings. Never derive a native profile from a physical bay alone.
   const touchedSlotsRef = useRef(new Set());
@@ -478,6 +483,7 @@ export default function SlicerPrepareWorkspace({
   },[printerId,lookupEngine,lookupVersion,liveMaterials,filamentProfiles,onSlotFilamentProfilesChange]);
   const assignLoadedSlotProfile=async(slot,profileId)=>{
     const slotId=String(slot.id);
+    const context = slotProfileContext;
     touchedSlotsRef.current.add(slotId);
     const previous=slotFilamentProfiles.find(row=>String(row.slot_id)===slotId);
     onSlotFilamentProfilesChange?.(current=>[
@@ -491,10 +497,12 @@ export default function SlicerPrepareWorkspace({
         method:"POST",body:{printer_id:String(printerId),slot_id:slotId,
           engine:lookupEngine,version:lookupVersion,profile_id:profileId||null},
       });
+      if (slotProfileContextRef.current !== context) return false;
       setMaterialMessage(profileId?"Native filament preset remembered for "+slotName(slot)+"."
         :"Remembered native profile cleared for "+slotName(slot)+".");
       return true;
     } catch(err) {
+      if (slotProfileContextRef.current !== context) return false;
       // Never claim persistence on a failed write. Restore the previous
       // selection and surface a visible message with the real failure.
       onSlotFilamentProfilesChange?.(current=>[
@@ -509,18 +517,17 @@ export default function SlicerPrepareWorkspace({
   const slotMatch = slot => matchLoadedSlotProfiles(resolveSlotLibrarySpool(slot,spools).slot, filamentProfiles, {
     engine: lookupEngine, version: lookupVersion, printer: printerDetails,
   });
+  const officialSlotCandidateKey = row => JSON.stringify([row.vendor, row.sub_path, row.name]);
   const findOfficialSlotProfiles = async slot => {
     const id = String(slot.id);
-    const targetPrinterId = String(printerId || "");
+    const context = slotProfileContext;
+    if (!canSearchSlotProfiles || slotOfficialBusy || slotImportBusy) return;
     setSlotOfficialBusy(id);
     setSlotOfficialError("");
     setSlotOfficialResults(current => ({...current, [id]: []}));
     setSlotOfficialSelections(current => ({...current, [id]: ""}));
     setSlotOfficialSearched(current => ({...current, [id]: false}));
     try {
-      if (lookupEngine !== "orcaslicer") {
-        throw new Error("Direct slot profile search currently supports the pinned OrcaSlicer catalogue only.");
-      }
       const linked = resolveSlotLibrarySpool(slot,spools);
       const matchingSlot = linked.slot;
       const query = slotProfileSearchTerm(matchingSlot);
@@ -530,27 +537,29 @@ export default function SlicerPrepareWorkspace({
       const manufacturerCatalogue = /creality/i.test(printerBrand) ? "Creality"
         : /bambu/i.test(printerBrand) ? "BBL"
         : /elegoo/i.test(printerBrand) ? "Elegoo" : "";
-      const vendors = ["OrcaFilamentLibrary", ...(manufacturerCatalogue ? [manufacturerCatalogue] : [])];
+      const isOrca = lookupEngine === "orcaslicer";
+      const vendors = isOrca ? ["OrcaFilamentLibrary", ...(manufacturerCatalogue ? [manufacturerCatalogue] : [])] : [""];
       const searches = await Promise.allSettled(vendors.map(async vendor => {
         const params = new URLSearchParams({
-          engine: lookupEngine, version: lookupVersion, vendor,
+          engine: lookupEngine, version: lookupVersion,
           kind: "filament", q: query, printer_id: String(printerId),
           slot_discovery: "1", material: matchingSlot.material || "",
           manufacturer: matchingSlot.manufacturer || matchingSlot.brand || "",
         });
+        if (vendor) params.set("vendor", vendor);
         const result = await apiFetch("/api/printing/slicer/official-profiles/?" + params.toString());
-        return (result.profiles || []).map(profile => ({...profile, vendor}));
+        return (result.profiles || []).map(profile => ({...profile, vendor: profile.vendor || vendor}));
       }));
       const candidates = searches.filter(row => row.status === "fulfilled")
         .flatMap(row => row.value);
+      if (slotProfileContextRef.current !== context) return;
       if (!searches.some(row => row.status === "fulfilled")) {
-        throw new Error("The official filament catalogues could not be searched.");
+        throw searches[0]?.reason || new Error("The official filament catalogues could not be searched.");
       }
       // Candidate names can occur in multiple vendor catalogues.
       const distinct = new Map(candidates.map(profile =>
-        [profile.vendor + ":" + profile.sub_path, profile]));
-      if (currentPrinterIdRef.current !== targetPrinterId) return;
-      const shortlisted = [...distinct.values()].sort((a,b) => {
+        [officialSlotCandidateKey(profile), profile]));
+      const shortlisted = (isOrca ? [...distinct.values()].sort((a,b) => {
         // The selected printer's native/vendor preset appears before generic
         // @System candidates; internal @base candidates were already excluded.
         const priority = entry => {
@@ -561,19 +570,19 @@ export default function SlicerPrepareWorkspace({
           return (onPrinter ? 0 : 3) + (entry.vendor === manufacturerCatalogue ? 0 : 1);
         };
         return priority(a) - priority(b) || a.name.localeCompare(b.name);
-      }).slice(0, 80);
+      }) : [...distinct.values()]).slice(0, 80);
       setSlotOfficialResults(current => ({...current, [id]: shortlisted}));
       setSlotOfficialSearched(current => ({...current, [id]: true}));
     } catch (err) {
-      setSlotOfficialError(err.message || "Cannot search the official profile catalogue.");
+      if (slotProfileContextRef.current === context) setSlotOfficialError(err.message || "Cannot search the official profile catalogue.");
     } finally {
-      setSlotOfficialBusy("");
+      if (slotProfileContextRef.current === context) setSlotOfficialBusy("");
     }
   };
   const importOfficialSlotProfile = async (slot, candidate) => {
     if (!canEdit || slotImportBusy) return;
     if (!window.confirm("Import " + candidate.name + " for " + slotName(slot) + "?")) return;
-    const targetPrinterId = String(printerId || "");
+    const context = slotProfileContext;
     setSlotImportBusy(true);
     setSlotOfficialError("");
     try {
@@ -590,10 +599,12 @@ export default function SlicerPrepareWorkspace({
       // Return this exact profile to the parent's list immediately. The list
       // endpoint can be capped; reloading it alone must never hide a newly
       // imported preset just because it sorts after other installed parents.
+      if (slotProfileContextRef.current !== context) return;
       await onFilamentProfilesReload?.(imported);
-      if (currentPrinterIdRef.current !== targetPrinterId) return;
-      if(!await assignLoadedSlotProfile(slot,String(imported.id)))
+      if (slotProfileContextRef.current !== context) return;
+      if (!await assignLoadedSlotProfile(slot, String(imported.id)))
         throw new Error("The native profile was imported, but its material association could not be saved.");
+      if (slotProfileContextRef.current !== context) return;
       setSuppressedSlotMatches(current => current.filter(id => id !== String(slot.id)));
       setSlotOfficialResults(current => ({...current, [String(slot.id)]: []}));
       setSlotOfficialSelections(current => ({...current, [String(slot.id)]: ""}));
@@ -601,6 +612,7 @@ export default function SlicerPrepareWorkspace({
         ((slot.slot_index ?? 0) + 1) + " (" +
         Math.max(0, (result.parent_chain_length || 1) - 1) + " parent preset(s)).");
     } catch (err) {
+      if (slotProfileContextRef.current !== context) return;
       setSlotOfficialError(err.message || "Profile import failed.");
       setMaterialMessage("CRITICAL: The selected slot profile was not assigned. " +
         (err.message || "Check native preset import."));
@@ -610,7 +622,14 @@ export default function SlicerPrepareWorkspace({
   };
   const [materialRefreshing, setMaterialRefreshing] = useState(false);
   const [materialMessage, setMaterialMessage] = useState("Select Refresh to read current printer filament slots.");
-  useEffect(() => { setSuppressedSlotMatches([]); setSlotOfficialResults({}); setSlotOfficialSelections({}); setSlotOfficialSearched({}); }, [printerId]);
+  useEffect(() => {
+    setSuppressedSlotMatches([]);
+    setSlotOfficialResults({});
+    setSlotOfficialSelections({});
+    setSlotOfficialSearched({});
+    setSlotOfficialBusy("");
+    setSlotOfficialError("");
+  }, [slotProfileContext]);
   const requestRef = useRef(0);
   const previousSlotMaterialsRef = useRef(new Map());
   useEffect(()=>{previousSlotMaterialsRef.current.clear();},[printerId]);
@@ -2623,9 +2642,9 @@ export default function SlicerPrepareWorkspace({
                   </select>
                 </label>
               </div>}
-              {!profile && lookupEngine === "orcaslicer" && <div className="slicerSlotProfileSuggestions">
+              {!profile && canSearchSlotProfiles && <div className="slicerSlotProfileSuggestions">
                 {slotOfficialError && <small role="alert" className="formError">{slotOfficialError}</small>}
-                <button type="button" disabled={slotOfficialBusy === String(slot.id) || slotImportBusy || !canEdit}
+                <button type="button" disabled={Boolean(slotOfficialBusy) || slotImportBusy || busy || !canEdit}
                   onClick={() => findOfficialSlotProfiles(slot)}>
                   {slotOfficialBusy === String(slot.id) ? "Searching…" : "Find official profiles"}
                 </button>
@@ -2638,7 +2657,7 @@ export default function SlicerPrepareWorkspace({
                           ({...current,[String(slot.id)]:event.target.value}))}>
                         <option value="">Choose profile…</option>
                         {(slotOfficialResults[String(slot.id)] || []).map(row =>
-                          <option key={row.vendor+":"+row.sub_path} value={row.vendor+":"+row.sub_path}>
+                          <option key={officialSlotCandidateKey(row)} value={officialSlotCandidateKey(row)}>
                             {row.name} ({row.vendor})
                           </option>)}
                       </select>
@@ -2646,7 +2665,7 @@ export default function SlicerPrepareWorkspace({
                     <button type="button" disabled={slotImportBusy || !slotOfficialSelections[String(slot.id)]}
                       onClick={() => {
                         const selected=(slotOfficialResults[String(slot.id)] || []).find(row =>
-                          row.vendor+":"+row.sub_path === slotOfficialSelections[String(slot.id)]);
+                          officialSlotCandidateKey(row) === slotOfficialSelections[String(slot.id)]);
                         if (selected) importOfficialSlotProfile(slot,selected);
                       }}>Import & assign</button>
                   </>}
@@ -2707,10 +2726,10 @@ export default function SlicerPrepareWorkspace({
                     </option>)}
                   </select>
                 </label>
-                {!filamentProfiles.length&&<p className="projectUploadHint">No native filament presets are installed for this slicer engine and version. Find an official preset below.</p>}
-                {lookupEngine === "orcaslicer" && liveMaterials.filter(slot => String(slot.id) === editingSlotProfile).map(slot =>
+                {!filamentProfiles.length&&<p className="projectUploadHint">No native filament presets are installed for this slicer engine and version.{canSearchSlotProfiles ? " Find an official preset below." : ""}</p>}
+                {canSearchSlotProfiles && liveMaterials.filter(slot => String(slot.id) === editingSlotProfile).map(slot =>
                   <div key={slot.id} className="slicerSlotProfileSuggestions">
-                    <button type="button" disabled={!canEdit || busy || slotImportBusy || slotOfficialBusy === String(slot.id)}
+                    <button type="button" disabled={!canEdit || busy || slotImportBusy || Boolean(slotOfficialBusy)}
                       onClick={() => findOfficialSlotProfiles(slot)}>
                       {slotOfficialBusy === String(slot.id) ? "Searching…" : "Find official profiles"}
                     </button>
@@ -2723,7 +2742,7 @@ export default function SlicerPrepareWorkspace({
                             onChange={event => setSlotOfficialSelections(current => ({...current,[String(slot.id)]:event.target.value}))}>
                             <option value="">Choose official profile…</option>
                             {(slotOfficialResults[String(slot.id)] || []).map(row =>
-                              <option key={row.vendor+":"+row.sub_path} value={row.vendor+":"+row.sub_path}>
+                              <option key={officialSlotCandidateKey(row)} value={officialSlotCandidateKey(row)}>
                                 {row.name} ({row.vendor})
                               </option>)}
                           </select>
@@ -2731,7 +2750,7 @@ export default function SlicerPrepareWorkspace({
                         <button type="button" disabled={!canEdit || slotImportBusy || !slotOfficialSelections[String(slot.id)]}
                           onClick={() => {
                             const candidate = (slotOfficialResults[String(slot.id)] || []).find(row =>
-                              row.vendor+":"+row.sub_path === slotOfficialSelections[String(slot.id)]);
+                              officialSlotCandidateKey(row) === slotOfficialSelections[String(slot.id)]);
                             if (candidate) importOfficialSlotProfile(slot,candidate);
                           }}>
                           {slotImportBusy ? "Importing…" : "Import & assign"}
@@ -2882,7 +2901,7 @@ export default function SlicerPrepareWorkspace({
           onColourPaintError={setPaintError}
           onPrimaryChange={onPrimaryChange} onFilesUploaded={onFilesUploaded}
           onManualColorChange={onManualColorChange} defaultColor={defaultColor}
-          plate={plate} allowBundledArtwork={!activeEngine} plateType={plateType} plateLabel={plateLabel}
+          plate={plate} allowBundledArtwork={allowBundledArtwork} plateType={plateType} plateLabel={plateLabel}
           printerLabel={selectedProfiles?.printer || printerDetails?.model || printerDetails?.name || ""}
           onPlateLabelChange={onPlateLabelChange} canEdit={canEdit && !busy} toolMode={toolMode} selectedInstanceId={selectedId}
           autoOrientGoal={autoOrientGoal} autoOrientRequest={autoOrientRequest}

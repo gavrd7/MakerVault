@@ -29,3 +29,20 @@ export function nativeBedArtworkId(printerName, width, depth) {
     Math.abs(x - item.x) < 0.5 && Math.abs(y - item.y) < 0.5);
   return match?.id || null;
 }
+
+// Render the selected profile's vetted artwork first. The only bundled
+// fallback is an already matched physical printer model/size; other printers
+// fall through to the standard MakerVault 3D bed.
+export async function loadPreferredBedArtwork(profile, bundled, load, signal) {
+  for (const [source, url] of [["profile", profile], ["bundled", bundled]]) {
+    if (signal?.aborted) return null;
+    if (!url) continue;
+    try {
+      await load(url);
+      return signal?.aborted ? null : source;
+    } catch {
+      // Missing/corrupt artwork must never remove the interactive plate.
+    }
+  }
+  return null;
+}
