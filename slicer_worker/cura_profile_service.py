@@ -1,0 +1,163 @@
+"""Authenticated installer-side Cura profile preview from signed installed releases.
+
+Only the installer API may call this with the installer-owned store root.
+The response is read-only candidate metadata; it cannot install user profiles,
+set temperatures, activate Cura, slice models or submit G-code.
+"""
+import json
+from pathlib import Path
+import re
+
+from .cura_manifest_builder import _sha_file, _unique_object, _no_nonfinite
+from .cura_resource_manifest import read_cura_resource_manifest
+from .cura_version_store import list_qualified_cura_versions, read_qualified_cura_version
+from .runner import WorkerError
+
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")
+_QUERY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _./()+-]{0,99}$")
+_KINDS = frozenset(("printers", "materials", "instances"))
+_MACHINE_DEPTH = 12
+
+
+def _index_machine(runtime, manifest, machine_id, parsed, resolved):
+    if machine_id in resolved:
+        return resolved[machine_id]
+    current = machine_id
+    seen = set()
+    ancestry = []
+    for _ in range(_MACHINE_DEPTH):
+        if current in seen or not _ID.fullmatch(current):
+            raise WorkerError("Invalid Cura signed printer ancestry.")
+        seen.add(current)
+        item = parsed.get(current)
+        if item is None:
+            path = runtime / "resources" / "definitions" / (current + ".def.json")
+            expected = manifest.get("definitions/" + current + ".def.json")
+            if (not isinstance(expected, str) or path.is_symlink()
+                    or not path.is_file()
+                    or _sha_file(path, 1024 * 1024) != expected):
+                raise WorkerError("Cura printer definition is not source-bound.")
+            try:
+                item = json.loads(path.read_text(encoding="utf-8-sig"),
+                                  object_pairs_hook=_unique_object,
+                                  parse_constant=_no_nonfinite)
+            except (OSError, UnicodeError, ValueError):
+                raise WorkerError("Invalid Cura printer metadata.") from None
+            if (not isinstance(item, dict) or type(item.get("version")) is not int
+                    or item["version"] != 2 or not isinstance(item.get("name"), str)
+                    or not isinstance(item.get("metadata", {}), dict)):
+                raise WorkerError("Invalid Cura printer metadata schema.")
+            parsed[current] = item
+        ancestry.append(item)
+        parent = item.get("inherits")
+        if parent is None:
+            break
+        current = parent
+    else:
+        raise WorkerError("Cura printer metadata lineage exceeds limit.")
+    metadata = {}
+    for item in reversed(ancestry):
+        metadata.update(item.get("metadata", {}))
+    leaf = ancestry[0]
+    name = leaf["name"]
+    if not 0 < len(name) <= 200:
+        raise WorkerError("Cura machine display label is invalid.")
+    manufacturer = metadata.get("manufacturer", "Unknown")
+    if not isinstance(manufacturer, str) or len(manufacturer) > 200:
+        raise WorkerError("Cura manufacturer metadata is invalid.")
+    result = {
+        "definition_id": machine_id, "name": name,
+        "manufacturer": manufacturer,
+        "version": runtime.name, "status": "preview_only",
+    }
+    trains = metadata.get("machine_extruder_trains", {})
+    if not isinstance(trains, dict) or len(trains) > 32:
+        raise WorkerError("Cura native extruder metadata is invalid.")
+    if any(not isinstance(k, str) or not k.isdigit()
+           or not isinstance(v, str) or not _ID.fullmatch(v)
+           for k, v in trains.items()):
+        raise WorkerError("Cura native extruder topology is invalid.")
+    result["native_extruder_trains"] = len(trains)
+    # Never infer MMU/ACE/AMS logical material count from physical trains.
+    resolved[machine_id] = result
+    return result
+
+
+def read_installed_cura_profiles(engine_store, payload):
+    """Handle bounded preview-only selectors for authenticated installer IPC."""
+    if not isinstance(payload, dict) or payload.get("engine") != "cura":
+        raise WorkerError("Invalid Cura native catalogue request.")
+    root = Path(engine_store) / "cura-versions"
+    if payload.get("action") == "versions":
+        if set(payload) != {"engine", "action"}:
+            raise WorkerError("Invalid Cura version inventory request.")
+        return {"engine": "cura", "status": "preview_only",
+                "versions": list_qualified_cura_versions(root)}
+    if (payload.get("action") != "search"
+            or set(payload) != {"engine", "action", "version",
+                                "kind", "query", "offset", "limit"}):
+        raise WorkerError("Invalid Cura native catalogue selector.")
+    version = payload["version"]
+    kind = payload["kind"]
+    query = payload["query"]
+    offset = payload["offset"]
+    limit = payload["limit"]
+    if (kind not in _KINDS or not isinstance(query, str)
+            or len(query) > 100 or (query and not _QUERY.fullmatch(query))
+            or type(offset) is not int or not 0 <= offset <= 20000
+            or type(limit) is not int or not 1 <= limit <= 100):
+        raise WorkerError("Invalid Cura native search bounds.")
+    runtime, receipt = read_qualified_cura_version(root, version)
+    if not receipt["candidate_only"]:
+        raise WorkerError("Cura profile release is not a candidate.")
+    manifest = read_cura_resource_manifest(runtime, version)
+    if kind == "printers":
+        parsed = {}
+        resolved = {}
+        entries = []
+        for path in sorted(manifest):
+            if path.startswith("definitions/") and path.endswith(".def.json"):
+                machine_id = path[len("definitions/"):-len(".def.json")]
+                machine = _index_machine(runtime, manifest, machine_id, parsed, resolved)
+                if machine_id == "fdmprinter":
+                    continue
+                # Resolve visible metadata directly from the leaf and parent
+                # chain. An inherited visible=False remains hidden.
+                leaf = parsed[machine_id]
+                # A machine with explicit false is never published; a machine
+                # with missing visible is retained as candidate only when
+                # its nearest visible ancestor explicitly enables discovery.
+                vis = leaf.get("metadata", {}).get("visible")
+                if vis is not True:
+                    continue
+                entries.append(machine)
+        field = "definition_id"
+    else:
+        prefix = "materials/" if kind == "materials" else (
+            "quality/", "variants/", "intent/", "quality_changes/", "variant_buildplates/"
+        )
+        entries = [
+            {"resource_path": path, "version": version, "status": "preview_only"}
+            for path in manifest
+            if (path.startswith(prefix) if isinstance(prefix, str)
+                else path.startswith(prefix))
+        ]
+        field = "resource_path"
+    needle = query.casefold().strip()
+    matched = sorted(
+        (item for item in entries
+         if not needle or needle in " ".join(
+             str(item.get(key, "")) for key in
+             (("definition_id", "name", "manufacturer") if kind == "printers" else ("resource_path",))
+         ).casefold()),
+        key=lambda item: (item[field].casefold(), item[field]),
+    )
+    page = matched[offset:offset + limit]
+    end = offset + len(page)
+    return {
+        "engine": "cura", "version": version, "kind": kind,
+        "status": "preview_only", "candidate_only": True,
+        "items": page, "total": len(matched), "offset": offset,
+        "next_offset": end if end < len(matched) else None,
+        "source_receipt_sha256": receipt["source_receipt_sha256"],
+    }
