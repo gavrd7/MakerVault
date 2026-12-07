@@ -298,6 +298,45 @@ jobs:
           report.write_text(json.dumps(results, sort_keys=True))
           print("Native Cura settings effect:", json.dumps(results, sort_keys=True))
           PY
+      - name: Probe native cutting-mesh modifier against genuine Ender-3 G-code
+        id: cutting-mesh
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=/tmp/mv-cura/cutting-mesh
+          mkdir "$dir"
+          cp slicer_worker/fixtures/tetrahedron.stl "$dir/input.stl"
+          python3 - <<'PY'
+          from pathlib import Path
+          source=Path("slicer_worker/fixtures/tetrahedron.stl").read_text()
+          lines=[]
+          for line in source.splitlines():
+              tokens=line.split()
+              if len(tokens)==4 and tokens[0]=="vertex":
+                  lines.append("      vertex "+str(float(tokens[1])+4)+" "+tokens[2]+" "+tokens[3])
+              else:
+                  lines.append(line)
+          Path("/tmp/mv-cura/cutting-mesh/model_1.stl").write_text("\n".join(lines)+"\n")
+          PY
+          PYTHONPATH=. timeout 120s python3 -m slicer_worker.cura_acceptance \
+            --runtime /tmp/mv-cura/squashfs-root --machine creality_ender3 \
+            --scratch "$dir" --extra-mesh model_1.stl:0 \
+            --mesh-role model_1.stl:cutting_mesh \
+            | tee /tmp/mv-cura/native-cutting-mesh.json
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
+          report=json.loads(Path("/tmp/mv-cura/native-cutting-mesh.json").read_text())
+          evidence=inspect_cura_gcode_tools(Path("/tmp/mv-cura/cutting-mesh/output.gcode"))
+          Path("/tmp/mv-cura/native-cutting-tool-evidence.json").write_text(
+              json.dumps(evidence, sort_keys=True))
+          print("Native cutting-mesh result:", report["audit"], evidence)
+          # Real subtraction should not create deposition for a second
+          # independently printable tetrahedron.
+          assert 0 < report["audit"]["candidate_extrusions"] < 1600
+          PY
       - name: Diagnose native CuraEngine settings if staged slice fails
         if: ${{ steps.actual-slice.outcome == 'failure' }}
         shell: bash
@@ -353,6 +392,8 @@ jobs:
             /tmp/mv-cura/native-slice-four-tools.json
             /tmp/mv-cura/native-ace-tool-evidence.json
             /tmp/mv-cura/native-quality-controls.json
+            /tmp/mv-cura/native-cutting-mesh.json
+            /tmp/mv-cura/native-cutting-tool-evidence.json
             /tmp/mv-cura/native-cli.log
           if-no-files-found: warn
           retention-days: 14
