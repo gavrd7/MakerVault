@@ -135,3 +135,24 @@ class CuraManifestBuilderTests(unittest.TestCase):
             )
         with self.assertRaises(WorkerError):
             read_staged_cura_runtime(self.root, machine_id="fdmprinter")
+
+
+class CuraSealedMachineManifestTests(unittest.TestCase):
+    def test_per_printer_manifest_does_not_modify_signed_source_tree(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            definitions = root / "resources" / "definitions"
+            definitions.mkdir(parents=True)
+            (definitions / "fdmprinter.def.json").write_text(
+                '{"version":2,"name":"Base"}', encoding="utf-8",
+            )
+            engine = root / "CuraEngine"
+            engine.write_bytes(b"test fixture")
+            engine.chmod(0o500)
+            (root / "source-receipt.json").write_text("{}")
+            with self.assertRaisesRegex(WorkerError, "source-sealed"):
+                build_cura_staging_manifest(
+                    root, version="5.14.0", machine_id="fdmprinter",
+                    machine_manifest=True,
+                )
+            self.assertFalse((root / "runtime-manifests").exists())

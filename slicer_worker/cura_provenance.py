@@ -91,7 +91,20 @@ def _snapshot(root, version):
     if any(path.name not in allowed or path.is_symlink()
            for path in root.iterdir()):
         raise WorkerError("Unexpected file in minimal Cura runtime.")
-    return {"files": files, "resource_tree_sha256": _tree_digest(root / "resources")}
+    # Per-machine runtime manifests are executable configuration. Merely
+    # whitelisting their directory would allow a mutable file to redefine a
+    # printer while the signed source receipt still appears valid.
+    manifests = root / "runtime-manifests"
+    if manifests.is_symlink():
+        raise WorkerError("Unsafe Cura per-printer manifest directory.")
+    if manifests.exists() and not manifests.is_dir():
+        raise WorkerError("Invalid Cura per-printer manifest directory.")
+    manifest_tree = _tree_digest(manifests) if manifests.exists() else None
+    return {
+        "files": files,
+        "resource_tree_sha256": _tree_digest(root / "resources"),
+        "machine_manifest_tree_sha256": manifest_tree,
+    }
 
 
 def write_cura_source_receipt(root, *, version, appimage_sha256, signature_sha256):

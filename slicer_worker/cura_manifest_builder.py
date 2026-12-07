@@ -127,6 +127,11 @@ def build_cura_staging_manifest(root, *, version, machine_id, machine_manifest=F
             for name in REQUIRED_LIBRARIES
         }
     if machine_manifest:
+        # Source-sealed releases must remain immutable. Per-printer admission
+        # for an installed runtime requires a separate installer-owned receipt,
+        # not a new mutable file inside the signed release directory.
+        if (root / "source-receipt.json").exists() or (root / "source-receipt.json").is_symlink():
+            raise WorkerError("Cannot modify source-sealed Cura runtime manifests.")
         # One official release may support many different manufacturers and
         # profiles; avoid copying the whole signed runtime for every printer.
         directory = root / "runtime-manifests"
