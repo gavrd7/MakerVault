@@ -84,3 +84,23 @@ class CuraMaterialSettingsTests(SimpleTestCase):
         )
         with self.assertRaises(CuraDefinitionError):
             inspect_cura_material_settings(payload)
+
+    def test_hotend_match_is_distinct_from_machine_match(self):
+        for hotend, expected in (("AA 0.4", True), ("BB 0.8", False), (None, False)):
+            with self.subTest(hotend=hotend):
+                result = inspect_cura_material_settings(
+                    MATERIAL, manufacturer="Ultimaker B.V.",
+                    product="Ultimaker S5", hotend=hotend,
+                )
+                self.assertTrue(result.exact_machine_match)
+                self.assertEqual(result.exact_hotend_match, expected)
+                if not expected:
+                    self.assertNotIn("material_print_temperature", result.machine_values)
+
+    def test_hotend_without_machine_is_rejected(self):
+        with self.assertRaises(CuraDefinitionError):
+            inspect_cura_material_settings(MATERIAL, hotend="AA 0.4")
+
+    def test_oversized_material_numeric_token_rejected(self):
+        with self.assertRaises(CuraDefinitionError):
+            inspect_cura_material_settings(MATERIAL.replace(b">200<", b">" + b"0" * 200 + b"<"))
