@@ -145,3 +145,19 @@ class CuraLiteralSettingsTests(TestCase):
         result = preview_literal_settings("child", self.definitions,
                                           ["wall_line_count"], quality=quality)
         self.assertEqual(result.unresolved, ("wall_line_count",))
+
+    def test_boolean_quality_tokens_allow_surrounding_whitespace(self):
+        quality = {"definition": "child", "type": "quality",
+                   "values": {"support_enable": "  FALSE  "}}
+        result = preview_literal_settings("child", self.definitions,
+                                          ["support_enable"], quality=quality)
+        self.assertEqual(result.settings, {"support_enable": False})
+
+    def test_oversized_native_integer_remains_unresolved(self):
+        import json
+        definitions = {"base": json.dumps({"version": 2, "name": "Base",
+            "settings": {"wall_line_count": {"type": "int",
+                         "default_value": 10 ** 200}}}).encode()}
+        result = preview_literal_settings("base", definitions, ["wall_line_count"])
+        self.assertEqual(result.settings, {})
+        self.assertEqual(result.unresolved, ("wall_line_count",))
