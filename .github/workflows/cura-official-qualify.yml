@@ -85,10 +85,12 @@ jobs:
         run: |
           set -euo pipefail
           root=/tmp/mv-cura/squashfs-root
-          loader="$root/runtime/compat/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"
+          # CuraEngine needs GLIBC >= 2.38; the AppImage compatibility
+          # loader carries an older libc. Use the OS-owned modern loader,
+          # paired with the signature-verified application libraries.
+          loader=/lib64/ld-linux-x86-64.so.2
           test -x "$loader"
-          paths="$root:$root/runtime/compat/lib/x86_64-linux-gnu:$root/usr/lib/x86_64-linux-gnu"
-          timeout 30s "$loader" --library-path "$paths" "$root/CuraEngine" --help > /tmp/mv-cura/loader-help.txt 2>&1
+          timeout 30s "$loader" --library-path "$root" "$root/CuraEngine" --help > /tmp/mv-cura/loader-help.txt 2>&1
           test -s /tmp/mv-cura/loader-help.txt
       - name: Probe actual signed CuraEngine with staging manifest (diagnostic)
         id: actual-slice
