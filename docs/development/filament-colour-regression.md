@@ -13,3 +13,11 @@ Reported on Creality Print with K2: black CR-ABS assigned to CFS 1C, but submiss
 - Black ABS with orange native preset yields black metadata and correct matching to 1C; verify raw output and submission analysis, not only thumbnails.
 - Test single and multiple tools, nonconsecutive bays, missing colour keys, conflicting swatches and explicit overrides. Preserve material physics, extrusion commands, profile provenance and existing safety gates.
 - Do not claim native or physical validation without evidence. Existing saved G-code must not be silently recoloured from current live inventory.
+
+## Creality Print 7.3.1 offline regression
+
+Run `python scripts/check_creality_filament_colours.py /path/to/squashfs-root` with the extracted official 7.3.1 AppImage, verified against the SHA-256 pin in `.github/workflows/native-modifier-creality.yml`. This uses the normal Creality worker with a generated cube and the release's K2 0.4 mm, 0.20 mm Standard and CR-ABS presets. The fixture intentionally seeds the stale orange value.
+
+- Single tool: even after applying the black job-local preset, the pinned binary emitted orange for this fixture. The generated-comment correction yields logical T0 / ABS / black to the same analyser the print dialog uses. Executable lines were identical across both native slices and after the comment correction.
+- Two tools: the native Creality 3MF path produced black T0 and gold T1 in logical order for the fixture's non-consecutive bay references. Unused native palette entries were ignored by submission analysis.
+- No printer was contacted. Real CFS bay detection and physical print-start are not validated by this probe. Other native engines require their own fixtures; a passing shared test is not a claim of native validation.

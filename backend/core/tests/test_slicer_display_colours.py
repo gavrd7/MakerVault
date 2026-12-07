@@ -178,3 +178,18 @@ class DisplayColourTests(TestCase):
                          ("#000000", "#FF0000"))
         physical = resolve_job_colours(objects, bindings, 2, live, physical=True)
         self.assertEqual(physical, ("#000000", "#FADD4D"))
+
+    def test_display_and_physical_resolve_from_one_loaded_slot_snapshot(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from core.slicer_display_colours import resolve_loaded_job_palettes
+
+        job = SimpleNamespace(spool=None)
+        objects = [{"display_color_override": "#FF0000",
+                    "material_slot": {"slot_id": "1C"}}]
+        with patch("core.slicer_display_colours.loaded_slot_colours",
+                   return_value={"1C": "#000000"}) as snapshot:
+            self.assertEqual(resolve_loaded_job_palettes(job, objects),
+                             (("#FF0000",), ("#000000",)))
+        snapshot.assert_called_once_with(job)
