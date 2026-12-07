@@ -16,8 +16,9 @@ from .cura_runtime_manifest import read_staged_cura_runtime
 from .cura_runner import run_cura_offline
 
 
-def run_staged_acceptance(runtime_root, scratch_root, *, layer_height=0.2, timeout_seconds=300):
-    runtime = read_staged_cura_runtime(Path(runtime_root))
+def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
+                          layer_height=0.2, timeout_seconds=300):
+    runtime = read_staged_cura_runtime(Path(runtime_root), machine_id=machine_id)
     result = run_cura_offline(
         runtime.binary,
         Path(scratch_root),
@@ -45,11 +46,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Run a pinned staging CuraEngine slice")
     parser.add_argument("--runtime", required=True, type=Path)
     parser.add_argument("--scratch", required=True, type=Path)
+    parser.add_argument("--machine", help="Existing installer-pinned machine manifest ID")
     parser.add_argument("--layer-height", default=0.2, type=float)
     parser.add_argument("--timeout", default=300, type=int)
     arguments = parser.parse_args(argv)
     result = run_staged_acceptance(
         arguments.runtime, arguments.scratch,
+        machine_id=arguments.machine,
         layer_height=arguments.layer_height,
         timeout_seconds=arguments.timeout,
     )
