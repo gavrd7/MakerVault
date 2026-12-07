@@ -121,26 +121,42 @@ def prepare_official_cura_staging(*, version, appimage, signature,
         if completed.returncode != 0:
             raise WorkerError("Verified Cura AppImage extraction failed.")
         extracted = temp / "squashfs-root"
-        _verify_extracted_tree(extracted)
+        if extracted.is_symlink() or not extracted.is_dir():
+            raise WorkerError("Verified Cura AppImage has no extractable runtime.")
         binary = extracted / "CuraEngine"
         if (binary.is_symlink() or not binary.is_file()
                 or not os.access(binary, os.X_OK)):
             raise WorkerError("Verified Cura release has no native CuraEngine.")
-        for lib in REQUIRED_LIBRARIES:
-            hash_staged_cura_library(extracted, lib)
         resources = extracted / "share" / "cura" / "resources"
-        if resources.is_symlink() or not (resources / "definitions" / "fdmprinter.def.json").is_file():
+        if (resources.is_symlink() or not resources.is_dir()
+                or not (resources / "definitions" / "fdmprinter.def.json").is_file()):
             raise WorkerError("Cura release is missing official FDM profiles.")
-        # The existing worker contract expects resources/definitions to be a
-        # real directory, not a symlink. Only stage data from signed AppImage.
-        shutil.copytree(resources, extracted / "resources", symlinks=False)
+        # The full signed AppImage includes desktop/UI files and links to OS
+        # paths outside the package. They are NOT part of the native worker.
+        # Do not relax the worker's symlink policy to admit unrelated assets:
+        # build a minimal runtime from three precisely selected components.
+        _verify_extracted_tree(resources)
+        runtime = temp / "runtime"
+        runtime.mkdir(mode=0o700)
+        shutil.copy2(binary, runtime / "CuraEngine")
+        (runtime / "CuraEngine").chmod(0o500)
+        for lib in REQUIRED_LIBRARIES:
+            # hash_staged_cura_library rejects links outside the signed tree.
+            # Copy their actual signed contents, not upstream symlink aliases.
+            hash_staged_cura_library(extracted, lib)
+            shutil.copyfile((extracted / lib).resolve(strict=True), runtime / lib)
+            if hash_staged_cura_library(extracted, lib) != hash_staged_cura_library(runtime, lib):
+                raise WorkerError("Copied Cura library differs from its signed release.")
+        # Native printer resources must stay within their own verified subtree.
+        # Materialize safe contained links into regular files/directories.
+        shutil.copytree(resources, runtime / "resources", symlinks=False)
+        _verify_extracted_tree(runtime / "resources")
         build_cura_staging_manifest(
-            extracted, version=version, machine_id="fdmprinter",
+            runtime, version=version, machine_id="fdmprinter",
         )
         # No activation or engine registry changes: the installer must still
         # qualify this exact release/profile family and own the final publish.
-        image.unlink()
-        os.rename(extracted, target)
+        os.rename(runtime, target)
         return target
     finally:
         shutil.rmtree(temp, ignore_errors=True)
