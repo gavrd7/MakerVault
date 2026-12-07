@@ -10,7 +10,8 @@ HEX = re.compile(r"#[0-9a-fA-F]{6}\Z")
 
 
 def resolve_job_colours(objects, bindings=None, count=1, slot_colours=None,
-                        model_tools=None, paint_tools=None, spool_colour=None):
+                        model_tools=None, paint_tools=None, spool_colour=None,
+                        physical=False):
     """Resolve *logical* T0..Tn colours, never derive tools from RGB or bays.
 
     Per-tool precedence: explicit override, loaded printer filament, linked
@@ -36,7 +37,7 @@ def resolve_job_colours(objects, bindings=None, count=1, slot_colours=None,
                 index < len(model_tools) else
                 bindings.get(slot_id) if isinstance(bindings, dict) else
                 0 if count == 1 else None)
-        add(tool, item.get("display_color_override") or
+        add(tool, None if physical else item.get("display_color_override") or
             item.get("colour_override") or item.get("color_override"), 0)
         add(tool, slot_colours.get(slot_id), 1)
         if tool == 0:
@@ -62,7 +63,7 @@ def resolve_job_colours(objects, bindings=None, count=1, slot_colours=None,
                             if isinstance(paint_tools, dict)
                             else bindings.get(swatch_slot)
                             if isinstance(bindings, dict) else None)
-            add(painted_tool, swatch.get("colour_override") or
+            add(painted_tool, None if physical else swatch.get("colour_override") or
                 swatch.get("color_override"), 0)
             add(painted_tool, slot_colours.get(swatch_slot), 1)
             add(painted_tool, swatch.get("color"), 3)
@@ -138,7 +139,7 @@ def loaded_slot_colours(job):
 
 
 def resolve_loaded_job_colours(job, objects, bindings=None, count=1,
-                               model_tools=None, paint_tools=None):
+                               model_tools=None, paint_tools=None, physical=False):
     # The user's explicitly linked job spool may describe the base T0
     # material. It must never be copied to independently mapped tools.
     spool = getattr(job, "spool", None)
@@ -147,7 +148,7 @@ def resolve_loaded_job_colours(job, objects, bindings=None, count=1,
     return resolve_job_colours(
         objects, bindings, count, loaded_slot_colours(job),
         model_tools=model_tools, paint_tools=paint_tools,
-        spool_colour=spool_colour)
+        spool_colour=spool_colour, physical=physical)
 
 
 def preserve_generated_filament_colours(output, colours):
