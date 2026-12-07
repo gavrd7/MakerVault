@@ -96,9 +96,25 @@ def required_anycubic_native_features(project):
                             and next(iter(by_id[obj.get("id")])).tag == "metadata"
                             and next(iter(by_id[obj.get("id")])).get("key") == "extruder")
                            for obj in native_objects)
+                painted_tools = [
+                    {tri.get("paint_color") for tri in obj.iter(CORE_NS + "triangle")
+                     if tri.get("paint_color") is not None}
+                    for obj in native_objects
+                ]
+                base_tools = [
+                    next(iter(by_id[obj.get("id")])).get("value")
+                    for obj in native_objects
+                ] if bare else []
+                # The reviewed native fixture had two genuinely distinct
+                # colour palettes, with one seam-painted and one fuzzy-painted
+                # source. Shared paint tokens or identical base tools would
+                # not meet its independent four-tool deposition evidence.
                 two_model_semantics = (
-                    bare and painted(first, "paint_color")
-                    and painted(second, "paint_color")
+                    bare and len(set(base_tools)) == 2
+                    and all(isinstance(t, str) and t in ("1", "2", "3", "4")
+                            for t in base_tools)
+                    and all(painted_tools)
+                    and not (painted_tools[0] & painted_tools[1])
                     and painted(first, "paint_seam")
                     and not painted(second, "paint_seam")
                     and painted(second, "paint_fuzzy_skin")

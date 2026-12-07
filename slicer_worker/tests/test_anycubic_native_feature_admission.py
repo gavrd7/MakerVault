@@ -132,6 +132,24 @@ class AnycubicFutureNativeAdmissionTests(unittest.TestCase):
                 source["multi_painted_cube_project"](**kwargs))
             self.assertIn("combined_features", mutated)
             self.assertNotIn("two_model_painted_semantics", mutated)
+        with zipfile.ZipFile(io.BytesIO(project_bytes)) as archive:
+            members = {name: archive.read(name) for name in archive.namelist()}
+        model = ET.fromstring(members["3D/3dmodel.model"])
+        objects = list(model.iter(NS + "object"))
+        first_colour = next(t.get("paint_color") for t in
+                            objects[0].iter(NS + "triangle")
+                            if t.get("paint_color") is not None)
+        for face in objects[1].iter(NS + "triangle"):
+            if face.get("paint_color") is not None:
+                face.set("paint_color", first_colour)
+        members["3D/3dmodel.model"] = ET.tostring(model)
+        with io.BytesIO() as buffer:
+            with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+                for name, contents in members.items():
+                    archive.writestr(name, contents)
+            required = required_anycubic_native_features(buffer.getvalue())
+        self.assertIn("combined_features", required)
+        self.assertNotIn("two_model_painted_semantics", required)
 
     def test_corrupt_metadata_cannot_weaken_feature_requirements(self):
         for bad in (b"not 3mf", b"", b"x" * 100):
