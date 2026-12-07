@@ -174,7 +174,7 @@ jobs:
           assert report["models"] == 2 and report["extruders"] == 1
           assert report["audit"]["candidate_extrusions"] > 1010
           PY
-      - name: Probe native UltiMaker S5 two-extruder assignment
+      - name: Verify actual signed UltiMaker S5 tool changes and deposition
         id: two-extruders
         continue-on-error: true
         shell: bash
