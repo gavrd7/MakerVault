@@ -33,7 +33,7 @@ def preview_tool_stacks(files, machine, extruders, definitions, keys, quality,
     result = []
     for index, train in extruders:
         selection = selections.get(index, {})
-        if not isinstance(selection, dict) or set(selection) - {"material_path", "hotend", "variant_path"}:
+        if not isinstance(selection, dict) or set(selection) - {"material_path", "hotend", "variant_path", "quality_path"}:
             raise CuraDefinitionError("Invalid Cura tool material selection.")
         path = selection.get("material_path")
         hotend = selection.get("hotend")
@@ -80,12 +80,34 @@ def preview_tool_stacks(files, machine, extruders, definitions, keys, quality,
             variant = {"path": variant_path, "name": profile["name"],
                        "nozzle_diameter": diameter,
                        "raw_values": dict(profile["values"])}
+        tool_quality_path = selection.get("quality_path")
+        tool_quality = None
+        if tool_quality_path is not None:
+            if (not isinstance(tool_quality_path, str)
+                    or not tool_quality_path.startswith("quality/")
+                    or not tool_quality_path.endswith(".inst.cfg")
+                    or tool_quality_path not in files):
+                raise CuraDefinitionError("Selected Cura tool quality is unavailable.")
+            profile = parse_instance(files[tool_quality_path])
+            allowed = {machine.definition_id, train}
+            family = machine_metadata.get("quality_definition")
+            if isinstance(family, str) and family in definitions:
+                allowed.add(family)
+            if profile["type"] != "quality" or profile["definition"] not in allowed:
+                raise CuraDefinitionError("Cura tool quality does not match the selected printer.")
+            if quality is not None:
+                global_type = quality.get("metadata", {}).get("quality_type")
+                tool_type = profile["metadata"].get("quality_type")
+                if global_type and tool_type and global_type != tool_type:
+                    raise CuraDefinitionError("Cura tool and global quality types differ.")
+            tool_quality = {"path": tool_quality_path, "name": profile["name"],
+                            "raw_values": dict(profile["values"])}
         train_preview = preview_literal_settings(train, train_definitions, keys)
         result.append({
             "tool": index, "extruder_definition": train,
             "source_selection": {
                 "material_path": path, "hotend": hotend,
-                "variant_path": variant_path,
+                "variant_path": variant_path, "quality_path": tool_quality_path,
             },
             "machine_quality_values": dict(machine_preview.settings),
             "machine_quality_unresolved": machine_preview.unresolved,
@@ -93,6 +115,7 @@ def preview_tool_stacks(files, machine, extruders, definitions, keys, quality,
             "extruder_unresolved": train_preview.unresolved,
             "material": material,
             "variant": variant,
+            "tool_quality": tool_quality,
             "status": "preview_only",
         })
     return tuple(result)
