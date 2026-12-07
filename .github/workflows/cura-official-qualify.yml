@@ -120,6 +120,30 @@ jobs:
             --receipt-sha256 "$(cat /tmp/mv-cura/source-receipt-sha256.txt)" \
             --scratch-parent /tmp/mv-cura/baseline-scratch \
             | tee /tmp/mv-cura/minimal-runtime-baseline.json
+      - name: Diagnose failed minimal native runtime
+        if: ${{ failure() && steps.minimal-runtime-baseline.outcome == 'failure' }}
+        shell: bash
+        run: |
+          set -u
+          runtime="/tmp/mv-cura/installer-qualification/$CURA_VERSION"
+          full=/tmp/mv-cura/squashfs-root
+          loader=/lib64/ld-linux-x86-64.so.2
+          for root in "$runtime" "$full"; do
+            echo "Native dependencies for $root"
+            "$loader" --library-path "$root" --list "$root/CuraEngine" 2>&1
+          done | tee /tmp/mv-cura/minimal-loader-dependencies.txt
+          mkdir -p /tmp/mv-cura/minimal-diagnostics
+          cp slicer_worker/fixtures/tetrahedron.stl /tmp/mv-cura/minimal-diagnostics/input.stl
+          export CURA_ENGINE_SEARCH_PATH="$runtime/resources/definitions:$runtime/resources/extruders"
+          timeout 45s "$loader" --library-path "$runtime" "$runtime/CuraEngine" slice \
+            --force-read-parent -j "$runtime/resources/definitions/fdmprinter.def.json" \
+            -s machine_extruder_count=1 -s layer_height=0.2 \
+            -e0 -l /tmp/mv-cura/minimal-diagnostics/input.stl \
+            -o /tmp/mv-cura/minimal-diagnostics/output.gcode \
+            > /tmp/mv-cura/minimal-engine-diagnostics.txt 2>&1
+          echo "Native exit code: $?"
+          head -c 16384 /tmp/mv-cura/minimal-engine-diagnostics.txt
+          exit 0
       - name: Inspect actual signed Cura machine and quality catalogue
         id: real-profile-preview
         continue-on-error: true
@@ -489,6 +513,8 @@ jobs:
             /tmp/mv-cura/source-receipt.json
             /tmp/mv-cura/source-receipt-sha256.txt
             /tmp/mv-cura/minimal-runtime-baseline.json
+            /tmp/mv-cura/minimal-loader-dependencies.txt
+            /tmp/mv-cura/minimal-engine-diagnostics.txt
             /tmp/mv-cura/image-sha256.txt
             /tmp/mv-cura/engines.txt
             /tmp/mv-cura/engines-sha256.txt
