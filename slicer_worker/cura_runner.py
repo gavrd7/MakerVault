@@ -22,6 +22,7 @@ from .runner import (
 )
 from .stl_validation import validate_stl, StlValidationError
 from .cura_gcode_audit import audit_cura_offline_gcode
+from .cura_runtime_libraries import verify_staged_cura_libraries
 
 _MODEL = re.compile(r"^(?:input|model_[1-9][0-9]?)\.stl$")
 _DEFINITION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\.def\.json$")
@@ -120,7 +121,8 @@ def _regular_definition(resource_root, definition, expected_sha, parent_hashes=N
 def cura_offline_command(binary, workdir, resource_root, *,
                          definition, definition_sha256, binary_sha256,
                          settings=None, extra_models=(), extruder_count=1,
-                         parent_hashes=None, extruder_settings=None):
+                         parent_hashes=None, extruder_settings=None,
+                         loader_mode=None, library_hashes=None):
     """Prepare a single-model fixture command; does not execute anything.
 
     The expected hashes must originate from the installed, reviewed worker
@@ -172,7 +174,18 @@ def cura_offline_command(binary, workdir, resource_root, *,
     if "machine_extruder_count" in settings:
         if type(settings["machine_extruder_count"]) is not int or settings["machine_extruder_count"] != extruder_count:
             raise WorkerError("Cura machine extruder count does not match the fixture.")
-    command = [str(binary), "slice", "-j", str(definition_path)]
+    if loader_mode is None:
+        if library_hashes is not None:
+            raise WorkerError("Cura libraries require an explicit reviewed loader mode.")
+        command = [str(binary), "slice", "-j", str(definition_path)]
+    elif loader_mode == "system-elf":
+        # Cura 5.14 ships a relative PT_INTERP with an outdated compatibility
+        # libc. Invoke the pinned worker OS loader with only the verified
+        # signed-release application libs, never an arbitrary search path.
+        loader = verify_staged_cura_libraries(binary.parent, library_hashes)
+        command = [*loader, str(binary), "slice", "-j", str(definition_path)]
+    else:
+        raise WorkerError("Unsupported Cura runtime loader mode.")
     # Inherit Cura defaults from the checked machine definition; these
     # overrides are strictly literal and are not Cura/Uranium expressions.
     for key in sorted(settings):
@@ -211,6 +224,7 @@ def run_cura_offline(binary, workdir, resource_root, *,
                      definition, definition_sha256, binary_sha256,
                      settings=None, extra_models=(), extruder_count=1,
                      parent_hashes=None, extruder_settings=None,
+                     loader_mode=None, library_hashes=None,
                      timeout_seconds=DEFAULT_TIMEOUT_SECONDS):
     """Run only a manually provisioned, pinned CuraEngine offline fixture.
 
@@ -224,6 +238,7 @@ def run_cura_offline(binary, workdir, resource_root, *,
         definition_sha256=definition_sha256, binary_sha256=binary_sha256,
         settings=settings, extra_models=extra_models, extruder_count=extruder_count,
         parent_hashes=parent_hashes, extruder_settings=extruder_settings,
+        loader_mode=loader_mode, library_hashes=library_hashes,
     )
     scratch = Path(workdir)
     proc = None
