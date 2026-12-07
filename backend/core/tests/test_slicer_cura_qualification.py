@@ -1,6 +1,8 @@
 """Cross-manufacturer Cura preflight integration, entirely offline."""
 from hashlib import sha256
 from pathlib import Path
+from io import BytesIO
+from zipfile import ZipFile, ZIP_DEFLATED
 from tempfile import TemporaryDirectory
 
 from django.test import SimpleTestCase
@@ -98,7 +100,17 @@ class CuraQualificationTests(SimpleTestCase):
             )
 
     def test_official_mesh_manifest_is_selected_for_plate_preview(self):
-        mesh = b"verified native plate resource, not rendered"
+        output = BytesIO()
+        with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
+            archive.writestr("3D/3dmodel.model", (
+                '<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
+                '<resources><object id="1"><mesh><vertices>'
+                '<vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/>'
+                '<vertex x="0" y="10" z="0"/></vertices><triangles>'
+                '<triangle v1="0" v2="1" v3="2"/></triangles>'
+                '</mesh></object></resources></model>'
+            ))
+        mesh = output.getvalue()
         path = "meshes/creality_ender3.3mf"
         (self.root / "meshes").mkdir(exist_ok=True)
         (self.root / path).write_bytes(mesh)
