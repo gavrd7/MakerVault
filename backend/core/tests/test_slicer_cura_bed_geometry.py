@@ -75,3 +75,29 @@ class CuraBedGeometryTests(SimpleTestCase):
             inspect_cura_bed_mesh("plate.3mf", make_3mf(model=payload))
         with self.assertRaises(MeshInspectionError):
             inspect_cura_bed_mesh("plate.gcode", b"G1 X10 E1\n")
+
+    def test_second_3mf_mesh_cannot_reference_first_mesh_vertices(self):
+        # Global vertex counts are not valid 3MF local mesh indices.
+        second = (
+            b'<object id="2" type="model"><mesh><vertices>'
+            b'<vertex x="0" y="0" z="0"/></vertices>'
+            b'<triangles><triangle v1="0" v2="1" v3="2"/></triangles>'
+            b'</mesh></object>'
+        )
+        invalid = _MODEL.replace(b'</resources>', second + b'</resources>')
+        with self.assertRaises(MeshInspectionError):
+            inspect_cura_bed_mesh("bed.3mf", make_3mf(invalid))
+
+    def test_valid_independent_3mf_mesh_indices(self):
+        second = (
+            b'<object id="2" type="model"><mesh><vertices>'
+            b'<vertex x="0" y="0" z="0"/>'
+            b'<vertex x="5" y="0" z="0"/>'
+            b'<vertex x="0" y="5" z="0"/>'
+            b'</vertices><triangles><triangle v1="0" v2="1" v3="2"/>'
+            b'</triangles></mesh></object>'
+        )
+        valid = _MODEL.replace(b'</resources>', second + b'</resources>')
+        result = inspect_cura_bed_mesh("bed.3mf", make_3mf(valid))
+        self.assertEqual(result["vertices"], 6)
+        self.assertEqual(result["faces"], 2)
