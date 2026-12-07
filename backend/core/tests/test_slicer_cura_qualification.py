@@ -1,0 +1,96 @@
+"""Cross-manufacturer Cura preflight integration, entirely offline."""
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from django.test import SimpleTestCase
+
+from core.slicer_cura_definitions import CuraDefinitionError
+from core.slicer_cura_qualification import inspect_verified_cura_printer
+
+
+class CuraQualificationTests(SimpleTestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.files = {
+            "definitions/fdmprinter.def.json": (
+                b'{"version":2,"name":"Base","metadata":{"visible":false},'
+                b'"settings":{"general":{"type":"category","children":{'
+                b'"layer_height":{"type":"float","default_value":0.2},'
+                b'"support_enable":{"type":"bool","default_value":false}}}}}'
+            ),
+            "definitions/creality_base.def.json": (
+                b'{"version":2,"name":"Creality Base","inherits":"fdmprinter",'
+                b'"metadata":{"visible":false,"manufacturer":"Creality",'
+                b'"machine_extruder_trains":{"0":"creality_extruder"}}}'
+            ),
+            "definitions/creality_ender3.def.json": (
+                b'{"version":2,"name":"Ender-3","inherits":"creality_base",'
+                b'"metadata":{"visible":true,"quality_definition":"creality_base",'
+                b'"platform":"creality_ender3.3mf"}}'
+            ),
+            "extruders/creality_extruder.def.json": (
+                b'{"version":2,"name":"Creality extruder","inherits":"fdmextruder"}'
+            ),
+            "quality/creality/standard.inst.cfg": (
+                b'[general]\ndefinition = creality_base\nname = Standard\n'
+                b'[metadata]\ntype = quality\n[values]\nlayer_height = 0.16\n'
+            ),
+            "quality/anycubic/standard.inst.cfg": (
+                b'[general]\ndefinition = anycubic_kobra\nname = Standard\n'
+                b'[metadata]\ntype = quality\n[values]\nlayer_height = 0.2\n'
+            ),
+        }
+        self.manifest = {}
+        for name, value in self.files.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(value)
+            self.manifest[name] = sha256(value).hexdigest()
+
+    def _inspect(self, **options):
+        return inspect_verified_cura_printer(
+            self.root, self.manifest, "creality_ender3",
+            setting_keys=("layer_height", "support_enable"),
+            **options,
+        )
+
+    def test_family_quality_preview(self):
+        candidate = self._inspect(quality_path="quality/creality/standard.inst.cfg")
+        self.assertEqual(candidate.status, "preview_only")
+        self.assertEqual(candidate.manufacturer, "Creality")
+        self.assertEqual(candidate.extruders, ((0, "creality_extruder"),))
+        self.assertEqual(candidate.literal_settings, {
+            "layer_height": 0.16, "support_enable": False,
+        })
+        self.assertEqual(candidate.unresolved_settings, ())
+        self.assertEqual(candidate.artwork["platform"], "creality_ender3.3mf")
+        self.assertEqual(candidate.compatible_quality_paths,
+                         ("quality/creality/standard.inst.cfg",))
+
+    def test_no_quality_selected_keeps_machine_defaults(self):
+        candidate = self._inspect()
+        self.assertIsNone(candidate.quality_path)
+        self.assertEqual(candidate.literal_settings["layer_height"], 0.2)
+
+    def test_unrelated_quality_cannot_be_selected(self):
+        with self.assertRaises(CuraDefinitionError):
+            self._inspect(quality_path="quality/anycubic/standard.inst.cfg")
+        with self.assertRaises(CuraDefinitionError):
+            self._inspect(quality_path="../../etc/passwd")
+
+    def test_resource_tampering_rejected_before_catalogue(self):
+        (self.root / "definitions" / "creality_base.def.json").write_bytes(b"tampered")
+        with self.assertRaises(CuraDefinitionError):
+            self._inspect()
+
+    def test_missing_native_extruder_rejected(self):
+        manifest = dict(self.manifest)
+        del manifest["extruders/creality_extruder.def.json"]
+        with self.assertRaises(CuraDefinitionError):
+            inspect_verified_cura_printer(
+                self.root, manifest, "creality_ender3",
+                setting_keys=("layer_height",),
+            )
