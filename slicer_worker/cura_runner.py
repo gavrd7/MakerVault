@@ -39,7 +39,7 @@ _SIMPLE_SETTINGS = frozenset({
 
 
 def _checked_literal(key, value):
-    if key not in _SIMPLE_SETTINGS or not _SETTING.fullmatch(key):
+    if not isinstance(key, str) or key not in _SIMPLE_SETTINGS or not _SETTING.fullmatch(key):
         raise WorkerError("Unsupported Cura offline setting.")
     if type(value) is bool:
         literal = "true" if value else "false"
@@ -131,6 +131,11 @@ def cura_offline_command(binary, workdir, resource_root, *,
         settings = {}
     if not isinstance(settings, dict) or len(settings) > len(_SIMPLE_SETTINGS):
         raise WorkerError("Cura offline settings are invalid.")
+    if any(not isinstance(key, str) for key in settings):
+        raise WorkerError("Invalid Cura offline setting key.")
+    if "machine_extruder_count" in settings:
+        if type(settings["machine_extruder_count"]) is not int or settings["machine_extruder_count"] != extruder_count:
+            raise WorkerError("Cura machine extruder count does not match the fixture.")
     command = [str(binary), "slice", "-j", str(definition_path)]
     # Inherit Cura defaults from the checked machine definition; these
     # overrides are strictly literal and are not Cura/Uranium expressions.
