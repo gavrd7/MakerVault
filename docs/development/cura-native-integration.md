@@ -138,3 +138,38 @@ Cura's official `fdm_materials` package (separate from Cura's source resources, 
 For native bed artwork, the preflight now connects `images/` and `meshes/` resource digests to the selected machine. `slicer_cura_bed_geometry.py` performs bounded read-only inspection of official decorative STL, OBJ and 3MF models: it rejects unsupported paths, oversized files, corrupt ZIPs, extraction-expansion hazards, unsafe XML entities, non-finite mesh coordinates and invalid face indices. The only accepted 3MF asset is a bounded, single model part, and no member is extracted or executed. Hash correctness alone is not a reason to trust a mesh for rendering. **This is still not a complete native texture/3MF rendering and caching integration**; that work should connect the vetted resources to the shared `slicer_bed_artwork.py` renderer after normal engine/profile registration.
 
 The Cura CLI/Arcus runtime remains unverified by real slicing in this PR. These tests are offline foundational contracts, not merge or feature-parity acceptance.
+
+## Real signed Cura 5.14.0 runtime qualification and native feature evidence — December 7, 2026
+
+The operator-only workflow `.github/workflows/cura-official-qualify.yml` has now authenticated the **actual** UltiMaker Cura 5.14.0 Linux x64 AppImage against its detached GPG signature. Maintainer-documented signing fingerprint: `1889EAED2DB93BF7DFFB3CA6C1A1B91069C4AF59`. AppImage SHA-256: `988a2a67cce7ee7b9b9a843aad65ec4754d2ceb0a72e70eeaf884b995b75990f`. CuraEngine executable SHA-256: `30e5f0270ce176e315cfef005614dee8515b9d4be576129de159bd4ea8acce21`. The distro is extracted only after signature validation.
+
+The official binary has a relative ELF interpreter and bundles its own application libraries. The AppImage compatibility loader has insufficient glibc symbols for its CuraEngine on the hosted test environment. The verified solution is to launch CuraEngine through the worker OS's ELF loader (`/lib64/ld-linux-x86-64.so.2`) with an **exact hash-verified directory of the signed package application libraries**. `slicer_worker/cura_runtime_libraries.py`, `cura_manifest_builder.py`, `cura_runtime_manifest.py` and `cura_runner.py` implement the staging contract and verification. This is still test-only; it is not a general-purpose loader override, user URL, or integrated production installer.
+
+Native CuraEngine CLI `--force-read-parent` before the official machine `-j` definition is required to recover non-leaf defaults (initial failure `roofing_layer_count`). The worker now loads inherited machine definitions, official extruder definitions, and explicitly scoped per-extruder/per-mesh settings. One signed installation can use distinct immutable `runtime-manifests/<machine>.json` files rather than copying a 371 MB AppImage for each printer. A real native engine was tested successfully as follows:
+
+| Official Cura 5.14 definition/test | G-code bytes | Candidate extrusion moves | Evidence |
+| --- | ---: | ---: | --- |
+| `fdmprinter`, one object | 47,179 | 1,006 | Real G-code |
+| `creality_ender3`, one object | 51,342 | 1,010 | Real G-code |
+| `anycubic_kobra`, one object | 50,634 | 1,008 | Real G-code |
+| `creality_ender3`, two separate objects | 108,118 | 2,021 | More deposition than one object |
+| `ultimaker_s5`, two objects/two tools | 104,488 | 2,011 | Tool 0: 1,005, tool 1: 1,006 positive-E deposition moves, distinct XY bounds and T commands |
+| `anycubic_kobra3v2_ACE_PRO`, four objects/four tools | 204,628 | 4,024 | Four distinct tool regions, tool 0: 1,006, tool 1: 1,005, tool 2: 1,007, tool 3: 1,006 positive-E deposition moves |
+
+Actual `infill_sparse_density` and `wall_line_count` changes using the Ender-3 definition produced distinctly different native G-code hashes and deposition counts (combined minimal vs dense settings) and passed the same bounded audit. The operator-only acceptance command now exposes bounded `--layer-height`, `--infill-density`, `--wall-count` and `--supports` values. Independent per-control semantic validation and full setting-stack range/metadata resolution are **not** yet complete.
+
+CuraEngine's actual per-mesh `-s` transport can accept restricted nonprinting roles. The bounded experimental worker option `mesh_settings` and operator-only `--mesh-role model_N.stl:cutting_mesh` demonstrated a partially overlapping native cutter in an Ender-3 software fixture: 72,583 bytes and 1,344 candidate extrusion moves, as compared with 51,342 bytes/1,010 for the plain one-object fixture and 108,118 bytes/2,021 for two independent objects. This supports native modifier CLI admission but **does not yet prove exact subtractive footprints**, multiple overlapping cutters or mixed support/infill modifiers. A footprint-level verified semantic test is required before lifting restrictions.
+
+The `slicer_worker/cura_toolpath_audit.py` inspector differentiates actual positive-E XY deposition by native T tool (including relative/absolute positioning and extrusion), rather than assuming that requested extruder slots were used. Its output is verification evidence, not printer-safe G-code approval.
+
+**Main branch synchronisation:** the development branch was merged normally with current `main` after GitHub showed 840 main-branch commits ahead of the original branch point. The clean merge brought the Cura PR to zero commits behind `main`; the temporary sync workflow was subsequently removed. Shared main fixes have precedence. Full current-main regression checks must pass before later merge consideration.
+
+### Major remaining merge blockers
+
+1. Integrate authenticated source, version discovery, asset signature/key policy and verified binary/library/resource manifests into the **existing MakerVault multi-version engine installer** and compatibility gate, preserving all existing engines.
+2. Integrate Cura profile/material/quality/variant resolution and normal native printer profile discovery into the authenticated MakerVault API and UI, with robust Cura/Uranium expression, validation, and reviewed machine G-code handling.
+3. Complete the Cura Arcus scene/UV painting adapter (colour, seam, support), true negative-volume/infill modifier semantics, variable layers, prime tower and mixed feature qualification; do not treat a single passing CLI native modifier probe as full feature parity.
+4. Connect and cache versioned official bed art through MakerVault's shared artwork renderer, with safe mesh rendering/procedural fallback and provenance/attribution.
+5. Integrate normal worker job scheduling, budget/admission, Library/editor controls and gated printer submission, with native G-code deposition/bounds and regression qualification. Hardware validation remains a later explicit step for available printers.
+
+Cura remains **disabled** in the normal engine registry, installer, authenticated HTTP worker and UI; production slicing/printing has not been enabled.
