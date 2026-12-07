@@ -51,9 +51,13 @@ def _verify_extracted_tree(root):
             raise WorkerError("Cura official bundle has too many entries.")
         if item.is_symlink():
             try:
-                final = item.resolve(strict=True)
+                # The official AppImage may contain optional links whose
+                # targets are absent from this specific distribution. They
+                # must stay inside the signed tree; required runtime paths
+                # are independently checked for existence and exact hashes.
+                final = item.resolve(strict=False)
             except (OSError, RuntimeError):
-                raise WorkerError("Broken Cura bundled runtime symlink.") from None
+                raise WorkerError("Cyclic Cura bundled runtime symlink.") from None
             if not final.is_relative_to(canonical):
                 raise WorkerError("Cura runtime symlink escapes its verified release.")
         elif item.is_file():
