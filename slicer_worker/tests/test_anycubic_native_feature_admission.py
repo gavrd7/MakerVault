@@ -127,11 +127,16 @@ class AnycubicFutureNativeAdmissionTests(unittest.TestCase):
             "single_material_gcode", "multi_material_gcode",
             "colour_painting", "seam_painting", "fuzzy_painting",
             "two_model_painted_semantics"}))
-        for kwargs in ({"layers": True}, {"layers": True, "independent": True}):
-            mutated = required_anycubic_native_features(
-                source["multi_painted_cube_project"](**kwargs))
-            self.assertIn("combined_features", mutated)
-            self.assertNotIn("two_model_painted_semantics", mutated)
+        matching = required_anycubic_native_features(
+            source["multi_painted_cube_project"](layers=True, independent=False))
+        self.assertIn("two_model_painted_shared_layers", matching)
+        self.assertNotIn("two_model_painted_semantics", matching)
+        self.assertNotIn("combined_features", matching)
+        independent = required_anycubic_native_features(
+            source["multi_painted_cube_project"](layers=True, independent=True))
+        self.assertIn("combined_features", independent)
+        self.assertNotIn("two_model_painted_semantics", independent)
+        self.assertNotIn("two_model_painted_shared_layers", independent)
         with zipfile.ZipFile(io.BytesIO(project_bytes)) as archive:
             members = {name: archive.read(name) for name in archive.namelist()}
         model = ET.fromstring(members["3D/3dmodel.model"])

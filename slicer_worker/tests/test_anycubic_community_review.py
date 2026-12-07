@@ -62,6 +62,7 @@ class CommunityOfflineReviewTests(unittest.TestCase):
         self.assertEqual(receipt["features"]["printer_submission"], "not_tested")
         self.assertEqual(receipt["features"]["semantic_paint_combinations"], "passed")
         self.assertEqual(receipt["features"]["two_model_painted_semantics"], "passed")
+        self.assertEqual(receipt["features"]["two_model_painted_shared_layers"], "passed")
         self.assertFalse(receipt["complete_feature_parity"])
 
     def test_any_source_or_artifact_change_revokes_review(self):
