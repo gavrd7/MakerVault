@@ -35,7 +35,6 @@ class CuraInstalledCatalogueTests(SimpleTestCase):
                 b'<fdmmaterial xmlns="http://www.ultimaker.com/material">'
                 b'<metadata><name><brand>Toy</brand><material>PLA</material>'
                 b'</name><GUID>toy-guid</GUID></metadata></fdmmaterial>',
-            "images/cura_toy.png": b"test-bytes",
         }
         for path, raw in files.items():
             candidate = self.root / "resources" / path
@@ -79,7 +78,7 @@ class CuraInstalledCatalogueTests(SimpleTestCase):
         )
         self.assertEqual(result.status, "preview_only")
         self.assertEqual(result.definition_id, "cura_toy")
-        self.assertEqual(result.extruders, ("cura_toy_extruder",))
+        self.assertEqual(result.extruders, ((0, "cura_toy_extruder"),))
         self.assertTrue(result.needs_procedural_artwork)
 
     def test_version_and_digest_must_match_original_bundle(self):
