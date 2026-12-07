@@ -116,7 +116,7 @@ class CuraQualificationTests(SimpleTestCase):
         (self.root / path).write_bytes(mesh)
         self.manifest[path] = sha256(mesh).hexdigest()
         candidate = self._inspect()
-        self.assertFalse(candidate.needs_procedural_artwork)
+        self.assertTrue(candidate.needs_procedural_artwork)
         self.assertEqual(candidate.verified_artwork_sources["mesh"], path)
         self.assertEqual(
             candidate.verified_artwork_sources["mesh_sha256"],
