@@ -1,0 +1,75 @@
+"""Installed Cura candidate execution must preserve source admission."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from slicer_worker import cura_qualified_runner as tested
+from slicer_worker.runner import WorkerError
+
+
+class CuraQualifiedRunnerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.runtime = self.root / "5.14.0" / "5.14.0"
+        self.scratch = self.root / "scratch"
+        self.record = {
+            "status": "baseline_qualified",
+            "candidate_only": True,
+            "source_receipt_sha256": "a" * 64,
+        }
+
+    @patch.object(tested, "run_staged_acceptance")
+    @patch.object(tested, "read_qualified_cura_version")
+    def test_offline_run_is_pre_and_post_verified(self, read, run):
+        read.return_value = (self.runtime, self.record.copy())
+        run.return_value = {
+            "status": "completed", "version": "5.14.0",
+            "candidate_only": True, "bytes": 100,
+        }
+        result = tested.run_qualified_cura_offline(
+            self.root, "5.14.0", self.scratch, machine_id="creality_ender3",
+            extruder_count=1, wall_count=3,
+        )
+        self.assertEqual(read.call_count, 2)
+        self.assertEqual(run.call_args.kwargs["machine_id"], "creality_ender3")
+        self.assertEqual(run.call_args.kwargs["wall_count"], 3)
+        self.assertEqual(run.call_args.args[0], self.runtime)
+        self.assertEqual(result["source_receipt_sha256"], "a" * 64)
+        self.assertTrue(result["candidate_only"])
+
+    @patch.object(tested, "run_staged_acceptance")
+    @patch.object(tested, "read_qualified_cura_version")
+    def test_changed_receipt_after_slice_fails_closed(self, read, run):
+        changed = {**self.record, "source_receipt_sha256": "b" * 64}
+        read.side_effect = [(self.runtime, self.record), (self.runtime, changed)]
+        run.return_value = {"version": "5.14.0", "status": "completed",
+                            "candidate_only": True}
+        with self.assertRaises(WorkerError):
+            tested.run_qualified_cura_offline(self.root, "5.14.0", self.scratch)
+
+    @patch.object(tested, "run_staged_acceptance")
+    @patch.object(tested, "read_qualified_cura_version", side_effect=WorkerError("tampered"))
+    def test_missing_provenance_prevents_native_launch(self, read, run):
+        with self.assertRaises(WorkerError):
+            tested.run_qualified_cura_offline(self.root, "5.14.0", self.scratch)
+        run.assert_not_called()
+
+    @patch.object(tested, "run_staged_acceptance")
+    @patch.object(tested, "read_qualified_cura_version")
+    def test_unapproved_release_is_refused(self, read, run):
+        read.return_value = (self.runtime, {**self.record, "candidate_only": False})
+        with self.assertRaises(WorkerError):
+            tested.run_qualified_cura_offline(self.root, "5.14.0", self.scratch)
+        run.assert_not_called()
+
+    @patch.object(tested, "run_staged_acceptance")
+    @patch.object(tested, "read_qualified_cura_version")
+    def test_failed_native_result_is_not_reported_as_qualified(self, read, run):
+        read.return_value = (self.runtime, self.record)
+        run.return_value = {"version": "5.14.0", "status": "failed",
+                            "candidate_only": True}
+        with self.assertRaises(WorkerError):
+            tested.run_qualified_cura_offline(self.root, "5.14.0", self.scratch)
