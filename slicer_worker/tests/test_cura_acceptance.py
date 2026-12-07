@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 import unittest
 
-from slicer_worker.cura_acceptance import run_staged_acceptance, _parse_mesh_assignments
+from slicer_worker.cura_acceptance import run_staged_acceptance, _parse_mesh_assignments, _parse_native_mesh_roles
 from slicer_worker.cura_runtime_manifest import CuraStagingRuntime
 
 
@@ -115,3 +115,22 @@ class CuraAcceptanceTests(unittest.TestCase):
                 run_staged_acceptance("/staging", "/scratch", **options)
         reader.assert_not_called()
         run.assert_not_called()
+
+    def test_native_mesh_roles_are_bounded_and_path_scoped(self):
+        self.assertEqual(
+            _parse_native_mesh_roles([
+                "model_1.stl:cutting_mesh", "model_2.stl:infill_mesh"
+            ]),
+            {"model_1.stl": {"cutting_mesh": True},
+             "model_2.stl": {"infill_mesh": True}},
+        )
+        for values in (
+            ["input.stl:cutting_mesh"],
+            ["../model_1.stl:cutting_mesh"],
+            ["model_1.stl:machine_start_gcode"],
+            ["model_1.stl:cutting_mesh", "model_1.stl:infill_mesh"],
+            ["model_1.stl:cutting_mesh"] * 12,
+            ["model_1xstl:cutting_mesh"],
+        ):
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                _parse_native_mesh_roles(values)
