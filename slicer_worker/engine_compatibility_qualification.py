@@ -31,6 +31,7 @@ FEATURES = (
     "combined_features",
     "semantic_paint_combinations",
     "two_model_painted_semantics",
+    "two_model_painted_shared_layers",
     "painted_negative_region",
     "painted_positive_region",
     "printer_submission",
@@ -128,14 +129,14 @@ def read_qualification(store, engine, version, binary_sha256):
             return None
         features = data["features"]
         if (not isinstance(features, dict) or (set(features) - set(FEATURES)
-                    or set(FEATURES) - set(features) - {"expanded_material_gcode", "full_material_gcode", "independent_support_models", "tower_flush_volume_effect", "semantic_paint_combinations", "painted_negative_region", "painted_positive_region", "two_model_painted_semantics"})
+                    or set(FEATURES) - set(features) - {"expanded_material_gcode", "full_material_gcode", "independent_support_models", "tower_flush_volume_effect", "semantic_paint_combinations", "painted_negative_region", "painted_positive_region", "two_model_painted_semantics", "two_model_painted_shared_layers"})
                 or any(type(state) is not str or state not in STATES
                        for state in features.values())
                 or type(data["complete_feature_parity"]) is not bool
                 or data["complete_feature_parity"] != all(
                     features[feature] == "passed" for feature in features)):
             return None
-        for name in ("expanded_material_gcode", "full_material_gcode", "independent_support_models", "tower_flush_volume_effect", "semantic_paint_combinations", "painted_negative_region", "painted_positive_region", "two_model_painted_semantics"):
+        for name in ("expanded_material_gcode", "full_material_gcode", "independent_support_models", "tower_flush_volume_effect", "semantic_paint_combinations", "painted_negative_region", "painted_positive_region", "two_model_painted_semantics", "two_model_painted_shared_layers"):
             if name not in features:
                 features[name] = "not_tested"
                 data["complete_feature_parity"] = False

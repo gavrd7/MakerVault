@@ -1661,6 +1661,9 @@ def main():
         # seam-painted first, fuzzy-painted second, ordinary tower enabled.
         # Does not certify two-model independent variable-layer schedules.
         two_model_painted_semantics=multi_paint.get((False, False, True)) is True,
+        # Both model-local 0.10/0.30 mm bands matched with the native tower.
+        # Opposing schedules + tower still fail native validation 205.
+        two_model_painted_shared_layers=multi_paint.get((True, False, True)) is True,
     )
     feature_evidence = feature_report(
         version, **individual_features,

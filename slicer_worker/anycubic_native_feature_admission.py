@@ -80,13 +80,28 @@ def required_anycubic_native_features(project):
                         required.add("positive_modifiers")
             advanced = required - {"single_material_gcode", "multi_material_gcode"}
             # Narrow actual four-material A/B: independent seam and fuzzy
-            # masks on separate colour-painted models, no variable layers,
-            # support, modifiers or per-object settings.
+            # masks on separate colour-painted models, no support,
+            # modifiers or per-object settings. A separate receipt is needed
+            # when both sources use the same audited layer schedule.
             two_model_semantics = False
+            matching_native_layers = False
+            two_model_advanced = {"colour_painting", "seam_painting", "fuzzy_painting"}
+            has_layers = "Metadata/layer_config_ranges.xml" in names
             if (len(native_objects) == len(manifest_objects) == 2
                     and not has_native_parts
-                    and "Metadata/layer_config_ranges.xml" not in names
-                    and advanced == {"colour_painting", "seam_painting", "fuzzy_painting"}):
+                    and advanced == (two_model_advanced |
+                                    ({"variable_layers"} if has_layers else set()))):
+                if has_layers:
+                    ranges_root = ET.fromstring(read("Metadata/layer_config_ranges.xml"))
+                    ranges = list(ranges_root)
+                    if (len(ranges) == 2
+                            and {entry.get("id") for entry in ranges} ==
+                                    {obj.get("id") for obj in native_objects}):
+                        import copy
+                        left, right = copy.deepcopy(ranges)
+                        left.attrib.pop("id", None)
+                        right.attrib.pop("id", None)
+                        matching_native_layers = ET.tostring(left) == ET.tostring(right)
                 first, second = native_objects
                 def painted(obj, key):
                     return any(t.get(key) is not None
@@ -122,8 +137,10 @@ def required_anycubic_native_features(project):
                     and not any(painted(obj, "paint_supports")
                                 for obj in native_objects))
             if len(advanced) > 1:
-                if two_model_semantics:
+                if two_model_semantics and not has_layers:
                     required.add("two_model_painted_semantics")
+                elif two_model_semantics and matching_native_layers:
+                    required.add("two_model_painted_shared_layers")
                 elif (len(native_objects) == 1 and len(manifest_objects) == 1
                         and not has_native_parts
                         and frozenset(advanced) in PROVEN_SINGLE_MODEL_SEMANTIC_COMBINATIONS):

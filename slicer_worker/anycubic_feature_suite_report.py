@@ -19,6 +19,7 @@ SUITES = {
     "combined_features": "anycubic-combined-spatial-effects",
     "semantic_paint_combinations": "anycubic-semantic-paint-combinations",
     "two_model_painted_semantics": "anycubic-two-model-painted-seam-fuzzy",
+    "two_model_painted_shared_layers": "anycubic-two-model-matching-layer-tower",
 }
 VERSION = re.compile(r"[0-9]+(?:\.[0-9]+){3}\Z")
 
