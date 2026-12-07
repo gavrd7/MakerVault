@@ -26,6 +26,10 @@ def _unique_object(pairs):
     return result
 
 
+def _reject_nonfinite_constant(_value):
+    raise CuraDefinitionError("Non-finite Cura definition values are forbidden.")
+
+
 def parse_machine_definition(raw):
     """Parse a bounded Cura .def.json document without evaluating formulas."""
     if isinstance(raw, str):
@@ -33,7 +37,8 @@ def parse_machine_definition(raw):
     if not isinstance(raw, bytes) or not raw or len(raw) > MAX_DEFINITION_BYTES or b"\x00" in raw:
         raise CuraDefinitionError("Invalid or oversized Cura definition.")
     try:
-        value = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_unique_object)
+        value = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_unique_object,
+                           parse_constant=_reject_nonfinite_constant)
     except (UnicodeDecodeError, ValueError) as exc:
         raise CuraDefinitionError("Invalid Cura definition JSON.") from exc
     if not isinstance(value, dict) or value.get("version") != 2:
