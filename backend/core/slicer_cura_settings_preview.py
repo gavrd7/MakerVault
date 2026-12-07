@@ -17,6 +17,7 @@ _KEY = re.compile(r"^[a-z][a-z0-9_]{0,119}$")
 _NUMBER = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?$")
 _INT = re.compile(r"^[+-]?\d+$")
 _MAX_NODES = 20000
+_MAX_NUMERIC_TOKEN = 128
 
 
 @dataclass(frozen=True)
@@ -37,12 +38,17 @@ def _literal(value, kind):
     elif kind == "int":
         if type(value) is int and not isinstance(value, bool):
             return value
-        if isinstance(value, str) and _INT.fullmatch(value.strip()):
+        if isinstance(value, str) and len(value) <= _MAX_NUMERIC_TOKEN and _INT.fullmatch(value.strip()):
             return int(value.strip())
     elif kind == "float":
-        if type(value) in (int, float) and math.isfinite(value):
-            return float(value)
-        if isinstance(value, str) and _NUMBER.fullmatch(value.strip()):
+        if type(value) in (int, float):
+            try:
+                parsed = float(value)
+            except OverflowError:
+                raise CuraDefinitionError("Cura numeric literal is out of range.") from None
+            if math.isfinite(parsed):
+                return parsed
+        if isinstance(value, str) and len(value) <= _MAX_NUMERIC_TOKEN and _NUMBER.fullmatch(value.strip()):
             parsed = float(value.strip())
             if math.isfinite(parsed):
                 return parsed
@@ -65,7 +71,9 @@ def _flatten_settings(root):
                 raise CuraDefinitionError("Cura setting definition complexity exceeded.")
             if not isinstance(item, dict):
                 raise CuraDefinitionError("Invalid Cura setting definition.")
-            if _KEY.fullmatch(key) and item.get("type") in ("bool", "int", "float"):
+            if _KEY.fullmatch(key):
+                if key in found:
+                    raise CuraDefinitionError("Duplicate Cura setting identifier.")
                 found[key] = item
             children = item.get("children")
             if children is not None:
@@ -107,9 +115,18 @@ def preview_literal_settings(definition_id, definitions, keys, *, quality=None):
         current = definition.get("inherits")
     wanted = set(keys)
     metadata = {}
-    values = {}
+    merged_overrides = {}
+    # Uranium DefinitionContainer._mergeDicts recursively merges inherited
+    # settings and override dictionaries, then _preprocessParsedJson applies
+    # the merged override properties to the merged settings tree. In particular
+    # a child default_value does not remove an inherited dynamic value.
     for definition in reversed(lineage):
-        metadata.update({k: v for k, v in _flatten_settings(definition.get("settings", {})).items() if k in wanted})
+        for key, item in _flatten_settings(definition.get("settings", {})).items():
+            if key in wanted:
+                metadata.setdefault(key, {}).update(
+                    {prop: item[prop] for prop in ("type", "value", "default_value")
+                     if prop in item}
+                )
         overrides = definition.get("overrides", {})
         if not isinstance(overrides, dict):
             raise CuraDefinitionError("Invalid Cura setting overrides.")
@@ -118,19 +135,17 @@ def preview_literal_settings(definition_id, definitions, keys, *, quality=None):
                 continue
             if not isinstance(item, dict):
                 raise CuraDefinitionError("Invalid Cura setting override.")
-            # A child override wins. A nonliteral value must NOT accidentally
-            # fall through to a stale literal from the parent.
-            if "value" in item:
-                values[key] = item["value"]
-            elif "default_value" in item:
-                values[key] = item["default_value"]
-    for key in wanted:
-        if key not in values and key in metadata:
-            item = metadata[key]
-            if "value" in item:
-                values[key] = item["value"]
-            elif "default_value" in item:
-                values[key] = item["default_value"]
+            merged_overrides.setdefault(key, {}).update(
+                {prop: item[prop] for prop in ("type", "value", "default_value")
+                 if prop in item}
+            )
+    values = {}
+    for key, item in metadata.items():
+        item.update(merged_overrides.get(key, {}))
+        if "value" in item:
+            values[key] = item["value"]
+        elif "default_value" in item:
+            values[key] = item["default_value"]
     label = None
     if quality is not None:
         # Cura uses inherited quality families for some printers. Only a

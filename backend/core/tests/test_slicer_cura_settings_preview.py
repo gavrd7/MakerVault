@@ -1,10 +1,10 @@
 """Literal-only Cura stack previews cannot execute inherited formulas."""
-from django.test import SimpleTestCase
+from unittest import TestCase
 from core.slicer_cura_settings_preview import preview_literal_settings
 from core.slicer_cura_definitions import CuraDefinitionError
 
 
-class CuraLiteralSettingsTests(SimpleTestCase):
+class CuraLiteralSettingsTests(TestCase):
     def setUp(self):
         self.definitions = {
             "base": (
@@ -104,3 +104,44 @@ class CuraLiteralSettingsTests(SimpleTestCase):
                 quality={"definition": "unrelated", "type": "quality",
                          "values": {"layer_height": "0.28"}},
             )
+
+
+    def test_inherited_value_is_not_erased_by_child_default(self):
+        definitions = {
+            "base": b'{"version":2,"name":"B","settings":{"speed_print":'
+                    b'{"type":"float","default_value":50,"value":"layer_height * 100"}}}',
+            "child": b'{"version":2,"name":"C","inherits":"base","overrides":'
+                     b'{"speed_print":{"default_value":60}}}',
+        }
+        result = preview_literal_settings("child", definitions, ["speed_print"])
+        self.assertEqual(result.settings, {})
+        self.assertEqual(result.unresolved, ("speed_print",))
+
+    def test_inherited_override_properties_merge_before_application(self):
+        definitions = {
+            "base": b'{"version":2,"name":"B","settings":{"speed_print":'
+                    b'{"type":"float","default_value":50}},'
+                    b'"overrides":{"speed_print":{"value":40}}}',
+            "child": b'{"version":2,"name":"C","inherits":"base","settings":'
+                     b'{"speed_print":{"default_value":60}},"overrides":'
+                     b'{"speed_print":{"default_value":70}}}',
+        }
+        result = preview_literal_settings("child", definitions, ["speed_print"])
+        self.assertEqual(result.settings, {"speed_print": 40.0})
+
+    def test_partial_child_setting_preserves_type_and_updates_default(self):
+        definitions = {
+            "base": b'{"version":2,"name":"B","settings":{"speed_print":'
+                    b'{"type":"float","default_value":50}}}',
+            "child": b'{"version":2,"name":"C","inherits":"base","settings":'
+                     b'{"speed_print":{"default_value":60}}}',
+        }
+        result = preview_literal_settings("child", definitions, ["speed_print"])
+        self.assertEqual(result.settings, {"speed_print": 60.0})
+
+    def test_oversized_numeric_quality_token_remains_unresolved(self):
+        quality = {"definition": "child", "type": "quality",
+                   "values": {"wall_line_count": "9" * 5000}}
+        result = preview_literal_settings("child", self.definitions,
+                                          ["wall_line_count"], quality=quality)
+        self.assertEqual(result.unresolved, ("wall_line_count",))
