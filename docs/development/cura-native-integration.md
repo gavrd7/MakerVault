@@ -97,3 +97,22 @@ The offline test function intentionally accepts only a small list of scalar sett
 5. Qualify support modifiers, negative volumes, seam/support/colour painting, adaptive layers, prime towers and mixed-feature combinations independently. Preserve all fixes from main.
 
 **CI passing means these foundation tests pass, not that Cura has been physically or natively proven.**
+
+## Worker + resource qualification follow-up — 7 December 2026
+
+The worker contract run from the previous pass reported a failing Cura G-code fixture: the audit recognised `G1` but omitted `G0` travel. This was repaired by correctly parsing `G0`, `G00`, `G1` and `G01` without accepting unrelated `G10` commands. A specific regression fixture now covers the distinction. No other existing-engine code was changed by this fix.
+
+The isolated, **unexposed** worker runner now supports distinct extruder-setting scopes (e.g. independent verified hotend temperature overrides) before any model `-l` arguments. A staging-only `runtime-manifest.json` records the exact Cura release version, official source, expected executable hash, source printer definition hash and complete parent chain. Its reader rejects unexpected fields, path escapes, symlinks and source/tag mismatches. The manifest is not a substitute for installer-side authenticity or detached signature validation.
+
+The opt-in `python3 -m slicer_worker.cura_acceptance --runtime /absolute/installed/version --scratch /absolute/fresh/scratch` command is an **operator-only** real native fixture entrypoint. It requires a previously reviewed and installed CuraEngine binary and matching resources, plus a validated `input.stl` in the scratch directory. It calls the existing bounded worker runner and reports apparent deposition from the G-code audit without enabling the normal HTTP slicing service. Both fixture invocation and manifest handling have mock-based contract tests. **No verified native CuraEngine binary was available in the current CI environment, so no real binary acceptance can be claimed.**
+
+The machine catalogue also now has a separate readiness qualification for a contiguous set of actual native extruder definition files from the same verified release. This avoids silently treating a cross-brand printer as ready when only its outer machine definition exists. Cura definition JSON decoding additionally fails closed on duplicate object fields and nonfinite `NaN`/`Infinity` constants.
+
+The existing shared `slicer_bed_artwork.py` pipeline is designed for hash-checked Orca-family/Prusa-style registered preset sources. Cura's `resources/images` and `resources/meshes` use a different layout and often 3MF/OBJ geometry; a dedicated Cura source adapter and normal preview caching/render integration must follow **after** a version-verified Cura source/asset identity exists. Do not treat the current standalone texture normalizer as shared artwork integration.
+
+### Essential subsequent milestones
+- Installer-side verification of upstream Cura AppImage detached signature against a separately trusted key, binding extracted CuraEngine binary/resources and hashes into the engine store
+- A successfully executed real CuraEngine offline slice with real G-code/extrusion and machine bounds, then two-model/multi-extruder acceptance
+- Version-scoped native expression/material/quality/variant settings resolution and actual printer profile import
+- A Cura-specific shared artwork source adapter with provenance, caching and safe OBJ/3MF rendering
+- Integration through authenticated worker service, library/editor and printer-submit gates; qualify all paint/modifier combinations without regressions
