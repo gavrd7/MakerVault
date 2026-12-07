@@ -51,7 +51,7 @@ The independent community release reviewed for initial software acceptance was *
 
 An unavailable effect should be treated as a **native compatibility limitation for the selected engine version and job**, not a reason to disable every painting tool or assume future upstream releases behave the same way. Do not bypass the compatibility message by swapping in an unverified binary or editing generated G-code.
 
-**Physical Anycubic print submission, ACE material/slot routing and live print verification are not yet qualified** through the slicer adapter. Continue to prepare, slice and review G-code offline; do not infer hardware safety from a successful simulated plate. Physical validation is tracked in [issue #37](https://github.com/gavrd7/MakerVault/issues/37). See the [v1.7.7 release and upgrade guide](../../V1_7_7_RELEASE_GUIDE.md) for provenance, deployment and further acceptance details.
+**Physical Anycubic print submission, ACE material/slot routing and live print verification are not yet qualified** through the slicer adapter. Continue to prepare, slice and review G-code offline; do not infer hardware safety from a successful simulated plate. Physical validation is tracked in [issue #37](https://github.com/gavrd7/MakerVault/issues/37). See the [v1.7.7 release and upgrade guide](https://github.com/gavrd7/MakerVault/blob/main/docs/V1_7_7_RELEASE_GUIDE.md) for provenance, deployment and further acceptance details.
 
 ## Improvements included in v1.7.3
 
