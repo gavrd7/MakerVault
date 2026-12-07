@@ -146,3 +146,28 @@ def inspect_resource_bundle(files):
             artwork=machine_artwork_names(resolved),
         ))
     return {"machines": machines, "extruders": extruders, "instances": instances, "materials": materials}
+
+
+def matching_machine_instances(catalogue, definition_id, *, kind=None):
+    """Return exact-machine instance candidates without cross-printer fallback.
+
+    Cura generic/base quality inheritance needs its own tested compatibility
+    resolver. Until then an unmatched profile is never silently substituted.
+    """
+    if not isinstance(definition_id, str) or not _ID.fullmatch(definition_id):
+        raise CuraDefinitionError("Invalid Cura printer selection.")
+    if kind is not None and kind not in {"quality", "intent", "variant", "quality_changes"}:
+        raise CuraDefinitionError("Invalid Cura instance kind.")
+    instances = catalogue.get("instances") if isinstance(catalogue, dict) else None
+    if not isinstance(instances, dict):
+        raise CuraDefinitionError("Cura instance catalogue is unavailable.")
+    result = {}
+    for path, profile in instances.items():
+        if not isinstance(profile, dict):
+            raise CuraDefinitionError("Invalid Cura instance record.")
+        if profile.get("definition") != definition_id:
+            continue
+        if kind is not None and profile.get("type") != kind:
+            continue
+        result[path] = profile
+    return result
