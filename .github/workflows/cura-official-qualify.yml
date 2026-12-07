@@ -92,9 +92,8 @@ jobs:
           test -x "$loader"
           timeout 30s "$loader" --library-path "$root" "$root/CuraEngine" --help > /tmp/mv-cura/loader-help.txt 2>&1
           test -s /tmp/mv-cura/loader-help.txt
-      - name: Probe signed CuraEngine with hash-verified app libraries (diagnostic)
+      - name: Require genuine signed CuraEngine baseline G-code
         id: actual-slice
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -116,6 +115,31 @@ jobs:
           # The staging reader and runner now require matching SHA-256 for
           # bundled libraries and use the host ELF loader explicitly.
           PYTHONPATH=. timeout 180s python3 -m slicer_worker.cura_acceptance --runtime "$runtime" --scratch /tmp/mv-cura/scratch | tee /tmp/mv-cura/native-slice.json
+      - name: Qualify cross-manufacturer native Creality and Anycubic printer definitions
+        id: cross-printers
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=/tmp/mv-cura/squashfs-root
+          for machine in creality_ender3 anycubic_kobra; do
+            mkdir "/tmp/mv-cura/scratch-$machine"
+            cp slicer_worker/fixtures/tetrahedron.stl "/tmp/mv-cura/scratch-$machine/input.stl"
+            python3 - "$machine" <<'PY'
+          import sys
+          from pathlib import Path
+          from slicer_worker.cura_manifest_builder import build_cura_staging_manifest
+          root = Path("/tmp/mv-cura/squashfs-root")
+          machine = sys.argv[1]
+          print("Cura official machine identity:", machine,
+                build_cura_staging_manifest(root, version="5.14.0",
+                    machine_id=machine, machine_manifest=True))
+          PY
+            PYTHONPATH=. timeout 180s python3 -m slicer_worker.cura_acceptance \
+              --runtime "$root" --machine "$machine" \
+              --scratch "/tmp/mv-cura/scratch-$machine" \
+              | tee "/tmp/mv-cura/native-slice-$machine.json"
+          done
       - name: Diagnose native CuraEngine settings if staged slice fails
         if: ${{ steps.actual-slice.outcome == 'failure' }}
         shell: bash
@@ -163,6 +187,8 @@ jobs:
             /tmp/mv-cura/package-directories.txt
             /tmp/mv-cura/loader-help.txt
             /tmp/mv-cura/native-slice.json
+            /tmp/mv-cura/native-slice-creality_ender3.json
+            /tmp/mv-cura/native-slice-anycubic_kobra.json
             /tmp/mv-cura/native-cli.log
           if-no-files-found: warn
           retention-days: 14
