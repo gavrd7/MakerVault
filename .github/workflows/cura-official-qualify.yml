@@ -140,6 +140,62 @@ jobs:
               --scratch "/tmp/mv-cura/scratch-$machine" \
               | tee "/tmp/mv-cura/native-slice-$machine.json"
           done
+      - name: Probe genuine two-object Ender-3 plate G-code
+        id: two-objects
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch=/tmp/mv-cura/scratch-two-objects
+          mkdir "$scratch"
+          cp slicer_worker/fixtures/tetrahedron.stl "$scratch/input.stl"
+          python3 - <<'PY'
+          from pathlib import Path
+          src = Path("slicer_worker/fixtures/tetrahedron.stl")
+          target = Path("/tmp/mv-cura/scratch-two-objects/model_1.stl")
+          translated = []
+          for line in src.read_text().splitlines():
+              cells = line.split()
+              if len(cells) == 4 and cells[0] == "vertex":
+                  translated.append("      vertex " + str(float(cells[1]) + 35)
+                                    + " " + cells[2] + " " + cells[3])
+              else:
+                  translated.append(line)
+          target.write_text("\n".join(translated) + "\n")
+          PY
+          PYTHONPATH=. timeout 180s python3 -m slicer_worker.cura_acceptance \
+            --runtime /tmp/mv-cura/squashfs-root --machine creality_ender3 \
+            --scratch "$scratch" --extra-mesh model_1.stl:0 \
+            | tee /tmp/mv-cura/native-slice-two-objects.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("/tmp/mv-cura/native-slice-two-objects.json").read_text())
+          assert report["models"] == 2 and report["extruders"] == 1
+          assert report["audit"]["candidate_extrusions"] > 1010
+          PY
+      - name: Probe native UltiMaker S5 two-extruder assignment
+        id: two-extruders
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=/tmp/mv-cura/squashfs-root
+          scratch=/tmp/mv-cura/scratch-two-extruders
+          mkdir "$scratch"
+          cp slicer_worker/fixtures/tetrahedron.stl "$scratch/input.stl"
+          cp /tmp/mv-cura/scratch-two-objects/model_1.stl "$scratch/model_1.stl"
+          python3 - <<'PY'
+          from pathlib import Path
+          from slicer_worker.cura_manifest_builder import build_cura_staging_manifest
+          print(build_cura_staging_manifest(
+              Path("/tmp/mv-cura/squashfs-root"), version="5.14.0",
+              machine_id="ultimaker_s5", machine_manifest=True))
+          PY
+          PYTHONPATH=. timeout 180s python3 -m slicer_worker.cura_acceptance \
+            --runtime "$root" --machine ultimaker_s5 \
+            --scratch "$scratch" --extruders 2 --extra-mesh model_1.stl:1 \
+            | tee /tmp/mv-cura/native-slice-two-extruders.json
       - name: Diagnose native CuraEngine settings if staged slice fails
         if: ${{ steps.actual-slice.outcome == 'failure' }}
         shell: bash
@@ -189,6 +245,8 @@ jobs:
             /tmp/mv-cura/native-slice.json
             /tmp/mv-cura/native-slice-creality_ender3.json
             /tmp/mv-cura/native-slice-anycubic_kobra.json
+            /tmp/mv-cura/native-slice-two-objects.json
+            /tmp/mv-cura/native-slice-two-extruders.json
             /tmp/mv-cura/native-cli.log
           if-no-files-found: warn
           retention-days: 14
