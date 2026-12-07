@@ -6,7 +6,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
-from slicer_worker import engine_installer_service as installer
+from slicer_worker import cura_installer_adapter as installer
+from slicer_worker import engine_installer_service as shared_installer
 
 
 VERSION = "5.14.0"
@@ -59,7 +60,7 @@ class CuraInstallerAcquisitionTests(unittest.TestCase):
         self.assertEqual(sig["bundle_sha256"], "b" * 64)
         self.assertEqual(prepare.call_args.kwargs["trusted_keyring"], self.keyring)
         self.assertEqual(prepare.call_args.kwargs["expected_appimage_sha256"], "a" * 64)
-        self.assertNotIn("cura", installer.SUPPORTED)
+        self.assertNotIn("cura", shared_installer.SUPPORTED)
 
     @patch.object(installer, "prepare_official_cura_staging")
     @patch.object(installer, "_download")
