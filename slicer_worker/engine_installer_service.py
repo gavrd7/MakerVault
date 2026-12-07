@@ -1772,6 +1772,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(200, catalogue_response())
             except Exception:
                 return self.respond(503, {"error": "Official engine releases are unavailable."})
+        if self.path == "/cura-preview-releases":
+            from .cura_installer_adapter import list_official_cura_preview_releases
+            try:
+                versions = list_official_cura_preview_releases()
+            except (OSError, ValueError):
+                return self.respond(503, {"error": "Cura preview releases are unavailable."})
+            return self.respond(200, {"versions": versions})
         if self.path == "/status":
             from .cura_installer_adapter import managed_cura_preview_available
             with LOCK:

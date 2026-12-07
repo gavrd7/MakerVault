@@ -81,10 +81,38 @@ function EngineReleasePicker({engine, releases, installedVersions, installed, di
 
 function CuraPreviewDownload({available, disabled, onRequest}) {
   const [version, setVersion] = useState("");
+  const [releases, setReleases] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [catalogueError, setCatalogueError] = useState("");
   const valid = /^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$/.test(version);
+  async function loadReleases() {
+    setLoading(true);
+    setCatalogueError("");
+    try {
+      const result = await apiFetch("/api/printing/slicer/engines/operations/?catalogue=cura-preview");
+      const choices = Array.isArray(result.versions) ? result.versions : [];
+      setReleases(choices);
+      if (!choices.length) setCatalogueError("No recent stable signed Linux releases were found.");
+    } catch {
+      setCatalogueError("Could not load recent releases. You can still enter an exact version.");
+    } finally {
+      setLoading(false);
+    }
+  }
   if (!available) return <small>Production Cura is not available yet.</small>;
   return <form className="slicerEngineManagerControls"
     onSubmit={event=>{event.preventDefault(); if (valid && !disabled) onRequest("cura",version,"install","0".repeat(64));}}>
+    <button type="button" className="secondary" disabled={disabled || loading} onClick={loadReleases}>
+      {loading ? "Checking official Cura releases…" : "Find official Cura releases"}
+    </button>
+    {releases.length > 0 && <label>Recent Cura releases
+      <select value={releases.includes(version) ? version : ""}
+        onChange={event=>setVersion(event.target.value)} disabled={disabled}>
+        <option value="">Choose a release</option>
+        {releases.map(candidate=><option value={candidate} key={candidate}>{candidate}</option>)}
+      </select>
+    </label>}
+    {catalogueError && <small role="status">{catalogueError}</small>}
     <label>
       Official Cura preview version
       <input value={version} maxLength={11} placeholder="e.g. 5.14.0" disabled={disabled}

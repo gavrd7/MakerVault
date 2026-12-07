@@ -14,7 +14,7 @@ import shutil
 import tempfile
 
 from .engine_installer_service import _request, _download
-from .cura_official_distribution import inspect_cura_official_release
+from .cura_official_distribution import CuraReleaseIdentityError, inspect_cura_official_release
 from .cura_official_stage import prepare_official_cura_staging
 
 # Intentionally not listed in SUPPORTED (the public installer catalogue).
@@ -41,6 +41,34 @@ def managed_cura_preview_available():
 
 
 
+def _release_metadata(url):
+    limit = 8 * 1024 * 1024
+    with _request(url) as response:
+        data = response.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("Cura release metadata exceeds limit.")
+    return json.loads(data)
+
+
+def list_official_cura_preview_releases():
+    """Return recent versions with a signed Linux asset pair; never qualify here."""
+    if not managed_cura_preview_available():
+        raise ValueError("Cura preview installation is unavailable.")
+    rows = _release_metadata("https://api.github.com/repos/Ultimaker/Cura/releases?per_page=30")
+    if not isinstance(rows, list) or len(rows) > 30:
+        raise ValueError("Invalid Cura release listing.")
+    versions = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        try:
+            release = inspect_cura_official_release(row, row.get("tag_name"))
+        except CuraReleaseIdentityError:
+            continue
+        versions.add(release.version)
+    return sorted(versions, key=lambda value: tuple(map(int, value.split("."))), reverse=True)
+
+
 def _stage_official_cura_candidate(version, destination, *, trusted_keyring=None,
                                    restrict_native_network=False):
     """Fetch an exact official signed release through existing safe download.
@@ -53,12 +81,7 @@ def _stage_official_cura_candidate(version, destination, *, trusted_keyring=None
     upstream = (
         f"https://api.github.com/repos/Ultimaker/Cura/releases/tags/{version}"
     )
-    metadata_limit = 8 * 1024 * 1024
-    with _request(upstream) as response:
-        raw_metadata = response.read(metadata_limit + 1)
-    if len(raw_metadata) > metadata_limit:
-        raise ValueError("Cura release metadata exceeds limit.")
-    metadata = json.loads(raw_metadata)
+    metadata = _release_metadata(upstream)
     identity = inspect_cura_official_release(metadata, version)
     keyring = CURA_TRUSTED_KEYRING if trusted_keyring is None else Path(trusted_keyring)
     if (not keyring.is_absolute() or keyring.is_symlink()

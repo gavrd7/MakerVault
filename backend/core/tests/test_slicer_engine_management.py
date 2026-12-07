@@ -298,3 +298,17 @@ class EngineManagementAPITests(TestCase):
         self.assertEqual(result.json()["operation"]["id"], op_id)
         self.assertTrue(SlicerEngineOperation.objects.filter(pk=op_id, engine="cura").exists())
         self.assertEqual(post().status_code, 409)
+
+    @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
+    @patch("core.slicer_engine_management_api.installer_request")
+    def test_cura_preview_catalogue_is_only_read_on_explicit_admin_request(self, installer):
+        endpoint = self.endpoint + "?catalogue=cura-preview"
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(endpoint).status_code, 403)
+        installer.assert_not_called()
+        self.client.force_login(self.admin)
+        installer.return_value = {"versions": ["5.14.0"]}
+        self.assertEqual(self.client.get(endpoint).json(), {"versions": ["5.14.0"]})
+        installer.assert_called_once_with("GET", "/cura-preview-releases")
+        installer.return_value = {"versions": ["5.14.0-test"]}
+        self.assertEqual(self.client.get(endpoint).status_code, 503)

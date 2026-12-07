@@ -81,6 +81,22 @@ def engine_operations(request):
                             status=403)
     enabled = bool(os.environ.get("MAKERVAULT_SLICER_INSTALLER_URL"))
 
+    if request.method == "GET" and request.GET.get("catalogue") == "cura-preview":
+        if not request.user.is_superuser:
+            return JsonResponse({"error": "Administrator access required."}, status=403)
+        try:
+            if not enabled:
+                raise EngineInstallerUnavailable("Installer not configured.")
+            releases = installer_request("GET", "/cura-preview-releases")["versions"]
+            if (not isinstance(releases, list) or len(releases) > 30
+                    or any(not isinstance(value, str) or not re.fullmatch(
+                        r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", value
+                    ) for value in releases)):
+                raise ValueError("Invalid Cura preview versions.")
+        except (EngineInstallerUnavailable, ValueError, KeyError, TypeError):
+            return JsonResponse({"error": "Cura preview releases are unavailable."}, status=503)
+        return JsonResponse({"versions": releases})
+
     if request.method == "GET":
         releases, connected, rollback_available = [], False, False
         installed = {}

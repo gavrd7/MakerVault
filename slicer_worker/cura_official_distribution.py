@@ -54,6 +54,8 @@ def inspect_cura_official_release(release, version):
         if not isinstance(asset, dict):
             raise CuraReleaseIdentityError("Malformed Cura official release asset.")
         label = asset.get("name")
+        if not isinstance(label, str):
+            raise CuraReleaseIdentityError("Invalid Cura official asset name.")
         if label not in expected:
             continue
         if label in rows:

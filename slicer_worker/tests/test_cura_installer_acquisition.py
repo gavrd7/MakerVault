@@ -122,3 +122,24 @@ class CuraInstallerAcquisitionTests(unittest.TestCase):
                 restrict_native_network=True,
             )
         prepare.assert_not_called()
+
+    @patch.object(installer, "managed_cura_preview_available", return_value=True)
+    @patch.object(installer, "_request")
+    def test_recent_release_picker_uses_only_stable_signed_pairs(self, upstream, available):
+        malformed = official_response()
+        malformed["assets"][0]["name"] = []
+        missing_signature = official_response()
+        missing_signature["assets"].pop()
+        newer = json.loads(json.dumps(official_response()).replace("5.14.0", "5.15.0"))
+        upstream.return_value = BytesIO(json.dumps([
+            official_response(), malformed, missing_signature,
+            dict(newer, prerelease=True), newer, official_response(),
+        ]).encode())
+        self.assertEqual(installer.list_official_cura_preview_releases(), ["5.15.0", "5.14.0"])
+        upstream.assert_called_once_with(
+            "https://api.github.com/repos/Ultimaker/Cura/releases?per_page=30"
+        )
+        available.return_value = False
+        with self.assertRaises(ValueError):
+            installer.list_official_cura_preview_releases()
+        self.assertEqual(upstream.call_count, 1)
