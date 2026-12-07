@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from functools import lru_cache
 
-SUPPORTED = frozenset({"orcaslicer", "crealityprint", "prusaslicer", "bambustudio", "snapmakerorca", "elegooslicer"})
+SUPPORTED = frozenset({"orcaslicer", "crealityprint", "prusaslicer", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"})
 # Reviewed, exact native AppRun hash of the pinned official 02.09.01.70 build.
 # This is distinct from the upstream AppImage SHA-256.
 BAMBU_VERSION = "02.09.01.70"
@@ -119,6 +119,8 @@ def configured_engines():
             continue
         if key == "snapmakerorca" and ((stored is None and version != "2.4.1") or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)):
             continue  # Legacy 2.4.1 remains supported; newer releases require installer provenance.
+        if key == "anycubicslicernext" and (stored is None or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", version)):
+            continue  # Only a separately verified managed store can admit the vendor runtime.
         if key == "elegooslicer" and (stored is None or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", version)):
             continue  # Elegoo builds must originate from the verified installer store.
         if key == "bambustudio":
@@ -141,6 +143,11 @@ def configured_engines():
                 continue
             if _hash_binary(str(path), stat.st_size, stat.st_mtime_ns, stat.st_ino) != digest:
                 continue
+            if key == "anycubicslicernext":
+                from .anycubic_native_identity import verify_anycubic_native_elf
+                if not verify_anycubic_native_elf(
+                        ENGINE_STORE, version, path, digest_file=_hash_binary):
+                    continue
         except (OSError, ValueError):
             continue
         result[key] = {"engine": key, "binary": path, "version": version,

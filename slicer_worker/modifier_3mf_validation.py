@@ -57,7 +57,7 @@ def _settings(metadata, *, allow_names=False):
             raise WorkerError("Regional infill percentage out of range.")
 
 
-def _mesh(obj, *, allow_seam=False):
+def _mesh(obj, *, allow_seam=False, allow_colour=False):
     if obj.attrib.get("type") != "model" or set(obj.attrib) != {"id", "type"}:
         raise WorkerError("Unexpected modifier mesh type.")
     if len(obj) != 1 or obj[0].tag != NS + "mesh":
@@ -81,6 +81,10 @@ def _mesh(obj, *, allow_seam=False):
         attributes = set(face.attrib)
         if allow_seam and face.get("paint_seam") in {"4", "8"}:
             attributes.discard("paint_seam")
+        if allow_colour and face.get("paint_color") == "8":
+            # Isolated Anycubic two-tool research: only tool 1 painted on
+            # the printable base; never allow paint on nonprinting parts.
+            attributes.discard("paint_color")
         if face.tag != NS + "triangle" or attributes != {"v1", "v2", "v3"} or len(face):
             raise WorkerError("Unsafe modifier triangle.")
         for name in ("v1", "v2", "v3"):
@@ -90,8 +94,11 @@ def _mesh(obj, *, allow_seam=False):
     return len(faces)
 
 
-def validate_modifier_fixture_3mf(data, *, allow_base_seam=False):
+def validate_modifier_fixture_3mf(data, *, allow_base_seam=False, allow_base_colour=False,
+                                  allow_painted_negative_probe=False):
     """Validate one composed build object with printable and non-printing siblings."""
+    if allow_painted_negative_probe and not allow_base_colour:
+        raise WorkerError("Painted negative diagnostic requires the isolated colour contract.")
     if not isinstance(data, bytes) or not 0 < len(data) <= model_input_budget():
         raise WorkerError("Native modifier fixture exceeds upload limits.")
     try:
@@ -137,7 +144,12 @@ def validate_modifier_fixture_3mf(data, *, allow_base_seam=False):
         "objectid": "1", "transform": IDENTITY
     } or len(build[0]):
         raise WorkerError("Non-printing volumes cannot enter the native build.")
-    triangles = sum(_mesh(obj, allow_seam=allow_base_seam and i == 0) for i, obj in enumerate(objs[1:]))
+    triangles = sum(_mesh(obj, allow_seam=allow_base_seam and i == 0,
+                          allow_colour=allow_base_colour and i == 0)
+                    for i, obj in enumerate(objs[1:]))
+    if allow_base_colour and not any(face.get("paint_color") == "8" for face in
+            objs[1].findall(NS + "mesh/" + NS + "triangles/" + NS + "triangle")):
+        raise WorkerError("Anycubic modifier-colour research requires painted printable facets.")
     if triangles > 500000:
         raise WorkerError("Native region triangle budget exceeded.")
     if manifest.tag != "config" or manifest.attrib or len(manifest) != 2:
@@ -149,7 +161,19 @@ def validate_modifier_fixture_3mf(data, *, allow_base_seam=False):
     parent_meta = [n for n in native if n.tag == "metadata"]
     if len(parent_meta) + len(parts) != len(native) or len(parts) != len(expected):
         raise WorkerError("Invalid native region part-to-component mapping.")
-    _settings(_metadata_list(parent_meta, {"wall_loops", "sparse_infill_density"}))
+    # The shared MakerVault two-colour exporter retains its explicit base
+    # extruder in the owner object. The native Anycubic *research-only*
+    # coloured-modifier converter requires base T0 and paint T1. Admit only
+    # that exact metadata when the caller explicitly enables colour research;
+    # arbitrary extrusion remaps or plain modifier transports stay rejected.
+    parent_fields = {"wall_loops", "sparse_infill_density"}
+    if allow_base_colour:
+        parent_fields.add("extruder")
+    parent_settings = _metadata_list(parent_meta, parent_fields)
+    if "extruder" in parent_settings:
+        if parent_settings.pop("extruder") != "1":
+            raise WorkerError("Anycubic painted modifier requires base extruder 1.")
+    _settings(parent_settings)
     printable_count, regional_count = 0, 0
     seen_region = False
     for number, part in enumerate(parts):
@@ -180,6 +204,26 @@ def validate_modifier_fixture_3mf(data, *, allow_base_seam=False):
             raise WorkerError("Unexpected printable-part process override.")
     if not 1 <= printable_count <= 12 or not 1 <= regional_count <= 48:
         raise WorkerError("Native region model and modifier counts exceed the limits.")
+    if allow_base_colour:
+        # Production remains limited to the observed positive infill A/B.
+        # A separate research-only switch permits exactly one unconfigured
+        # negative cutter to reach the *native* Orca-fork CLI, whose actual
+        # G-code void must then be measured. It cannot be selected by
+        # an ordinary user slicing request.
+        kinds = [part.get("subtype") for part in parts]
+        negative_probe = allow_painted_negative_probe and kinds == [
+            "normal_part", "negative_part"]
+        if (printable_count != 1 or regional_count != 1
+                or (not negative_probe and kinds != ["normal_part", "modifier_part"])):
+            raise WorkerError(
+                "Anycubic painted modifier research permits one positive region only.")
+        region_settings = _metadata(parts[1], permitted={
+            "name", "matrix", "wall_loops", "sparse_infill_density"})
+        if not negative_probe and (
+                "sparse_infill_density" not in region_settings
+                or "wall_loops" in region_settings):
+            raise WorkerError(
+                "Anycubic painted modifier research requires positive infill density.")
     if plate.tag != "plate" or plate.attrib or len(plate) != 2:
         raise WorkerError("Native region project must contain one plate mapping.")
     marker, instance = plate
@@ -251,3 +295,26 @@ def validate_elegoo_seam_negative_3mf(data):
             or not any(face.get("paint_seam") == "4" for face in normal)
             or any(face.get("paint_seam") is not None for face in negative)):
         raise WorkerError("Elegoo negative volume must preserve original seam facets.")
+
+
+def validate_anycubic_seam_region_3mf(data):
+    """Exact admitted common assembly: seam annotations on printable mesh only.
+
+    Reject a forged request flag with no painted source mesh. The ordinary
+    native region validator already excludes arbitrary settings and painted
+    annotations on negative or modifier volumes.
+    """
+    validate_modifier_fixture_3mf(data, allow_base_seam=True)
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        model = ET.fromstring(archive.read("3D/3dmodel.model"))
+        manifest = ET.fromstring(archive.read("Metadata/model_settings.config"))
+    root = manifest.find("object")
+    printable_ids = {part.get("id") for part in root.findall("part")
+                     if part.get("subtype") == "normal_part"}
+    for obj in model.findall(NS + "resources/" + NS + "object"):
+        if obj.get("id") not in printable_ids:
+            continue
+        if any(triangle.get("paint_seam") in ("4", "8")
+               for triangle in obj.findall(NS + "mesh/" + NS + "triangles/" + NS + "triangle")):
+            return True
+    raise WorkerError("Anycubic seam/region requires painted printable facets.")

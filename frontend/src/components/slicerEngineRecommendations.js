@@ -5,6 +5,7 @@ const normalized = value => String(value || "").toLowerCase()
 const rules = [
   { engine: "crealityprint", maker: /\bcreality\b/, model: /\b(?:k1|k2|ender|cr ?\d+|sermoon|halot)\b/ },
   { engine: "snapmakerorca", maker: /\bsnapmaker\b/, model: /\b(?:u1|artisan|j1|a250|a350|ray)\b/ },
+  { engine: "anycubicslicernext", maker: /\banycubic\b/, model: /\b(?:kobra(?:\s+(?:x|s1|\d+(?:\s+(?:max|plus|pro|neo))?))?|vyper|chiron|4max|i3\s+mega)\b/ },
   { engine: "elegooslicer", maker: /\belegoo\b/, model: /\b(?:centauri|neptune|orangestorm)\b/ },
   { engine: "prusaslicer", maker: /\bprusa\b/, model: /\b(?:mk\d|xl|core one|mini|indx)\b/ },
   { engine: "bambustudio", maker: /\b(?:bambu|bambulab)\b/, model: /\b(?:a1|p1s|p1p|x1c|x1e|h2d|h2s)\b/ },

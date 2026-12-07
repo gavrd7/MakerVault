@@ -19,7 +19,8 @@ FEATURES = {
 
 
 
-def native_capabilities(engine, version):
+def native_capabilities(engine, version, *, reviewed_anycubic_native=False,
+                        reviewed_anycubic_features=None):
     if engine == "orcaslicer" and version:
         state = "draft_only"
         reason = ("Editable in MakerVault drafts; native Orca export is not "
@@ -111,6 +112,38 @@ def native_capabilities(engine, version):
                            "assigned filaments. Inspect generated G-code; "
                            "ordinary single-filament Creality slicing and "
                            "printer submission are not approved for this mode."),
+            }
+    if engine == "anycubicslicernext" and version:
+        # UI presentation is derived from the exact ACTIVE installed native
+        # receipt, including v2.0.0.7. A known version string or a successful
+        # CLI startup is never a surface-painting qualification.
+        native_names = {
+            "colour_paint": "colour_painting",
+            "support_paint": "support_painting",
+            "seam_paint": "seam_painting",
+            "fuzzy_skin_paint": "fuzzy_painting",
+            "variable_layer_profile": "variable_layers",
+        }
+        evidence = (reviewed_anycubic_features
+                    if reviewed_anycubic_native is True
+                    and isinstance(reviewed_anycubic_features, dict) else {})
+        for feature, native_name in native_names.items():
+            passed = (evidence.get(native_name) == "passed"
+                      and evidence.get("single_material_gcode") == "passed"
+                      and evidence.get("multi_material_gcode") == "passed")
+            result[feature] = {
+                "status": "test_only" if passed else "unverified",
+                "reason": (
+                    "The selected installed Anycubic executable has exact-binary "
+                    "native G-code evidence for " + native_name.replace("_", " ") +
+                    ". Only independently qualified source-project combinations "
+                    "may be sliced offline; physical ACE and printer submission "
+                    "are not authorized."
+                    if passed else
+                    "This installed Anycubic executable has no matching "
+                    "active-binary evidence for " + native_name.replace("_", " ") +
+                    ". Painting may be saved as a draft but is not approved "
+                    "for native slicing."),
             }
     if engine == "snapmakerorca" and version:
         for key, reason in {

@@ -59,7 +59,14 @@ class ReleaseImageContractTests(unittest.TestCase):
         version = match.group(1)
         frontend = json.loads((ROOT / "frontend/package.json").read_text())
         self.assertEqual(version, frontend["version"])
-        self.assertIn(f"Application version: v{version}", (ROOT / "README.md").read_text())
+        # The README is a project homepage, not a release manifest.
+        # Keep its release-history link intact and check the current version
+        # against the first release heading in the authoritative changelog.
+        self.assertIn("CHANGELOG.md", (ROOT / "README.md").read_text())
+        changelog = (ROOT / "CHANGELOG.md").read_text()
+        release = re.search(r"^## v([0-9]+\.[0-9]+\.[0-9]+)(?:\s|$)", changelog, re.M)
+        self.assertIsNotNone(release)
+        self.assertEqual(version, release.group(1))
         self.assertIn(f"MakerVault v{version}", (ROOT / ".env.example").read_text())
         workflow = (ROOT / ".github/workflows/publish-container.yml").read_text()
         self.assertIn('frontend/package.json', workflow)

@@ -32,6 +32,73 @@ class MaterialRoutingTests(SimpleTestCase):
         self.assertEqual([row.tool_index for row in planned], [0, 2])
         self.assertEqual([row.slot_index for row in planned], [1, 0])
 
+    def test_chained_feeder_units_keep_repeated_local_slot_indexes_distinct(self):
+        # Four physical feeder units may each report slot indexes 0..3.
+        # Stable slot identities must remain distinct across units; T indices
+        # are derived from the explicit palette, not from a local bay index.
+        slots = [
+            (unit, bay, "cfs-unit-%d-slot-%d" % (unit, bay))
+            for unit in range(4) for bay in range(4)
+        ]
+        objects = [
+            {"instance_id": "model-%d" % index, "material_slot": {
+                "printer_id": "printer-1", "slot_id": name, "slot_index": bay}}
+            for index, (unit, bay, name) in enumerate(slots)
+        ]
+        bindings = derive_native_tool_order(
+            objects, printer_id="printer-1", topology="single_nozzle_changer",
+            preferred_slot_id=slots[-1][2],
+        )
+        self.assertEqual(len(bindings), 16)
+        self.assertEqual(bindings[slots[-1][2]], 0)
+        planned = plan_material_routes(
+            objects, printer_id="printer-1",
+            topology="single_nozzle_changer", tool_bindings=bindings,
+        )
+        self.assertEqual(len({item.slot_id for item in planned}), 16)
+        self.assertEqual({item.tool_index for item in planned}, set(range(16)))
+        self.assertEqual([item.slot_index for item in planned], list(range(4)) * 4)
+        self.assertEqual(planned[-1].tool_index, 0)
+
+    def test_chained_feeders_do_not_authorize_more_than_qualified_palette(self):
+        objects = [
+            {"instance_id": "model-%d" % index, "material_slot": {
+                "printer_id": "printer-1",
+                "slot_id": "unit-%d-bay-%d" % divmod(index, 4),
+                "slot_index": index % 4,
+            }} for index in range(17)
+        ]
+        with self.assertRaisesRegex(MaterialRoutingError, "sixteen"):
+            derive_native_tool_order(
+                objects, printer_id="printer-1",
+                topology="single_nozzle_changer",
+            )
+
+    def test_expanded_palette_requires_explicit_qualified_ceiling(self):
+        # This exercises the reusable routing primitive, not an approval for
+        # Anycubic 2.0.0.7 (whose native executable currently rejects T4+).
+        objects = [
+            {"instance_id": "model-%d" % index, "material_slot": {
+                "printer_id": "printer-1", "slot_id": "channel-%d" % index,
+                "slot_index": index % 4,
+            }} for index in range(19)
+        ]
+        with self.assertRaises(MaterialRoutingError):
+            derive_native_tool_order(
+                objects, printer_id="printer-1", topology="single_nozzle_changer")
+        bindings = derive_native_tool_order(
+            objects, printer_id="printer-1", topology="single_nozzle_changer",
+            maximum_materials=19)
+        self.assertEqual(set(bindings.values()), set(range(19)))
+        self.assertEqual(len(plan_material_routes(
+            objects, printer_id="printer-1", topology="single_nozzle_changer",
+            tool_bindings=bindings)), 19)
+        for invalid in (True, "19", 1, 65):
+            with self.subTest(invalid=invalid), self.assertRaises(MaterialRoutingError):
+                derive_native_tool_order(
+                    objects, printer_id="printer-1", topology="single_nozzle_changer",
+                    maximum_materials=invalid)
+
     def test_independent_heads_cannot_reuse_one_tool_for_two_physical_slots(self):
         with self.assertRaisesRegex(MaterialRoutingError, "one independent printhead"):
             plan_material_routes(

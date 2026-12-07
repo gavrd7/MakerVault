@@ -12,7 +12,7 @@ MAX_DEPTH = 12
 
 
 def _inspect_source(record):
-    if record.engine not in {"orcaslicer", "crealityprint", "snapmakerorca", "elegooslicer"}:
+    if record.engine not in {"orcaslicer", "crealityprint", "snapmakerorca", "elegooslicer", "anycubicslicernext"}:
         raise SlicerProfileError("Native JSON profile inspection requires a supported Orca-family or Creality engine.")
     if not record.file_asset.file:
         raise SlicerProfileError("Native profile file is unavailable.")
@@ -26,7 +26,7 @@ def _inspect_source(record):
     if hashlib.sha256(raw).hexdigest() != record.content_sha256:
         raise SlicerProfileError("Native profile contents changed after registration.")
     try:
-        data = _check_orca_json(raw.decode("utf-8-sig"))
+        data = _check_orca_json(raw.decode("utf-8-sig"), allow_inert_script_keys=record.engine == "anycubicslicernext")
     except UnicodeDecodeError:
         raise SlicerProfileError("Native profile must be UTF-8.") from None
     declared_name = data.get("name")
@@ -41,7 +41,7 @@ def inspect_orca_lineage(start, candidates):
     start and candidates are trusted SlicerProfile model records, not request
     JSON. A missing parent is reported, not invented or inherited by guesswork.
     """
-    if start.engine != "orcaslicer":
+    if start.engine not in {"orcaslicer", "anycubicslicernext"}:
         raise SlicerProfileError("Only Orca profile inheritance can be inspected.")
     by_name = {}
     scope = getattr(start, "source_scope", "")

@@ -29,6 +29,16 @@ class InstallerTests(unittest.TestCase):
         installer.RELEASE_CACHE["time"] = 0
         installer.RELEASE_CACHE["failed"] = False
         installer.RELEASE_CACHE["retry_at"] = 0
+        # The general GitHub catalogue tests must never call the official
+        # Anycubic publisher CDN. Dedicated distribution tests cover it.
+        publisher = patch.object(installer, "discover_official_anycubic_versions",
+                                 return_value=[])
+        publisher.start()
+        self.addCleanup(publisher.stop)
+        community = patch.object(installer, "discover_community_anycubic_candidates",
+                                 return_value=[])
+        community.start()
+        self.addCleanup(community.stop)
 
     def test_gui_token_is_encrypted_and_authenticated(self):
         token = "github_pat_" + "a" * 48
@@ -179,7 +189,7 @@ class InstallerTests(unittest.TestCase):
             # Only native-qualified release providers are polled; the
             # Snapmaker fork remains gated after its real CLI crash.
             # Prusa uses official Flathub/OSTree, not the GitHub releases API.
-            qualified = len(installer.SUPPORTED) - 1 - int(not installer.SNAPMAKER_NATIVE_VERIFIED)
+            qualified = len(installer.SUPPORTED) - 2 - int(not installer.SNAPMAKER_NATIVE_VERIFIED)
             self.assertEqual(request.call_count, qualified + 1)  # One pinned MakerVault 2.5.3 release lookup.
 
     def test_bambu_is_listed_normally_with_verified_upstream_digest(self):

@@ -40,3 +40,14 @@ test("Bambu Studio uses the same profile-scoped bed selector as Orca and Crealit
   assert.deepEqual(plates.map(([key])=>key),["cool","high_temp","textured_pei"]);
   assert.deepEqual(plateOptions("bambustudio",null).map(([key])=>key),["default"]);
 });
+
+test("Anycubic native plate choices honor the imported machine without inventing surfaces",()=>{
+  assert.deepEqual(plateOptions("anycubicslicernext",null).map(([key])=>key),["default"]);
+  assert.deepEqual(plateOptions("anycubicslicernext",{
+    default:"textured_pei",
+    supported:["textured_pei","engineering"],
+  }).map(([key])=>key),["engineering","textured_pei"]);
+  assert.deepEqual(plateOptions("anycubicslicernext",{
+    supported:[],
+  }).map(([key])=>key),["cool","engineering","high_temp","textured_pei","textured_cool","supertack"]);
+});

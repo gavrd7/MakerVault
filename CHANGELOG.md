@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.7.7 — Anycubic Slicer Next native integration
+
+- Integrate **Anycubic Slicer Next** into MakerVault's existing multi-engine workbench for software-verified offline slicing, with native printer/process/filament profile discovery, version-aware engine management, compatible bed artwork and procedural plate fallback. ([#227](https://github.com/gavrd7/MakerVault/pull/227))
+- Map verified native colour, seam, support and fuzzy painting, variable-layer schedules, positive/negative modifiers, selected compound edits, prime-tower settings and expanded logical material assignments onto shared MakerVault controls. Exact binary receipts, independently verified source-local G-code effects and qualified project shapes govern each capability rather than assumptions based on engine version.
+- Offer the **official Anycubic Linux DEB first** and separately identify explicitly reviewed, SHA-256-pinned community AppImage alternatives when the publisher's distribution is unavailable. Validate archives, native executables, installed resources and profiles; preserve installed versions and explicit switching/rollback. Newly published or altered community assets require fresh review.
+- Retain explicit native restrictions for unverified arbitrary combinations, stock manual flushing values that the native engine ignores, and different per-object layer schedules when a prime tower is enabled. A separate bounded alternative prime-tower purge route is admitted only under its exact native feature evidence.
+- Preserve cross-engine regressions, native resource provenance and secure isolation. **Physical Anycubic printer submission, ACE feeder routing and real-world multi-colour validation are not claimed** and remain tracked in [issue #37](https://github.com/gavrd7/MakerVault/issues/37).
+
+**Release preparation:** PR #227's reviewed community 2.0.0.7 native diagnostic passed offline feature, installer lifecycle and artwork acceptance, and the latest pre-version-bump workflows passed. The unchanged official publisher binary was not qualified because its download source was unavailable. Publishing v1.7.7, building its matching application/worker images, deployment checks and validation of the final version-bump commit remain separate release steps. See the [v1.7.7 release and upgrade guide](docs/V1_7_7_RELEASE_GUIDE.md).
+
 ## v1.7.6 — Resilient engine management and print submission
 
 - Improve official release discovery with persistent verified catalogue caching, provider-specific recovery and GitHub rate-limit backoff. An optional GitHub token can be configured in Settings or the engine manager, or supplied through `MAKERVAULT_GITHUB_TOKEN`; anonymous operation remains supported.

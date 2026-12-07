@@ -54,6 +54,123 @@ class NativeModifierProjectTests(SimpleTestCase):
                 self.assertGreater(len(mesh.findall(f"./{ns}triangles/{ns}triangle")), 0)
 
 
+    def test_anycubic_two_colour_positive_modifier_preserves_source_facet_and_region(self):
+        """Research candidate: common editor model and modifier are not competing exports.
+
+        2.0.0.7 native A/B proves two-colour painting plus contained positive
+        infill has a regional effect, but production admission stays closed
+        until the backend/worker output audit can verify both simultaneously.
+        """
+        from core.slicer_plate_3mf import _triangles
+        from core.slicer_native_support_paint import _fingerprint
+        raw = fixture_stl()
+        triangles = list(_triangles(raw))
+        extents = [
+            (min(p[axis] for face in triangles for p in face),
+             max(p[axis] for face in triangles for p in face))
+            for axis in range(3)]
+        origin = ((extents[0][0] + extents[0][1]) / 2,
+                  (extents[1][0] + extents[1][1]) / 2, extents[2][0])
+        local_triangles = [
+            [tuple(point[axis] - origin[axis] for axis in range(3))
+             for point in face] for face in triangles]
+        triangle = triangles[0]
+        parent = item(x=0, y=0, z=5, infill=25)
+        parent["colour_paint"] = {
+            "version": 2, "signature": _fingerprint(local_triangles),
+            "palette": [
+                {"label": "Base", "color": "#7c7d7e"},
+                {"label": "Painted", "color": "#fadd4d"},
+            ],
+            "regions": [{"slot": 1, "patches": [{
+                "face": 0, "polygon": [list(point) for point in local_triangles[0]],
+            }]}],
+        }
+        result = export_modifier_3mf_fixture(
+            [(parent, raw)], bed_width=220, bed_depth=220,
+            native_tool_indices=(0,), native_colour_tools=({1: 1},))
+        with zipfile.ZipFile(io.BytesIO(result)) as package:
+            root = ET.fromstring(package.read("3D/3dmodel.model"))
+            manifest = ET.fromstring(package.read("Metadata/model_settings.config"))
+        ns = "{" + NS + "}"
+        self.assertEqual(len(root.findall(f"./{ns}build/{ns}item")), 1)
+        parts = manifest.findall("./object/part")
+        self.assertEqual([part.get("subtype") for part in parts],
+                         ["normal_part", "modifier_part"])
+        self.assertEqual(
+            [m.get("value") for m in parts[1].findall("metadata")
+             if m.get("key") == "sparse_infill_density"], ["25.0%"])
+        mesh_objects = root.findall(f"./{ns}resources/{ns}object")
+        by_id = {node.get("id"): node for node in mesh_objects}
+        base = by_id[parts[0].get("id")]
+        region = by_id[parts[1].get("id")]
+        painted_faces = base.findall(f"./{ns}mesh/{ns}triangles/{ns}triangle")
+        self.assertTrue(any(face.get("paint_color") == "8" for face in painted_faces))
+        self.assertFalse(any(
+            face.get("paint_color") is not None
+            for face in region.findall(f"./{ns}mesh/{ns}triangles/{ns}triangle")))
+        # Exercise the actual worker's isolated candidate converter with
+        # the bytes produced by MakerVault's shared editor/export pipeline.
+        # No runtime submission flag is introduced by this contract test.
+        from slicer_worker.anycubic_native_project import pack_anycubic_project
+        printer = {"name": "Test machine", "printer_model": "Test model",
+                   "printable_height": "250", "nozzle_diameter": ["0.4"],
+                   "printable_area": ["0x0", "250x0", "250x250", "0x250"]}
+        process = {"name": "Test process"}
+        filaments = [
+            {"name": "Material A", "filament_type": ["PLA"],
+             "filament_diameter": ["1.75"], "filament_id": "PLA0",
+             "filament_colour": ["#7C7D7E"]},
+            {"name": "Material B", "filament_type": ["PLA"],
+             "filament_diameter": ["1.75"], "filament_id": "PLA1",
+             "filament_colour": ["#FADD4D"]},
+        ]
+        converted = pack_anycubic_project(
+            result, printer, process, filaments, version="2.0.0.7",
+            modifier_research=True, modifier_colour_research=True)
+        with zipfile.ZipFile(io.BytesIO(converted)) as native:
+            manifest = ET.fromstring(native.read("Metadata/model_settings.config"))
+            self.assertEqual(
+                [part.get("subtype") for part in
+                 manifest.find("object").findall("part")],
+                ["normal_part", "modifier_part"])
+            self.assertIn("Metadata/project_settings.config", native.namelist())
+        # Exercise the identical production geometry exporter with an actual
+        # subtractive volume as well. The native CLI research probe proved
+        # a painted cutout; these assertions protect the input transport.
+        import copy
+        negative_parent = copy.deepcopy(parent)
+        negative_parent["modifier_volumes"][0]["kind"] = "negative"
+        negative_parent["modifier_volumes"][0]["settings"] = {}
+        negative_input = export_modifier_3mf_fixture(
+            [(negative_parent, raw)], bed_width=220, bed_depth=220,
+            native_tool_indices=(0,), native_colour_tools=({1: 1},))
+        from slicer_worker.modifier_3mf_validation import validate_modifier_fixture_3mf
+        self.assertTrue(validate_modifier_fixture_3mf(
+            negative_input, allow_base_colour=True,
+            allow_painted_negative_probe=True))
+        from slicer_worker.runner import WorkerError
+        with self.assertRaises(WorkerError):
+            validate_modifier_fixture_3mf(
+                negative_input, allow_base_colour=True)
+        negative_native = pack_anycubic_project(
+            negative_input, printer, process, filaments, version="2.0.0.7",
+            modifier_research=True, modifier_colour_research=True,
+            painted_negative_probe=True)
+        with zipfile.ZipFile(io.BytesIO(negative_native)) as native:
+            manifest = ET.fromstring(native.read("Metadata/model_settings.config"))
+            self.assertEqual(
+                [part.get("subtype") for part in
+                 manifest.find("object").findall("part")],
+                ["normal_part", "negative_part"])
+            source = ET.fromstring(native.read(
+                next(name for name in native.namelist()
+                     if name.startswith("3D/Objects/"))))
+            self.assertTrue(any(
+                face.get("paint_color") == "8"
+                for face in source.iter(f"{ns}triangle")))
+
+
     def test_modifier_respects_rotated_anisotropic_parent_and_bed_elevation(self):
         # A modifier follows the same local->bed transform as the preview,
         # never the parent's rotated world-space bounding-box midpoint.
