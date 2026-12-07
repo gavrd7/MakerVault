@@ -5,7 +5,8 @@ kept separate until Uranium's container precedence and expressions qualify.
 """
 from .slicer_cura_definitions import CuraDefinitionError
 from .slicer_cura_material_settings import inspect_cura_material_settings
-from .slicer_cura_settings_preview import preview_literal_settings
+from .slicer_cura_settings_preview import preview_literal_settings, _literal
+from .slicer_cura_resources import parse_instance
 
 
 def preview_tool_stacks(files, machine, extruders, definitions, keys, quality,
@@ -30,7 +31,7 @@ def preview_tool_stacks(files, machine, extruders, definitions, keys, quality,
     result = []
     for index, train in extruders:
         selection = selections.get(index, {})
-        if not isinstance(selection, dict) or set(selection) - {"material_path", "hotend"}:
+        if not isinstance(selection, dict) or set(selection) - {"material_path", "hotend", "variant_path"}:
             raise CuraDefinitionError("Invalid Cura tool material selection.")
         path = selection.get("material_path")
         hotend = selection.get("hotend")
@@ -52,6 +53,26 @@ def preview_tool_stacks(files, machine, extruders, definitions, keys, quality,
             }
         elif hotend is not None:
             raise CuraDefinitionError("Cura hotend requires a material selection.")
+        variant_path = selection.get("variant_path")
+        variant = None
+        if variant_path is not None:
+            if (not isinstance(variant_path, str)
+                    or not variant_path.startswith("variants/")
+                    or not variant_path.endswith(".inst.cfg")
+                    or variant_path not in files):
+                raise CuraDefinitionError("Selected Cura nozzle variant is unavailable.")
+            profile = parse_instance(files[variant_path])
+            if (profile["type"] != "variant"
+                    or profile["definition"] not in {machine.definition_id, train}):
+                raise CuraDefinitionError("Cura nozzle variant does not match the selected tool.")
+            diameter = None
+            if "machine_nozzle_size" in profile["values"]:
+                diameter = _literal(profile["values"]["machine_nozzle_size"], "float")
+                if not 0 < diameter <= 10:
+                    raise CuraDefinitionError("Invalid Cura nozzle diameter.")
+            variant = {"path": variant_path, "name": profile["name"],
+                       "nozzle_diameter": diameter,
+                       "raw_values": dict(profile["values"])}
         train_preview = preview_literal_settings(train, train_definitions, keys)
         result.append({
             "tool": index, "extruder_definition": train,
@@ -60,6 +81,7 @@ def preview_tool_stacks(files, machine, extruders, definitions, keys, quality,
             "extruder_values": dict(train_preview.settings),
             "extruder_unresolved": train_preview.unresolved,
             "material": material,
+            "variant": variant,
             "status": "preview_only",
         })
     return tuple(result)
