@@ -39,6 +39,10 @@ _SIMPLE_SETTINGS = frozenset({
     "machine_center_is_zero", "machine_extruder_count",
     "material_diameter", "retraction_enable", "retraction_amount",
 })
+# CuraEngine CLI supports a mesh-specific -s context after -l.
+# These native geometry roles are exploratory until real cutter and support
+# semantics are confirmed; they are never enabled by the HTTP service.
+_MESH_FLAGS = frozenset({"cutting_mesh", "infill_mesh", "anti_overhang_mesh", "support_mesh"})
 
 
 def _checked_literal(key, value):
@@ -122,7 +126,8 @@ def cura_offline_command(binary, workdir, resource_root, *,
                          definition, definition_sha256, binary_sha256,
                          settings=None, extra_models=(), extruder_count=1,
                          parent_hashes=None, extruder_settings=None,
-                         loader_mode=None, library_hashes=None):
+                         loader_mode=None, library_hashes=None,
+                         mesh_settings=None):
     """Prepare a single-model fixture command; does not execute anything.
 
     The expected hashes must originate from the installed, reviewed worker
@@ -210,12 +215,31 @@ def cura_offline_command(binary, workdir, resource_root, *,
             if key == "machine_extruder_count":
                 raise WorkerError("Cura extruder cannot override machine topology.")
             command.extend(("-s", _checked_literal(key, scoped[key])))
+    if mesh_settings is None:
+        mesh_settings = {}
+    if (not isinstance(mesh_settings, dict) or len(mesh_settings) > len(seen)
+            or any(type(name) is not str or name not in seen for name in mesh_settings)):
+        raise WorkerError("Invalid Cura native per-mesh settings map.")
+    for name, overrides in mesh_settings.items():
+        if (not isinstance(overrides, dict) or not overrides
+                or len(overrides) > len(_MESH_FLAGS)
+                or any(type(key) is not str or key not in _MESH_FLAGS
+                       or type(value) is not bool
+                       for key, value in overrides.items())):
+            raise WorkerError("Unsupported Cura native per-mesh modifier settings.")
+        if sum(bool(overrides.get(key)) for key in ("cutting_mesh", "infill_mesh", "anti_overhang_mesh")) > 1:
+            raise WorkerError("Conflicting Cura native nonprinting mesh roles.")
+    def append_mesh_scope(filename):
+        for key, value in sorted(mesh_settings.get(filename, {}).items()):
+            command.extend(("-s", key + "=" + ("true" if value else "false")))
     if extruder_count == 1:
         command.extend(("-l", str(model)))
     else:
         command.extend(("-e0", "-l", str(model)))
+    append_mesh_scope("input.stl")
     for candidate, extruder in validated_models:
         command.extend(("-e" + str(extruder), "-l", str(candidate)))
+        append_mesh_scope(candidate.name)
     command.extend(("-o", str(workdir / "output.gcode")))
     return command
 
@@ -225,6 +249,7 @@ def run_cura_offline(binary, workdir, resource_root, *,
                      settings=None, extra_models=(), extruder_count=1,
                      parent_hashes=None, extruder_settings=None,
                      loader_mode=None, library_hashes=None,
+                     mesh_settings=None,
                      timeout_seconds=DEFAULT_TIMEOUT_SECONDS):
     """Run only a manually provisioned, pinned CuraEngine offline fixture.
 
@@ -239,6 +264,7 @@ def run_cura_offline(binary, workdir, resource_root, *,
         settings=settings, extra_models=extra_models, extruder_count=extruder_count,
         parent_hashes=parent_hashes, extruder_settings=extruder_settings,
         loader_mode=loader_mode, library_hashes=library_hashes,
+        mesh_settings=mesh_settings,
     )
     scratch = Path(workdir)
     # Cura's native machine definitions inherit from definitions/, while
