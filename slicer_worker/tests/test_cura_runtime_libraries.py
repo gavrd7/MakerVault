@@ -66,7 +66,7 @@ class CuraSystemLoaderTests(unittest.TestCase):
         argv = self._command(runtime)
         self.assertEqual(argv[:3], [str(SYSTEM_LOADER), "--library-path",
                                     str(self.runtime)])
-        self.assertEqual(argv[3:6], [str(self.binary), "slice", "-j"])
+        self.assertEqual(argv[3:7], [str(self.binary), "slice", "--force-read-parent", "-j"])
 
     def test_tampered_shared_library_is_rejected_at_worker_admission(self):
         runtime = self._manifest()
