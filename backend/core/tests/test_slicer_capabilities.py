@@ -219,8 +219,13 @@ class SlicerCapabilityTests(SimpleTestCase):
         rows = json.loads(response.content)["engines"]
         anycubic = next(row for row in rows if row["key"]=="anycubicslicernext")
         caps = anycubic["feature_capabilities"]["2.0.0.7"]
-        self.assertTrue(all(item["status"]=="test_only" for item in caps.values()))
-        self.assertEqual(anycubic["installed_version"],"2.0.0.7")
+        # Installation identity alone does not qualify native painting: an
+        # active exact-binary feature receipt is required for each effect.
+        for feature in ("colour_paint", "seam_paint", "support_paint",
+                        "fuzzy_skin_paint", "variable_layer_profile"):
+            self.assertEqual(caps[feature]["status"], "unverified")
+            self.assertIn("active-binary evidence", caps[feature]["reason"])
+        self.assertEqual(anycubic["installed_version"], "2.0.0.7")
 
     def test_engine_api_advertises_installed_creality_colour_paint(self):
         from unittest.mock import patch
