@@ -16,7 +16,7 @@ import tempfile
 from .cura_manifest_builder import build_cura_staging_manifest
 from .cura_resource_manifest import create_cura_resource_manifest
 from .cura_runtime_libraries import REQUIRED_LIBRARIES, hash_staged_cura_library
-from .cura_signature import verify_official_cura_appimage, CuraSignatureError
+from .cura_signature import verify_official_cura_appimage, CuraSignatureError, MAX_APPIMAGE_BYTES
 from .runner import WorkerError
 
 # Documented by the UltiMaker build server maintainer. A changed upstream
@@ -32,6 +32,8 @@ def _source_digest(path):
     path = Path(path)
     if not path.is_absolute() or path.is_symlink() or not path.is_file():
         raise WorkerError("Invalid staged Cura AppImage source.")
+    if not 0 < path.stat().st_size <= MAX_APPIMAGE_BYTES:
+        raise WorkerError("Staged Cura AppImage exceeds its bounded size.")
     digest = sha256()
     with path.open("rb") as stream:
         while block := stream.read(1024 * 1024):
