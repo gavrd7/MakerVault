@@ -44,3 +44,11 @@ class CuraGcodeAuditTests(unittest.TestCase):
         self.path.write_bytes(b";" + b"a" * (128 * 1024 + 1) + b"\nG1 X10 Y10 E1\n")
         with self.assertRaises(WorkerError):
             audit_cura_offline_gcode(self.path)
+
+    def test_g0_and_g00_count_but_g10_does_not(self):
+        self.path.write_bytes(
+            b"G0 X0 Y0\nG00 X1 Y2\nG01 X2 Y3 E0.5\nG10 X4 Y5 E2\n"
+        )
+        report = audit_cura_offline_gcode(self.path)
+        self.assertEqual(report["motion_lines"], 3)
+        self.assertEqual(report["candidate_extrusions"], 1)
