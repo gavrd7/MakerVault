@@ -29,7 +29,16 @@ class CuraManifestTreeReceiptTests(unittest.TestCase):
         )
         with patch.object(tested, "read_staged_cura_runtime", return_value=runtime):
             with patch.object(tested, "read_cura_resource_manifest", return_value={}):
-                with patch.object(tested, "_digest", return_value=("a" * 64, 10)):
+                original_digest = tested._digest
+                def digest(path, maximum):
+                    # Synthetic signed binary/library fixture digests are
+                    # mocked, but resource and manifest trees must hash real
+                    # bytes so tampering is observable in the regression.
+                    if (path.is_relative_to(self.root / "resources")
+                            or path.is_relative_to(self.root / "runtime-manifests")):
+                        return original_digest(path, maximum)
+                    return ("a" * 64, 10)
+                with patch.object(tested, "_digest", side_effect=digest):
                     return tested._snapshot(self.root, "5.14.0")
 
     def test_no_machine_manifest_is_explicitly_bound(self):
