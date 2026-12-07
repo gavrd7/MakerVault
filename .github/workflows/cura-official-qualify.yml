@@ -70,6 +70,33 @@ jobs:
           test -s /tmp/mv-cura/definitions.txt
           while IFS= read -r file; do sha256sum "$file"; done < /tmp/mv-cura/engines.txt > /tmp/mv-cura/engines-sha256.txt
           while IFS= read -r file; do sha256sum "$file"; done < /tmp/mv-cura/definitions.txt > /tmp/mv-cura/definitions-sha256.txt
+      - name: Validate authenticated installer staging against official AppImage
+        id: signed-stage
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/mv-cura/installer-qualification
+          python3 - <<'PY'
+          from os import environ
+          from pathlib import Path
+          from slicer_worker.cura_official_stage import prepare_official_cura_staging
+          from slicer_worker.cura_runtime_manifest import read_staged_cura_runtime
+          sha = Path("/tmp/mv-cura/image-sha256.txt").read_text().split()[0]
+          root = prepare_official_cura_staging(
+              version=environ["CURA_VERSION"],
+              appimage=Path("/tmp/mv-cura/cura.AppImage"),
+              signature=Path("/tmp/mv-cura/cura.AppImage.asc"),
+              trusted_keyring=Path("/tmp/mv-cura/trusted.gpg"),
+              expected_appimage_sha256=sha,
+              destination=Path("/tmp/mv-cura/installer-qualification") / environ["CURA_VERSION"],
+          )
+          candidate = read_staged_cura_runtime(root)
+          assert candidate.loader_mode == "system-elf"
+          assert candidate.version == environ["CURA_VERSION"]
+          assert "libArcus.so" in candidate.library_hashes
+          print("Authentic Cura staging contract:", root, candidate.version,
+                candidate.machine_id, candidate.binary_sha256)
+          PY
       - name: Inspect signed bundled ELF loader and shared libraries
         shell: bash
         run: |
