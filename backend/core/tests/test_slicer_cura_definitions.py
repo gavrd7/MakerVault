@@ -65,3 +65,11 @@ class CuraDefinitionTests(SimpleTestCase):
                 b'{"version":2,"name":"Machine",'
                 b'"metadata":{"visible":true,"visible":false}}'
             )
+
+    def test_nonfinite_native_json_values_are_rejected(self):
+        for token in (b"NaN", b"Infinity", b"-Infinity"):
+            with self.subTest(token=token), self.assertRaises(CuraDefinitionError):
+                parse_machine_definition(
+                    b'{"version":2,"name":"Machine","overrides":{"speed_print":{"value":'
+                    + token + b'}}}'
+                )
