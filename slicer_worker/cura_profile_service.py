@@ -70,6 +70,7 @@ def _index_machine(runtime, manifest, machine_id, parsed, resolved):
         "manufacturer": manufacturer,
         "version": runtime.name, "status": "preview_only",
         "_visible": metadata.get("visible") is True,
+        "_metadata": metadata,
     }
     trains = metadata.get("machine_extruder_trains", {})
     if not isinstance(trains, dict) or len(trains) > 32:
@@ -125,7 +126,7 @@ def read_installed_cura_profiles(engine_store, payload):
                 # Cura visibility is inherited, not only leaf-declared.
                 if machine["_visible"]:
                     entries.append({key: value for key, value in machine.items()
-                                    if key != "_visible"})
+                                    if not key.startswith("_")})
         field = "definition_id"
     else:
         prefix = "materials/" if kind == "materials" else (
