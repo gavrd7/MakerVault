@@ -959,7 +959,7 @@ def _stage_official_cura_candidate(version, destination, *, trusted_keyring=None
     identity, native feature receipt, public catalogue or worker API access.
     """
     if not isinstance(version, str) or not re.fullmatch(
-            r"[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}", version):
+            r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", version):
         raise ValueError("Invalid requested official Cura version.")
     upstream = (
         f"https://api.github.com/repos/Ultimaker/Cura/releases/tags/{version}"
