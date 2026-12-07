@@ -280,7 +280,8 @@ def _filament_requirements(text, *, truncated):
     def split_vector(value):
         return [part.strip().strip('"')[:120] for part in (value.split(";") if ";" in value else value.split(","))] if value else []
     types = split_vector(found.get("filament_type") or found.get("material type") or found.get("material_type") or "")
-    colours = split_vector(found.get("filament_colour") or found.get("filament_color") or found.get("material color") or found.get("material colour") or "")
+    colours = split_vector(found.get("filament_colour") or found.get("filament_color") or found.get("material color") or found.get("material colour")
+                           or found.get("material_color") or found.get("material_colour") or "")
     presets = split_vector(found.get("filament_settings_id", ""))
     count = max(len(types), len(colours), len(presets))
     if count > 16:
