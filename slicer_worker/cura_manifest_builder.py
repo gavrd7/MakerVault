@@ -46,7 +46,7 @@ def _no_nonfinite(_value):
     raise WorkerError("Non-finite Cura staging definition JSON value.")
 
 
-def build_cura_staging_manifest(root, *, version, machine_id):
+def build_cura_staging_manifest(root, *, version, machine_id, machine_manifest=False):
     """Write an exclusive, read-only manifest for a local verified staging tree.
 
     The caller is the trusted installer, with a root created privately from
@@ -57,7 +57,8 @@ def build_cura_staging_manifest(root, *, version, machine_id):
     if (not root.is_absolute() or root.is_symlink() or not root.is_dir()
             or not isinstance(version, str) or not _VERSION.fullmatch(version)
             or not isinstance(machine_id, str)
-            or not _IDENTIFIER.fullmatch(machine_id)):
+            or not _IDENTIFIER.fullmatch(machine_id)
+            or type(machine_manifest) is not bool):
         raise WorkerError("Invalid Cura staging manifest request.")
     resources = root / "resources"
     definitions = resources / "definitions"
@@ -125,7 +126,21 @@ def build_cura_staging_manifest(root, *, version, machine_id):
             name: hash_staged_cura_library(root, name)
             for name in REQUIRED_LIBRARIES
         }
-    target = root / "runtime-manifest.json"
+    if machine_manifest:
+        # One official release may support many different manufacturers and
+        # profiles; avoid copying the whole signed runtime for every printer.
+        directory = root / "runtime-manifests"
+        if directory.is_symlink():
+            raise WorkerError("Unsafe Cura per-printer manifest directory.")
+        try:
+            directory.mkdir(mode=0o755, exist_ok=True)
+        except OSError as exc:
+            raise WorkerError("Cannot create Cura printer manifest directory.") from exc
+        if directory.is_symlink() or not directory.is_dir():
+            raise WorkerError("Unsafe Cura per-printer manifest directory.")
+        target = directory / (machine_id + ".json")
+    else:
+        target = root / "runtime-manifest.json"
     # Never overwrite another provenance contract. Fail closed on a preexisting
     # file/symlink rather than accidentally endorsing an untrusted staged tree.
     fd = None
