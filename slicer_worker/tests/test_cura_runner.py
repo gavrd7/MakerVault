@@ -174,3 +174,33 @@ class CuraRunnerTests(unittest.TestCase):
                 parent_hashes={"fdmprinter.def.json": sha256(parent.read_bytes()).hexdigest(),
                                "test.def.json": sha256(self.definition.read_bytes()).hexdigest()},
             )
+
+    def test_scoped_extruder_settings_precede_input_meshes(self):
+        (self.scratch / "model_1.stl").write_bytes(_single_triangle())
+        argv = self._command(
+            extruder_count=2,
+            extra_models=(("model_1.stl", 1),),
+            settings={"layer_height": 0.2, "machine_extruder_count": 2},
+            extruder_settings={
+                0: {"material_print_temperature": 210},
+                1: {"material_print_temperature": 220},
+            },
+        )
+        self.assertLess(argv.index("layer_height=0.2"), argv.index("-e0"))
+        self.assertLess(argv.index("material_print_temperature=210"),
+                        argv.index("material_print_temperature=220"))
+        self.assertLess(argv.index("material_print_temperature=220"),
+                        argv.index(str(self.scratch / "input.stl")))
+        self.assertIn(str(self.scratch / "model_1.stl"), argv)
+
+    def test_invalid_extruder_overrides_are_rejected(self):
+        for scoped in (
+            {2: {"material_print_temperature": 210}},
+            {"0": {"material_print_temperature": 210}},
+            {True: {"material_print_temperature": 210}},
+            {0: {"machine_extruder_count": 1}},
+            {0: {"machine_start_gcode": "G28"}},
+            {0: {"material_print_temperature": float("nan")}},
+        ):
+            with self.subTest(scoped=scoped), self.assertRaises(WorkerError):
+                self._command(extruder_count=2, extruder_settings=scoped)
