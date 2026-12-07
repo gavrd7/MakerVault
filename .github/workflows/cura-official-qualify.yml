@@ -105,10 +105,11 @@ jobs:
           cp slicer_worker/fixtures/tetrahedron.stl /tmp/mv-cura/scratch/input.stl
           python3 - <<'PY'
           from pathlib import Path
+          from os import environ
           from slicer_worker.cura_manifest_builder import build_cura_staging_manifest
           from slicer_worker.cura_runtime_manifest import read_staged_cura_runtime
           root = Path("/tmp/mv-cura/squashfs-root")
-          manifest = build_cura_staging_manifest(root, version="5.14.0", machine_id="fdmprinter")
+          manifest = build_cura_staging_manifest(root, version=environ["CURA_VERSION"], machine_id="fdmprinter")
           runtime = read_staged_cura_runtime(root)
           print("Staged official runtime:", runtime.version, runtime.machine_id, manifest)
           PY
@@ -128,11 +129,12 @@ jobs:
             python3 - "$machine" <<'PY'
           import sys
           from pathlib import Path
+          from os import environ
           from slicer_worker.cura_manifest_builder import build_cura_staging_manifest
           root = Path("/tmp/mv-cura/squashfs-root")
           machine = sys.argv[1]
           print("Cura official machine identity:", machine,
-                build_cura_staging_manifest(root, version="5.14.0",
+                build_cura_staging_manifest(root, version=environ["CURA_VERSION"],
                     machine_id=machine, machine_manifest=True))
           PY
             PYTHONPATH=. timeout 180s python3 -m slicer_worker.cura_acceptance \
@@ -187,9 +189,10 @@ jobs:
           cp /tmp/mv-cura/scratch-two-objects/model_1.stl "$scratch/model_1.stl"
           python3 - <<'PY'
           from pathlib import Path
+          from os import environ
           from slicer_worker.cura_manifest_builder import build_cura_staging_manifest
           print(build_cura_staging_manifest(
-              Path("/tmp/mv-cura/squashfs-root"), version="5.14.0",
+              Path("/tmp/mv-cura/squashfs-root"), version=environ["CURA_VERSION"],
               machine_id="ultimaker_s5", machine_manifest=True))
           PY
           PYTHONPATH=. timeout 180s python3 -m slicer_worker.cura_acceptance \
@@ -235,9 +238,10 @@ jobs:
           PY
           python3 - <<'PY'
           from pathlib import Path
+          from os import environ
           from slicer_worker.cura_manifest_builder import build_cura_staging_manifest
           print(build_cura_staging_manifest(
-              Path("/tmp/mv-cura/squashfs-root"), version="5.14.0",
+              Path("/tmp/mv-cura/squashfs-root"), version=environ["CURA_VERSION"],
               machine_id="anycubic_kobra3v2_ACE_PRO", machine_manifest=True))
           PY
           PYTHONPATH=. timeout 180s python3 -m slicer_worker.cura_acceptance \
