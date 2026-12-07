@@ -56,3 +56,23 @@ class CuraResourceLoaderTests(SimpleTestCase):
                 read_verified_resource_bundle(
                     Path(temp), {"definitions/test.def.json": "not-a-sha"}
                 )
+
+    def test_versioned_bed_artwork_bytes_are_verified(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            for subdir, filename, data in (
+                ("images", "UltimakerS5backplate.png", b"png fixture"),
+                ("meshes", "Atom 3 bed.3mf", b"mesh fixture"),
+            ):
+                (root / subdir).mkdir()
+                (root / subdir / filename).write_bytes(data)
+            manifest = {
+                "images/UltimakerS5backplate.png": sha256(b"png fixture").hexdigest(),
+                "meshes/Atom 3 bed.3mf": sha256(b"mesh fixture").hexdigest(),
+            }
+            self.assertEqual(read_verified_resource_bundle(root, manifest),
+                             {"images/UltimakerS5backplate.png": b"png fixture",
+                              "meshes/Atom 3 bed.3mf": b"mesh fixture"})
+            manifest["meshes/Atom 3 bed.3mf"] = "0" * 64
+            with self.assertRaises(CuraDefinitionError):
+                read_verified_resource_bundle(root, manifest)
