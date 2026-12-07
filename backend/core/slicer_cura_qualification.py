@@ -14,6 +14,7 @@ from .slicer_cura_resources import (
     qualified_machine_extruders,
 )
 from .slicer_cura_settings_preview import preview_literal_settings
+from .slicer_cura_material_settings import inspect_cura_material_settings
 
 DEFAULT_PREVIEW_SETTINGS = (
     "layer_height", "layer_height_0", "wall_line_count",
@@ -36,11 +37,13 @@ class CuraPrinterCandidate:
     artwork: dict
     verified_artwork_sources: dict
     needs_procedural_artwork: bool
+    material_preview: dict | None = None
     status: str = "preview_only"
 
 
 def inspect_verified_cura_printer(root, manifest, definition_id, *,
-                                  quality_path=None, setting_keys=DEFAULT_PREVIEW_SETTINGS):
+                                  quality_path=None, material_path=None, hotend=None,
+                                  setting_keys=DEFAULT_PREVIEW_SETTINGS):
     """Return an inert printer preview, never an engine capability claim.
 
     Explicit quality selection must be in the *verified* machine's direct
@@ -75,6 +78,27 @@ def inspect_verified_cura_printer(root, manifest, definition_id, *,
         resolve_machine_definition(definition_id, definitions).get("metadata", {}),
         files, manifest,
     )
+    material_preview = None
+    if material_path is not None:
+        # No fallback to another vendor's material; never auto-apply suggestions
+        # as executable global values without Cura native stack qualification.
+        if (not isinstance(material_path, str)
+                or not material_path.startswith("materials/")
+                or not material_path.endswith(".xml.fdm_material")
+                or material_path not in files):
+            raise CuraDefinitionError("Selected Cura material is unavailable.")
+        material = inspect_cura_material_settings(
+            files[material_path],
+            manufacturer=machine.manufacturer, product=machine.name,
+            hotend=hotend,
+        )
+        material_preview = {
+            "path": material_path, "identity": material.identity,
+            "generic_values": dict(material.generic_values),
+            "machine_values": dict(material.machine_values),
+            "exact_machine_match": material.exact_machine_match,
+            "status": material.status,
+        }
     return CuraPrinterCandidate(
         definition_id=definition_id, name=machine.name,
         manufacturer=machine.manufacturer, extruders=extruders,
@@ -90,4 +114,5 @@ def inspect_verified_cura_printer(root, manifest, definition_id, *,
             "mesh_sha256": artwork.mesh_sha256,
         },
         needs_procedural_artwork=artwork.fallback,
+        material_preview=material_preview,
     )
