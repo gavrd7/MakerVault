@@ -177,13 +177,13 @@ def cura_offline_command(binary, workdir, resource_root, *,
     if loader_mode is None:
         if library_hashes is not None:
             raise WorkerError("Cura libraries require an explicit reviewed loader mode.")
-        command = [str(binary), "slice", "-j", str(definition_path)]
+        command = [str(binary), "slice", "--force-read-parent", "-j", str(definition_path)]
     elif loader_mode == "system-elf":
         # Cura 5.14 ships a relative PT_INTERP with an outdated compatibility
         # libc. Invoke the pinned worker OS loader with only the verified
         # signed-release application libs, never an arbitrary search path.
         loader = verify_staged_cura_libraries(binary.parent, library_hashes)
-        command = [*loader, str(binary), "slice", "-j", str(definition_path)]
+        command = [*loader, str(binary), "slice", "--force-read-parent", "-j", str(definition_path)]
     else:
         raise WorkerError("Unsupported Cura runtime loader mode.")
     # Inherit Cura defaults from the checked machine definition; these
