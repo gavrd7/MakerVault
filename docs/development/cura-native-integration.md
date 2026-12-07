@@ -1,0 +1,64 @@
+# Cura native integration — design and merge gates
+
+**Status:** development foundation only. The existing `cura` engine entry remains unverified and disabled; no Cura binary is installed or approved by this change. Do not merge as a claim of feature parity.
+
+## Upstream architecture and comparison
+
+- **UltiMaker Cura** (`Ultimaker/Cura`): Python/QML frontend based on Uranium; its instance/container stacks calculate effective settings from machine, extruder, material, variant, quality and user overrides. `resources/definitions/*.def.json` can inherit other definitions and contain formula-valued settings. Machine metadata may declare `platform` and `platform_texture`; definitions are not Orca printer presets.
+- **CuraEngine** (`Ultimaker/CuraEngine`): separate native slicing executable with CLI and an Arcus/protobuf backend protocol. CLI slicing requires machine/extruder settings and correctly resolved values; it is **not** safe to treat a single Cura definition JSON as a complete printable profile. Cura frontend's `plugins/CuraEngineBackend/StartSliceJob.py` is the canonical reference for mesh and setting transfer.
+- **Uranium** (`Ultimaker/Uranium`): setting stacks, definitions, expressions and object metadata. Inspect current upstream APIs before choosing whether to embed the frontend settings resolver or implement a strictly tested subset.
+- **Existing MakerVault Orca-family engines**: JSON/INI-style native profiles, modified/negative volumes and painting tools, existing worker-based CLI adapters. Their key/value dialect and painting annotations must **not** be copied mechanically to CuraEngine.
+- **PrusaSlicer**: independent INI handling is a useful precedent for engine-specific native ingestion, worker isolation and API/UI parity without pretending its native format equals Orca's.
+
+Upstream references:
+- https://github.com/Ultimaker/Cura
+- https://github.com/Ultimaker/CuraEngine
+- https://github.com/Ultimaker/Uranium
+- https://github.com/Ultimaker/Cura/blob/main/plugins/CuraEngineBackend/StartSliceJob.py
+- https://github.com/Ultimaker/Cura/tree/main/resources
+- https://github.com/Ultimaker/CuraEngine/wiki/Building-CuraEngine-From-Source
+
+## Development order
+
+1. **Release and binary admission:** inventory official stable Cura/CuraEngine releases for Linux x86_64 and arm64 where applicable. Specify immutable source commits, checksums, license notices, resource-version matching, sandbox constraints, trust roots, uninstall/rollback and the common compatibility gate. Do not fetch arbitrary paths or execute unreviewed plugins/postprocessing. Keep multiple validated versions; never silently downgrade.
+2. **Native catalogue:** discover version-specific official machine definitions (including cross-manufacturer definitions), extruder definitions, materials (XML `.fdmmaterial`), quality and intent `.inst.cfg` files, variants and buildplate variants. Respect visibility, inheritance, material compatibility, nozzle and quality constraints, catalogue search and automatic printer preselection. Imported assets remain candidate/untrusted until validated. Never translate formulas using Python `eval`.
+3. **Slicing adapter:** design an isolated CuraEngine runner using the proven CLI or official backend protocol, with a deterministic resolved setting stack, per-extruder context, ordered meshes, cancellation/timeouts, resource limits and generated G-code verification. Check start/end G-code provenance and unsafe post-processing; use the normal MakerVault save/send/library/thumbnail workflow.
+4. **Models and tools:** map model transforms/placement and multiple models; global, per-object and extruder settings; support blockers/enforcers and printable/infill modifiers; negative-volume alternatives; seam control; support control; fuzzy skin; adaptive layer heights; adhesion; multi-extruder/prime tower; compatible multi-material and tool assignment; bed types. Painting parity (colour, seam and support brushes) must be investigated individually; a Cura setting or plugin is not evidence of equivalent native per-triangle painting. No silent approximations or blanket false claims.
+5. **Artwork:** reuse the shared, provenance-checked MakerVault bed pipeline. Cura definitions may point to `platform` model meshes and `platform_texture` images in bundled `resources/meshes` and `resources/images`; confirm paths for each supported release. Reuse existing safe image/mesh inspection, caching, attribution and procedural MakerVault fallback. Support all official compatible manufacturers, not only UltiMaker. Never fetch an imported profile's URL.
+6. **UX and tests:** adopt the shared engine selector, profile search/import, editor, material/filament mapping, plate renderer, save/send flows and error reporting. Add unit tests for each native dialect/parser and capability; offline fixture-based profile/CLI tests; full matrix of CuraEngine versions vs profiles/features/printers; G-code structural checks; staging worker security and regression checks. Physical printer tests remain separate.
+
+## Feature translation matrix (hypotheses, not verified implementation)
+
+| MakerVault feature | Cura-side candidates | Acceptance requirement |
+| --- | --- | --- |
+| Printer discovery | Machine `.def.json`, extruder definitions | Official version-scoped, cross-brand profile matches; base inheritance |
+| Filament/material | `.fdmmaterial`, material metadata and extruder stacks | Proper material + extruder compatibility and colour/temperature mappings |
+| Process/quality | Quality `.inst.cfg`, intent and variants | Resolve setting-stack expressions safely and reproduce Cura defaults |
+| Printer artwork | Machine `metadata.platform`, `platform_texture` | Official asset provenance, bounded validation, fallback |
+| Models/transforms | CuraEngine mesh list + transformations | Multi-model plate parity and coordinates |
+| Support modifiers | Support mesh / blocker and mesh settings | Verify emitted G-code and unsupported combinations |
+| Per-object modifiers | Per-mesh settings / infill mesh | Positive/negative modifier semantics tested, not assumed |
+| Adaptive layers | Adaptive layer settings in CuraEngine | Real variable-height G-code |
+| Seams and fuzzy skin | CuraEngine settings | Equivalent user-facing controls where supported |
+| Multi-material | Extruder train settings, prime tower | Physical printer capability checks; mapped tools and purge/prime |
+| Painting tools | Cura tooling / mesh annotation / plugins | Establish genuine per-face colour/seam/support equivalents or label unavailable |
+| Bed type | Buildplate variants and printer metadata | Real matched plate selection, not a cosmetic selector |
+| Library / send | Shared MakerVault workflows | Slice, thumbnail, save, delete, print + error parity |
+
+## Safety and compatibility rules
+
+- **Source integrity:** only reviewed official source/release manifests, version-matched resources, bounded downloads, hashes and declared provenance. User profiles cannot choose upstream hosts, install binaries or provide runtime commands.
+- **Expression handling:** machine definitions frequently contain formula strings; parsing them as data is not evaluating them. Use upstream-safe resolution in a restricted worker or a bounded expression interpreter with explicit tests, not `eval` or Python imports.
+- **Printer neutrality:** separate slicer support from printer G-code flavour, firmware, extruders, bed geometry and host transport. Missing manufacturer profiles must not trigger automatic substitution from another engine or printer.
+- **Security:** use fixed safe resource paths, no redirects to arbitrary domains, no shell execution or unreviewed plugins, strict per-file size/type limits, metadata-only first pass, isolation, cancellation and timeouts. Preserve license and asset attribution.
+- **Release management:** support newly compatible upstream versions through a compatibility gate and pinned metadata; do not hardcode a single executable for all future versions.
+
+## This first commit set
+
+- Adds `slicer_cura_definitions.py`: fail-closed, non-executable inspection of Cura v2 JSON machine definitions, bounded local metadata inheritance and artwork basename extraction.
+- Adds targeted unit tests for cycles, path traversal, oversize data and preservation of unevaluated expressions.
+- **Not yet implemented:** the upstream resource loader, CuraEngine installation/execution, native profile registration, artwork downloads, painting, API/frontend wiring or feature parity. The next PR commits should implement and test these against real pinned upstream resources, not activate Cura prematurely.
+
+## Merge criteria
+
+Keep draft until CuraEngine runtime is gated; official profiles/bed imagery are functional; actual slices and G-code have been tested on multiple printer families; feature capability states are accurate; shared MakerVault functionality and main-branch fixes are preserved; CI/staging checks are green; unsupported tools are explicitly and narrowly documented. No mandatory real hardware approval for printers the maintainer does not own, but mark physical validation outstanding.
