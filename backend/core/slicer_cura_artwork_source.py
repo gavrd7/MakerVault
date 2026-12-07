@@ -8,6 +8,8 @@ never rendered or interpreted as executable model geometry.
 from dataclasses import dataclass
 
 from .slicer_cura_artwork import normalize_official_cura_texture
+from .slicer_cura_bed_geometry import inspect_cura_bed_mesh
+from .slicer_mesh import MeshInspectionError
 from .slicer_cura_definitions import CuraDefinitionError, machine_artwork_names
 
 
@@ -52,6 +54,10 @@ def resolve_verified_cura_artwork(metadata, files, manifest):
             if (not isinstance(digest, str) or len(digest) != 64
                     or hashlib.sha256(files[path]).hexdigest() != digest):
                 raise CuraDefinitionError("Unverified Cura platform mesh.")
+            try:
+                inspect_cura_bed_mesh(mesh, files[path])
+            except MeshInspectionError as exc:
+                raise CuraDefinitionError("Cura native bed mesh geometry is unsafe.") from exc
             selected_mesh = path
     return CuraArtworkCandidate(
         texture_png=normalized["png"] if normalized is not None else None,
