@@ -140,3 +140,37 @@ class CuraRunnerTests(unittest.TestCase):
                 self._command(settings=settings)
         valid = self._command(extruder_count=2, settings={"machine_extruder_count": 2})
         self.assertIn("machine_extruder_count=2", valid)
+
+    def test_inherited_machine_requires_hash_checked_parent(self):
+        self.definition.write_bytes(
+            b'{"version":2,"name":"Test machine","inherits":"fdmprinter"}'
+        )
+        leaf_hash = sha256(self.definition.read_bytes()).hexdigest()
+        with self.assertRaisesRegex(WorkerError, "Unverified Cura inherited definition"):
+            self._command(definition_sha256=leaf_hash)
+        parent = self.resources / "definitions" / "fdmprinter.def.json"
+        parent.write_bytes(b'{"version":2,"name":"Base machine"}')
+        parent_hash = sha256(parent.read_bytes()).hexdigest()
+        argv = self._command(
+            definition_sha256=leaf_hash,
+            parent_hashes={"fdmprinter.def.json": parent_hash},
+        )
+        self.assertEqual(argv[3], str(self.definition))
+        with self.assertRaises(WorkerError):
+            self._command(
+                definition_sha256=leaf_hash,
+                parent_hashes={"fdmprinter.def.json": "0" * 64},
+            )
+
+    def test_inherited_definition_cycle_is_rejected(self):
+        self.definition.write_bytes(
+            b'{"version":2,"name":"Test machine","inherits":"fdmprinter"}'
+        )
+        parent = self.resources / "definitions" / "fdmprinter.def.json"
+        parent.write_bytes(b'{"version":2,"name":"Base machine","inherits":"test"}')
+        with self.assertRaisesRegex(WorkerError, "inheritance cycle"):
+            self._command(
+                definition_sha256=sha256(self.definition.read_bytes()).hexdigest(),
+                parent_hashes={"fdmprinter.def.json": sha256(parent.read_bytes()).hexdigest(),
+                               "test.def.json": sha256(self.definition.read_bytes()).hexdigest()},
+            )
