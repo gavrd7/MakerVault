@@ -37,7 +37,9 @@ def installer_request(method, endpoint, payload=None):
         response = session.request(method, url + endpoint,
             headers={"Authorization": "Bearer " + token},
             json=payload, timeout=(3, 30), allow_redirects=False)
-        if response.status_code not in {200, 202} or len(response.content) > (6 * 1024 * 1024 if endpoint == "/native-profiles" else 128 * 1024):
+        if response.status_code not in {200, 202} or len(response.content) > (6 * 1024 * 1024 if endpoint == "/native-profiles"
+                                else 512 * 1024 if endpoint == "/cura-profiles"
+                                else 128 * 1024):
             raise EngineInstallerUnavailable("Engine installer request was rejected.")
         data = response.json()
         if not isinstance(data, dict):

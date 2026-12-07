@@ -1744,11 +1744,15 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0 < length <= 2048:
                     raise ValueError("Invalid Cura catalogue request size.")
                 data = json.loads(self.rfile.read(length))
-                from .cura_profile_service import read_installed_cura_profiles
-                result = read_installed_cura_profiles(STORE, data)
+                if isinstance(data, dict) and data.get("action") == "artwork":
+                    from .cura_artwork_service import read_installed_cura_artwork
+                    result = read_installed_cura_artwork(STORE, data)
+                else:
+                    from .cura_profile_service import read_installed_cura_profiles
+                    result = read_installed_cura_profiles(STORE, data)
                 encoded = json.dumps(result, separators=(",", ":")).encode()
-                if len(encoded) > 128 * 1024:
-                    raise ValueError("Oversized Cura profile page.")
+                if len(encoded) > 512 * 1024:
+                    raise ValueError("Oversized Cura profile or artwork response.")
                 return self.respond(200, result)
             except (WorkerError, ValueError, TypeError, OSError, UnicodeError):
                 return self.respond(422, {"error": "Cura candidate profile selection unavailable."})
