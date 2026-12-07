@@ -46,12 +46,3 @@ export async function loadPreferredBedArtwork(profile, bundled, load, signal) {
   }
   return null;
 }
-
-/** Place only the decorative mesh; the printable polygon is already centred.
- * Do not move a centre-origin model by its bounding-box midpoint: ears or
- * bevels often overhang asymmetrically, but native zero is still correct.
- */
-export function nativeBedMeshPosition(origin, centerX, centerY, maxZ) {
-  return [origin === "center" ? 0 : -centerX,
-    origin === "center" ? 0 : -centerY, -maxZ - 0.55];
-}

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nativeBedArtworkId, normalizePrinterArtworkName, loadPreferredBedArtwork, nativeBedMeshPosition } from "../src/components/slicerNativePlateMatcher.js";
+import { nativeBedArtworkId, normalizePrinterArtworkName, loadPreferredBedArtwork } from "../src/components/slicerNativePlateMatcher.js";
 import fs from "node:fs";
 
 test("Combo is a removable whole-word descriptor in any position", () => {
@@ -68,9 +68,9 @@ test("native official artwork uses high-resolution SVG rasterisation and shows a
   assert.match(editor, /texture.anisotropy/);
   assert.match(editor, /bevelEnabled: true/);
   assert.match(editor, /const drawReferenceGrid = !showNativeArtwork/);
-  assert.match(editor, /plateBody.visible = false/);
+  assert.doesNotMatch(editor, /plateBody\.visible = false/);
   assert.match(editor, /artworkTextureController\?\.abort\(\)/);
-  assert.match(editor, /nativeBedMesh\.userData\.decorativeBed = true/);
+  assert.doesNotMatch(editor, /nativeBedMesh|bed_model_url|bed-model\//);
 });
 
 test("fallback 3D plate includes authentic bundled MakerVault logo without a broken URL", () => {
@@ -132,17 +132,12 @@ test("matching bundled art is used only after missing native artwork, independen
   assert.deepEqual(calls, []);
 });
 
-test("Creality K2 native STL stays under the centred printable area", () => {
-  // Measured bounds of the official 7.3.1 K2 model. Its front tabs extend
-  // beyond -130 mm, but the XY reference is still the bed centre.
-  const mesh = { min: [-139.05, -156.2325], max: [139.05, 138.2325, -2.35] };
-  const [x, y, z] = nativeBedMeshPosition("center", 130, 130, mesh.max[2]);
-  assert.deepEqual([x, y], [0, 0]);
-  for (const axis of [0, 1]) {
-    assert.ok(mesh.min[axis] <= -130 && mesh.max[axis] >= 130);
-  }
-  assert.ok(Math.abs(mesh.max[2] + z + 0.55) < 1e-9);
-  assert.deepEqual(nativeBedMeshPosition("machine", 128, 128, 0), [-128, -128, -0.55]);
+test("official artwork never replaces the shared MakerVault bed body or rim", () => {
   const editor = fs.readFileSync(new URL("../src/components/SlicerPlateEditor.jsx", import.meta.url), "utf8");
-  assert.match(editor, /nativeBedMesh\.position\.set\(\.\.\.nativeBedMeshPosition\(/);
+  const workbench = fs.readFileSync(new URL("../src/components/SlicerWorkbench.jsx", import.meta.url), "utf8");
+  assert.match(editor, /scene.add\(plateBody\)/);
+  assert.match(editor, /scene.add\(plateRim\)/);
+  assert.match(editor, /Official surface artwork on the standard MakerVault 3D build plate/);
+  assert.doesNotMatch(editor, /plate(?:Body|Rim)\.visible\s*=\s*false|bed_model_url|nativeBedMesh/);
+  assert.doesNotMatch(workbench, /plate\.bed_model_url|artwork\|bed-model/);
 });
