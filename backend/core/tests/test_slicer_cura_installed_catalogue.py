@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from django.test import SimpleTestCase
 
 from core.slicer_cura_definitions import CuraDefinitionError
+from core.slicer_cura_catalogue_search import search_cura_catalogue
 from core.slicer_cura_installed_catalogue import (
     inspect_cura_installed_catalogue, inspect_cura_installed_printer,
 )
@@ -80,6 +81,23 @@ class CuraInstalledCatalogueTests(SimpleTestCase):
         self.assertEqual(result.definition_id, "cura_toy")
         self.assertEqual(result.extruders, ((0, "cura_toy_extruder"),))
         self.assertTrue(result.needs_procedural_artwork)
+
+    def test_signed_resource_catalogue_supports_bounded_preview_search(self):
+        catalogue = inspect_cura_installed_catalogue(self.root, "5.14.0")
+        printer = search_cura_catalogue(catalogue, query="makerVAULT")
+        self.assertEqual(printer.total, 1)
+        self.assertEqual(printer.items[0]["definition_id"], "cura_toy")
+        self.assertEqual(printer.items[0]["status"], "preview_only")
+        quality = search_cura_catalogue(
+            catalogue, kind="instances", query="cura_toy", limit=1,
+        )
+        self.assertEqual(quality.total, 1)
+        self.assertEqual(
+            quality.items[0]["resource_path"],
+            "quality/cura_toy/standard.inst.cfg",
+        )
+        self.assertEqual(quality.items[0]["version"], "5.14.0")
+        self.assertIsNone(quality.next_offset)
 
     def test_version_and_digest_must_match_original_bundle(self):
         with self.assertRaises(CuraDefinitionError):
