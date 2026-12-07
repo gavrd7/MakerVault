@@ -70,6 +70,37 @@ jobs:
           test -s /tmp/mv-cura/definitions.txt
           while IFS= read -r file; do sha256sum "$file"; done < /tmp/mv-cura/engines.txt > /tmp/mv-cura/engines-sha256.txt
           while IFS= read -r file; do sha256sum "$file"; done < /tmp/mv-cura/definitions.txt > /tmp/mv-cura/definitions-sha256.txt
+      - name: Probe actual signed CuraEngine with staging manifest (diagnostic)
+        id: actual-slice
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime=/tmp/mv-cura/squashfs-root
+          test -x "$runtime/CuraEngine"
+          ldd "$runtime/CuraEngine" > /tmp/mv-cura/engine-dependencies.txt || true
+          cp -a "$runtime/share/cura/resources" "$runtime/resources"
+          mkdir /tmp/mv-cura/scratch
+          cp slicer_worker/fixtures/tetrahedron.stl /tmp/mv-cura/scratch/input.stl
+          python3 - <<'PY'
+          from pathlib import Path
+          from slicer_worker.cura_manifest_builder import build_cura_staging_manifest
+          from slicer_worker.cura_runtime_manifest import read_staged_cura_runtime
+          root = Path("/tmp/mv-cura/squashfs-root")
+          manifest = build_cura_staging_manifest(root, version="5.14.0", machine_id="fdmprinter")
+          runtime = read_staged_cura_runtime(root)
+          print("Staged official runtime:", runtime.version, runtime.machine_id, manifest)
+          PY
+          PYTHONPATH=. timeout 180s python3 -m slicer_worker.cura_acceptance --runtime "$runtime" --scratch /tmp/mv-cura/scratch | tee /tmp/mv-cura/native-slice.json
+      - name: Record actual native slice outcome
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          if [ "${{ steps.actual-slice.outcome }}" = success ]; then
+            echo 'Verified-source CuraEngine staging slice passed (G-code audit applied).' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Verified-source staging slice is NOT qualified; see diagnostic logs and dependency report.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Publish metadata-only qualification report
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -82,5 +113,7 @@ jobs:
             /tmp/mv-cura/engines-sha256.txt
             /tmp/mv-cura/definitions.txt
             /tmp/mv-cura/definitions-sha256.txt
+            /tmp/mv-cura/engine-dependencies.txt
+            /tmp/mv-cura/native-slice.json
           if-no-files-found: warn
           retention-days: 14
