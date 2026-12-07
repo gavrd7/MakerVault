@@ -62,3 +62,11 @@ Upstream references:
 ## Merge criteria
 
 Keep draft until CuraEngine runtime is gated; official profiles/bed imagery are functional; actual slices and G-code have been tested on multiple printer families; feature capability states are accurate; shared MakerVault functionality and main-branch fixes are preserved; CI/staging checks are green; unsupported tools are explicitly and narrowly documented. No mandatory real hardware approval for printers the maintainer does not own, but mark physical validation outstanding.
+
+## Integration pass: CLI semantics and profile matching (7 December 2026)
+
+Upstream source inspection verified that CuraEngine's `-s` binds to the **last selected context**: global, extruder after `-eN`, or mesh after `-l`. The candidate planner now models those three scopes in order, including separate settings for multiple STL objects. Source: `Ultimaker/CuraEngine/src/communication/CommandLine.cpp` and `src/Application.cpp`. This is still a non-executable planner and requires real pinned-binary acceptance before routing any worker jobs.
+
+Upstream `Ultimaker/Cura/resources/quality/anycubic_kobra/anycubic_kobra_pla.inst.cfg` identifies its printer in `[general] definition`, not `[metadata]`. The parser now preserves that relationship and offers exact-printer candidate selection; inheritance-based compatibility between machines must be audited independently, with no cross-model substitutions. Cura ships machine `.def.json` and **separate** extruder `.def.json` files under `resources/definitions` and `resources/extruders`; both now participate in bounded catalogue inspection. Material packages may originate outside the Cura repository; their official provenance/version compatibility must be established before any download or registration.
+
+**Not complete:** installer, actual settings-stack resolution, material and mesh compatibility, worker G-code, bed asset retrieval, colour/seam/support painting, API wiring, and live slicing.
