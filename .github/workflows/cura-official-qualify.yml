@@ -1,7 +1,11 @@
 name: Cura official runtime qualification
 
-# Expensive runtime inspection is explicit; never triggered on every Cura commit.
+# One targeted Cura-branch source qualification when this workflow changes.
+# All other runs are explicit; never triggered on arbitrary Cura source commits.
 on:
+  push:
+    branches: [feature/cura-native-integration]
+    paths: ['.github/workflows/cura-official-qualify.yml']
   workflow_dispatch:
     inputs:
       version:
@@ -18,7 +22,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      CURA_VERSION: ${{ inputs.version }}
+      CURA_VERSION: ${{ inputs.version || '5.14.0' }}
       # UltiMaker maintainer documented this full AppImage-signing fingerprint
       # in Ultimaker/Cura issue #14025, 2023-10-03. Reject changed signers.
       TRUSTED_FINGERPRINT: '1889EAED2DB93BF7DFFB3CA6C1A1B91069C4AF59'
@@ -70,7 +74,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: cura-official-${{ inputs.version }}-qualification
+          name: cura-official-${{ env.CURA_VERSION }}-qualification
           path: |
             /tmp/mv-cura/status.txt
             /tmp/mv-cura/image-sha256.txt
