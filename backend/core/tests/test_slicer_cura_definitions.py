@@ -58,3 +58,10 @@ class CuraDefinitionTests(SimpleTestCase):
                          "https://example.com/bed.3mf", "evil\\\\bed.3mf"):
             with self.subTest(filename=filename), self.assertRaises(CuraDefinitionError):
                 machine_artwork_names({"metadata": {"platform": filename}})
+
+    def test_duplicate_native_setting_keys_are_rejected(self):
+        with self.assertRaises(CuraDefinitionError):
+            parse_machine_definition(
+                b'{"version":2,"name":"Machine",'
+                b'"metadata":{"visible":true,"visible":false}}'
+            )
