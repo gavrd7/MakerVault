@@ -103,3 +103,21 @@ class CuraResourceTests(SimpleTestCase):
         self.assertEqual(result["machines"][0].extruder_trains,
                          (("0", "test_extruder_0"),))
         self.assertEqual(result["extruders"]["test_extruder_0"]["name"], "Extruder 0")
+
+    def test_upstream_cura_quality_general_definition_reference(self):
+        raw = (
+            "[general]\n"
+            "definition = anycubic_kobra\n"
+            "name = Suggested parameters for PLA_V1.0\n"
+            "version = 4\n"
+            "[metadata]\n"
+            "global_quality = True\n"
+            "quality_type = pla\n"
+            "type = quality\n"
+            "[values]\n"
+            "layer_height = 0.2\n"
+        )
+        parsed = parse_instance(raw)
+        self.assertEqual(parsed["definition"], "anycubic_kobra")
+        self.assertEqual(parsed["type"], "quality")
+        self.assertEqual(parsed["values"]["layer_height"], "0.2")
