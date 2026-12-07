@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 
 from .cura_manifest_builder import build_cura_staging_manifest
+from .cura_resource_manifest import create_cura_resource_manifest
 from .cura_runtime_libraries import REQUIRED_LIBRARIES, hash_staged_cura_library
 from .cura_signature import verify_official_cura_appimage, CuraSignatureError
 from .runner import WorkerError
@@ -154,6 +155,7 @@ def prepare_official_cura_staging(*, version, appimage, signature,
         build_cura_staging_manifest(
             runtime, version=version, machine_id="fdmprinter",
         )
+        create_cura_resource_manifest(runtime, version)
         # No activation or engine registry changes: the installer must still
         # qualify this exact release/profile family and own the final publish.
         os.rename(runtime, target)
