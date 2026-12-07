@@ -46,8 +46,8 @@ class CuraRunnerTests(unittest.TestCase):
 
     def test_single_model_pinned_cli_plan(self):
         argv = self._command(settings={"layer_height": 0.2, "support_enable": False})
-        self.assertEqual(argv[:3], [str(self.binary), "slice", "-j"])
-        self.assertEqual(argv[3], str(self.definition))
+        self.assertEqual(argv[:4], [str(self.binary), "slice", "--force-read-parent", "-j"])
+        self.assertEqual(argv[4], str(self.definition))
         self.assertIn("layer_height=0.2", argv)
         self.assertIn("support_enable=false", argv)
         self.assertEqual(argv[-4:], ["-l", str(self.scratch / "input.stl"),
@@ -155,7 +155,7 @@ class CuraRunnerTests(unittest.TestCase):
             definition_sha256=leaf_hash,
             parent_hashes={"fdmprinter.def.json": parent_hash},
         )
-        self.assertEqual(argv[3], str(self.definition))
+        self.assertEqual(argv[4], str(self.definition))
         with self.assertRaises(WorkerError):
             self._command(
                 definition_sha256=leaf_hash,
