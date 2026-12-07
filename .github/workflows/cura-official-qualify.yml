@@ -116,6 +116,26 @@ jobs:
           # The staging reader and runner now require matching SHA-256 for
           # bundled libraries and use the host ELF loader explicitly.
           PYTHONPATH=. timeout 180s python3 -m slicer_worker.cura_acceptance --runtime "$runtime" --scratch /tmp/mv-cura/scratch | tee /tmp/mv-cura/native-slice.json
+      - name: Diagnose native CuraEngine settings if staged slice fails
+        if: ${{ steps.actual-slice.outcome == 'failure' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=/tmp/mv-cura/squashfs-root
+          loader=/lib64/ld-linux-x86-64.so.2
+          export CURA_ENGINE_SEARCH_PATH="$root/resources/definitions:$root/resources/extruders"
+          set +e
+          timeout 45s "$loader" --library-path "$root" "$root/CuraEngine" slice \
+            -j "$root/resources/definitions/fdmprinter.def.json" \
+            -s machine_extruder_count=1 -s layer_height=0.2 \
+            -e0 -l /tmp/mv-cura/scratch/input.stl \
+            -o /tmp/mv-cura/scratch/direct.gcode \
+            > /tmp/mv-cura/native-cli.log 2>&1
+          result=$?
+          set -e
+          echo "Native CLI exit code: $result"
+          sed -n '1,55p' /tmp/mv-cura/native-cli.log
+          exit 0
       - name: Record actual native slice outcome
         if: ${{ always() }}
         shell: bash
@@ -143,5 +163,6 @@ jobs:
             /tmp/mv-cura/package-directories.txt
             /tmp/mv-cura/loader-help.txt
             /tmp/mv-cura/native-slice.json
+            /tmp/mv-cura/native-cli.log
           if-no-files-found: warn
           retention-days: 14
