@@ -21,7 +21,9 @@ _RESOURCE = re.compile(
     r"^((?:definitions|extruders)/[A-Za-z0-9_.-]+\.def\.json|"
     r"(?:quality|variants|intent|quality_changes|variant_buildplates)/"
     r"(?:[A-Za-z0-9_.-]+/){0,3}[A-Za-z0-9_.-]+\.inst\.cfg|"
-    r"materials/(?:[A-Za-z0-9_.-]+/){0,2}[A-Za-z0-9_.-]+\.xml\.fdm_material)$"
+    r"materials/(?:[A-Za-z0-9_.-]+/){0,2}[A-Za-z0-9_.-]+\.xml\.fdm_material|"
+    r"(?:images|meshes)/[A-Za-z0-9][A-Za-z0-9_. +()\-]{0,119}\."
+    r"(?:png|jpg|jpeg|stl|STL|obj|3mf))$"
 )
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")
 _MATERIAL_NS = "{http://www.ultimaker.com/material}"
