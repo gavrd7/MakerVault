@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 
 from .runner import WorkerError
+from .cura_runtime_libraries import REQUIRED_LIBRARIES, hash_staged_cura_library
 
 _VERSION = re.compile(r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$")
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")
@@ -114,6 +115,16 @@ def build_cura_staging_manifest(root, *, version, machine_id):
         "definition_sha256": hashes[machine_id],
         "parent_hashes": dict(sorted(parent_hashes.items())),
     }
+    # Cura's signed Linux AppImage carries bundled application libraries.
+    # Pin every direct dependency needed by the modern system ELF loader.
+    # Legacy bare fixtures remain direct-launch candidates; this does not
+    # automatically approve an unverified distribution.
+    if (root / "libArcus.so").exists():
+        manifest["loader_mode"] = "system-elf"
+        manifest["library_hashes"] = {
+            name: hash_staged_cura_library(root, name)
+            for name in REQUIRED_LIBRARIES
+        }
     target = root / "runtime-manifest.json"
     # Never overwrite another provenance contract. Fail closed on a preexisting
     # file/symlink rather than accidentally endorsing an untrusted staged tree.
