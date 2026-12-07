@@ -2,6 +2,7 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {apiFetch} from "../api";
 import {GitHubTokenSettings} from "./GitHubTokenSettings";
 import {SlicerEngineLogo} from "./SlicerEngineChoices";
+import CuraCandidateBrowser from "./CuraCandidateBrowser";
 
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);
 
@@ -189,6 +190,7 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
           </div>}
           <EngineReleasePicker engine={engine} releases={approved} installedVersions={versions}
             installed={installed} disabled={!canOperate} onRequest={request}/>
+          {engine.key === "cura" && <CuraCandidateBrowser/>}
         </article>;
       })}
     </div>

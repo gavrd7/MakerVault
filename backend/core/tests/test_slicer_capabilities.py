@@ -266,4 +266,4 @@ class SlicerCapabilityTests(SimpleTestCase):
         ])
         issues = native_compatibility_errors("cura", "5.0", plates)
         self.assertEqual(len(issues), 4)
-        self.assertTrue(all(row["status"] == "incompatible" for row in issues))
+        self.assertTrue(all(row["status"] == "draft_only" for row in issues))
