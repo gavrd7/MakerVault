@@ -105,3 +105,27 @@ class CuraRunnerTests(unittest.TestCase):
         (self.scratch / "output.gcode").write_bytes(b"old")
         with self.assertRaises(WorkerError):
             self._command()
+
+    def test_two_objects_and_separate_native_extruders(self):
+        (self.scratch / "model_1.stl").write_bytes(_single_triangle())
+        argv = self._command(
+            extruder_count=2, extra_models=(("model_1.stl", 1),),
+        )
+        self.assertEqual(
+            argv[-8:],
+            ["-e0", "-l", str(self.scratch / "input.stl"),
+             "-e1", "-l", str(self.scratch / "model_1.stl"),
+             "-o", str(self.scratch / "output.gcode")],
+        )
+
+    def test_duplicate_or_unsafe_models_are_rejected(self):
+        (self.scratch / "model_1.stl").write_bytes(_single_triangle())
+        for extra in (
+            (("input.stl", 0),),
+            (("model_1.stl", 0), ("model_1.stl", 0)),
+            (("../model_1.stl", 0),),
+            (("model_1.stl", 2),),
+            (("model_1.stl", True),),
+        ):
+            with self.subTest(extra=extra), self.assertRaises(WorkerError):
+                self._command(extruder_count=2, extra_models=extra)
