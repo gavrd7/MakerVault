@@ -8,6 +8,7 @@ The isolated container provides the actual OS sandbox. This runner adds
 bounded inputs, explicit settings scopes, a hard timeout and G-code checks.
 """
 import hashlib
+import json
 import math
 import os
 from pathlib import Path
@@ -61,7 +62,7 @@ def _digest(path):
     return digest.hexdigest()
 
 
-def _regular_definition(resource_root, definition, expected_sha):
+def _regular_definition(resource_root, definition, expected_sha, parent_hashes=None):
     if not isinstance(definition, str) or not _DEFINITION.fullmatch(definition):
         raise WorkerError("Invalid Cura definition identity.")
     if not isinstance(expected_sha, str) or not _SHA.fullmatch(expected_sha):
@@ -81,12 +82,45 @@ def _regular_definition(resource_root, definition, expected_sha):
     size = candidate.stat().st_size
     if not 0 < size <= 1024 * 1024 or _digest(candidate) != expected_sha:
         raise WorkerError("Cura definition digest mismatch.")
-    return candidate
+    if parent_hashes is None:
+        parent_hashes = {}
+    if not isinstance(parent_hashes, dict) or len(parent_hashes) > 12:
+        raise WorkerError("Invalid Cura parent definition manifest.")
+    visited = set()
+    current = candidate
+    for _depth in range(12):
+        if current.name in visited:
+            raise WorkerError("Cura machine definition inheritance cycle.")
+        visited.add(current.name)
+        try:
+            source = json.loads(current.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeError, ValueError):
+            raise WorkerError("Malformed Cura machine definition.") from None
+        if (not isinstance(source, dict) or type(source.get("version")) is not int
+                or source["version"] != 2 or not isinstance(source.get("name"), str)):
+            raise WorkerError("Unsupported Cura machine definition.")
+        parent = source.get("inherits")
+        if parent is None:
+            return candidate
+        if not isinstance(parent, str) or not _DEFINITION.fullmatch(parent + ".def.json"):
+            raise WorkerError("Invalid Cura inherited definition identifier.")
+        filename = parent + ".def.json"
+        digest = parent_hashes.get(filename)
+        if not isinstance(digest, str) or not _SHA.fullmatch(digest):
+            raise WorkerError("Unverified Cura inherited definition.")
+        current = definitions / filename
+        if (current.is_symlink() or not current.is_file()
+                or not current.resolve(strict=True).is_relative_to(resolved_root)
+                or not 0 < current.stat().st_size <= 1024 * 1024
+                or _digest(current) != digest):
+            raise WorkerError("Cura inherited definition digest mismatch.")
+    raise WorkerError("Cura definition ancestry exceeds the depth limit.")
 
 
 def cura_offline_command(binary, workdir, resource_root, *,
                          definition, definition_sha256, binary_sha256,
-                         settings=None, extra_models=(), extruder_count=1):
+                         settings=None, extra_models=(), extruder_count=1,
+                         parent_hashes=None):
     """Prepare a single-model fixture command; does not execute anything.
 
     The expected hashes must originate from the installed, reviewed worker
@@ -127,7 +161,8 @@ def cura_offline_command(binary, workdir, resource_root, *,
             raise WorkerError("Cura offline STL model is invalid.") from None
         validated_models.append((candidate, entry[1]))
     _output_path(workdir)
-    definition_path = _regular_definition(resource_root, definition, definition_sha256)
+    definition_path = _regular_definition(resource_root, definition, definition_sha256,
+                                          parent_hashes=parent_hashes)
     if settings is None:
         settings = {}
     if not isinstance(settings, dict) or len(settings) > len(_SIMPLE_SETTINGS):
@@ -155,7 +190,7 @@ def cura_offline_command(binary, workdir, resource_root, *,
 def run_cura_offline(binary, workdir, resource_root, *,
                      definition, definition_sha256, binary_sha256,
                      settings=None, extra_models=(), extruder_count=1,
-                     timeout_seconds=DEFAULT_TIMEOUT_SECONDS):
+                     parent_hashes=None, timeout_seconds=DEFAULT_TIMEOUT_SECONDS):
     """Run only a manually provisioned, pinned CuraEngine offline fixture.
 
     The normal MakerVault authenticated service deliberately does not expose
@@ -167,6 +202,7 @@ def run_cura_offline(binary, workdir, resource_root, *,
         binary, workdir, resource_root, definition=definition,
         definition_sha256=definition_sha256, binary_sha256=binary_sha256,
         settings=settings, extra_models=extra_models, extruder_count=extruder_count,
+        parent_hashes=parent_hashes,
     )
     scratch = Path(workdir)
     proc = None
