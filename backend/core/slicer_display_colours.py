@@ -148,3 +148,34 @@ def resolve_loaded_job_colours(job, objects, bindings=None, count=1,
         objects, bindings, count, loaded_slot_colours(job),
         model_tools=model_tools, paint_tools=paint_tools,
         spool_colour=spool_colour)
+
+
+def preserve_generated_filament_colours(output, colours):
+    """Correct existing native colour declarations only, in logical tool order.
+
+    Do not invent tool declarations, change unused native palette positions,
+    or touch commands. Only apply to newly generated, owner-scoped slices.
+    """
+    if not colours or not any(colours):
+        return output
+    pattern = re.compile(
+        rb"(?m)^([ \t]*;[ \t]*(?:filament_colour|filament_color)[ \t]*=[ \t]*)([^\r\n]*)")
+    def replace(match):
+        raw = match.group(2)
+        separator = b";" if b";" in raw else b","
+        parts = raw.split(separator)
+        if len(parts) < len(colours) or len(parts) > 200:
+            return match.group(0)
+        for index, colour in enumerate(colours):
+            if not colour or not HEX.fullmatch(colour):
+                continue
+            part = parts[index]
+            if not re.fullmatch(rb'[ \t]*"?(?:#[0-9a-fA-F]{6})?"?[ \t]*', part):
+                continue
+            stripped = part.strip()
+            value = colour.upper().encode("ascii")
+            if stripped.startswith(b'"') and stripped.endswith(b'"'):
+                value = b'"' + value + b'"'
+            parts[index] = part[:len(part)-len(part.lstrip())] + value + part[len(part.rstrip()):]
+        return match.group(1) + separator.join(parts)
+    return pattern.sub(replace, output)
