@@ -120,11 +120,11 @@ def inspect_resource_bundle(files):
             materials[path] = parse_material(raw)
     machines = []
     for identifier, raw in sorted(definitions.items()):
-        native = parse_machine_definition(raw)
-        # Hidden bases remain available for inheritance, but not selection.
-        if native.get("metadata", {}).get("visible") is not True:
-            continue
+        # Visibility can be inherited from a parent; resolve before filtering.
+        # This is still metadata discovery, never an executable settings stack.
         resolved = resolve_machine_definition(identifier, definitions)
+        if resolved.get("metadata", {}).get("visible") is not True:
+            continue
         metadata = resolved.get("metadata", {})
         trains = metadata.get("machine_extruder_trains", {})
         if not isinstance(trains, dict) or len(trains) > 32:
