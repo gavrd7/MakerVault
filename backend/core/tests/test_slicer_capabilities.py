@@ -46,22 +46,49 @@ class SlicerCapabilityTests(SimpleTestCase):
         self.assertEqual(native_capabilities("prusaslicer", "2.9.6")["variable_layer_profile"]["status"],
                          "test_only")
 
-    def test_anycubic_exact_native_version_exposes_offline_painting_only(self):
-        caps = native_capabilities("anycubicslicernext","2.0.0.7")
-        self.assertEqual(set(caps),set(FEATURES))
+    def test_anycubic_exact_version_without_installed_receipt_is_unverified(self):
+        for version in ("2.0.0.7", "2.0.0.8"):
+            caps = native_capabilities("anycubicslicernext", version)
+            self.assertEqual(set(caps), set(FEATURES))
+            self.assertTrue(all(row["status"] == "unverified"
+                                for row in caps.values()))
+        # A caller flag without exact native feature receipts changes nothing.
+        caps = native_capabilities("anycubicslicernext", "2.0.0.7",
+                                   reviewed_anycubic_native=True)
+        self.assertTrue(all(row["status"] == "unverified"
+                            for row in caps.values()))
+
+    def test_reviewed_207_capabilities_require_individual_native_effects(self):
+        exact = {"single_material_gcode": "passed", "multi_material_gcode": "passed",
+                 "colour_painting": "passed", "support_painting": "passed",
+                 "seam_painting": "passed", "fuzzy_painting": "passed",
+                 "variable_layers": "passed"}
+        caps = native_capabilities("anycubicslicernext", "2.0.0.7",
+                                   reviewed_anycubic_native=True,
+                                   reviewed_anycubic_features=exact)
         self.assertTrue(all(row["status"] == "test_only"
                             for row in caps.values()))
-        self.assertIn("block",caps["support_paint"]["reason"])
-        self.assertIn("0.10",caps["variable_layer_profile"]["reason"])
-        self.assertIn("ACE",caps["colour_paint"]["reason"])
+        self.assertIn("physical ACE", caps["colour_paint"]["reason"])
+        not_yet = {**exact, "support_painting": "failed"}
+        caps = native_capabilities("anycubicslicernext", "2.0.0.7",
+                                   reviewed_anycubic_native=True,
+                                   reviewed_anycubic_features=not_yet)
+        self.assertEqual(caps["support_paint"]["status"], "unverified")
+        self.assertEqual(caps["colour_paint"]["status"], "test_only")
+        unqualified_baseline = {**exact, "multi_material_gcode": "not_tested"}
+        caps = native_capabilities("anycubicslicernext", "2.0.0.7",
+                                   reviewed_anycubic_native=True,
+                                   reviewed_anycubic_features=unqualified_baseline)
         self.assertTrue(all(row["status"] == "unverified"
-                       for row in native_capabilities("anycubicslicernext","2.0.0.8").values()))
+                            for row in caps.values()))
 
     def test_promoted_anycubic_version_gets_exact_offline_capabilities(self):
         reviewed = native_capabilities(
             "anycubicslicernext", "2.0.0.8",
             reviewed_anycubic_native=True,
             reviewed_anycubic_features={
+                "single_material_gcode": "passed",
+                "multi_material_gcode": "passed",
                 "colour_painting": "passed", "seam_painting": "passed",
                 "support_painting": "failed", "fuzzy_painting": "not_tested",
                 "variable_layers": "passed",

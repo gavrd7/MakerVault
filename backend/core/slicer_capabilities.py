@@ -113,47 +113,10 @@ def native_capabilities(engine, version, *, reviewed_anycubic_native=False,
                            "ordinary single-filament Creality slicing and "
                            "printer submission are not approved for this mode."),
             }
-    if engine == "anycubicslicernext" and version == "2.0.0.7":
-        # Actual native CLI on checksum-pinned diagnostic runtime:
-        # T0-T3 source-local colour deposits, layer-height 0.10/0.30 mm
-        # bands, seam toolpath changes, fuzzy geometry, and support enforcer
-        # extrusion. Pending official binary provenance and per-job audits,
-        # these are explicit offline test abilities, not hardware approval.
-        reasons = {
-            "colour_paint": (
-                "Native Kobra X 2.0.0.7 four-tool model-local colour deposits and "
-                "separate independently painted two-model toolpaths passed real "
-                "offline G-code tests, including one scoped per-object infill "
-                "setting. Logical tools are not physical ACE slot addresses."),
-            "support_paint": (
-                "Native Kobra X 2.0.0.7 painted support enforcers generate "
-                "support extrusion. In an automatic-support A/B, blocking "
-                "both overhang wings removed both supports, while mixed "
-                "enforcer/blocker facets preserved the permitted wing. "
-                "Two upright, independently two-colour models with disjoint logical tools and manual enforcers have scoped offline support; other multi-model combinations remain unqualified."),
-            "seam_paint": (
-                "Native seam-painted facets caused measured toolpath changes "
-                "with colour and variable layer heights. Precise per-face seam "
-                "location and blocker fidelity require separate production audits."),
-            "fuzzy_skin_paint": (
-                "Selective fuzzy painting changed native regional toolpath counts "
-                "and retained multi-colour model deposition. Localized texture "
-                "placement and physical finish require further qualification."),
-            "variable_layer_profile": (
-                "Native layer ranges generated actual 0.10 and 0.30 mm positive-E "
-                "Z steps. Two independently painted models also passed "
-                "different 0.10/0.30 and 0.30/0.10 mm schedules only "
-                "with the prime tower explicitly disabled; enabling "
-                "the tower fails native CLI validation 205."),
-        }
-        for feature, detail in reasons.items():
-            result[feature] = {"status":"test_only", "reason":detail}
-    if (engine == "anycubicslicernext" and version != "2.0.0.7"
-            and reviewed_anycubic_native is True):
-        # Official exact-version feature evidence is checked independently by
-        # the authenticated installer, backend and isolated native worker.
-        # Runtime permissions remain limited to validated offline 3MF
-        # workflows; this is never printer/ACE submission approval.
+    if engine == "anycubicslicernext" and version:
+        # UI presentation is derived from the exact ACTIVE installed native
+        # receipt, including v2.0.0.7. A known version string or a successful
+        # CLI startup is never a surface-painting qualification.
         native_names = {
             "colour_paint": "colour_painting",
             "support_paint": "support_painting",
@@ -161,23 +124,26 @@ def native_capabilities(engine, version, *, reviewed_anycubic_native=False,
             "fuzzy_skin_paint": "fuzzy_painting",
             "variable_layer_profile": "variable_layers",
         }
-        evidence = reviewed_anycubic_features if isinstance(
-            reviewed_anycubic_features, dict) else {}
+        evidence = (reviewed_anycubic_features
+                    if reviewed_anycubic_native is True
+                    and isinstance(reviewed_anycubic_features, dict) else {})
         for feature, native_name in native_names.items():
-            passed = evidence.get(native_name) == "passed"
+            passed = (evidence.get(native_name) == "passed"
+                      and evidence.get("single_material_gcode") == "passed"
+                      and evidence.get("multi_material_gcode") == "passed")
             result[feature] = {
                 "status": "test_only" if passed else "unverified",
                 "reason": (
-                    "This installed Anycubic executable has independently "
-                    "passed reviewed native " + native_name.replace("_", " ") +
-                    " G-code acceptance. Offline painting is available "
-                    "subject to validated project combinations; physical "
-                    "ACE mapping is not established."
+                    "The selected installed Anycubic executable has exact-binary "
+                    "native G-code evidence for " + native_name.replace("_", " ") +
+                    ". Only independently qualified source-project combinations "
+                    "may be sliced offline; physical ACE and printer submission "
+                    "are not authorized."
                     if passed else
-                    "This installed Anycubic version has not passed independent "
-                    "native " + native_name.replace("_", " ") +
-                    " G-code effect qualification. Painting remains editable "
-                    "as a draft, not approved for native slicing."),
+                    "This installed Anycubic executable has no matching "
+                    "active-binary evidence for " + native_name.replace("_", " ") +
+                    ". Painting may be saved as a draft but is not approved "
+                    "for native slicing."),
             }
     if engine == "snapmakerorca" and version:
         for key, reason in {

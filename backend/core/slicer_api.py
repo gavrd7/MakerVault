@@ -1255,11 +1255,10 @@ def engines(request):
                 active_version, status=review_status)
             row["native_full_materials_reviewed"] = anycubic_full_materials_qualified(
                 active_version, status=review_status)
-            if reviewed_anycubic and active_version != "2.0.0.7":
-                # The active binary SHA and version were verified by the
-                # independent installer-status gate above. Do not present
-                # unrelated painting tools as working merely because its
-                # baseline native 3MF material fixture passed.
+            if reviewed_anycubic:
+                # The active binary SHA and version are independently verified
+                # above. This applies to 2.0.0.7 too: no version-only grants.
+                # Surface tools need their own native effect receipts.
                 receipts = (review_status.get("compatibility") or {}).get(
                     key, {}) if isinstance(review_status, dict) else {}
                 candidate = receipts.get(active_version) if isinstance(
