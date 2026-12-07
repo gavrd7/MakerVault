@@ -92,7 +92,7 @@ jobs:
           test -x "$loader"
           timeout 30s "$loader" --library-path "$root" "$root/CuraEngine" --help > /tmp/mv-cura/loader-help.txt 2>&1
           test -s /tmp/mv-cura/loader-help.txt
-      - name: Probe actual signed CuraEngine with staging manifest (diagnostic)
+      - name: Probe signed CuraEngine with hash-verified app libraries (diagnostic)
         id: actual-slice
         continue-on-error: true
         shell: bash
@@ -113,6 +113,8 @@ jobs:
           runtime = read_staged_cura_runtime(root)
           print("Staged official runtime:", runtime.version, runtime.machine_id, manifest)
           PY
+          # The staging reader and runner now require matching SHA-256 for
+          # bundled libraries and use the host ELF loader explicitly.
           PYTHONPATH=. timeout 180s python3 -m slicer_worker.cura_acceptance --runtime "$runtime" --scratch /tmp/mv-cura/scratch | tee /tmp/mv-cura/native-slice.json
       - name: Record actual native slice outcome
         if: ${{ always() }}
