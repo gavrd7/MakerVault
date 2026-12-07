@@ -29,8 +29,10 @@ class SlicerCapabilityTests(SimpleTestCase):
             caps = native_capabilities(engine, version)
             self.assertTrue(any(item["status"] == "test_only" for item in caps.values()))
             self.assertFalse(any(item["status"] == "verified" for item in caps.values()))
-        self.assertTrue(all(item["status"] == "incompatible"
-                            for item in native_capabilities("cura", "5.0").values()))
+        self.assertTrue(all(item["status"] == "draft_only"
+                            for item in native_capabilities("cura", "5.14.0").values()))
+        self.assertTrue(all("printer submission remain disabled" in item["reason"]
+                            for item in native_capabilities("cura", "5.14.0").values()))
 
     def test_pinned_prusa_verified_features_and_restricted_offline_painting(self):
         caps = native_capabilities("prusaslicer", "2.9.7")
