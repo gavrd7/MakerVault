@@ -95,6 +95,10 @@ def apply_native_display_colour(raw, colour):
     key = "default_filament_colour"
     if key in profile:
         profile[key] = colour if isinstance(profile[key], str) else [colour]
+    elif "filament_diameter" in profile and "filament_type" in profile:
+        # Resolved native filament presets may omit the optional colour.
+        # Use the native filament option, not a project-level tool vector.
+        profile[key] = [colour]
     if "filament_colour" in profile:
         profile["filament_colour"] = (colour if isinstance(profile["filament_colour"], str)
                                       else [colour])
