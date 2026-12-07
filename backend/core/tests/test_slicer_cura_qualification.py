@@ -67,6 +67,8 @@ class CuraQualificationTests(SimpleTestCase):
         })
         self.assertEqual(candidate.unresolved_settings, ())
         self.assertEqual(candidate.artwork["platform"], "creality_ender3.3mf")
+        self.assertTrue(candidate.needs_procedural_artwork)
+        self.assertIsNone(candidate.verified_artwork_sources["mesh"])
         self.assertEqual(candidate.compatible_quality_paths,
                          ("quality/creality/standard.inst.cfg",))
 
@@ -94,3 +96,17 @@ class CuraQualificationTests(SimpleTestCase):
                 self.root, manifest, "creality_ender3",
                 setting_keys=("layer_height",),
             )
+
+    def test_official_mesh_manifest_is_selected_for_plate_preview(self):
+        mesh = b"verified native plate resource, not rendered"
+        path = "meshes/creality_ender3.3mf"
+        (self.root / "meshes").mkdir(exist_ok=True)
+        (self.root / path).write_bytes(mesh)
+        self.manifest[path] = sha256(mesh).hexdigest()
+        candidate = self._inspect()
+        self.assertFalse(candidate.needs_procedural_artwork)
+        self.assertEqual(candidate.verified_artwork_sources["mesh"], path)
+        self.assertEqual(
+            candidate.verified_artwork_sources["mesh_sha256"],
+            sha256(mesh).hexdigest(),
+        )
