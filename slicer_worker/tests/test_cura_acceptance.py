@@ -69,3 +69,49 @@ class CuraAcceptanceTests(unittest.TestCase):
         ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 _parse_mesh_assignments(bad)
+
+    @patch("slicer_worker.cura_acceptance.run_cura_offline")
+    @patch("slicer_worker.cura_acceptance.read_staged_cura_runtime")
+    def test_native_infill_walls_support_controls_are_bounded_and_forwarded(self, reader, run):
+        reader.return_value = CuraStagingRuntime(
+            version="5.14.0", binary=Path("/staging/CuraEngine"),
+            binary_sha256="a" * 64, resources=Path("/staging/resources"),
+            machine_id="creality_ender3", definition_sha256="b" * 64,
+            parent_hashes={}, source="Ultimaker/Cura", source_tag="5.14.0",
+        )
+        run.return_value = {
+            "status": "completed", "bytes": 1000,
+            "audit": {"motion_lines": 20, "candidate_extrusions": 9},
+        }
+        result = run_staged_acceptance(
+            "/staging", "/scratch", machine_id="creality_ender3",
+            layer_height=0.16, infill_density=40, wall_count=3, supports=True,
+        )
+        settings = run.call_args.kwargs["settings"]
+        self.assertEqual(settings, {
+            "layer_height": 0.16, "machine_extruder_count": 1,
+            "infill_sparse_density": 40, "wall_line_count": 3,
+            "support_enable": True,
+        })
+        self.assertEqual(result["controls"]["infill_sparse_density"], 40)
+        self.assertTrue(result["candidate_only"])
+
+    @patch("slicer_worker.cura_acceptance.run_cura_offline")
+    @patch("slicer_worker.cura_acceptance.read_staged_cura_runtime")
+    def test_invalid_native_controls_fail_before_runtime_admission(self, reader, run):
+        for options in (
+            {"layer_height": float("nan")},
+            {"layer_height": 0},
+            {"layer_height": 1.0},
+            {"infill_density": -1},
+            {"infill_density": 101},
+            {"infill_density": float("inf")},
+            {"wall_count": -1},
+            {"wall_count": 21},
+            {"wall_count": True},
+            {"supports": "on"},
+        ):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                run_staged_acceptance("/staging", "/scratch", **options)
+        reader.assert_not_called()
+        run.assert_not_called()
