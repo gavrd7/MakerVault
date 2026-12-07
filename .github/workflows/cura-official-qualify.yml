@@ -70,7 +70,7 @@ jobs:
           test -s /tmp/mv-cura/definitions.txt
           while IFS= read -r file; do sha256sum "$file"; done < /tmp/mv-cura/engines.txt > /tmp/mv-cura/engines-sha256.txt
           while IFS= read -r file; do sha256sum "$file"; done < /tmp/mv-cura/definitions.txt > /tmp/mv-cura/definitions-sha256.txt
-      - name: Validate authenticated installer staging against official AppImage
+      - name: Qualify exact signed installer staging with official Cura 5.14 compatibility resources
         id: signed-stage
         shell: bash
         run: |
