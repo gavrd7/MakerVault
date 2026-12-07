@@ -88,6 +88,7 @@ def engine_operations(request):
         github_retry_at = None
         github_token_configured = False
         github_token_environment = False
+        cura_preview_available = False
         if enabled:
             try:
                 report = installer_request("GET", "/status")
@@ -96,6 +97,7 @@ def engine_operations(request):
                 github_token_configured = report.get("github_token_configured") is True
                 github_token_environment = report.get("github_token_environment") is True
                 installed = report.get("installed_versions", {})
+                cura_preview_available = report.get("cura_preview_install_available") is True
                 connected = True
             except EngineInstallerUnavailable:
                 pass
@@ -133,6 +135,7 @@ def engine_operations(request):
             "github_token_configured": github_token_configured if request.user.is_superuser else False,
             "github_token_environment": github_token_environment if request.user.is_superuser else False,
             "installation_available": bool(connected and releases),
+            "cura_preview_install_available": request.user.is_superuser and cura_preview_available,
             "rollback_available": bool(connected and rollback_available),
             "installation_note": "Downloads and integrity checks run automatically. New installations and updates require a matching reviewed official profile catalogue.",
         })
@@ -163,6 +166,13 @@ def engine_operations(request):
         return JsonResponse({"error": "Invalid engine request."}, status=400)
     if action not in {"install", "update", "rollback", "activate", "uninstall"}:
         return JsonResponse({"error": "Unsupported engine operation."}, status=400)
+    cura_preview = engine == "cura"
+    if cura_preview:
+        if not request.user.is_superuser:
+            return JsonResponse({"error": "Administrator access required."}, status=403)
+        if (action != "install" or digest != "0" * 64
+                or not re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", version)):
+            return JsonResponse({"error": "Only exact official Cura preview downloads are available."}, status=400)
     if action == "activate" and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,79}", version):
         return JsonResponse({"error": "Invalid installed-engine version."}, status=400)
     try:
@@ -171,7 +181,7 @@ def engine_operations(request):
         return JsonResponse({"error": "Unsupported slicing engine."}, status=400)
     if not enabled:
         return JsonResponse({"error": "Engine installer is not configured."}, status=503)
-    if action in {"install", "update"} and not _catalogue_available(engine, version):
+    if not cura_preview and action in {"install", "update"} and not _catalogue_available(engine, version):
         return JsonResponse({"error": "This engine release has no matching reviewed official profile catalogue yet."}, status=409)
     if SliceJob.objects.filter(status__in=("queued", "running")).exists():
         return JsonResponse({"error": "Please finish active slicing jobs first."}, status=409)
@@ -186,7 +196,9 @@ def engine_operations(request):
             return JsonResponse({"error": "An engine update is already in progress."},
                                 status=409)
         try:
-            if action == "rollback":
+            if cura_preview:
+                response = installer_request("POST", "/cura-preview-install", {"version": version})
+            elif action == "rollback":
                 if engine != "crealityprint" or version != "previous" or digest != "0" * 64:
                     return JsonResponse({"error": "Invalid rollback request."}, status=400)
                 response = installer_request("POST", "/rollback")
@@ -213,7 +225,8 @@ def engine_operations(request):
         record = SlicerEngineOperation.objects.create(
             id=identity, requested_by=request.user, engine=engine,
             version=version, action=action, release_sha256=digest,
-            status="queued", status_message=("Preparing official engine download"
+            status="queued", status_message=("Preparing signed Cura preview" if cura_preview
+                  else "Preparing official engine download"
                   if action in {"install", "update"} else "Preparing installed engine change"),
         )
     return JsonResponse({"operation": _serialize(record)}, status=202)

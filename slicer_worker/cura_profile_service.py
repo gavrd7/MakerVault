@@ -93,8 +93,13 @@ def read_installed_cura_profiles(engine_store, payload):
     if payload.get("action") == "versions":
         if set(payload) != {"engine", "action"}:
             raise WorkerError("Invalid Cura version inventory request.")
-        return {"engine": "cura", "status": "preview_only",
-                "versions": list_qualified_cura_versions(root)}
+        try:
+            root.lstat()
+        except FileNotFoundError:
+            versions = ()
+        else:
+            versions = list_qualified_cura_versions(root)
+        return {"engine": "cura", "status": "preview_only", "versions": versions}
     if (payload.get("action") != "search"
             or set(payload) != {"engine", "action", "version",
                                 "kind", "query", "offset", "limit"}):

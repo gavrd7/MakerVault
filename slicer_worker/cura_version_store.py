@@ -107,7 +107,7 @@ def list_qualified_cura_versions(root):
     return tuple(sorted(versions, key=lambda item: tuple(int(part) for part in item["version"].split("."))))
 
 
-def publish_cura_version(root, version, *, trusted_keyring=None):
+def publish_cura_version(root, version, *, trusted_keyring=None, restrict_native_network=False):
     """Stage, qualify and publish one version; never replace existing versions."""
     root = _store(root, version)
     # Serialize concurrent installer requests, including the existence check.
@@ -124,7 +124,10 @@ def publish_cura_version(root, version, *, trusted_keyring=None):
             runtime = entry / version
             scratch = work / "scratch"
             scratch.mkdir(mode=0o700)
-            _stage_official_cura_candidate(version, runtime, trusted_keyring=trusted_keyring)
+            _stage_official_cura_candidate(
+                version, runtime, trusted_keyring=trusted_keyring,
+                restrict_native_network=restrict_native_network,
+            )
             digest = hashlib.sha256(_read(runtime / RECEIPT_NAME)).hexdigest()
             report = qualify_cura_runtime(runtime, version,
                 expected_receipt_sha256=digest, scratch_parent=scratch)

@@ -8,7 +8,7 @@ const KINDS = ["printers", "instances", "materials"];
  * Read-only view of version-bound official Cura resources.
  * This never selects a production engine, imports a profile or sends a slice.
  */
-export default function CuraCandidateBrowser() {
+export default function CuraCandidateBrowser({refreshKey}) {
   const [open, setOpen] = useState(false);
   const [versions, setVersions] = useState([]);
   const [version, setVersion] = useState("");
@@ -43,7 +43,7 @@ export default function CuraCandidateBrowser() {
       })
       .finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
-  }, [open]);
+  }, [open, refreshKey]);
 
   const search = useCallback(async (requestedPage = 1, value = query) => {
     if (!version || !KINDS.includes(kind)) return;

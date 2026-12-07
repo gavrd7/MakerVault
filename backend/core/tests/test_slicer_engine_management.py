@@ -260,3 +260,41 @@ class EngineManagementAPITests(TestCase):
                             "engine": engine, "version": "99.99.99", "action": action,
                             "release_sha256": "a" * 64}, content_type="application/json")
                         self.assertEqual(response.status_code, 409)
+
+    @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
+    @patch("core.slicer_engine_management_api.installer_request")
+    def test_cura_signed_preview_is_admin_only_and_never_an_active_engine(self, installer):
+        import uuid
+        op_id = str(uuid.uuid4())
+        def respond(method, path, payload=None):
+            if (method, path) == ("GET", "/status"):
+                return {"cura_preview_install_available": True, "operations": []}
+            if (method, path) == ("GET", "/catalog"):
+                return {"releases": []}
+            if (method, path) == ("POST", "/cura-preview-install"):
+                assert payload == {"version": "5.14.0"}
+                return {"operation": {"id": op_id, "engine": "cura",
+                                      "version": "5.14.0", "status": "queued"}}
+            raise AssertionError("Unexpected installer request")
+        installer.side_effect = respond
+        data = {"engine": "cura", "version": "5.14.0", "action": "install",
+                "release_sha256": "0" * 64}
+        def post(**overrides):
+            return self.client.post(self.endpoint, data={**data, **overrides},
+                                    content_type="application/json")
+        self.client.force_login(self.user)
+        self.assertFalse(self.client.get(self.endpoint).json()["cura_preview_install_available"])
+        self.assertEqual(post().status_code, 403)
+        self.client.force_login(self.admin)
+        listing = self.client.get(self.endpoint).json()
+        self.assertTrue(listing["cura_preview_install_available"])
+        self.assertFalse(listing["installation_available"])
+        self.assertNotIn("cura", listing["installed_versions"])
+        for overrides in ({"action": "activate"}, {"action": "update"},
+                          {"version": "5.14.0-beta"}, {"release_sha256": "a" * 64}):
+            self.assertEqual(post(**overrides).status_code, 400)
+        result = post()
+        self.assertEqual(result.status_code, 202, result.content)
+        self.assertEqual(result.json()["operation"]["id"], op_id)
+        self.assertTrue(SlicerEngineOperation.objects.filter(pk=op_id, engine="cura").exists())
+        self.assertEqual(post().status_code, 409)

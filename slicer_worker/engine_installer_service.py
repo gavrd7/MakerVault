@@ -195,7 +195,9 @@ def _restore_operations():
                 operation_id = str(uuid.UUID(row["id"]))
             except (KeyError, ValueError, TypeError):
                 continue
-            if row.get("engine") not in SUPPORTED or not isinstance(row.get("version"), str):
+            if (row.get("engine") not in SUPPORTED and not (
+                    row.get("engine") == "cura" and row.get("action") == "install"
+                )) or not isinstance(row.get("version"), str):
                 continue
             restored = {key: row.get(key) for key in (
                 "id", "engine", "version", "action", "status",
@@ -1574,6 +1576,55 @@ def _install_official_prusa(op_id, release):
             shutil.rmtree(stage, ignore_errors=True)
 
 
+def _install_cura_preview(op_id, version):
+    """Download and baseline-qualify a signed runtime; never activate it."""
+    from .cura_installer_adapter import managed_cura_preview_available
+    from .cura_version_store import publish_cura_version
+
+    try:
+        if not managed_cura_preview_available():
+            raise ValueError("Cura trust prerequisites are unavailable.")
+        _write_operation(op_id, status="downloading", progress=5,
+                         message="Downloading and checking the signed Cura release")
+        # Do not create any production engine paths or identities. The worker
+        # is not permitted to select from this installer-private candidate store.
+        root = STORE / "cura-versions"
+        root.mkdir(mode=0o700, exist_ok=True)
+        publish_cura_version(root, version, restrict_native_network=True)
+        _write_operation(op_id, status="completed", progress=100,
+                         message="Cura preview is ready to browse. Slicing is not enabled.")
+    except Exception:
+        LOGGER.exception("Cura preview installation failed")
+        _write_operation(op_id, status="failed", progress=0,
+                         message="Could not download or qualify the signed Cura release. "
+                                 "Check the version and installer logs.")
+
+
+def start_cura_preview(version):
+    """Queue only an exact official stable version, with no user source inputs."""
+    from .cura_installer_adapter import CURA_VERSION, managed_cura_preview_available
+
+    if (not isinstance(version, str) or not CURA_VERSION.fullmatch(version)
+            or not managed_cura_preview_available()):
+        raise ValueError("Cura preview installation is unavailable.")
+    op_id = str(uuid.uuid4())
+    with LOCK:
+        if any(op["status"] not in {"completed", "failed"} for op in OPERATIONS.values()):
+            raise ValueError("Another engine operation is running.")
+        OPERATIONS[op_id] = {"id": op_id, "engine": "cura", "version": version,
+                             "action": "install", "status": "queued", "progress": 0,
+                             "message": "Waiting to prepare the signed Cura preview"}
+        while len(OPERATIONS) > MAX_OPERATIONS:
+            OPERATIONS.pop(next(iter(OPERATIONS)))
+        _persist_operations()
+        queued = dict(OPERATIONS[op_id])
+    try:
+        Thread(target=_install_cura_preview, args=(op_id, version), daemon=True).start()
+    except RuntimeError:
+        _write_operation(op_id, status="failed", message="Could not start Cura preview installer")
+    return queued
+
+
 def start_install(engine, version, digest):
     version_ok = (isinstance(version, str) and bool(ELEGOO_RELEASE_VERSION.fullmatch(version)) if engine in {"elegooslicer", "anycubicslicernext"}
                   else isinstance(version, str) and bool(BAMBU_RELEASE_VERSION.fullmatch(version)) if engine == "bambustudio"
@@ -1722,17 +1773,19 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 return self.respond(503, {"error": "Official engine releases are unavailable."})
         if self.path == "/status":
+            from .cura_installer_adapter import managed_cura_preview_available
             with LOCK:
                 versions = installed_versions(STORE)
                 return self.respond(200, {"operations": list(OPERATIONS.values())[-30:],
-                                          "installed_versions": installed_versions(STORE),
-                                          "compatibility": installed_qualification_reports(STORE, installed_versions(STORE)),
+                                          "installed_versions": versions,
+                                          "cura_preview_install_available": managed_cura_preview_available(),
+                                          "compatibility": installed_qualification_reports(STORE, versions),
                                           "github_token_configured": bool(_github_token()),
                                           "github_token_environment": bool(os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip()),
                                           "rollback_available": (STORE / "previous.json").is_file()})
         return self.respond(404, {"error": "Not found"})
     def do_POST(self):
-        if self.path not in {"/install", "/rollback", "/activate", "/uninstall", "/github-token", "/profile-metadata", "/native-profiles", "/cura-profiles"} or not self.authenticated():
+        if self.path not in {"/install", "/rollback", "/activate", "/uninstall", "/github-token", "/profile-metadata", "/native-profiles", "/cura-profiles", "/cura-preview-install"} or not self.authenticated():
             return self.respond(403, {"error": "Unauthorized"})
         if self.path == "/cura-profiles":
             from .runner import WorkerError
@@ -1815,7 +1868,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Invalid credential request.")
                 _set_github_token(data["token"])
                 return self.respond(200, {"configured": bool(_github_token())})
-            if self.path == "/install":
+            if self.path == "/cura-preview-install":
+                if set(data) != {"version"}:
+                    raise ValueError("Invalid Cura preview release selection.")
+                result = start_cura_preview(data["version"])
+            elif self.path == "/install":
                 if set(data) != {"engine", "version", "bundle_sha256"}:
                     raise ValueError("Invalid release selection.")
                 result = start_install(data["engine"], data["version"], data["bundle_sha256"])

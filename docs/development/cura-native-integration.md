@@ -261,3 +261,25 @@ acceptance workflow retains its prebuilt read-only machine manifest behaviour.
 The official *source-sealed* installer runtime now computes machine ancestry
 from the authenticated native resource index in memory; neither flow may
 silently mutate a sealed source receipt to admit a different printer.
+
+## Managed preview downloads
+
+On an opt-in Linux AMD64 staging deployment, a MakerVault administrator can
+enter an exact stable UltiMaker Cura version on the Cura card in the existing
+Slicer Engine Manager. The worker installer fetches the official release,
+verifies its checksums and detached signature, and runs the native baseline
+fixture before publishing that version for read-only profile and bed-art
+preview. After downloading, extraction and baseline slicing inherit the
+worker's outbound connection filter. Each version is stored separately. No Cura executable is bundled in
+the MakerVault image, no shared engine activation identity is written, and
+the version cannot be selected for slicing or printing.
+
+To opt in, independently verify the UltiMaker signing key against the
+fingerprint pinned in `slicer_worker/cura_provenance.py`, export its public
+keyring, and bind-mount the **root-owned**, readable and non-writable-to-the-
+installer file at `/etc/makervault/cura-official-signers.gpg:ro` in the
+`makervault-slicer` service using a local Compose override. No key is fetched
+from a release, and no UI or API request can override the signing key or
+source URL. Keep the preview off on production servers while the normal
+slice executor, active version management and feature qualification are
+under development.

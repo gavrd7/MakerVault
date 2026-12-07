@@ -79,6 +79,22 @@ function EngineReleasePicker({engine, releases, installedVersions, installed, di
   </div>;
 }
 
+function CuraPreviewDownload({available, disabled, onRequest}) {
+  const [version, setVersion] = useState("");
+  const valid = /^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$/.test(version);
+  if (!available) return <small>Production Cura is not available yet.</small>;
+  return <form className="slicerEngineManagerControls"
+    onSubmit={event=>{event.preventDefault(); if (valid && !disabled) onRequest("cura",version,"install","0".repeat(64));}}>
+    <label>
+      Official Cura preview version
+      <input value={version} maxLength={11} placeholder="e.g. 5.14.0" disabled={disabled}
+        onChange={event=>setVersion(event.target.value.trim())}/>
+    </label>
+    <button type="submit" disabled={disabled || !valid}>Download signed preview</button>
+    <small>Downloads only Cura. Other engines stay unchanged. Preview versions provide profiles and artwork but cannot slice or print.</small>
+  </form>;
+}
+
 export default function SlicerEngineManager({engines = [], onChanged}) {
   const [state,setState] = useState(null);
   const [busy,setBusy] = useState(false);
@@ -124,9 +140,12 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
   const canOperate=!!state?.host_updater_connected && !busy && !operation && canManage;
 
   const request=async(engine,version,action,digest,source)=>{
-    if(!canOperate || (action!=="activate" && action!=="uninstall" && !state?.installation_available))return;
+    const curaPreview = engine === "cura" && action === "install";
+    if(!canOperate || (curaPreview ? !state?.cura_preview_install_available : (action!=="activate" && action!=="uninstall" && !state?.installation_available)))return;
     const label=engines.find(row=>row.key===engine)?.label||engine;
-    const question=action==="uninstall"
+    const question=curaPreview
+      ? "Download and check the signed Cura "+version+" preview? This will not enable slicing or change other engines."
+      : action==="uninstall"
       ? "Uninstall "+label+" and all its stored engine versions? Existing G-code and MakerVault data will remain. This cannot be undone without reinstalling."
       : action==="activate"
         ? "Switch "+label+" to the already installed version "+version+"? Active slicing jobs must finish first."
@@ -188,9 +207,13 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
             <strong>{matching.action} · {matching.status} · {matching.progress}%</strong>
             <small>{matching.message}</small>
           </div>}
-          <EngineReleasePicker engine={engine} releases={approved} installedVersions={versions}
-            installed={installed} disabled={!canOperate} onRequest={request}/>
-          {engine.key === "cura" && <CuraCandidateBrowser/>}
+          {engine.key === "cura" ? <>
+            <CuraPreviewDownload available={state?.cura_preview_install_available}
+              disabled={!canOperate} onRequest={request}/>
+            <CuraCandidateBrowser refreshKey={lastOperation?.engine === "cura" &&
+              lastOperation?.status === "completed" ? lastOperation.id : null}/>
+          </> : <EngineReleasePicker engine={engine} releases={approved} installedVersions={versions}
+            installed={installed} disabled={!canOperate} onRequest={request}/>}
         </article>;
       })}
     </div>

@@ -94,3 +94,31 @@ class CuraInstallerAcquisitionTests(unittest.TestCase):
                 VERSION, self.root / VERSION,
                 trusted_keyring=self.root / "not-present.gpg",
             )
+
+    @patch("slicer_worker.combined_service.block_worker_outbound_connections")
+    @patch.object(installer, "prepare_official_cura_staging")
+    @patch.object(installer, "_download")
+    @patch.object(installer, "_request")
+    def test_managed_native_processes_only_start_after_network_filter(
+            self, upstream, download, prepare, filter_network):
+        from unittest.mock import Mock
+        calls = Mock()
+        calls.attach_mock(download, "download")
+        calls.attach_mock(prepare, "prepare")
+        calls.attach_mock(filter_network, "filter_network")
+        upstream.return_value = BytesIO(json.dumps(official_response()).encode())
+        installer._stage_official_cura_candidate(
+            VERSION, self.root / VERSION, trusted_keyring=self.keyring,
+            restrict_native_network=True,
+        )
+        self.assertEqual([entry[0] for entry in calls.mock_calls],
+                         ["download", "download", "filter_network", "prepare"])
+        filter_network.side_effect = OSError("filter failed")
+        upstream.return_value = BytesIO(json.dumps(official_response()).encode())
+        prepare.reset_mock()
+        with self.assertRaises(OSError):
+            installer._stage_official_cura_candidate(
+                VERSION, self.root / VERSION, trusted_keyring=self.keyring,
+                restrict_native_network=True,
+            )
+        prepare.assert_not_called()
