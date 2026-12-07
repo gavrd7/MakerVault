@@ -120,7 +120,7 @@ def _regular_definition(resource_root, definition, expected_sha, parent_hashes=N
 def cura_offline_command(binary, workdir, resource_root, *,
                          definition, definition_sha256, binary_sha256,
                          settings=None, extra_models=(), extruder_count=1,
-                         parent_hashes=None):
+                         parent_hashes=None, extruder_settings=None):
     """Prepare a single-model fixture command; does not execute anything.
 
     The expected hashes must originate from the installed, reviewed worker
@@ -177,6 +177,26 @@ def cura_offline_command(binary, workdir, resource_root, *,
     # overrides are strictly literal and are not Cura/Uranium expressions.
     for key in sorted(settings):
         command.extend(("-s", _checked_literal(key, settings[key])))
+    # CuraEngine's -s target is context-sensitive. Extruder settings belong
+    # after -eN and before selecting a mesh with -l.
+    if extruder_settings is None:
+        extruder_settings = {}
+    if not isinstance(extruder_settings, dict) or len(extruder_settings) > extruder_count:
+        raise WorkerError("Invalid Cura extruder settings map.")
+    if any(type(index) is not int or not 0 <= index < extruder_count
+           for index in extruder_settings):
+        raise WorkerError("Invalid Cura extruder settings index.")
+    for index in sorted(extruder_settings):
+        scoped = extruder_settings[index]
+        if not isinstance(scoped, dict) or len(scoped) > len(_SIMPLE_SETTINGS):
+            raise WorkerError("Invalid Cura extruder settings.")
+        if any(type(key) is not str for key in scoped):
+            raise WorkerError("Invalid Cura extruder setting key.")
+        command.append("-e" + str(index))
+        for key in sorted(scoped):
+            if key == "machine_extruder_count":
+                raise WorkerError("Cura extruder cannot override machine topology.")
+            command.extend(("-s", _checked_literal(key, scoped[key])))
     if extruder_count == 1:
         command.extend(("-l", str(model)))
     else:
@@ -190,7 +210,8 @@ def cura_offline_command(binary, workdir, resource_root, *,
 def run_cura_offline(binary, workdir, resource_root, *,
                      definition, definition_sha256, binary_sha256,
                      settings=None, extra_models=(), extruder_count=1,
-                     parent_hashes=None, timeout_seconds=DEFAULT_TIMEOUT_SECONDS):
+                     parent_hashes=None, extruder_settings=None,
+                     timeout_seconds=DEFAULT_TIMEOUT_SECONDS):
     """Run only a manually provisioned, pinned CuraEngine offline fixture.
 
     The normal MakerVault authenticated service deliberately does not expose
@@ -202,7 +223,7 @@ def run_cura_offline(binary, workdir, resource_root, *,
         binary, workdir, resource_root, definition=definition,
         definition_sha256=definition_sha256, binary_sha256=binary_sha256,
         settings=settings, extra_models=extra_models, extruder_count=extruder_count,
-        parent_hashes=parent_hashes,
+        parent_hashes=parent_hashes, extruder_settings=extruder_settings,
     )
     scratch = Path(workdir)
     proc = None
