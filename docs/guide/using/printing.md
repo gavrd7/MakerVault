@@ -12,7 +12,9 @@
 
 ## Slice models and review G-code
 
-The **MakerVault Slicer** workspace is available alongside 3D Printing when the verified combined slicer service and an approved native engine are installed. Choose **OrcaSlicer, Creality Print or Bambu Studio** and import matching native printer, process and filament profiles. The slicer provides a visual build plate, model placement and supported per-object, painting, multicolour and variable-layer controls. It generates private G-code for review; it does not automatically submit a job or consume spool stock.
+The **MakerVault Slicer** workspace is available alongside 3D Printing when the verified combined slicer service and a qualified native engine are installed. Choose from **OrcaSlicer, Creality Print, Bambu Studio, PrusaSlicer, Snapmaker Orca, Elegoo Slicer and Anycubic Slicer Next**, then select matching native printer, process and filament profiles. The slicer provides visual build-plate placement and supported per-object, colour/seam/support/fuzzy painting, modifier, multi-material and variable-layer controls. Capabilities depend on the exact installed engine version and compatibility evidence; not every combination works in every engine. It generates private G-code for review and does not automatically submit a job or consume spool stock.
+
+**Anycubic Slicer Next (v1.7.7):** the initial integration supports independently verified **offline** native slicing and profile/bed-artwork discovery. Some stock flushing requests and complex prime-tower/layer combinations remain restricted. Successful offline multi-tool G-code does not verify physical Anycubic ACE routing or printer submission; see the [Anycubic guidance](../3d-printing/slicer.md#anycubic-slicer-next-v177).
 
 To check the printer without leaving your work, choose **Device** in MakerVault Slicer. Its live-monitor modal opens over the slicer and closing it returns to your current preparation state.
 

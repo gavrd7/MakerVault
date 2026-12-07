@@ -5,7 +5,7 @@ from django.test import SimpleTestCase
 from core.slicer_modifier_volumes import (
     MAX_MODIFIERS_PER_MODEL, validate_modifier_volumes,
     refuse_unverified_native_modifiers, validate_native_modifier_execution,
-    assert_native_plate_volume_coverage,
+    assert_native_plate_volume_coverage, eligible_anycubic_painted_region,
 )
 
 
@@ -156,7 +156,20 @@ class ModifierDraftContractTests(SimpleTestCase):
             "bambustudio": "02.09.01.70",
         }
         self.assertEqual(VERIFIED_NATIVE_COMPOSITE_VERSIONS, versions)
-        self.assertEqual(VERIFIED_NATIVE_NEGATIVE_VERSIONS, versions)
+        self.assertEqual(VERIFIED_NATIVE_NEGATIVE_VERSIONS,
+                         {**versions, "anycubicslicernext": "2.0.0.7"})
+        # Anycubic native 2.0.0.7 currently proves a single-region 3MF,
+        # not the independently qualified two-model composite contracts.
+        self.assertNotIn("anycubicslicernext", VERIFIED_NATIVE_COMPOSITE_VERSIONS)
+        single = [{"modifier_volumes": [box(
+            kind="negative", settings={}, coordinate_space="world",
+            rotation_xyz_deg=[0,0,0], scale_xyz_percent=[100,100,100])]}]
+        self.assertTrue(validate_native_modifier_execution(
+            single, engine="anycubicslicernext", version="2.0.0.7", settings={}))
+        with self.assertRaisesRegex(ValueError, "Composite"):
+            validate_native_modifier_execution(
+                single + [{"modifier_volumes":[]}],
+                engine="anycubicslicernext", version="2.0.0.7", settings={})
         for engine, version in versions.items():
             negative = box(kind="negative", settings={}, coordinate_space="world",
                            rotation_xyz_deg=[0, 0, 0],
@@ -180,6 +193,92 @@ class ModifierDraftContractTests(SimpleTestCase):
                     validate_native_modifier_execution(
                         [{"modifier_volumes": [box()]}, {"modifier_volumes": []}],
                         engine=engine, version=version, settings={})
+
+    def test_anycubic_painted_negative_and_infill_have_independent_narrow_admission(self):
+        settings = {"multi_material_test": True,
+                    "slot_filament_profiles": [{"slot_id": "a", "profile_id": 1},
+                                               {"slot_id": "b", "profile_id": 2}],
+                    "material_tool_bindings": [{"slot_id": "a", "tool_index": 0},
+                                               {"slot_id": "b", "tool_index": 1}]}
+        painted = {"regions": [{"slot": 1}], "version": 2}
+        for region in (
+                box(kind="negative", settings={},
+                    coordinate_space="world", rotation_xyz_deg=[0, 0, 0],
+                    scale_xyz_percent=[100, 100, 100]),
+                box(coordinate_space="world", rotation_xyz_deg=[0, 0, 0],
+                    scale_xyz_percent=[100, 100, 100])):
+            item = {"modifier_volumes": [region], "colour_paint": painted}
+            plate = [item]
+            with self.subTest(kind=region.get("kind", "modifier")):
+                self.assertTrue(eligible_anycubic_painted_region(
+                    plate, engine="anycubicslicernext", version="2.0.0.7",
+                    settings=settings))
+                self.assertTrue(validate_native_modifier_execution(
+                    plate, engine="anycubicslicernext", version="2.0.0.7",
+                    settings=settings))
+                for bad_plate, bad_settings in (
+                        ([{**item, "support_paint": {"regions": [{"slot": 0}]}}], settings),
+                        ([{**item, "seam_paint": {"regions": [{"slot": 0}]}}], settings),
+                        ([{**item, "variable_layer_profile": {"bands": [{"height": .1}]}}], settings),
+                        ([{**item, "colour_paint": {}}], settings),
+                        ([{**item, "modifier_volumes": [region, region]}], settings),
+                        (plate, {**settings, "flush_settings": {"multiplier": 2}}),
+                        (plate, {**settings, "multi_material_test": False}),
+                ):
+                    with self.subTest(reason=bad_settings):
+                        self.assertFalse(eligible_anycubic_painted_region(
+                            bad_plate, engine="anycubicslicernext",
+                            version="2.0.0.7", settings=bad_settings))
+                self.assertFalse(eligible_anycubic_painted_region(
+                    plate, engine="anycubicslicernext", version="2.0.0.8",
+                    settings=settings))
+        with self.assertRaises(ValueError):
+            validate_native_modifier_execution(
+                [{"modifier_volumes": [box()]}], engine="orcaslicer",
+                version="2.5.0", settings=settings)
+
+    def test_anycubic_new_release_modifiers_require_exact_native_receipt(self):
+        from unittest.mock import patch
+
+        positive = box(coordinate_space="world",
+                       rotation_xyz_deg=[0, 0, 0],
+                       scale_xyz_percent=[100, 100, 100])
+        negative = box(kind="negative", settings={}, coordinate_space="world",
+                       rotation_xyz_deg=[0, 0, 0],
+                       scale_xyz_percent=[100, 100, 100])
+        for volume in (positive, negative):
+            single = [{"modifier_volumes": [volume]}]
+            with self.subTest(kind=volume.get("kind", "modifier")):
+                # A new installed executable alone cannot unlock native
+                # geometry, even when its version resembles 2.0.0.7.
+                with patch(
+                    "core.slicer_native_version_qualification.anycubic_native_3mf_qualified",
+                    return_value=False,
+                ):
+                    with self.assertRaisesRegex(ValueError, "acceptance"):
+                        validate_native_modifier_execution(
+                            single, engine="anycubicslicernext",
+                            version="2.0.0.8", settings={})
+                with patch(
+                    "core.slicer_native_version_qualification.anycubic_native_3mf_qualified",
+                    return_value=True,
+                ):
+                    self.assertTrue(validate_native_modifier_execution(
+                        single, engine="anycubicslicernext",
+                        version="2.0.0.8", settings={}))
+                    # Composite geometries still require independent genuine
+                    # two-object regional evidence; a 3MF receipt alone
+                    # must never lift that stronger gate.
+                    with self.assertRaisesRegex(ValueError, "Composite"):
+                        validate_native_modifier_execution(
+                            single + [{"modifier_volumes": []}],
+                            engine="anycubicslicernext",
+                            version="2.0.0.8", settings={})
+                    with self.assertRaisesRegex(ValueError, "multi-material"):
+                        validate_native_modifier_execution(
+                            single, engine="anycubicslicernext",
+                            version="2.0.0.8",
+                            settings={"multi_material_test": True})
 
     def test_free_negative_volume_and_assembly_identity_survive_sanitization(self):
         volume = box(kind="negative", settings={},

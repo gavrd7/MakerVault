@@ -46,6 +46,152 @@ class SlicerCapabilityTests(SimpleTestCase):
         self.assertEqual(native_capabilities("prusaslicer", "2.9.6")["variable_layer_profile"]["status"],
                          "test_only")
 
+    def test_anycubic_exact_version_without_installed_receipt_is_unverified(self):
+        for version in ("2.0.0.7", "2.0.0.8"):
+            caps = native_capabilities("anycubicslicernext", version)
+            self.assertEqual(set(caps), set(FEATURES))
+            self.assertTrue(all(row["status"] == "unverified"
+                                for row in caps.values()))
+        # A caller flag without exact native feature receipts changes nothing.
+        caps = native_capabilities("anycubicslicernext", "2.0.0.7",
+                                   reviewed_anycubic_native=True)
+        self.assertTrue(all(row["status"] == "unverified"
+                            for row in caps.values()))
+
+    def test_reviewed_207_capabilities_require_individual_native_effects(self):
+        exact = {"single_material_gcode": "passed", "multi_material_gcode": "passed",
+                 "colour_painting": "passed", "support_painting": "passed",
+                 "seam_painting": "passed", "fuzzy_painting": "passed",
+                 "variable_layers": "passed"}
+        caps = native_capabilities("anycubicslicernext", "2.0.0.7",
+                                   reviewed_anycubic_native=True,
+                                   reviewed_anycubic_features=exact)
+        self.assertTrue(all(row["status"] == "test_only"
+                            for row in caps.values()))
+        self.assertIn("physical ACE", caps["colour_paint"]["reason"])
+        not_yet = {**exact, "support_painting": "failed"}
+        caps = native_capabilities("anycubicslicernext", "2.0.0.7",
+                                   reviewed_anycubic_native=True,
+                                   reviewed_anycubic_features=not_yet)
+        self.assertEqual(caps["support_paint"]["status"], "unverified")
+        self.assertEqual(caps["colour_paint"]["status"], "test_only")
+        unqualified_baseline = {**exact, "multi_material_gcode": "not_tested"}
+        caps = native_capabilities("anycubicslicernext", "2.0.0.7",
+                                   reviewed_anycubic_native=True,
+                                   reviewed_anycubic_features=unqualified_baseline)
+        self.assertTrue(all(row["status"] == "unverified"
+                            for row in caps.values()))
+
+    def test_promoted_anycubic_version_gets_exact_offline_capabilities(self):
+        reviewed = native_capabilities(
+            "anycubicslicernext", "2.0.0.8",
+            reviewed_anycubic_native=True,
+            reviewed_anycubic_features={
+                "single_material_gcode": "passed",
+                "multi_material_gcode": "passed",
+                "colour_painting": "passed", "seam_painting": "passed",
+                "support_painting": "failed", "fuzzy_painting": "not_tested",
+                "variable_layers": "passed",
+            })
+        self.assertEqual(
+            {name for name, item in reviewed.items() if item["status"] == "test_only"},
+            {"colour_paint", "seam_paint", "variable_layer_profile"})
+        self.assertEqual(reviewed["support_paint"]["status"], "unverified")
+        self.assertEqual(reviewed["fuzzy_skin_paint"]["status"], "unverified")
+        # Basic native 3MF qualification does not approve any painting by itself.
+        self.assertTrue(all(item["status"] == "unverified" for item in
+                            native_capabilities("anycubicslicernext", "2.0.0.8",
+                                                reviewed_anycubic_native=True).values()))
+        self.assertTrue(all(row["status"] == "unverified"
+                            for row in native_capabilities(
+                                "anycubicslicernext", "2.0.0.8").values()))
+
+    def test_engine_api_advertises_only_active_reviewed_new_version(self):
+        from unittest.mock import patch
+        from django.test import RequestFactory
+        from core.slicer_api import engines
+        import json
+        request = RequestFactory().get("/api/printing/slicer/engines/")
+        request.user = type("User", (), {
+            "is_authenticated": True, "is_superuser": False})()
+        with patch("core.slicer_api.verified_installation", return_value={
+                "anycubicslicernext": {
+                    "version": "2.0.0.8", "binary_sha256": "a" * 64}}), patch(
+                "core.slicer_engine_installer_client.installer_request",
+                return_value={
+                    "installed_versions": {"anycubicslicernext": [{
+                        "version": "2.0.0.8", "active": True,
+                        "binary_sha256": "a" * 64}]},
+                    "compatibility": {"anycubicslicernext": {"2.0.0.8": {
+                        "engine": "anycubicslicernext", "version": "2.0.0.8",
+                        "binary_sha256": "a" * 64, "cli_startup": "passed",
+                        "features": {key: "passed" for key in (
+                            "single_material_gcode", "multi_material_gcode",
+                            "colour_painting", "seam_painting", "support_painting",
+                            "fuzzy_painting", "variable_layers", "positive_modifiers",
+                            "negative_volumes", "combined_features")},
+                    }}}}):
+            response = engines(request)
+        self.assertEqual(response.status_code, 200)
+        row = next(row for row in json.loads(response.content)["engines"]
+                   if row["key"] == "anycubicslicernext")
+        self.assertTrue(row["native_3mf_reviewed"])
+        self.assertEqual(
+            row["feature_capabilities"]["2.0.0.8"]["support_paint"]["status"],
+            "test_only")
+        self.assertEqual(
+            row["feature_capabilities"]["2.0.0.8"]["fuzzy_skin_paint"]["status"],
+            "test_only")
+        self.assertEqual(
+            row["feature_capabilities"]["default"]["support_paint"]["status"],
+            "unverified")
+
+    def test_new_anycubic_editor_capabilities_follow_exact_individual_receipt(self):
+        from unittest.mock import patch
+        from django.test import RequestFactory
+        from core.slicer_api import engines
+        import json
+        request = RequestFactory().get("/api/printing/slicer/engines/")
+        request.user = type("User", (), {
+            "is_authenticated": True, "is_superuser": False})()
+        status = {
+            "installed_versions": {"anycubicslicernext": [{
+                "version": "2.0.0.8", "binary_sha256": "a" * 64,
+                "active": True}]},
+            "compatibility": {"anycubicslicernext": {"2.0.0.8": {
+                "engine": "anycubicslicernext",
+                "version": "2.0.0.8",
+                "binary_sha256": "a" * 64,
+                "cli_startup": "passed",
+                "features": {
+                    "single_material_gcode": "passed",
+                    "multi_material_gcode": "passed",
+                    "colour_painting": "passed",
+                    "seam_painting": "passed",
+                    "support_painting": "failed",
+                    "fuzzy_painting": "not_tested",
+                    "variable_layers": "not_tested",
+                    "negative_volumes": "failed",
+                },
+            }}},
+        }
+        with patch("core.slicer_api.verified_installation", return_value={
+                "anycubicslicernext": {
+                    "version": "2.0.0.8", "binary_sha256": "a" * 64}}), patch(
+                "core.slicer_engine_installer_client.installer_request",
+                return_value=status):
+            response = engines(request)
+        self.assertEqual(response.status_code, 200)
+        engine = next(row for row in json.loads(response.content)["engines"]
+                      if row["key"] == "anycubicslicernext")
+        caps = engine["feature_capabilities"]["2.0.0.8"]
+        self.assertEqual(caps["colour_paint"]["status"], "test_only")
+        self.assertEqual(caps["seam_paint"]["status"], "test_only")
+        for unsupported in ("support_paint", "fuzzy_skin_paint",
+                            "variable_layer_profile"):
+            self.assertEqual(caps[unsupported]["status"], "unverified")
+        self.assertTrue(engine["native_3mf_reviewed"])
+
     def test_creality_colour_paint_experimental_only_on_native_73(self):
         caps = native_capabilities("crealityprint", "7.3.1")
         self.assertEqual(caps["colour_paint"]["status"], "test_only")
@@ -57,6 +203,29 @@ class SlicerCapabilityTests(SimpleTestCase):
             native_capabilities("crealityprint", "8.0")["colour_paint"]["status"],
             "test_only",
         )
+
+    def test_engine_api_advertises_installed_anycubic_offline_painting(self):
+        from unittest.mock import patch
+        from django.test import RequestFactory
+        from core.slicer_api import engines
+        import json
+        request = RequestFactory().get("/api/printing/slicer/engines/")
+        request.user = type("User",(),{"is_authenticated":True,"is_superuser":False})()
+        with patch("core.slicer_api.verified_installation",return_value={
+            "anycubicslicernext":{"version":"2.0.0.7","binary_sha256":"a"*64}
+        }):
+            response = engines(request)
+        self.assertEqual(response.status_code,200)
+        rows = json.loads(response.content)["engines"]
+        anycubic = next(row for row in rows if row["key"]=="anycubicslicernext")
+        caps = anycubic["feature_capabilities"]["2.0.0.7"]
+        # Installation identity alone does not qualify native painting: an
+        # active exact-binary feature receipt is required for each effect.
+        for feature in ("colour_paint", "seam_paint", "support_paint",
+                        "fuzzy_skin_paint", "variable_layer_profile"):
+            self.assertEqual(caps[feature]["status"], "unverified")
+            self.assertIn("active-binary evidence", caps[feature]["reason"])
+        self.assertEqual(anycubic["installed_version"], "2.0.0.7")
 
     def test_engine_api_advertises_installed_creality_colour_paint(self):
         from unittest.mock import patch

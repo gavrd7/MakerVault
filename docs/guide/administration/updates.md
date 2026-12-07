@@ -26,7 +26,7 @@ sudo docker compose exec -T makervault python manage.py v1_release_preflight
 If you pin `MAKERVAULT_IMAGE` in `.env`, change that value to the release you intend to run before pulling. For example:
 
 ```dotenv
-MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.7.6
+MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.7.7
 ```
 
 ## Updating the four-container stack
@@ -45,6 +45,8 @@ Installed native slicer engines and their registry live in a persistent named vo
 **Upgrading an older multi-file staging deployment:** first back up the complete installation, inspect existing custom files and private `.slicer-staging.env`, and preserve existing image identities and the named engine volume. Map relevant settings into the private `.env` before using the one-file configuration. Do **not** delete legacy containers or volumes until the new deployment has been checked and engine installations have been verified. Consult the dedicated [slicer guide](../3d-printing/slicer.md).
 
 Never use `docker compose down -v` for upgrades; it can delete persistent database, media, keys and native engine storage.
+
+**For the v1.7.7 Anycubic Slicer Next integration:** update the application and combined slicer images as a matching published release pair. Do **not** assume an application upgrade changes the independently installed native slicer binaries or enables Anycubic hardware submission. An administrator may install a source-verified Anycubic release through the engine manager after deployment; the publisher source is preferred, and only previously approved, pinned community packages are alternatives when necessary. Confirm native profile discovery and make a small **offline** slice before relying on the integration. See [Anycubic Slicer Next compatibility](../3d-printing/slicer.md#anycubic-slicer-next-v177) and the [v1.7.7 release guide](https://github.com/gavrd7/MakerVault/blob/main/docs/V1_7_7_RELEASE_GUIDE.md).
 
 ## Check the result
 

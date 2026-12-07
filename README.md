@@ -48,15 +48,17 @@ Each part of that workflow can be used on its own, but the connections are what 
 
 **MakerVault Slicer** is a browser-based workspace for preparing models, choosing native profiles, slicing and reviewing G-code. Instead of tying your library to one slicing application, it provides a shared interface for independently managed engines:
 
-**OrcaSlicer · Creality Print · Bambu Studio · PrusaSlicer · Snapmaker Orca · Elegoo Slicer**
+**OrcaSlicer · Creality Print · Bambu Studio · PrusaSlicer · Snapmaker Orca · Elegoo Slicer · Anycubic Slicer Next**
 
-The workbench includes model placement and transforms, colour and support/seam painting, modifiers and other advanced tools where supported by the selected engine and profile. Engine versions can be installed and managed separately.
+The workbench includes model placement and transforms, colour, seam, support and fuzzy-skin painting, modifiers, variable layer heights and multi-material preparation where supported by the selected engine and profile. Native printer, process and filament profiles and bed artwork are discovered from each installed engine; MakerVault uses a procedural bed when native artwork is unavailable. Engine versions can be installed, selected and managed separately.
+
+**New in v1.7.7:** Anycubic Slicer Next joins the shared workspace for independently qualified **offline** native slicing. The engine manager prefers the official Linux distribution and may offer separately identified, checksum-reviewed community packages when necessary. Some advanced combinations and manual flushing behaviours remain restricted by the selected native binary; physical Anycubic printer and ACE feeder operation is **not** yet validated. See the [Anycubic release guide](docs/V1_7_7_RELEASE_GUIDE.md) and the [slicer usage guide](docs/guide/3d-printing/slicer.md).
 
 Printer connectivity and advanced combinations depend on the engine, printer and firmware; software validation does not guarantee hardware compatibility. The [MakerVault Slicer guide](https://gavrd7.github.io/MakerVault-docs/slicer/) explains setup, profiles and supported workflows, with more detailed [compatibility and validation notes](docs/guide/3d-printing/slicer.md).
 
 ## Get started
 
-Application version: v1.7.6. See the [changelog](CHANGELOG.md) for release history.
+Application version: v1.7.7. See the [changelog](CHANGELOG.md) for release history.
 
 MakerVault is designed to be self-hosted with Docker Compose. Its standard deployment uses the application, MakerVault Slicer, PostgreSQL and Redis.
 
@@ -92,7 +94,7 @@ MakerVault is an AI-coded open-source project developed under human direction. T
 
 MakerVault-authored code is licensed under the [GNU Affero General Public License v3](LICENSE). Third-party components retain their respective licences and attributions.
 
-MakerVault Slicer integrates independent upstream projects: [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer), [Creality Print](https://github.com/CrealityOfficial/CrealityPrint), [Bambu Studio](https://github.com/bambulab/BambuStudio), [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer), [Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer) and [ElegooSlicer](https://github.com/elegooofficial/ElegooSlicer). Thank you to their maintainers, contributors and the Slic3r community. See [third-party notices](THIRD_PARTY_NOTICES.md) and [reviewed Orca source/build information](docs/development/orca-corresponding-source.md). No endorsement by these projects is implied.
+MakerVault Slicer integrates independent upstream projects: [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer), [Creality Print](https://github.com/CrealityOfficial/CrealityPrint), [Bambu Studio](https://github.com/bambulab/BambuStudio), [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer), [Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer), [ElegooSlicer](https://github.com/elegooofficial/ElegooSlicer) and [Anycubic Slicer Next](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext). Thank you to their maintainers, contributors and the Slic3r community. See [third-party notices](THIRD_PARTY_NOTICES.md) and [reviewed Orca source/build information](docs/development/orca-corresponding-source.md). No endorsement by these projects is implied.
 
 ## Contact
 

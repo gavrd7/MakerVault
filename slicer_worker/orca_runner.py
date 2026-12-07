@@ -21,6 +21,9 @@ from .resource_budget import model_input_budget, gcode_output_budget
 from .stl_validation import StlValidationError, validate_stl
 from .three_mf_validation import validate_worker_3mf
 from .headless_env import slicing_environment
+from .anycubic_display_runtime import (
+    anycubic_display_command, anycubic_display_environment,
+)
 from .runner import (
     DEFAULT_TIMEOUT_SECONDS, MAX_NATIVE_SLICE_TIMEOUT_SECONDS, MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PROFILE_BYTES,
     WorkerError, _regular_file, _output_path,
@@ -139,7 +142,7 @@ def _bounded_stderr(stream, tail, limit=8192, head=None):
         stream.close()
 
 
-def _native_json(path):
+def _native_json(path, *, native_family="orca"):
     try:
         text = path.read_text(encoding="utf-8-sig")
         value = json.loads(text)
@@ -161,6 +164,16 @@ def _native_json(path):
             for key in list(node):
                 normalized = str(key).strip().lower()
                 if normalized in SCRIPT_KEYS:
+                    # Anycubic's bundled presets can declare an *empty*
+                    # post-process field. Remove only an empty declaration
+                    # from the private worker scratch copy; never execute or
+                    # permit a nonempty script, command or callable.
+                    if (native_family == "anycubic" and
+                            (node[key] is None or node[key] == "" or
+                             node[key] == [])):
+                        del node[key]
+                        sanitized = True
+                        continue
                     raise WorkerError("Unsafe Orca profile command or network setting.")
                 if normalized in NETWORK_KEYS:
                     del node[key]
@@ -203,8 +216,48 @@ def _execution_binary(binary: Path):
 
 
 def orca_command(binary: Path, workdir: Path, *,
-                 experimental_all_plates=False, experimental_no_arrange=False):
+                 experimental_all_plates=False, experimental_no_arrange=False,
+                 native_family="orca", anycubic_project_version=None, anycubic_semantic_research=False, anycubic_region_seam_research=False, anycubic_flush_matrix_research=False, anycubic_modifier_colour_research=False,
+                 anycubic_painted_negative_probe=False):
     """Fixed slicing command; experimental flags are for isolated probes only."""
+    if anycubic_region_seam_research and (native_family != "anycubic" or anycubic_project_version is None or not (workdir / "native-modifier-project.marker").is_file() or anycubic_semantic_research):
+        raise WorkerError("Invalid Anycubic region seam research request.")
+    flush_marker = workdir / "anycubic-flush-matrix-research.marker"
+    if anycubic_flush_matrix_research:
+        if (native_family != "anycubic" or anycubic_project_version is None
+                or flush_marker.is_symlink() or not flush_marker.is_file()
+                or flush_marker.read_bytes() != b"v1"
+                or (workdir / "native-modifier-project.marker").exists()):
+            raise WorkerError("Invalid isolated Anycubic flush matrix research request.")
+    elif flush_marker.exists() or flush_marker.is_symlink():
+        raise WorkerError("Unexpected Anycubic native flush research marker.")
+    if anycubic_semantic_research and (native_family != "anycubic" or anycubic_project_version is None):
+        raise WorkerError("Invalid Anycubic semantic research request.")
+    modifier_colour_marker = workdir / "anycubic-modifier-colour-research.marker"
+    if anycubic_modifier_colour_research:
+        if (native_family != "anycubic" or anycubic_project_version is None
+                or anycubic_semantic_research or anycubic_region_seam_research
+                or anycubic_flush_matrix_research or modifier_colour_marker.is_symlink()
+                or not modifier_colour_marker.is_file()
+                or modifier_colour_marker.read_bytes() != b"v1"
+                or not (workdir / "native-modifier-project.marker").is_file()):
+            raise WorkerError("Invalid isolated Anycubic modifier-colour research request.")
+    elif modifier_colour_marker.exists() or modifier_colour_marker.is_symlink():
+        raise WorkerError("Unexpected Anycubic modifier-colour research marker.")
+    if type(anycubic_painted_negative_probe) is not bool:
+        raise WorkerError("Invalid Anycubic negative-paint diagnostic flag.")
+    negative_marker = workdir / "anycubic-painted-negative-probe.marker"
+    if anycubic_painted_negative_probe:
+        if (native_family != "anycubic" or anycubic_project_version is None
+                or not anycubic_modifier_colour_research
+                or negative_marker.is_symlink()
+                or not negative_marker.is_file()
+                or negative_marker.read_bytes() != b"probe-v1"):
+            raise WorkerError("Invalid isolated Anycubic negative-paint CLI diagnostic.")
+    elif negative_marker.exists() or negative_marker.is_symlink():
+        raise WorkerError("Unexpected Anycubic negative-paint diagnostic marker.")
+    if native_family not in ("orca", "anycubic"):
+        raise WorkerError("Unrecognized native slicer command family.")
     if binary.is_symlink() or not binary.is_file() or not os.access(binary, os.X_OK):
         raise WorkerError("Approved OrcaSlicer binary is unavailable.")
     if (not isinstance(experimental_all_plates, bool) or
@@ -298,7 +351,7 @@ def orca_command(binary: Path, workdir: Path, *,
         for name in ("printer.json", "filament.json", "process.json")
     ]
     for item in profiles:
-        _native_json(item)
+        _native_json(item, native_family=native_family)
     # The worker writes an explicit ordered palette only for the bounded
     # multi-filament protocol. No globbing, arbitrary paths or user arguments.
     palette = []
@@ -310,7 +363,7 @@ def orca_command(binary: Path, workdir: Path, *,
                 raise WorkerError("Non-contiguous native filament palette.")
             break
         profile = _regular_file(workdir, path.name, MAX_PROFILE_BYTES)
-        _native_json(profile)
+        _native_json(profile, native_family=native_family)
         palette.append(profile)
     if palette and (not is_project or len(palette) < 2 or
                     profiles[1].read_bytes() != palette[0].read_bytes()):
@@ -325,8 +378,10 @@ def orca_command(binary: Path, workdir: Path, *,
         # Validate the archive once, against the actual request topology.
         # Without a palette, extruder metadata must remain forbidden.
         native_modifiers = (workdir / "native-modifier-project.marker").exists()
-        if native_modifiers and palette:
+        if native_modifiers and palette and not anycubic_modifier_colour_research:
             raise WorkerError("Modifier jobs cannot include an unverified multi-tool palette.")
+        if anycubic_modifier_colour_research and len(palette) != 2:
+            raise WorkerError("Anycubic modifier-colour research requires exactly two materials.")
         if native_painted:
             if not 2 <= len(palette) <= 4:
                 raise WorkerError("Snapmaker painted project needs two to four native tools.")
@@ -341,10 +396,18 @@ def orca_command(binary: Path, workdir: Path, *,
             from .streamed_orca_validation import validate_streamed_orca_3mf
             streamed_triangles = validate_streamed_orca_3mf(model_bytes)["triangles"]
         elif not native_painted:
-            validate_worker_3mf(model_bytes,
+            if anycubic_modifier_colour_research:
+                from .modifier_3mf_validation import validate_modifier_fixture_3mf
+                validate_modifier_fixture_3mf(
+                    model_bytes, allow_base_colour=True,
+                    allow_painted_negative_probe=anycubic_painted_negative_probe)
+            else:
+                validate_worker_3mf(model_bytes,
                                 native_tool_count=len(palette) if palette else None,
                                 allow_native_modifier_fixture=native_modifiers,
+                                allow_anycubic_semantics=anycubic_semantic_research,
                                 snapmaker_single_material=not palette and (
+                                    anycubic_region_seam_research or
                                     (workdir / "snapmaker-runtime.marker").is_file()
                                     or elegoo_multi_support or elegoo_multi_semantic
                                     or elegoo_seam_modifier or elegoo_seam_negative
@@ -377,6 +440,51 @@ def orca_command(binary: Path, workdir: Path, *,
             if "Metadata/model_settings.config" in archive.namelist():
                 metadata = ET.fromstring(archive.read("Metadata/model_settings.config"))
                 native_object_settings = bool(metadata.findall("object"))
+    # Convert only the already validated common project, never a supplied
+    # vendor archive. The explicit version is currently used by offline
+    # qualification; service admission remains independently gated.
+    native_process_path = profiles[2]
+    if anycubic_project_version is not None:
+        if (native_family != "anycubic" or not is_project or streamed or native_painted
+                or (native_modifiers and anycubic_semantic_research)
+                or (native_modifiers and palette and not anycubic_modifier_colour_research)):
+            raise WorkerError("Invalid Anycubic native project conversion request.")
+        from .anycubic_native_project import (
+            pack_anycubic_project, expanded_tool_process, expanded_tool_filaments)
+        printer_doc = json.loads(profiles[0].read_bytes())
+        process_doc = json.loads(profiles[2].read_bytes())
+        filament_docs = [json.loads(path.read_bytes()) for path in (palette or [profiles[1]])]
+        if len(palette) > 4:
+            if native_modifiers or anycubic_semantic_research or anycubic_flush_matrix_research:
+                raise WorkerError("Expanded Anycubic tools require plain native projects.")
+            from .anycubic_native_feature_admission import validate_expanded_plain_project
+            validate_expanded_plain_project(model_bytes)
+            process_doc = expanded_tool_process(printer_doc, process_doc, len(palette))
+            native_process_path = workdir / "anycubic-expanded-process.json"
+            with native_process_path.open("xb") as stream:
+                stream.write(json.dumps(process_doc, separators=(",", ":")).encode())
+            filament_docs = expanded_tool_filaments(filament_docs)
+            palette = []
+            for index, doc in enumerate(filament_docs):
+                path = workdir / f"anycubic-expanded-filament-{index}.json"
+                with path.open("xb") as stream:
+                    stream.write(json.dumps(doc, separators=(",", ":")).encode())
+                palette.append(path)
+        converted = pack_anycubic_project(
+            model_bytes, printer_doc, process_doc,
+            filament_docs,
+            version=anycubic_project_version, semantic_research=anycubic_semantic_research,
+            modifier_research=native_modifiers,
+            region_seam_research=anycubic_region_seam_research,
+            flush_matrix_research=anycubic_flush_matrix_research,
+            modifier_colour_research=anycubic_modifier_colour_research,
+            painted_negative_probe=anycubic_painted_negative_probe)
+        model = workdir / "anycubic-native.3mf"
+        # Exclusive creation prevents following pre-existing links or replacing
+        # files. The original validated input remains intact.
+        with model.open("xb") as stream:
+            stream.write(converted)
+        native_object_settings = True
     outdir = workdir / "orca-output"
     if outdir.exists() or outdir.is_symlink():
         raise WorkerError("Output directory is not empty; fresh scratch is required.")
@@ -384,19 +492,27 @@ def orca_command(binary: Path, workdir: Path, *,
     executable = _execution_binary(binary)
     return [
         str(executable), str(model), "--load-settings",
-        str(profiles[2]) + ";" + str(profiles[0]),
+        str(native_process_path) + ";" + str(profiles[0]),
         "--load-filaments", ";".join(str(path) for path in palette) if palette else str(profiles[1]),
-        "--load-defaultfila",
+        # Anycubic's --load-filament-ids is one entry PER INPUT FILE,
+        # not per material. A 3MF is one input even when it contains
+        # several native object extruders; 4 IDs here causes CLI exit 254.
+        # Keep the native one-plate flag while relying on 3MF object maps.
+        *(["--allow-multicolor-oneplate"] if native_family == "anycubic" and palette else []),
+        *([] if native_family == "anycubic" else ["--load-defaultfila"]),
         *(["--arrange", "1"] if not is_project else
           ["--arrange", "0"] if native_object_settings or experimental_no_arrange else []),
-        "--slice", "0" if experimental_all_plates else "1",
+        "--slice", "0" if (experimental_all_plates or native_family == "anycubic") else "1",
+        *(["--ensure-on-bed"] if native_family == "anycubic" else []),
         "--mtcpp", str(max(500000, streamed_triangles or 0)), "--mstpp", "300",
         "--outputdir", str(outdir),
     ]
 
 
 def run_orca(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
-             experimental_all_plates=False, experimental_no_arrange=False):
+             experimental_all_plates=False, experimental_no_arrange=False,
+             native_family="orca", anycubic_project_version=None, anycubic_semantic_research=False, anycubic_region_seam_research=False, anycubic_flush_matrix_research=False, anycubic_modifier_colour_research=False,
+                 anycubic_painted_negative_probe=False):
     """Run the proposed Orca integration inside an already isolated worker."""
     if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= MAX_NATIVE_SLICE_TIMEOUT_SECONDS:
         raise WorkerError("Invalid slice timeout.")
@@ -405,11 +521,25 @@ def run_orca(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIME
         raise WorkerError("Worker scratch directory is invalid.")
     command = orca_command(Path(binary), workdir,
                            experimental_all_plates=experimental_all_plates,
-                           experimental_no_arrange=experimental_no_arrange)
+                           experimental_no_arrange=experimental_no_arrange,
+                           native_family=native_family,
+                           anycubic_project_version=anycubic_project_version,
+                           anycubic_semantic_research=anycubic_semantic_research,
+                           anycubic_region_seam_research=anycubic_region_seam_research,
+                           anycubic_flush_matrix_research=anycubic_flush_matrix_research,
+                           anycubic_modifier_colour_research=anycubic_modifier_colour_research,
+                           anycubic_painted_negative_probe=anycubic_painted_negative_probe)
+    environment = slicing_environment(workdir)
+    if native_family == "anycubic":
+        # Official native Linux acceptance uses a real virtual X display.
+        # Keep it isolated per slice instead of inheriting host DISPLAY or
+        # relying on a different offscreen Qt plugin in production.
+        command = anycubic_display_command(command, workdir=workdir)
+        environment = anycubic_display_environment(environment)
     try:
         proc = subprocess.Popen(
             command, cwd=str(workdir),
-            env=slicing_environment(workdir),
+            env=environment,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
         )
         # Orca can report CLI/config failures to stdout rather than stderr.
@@ -446,7 +576,9 @@ def run_orca(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIME
                                "unrecognised keys omitted", ",".join(keys) if keys else "none")
             # Orca's CLI uses 238 for some project/config validation exits.
             # Preserve this as a diagnostic class, not a claim about the cause.
-            if reason == "engine-exited" and proc.returncode == 205:
+            if native_family == "anycubic" and proc.returncode in (-signal.SIGSEGV, 128 + signal.SIGSEGV):
+                reason = "native-process-segfault"
+            elif reason == "engine-exited" and proc.returncode == 205:
                 # Exit 205 can be a Print::validate rejection. Never infer
                 # the specific setting unless the captured output names it.
                 reason = "cli-print-validation-exit-205"
@@ -471,11 +603,21 @@ def run_orca(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIME
         # Keep strict rejection of unknown, nested or linked artifacts.
         gcode = [p for p in outputs if p.suffix.lower() == ".gcode"]
         allowed_metadata = {"result.json"}
+        if native_family == "anycubic" and len(gcode) == 1:
+            # The genuine Anycubic 2.0.0.7 CLI produces a companion
+            # plate_1.gcode.metadata next to the single G-code and
+            # result.json. Do not read, upload or execute it. The companion
+            # must match the exact generated plate, stay bounded and be a
+            # regular file. This exception must never relax Orca's contract.
+            metadata = gcode[0].name + ".metadata"
+            if re.fullmatch(r"plate_[0-9]{1,3}\.gcode\.metadata", metadata):
+                allowed_metadata.add(metadata)
         if (len(gcode) != 1 or len(outputs) > 4 or
                 any(p.is_symlink() or not p.is_file() or
-                    (p.suffix.lower() != ".gcode" and
-                     p.name not in allowed_metadata and
-                     not p.name.endswith(".statistics.json"))
+                    (p.name not in allowed_metadata and
+                     p.suffix.lower() != ".gcode" and
+                     not p.name.endswith(".statistics.json")) or
+                    (p.name in allowed_metadata and p.stat().st_size > 1024 * 1024)
                     for p in outputs)):
             raise WorkerError("OrcaSlicer must produce exactly one G-code plate and only expected metadata.")
         source = gcode[0]

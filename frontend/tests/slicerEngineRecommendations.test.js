@@ -12,6 +12,9 @@ test("recommends the native vendor engine for known registered printers", () => 
     [{ manufacturer: "Creality", model: "K2", name: "Workshop K2" }, "crealityprint"],
     [{ manufacturer: "Creality", model: "K1" }, "crealityprint"],
     [{ manufacturer: "Snapmaker", model: "U1" }, "snapmakerorca"],
+    [{ manufacturer: "Anycubic", model: "Kobra X" }, "anycubicslicernext"],
+    [{ manufacturer: "Anycubic", model: "Kobra S1" }, "anycubicslicernext"],
+    [{ name: "Anycubic Kobra 3" }, "anycubicslicernext"],
     [{ manufacturer: "Elegoo", model: "Centauri Carbon 2" }, "elegooslicer"],
     [{ brand: "Prusa", model: "XL" }, "prusaslicer"],
     [{ manufacturer: "Bambu Lab", model: "P1S" }, "bambustudio"],
@@ -28,7 +31,9 @@ test("does not invent recommendations from unknown or contradictory identities",
   for (const printer of [null, {}, { name: "Workshop Printer" },
     { model: "U1" }, { model: "K2" },
     { manufacturer: "Creality", model: "U1" },
-    { manufacturer: "Snapmaker", model: "K2" }]) {
+    { manufacturer: "Snapmaker", model: "K2" },
+    { manufacturer: "Anycubic", model: "K2" },
+    { manufacturer: "Creality", model: "Kobra X" }]) {
     assert.deepEqual(recommendedSlicerEngines(printer), []);
   }
   assert.deepEqual(

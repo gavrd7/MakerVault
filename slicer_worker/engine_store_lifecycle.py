@@ -75,9 +75,25 @@ def _approved_versions(store, engine):
                 continue
         except (ValueError, OSError):
             continue
-        results.append({"engine": engine, "version": version,
-                        "binary_sha256": row["binary_sha256"],
-                        "active": bool(active and active.get("version") == version)})
+        item = {"engine": engine, "version": version,
+                "binary_sha256": row["binary_sha256"],
+                "active": bool(active and active.get("version") == version)}
+        if engine == "anycubicslicernext":
+            origin = directory / "anycubic-origin.json"
+            if origin.is_file() and not origin.is_symlink() and origin.stat().st_size <= 4096:
+                try:
+                    provenance = json.loads(origin.read_text(encoding="utf-8"))
+                    if provenance.get("source") in {
+                            "official-anycubic-apt", "community-anycubic-appimage"}:
+                        item["source"] = provenance["source"]
+                        if provenance["source"] == "community-anycubic-appimage":
+                            from .anycubic_community_policy import REVIEWED_ARCHIVES
+                            provider = provenance.get("provider")
+                            if REVIEWED_ARCHIVES.get((provider, version), (None,))[0] == provenance.get("archive_sha256"):
+                                item["provider"] = provider
+                except (OSError, ValueError, TypeError):
+                    pass
+        results.append(item)
     return sorted(results, key=lambda row: row["version"], reverse=True)
 
 
