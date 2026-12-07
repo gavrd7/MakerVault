@@ -104,12 +104,12 @@ def inspect_cura_installed_catalogue(runtime_root, version):
 
 def inspect_cura_installed_printer(runtime_root, version, definition_id, *,
                                    quality_path=None, material_path=None,
-                                   hotend=None):
+                                   hotend=None, tool_selections=None):
     """Require signed release-index bytes for an exact printer/quality preview."""
     root = Path(runtime_root)
     manifest = _read_version_bound_manifest(root, version)
     return inspect_verified_cura_printer(
         root / "resources", manifest, definition_id,
         quality_path=quality_path, material_path=material_path,
-        hotend=hotend,
+        hotend=hotend, tool_selections=tool_selections,
     )
