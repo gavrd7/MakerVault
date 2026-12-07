@@ -117,6 +117,7 @@ def accept(archive, evidence, output):
                 qualification["features"]["multi_material_gcode"] != "passed"
                 or qualification["features"]["negative_volumes"] != "passed"
                 or qualification["features"]["semantic_paint_combinations"] != "passed"
+                or qualification["features"]["two_model_painted_semantics"] != "passed"
                 or qualification["features"]["combined_features"] != "failed"
                 or qualification["features"]["flush_volume_effect"] != "failed"
                 or qualification["features"]["printer_submission"] != "not_tested"):

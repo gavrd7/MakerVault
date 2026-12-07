@@ -113,6 +113,26 @@ class AnycubicFutureNativeAdmissionTests(unittest.TestCase):
             self.assertIn("combined_features", required)
             self.assertNotIn("painted_negative_region", required)
 
+    def test_real_two_model_seam_and_fuzzy_facets_need_their_own_receipt(self):
+        from pathlib import Path
+        import runpy
+        import sys
+        from unittest.mock import patch
+        probe = Path(__file__).resolve().parents[2] / "scripts"
+        with patch.object(sys, "path", [str(probe), *sys.path]):
+            source = runpy.run_path(str(probe / "probe_anycubic_kobra_x_3mf.py"))
+        project_bytes = source["multi_painted_cube_project"]()
+        required = required_anycubic_native_features(project_bytes)
+        self.assertEqual(required, frozenset({
+            "single_material_gcode", "multi_material_gcode",
+            "colour_painting", "seam_painting", "fuzzy_painting",
+            "two_model_painted_semantics"}))
+        for kwargs in ({"layers": True}, {"layers": True, "independent": True}):
+            mutated = required_anycubic_native_features(
+                source["multi_painted_cube_project"](**kwargs))
+            self.assertIn("combined_features", mutated)
+            self.assertNotIn("two_model_painted_semantics", mutated)
+
     def test_corrupt_metadata_cannot_weaken_feature_requirements(self):
         for bad in (b"not 3mf", b"", b"x" * 100):
             with self.subTest(length=len(bad)), self.assertRaises(WorkerError):

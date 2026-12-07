@@ -22,6 +22,27 @@ def status(version="2.0.0.8", sha="a" * 64):
 
 
 class ReviewedAnycubicVersionTests(unittest.TestCase):
+    def test_two_model_seam_fuzzy_composition_uses_only_real_narrow_receipt(self):
+        from core.slicer_native_version_qualification import anycubic_requested_plate_features
+        first = {"colour_paint": {"regions": [1]},
+                 "seam_paint": {"regions": [1]}}
+        second = {"colour_paint": {"regions": [1]},
+                  "fuzzy_skin_paint": {"regions": [1]}}
+        accepted = set(anycubic_requested_plate_features([first, second]))
+        self.assertEqual(accepted, {
+            "colour_painting", "seam_painting", "fuzzy_painting",
+            "two_model_painted_semantics"})
+        for objects in (
+            [second, first],
+            [first, {**second, "support_paint": {"regions": [1]}}],
+            [first, {**second, "variable_layer_profile": {"bands": [1]}}],
+            [{**first, "process_overrides": {"sparse_infill_density": "55"}}, second],
+            [first, {**second, "modifier_volumes": [{"kind": "negative"}]}],
+        ):
+            required = set(anycubic_requested_plate_features(objects))
+            self.assertIn("combined_features", required)
+            self.assertNotIn("two_model_painted_semantics", required)
+
     def test_legacy_version_requires_exact_active_runtime(self):
         self.assertFalse(anycubic_native_3mf_qualified("2.0.0.7", status={}))
         self.assertFalse(anycubic_native_3mf_qualified("../../tmp", status={}))
