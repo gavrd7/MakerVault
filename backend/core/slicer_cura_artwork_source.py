@@ -65,5 +65,7 @@ def resolve_verified_cura_artwork(metadata, files, manifest):
         native_texture=selected_texture,
         native_mesh=selected_mesh,
         mesh_sha256=manifest[selected_mesh] if selected_mesh is not None else None,
-        fallback=normalized is None and selected_mesh is None,
+        # Native OBJ/3MF geometry is a source candidate, not yet a drawable
+        # image in the shared MakerVault plate renderer.
+        fallback=normalized is None,
     )
