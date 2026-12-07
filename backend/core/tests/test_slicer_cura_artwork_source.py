@@ -1,6 +1,7 @@
 """Official Cura image/mesh preflight without remote fetches."""
 from hashlib import sha256
 from io import BytesIO
+from zipfile import ZipFile, ZIP_DEFLATED
 
 from django.test import SimpleTestCase
 from PIL import Image
@@ -14,7 +15,17 @@ class CuraArtworkSourceTests(SimpleTestCase):
         output = BytesIO()
         Image.new("RGB", (8, 8), (10, 40, 90)).save(output, format="PNG")
         self.texture = output.getvalue()
-        self.mesh = b"official 3mf asset placeholder, no geometry is parsed here"
+        geometry = BytesIO()
+        with ZipFile(geometry, "w", compression=ZIP_DEFLATED) as archive:
+            archive.writestr("3D/3dmodel.model", (
+                '<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
+                '<resources><object id="1"><mesh><vertices>'
+                '<vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/>'
+                '<vertex x="0" y="10" z="0"/></vertices><triangles>'
+                '<triangle v1="0" v2="1" v3="2"/></triangles>'
+                '</mesh></object></resources></model>'
+            ))
+        self.mesh = geometry.getvalue()
         self.metadata = {"platform_texture": "Test printer.png",
                          "platform": "Atom 3 bed.3mf"}
         self.files = {
@@ -63,3 +74,10 @@ class CuraArtworkSourceTests(SimpleTestCase):
         result = resolve_verified_cura_artwork(self.metadata, files, manifest)
         self.assertIsNone(result.texture_png)
         self.assertFalse(result.fallback)
+
+    def test_hash_valid_but_invalid_native_mesh_is_rejected(self):
+        files = dict(self.files)
+        files["meshes/Atom 3 bed.3mf"] = b"not a valid 3MF archive"
+        manifest = {key: sha256(value).hexdigest() for key, value in files.items()}
+        with self.assertRaises(CuraDefinitionError):
+            resolve_verified_cura_artwork(self.metadata, files, manifest)
