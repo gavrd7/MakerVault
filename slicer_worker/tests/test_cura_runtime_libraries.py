@@ -121,6 +121,9 @@ class CuraSystemLoaderTests(unittest.TestCase):
         path = self.runtime / "runtime-manifest.json"
         item = json.loads(path.read_text())
         item["library_hashes"]["external.so"] = "a" * 64
+        # The generated manifest is deliberately read-only. Simulate a
+        # malicious installer replacing the inode, not an in-place edit.
+        path.unlink()
         path.write_text(json.dumps(item))
         with self.assertRaises(WorkerError):
             read_staged_cura_runtime(self.runtime)
