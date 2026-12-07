@@ -25,3 +25,9 @@ Run `python scripts/check_creality_filament_colours.py /path/to/squashfs-root` w
 ## Stale saved swatches in multi-filament projects
 
 Bambu Studio and Creality Print validate saved model/paint swatches before packaging their native projects. Where the bound bay has a valid loaded colour, use that colour when checking saved swatches for conflicts. This does not change the bay/tool binding, facet assignments, or material settings. A different bay's colour, an unreadable bay colour, or no loaded colour cannot resolve a conflict; those jobs still fail closed. Both adapters use the same loaded-colour snapshot later used for G-code metadata.
+
+## Print dialog and staging check
+
+The mapped CFS dialog only suggests a unique material-and-colour match from a fresh CFS snapshot. If two bays match, two tools compete for a bay, or the snapshot is stale, the unresolved slots stay unassigned. Manual material-compatible choices still work, but two tools cannot submit the same bay. The server keeps its independent mapping and freshness checks.
+
+On a staging build of this PR, load black ABS in 1C, re-slice a saved reproduction with Creality Print, and open **Print** with mapped CFS slots. Confirm that the used filament is black ABS and bay 1C is suggested. Do not confirm or start the print. Older saved G-code is deliberately not recoloured.
