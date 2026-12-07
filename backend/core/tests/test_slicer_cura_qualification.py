@@ -150,3 +150,38 @@ class CuraQualificationTests(SimpleTestCase):
             self._inspect(material_path="materials/unreviewed.xml.fdm_material")
         with self.assertRaises(CuraDefinitionError):
             self._inspect(material_path="../materials/pla.xml.fdm_material")
+
+    def test_tool_stack_keeps_quality_extruder_and_material_layers_separate(self):
+        additions = {
+            "extruders/fdmextruder.def.json": (
+                b'{"version":2,"name":"Base extruder","settings":'
+                b'{"layer_height":{"type":"float","default_value":0.3}}}'
+            ),
+            "materials/pla.xml.fdm_material": (
+                b'<fdmmaterial xmlns="http://www.ultimaker.com/material">'
+                b'<metadata><GUID>pla-test</GUID></metadata>'
+                b'<settings><setting key="print temperature">205</setting>'
+                b'</settings></fdmmaterial>'
+            ),
+        }
+        for path, raw in additions.items():
+            target = self.root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+            self.manifest[path] = sha256(raw).hexdigest()
+        candidate = self._inspect(
+            quality_path="quality/creality/standard.inst.cfg",
+            tool_selections={0: {"material_path": "materials/pla.xml.fdm_material"}},
+        )
+        stack, = candidate.tool_stacks
+        self.assertEqual(stack["tool"], 0)
+        self.assertEqual(stack["machine_quality_values"]["layer_height"], 0.16)
+        self.assertEqual(stack["extruder_values"]["layer_height"], 0.3)
+        self.assertEqual(stack["material"]["generic_values"]["material_print_temperature"], 205)
+        self.assertEqual(stack["status"], "preview_only")
+        self.assertNotIn("material_print_temperature", candidate.literal_settings)
+
+    def test_tool_stack_rejects_unknown_or_boolean_indices(self):
+        for index in (1, True, "0"):
+            with self.subTest(index=index), self.assertRaises(CuraDefinitionError):
+                self._inspect(tool_selections={index: {}})
