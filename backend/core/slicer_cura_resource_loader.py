@@ -55,6 +55,10 @@ def read_verified_resource_bundle(root, manifest):
                 maximum = 1024 * 1024
             elif path.endswith(".inst.cfg"):
                 maximum = MAX_INSTANCE_BYTES
+            elif path.startswith("images/"):
+                maximum = 256 * 1024
+            elif path.startswith("meshes/"):
+                maximum = 4 * 1024 * 1024
             else:
                 maximum = MAX_MATERIAL_BYTES
             if not 0 < size <= maximum:
