@@ -70,6 +70,14 @@ jobs:
           test -s /tmp/mv-cura/definitions.txt
           while IFS= read -r file; do sha256sum "$file"; done < /tmp/mv-cura/engines.txt > /tmp/mv-cura/engines-sha256.txt
           while IFS= read -r file; do sha256sum "$file"; done < /tmp/mv-cura/definitions.txt > /tmp/mv-cura/definitions-sha256.txt
+      - name: Inspect signed bundled ELF loader and shared libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=/tmp/mv-cura/squashfs-root
+          readelf -l "$root/CuraEngine" | grep -F 'Requesting program interpreter' > /tmp/mv-cura/elf-interpreter.txt || true
+          find "$root" -type f \( -name 'ld-linux*' -o -name 'libArcus.so*' -o -name 'libpolyclipping.so*' -o -name 'libcura-formulae-engine.so*' -o -name 'libssl.so.3' -o -name 'libtbb.so*' \) -print > /tmp/mv-cura/native-library-paths.txt
+          find "$root" -maxdepth 3 -type d | head -80 > /tmp/mv-cura/package-directories.txt
       - name: Probe actual signed CuraEngine with staging manifest (diagnostic)
         id: actual-slice
         continue-on-error: true
@@ -114,6 +122,9 @@ jobs:
             /tmp/mv-cura/definitions.txt
             /tmp/mv-cura/definitions-sha256.txt
             /tmp/mv-cura/engine-dependencies.txt
+            /tmp/mv-cura/elf-interpreter.txt
+            /tmp/mv-cura/native-library-paths.txt
+            /tmp/mv-cura/package-directories.txt
             /tmp/mv-cura/native-slice.json
           if-no-files-found: warn
           retention-days: 14
