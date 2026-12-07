@@ -3,7 +3,7 @@
 All files must come from the same verified resource bundle. Layer values are
 kept separate until Uranium's container precedence and expressions qualify.
 """
-from .slicer_cura_definitions import CuraDefinitionError
+from .slicer_cura_definitions import CuraDefinitionError, resolve_machine_definition
 from .slicer_cura_material_settings import inspect_cura_material_settings
 from .slicer_cura_settings_preview import preview_literal_settings, _literal
 from .slicer_cura_resources import parse_instance
@@ -28,6 +28,7 @@ def preview_tool_stacks(files, machine, extruders, definitions, keys, quality,
     }
     if "fdmextruder" not in train_definitions and "fdmextruder" in definitions:
         train_definitions["fdmextruder"] = definitions["fdmextruder"]
+    machine_metadata = resolve_machine_definition(machine.definition_id, definitions).get("metadata", {})
     result = []
     for index, train in extruders:
         selection = selections.get(index, {})
@@ -62,8 +63,13 @@ def preview_tool_stacks(files, machine, extruders, definitions, keys, quality,
                     or variant_path not in files):
                 raise CuraDefinitionError("Selected Cura nozzle variant is unavailable.")
             profile = parse_instance(files[variant_path])
+            allowed = {machine.definition_id, train}
+            family = machine_metadata.get("variant_definition")
+            if isinstance(family, str) and family in definitions:
+                # Only an explicitly declared, locally verified family is eligible.
+                allowed.add(family)
             if (profile["type"] != "variant"
-                    or profile["definition"] not in {machine.definition_id, train}):
+                    or profile["definition"] not in allowed):
                 raise CuraDefinitionError("Cura nozzle variant does not match the selected tool.")
             diameter = None
             if "machine_nozzle_size" in profile["values"]:
