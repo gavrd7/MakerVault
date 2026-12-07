@@ -52,3 +52,17 @@ class CuraControlTests(SimpleTestCase):
                 self.assertEqual(candidate["status"], "candidate")
                 self.assertEqual(candidate["transport"], "arcus_uv_texture_" + mode)
                 self.assertFalse(candidate["present"])
+
+
+class CuraOfficial514ProcessMappings(SimpleTestCase):
+    def test_global_prime_tower_matches_native_cura_514_definition(self):
+        self.assertEqual(describe_cura_control(
+            "prime_tower", ["prime_tower_enable"],
+        )["transport"], "setting")
+        self.assertEqual(describe_cura_control(
+            "prime_tower_position",
+            ["prime_tower_position_x", "prime_tower_position_y"],
+        )["present"], True)
+        self.assertFalse(describe_cura_control(
+            "prime_tower_position", ["prime_tower_position_x"],
+        )["present"])

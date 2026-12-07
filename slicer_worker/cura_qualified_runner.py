@@ -17,6 +17,9 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                infill_density=None, wall_count=None,
                                supports=None, mesh_settings=None,
                                tool_temperatures=None, tool_retractions=None,
+                               fuzzy_skin=None, adaptive_layers=None,
+                               adaptive_variation=None, adhesion=None,
+                               prime_tower=None, prime_tower_xy=None,
                                timeout_seconds=300):
     """Slice a candidate fixture only when the store passes source admission.
 
@@ -36,6 +39,9 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         mesh_settings=mesh_settings,
         tool_temperatures=tool_temperatures,
         tool_retractions=tool_retractions,
+        fuzzy_skin=fuzzy_skin, adaptive_layers=adaptive_layers,
+        adaptive_variation=adaptive_variation, adhesion=adhesion,
+        prime_tower=prime_tower, prime_tower_xy=prime_tower_xy,
         timeout_seconds=timeout_seconds,
     )
     # Re-admit the exact runtime after slicing: fail if any source resource,

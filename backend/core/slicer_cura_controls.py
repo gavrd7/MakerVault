@@ -27,7 +27,9 @@ CURA_CONTROL_CANDIDATES = {
     "fuzzy_skin": CuraControlCandidate(("magic_fuzzy_skin_enabled",), "setting"),
     "adaptive_layers": CuraControlCandidate(("adaptive_layer_height_enabled",
                                                "adaptive_layer_height_variation"), "setting"),
-    "prime_tower": CuraControlCandidate(("prime_tower_enable",), "extruder_setting"),
+    "prime_tower": CuraControlCandidate(("prime_tower_enable",), "setting"),
+    "prime_tower_position": CuraControlCandidate(
+        ("prime_tower_position_x", "prime_tower_position_y"), "setting"),
     "multi_extruder": CuraControlCandidate(("extruder_nr",), "mesh_assignment"),
     "support_blocker": CuraControlCandidate(("anti_overhang_mesh",), "arcus_nonprinting_mesh"),
     "support_enforcer": CuraControlCandidate((), "mesh_protocol"),

@@ -38,6 +38,9 @@ _SIMPLE_SETTINGS = frozenset({
     "adhesion_type", "machine_width", "machine_depth", "machine_height",
     "machine_center_is_zero", "machine_extruder_count",
     "material_diameter", "retraction_enable", "retraction_amount",
+    "magic_fuzzy_skin_enabled", "adaptive_layer_height_enabled",
+    "adaptive_layer_height_variation", "prime_tower_enable",
+    "prime_tower_position_x", "prime_tower_position_y",
 })
 # CuraEngine CLI supports a mesh-specific -s context after -l.
 # These native geometry roles are exploratory until real cutter and support

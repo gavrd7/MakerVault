@@ -23,7 +23,10 @@ def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
                           layer_height=0.2, extruder_count=1, extra_models=(),
                           infill_density=None, wall_count=None, supports=None,
                           mesh_settings=None, tool_temperatures=None,
-                          tool_retractions=None, timeout_seconds=300):
+                          tool_retractions=None, fuzzy_skin=None,
+                          adaptive_layers=None, adaptive_variation=None,
+                          adhesion=None, prime_tower=None,
+                          prime_tower_xy=None, timeout_seconds=300):
     if (type(layer_height) not in (int, float) or
             not 0.04 <= layer_height <= 0.8):
         raise ValueError("Invalid Cura offline layer height.")
@@ -38,6 +41,31 @@ def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
         raise ValueError("Invalid Cura offline support selection.")
     if type(extruder_count) is not int or not 1 <= extruder_count <= 16:
         raise ValueError("Invalid Cura offline extruder count.")
+    # Reviewed Cura 5.14 native scalar setting keys, operator-only. The
+    # corresponding toolpath effect still requires real G-code comparison;
+    # this interface grants no painting or production feature support.
+    for flag, name in ((fuzzy_skin, "fuzzy skin"),
+                       (adaptive_layers, "adaptive layers"),
+                       (prime_tower, "prime tower")):
+        if flag is not None and type(flag) is not bool:
+            raise ValueError("Invalid Cura " + name + " selection.")
+    if adhesion is not None and adhesion not in ("skirt", "brim", "raft", "none"):
+        raise ValueError("Invalid Cura native adhesion style.")
+    if adaptive_variation is not None and (
+            adaptive_layers is not True
+            or type(adaptive_variation) not in (int, float)
+            or not math.isfinite(adaptive_variation)
+            or not 0 <= adaptive_variation <= 0.4):
+        raise ValueError("Invalid Cura adaptive layer variation.")
+    if prime_tower is True and extruder_count < 2:
+        raise ValueError("Native Cura prime tower requires multiple logical tools.")
+    if prime_tower_xy is not None and (
+            prime_tower is not True
+            or not isinstance(prime_tower_xy, (tuple, list))
+            or len(prime_tower_xy) != 2
+            or any(type(v) not in (int, float) or not math.isfinite(v)
+                   or not 0 <= v <= 1000 for v in prime_tower_xy)):
+        raise ValueError("Invalid native Cura prime tower position.")
     # Preserve native tool identities from the shared material-slot selector.
     scoped = {}
     for values, key, minimum, maximum in (
@@ -62,6 +90,19 @@ def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
         settings["wall_line_count"] = wall_count
     if supports is not None:
         settings["support_enable"] = supports
+    if fuzzy_skin is not None:
+        settings["magic_fuzzy_skin_enabled"] = fuzzy_skin
+    if adaptive_layers is not None:
+        settings["adaptive_layer_height_enabled"] = adaptive_layers
+    if adaptive_variation is not None:
+        settings["adaptive_layer_height_variation"] = adaptive_variation
+    if adhesion is not None:
+        settings["adhesion_type"] = adhesion
+    if prime_tower is not None:
+        settings["prime_tower_enable"] = prime_tower
+    if prime_tower_xy is not None:
+        settings["prime_tower_position_x"] = prime_tower_xy[0]
+        settings["prime_tower_position_y"] = prime_tower_xy[1]
     root = Path(runtime_root)
     if machine_id is None:
         runtime = read_staged_cura_runtime(root)
@@ -167,6 +208,13 @@ def main(argv=None):
     parser.add_argument("--extruders", default=1, type=int)
     parser.add_argument("--infill-density", type=float)
     parser.add_argument("--wall-count", type=int)
+    parser.add_argument("--fuzzy-skin", choices=("on", "off"))
+    parser.add_argument("--adaptive-layers", choices=("on", "off"))
+    parser.add_argument("--adaptive-variation", type=float)
+    parser.add_argument("--adhesion", choices=("skirt", "brim", "raft", "none"))
+    parser.add_argument("--prime-tower", choices=("on", "off"))
+    parser.add_argument("--prime-tower-x", type=float)
+    parser.add_argument("--prime-tower-y", type=float)
     parser.add_argument("--tool-temperature", action="append", default=[],
                         help="Candidate-only logical tool index:temperature C")
     parser.add_argument("--tool-retraction", action="append", default=[],
@@ -187,6 +235,14 @@ def main(argv=None):
         infill_density=arguments.infill_density,
         wall_count=arguments.wall_count,
         supports=None if arguments.supports is None else arguments.supports == "on",
+        fuzzy_skin=None if arguments.fuzzy_skin is None else arguments.fuzzy_skin == "on",
+        adaptive_layers=None if arguments.adaptive_layers is None else arguments.adaptive_layers == "on",
+        adaptive_variation=arguments.adaptive_variation,
+        adhesion=arguments.adhesion,
+        prime_tower=None if arguments.prime_tower is None else arguments.prime_tower == "on",
+        prime_tower_xy=(arguments.prime_tower_x, arguments.prime_tower_y)
+            if arguments.prime_tower_x is not None or arguments.prime_tower_y is not None
+            else None,
         mesh_settings=_parse_native_mesh_roles(arguments.mesh_role),
         tool_temperatures=_parse_tool_values(arguments.tool_temperature, maximum=450),
         tool_retractions=_parse_tool_values(arguments.tool_retraction, maximum=40),

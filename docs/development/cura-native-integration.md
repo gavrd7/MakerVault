@@ -228,3 +228,36 @@ qualification receipt, preserving the original signed package unchanged.
 
 **Cura remains draft and disabled in public engine management, normal worker
 HTTP slicing, production model editing and printer submission.**
+
+
+### Candidate-only browser and native settings bridge (7 December 2026)
+
+The installer exposes only authenticated, release-bound, **read-only** Cura
+profile and artwork discovery. The normal MakerVault engine-management modal
+now has a separate inspect-only view for qualified Cura candidates, searchable
+by manufacturer, printer, quality/variant instance and material resource.
+The backend checks all response identities and ownership, and retains an
+explicit `execution_available=false` contract. Printer selections from this
+browser are *not* imported or activated as slicer profiles. A selected machine
+may show a canonical, hash-checked, re-encoded official PNG/JPEG bed texture;
+otherwise the normal procedural bed representation remains available.
+
+Cura 5.14 source definitions confirm native global setting keys for build-
+plate adhesion (`adhesion_type`), fuzzy outer walls
+(`magic_fuzzy_skin_enabled`), adaptive automatic layer heights
+(`adaptive_layer_height_enabled` and bounded variation), and multi-tool
+prime-tower controls (`prime_tower_enable` and coordinate settings).
+These are now mapped through the operator-only offline CuraEngine candidate
+CLI; per-material temperatures and retractions remain individually scoped to
+native extruder settings. This is a **parameter mapping**, not proof that
+native G-code reflects the request or that every combination is compatible.
+Arbitrary variable-height painting, true per-face fuzzy/colour/support/seam
+painting, geometry modifiers, prime-tower filament purge, and production
+print submission still require real signed-binary fixture verification and
+appropriate output audits before qualification.
+
+The older manually reviewed source tree used in the initial direct AppImage
+acceptance workflow retains its prebuilt read-only machine manifest behaviour.
+The official *source-sealed* installer runtime now computes machine ancestry
+from the authenticated native resource index in memory; neither flow may
+silently mutate a sealed source receipt to admit a different printer.
