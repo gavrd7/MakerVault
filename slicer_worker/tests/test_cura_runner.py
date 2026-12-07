@@ -225,3 +225,30 @@ class CuraRunnerTests(unittest.TestCase):
         (self.resources / "extruders").symlink_to(elsewhere, target_is_directory=True)
         with self.assertRaises(WorkerError):
             run_cura_offline(self.binary, self.scratch, self.resources, **self.options)
+
+    def test_native_mesh_modifier_scope_after_geometry(self):
+        (self.scratch / "model_1.stl").write_bytes(_single_triangle())
+        argv = self._command(
+            extra_models=(("model_1.stl", 0),),
+            mesh_settings={"model_1.stl": {"cutting_mesh": True}},
+        )
+        idx = argv.index(str(self.scratch / "model_1.stl"))
+        self.assertEqual(argv[idx + 1:idx + 3], ["-s", "cutting_mesh=true"])
+        self.assertEqual(argv[-2:], ["-o", str(self.scratch / "output.gcode")])
+
+    def test_invalid_native_mesh_modifier_inputs_rejected(self):
+        (self.scratch / "model_1.stl").write_bytes(_single_triangle())
+        for modifiers in (
+            {"unknown.stl": {"cutting_mesh": True}},
+            {"../model_1.stl": {"cutting_mesh": True}},
+            {"model_1.stl": {"machine_start_gcode": "G28"}},
+            {"model_1.stl": {"cutting_mesh": "true"}},
+            {"model_1.stl": {"cutting_mesh": 1}},
+            {"model_1.stl": {"cutting_mesh": True, "infill_mesh": True}},
+            {"model_1.stl": {}},
+        ):
+            with self.subTest(modifiers=modifiers), self.assertRaises(WorkerError):
+                self._command(
+                    extra_models=(("model_1.stl", 0),),
+                    mesh_settings=modifiers,
+                )
