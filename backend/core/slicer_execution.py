@@ -1821,6 +1821,10 @@ def process_queued_job(job_id):
                     (job.settings or {}).get("plate_objects") or [],
                     material_result["tool_bindings"],
                     len(material_result["filament_profiles"]))
+                # Keep the resolved job palette authoritative; saved swatches
+                # are only a fallback for unresolved logical tools.
+                colours = tuple(resolved or fallback for resolved, fallback
+                                in zip(display_colours, colours))
                 model = add_bambu_project_settings(
                     model, printer=profiles[0], process=profiles[2],
                     filaments=material_result["filament_profiles"],
