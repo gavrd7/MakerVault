@@ -1735,6 +1735,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path not in {"/install", "/rollback", "/activate", "/uninstall", "/github-token", "/profile-metadata", "/native-profiles", "/cura-profiles"} or not self.authenticated():
             return self.respond(403, {"error": "Unauthorized"})
         if self.path == "/cura-profiles":
+            from .runner import WorkerError
             # Independently authenticated, installer-owned, preview-only Cura
             # index. No path, executable or source URL may be supplied by a
             # browser, and this endpoint cannot activate a slicer version.
@@ -1744,7 +1745,6 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Invalid Cura catalogue request size.")
                 data = json.loads(self.rfile.read(length))
                 from .cura_profile_service import read_installed_cura_profiles
-                from .runner import WorkerError
                 result = read_installed_cura_profiles(STORE, data)
                 encoded = json.dumps(result, separators=(",", ":")).encode()
                 if len(encoded) > 128 * 1024:
