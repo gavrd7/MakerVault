@@ -3,7 +3,7 @@ from django.test import SimpleTestCase
 
 from core.slicer_cura_definitions import CuraDefinitionError
 from core.slicer_cura_resources import (
-    inspect_resource_bundle, matching_machine_instances, qualified_machine_extruders, parse_instance, parse_material, validate_resource_path,
+    inspect_resource_bundle, matching_machine_instances, qualified_machine_extruders, compatible_machine_quality_instances, parse_instance, parse_material, validate_resource_path,
 )
 
 
@@ -166,3 +166,56 @@ class CuraResourceTests(SimpleTestCase):
         })
         with self.assertRaises(CuraDefinitionError):
             qualified_machine_extruders(catalogue, "sparse")
+
+    def test_official_quality_family_inheritance_for_creality_ender3(self):
+        definitions = {
+            "fdmprinter": b'{"version":2,"name":"Generic base"}',
+            "creality_base": b'{"version":2,"name":"Creality base","inherits":"fdmprinter"}',
+            "creality_ender3": b'{"version":2,"name":"Ender3","inherits":"creality_base",'
+                             b'"metadata":{"quality_definition":"creality_base"}}',
+            "anycubic_kobra": b'{"version":2,"name":"Kobra","inherits":"fdmprinter"}',
+        }
+        catalogue = {"instances": {
+            "quality/creality/draft.inst.cfg": {
+                "definition": "creality_base", "type": "quality", "values": {"layer_height": "0.2"},
+            },
+            "quality/creality/enderv3.inst.cfg": {
+                "definition": "creality_ender3", "type": "quality", "values": {"layer_height": "0.24"},
+            },
+            "quality/anycubic/pla.inst.cfg": {
+                "definition": "anycubic_kobra", "type": "quality", "values": {},
+            },
+            "quality/base/generic.inst.cfg": {
+                "definition": "fdmprinter", "type": "quality", "values": {},
+            },
+        }}
+        matched = compatible_machine_quality_instances(
+            catalogue, "creality_ender3", definitions
+        )
+        self.assertEqual(set(matched), {
+            "quality/creality/draft.inst.cfg",
+            "quality/creality/enderv3.inst.cfg",
+        })
+
+    def test_quality_definition_not_in_ancestry_is_rejected(self):
+        definitions = {
+            "base": b'{"version":2,"name":"Base"}',
+            "printer": b'{"version":2,"name":"Printer","inherits":"base",'
+                       b'"metadata":{"quality_definition":"unrelated_vendor"}}',
+        }
+        with self.assertRaises(CuraDefinitionError):
+            compatible_machine_quality_instances({"instances": {}}, "printer", definitions)
+
+    def test_quality_without_explicit_family_never_uses_unrelated_base(self):
+        definitions = {
+            "base": b'{"version":2,"name":"Base"}',
+            "printer": b'{"version":2,"name":"Printer","inherits":"base"}',
+        }
+        candidates = {"instances": {
+            "quality/base/common.inst.cfg": {"definition": "base", "type": "quality"},
+            "quality/printer/own.inst.cfg": {"definition": "printer", "type": "quality"},
+        }}
+        self.assertEqual(
+            set(compatible_machine_quality_instances(candidates, "printer", definitions)),
+            {"quality/printer/own.inst.cfg"},
+        )
