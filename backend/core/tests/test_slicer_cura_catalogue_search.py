@@ -1,9 +1,9 @@
 """Offline pagination and fail-closed tests; no worker or HTTP activation."""
 import unittest
 
-from backend.core.slicer_cura_definitions import CuraDefinitionError
-from backend.core.slicer_cura_installed_catalogue import CuraInstalledProfileCatalogue
-from backend.core.slicer_cura_catalogue_search import search_cura_catalogue
+from core.slicer_cura_definitions import CuraDefinitionError
+from core.slicer_cura_installed_catalogue import CuraInstalledProfileCatalogue
+from core.slicer_cura_catalogue_search import search_cura_catalogue
 
 
 class CuraCatalogueSearchTests(unittest.TestCase):
