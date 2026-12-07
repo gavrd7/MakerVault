@@ -3,7 +3,7 @@ from django.test import SimpleTestCase
 
 from core.slicer_cura_definitions import CuraDefinitionError
 from core.slicer_cura_resources import (
-    inspect_resource_bundle, parse_instance, parse_material, validate_resource_path,
+    inspect_resource_bundle, matching_machine_instances, parse_instance, parse_material, validate_resource_path,
 )
 
 
@@ -121,3 +121,20 @@ class CuraResourceTests(SimpleTestCase):
         self.assertEqual(parsed["definition"], "anycubic_kobra")
         self.assertEqual(parsed["type"], "quality")
         self.assertEqual(parsed["values"]["layer_height"], "0.2")
+
+    def test_quality_selection_never_substitutes_another_printer(self):
+        instances = {
+            "quality/anycubic/pla.inst.cfg": {
+                "definition": "anycubic_kobra", "type": "quality", "name": "PLA",
+            },
+            "quality/creality/pla.inst.cfg": {
+                "definition": "creality_base", "type": "quality", "name": "PLA",
+            },
+        }
+        selected = matching_machine_instances({"instances": instances},
+                                             "anycubic_kobra", kind="quality")
+        self.assertEqual(set(selected), {"quality/anycubic/pla.inst.cfg"})
+        self.assertEqual(matching_machine_instances(
+            {"instances": instances}, "unknown_printer"), {})
+        with self.assertRaises(CuraDefinitionError):
+            matching_machine_instances({"instances": instances}, "../printer")
