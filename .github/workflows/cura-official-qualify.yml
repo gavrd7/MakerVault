@@ -104,6 +104,22 @@ jobs:
           print("Authentic Cura staging contract:", root, candidate.version,
                 candidate.machine_id, candidate.binary_sha256)
           PY
+      - name: Require provenance-bound baseline from the minimal installer runtime
+        id: minimal-runtime-baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime="/tmp/mv-cura/installer-qualification/$CURA_VERSION"
+          # The trusted installer has just created this directory. Retain the
+          # digest outside it before handing the runtime to the slice worker.
+          sha256sum "$runtime/source-receipt.json" | cut -d ' ' -f 1 > /tmp/mv-cura/source-receipt-sha256.txt
+          cp "$runtime/source-receipt.json" /tmp/mv-cura/source-receipt.json
+          mkdir /tmp/mv-cura/baseline-scratch
+          python3 -m slicer_worker.cura_runtime_qualification \
+            --runtime "$runtime" --version "$CURA_VERSION" \
+            --receipt-sha256 "$(cat /tmp/mv-cura/source-receipt-sha256.txt)" \
+            --scratch-parent /tmp/mv-cura/baseline-scratch \
+            | tee /tmp/mv-cura/minimal-runtime-baseline.json
       - name: Inspect actual signed Cura machine and quality catalogue
         id: real-profile-preview
         continue-on-error: true
@@ -115,6 +131,7 @@ jobs:
           PYTHONPATH=backend /tmp/mv-cura/profile-venv/bin/python - <<'PY'
           from pathlib import Path
           from os import environ
+          from core.slicer_cura_catalogue_search import search_cura_catalogue
           from core.slicer_cura_installed_catalogue import (
               inspect_cura_installed_catalogue, inspect_cura_installed_printer,
           )
@@ -122,6 +139,9 @@ jobs:
           result = inspect_cura_installed_catalogue(root, environ["CURA_VERSION"])
           ids = {item["definition_id"] for item in result.printers}
           assert len(ids) > 100
+          page = search_cura_catalogue(result, query="creality_ender3", limit=1)
+          assert page.items[0]["version"] == environ["CURA_VERSION"]
+          assert page.items[0]["status"] == "preview_only"
           assert "creality_ender3" in ids
           assert "anycubic_kobra3v2_ACE_PRO" in ids
           print("Official Cura visible printers:", len(result.printers))
@@ -466,6 +486,9 @@ jobs:
           name: cura-official-${{ env.CURA_VERSION }}-qualification
           path: |
             /tmp/mv-cura/status.txt
+            /tmp/mv-cura/source-receipt.json
+            /tmp/mv-cura/source-receipt-sha256.txt
+            /tmp/mv-cura/minimal-runtime-baseline.json
             /tmp/mv-cura/image-sha256.txt
             /tmp/mv-cura/engines.txt
             /tmp/mv-cura/engines-sha256.txt
