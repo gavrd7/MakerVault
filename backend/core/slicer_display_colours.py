@@ -137,6 +137,12 @@ def loaded_slot_colours(job):
     return result
 
 
+def selected_slot_colour(saved, slot_id, slot_colours):
+    """Prefer a valid loaded colour for exactly the bound slot, never a neighbour."""
+    loaded = (slot_colours or {}).get(slot_id)
+    return loaded if isinstance(loaded, str) and HEX.fullmatch(loaded) else saved
+
+
 def _job_spool_colour(job):
     # The explicitly linked job spool describes the base T0 only.
     spool = getattr(job, "spool", None)
@@ -152,9 +158,9 @@ def resolve_loaded_job_colours(job, objects, bindings=None, count=1,
         spool_colour=_job_spool_colour(job), physical=physical)
 
 
-def resolve_loaded_job_palettes(job, objects, bindings=None, count=1):
+def resolve_loaded_job_palettes(job, objects, bindings=None, count=1, *, slot_colours=None):
     """Return (display, physical) palettes from one snapshot of loaded slots."""
-    slots = loaded_slot_colours(job)
+    slots = loaded_slot_colours(job) if slot_colours is None else slot_colours
     spool_colour = _job_spool_colour(job)
     return (
         resolve_job_colours(objects, bindings, count, slots, spool_colour=spool_colour),

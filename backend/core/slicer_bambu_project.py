@@ -232,15 +232,16 @@ def apply_bambu_prime_tower_position(process_bytes, tower, *, bed_width, bed_dep
     return json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
-def selected_bambu_tool_colours(objects, bindings, count):
-    """Use the same explicit model/paint swatches that were mapped to tools."""
-    from .slicer_native_material_palette import native_colour_tool_maps
-    # The caller supplies the authenticated current printer ID per swatch.
+def selected_bambu_tool_colours(objects, bindings, count, *, slot_colours=None):
+    """Use loaded colours before checking conflicts in saved swatches."""
+    from .slicer_display_colours import selected_slot_colour
+
+    # The caller has verified printer ownership and the slot-to-tool bindings.
     result = {}
     for item in objects:
         slot = item.get("material_slot") or {}
         tool = bindings.get(slot.get("slot_id"))
-        colour = item.get("color")
+        colour = selected_slot_colour(item.get("color"), slot.get("slot_id"), slot_colours)
         if tool is None or not isinstance(colour, str) or not _HEX.fullmatch(colour):
             raise SlicerProfileError("A Bambu material lacks its selected filament colour.")
         if tool in result and result[tool] != colour.upper():
@@ -254,7 +255,8 @@ def selected_bambu_tool_colours(objects, bindings, count):
                 if not isinstance(swatch, dict):
                     continue
                 tool = bindings.get(swatch.get("slot_id"))
-                colour = swatch.get("color")
+                colour = selected_slot_colour(
+                    swatch.get("color"), swatch.get("slot_id"), slot_colours)
                 if tool is None or not isinstance(colour, str) or not _HEX.fullmatch(colour):
                     continue
                 if tool in result and result[tool] != colour.upper():

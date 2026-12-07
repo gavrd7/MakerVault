@@ -21,3 +21,7 @@ Run `python scripts/check_creality_filament_colours.py /path/to/squashfs-root` w
 - Single tool: even after applying the black job-local preset, the pinned binary emitted orange for this fixture. The generated-comment correction yields logical T0 / ABS / black to the same analyser the print dialog uses. Executable lines were identical across both native slices and after the comment correction.
 - Two tools: the native Creality 3MF path produced black T0 and gold T1 in logical order for the fixture's non-consecutive bay references. Unused native palette entries were ignored by submission analysis.
 - No printer was contacted. Real CFS bay detection and physical print-start are not validated by this probe. Other native engines require their own fixtures; a passing shared test is not a claim of native validation.
+
+## Stale saved swatches in multi-filament projects
+
+Bambu Studio and Creality Print validate saved model/paint swatches before packaging their native projects. Where the bound bay has a valid loaded colour, use that colour when checking saved swatches for conflicts. This does not change the bay/tool binding, facet assignments, or material settings. A different bay's colour, an unreadable bay colour, or no loaded colour cannot resolve a conflict; those jobs still fail closed. Both adapters use the same loaded-colour snapshot later used for G-code metadata.

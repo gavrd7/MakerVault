@@ -1215,6 +1215,10 @@ def process_queued_job(job_id):
         model = _read_owned_file(job.input_asset, job.owner_id, input_model_budget(), "Model")
         model_format = "stl"
         material_result = None
+        from .slicer_display_colours import (
+            apply_job_palette, loaded_slot_colours, resolve_loaded_job_palettes,
+        )
+        slot_colours = None
         prusa_placed_stl = False
         creality_placed_stl = False
         orca_streamed_plate = False
@@ -1343,8 +1347,10 @@ def process_queued_job(job_id):
                 stage = "preparing the native multi-filament test plate"
                 if job.engine == "crealityprint":
                     width, depth = trusted_plate_dimensions(job.printer_profile)
+                    slot_colours = loaded_slot_colours(job)
                     material_result = prepare_creality_positioned_project(
-                        job, source_models, bed_width=width, bed_depth=depth)
+                        job, source_models, bed_width=width, bed_depth=depth,
+                        slot_colours=slot_colours)
                     model = material_result["project_geometry"]
                     model_format = "3mf"
                 else:
@@ -1746,14 +1752,16 @@ def process_queued_job(job_id):
                 job.plate, job.printer_profile)[1]
         # Take one snapshot before the worker runs. Native metadata follows
         # the material actually selected for this job, never the thumbnail.
-        from .slicer_display_colours import apply_job_palette, resolve_loaded_job_palettes
+        if slot_colours is None:
+            slot_colours = loaded_slot_colours(job)
         if material_result is None:
-            display_colours, physical_colours = resolve_loaded_job_palettes(job, plate)
+            display_colours, physical_colours = resolve_loaded_job_palettes(
+                job, plate, slot_colours=slot_colours)
             profiles[1], _ = apply_job_palette(profiles[1], None, physical_colours)
         else:
             display_colours, physical_colours = resolve_loaded_job_palettes(
                 job, plate, material_result["tool_bindings"],
-                len(material_result["filament_profiles"]))
+                len(material_result["filament_profiles"]), slot_colours=slot_colours)
             if material_result.get("tool_colours"):
                 fallback = material_result["tool_colours"]
                 display_colours = tuple(value or previous for value, previous in
@@ -1823,7 +1831,7 @@ def process_queued_job(job_id):
                 colours = selected_bambu_tool_colours(
                     (job.settings or {}).get("plate_objects") or [],
                     material_result["tool_bindings"],
-                    len(material_result["filament_profiles"]))
+                    len(material_result["filament_profiles"]), slot_colours=slot_colours)
                 # Keep the resolved job palette authoritative; saved swatches
                 # are only a fallback for unresolved logical tools.
                 colours = tuple(resolved or fallback for resolved, fallback
