@@ -11,13 +11,15 @@ This entrypoint is NOT linked to MakerVault's HTTP worker or printer submission.
 import argparse
 import json
 from pathlib import Path
+import re
 
 from .cura_runtime_manifest import read_staged_cura_runtime
 from .cura_runner import run_cura_offline
 
 
 def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
-                          layer_height=0.2, timeout_seconds=300):
+                          layer_height=0.2, extruder_count=1, extra_models=(),
+                          timeout_seconds=300):
     runtime = read_staged_cura_runtime(Path(runtime_root), machine_id=machine_id)
     result = run_cura_offline(
         runtime.binary,
@@ -29,7 +31,9 @@ def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
         binary_sha256=runtime.binary_sha256,
         loader_mode=runtime.loader_mode,
         library_hashes=runtime.library_hashes,
-        settings={"layer_height": layer_height, "machine_extruder_count": 1},
+        settings={"layer_height": layer_height,
+                  "machine_extruder_count": extruder_count},
+        extruder_count=extruder_count, extra_models=extra_models,
         timeout_seconds=timeout_seconds,
     )
     # Report the staging slice and version, never grant production capability.
@@ -39,7 +43,26 @@ def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
         "bytes": result["bytes"],
         "audit": result["audit"],
         "candidate_only": True,
+        "models": 1 + len(extra_models),
+        "extruders": extruder_count,
     }
+
+
+_MESH_ASSIGNMENT = re.compile(r"^(model_[1-9][0-9]?\\.stl):([0-9]{1,2})$")
+
+
+def _parse_mesh_assignments(items):
+    if not isinstance(items, list) or len(items) > 11:
+        raise ValueError("Too many Cura candidate mesh assignments.")
+    parsed = []
+    for raw in items:
+        if not isinstance(raw, str):
+            raise ValueError("Invalid Cura mesh assignment.")
+        match = _MESH_ASSIGNMENT.fullmatch(raw)
+        if match is None:
+            raise ValueError("Cura mesh assignments must use model_N.stl:extruder.")
+        parsed.append((match.group(1), int(match.group(2))))
+    return tuple(parsed)
 
 
 def main(argv=None):
@@ -48,12 +71,17 @@ def main(argv=None):
     parser.add_argument("--scratch", required=True, type=Path)
     parser.add_argument("--machine", help="Existing installer-pinned machine manifest ID")
     parser.add_argument("--layer-height", default=0.2, type=float)
+    parser.add_argument("--extruders", default=1, type=int)
+    parser.add_argument("--extra-mesh", action="append", default=[],
+                        help="Additional staged model_N.stl:extruder assignment")
     parser.add_argument("--timeout", default=300, type=int)
     arguments = parser.parse_args(argv)
     result = run_staged_acceptance(
         arguments.runtime, arguments.scratch,
         machine_id=arguments.machine,
         layer_height=arguments.layer_height,
+        extruder_count=arguments.extruders,
+        extra_models=_parse_mesh_assignments(arguments.extra_mesh),
         timeout_seconds=arguments.timeout,
     )
     print(json.dumps(result, sort_keys=True))
