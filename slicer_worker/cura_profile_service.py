@@ -26,7 +26,7 @@ def _index_machine(runtime, manifest, machine_id, parsed, resolved):
     seen = set()
     ancestry = []
     for _ in range(_MACHINE_DEPTH):
-        if current in seen or not _ID.fullmatch(current):
+        if not isinstance(current, str) or not _ID.fullmatch(current) or current in seen:
             raise WorkerError("Invalid Cura signed printer ancestry.")
         seen.add(current)
         item = parsed.get(current)
@@ -104,7 +104,7 @@ def read_installed_cura_profiles(engine_store, payload):
     query = payload["query"]
     offset = payload["offset"]
     limit = payload["limit"]
-    if (kind not in _KINDS or not isinstance(query, str)
+    if (not isinstance(kind, str) or kind not in _KINDS or not isinstance(query, str)
             or len(query) > 100 or (query and not _QUERY.fullmatch(query))
             or type(offset) is not int or not 0 <= offset <= 20000
             or type(limit) is not int or not 1 <= limit <= 100):
@@ -135,8 +135,7 @@ def read_installed_cura_profiles(engine_store, payload):
         entries = [
             {"resource_path": path, "version": version, "status": "preview_only"}
             for path in manifest
-            if (path.startswith(prefix) if isinstance(prefix, str)
-                else path.startswith(prefix))
+            if path.startswith(prefix)
         ]
         field = "resource_path"
     needle = query.casefold().strip()
