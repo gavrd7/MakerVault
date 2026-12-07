@@ -34,6 +34,7 @@ def anycubic_native_3mf_qualified(version, *, status=None, required_features=())
                 "negative_volumes", "combined_features",
                 "semantic_paint_combinations", "two_model_painted_semantics",
                 "two_model_painted_shared_layers",
+                "two_model_painted_independent_layers",
                 "painted_negative_region",
                 "painted_positive_region", "prime_tower_position",
                 "flush_volume_effect", "tower_flush_volume_effect", "printer_submission",
@@ -177,8 +178,9 @@ def anycubic_requested_plate_features(objects):
             if "variable_layers" in flags:
                 first_bands = (objects[0].get("variable_layer_profile") or {}).get("bands")
                 second_bands = (objects[1].get("variable_layer_profile") or {}).get("bands")
-                if first_bands and second_bands and first_bands == second_bands:
-                    flags.add("two_model_painted_shared_layers")
+                if first_bands and second_bands:
+                    flags.add("two_model_painted_shared_layers" if first_bands == second_bands
+                              else "two_model_painted_independent_layers")
                 else:
                     flags.add("combined_features")
             else:

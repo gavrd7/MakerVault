@@ -49,6 +49,8 @@ SUITE_COVERAGE = {
         "anycubicslicernext", ("two_model_painted_semantics",)),
     "anycubic-two-model-matching-layer-tower": (
         "anycubicslicernext", ("two_model_painted_shared_layers",)),
+    "anycubic-two-model-opposing-layers-no-tower": (
+        "anycubicslicernext", ("two_model_painted_independent_layers",)),
     # These two effect-only suites run A/B native G-code audits, not
     # merely a configured process option or generated prime tower.
     "anycubic-prime-tower-position": (

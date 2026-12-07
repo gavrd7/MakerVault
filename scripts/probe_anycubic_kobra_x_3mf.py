@@ -1664,6 +1664,9 @@ def main():
         # Both model-local 0.10/0.30 mm bands matched with the native tower.
         # Opposing schedules + tower still fail native validation 205.
         two_model_painted_shared_layers=multi_paint.get((True, False, True)) is True,
+        # Independently measured opposing source layer bands only with the
+        # native prime tower explicitly disabled by the user.
+        two_model_painted_independent_layers=multi_paint.get((True, True, False)) is True,
     )
     feature_evidence = feature_report(
         version, **individual_features,

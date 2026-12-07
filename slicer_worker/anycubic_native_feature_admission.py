@@ -85,6 +85,7 @@ def required_anycubic_native_features(project):
             # when both sources use the same audited layer schedule.
             two_model_semantics = False
             matching_native_layers = False
+            two_source_layer_profiles = False
             two_model_advanced = {"colour_painting", "seam_painting", "fuzzy_painting"}
             has_layers = "Metadata/layer_config_ranges.xml" in names
             if (len(native_objects) == len(manifest_objects) == 2
@@ -101,6 +102,7 @@ def required_anycubic_native_features(project):
                         left, right = copy.deepcopy(ranges)
                         left.attrib.pop("id", None)
                         right.attrib.pop("id", None)
+                        two_source_layer_profiles = True
                         matching_native_layers = ET.tostring(left) == ET.tostring(right)
                 first, second = native_objects
                 def painted(obj, key):
@@ -141,6 +143,11 @@ def required_anycubic_native_features(project):
                     required.add("two_model_painted_semantics")
                 elif two_model_semantics and matching_native_layers:
                     required.add("two_model_painted_shared_layers")
+                elif two_model_semantics and has_layers and two_source_layer_profiles:
+                    # The validated 2.0.0.7 native G-code proof only worked
+                    # with the tower OFF. The worker verifies the actual
+                    # process below, independently of the web request.
+                    required.add("two_model_painted_independent_layers")
                 elif (len(native_objects) == 1 and len(manifest_objects) == 1
                         and not has_native_parts
                         and frozenset(advanced) in PROVEN_SINGLE_MODEL_SEMANTIC_COMBINATIONS):

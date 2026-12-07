@@ -35,6 +35,7 @@ REVIEWED_SUITE_207 = {
     "anycubic-semantic-paint-combinations": True,
     "anycubic-two-model-painted-seam-fuzzy": True,
     "anycubic-two-model-matching-layer-tower": True,
+    "anycubic-two-model-opposing-layers-no-tower": True,
     "anycubic-prime-tower-position": True,
     "anycubic-directional-flush": False,
     "anycubic-native-tower-flush": True,
@@ -84,6 +85,7 @@ def reviewed_community_offline_receipt(release, candidate, *, installed_launcher
             or features["semantic_paint_combinations"] != "passed"
             or features["two_model_painted_semantics"] != "passed"
             or features["two_model_painted_shared_layers"] != "passed"
+            or features["two_model_painted_independent_layers"] != "passed"
             or features["flush_volume_effect"] != "failed"
             or features["tower_flush_volume_effect"] != "passed"):
         raise ValueError("Anycubic offline review has unexpected feature scope.")

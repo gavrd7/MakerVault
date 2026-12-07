@@ -755,6 +755,19 @@ def _decode_payload(payload):
             from .engine_registry import ENGINE_STORE
             from .engine_compatibility_qualification import installed_native_features_pass
             required = required_anycubic_native_features(files["model"])
+            if "two_model_painted_independent_layers" in required:
+                # The vendor CLI refuses different layer schedules if its
+                # prime tower remains enabled (native exit 205). Never
+                # silently disable the tower or let the browser claim it is
+                # disabled when the actual worker process says otherwise.
+                native_process = json.loads(files["process_profile"])
+                tower = native_process.get("enable_prime_tower")
+                if isinstance(tower, list) and len(tower) == 1:
+                    tower = tower[0]
+                if str(tower) != "0":
+                    raise WorkerError(
+                        "Independent Anycubic layer schedules require the "
+                        "prime tower explicitly disabled in the native process.")
             if semantics["independent_support_models"]:
                 required = (required - {"combined_features"}) | {"independent_support_models"}
             if not installed_native_features_pass(
