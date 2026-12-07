@@ -115,3 +115,17 @@ class DisplayColourTests(TestCase):
         loaded = {"1C": "#000000", "1A": "#112233", "2D": "#FADD4D", "1B": "#FFFFFF"}
         self.assertEqual(resolve_job_colours(objects, bindings, 4, loaded),
                          ("#000000", "#112233", "#FADD4D", "#FFFFFF"))
+
+    def test_physical_palette_ignores_cosmetic_override(self):
+        objects = [{"color": "#F2754E", "display_color_override": "#FF0000",
+                    "material_slot": {"slot_id": "1C"}}]
+        self.assertEqual(resolve_job_colours(objects, slot_colours={"1C": "#000000"},
+                                             physical=True), ("#000000",))
+
+    def test_generated_metadata_preserves_commands_and_unused_slots(self):
+        from core.slicer_display_colours import preserve_generated_filament_colours
+        raw = b"; filament_colour = #F2754E;#FFFFFF;#112233;#445566\r\nT0\r\nG1 X10 E1\r\n"
+        self.assertEqual(preserve_generated_filament_colours(raw, ("#000000", "#FADD4D")),
+                         raw.replace(b"#F2754E;#FFFFFF", b"#000000;#FADD4D"))
+        self.assertEqual(preserve_generated_filament_colours(raw, (None,)), raw)
+        self.assertEqual(preserve_generated_filament_colours(b"T0\nG1 E1\n", ("#000000",)), b"T0\nG1 E1\n")
