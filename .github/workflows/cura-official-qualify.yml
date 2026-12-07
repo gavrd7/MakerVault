@@ -81,6 +81,7 @@ jobs:
           from pathlib import Path
           from slicer_worker.cura_official_stage import prepare_official_cura_staging
           from slicer_worker.cura_runtime_manifest import read_staged_cura_runtime
+          from slicer_worker.cura_resource_manifest import read_cura_resource_manifest
           sha = Path("/tmp/mv-cura/image-sha256.txt").read_text().split()[0]
           root = prepare_official_cura_staging(
               version=environ["CURA_VERSION"],
@@ -94,6 +95,12 @@ jobs:
           assert candidate.loader_mode == "system-elf"
           assert candidate.version == environ["CURA_VERSION"]
           assert "libArcus.so" in candidate.library_hashes
+          resource_files = read_cura_resource_manifest(root, candidate.version)
+          assert any(path.startswith("quality/") for path in resource_files)
+          assert any(path.startswith("materials/") for path in resource_files)
+          assert any(path.startswith("images/") for path in resource_files)
+          print("Signed Cura resource catalogue:", len(resource_files), "verified candidates")
+
           print("Authentic Cura staging contract:", root, candidate.version,
                 candidate.machine_id, candidate.binary_sha256)
           PY
