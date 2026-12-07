@@ -92,3 +92,46 @@ class CuraManifestBuilderTests(unittest.TestCase):
         with self.assertRaises(WorkerError):
             build_cura_staging_manifest(
                 self.root, version="5.14.0", machine_id="creality_ender3")
+
+    def test_multiple_manufacturers_share_one_immutable_runtime(self):
+        for machine in ("fdmprinter", "creality_base", "creality_ender3"):
+            build_cura_staging_manifest(
+                self.root, version="5.14.0", machine_id=machine,
+                machine_manifest=True,
+            )
+        contracts = self.root / "runtime-manifests"
+        self.assertEqual(sorted(x.name for x in contracts.iterdir()), [
+            "creality_base.json", "creality_ender3.json", "fdmprinter.json",
+        ])
+        self.assertEqual(
+            read_staged_cura_runtime(self.root, machine_id="creality_ender3").machine_id,
+            "creality_ender3",
+        )
+        self.assertEqual(
+            read_staged_cura_runtime(self.root, machine_id="fdmprinter").parent_hashes,
+            {},
+        )
+        with self.assertRaises(WorkerError):
+            read_staged_cura_runtime(self.root, machine_id="other_vendor")
+
+    def test_machine_manifest_cannot_be_confused_with_another_printer(self):
+        build_cura_staging_manifest(
+            self.root, version="5.14.0", machine_id="creality_base",
+            machine_manifest=True,
+        )
+        wrong = self.root / "runtime-manifests" / "creality_ender3.json"
+        wrong.write_bytes((self.root / "runtime-manifests" / "creality_base.json").read_bytes())
+        with self.assertRaises(WorkerError):
+            read_staged_cura_runtime(self.root, machine_id="creality_ender3")
+
+    def test_per_printer_manifest_directory_symlink_rejected(self):
+        original = self.root / "directory"
+        original.mkdir()
+        (self.root / "runtime-manifests").symlink_to(original, target_is_directory=True)
+        with self.assertRaises(WorkerError):
+            build_cura_staging_manifest(
+                self.root, version="5.14.0", machine_id="fdmprinter",
+                machine_manifest=True,
+            )
+        with self.assertRaises(WorkerError):
+            read_staged_cura_runtime(self.root, machine_id="fdmprinter")
