@@ -18,6 +18,10 @@ _AXIS = re.compile(
     rb"(?:^|\s)([XYZE])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)",
     re.I,
 )
+_AXIS_TOKENS = re.compile(rb"(?:^|\s)([XYZE])\s*([^\s;]+)", re.I)
+_NUMBER = re.compile(
+    rb"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?"
+)
 _MAX_LINE = 128 * 1024
 _MAX_TOOLS = 16
 
@@ -62,6 +66,12 @@ def inspect_cura_gcode_tools(path):
             if command == b"M83":
                 e_absolute = False
                 continue
+            if command.startswith((b"G0", b"G1", b"G92")):
+                # Do not silently ignore malformed XNaN, EInfinity, X1garbage,
+                # or other axis tokens while counting later tool deposition.
+                for token in _AXIS_TOKENS.finditer(command):
+                    if not _NUMBER.fullmatch(token.group(2)):
+                        raise WorkerError("Malformed Cura native G-code coordinate.")
             if command.startswith(b"G92") and (len(command) == 3 or command[3:4] == b" "):
                 for m in _AXIS.finditer(command):
                     value = float(m.group(2))
