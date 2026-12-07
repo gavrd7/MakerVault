@@ -20,7 +20,7 @@ from .cura_runner import run_cura_offline
 def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
                           layer_height=0.2, extruder_count=1, extra_models=(),
                           infill_density=None, wall_count=None, supports=None,
-                          timeout_seconds=300):
+                          mesh_settings=None, timeout_seconds=300):
     if (type(layer_height) not in (int, float) or
             not 0.04 <= layer_height <= 0.8):
         raise ValueError("Invalid Cura offline layer height.")
@@ -54,6 +54,7 @@ def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
         library_hashes=runtime.library_hashes,
         settings=settings,
         extruder_count=extruder_count, extra_models=extra_models,
+        mesh_settings=mesh_settings,
         timeout_seconds=timeout_seconds,
     )
     # Report the staging slice and version, never grant production capability.
@@ -87,6 +88,22 @@ def _parse_mesh_assignments(items):
     return tuple(parsed)
 
 
+def _parse_native_mesh_roles(items):
+    allowed = {"cutting_mesh", "anti_overhang_mesh", "infill_mesh"}
+    if not isinstance(items, list) or len(items) > 11:
+        raise ValueError("Too many Cura native mesh-role assignments.")
+    assigned = {}
+    for item in items:
+        if not isinstance(item, str) or ":" not in item:
+            raise ValueError("Invalid Cura native mesh-role assignment.")
+        filename, role = item.split(":", 1)
+        if (not _MESH_ASSIGNMENT.fullmatch(filename + ":0")
+                or role not in allowed or filename in assigned):
+            raise ValueError("Unsafe Cura native mesh-role selector.")
+        assigned[filename] = {role: True}
+    return assigned
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Run a pinned staging CuraEngine slice")
     parser.add_argument("--runtime", required=True, type=Path)
@@ -99,6 +116,8 @@ def main(argv=None):
     parser.add_argument("--supports", choices=("on", "off"))
     parser.add_argument("--extra-mesh", action="append", default=[],
                         help="Additional staged model_N.stl:extruder assignment")
+    parser.add_argument("--mesh-role", action="append", default=[],
+                        help="Optional verified model_N.stl:cutting_mesh/infill_mesh/anti_overhang_mesh")
     parser.add_argument("--timeout", default=300, type=int)
     arguments = parser.parse_args(argv)
     result = run_staged_acceptance(
@@ -110,6 +129,7 @@ def main(argv=None):
         infill_density=arguments.infill_density,
         wall_count=arguments.wall_count,
         supports=None if arguments.supports is None else arguments.supports == "on",
+        mesh_settings=_parse_native_mesh_roles(arguments.mesh_role),
         timeout_seconds=arguments.timeout,
     )
     print(json.dumps(result, sort_keys=True))
