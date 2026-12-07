@@ -45,3 +45,17 @@ test("profiles for unassigned loaded bays do not block one logical filament",()=
   assert.match(scene,/: false;/);
   assert.match(scene,/assignedSlots\.every\(slot => String\(slot\.printer_id\)/);
 });
+
+
+test("both loaded-filament entry points use the exact-version native search capability", () => {
+  for (const engine of ["orcaslicer", "crealityprint", "bambustudio", "prusaslicer",
+    "snapmakerorca", "elegooslicer", "anycubicslicernext"]) {
+    assert.ok(scene.slice(scene.indexOf("const canSearchSlotProfiles"), scene.indexOf("const slotProfileContext"))
+      .includes('"' + engine + '"'), engine);
+  }
+  assert.match(scene, /!profile && canSearchSlotProfiles &&/);
+  assert.match(scene, /canSearchSlotProfiles && liveMaterials.filter/);
+  assert.match(scene, /engine: lookupEngine, version: lookupVersion/);
+  assert.match(scene, /slotProfileContextRef.current !== context/);
+  assert.match(scene, /JSON.stringify\(\[row.vendor, row.sub_path, row.name\]\)/);
+});

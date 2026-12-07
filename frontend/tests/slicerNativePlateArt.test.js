@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nativeBedArtworkId, normalizePrinterArtworkName } from "../src/components/slicerNativePlateMatcher.js";
+import { nativeBedArtworkId, normalizePrinterArtworkName, loadPreferredBedArtwork } from "../src/components/slicerNativePlateMatcher.js";
 import fs from "node:fs";
 
 test("Combo is a removable whole-word descriptor in any position", () => {
@@ -49,12 +49,12 @@ test("failed official artwork keeps the user's toggle selected and reports a use
   assert.ok(!editor.includes("setShowNativeArtwork(false)"));
   assert.ok(editor.includes("setNativeArtworkError("));
   assert.ok(editor.includes("useProceduralFallback();"));
-  assert.ok(!editor.includes("loadArtwork(bundledArtwork"));
+  assert.match(editor, /loadPreferredBedArtwork\(profileArtwork, bundledArtwork/);
   assert.match(editor, /allowBundledArtwork \? nativeBedArtwork/);
-  for (const [component, engine] of [["SlicerWorkbench", "form.engine"], ["SlicerPrepareWorkspace", "activeEngine"]]) {
-    const workspace = fs.readFileSync(new URL(`../src/components/${component}.jsx`, import.meta.url), "utf8");
-    assert.ok(workspace.includes(`allowBundledArtwork={!${engine}}`));
-  }
+  const workbench = fs.readFileSync(new URL("../src/components/SlicerWorkbench.jsx", import.meta.url), "utf8");
+  const prepare = fs.readFileSync(new URL("../src/components/SlicerPrepareWorkspace.jsx", import.meta.url), "utf8");
+  assert.equal(workbench.match(/allowBundledArtwork=\{!customBed.enabled\}/g)?.length, 2);
+  assert.match(prepare, /allowBundledArtwork=\{allowBundledArtwork\}/);
   assert.ok(editor.includes('role="status" className="integrationError"'));
 });
 
@@ -115,4 +115,19 @@ test("fallback build plate grid is continuous through the logo's transparent are
   assert.match(editor, /if \(inside\(\(x \+ xx\) \/ 2, y\)\) target\.push/);
   assert.doesNotMatch(editor, /useMakerVaultBed &&\s*\(x \+ bedX \/ 2\)/);
   assert.doesNotMatch(editor, /useMakerVaultBed &&\s*\(y \+ bedY \/ 2\)/);
+});
+
+
+test("matching bundled art is used only after missing native artwork, independently of engine", async () => {
+  const calls = [];
+  const load = async url => { calls.push(url); if (url === "missing") throw new Error("404"); };
+  assert.equal(await loadPreferredBedArtwork("native", "k2", load), "profile");
+  assert.deepEqual(calls.splice(0), ["native"]);
+  assert.equal(await loadPreferredBedArtwork("missing", "k2", load), "bundled");
+  assert.deepEqual(calls.splice(0), ["missing", "k2"]);
+  assert.equal(await loadPreferredBedArtwork("missing", null, load), null);
+  assert.deepEqual(calls.splice(0), ["missing"]);
+  assert.equal(await loadPreferredBedArtwork(null, null, load), null);
+  assert.equal(await loadPreferredBedArtwork("native", "k2", load, AbortSignal.abort()), null);
+  assert.deepEqual(calls, []);
 });

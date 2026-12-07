@@ -13,6 +13,7 @@ import { plateExtentWarning, plateEnvelope, plateFootprintsOverlap, autoArrangeP
   measurementDistance, measurementCircle, measurementFormat,
   findFreeDuplicatePosition } from "./slicerPlateGeometry";
 import { nativeBedArtwork } from "./slicerNativePlateArt";
+import { loadPreferredBedArtwork } from "./slicerNativePlateMatcher.js";
 import {autoPrimeTowerPosition,towerFits} from "./slicerPrimeTower";
 import { detectMeshMeasurement, formatDetectedMeasurement } from "./slicerAutoMeasure";
 import { evaluateAutoOrient, AUTO_ORIENT_GOALS } from "./slicerAutoOrient";
@@ -355,6 +356,7 @@ export default function SlicerPlateEditor({
   const undersidePlateModeRef = useRef(undersidePlateMode);
   undersidePlateModeRef.current = undersidePlateMode;
   const [nativeArtworkError, setNativeArtworkError] = useState("");
+  const [nativeArtworkSource, setNativeArtworkSource] = useState("");
   const [showOrientationLabels, setShowOrientationLabels] = useState(false);
   const [showMachineLabel, setShowMachineLabel] = useState(false);
   const [showDimensionsLabel, setShowDimensionsLabel] = useState(false);
@@ -1788,6 +1790,8 @@ export default function SlicerPlateEditor({
     const bundledArtwork = (allowBundledArtwork ? nativeBedArtwork(printerLabel, bedX, bedY) : null);
     const artworkPath = showNativeArtwork
       ? (profileArtwork || bundledArtwork) : null;
+    setNativeArtworkSource("");
+    setNativeArtworkError("");
     const useMakerVaultBed = !artworkPath;
     // An official bed uses one stable, non-repeating surface. Drawing its
     // artwork on that same texture avoids coplanar z-fighting during orbit.
@@ -1931,7 +1935,6 @@ export default function SlicerPlateEditor({
               rect[2] * canvas.width, rect[3] * canvas.height);
           } else context.drawImage(artworkImage, 0, 0, canvas.width, canvas.height);
           bedTexture.needsUpdate = true;
-          setNativeArtworkError("");
         } finally {
           URL.revokeObjectURL(blobUrl);
         }
@@ -1946,10 +1949,14 @@ export default function SlicerPlateEditor({
         }
         setNativeArtworkError("Official artwork is unavailable; displaying the MakerVault plate.");
       };
-      void loadArtwork(artworkPath).catch(() => {
-        if (disposed || controller.signal.aborted) return;
-        useProceduralFallback();
-      });
+      void loadPreferredBedArtwork(profileArtwork, bundledArtwork, loadArtwork, controller.signal)
+        .then(source => {
+          if (disposed || controller.signal.aborted) return;
+          if (!source) return useProceduralFallback();
+          setNativeArtworkSource(source === "profile"
+            ? (plate?.artwork_source || "Imported official native profile")
+            : "OrcaSlicer v2.4.2 (AGPL-3.0)");
+        });
     }
     // The native STL is strictly decorative: never add it to the editable
     // model collection or include it in slicing, collision or auto-arrange.
@@ -3118,7 +3125,7 @@ export default function SlicerPlateEditor({
       if (mount.contains(renderer.domElement)) mount.removeChild(renderer.domElement);
     };
   }, [bedX, bedY, plate?.polygon_mm, plate?.bounds_mm, plateType, printerLabel,
-    showNativeArtwork, showOrientationLabels, showMachineLabel, showDimensionsLabel, showAxisLabels, plate?.bed_model_url, plate?.artwork_url, plate?.bed_model_origin, plate?.artwork_rect, allowBundledArtwork]);
+    showNativeArtwork, showOrientationLabels, showMachineLabel, showDimensionsLabel, showAxisLabels, plate?.bed_model_url, plate?.artwork_url, plate?.bed_model_origin, plate?.artwork_rect, plate?.artwork_source, allowBundledArtwork]);
 
   // Modifier meshes are non-printing, independently selectable region overlays.
   // World-space modifiers are scene siblings, never printable STL meshes.
@@ -3269,7 +3276,7 @@ export default function SlicerPlateEditor({
     }
     return () => { live = false; controller.abort(); };
   }, [objectKey, sourceFiles, bedX, bedY, plate?.polygon_mm, plate?.bounds_mm, plateType, printerLabel,
-    showNativeArtwork, showOrientationLabels, showMachineLabel, showDimensionsLabel, showAxisLabels, plate?.bed_model_url, plate?.artwork_url, plate?.bed_model_origin, plate?.artwork_rect, allowBundledArtwork]);
+    showNativeArtwork, showOrientationLabels, showMachineLabel, showDimensionsLabel, showAxisLabels, plate?.bed_model_url, plate?.artwork_url, plate?.bed_model_origin, plate?.artwork_rect, plate?.artwork_source, allowBundledArtwork]);
 
   // Keep the visible Z band in sync with the number inputs, slider, model
   // selection and tool changes, even before the pointer enters the canvas.
@@ -4048,13 +4055,13 @@ export default function SlicerPlateEditor({
       </div>
     </fieldset>
     {showNativeArtwork && nativeArtworkError && <p role="status" className="integrationError">{nativeArtworkError}</p>}
-    {showNativeArtwork && !nativeArtworkError && (plate?.artwork_url || (allowBundledArtwork ? nativeBedArtwork(printerLabel, bedX, bedY) : null)) &&
+    {showNativeArtwork && nativeArtworkSource &&
       !plate?.bed_model_url && <p className="slicerPlateHint">
         Official surface artwork on a 3D plate. This printer profile does not provide
         a manufacturer 3D bed model, so MakerVault generates the underlying plate geometry.
       </p>}
-    <p className="slicerPlateHint"><strong>Selected surface:</strong> {PLATE_SURFACE[plateType]?.label || "Native default"} · Physical plate not detected. {!showNativeArtwork || !(plate?.artwork_url || plate?.bed_model_url || (allowBundledArtwork ? nativeBedArtwork(printerLabel, bedX, bedY) : null)) ? "MakerVault 3D build plate." : ""} {showNativeArtwork && !nativeArtworkError && (plate?.artwork_url || (allowBundledArtwork ? nativeBedArtwork(printerLabel, bedX, bedY) : null)) &&
-      <small>Native artwork: {plate?.artwork_url ? (plate.artwork_source || "Imported official native profile") : "OrcaSlicer v2.4.2 (AGPL-3.0)"}</small>}</p>
+    <p className="slicerPlateHint"><strong>Selected surface:</strong> {PLATE_SURFACE[plateType]?.label || "Native default"} · Physical plate not detected. {!showNativeArtwork || (!nativeArtworkSource && !plate?.bed_model_url) ? "MakerVault 3D build plate." : ""} {showNativeArtwork && nativeArtworkSource &&
+      <small>Native artwork: {nativeArtworkSource}</small>}</p>
     {primeTowerEnabled && <section className="slicerPlateControlsGroup" aria-label="Prime tower placement">
        <strong>Prime tower placement</strong>
        <span className="slicerPlateHint">The translucent tower is a footprint estimate. Drag it on the plate, or enter its X/Y anchor (mm). Orca calculates final height and depth during slicing.</span>

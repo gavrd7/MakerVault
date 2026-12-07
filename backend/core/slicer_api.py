@@ -1621,16 +1621,21 @@ def official_profiles(request):
                 request.GET.get("vendor", "PrusaResearch" if selected == "prusaslicer" else "Snapmaker" if selected == "snapmakerorca" else "Elegoo" if selected == "elegooslicer" else "Creality"),
             )
             slot_discovery = request.GET.get("slot_discovery") == "1"
-            if slot_discovery and (selected != "orcaslicer" or not printer_id):
-                return _error("Slot profile discovery requires OrcaSlicer and a selected printer.")
+            if slot_discovery and (args[1] != "filament" or not printer_id or not printer_model or chosen_model):
+                return _error("Slot profile discovery requires a selected printer and filament presets.")
             material_query = request.GET.get("material", "")[:32]
             manufacturer_query = request.GET.get("manufacturer", "")[:80]
             page_kwargs = {"offset": offset} if offset else {}
-            results = (search_all_official_filaments(
+            results = (search_native_filaments(
+                           selected, args[0], version=version, printer_model=printer_model,
+                           offset=offset, slot_material=material_query,
+                           slot_manufacturer=manufacturer_query)
+                       if slot_discovery and selected != "orcaslicer" else
+                       search_all_official_filaments(
                            args[0], brand=request.GET.get("brand", ""),
                            version=version, printer_model=printer_model, offset=offset)
                        if selected == "orcaslicer" and args[1] == "filament"
-                           and request.GET.get("unified_filaments") == "1" else
+                           and not slot_discovery and request.GET.get("unified_filaments") == "1" else
                        search_native_filaments(
                            selected, args[0], brand=request.GET.get("brand", ""),
                            version=version, printer_model=printer_model, offset=offset)
