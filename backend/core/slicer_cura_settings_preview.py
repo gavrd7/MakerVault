@@ -133,8 +133,20 @@ def preview_literal_settings(definition_id, definitions, keys, *, quality=None):
                 values[key] = item["default_value"]
     label = None
     if quality is not None:
+        # Cura uses inherited quality families for some printers. Only a
+        # trusted metadata.quality_definition in our verified ancestry can
+        # authorise a parent quality selection.
+        from .slicer_cura_definitions import resolve_machine_definition
+        declared = resolve_machine_definition(
+            definition_id, definitions,
+        ).get("metadata", {}).get("quality_definition")
+        allowed = {definition_id}
+        if declared is not None:
+            if not isinstance(declared, str) or declared not in visited:
+                raise CuraDefinitionError("Unsafe Cura quality family declaration.")
+            allowed.add(declared)
         if (not isinstance(quality, dict)
-                or quality.get("definition") != definition_id
+                or quality.get("definition") not in allowed
                 or quality.get("type") != "quality"
                 or not isinstance(quality.get("values"), dict)):
             raise CuraDefinitionError("Cura quality does not match the selected printer.")
