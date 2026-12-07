@@ -16,7 +16,7 @@ import fcntl
 
 from .cura_installer_adapter import _stage_official_cura_candidate
 from .cura_provenance import RECEIPT_NAME, verify_cura_source_receipt
-from .cura_runtime_qualification import qualify_cura_runtime
+from .cura_runtime_qualification import qualify_cura_runtime, _FIXTURE_SHA256
 from .runner import WorkerError
 
 _VERSION = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}")
@@ -45,7 +45,13 @@ def _read(path):
 
 
 def _validate_report(report, version, digest):
-    if (not isinstance(report, dict) or report.get("schema_version") != 1
+    if (not isinstance(report, dict) or set(report) != {
+            "schema_version", "version", "source_receipt_sha256",
+            "fixture_sha256", "gcode_sha256", "gcode_bytes",
+            "deposition_moves", "status", "candidate_only",
+        } or type(report.get("schema_version")) is not int
+            or report.get("schema_version") != 1
+            or report.get("fixture_sha256") != _FIXTURE_SHA256
             or report.get("version") != version
             or report.get("source_receipt_sha256") != digest
             or report.get("status") != "baseline_qualified"
@@ -75,6 +81,30 @@ def read_qualified_cura_version(root, version):
         return runtime, report
     except (OSError, ValueError, TypeError) as exc:
         raise WorkerError("Invalid published Cura version.") from exc
+
+
+def list_qualified_cura_versions(root):
+    """Inventory exact version-bound installer receipts, never activate them.
+
+    A corrupt version is visible as invalid rather than silently becoming a
+    candidate for the frontend. The inventory never infers a default/active
+    version or grants permission to slice from a report alone.
+    """
+    root = _store(root, "0.0.0")
+    versions = []
+    for entry in root.iterdir():
+        if not _VERSION.fullmatch(entry.name):
+            continue
+        try:
+            _, report = read_qualified_cura_version(root, entry.name)
+        except (WorkerError, OSError, ValueError):
+            versions.append({"version": entry.name, "status": "invalid",
+                             "candidate_only": True})
+        else:
+            versions.append({"version": entry.name, "status": report["status"],
+                             "candidate_only": True,
+                             "source_receipt_sha256": report["source_receipt_sha256"]})
+    return tuple(sorted(versions, key=lambda item: tuple(int(part) for part in item["version"].split("."))))
 
 
 def publish_cura_version(root, version, *, trusted_keyring=None):

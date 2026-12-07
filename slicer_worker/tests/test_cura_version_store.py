@@ -22,6 +22,7 @@ class CuraVersionStoreTests(unittest.TestCase):
     @staticmethod
     def qualify(runtime, version, **kwargs):
         return dict(schema_version=1, version=version,
+                    fixture_sha256=store._FIXTURE_SHA256,
                     source_receipt_sha256=kwargs["expected_receipt_sha256"],
                     status="baseline_qualified", candidate_only=True,
                     gcode_sha256="a"*64, gcode_bytes=100, deposition_moves=20)
@@ -62,3 +63,44 @@ class CuraVersionStoreTests(unittest.TestCase):
                 with self.assertRaises(WorkerError):
                     store.publish_cura_version(self.root, version)
         self.assertFalse((self.root / version).exists())
+
+
+class CuraVersionInventoryTests(CuraVersionStoreTests):
+    @patch.object(store, "verify_cura_source_receipt")
+    def test_inventory_is_sorted_and_candidate_only(self, verify):
+        with patch.object(store, "_stage_official_cura_candidate", side_effect=self.stage):
+            with patch.object(store, "qualify_cura_runtime", side_effect=self.qualify):
+                for version in ("5.15.0", "5.14.0"):
+                    store.publish_cura_version(self.root, version)
+        items = store.list_qualified_cura_versions(self.root)
+        self.assertEqual([row["version"] for row in items], ["5.14.0", "5.15.0"])
+        self.assertTrue(all(row["candidate_only"] for row in items))
+        self.assertTrue(all(row["status"] == "baseline_qualified" for row in items))
+
+    @patch.object(store, "verify_cura_source_receipt")
+    def test_corrupt_report_and_untrusted_version_are_not_eligible(self, verify):
+        with patch.object(store, "_stage_official_cura_candidate", side_effect=self.stage):
+            with patch.object(store, "qualify_cura_runtime", side_effect=self.qualify):
+                store.publish_cura_version(self.root, "5.14.0")
+        path = self.root / "5.14.0" / "qualification.json"
+        path.unlink()
+        path.write_text('{"status":"baseline_qualified"}')
+        items = store.list_qualified_cura_versions(self.root)
+        self.assertEqual(items, ({"version": "5.14.0", "status": "invalid", "candidate_only": True},))
+        with self.assertRaises(WorkerError):
+            store.read_qualified_cura_version(self.root, "5.14.0")
+
+    @patch.object(store, "verify_cura_source_receipt")
+    def test_unexpected_report_key_and_wrong_baseline_are_rejected(self, verify):
+        import json
+        with patch.object(store, "_stage_official_cura_candidate", side_effect=self.stage):
+            with patch.object(store, "qualify_cura_runtime", side_effect=self.qualify):
+                store.publish_cura_version(self.root, "5.14.0")
+        path = self.root / "5.14.0" / "qualification.json"
+        original = json.loads(path.read_text())
+        for change in (dict(extra="not reviewed"), dict(fixture_sha256="0" * 64)):
+            item = {**original, **change}
+            path.unlink()
+            path.write_text(json.dumps(item))
+            with self.assertRaises(WorkerError):
+                store.read_qualified_cura_version(self.root, "5.14.0")
