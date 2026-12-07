@@ -16,12 +16,13 @@ import tempfile
 from .cura_manifest_builder import build_cura_staging_manifest
 from .cura_resource_manifest import create_cura_resource_manifest
 from .cura_runtime_libraries import REQUIRED_LIBRARIES, hash_staged_cura_library
-from .cura_signature import verify_official_cura_appimage, CuraSignatureError, MAX_APPIMAGE_BYTES
+from .cura_signature import (verify_official_cura_appimage, CuraSignatureError,
+                             MAX_APPIMAGE_BYTES, MAX_SIGNATURE_BYTES)
+from .cura_provenance import OFFICIAL_CURA_SIGNER, write_cura_source_receipt, _digest
 from .runner import WorkerError
 
 # Documented by the UltiMaker build server maintainer. A changed upstream
 # signer requires a separate deliberate review, never automatic acceptance.
-OFFICIAL_CURA_SIGNER = "1889EAED2DB93BF7DFFB3CA6C1A1B91069C4AF59"
 _VERSION = re.compile(r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$")
 _DIGEST = re.compile(r"^[a-f0-9]{64}$")
 MAX_EXTRACTED_FILES = 50000
@@ -93,13 +94,17 @@ def prepare_official_cura_staging(*, version, appimage, signature,
     source = Path(appimage)
     if _source_digest(source) != expected_appimage_sha256:
         raise WorkerError("Official Cura source SHA-256 mismatch.")
+    signature_sha, signature_bytes = _digest(Path(signature), MAX_SIGNATURE_BYTES)
+    if not signature_bytes:
+        raise WorkerError("Empty Cura detached signature.")
     try:
         identity = verify_official_cura_appimage(
             source, signature, trusted_keyring, OFFICIAL_CURA_SIGNER,
         )
     except CuraSignatureError as exc:
         raise WorkerError("Official Cura detached signature is invalid.") from exc
-    if identity["sha256"] != expected_appimage_sha256:
+    if (identity["sha256"] != expected_appimage_sha256
+            or _digest(Path(signature), MAX_SIGNATURE_BYTES)[0] != signature_sha):
         raise WorkerError("Authenticated Cura AppImage bytes changed.")
     parent = target.parent
     temp = Path(tempfile.mkdtemp(prefix=".cura-verify-", dir=parent))
@@ -158,6 +163,10 @@ def prepare_official_cura_staging(*, version, appimage, signature,
             runtime, version=version, machine_id="fdmprinter",
         )
         create_cura_resource_manifest(runtime, version)
+        write_cura_source_receipt(
+            runtime, version=version, appimage_sha256=expected_appimage_sha256,
+            signature_sha256=signature_sha,
+        )
         # No activation or engine registry changes: the installer must still
         # qualify this exact release/profile family and own the final publish.
         os.rename(runtime, target)

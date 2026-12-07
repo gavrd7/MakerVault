@@ -15,6 +15,9 @@ from slicer_worker.cura_runtime_libraries import REQUIRED_LIBRARIES
 from slicer_worker.cura_runtime_manifest import read_staged_cura_runtime
 from slicer_worker.cura_resource_manifest import read_cura_resource_manifest
 from slicer_worker.runner import WorkerError
+from slicer_worker.cura_provenance import (
+    RECEIPT_NAME, verify_cura_source_receipt,
+)
 
 
 class CuraOfficialStageTests(unittest.TestCase):
@@ -80,6 +83,70 @@ class CuraOfficialStageTests(unittest.TestCase):
             self.appimage, self.signature, self.keyring, OFFICIAL_CURA_SIGNER,
         )
         execute.assert_called_once()
+
+    @patch("slicer_worker.cura_official_stage.subprocess.run")
+    @patch("slicer_worker.cura_official_stage.verify_official_cura_appimage")
+    def test_receipt_binds_signed_source_and_complete_staging_tree(self, verify, execute):
+        verify.return_value = {"sha256": self.digest}
+        execute.side_effect = self._extract_fixture
+        root = prepare_official_cura_staging(
+            version="5.14.0", appimage=self.appimage,
+            signature=self.signature, trusted_keyring=self.keyring,
+            expected_appimage_sha256=self.digest, destination=self.target,
+        )
+        receipt_path = root / RECEIPT_NAME
+        receipt_sha = sha256(receipt_path.read_bytes()).hexdigest()
+        receipt = verify_cura_source_receipt(
+            root, "5.14.0", expected_receipt_sha256=receipt_sha,
+        )
+        self.assertEqual(receipt["appimage_sha256"], self.digest)
+        self.assertEqual(receipt["signature_sha256"],
+                         sha256(self.signature.read_bytes()).hexdigest())
+        self.assertEqual(receipt["signer"], OFFICIAL_CURA_SIGNER)
+        with self.assertRaises(WorkerError):
+            verify_cura_source_receipt(root, "5.13.0", expected_receipt_sha256=receipt_sha)
+        with self.assertRaises(WorkerError):
+            verify_cura_source_receipt(root, "5.14.0", expected_receipt_sha256="0" * 64)
+        # Every resource byte is covered, including unindexed native files.
+        extra = root / "resources" / "extra.cfg"
+        extra.write_text("unexpected")
+        with self.assertRaises(WorkerError):
+            verify_cura_source_receipt(root, "5.14.0", expected_receipt_sha256=receipt_sha)
+        extra.unlink()
+        native = root / "resources" / "extruders" / "fdmextruder.def.json"
+        old = native.read_bytes()
+        native.write_bytes(b"tampered")
+        with self.assertRaises(WorkerError):
+            verify_cura_source_receipt(root, "5.14.0", expected_receipt_sha256=receipt_sha)
+        native.write_bytes(old)
+        library = root / "libArcus.so"
+        old = library.read_bytes()
+        library.write_bytes(b"tampered")
+        with self.assertRaises(WorkerError):
+            verify_cura_source_receipt(root, "5.14.0", expected_receipt_sha256=receipt_sha)
+        library.write_bytes(old)
+        (root / "libUnexpected.so").write_bytes(b"injected")
+        with self.assertRaises(WorkerError):
+            verify_cura_source_receipt(root, "5.14.0", expected_receipt_sha256=receipt_sha)
+        (root / "libUnexpected.so").unlink()
+        self.assertEqual(verify_cura_source_receipt(
+            root, "5.14.0", expected_receipt_sha256=receipt_sha), receipt)
+
+    @patch("slicer_worker.cura_official_stage.subprocess.run")
+    @patch("slicer_worker.cura_official_stage.verify_official_cura_appimage")
+    def test_signature_changed_during_verification_never_extracts(self, verify, execute):
+        def changed(*args):
+            self.signature.write_bytes(b"changed")
+            return {"sha256": self.digest}
+        verify.side_effect = changed
+        with self.assertRaises(WorkerError):
+            prepare_official_cura_staging(
+                version="5.14.0", appimage=self.appimage,
+                signature=self.signature, trusted_keyring=self.keyring,
+                expected_appimage_sha256=self.digest, destination=self.target,
+            )
+        execute.assert_not_called()
+        self.assertFalse(self.target.exists())
 
     @patch("slicer_worker.cura_official_stage.subprocess.run")
     @patch("slicer_worker.cura_official_stage.verify_official_cura_appimage")
