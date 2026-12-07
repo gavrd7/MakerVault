@@ -17,7 +17,6 @@ on:
       - "scripts/probe_slicer_staging.py"
       - "scripts/build_orca_reference_fixture.py"
       - "scripts/build_slicer_multimodel_fixture.py"
-      - ".github/workflows/orca-real-smoke.yml"
   push:
     branches: [main]
   release:
