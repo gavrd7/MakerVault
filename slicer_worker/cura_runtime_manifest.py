@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 
 from .runner import WorkerError
+from .cura_runtime_libraries import REQUIRED_LIBRARIES
 
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 _VERSION = re.compile(r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$")
@@ -30,6 +31,8 @@ class CuraStagingRuntime:
     parent_hashes: dict
     source: str
     source_tag: str
+    loader_mode: str | None = None
+    library_hashes: dict | None = None
 
 
 def read_staged_cura_runtime(install_dir):
@@ -55,7 +58,9 @@ def read_staged_cura_runtime(install_dir):
         "engine_path", "engine_sha256", "resource_root",
         "machine_definition", "definition_sha256", "parent_hashes",
     }
-    if (not isinstance(item, dict) or set(item) != required
+    is_bundled = isinstance(item, dict) and item.get("loader_mode") == "system-elf"
+    expected = required | ({"loader_mode", "library_hashes"} if is_bundled else set())
+    if (not isinstance(item, dict) or set(item) != expected
             or type(item["schema_version"]) is not int or item["schema_version"] != 1
             or not isinstance(item["version"], str) or not _VERSION.fullmatch(item["version"])
             or item["source"] != "Ultimaker/Cura"
@@ -67,6 +72,13 @@ def read_staged_cura_runtime(install_dir):
             or not isinstance(item["engine_sha256"], str) or not _SHA.fullmatch(item["engine_sha256"])
             or not isinstance(item["definition_sha256"], str) or not _SHA.fullmatch(item["definition_sha256"])):
         raise WorkerError("Invalid staged Cura runtime contract.")
+    if is_bundled:
+        libs = item["library_hashes"]
+        if (not isinstance(libs, dict)
+                or set(libs) != set(REQUIRED_LIBRARIES)
+                or any(not isinstance(digest, str) or not _SHA.fullmatch(digest)
+                       for digest in libs.values())):
+            raise WorkerError("Malformed Cura library manifest.")
     parent_hashes = item["parent_hashes"]
     if (not isinstance(parent_hashes, dict) or len(parent_hashes) > _MAX_PARENTS
             or any(not isinstance(k, str) or not k.endswith(".def.json")
@@ -88,4 +100,6 @@ def read_staged_cura_runtime(install_dir):
         definition_sha256=item["definition_sha256"],
         parent_hashes=dict(parent_hashes),
         source=item["source"], source_tag=item["source_tag"],
+        loader_mode=item.get("loader_mode"),
+        library_hashes=dict(item["library_hashes"]) if is_bundled else None,
     )
