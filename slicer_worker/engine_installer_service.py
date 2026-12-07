@@ -1751,7 +1751,9 @@ class Handler(BaseHTTPRequestHandler):
                     from .cura_profile_service import read_installed_cura_profiles
                     result = read_installed_cura_profiles(STORE, data)
                 encoded = json.dumps(result, separators=(",", ":")).encode()
-                if len(encoded) > 512 * 1024:
+                limit = (512 * 1024 if isinstance(data, dict)
+                         and data.get("action") == "artwork" else 128 * 1024)
+                if len(encoded) > limit:
                     raise ValueError("Oversized Cura profile or artwork response.")
                 return self.respond(200, result)
             except (WorkerError, ValueError, TypeError, OSError, UnicodeError):
