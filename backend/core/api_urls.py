@@ -5,6 +5,7 @@ from . import slicer_api
 from . import slicer_job_bulk
 from . import slicer_engine_management_api
 from . import slicer_material_preferences
+from . import slicer_cura_catalogue_api
 from . import api_views, printed_parts, camera_views, reusable_spools, reusable_spool_discovery, api_key_views, device_api_views, device_pairing, device_measurements, device_tag_registration, device_tag_lookup, weight_history_views, tag_ndef, device_ndef_write, device_cfs_lookup, device_makertag_operations, device_pending_work
 
 urlpatterns = [
@@ -25,6 +26,7 @@ urlpatterns = [
     path("printing/slicer/profiles/<uuid:profile_id>/save-process/", slicer_api.save_process_profile, name="api-slicer-save-process-profile"),
     path("printing/slicer/profiles/<uuid:profile_id>/default/", slicer_api.set_default_profile, name="api-slicer-default-profile"),
     path("printing/slicer/official-profiles/", slicer_api.official_profiles, name="api-slicer-official-profiles"),
+    path("printing/slicer/official-cura-profiles/", slicer_cura_catalogue_api.installed_cura_profiles, name="api-slicer-official-cura-profiles"),
     path("printing/slicer/profiles/<uuid:profile_id>/dependencies/", slicer_api.profile_dependencies, name="api-slicer-profile-dependencies"),
     path("printing/slicer/profiles/<uuid:profile_id>/settings/", slicer_api.profile_process_settings, name="api-slicer-profile-process-settings"),
     path("printing/slicer/profiles/<uuid:profile_id>/flush-defaults/", slicer_api.profile_flush_defaults, name="api-slicer-profile-flush-defaults"),
