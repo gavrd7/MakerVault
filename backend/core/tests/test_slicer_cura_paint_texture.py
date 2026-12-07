@@ -1,6 +1,8 @@
 """Inspect Cura 5.14 native packed paint PNG without accepting arbitrary metadata."""
 from io import BytesIO
 import json
+import struct
+import zlib
 from PIL import Image, PngImagePlugin
 from django.test import SimpleTestCase
 
@@ -52,7 +54,11 @@ class CuraPaintTextureTests(SimpleTestCase):
                 inspect_cura_paint_texture(data)
 
     def test_texture_pixel_and_byte_limits(self):
+        # Edit PNG header dimensions/CRC, avoiding allocation of a huge bitmap.
+        oversized = bytearray(native_texture({"support": [0, 1]}))
+        oversized[16:24] = struct.pack(">II", 4097, 4097)
+        oversized[29:33] = struct.pack(">I", zlib.crc32(oversized[12:29]))
         with self.assertRaises(CuraPaintError):
-            inspect_cura_paint_texture(native_texture({"support": [0, 1]}, size=(4097, 4097)))
+            inspect_cura_paint_texture(bytes(oversized))
         with self.assertRaises(CuraPaintError):
             inspect_cura_paint_texture(b"a" * (8 * 1024 * 1024 + 1))
