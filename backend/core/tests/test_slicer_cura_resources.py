@@ -3,7 +3,7 @@ from django.test import SimpleTestCase
 
 from core.slicer_cura_definitions import CuraDefinitionError
 from core.slicer_cura_resources import (
-    inspect_resource_bundle, matching_machine_instances, parse_instance, parse_material, validate_resource_path,
+    inspect_resource_bundle, matching_machine_instances, qualified_machine_extruders, parse_instance, parse_material, validate_resource_path,
 )
 
 
@@ -138,3 +138,31 @@ class CuraResourceTests(SimpleTestCase):
             {"instances": instances}, "unknown_printer"), {})
         with self.assertRaises(CuraDefinitionError):
             matching_machine_instances({"instances": instances}, "../printer")
+
+    def test_cross_vendor_machine_requires_same_bundle_extruders(self):
+        source = {
+            "definitions/dual.def.json":
+                b'{"version":2,"name":"Dual printer","metadata":{"visible":true,'
+                b'"manufacturer":"Generic","machine_extruder_trains":'
+                b'{"0":"dual_left","1":"dual_right"}}}',
+            "extruders/dual_left.def.json":
+                b'{"version":2,"name":"Left extruder"}',
+        }
+        partial = inspect_resource_bundle(source)
+        with self.assertRaises(CuraDefinitionError):
+            qualified_machine_extruders(partial, "dual")
+        source["extruders/dual_right.def.json"] = b'{"version":2,"name":"Right extruder"}'
+        complete = inspect_resource_bundle(source)
+        self.assertEqual(qualified_machine_extruders(complete, "dual"),
+                         ((0, "dual_left"), (1, "dual_right")))
+
+    def test_missing_or_sparse_extruder_indices_are_rejected(self):
+        catalogue = inspect_resource_bundle({
+            "definitions/sparse.def.json":
+                b'{"version":2,"name":"Sparse","metadata":{"visible":true,'
+                b'"machine_extruder_trains":{"0":"first","2":"third"}}}',
+            "extruders/first.def.json": b'{"version":2,"name":"First"}',
+            "extruders/third.def.json": b'{"version":2,"name":"Third"}',
+        })
+        with self.assertRaises(CuraDefinitionError):
+            qualified_machine_extruders(catalogue, "sparse")
