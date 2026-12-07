@@ -206,3 +206,62 @@ def qualified_machine_extruders(catalogue, definition_id):
         if not isinstance(extruders[name], dict):
             raise CuraDefinitionError("Malformed Cura extruder definition.")
     return tuple((int(index), name) for index, name in trains)
+
+
+def compatible_machine_quality_instances(catalogue, definition_id, definitions):
+    """Select only quality instances from the machine's official quality lineage.
+
+    For example, a Cura Ender-3 inherits creality_base and sets
+    metadata.quality_definition = creality_base. Generic quality instances
+    can therefore be valid without a matching leaf machine identifier.
+    This does NOT authorize profiles from unrelated machine families, or
+    infer compatibility based on marketing manufacturer names.
+    """
+    if not isinstance(definition_id, str) or not _ID.fullmatch(definition_id):
+        raise CuraDefinitionError("Invalid Cura printer selection.")
+    if not isinstance(definitions, dict) or definition_id not in definitions:
+        raise CuraDefinitionError("Missing official Cura machine definition.")
+    # Resolve ancestry from hash-verified, same-release definition bytes.
+    from .slicer_cura_definitions import MAX_INHERITANCE_DEPTH
+    ancestors = []
+    visited = set()
+    current = definition_id
+    for _ in range(MAX_INHERITANCE_DEPTH):
+        if current in visited:
+            raise CuraDefinitionError("Circular Cura quality ancestry.")
+        visited.add(current)
+        raw = definitions.get(current)
+        if raw is None:
+            raise CuraDefinitionError("Missing Cura quality parent definition.")
+        item = parse_machine_definition(raw)
+        ancestors.append(current)
+        current = item.get("inherits")
+        if current is None:
+            break
+    else:
+        raise CuraDefinitionError("Cura quality ancestry exceeds the depth limit.")
+    resolved = resolve_machine_definition(definition_id, definitions)
+    declared = resolved.get("metadata", {}).get("quality_definition")
+    if declared is not None and (
+        not isinstance(declared, str)
+        or not _ID.fullmatch(declared)
+        or declared not in ancestors
+    ):
+        raise CuraDefinitionError("Cura quality definition is not in the machine lineage.")
+    # Use the explicitly declared quality family if present; otherwise only
+    # the leaf's own profiles. Never escalate a leaf-only printer selection to
+    # fdmprinter's generic profiles without an upstream quality declaration.
+    allowed = {definition_id} if declared is None else {
+        definition_id, declared,
+    }
+    instances = catalogue.get("instances") if isinstance(catalogue, dict) else None
+    if not isinstance(instances, dict):
+        raise CuraDefinitionError("Cura instance catalogue is unavailable.")
+    output = {}
+    for path, profile in instances.items():
+        if not isinstance(profile, dict):
+            raise CuraDefinitionError("Malformed Cura quality instance.")
+        if (profile.get("type") == "quality"
+                and profile.get("definition") in allowed):
+            output[path] = profile
+    return output
