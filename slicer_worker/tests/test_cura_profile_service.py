@@ -113,3 +113,16 @@ class CuraProfileServiceTests(unittest.TestCase):
             tested.read_installed_cura_profiles(self.store, {
                 "engine": "cura", "action": "versions", "force": True,
             })
+
+    def test_non_string_catalogue_kind_is_rejected(self):
+        for kind in (None, [], {}, 1):
+            with self.subTest(kind=kind), self.assertRaises(WorkerError):
+                self.search(kind=kind)
+
+    def test_non_string_parent_is_rejected(self):
+        for parent in ([], {}, 1, False):
+            with self.subTest(parent=parent):
+                self.add("malformed_parent", {"version": 2, "name": "Malformed",
+                                              "inherits": parent})
+                with self.assertRaises(WorkerError):
+                    self.search()
