@@ -13,6 +13,7 @@ from slicer_worker.cura_official_stage import (
 from slicer_worker.cura_signature import CuraSignatureError
 from slicer_worker.cura_runtime_libraries import REQUIRED_LIBRARIES
 from slicer_worker.cura_runtime_manifest import read_staged_cura_runtime
+from slicer_worker.cura_resource_manifest import read_cura_resource_manifest
 from slicer_worker.runner import WorkerError
 
 
@@ -44,6 +45,11 @@ class CuraOfficialStageTests(unittest.TestCase):
         (definitions / "fdmprinter.def.json").write_text(
             json.dumps({"version": 2, "name": "Generic FDM printer"})
         )
+        extras = root / "share" / "cura" / "resources" / "extruders"
+        extras.mkdir()
+        (extras / "fdmextruder.def.json").write_text(
+            json.dumps({"version": 2, "name": "Generic FDM extruder"})
+        )
         return subprocess.CompletedProcess(args, 0)
 
     @patch("slicer_worker.cura_official_stage.subprocess.run")
@@ -66,6 +72,10 @@ class CuraOfficialStageTests(unittest.TestCase):
         self.assertEqual(contract.version, "5.14.0")
         self.assertEqual(contract.loader_mode, "system-elf")
         self.assertEqual(set(contract.library_hashes), set(REQUIRED_LIBRARIES))
+        resources = read_cura_resource_manifest(root, "5.14.0")
+        self.assertIn("definitions/fdmprinter.def.json", resources)
+        self.assertIn("extruders/fdmextruder.def.json", resources)
+
         verify.assert_called_once_with(
             self.appimage, self.signature, self.keyring, OFFICIAL_CURA_SIGNER,
         )
