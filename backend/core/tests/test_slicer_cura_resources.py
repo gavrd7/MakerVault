@@ -78,3 +78,14 @@ class CuraResourceTests(SimpleTestCase):
                 "definitions/test.def.json":
                     b'{"version":2,"name":"Test","inherits":"missing","metadata":{"visible":true}}'
             })
+
+    def test_inherited_visibility_includes_machine(self):
+        resources = {
+            "definitions/base.def.json":
+                b'{"version":2,"name":"Base","metadata":{"visible":true}}',
+            "definitions/child.def.json":
+                b'{"version":2,"name":"Child","inherits":"base","metadata":{"manufacturer":"Test"}}',
+        }
+        machines = inspect_resource_bundle(resources)["machines"]
+        self.assertEqual([m.definition_id for m in machines], ["base", "child"])
+        self.assertEqual(machines[1].manufacturer, "Test")
