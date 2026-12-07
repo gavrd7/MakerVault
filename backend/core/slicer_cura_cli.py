@@ -77,9 +77,9 @@ def build_cura_cli_plan(*, definition, meshes, output, settings=None, extruder_c
     # -s applies to the most recent global, extruder, or mesh focus.
     argv = ["slice", "-j", "definitions/" + definition]
     argv.extend(_setting_flags(settings or {}))
+    if any(type(idx) is not int or not 0 <= idx < extruder_count for idx in extruder_settings):
+        raise CuraCLIError("Invalid Cura extruder setting index.")
     for idx in sorted(extruder_settings):
-        if type(idx) is not int or not 0 <= idx < extruder_count:
-            raise CuraCLIError("Invalid Cura extruder setting index.")
         argv.append("-e" + str(idx))
         argv.extend(_setting_flags(extruder_settings[idx]))
     for mesh in meshes:
