@@ -18,7 +18,7 @@ MAX_CATALOGUE_FILES = 20000
 MAX_INSTANCE_BYTES = 256 * 1024
 MAX_MATERIAL_BYTES = 512 * 1024
 _RESOURCE = re.compile(
-    r"^(definitions/[A-Za-z0-9_.-]+\.def\.json|"
+    r"^((?:definitions|extruders)/[A-Za-z0-9_.-]+\.def\.json|"
     r"(?:quality|variants|intent|quality_changes|variant_buildplates)/"
     r"(?:[A-Za-z0-9_.-]+/){0,3}[A-Za-z0-9_.-]+\.inst\.cfg|"
     r"materials/(?:[A-Za-z0-9_.-]+/){0,2}[A-Za-z0-9_.-]+\.xml\.fdm_material)$"
@@ -105,6 +105,7 @@ def inspect_resource_bundle(files):
     if not isinstance(files, dict) or len(files) > MAX_CATALOGUE_FILES:
         raise CuraDefinitionError("Cura resource catalogue is invalid or too large.")
     definitions = {}
+    extruders = {}
     instances = {}
     materials = {}
     for path, raw in files.items():
@@ -114,6 +115,11 @@ def inspect_resource_bundle(files):
             if not _ID.fullmatch(identifier):
                 raise CuraDefinitionError("Invalid Cura definition identity.")
             definitions[identifier] = raw
+        elif path.startswith("extruders/"):
+            identifier = path[len("extruders/"):-len(".def.json")]
+            if not _ID.fullmatch(identifier):
+                raise CuraDefinitionError("Invalid Cura extruder definition identity.")
+            extruders[identifier] = parse_machine_definition(raw)
         elif path.endswith(".inst.cfg"):
             instances[path] = parse_instance(raw)
         elif path.endswith(".xml.fdm_material"):
@@ -139,4 +145,4 @@ def inspect_resource_bundle(files):
             extruder_trains=tuple(sorted(trains.items(), key=lambda pair: int(pair[0]))),
             artwork=machine_artwork_names(resolved),
         ))
-    return {"machines": machines, "instances": instances, "materials": materials}
+    return {"machines": machines, "extruders": extruders, "instances": instances, "materials": materials}
