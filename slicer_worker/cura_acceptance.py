@@ -26,6 +26,8 @@ def run_staged_acceptance(runtime_root, scratch_root, *, layer_height=0.2, timeo
         definition_sha256=runtime.definition_sha256,
         parent_hashes=runtime.parent_hashes,
         binary_sha256=runtime.binary_sha256,
+        loader_mode=runtime.loader_mode,
+        library_hashes=runtime.library_hashes,
         settings={"layer_height": layer_height, "machine_extruder_count": 1},
         timeout_seconds=timeout_seconds,
     )
