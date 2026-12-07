@@ -208,6 +208,55 @@ jobs:
           assert result["deposition_moves"].get(0, 0) > 0
           assert result["deposition_moves"].get(1, 0) > 0
           PY
+      - name: Probe native Anycubic ACE Pro four-tool real deposition
+        id: four-tools
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=/tmp/mv-cura/squashfs-root
+          scratch=/tmp/mv-cura/scratch-ace-four-tools
+          mkdir "$scratch"
+          cp slicer_worker/fixtures/tetrahedron.stl "$scratch/input.stl"
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("slicer_worker/fixtures/tetrahedron.stl").read_text()
+          root = Path("/tmp/mv-cura/scratch-ace-four-tools")
+          for index in range(1, 4):
+              output = []
+              for line in source.splitlines():
+                  words = line.split()
+                  if len(words) == 4 and words[0] == "vertex":
+                      output.append("      vertex " + str(float(words[1]) + 35 * index)
+                                    + " " + words[2] + " " + words[3])
+                  else:
+                      output.append(line)
+              (root / ("model_" + str(index) + ".stl")).write_text("\n".join(output) + "\n")
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          from slicer_worker.cura_manifest_builder import build_cura_staging_manifest
+          print(build_cura_staging_manifest(
+              Path("/tmp/mv-cura/squashfs-root"), version="5.14.0",
+              machine_id="anycubic_kobra3v2_ACE_PRO", machine_manifest=True))
+          PY
+          PYTHONPATH=. timeout 180s python3 -m slicer_worker.cura_acceptance \
+            --runtime "$root" --machine anycubic_kobra3v2_ACE_PRO \
+            --scratch "$scratch" --extruders 4 \
+            --extra-mesh model_1.stl:1 --extra-mesh model_2.stl:2 \
+            --extra-mesh model_3.stl:3 \
+            | tee /tmp/mv-cura/native-slice-four-tools.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
+          path = Path("/tmp/mv-cura/scratch-ace-four-tools/output.gcode")
+          evidence = inspect_cura_gcode_tools(path)
+          Path("/tmp/mv-cura/native-ace-tool-evidence.json").write_text(
+              json.dumps(evidence, sort_keys=True))
+          print("Native ACE four-tool evidence:", json.dumps(evidence, sort_keys=True))
+          assert all(evidence["deposition_moves"].get(i, 0) > 0 for i in range(4))
+          PY
       - name: Diagnose native CuraEngine settings if staged slice fails
         if: ${{ steps.actual-slice.outcome == 'failure' }}
         shell: bash
@@ -260,6 +309,8 @@ jobs:
             /tmp/mv-cura/native-slice-two-objects.json
             /tmp/mv-cura/native-slice-two-extruders.json
             /tmp/mv-cura/native-s5-tool-evidence.json
+            /tmp/mv-cura/native-slice-four-tools.json
+            /tmp/mv-cura/native-ace-tool-evidence.json
             /tmp/mv-cura/native-cli.log
           if-no-files-found: warn
           retention-days: 14
