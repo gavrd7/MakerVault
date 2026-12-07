@@ -141,3 +141,24 @@ class CuraOfficialStageTests(unittest.TestCase):
                 expected_appimage_sha256=self.digest, destination=self.target,
             )
         self.assertFalse(self.target.exists())
+
+    @patch("slicer_worker.cura_official_stage.subprocess.run")
+    @patch("slicer_worker.cura_official_stage.verify_official_cura_appimage")
+    def test_unused_internal_dangling_link_does_not_block_official_stage(
+            self, verify, execute):
+        verify.return_value = {"sha256": self.digest}
+
+        def official_extract(args, *, cwd, **kwargs):
+            self._extract_fixture(args, cwd=cwd, **kwargs)
+            (Path(cwd) / "squashfs-root" / "optional-link").symlink_to(
+                "unshipped-optional-component.so")
+            return subprocess.CompletedProcess(args, 0)
+
+        execute.side_effect = official_extract
+        root = prepare_official_cura_staging(
+            version="5.14.0", appimage=self.appimage,
+            signature=self.signature, trusted_keyring=self.keyring,
+            expected_appimage_sha256=self.digest, destination=self.target,
+        )
+        self.assertTrue((root / "CuraEngine").exists())
+        self.assertEqual(read_staged_cura_runtime(root).version, "5.14.0")
