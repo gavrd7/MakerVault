@@ -62,9 +62,18 @@ def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
         settings["wall_line_count"] = wall_count
     if supports is not None:
         settings["support_enable"] = supports
-    runtime = (read_staged_cura_runtime(Path(runtime_root))
-               if machine_id is None else
-               derive_cura_machine_contract(Path(runtime_root), machine_id))
+    root = Path(runtime_root)
+    if machine_id is None:
+        runtime = read_staged_cura_runtime(root)
+    elif (root / "source-receipt.json").is_file():
+        # A source-sealed official distribution must derive per-printer
+        # settings only from independently hashed release resources.
+        runtime = derive_cura_machine_contract(root, machine_id)
+    else:
+        # Backward-compatible manually reviewed operator fixtures have
+        # prebuilt, immutable per-printer manifests. This never grants
+        # eligibility in the qualified store or HTTP worker.
+        runtime = read_staged_cura_runtime(root, machine_id=machine_id)
     result = run_cura_offline(
         runtime.binary,
         Path(scratch_root),
