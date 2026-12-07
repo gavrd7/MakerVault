@@ -10,6 +10,7 @@ This entrypoint is NOT linked to MakerVault's HTTP worker or printer submission.
 """
 import argparse
 import json
+import math
 from pathlib import Path
 import re
 
@@ -20,7 +21,8 @@ from .cura_runner import run_cura_offline
 def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
                           layer_height=0.2, extruder_count=1, extra_models=(),
                           infill_density=None, wall_count=None, supports=None,
-                          mesh_settings=None, timeout_seconds=300):
+                          mesh_settings=None, tool_temperatures=None,
+                          tool_retractions=None, timeout_seconds=300):
     if (type(layer_height) not in (int, float) or
             not 0.04 <= layer_height <= 0.8):
         raise ValueError("Invalid Cura offline layer height.")
@@ -33,6 +35,24 @@ def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
         raise ValueError("Invalid Cura offline wall count.")
     if supports is not None and type(supports) is not bool:
         raise ValueError("Invalid Cura offline support selection.")
+    if type(extruder_count) is not int or not 1 <= extruder_count <= 16:
+        raise ValueError("Invalid Cura offline extruder count.")
+    # Preserve native tool identities from the shared material-slot selector.
+    scoped = {}
+    for values, key, minimum, maximum in (
+        (tool_temperatures, "material_print_temperature", 0, 450),
+        (tool_retractions, "retraction_amount", 0, 40),
+    ):
+        if values is None:
+            continue
+        if not isinstance(values, dict) or len(values) > extruder_count:
+            raise ValueError("Invalid Cura tool settings.")
+        for index, value in values.items():
+            if (type(index) is not int or not 0 <= index < extruder_count
+                    or type(value) not in (int, float)
+                    or not math.isfinite(value) or not minimum <= value <= maximum):
+                raise ValueError("Invalid Cura scoped tool setting.")
+            scoped.setdefault(index, {})[key] = value
     settings = {"layer_height": layer_height,
                 "machine_extruder_count": extruder_count}
     if infill_density is not None:
@@ -55,6 +75,7 @@ def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
         settings=settings,
         extruder_count=extruder_count, extra_models=extra_models,
         mesh_settings=mesh_settings,
+        extruder_settings=scoped,
         timeout_seconds=timeout_seconds,
     )
     # Report the staging slice and version, never grant production capability.
@@ -66,9 +87,30 @@ def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
         "candidate_only": True,
         "models": 1 + len(extra_models),
         "extruders": extruder_count,
+        "tool_settings": scoped,
         "controls": {key: value for key, value in settings.items()
                      if key != "machine_extruder_count"},
     }
+
+
+_TOOL_VALUE = re.compile(r"^([0-9]{1,2}):([0-9]+(?:\.[0-9]+)?)$")
+
+
+def _parse_tool_values(items, *, maximum):
+    """Parse repeated operator-only N:VALUE options into native tool slots."""
+    if not isinstance(items, list) or len(items) > 16:
+        raise ValueError("Too many Cura tool overrides.")
+    result = {}
+    for entry in items:
+        match = _TOOL_VALUE.fullmatch(entry) if isinstance(entry, str) else None
+        if match is None:
+            raise ValueError("Invalid Cura tool override.")
+        index = int(match.group(1))
+        value = float(match.group(2))
+        if index in result or index >= 16 or not 0 <= value <= maximum:
+            raise ValueError("Duplicate or unbounded Cura tool override.")
+        result[index] = value
+    return result
 
 
 _MESH_ASSIGNMENT = re.compile(r"^(model_[1-9][0-9]?\.stl):([0-9]{1,2})$")
@@ -113,6 +155,10 @@ def main(argv=None):
     parser.add_argument("--extruders", default=1, type=int)
     parser.add_argument("--infill-density", type=float)
     parser.add_argument("--wall-count", type=int)
+    parser.add_argument("--tool-temperature", action="append", default=[],
+                        help="Candidate-only logical tool index:temperature C")
+    parser.add_argument("--tool-retraction", action="append", default=[],
+                        help="Candidate-only logical tool index:retraction mm")
     parser.add_argument("--supports", choices=("on", "off"))
     parser.add_argument("--extra-mesh", action="append", default=[],
                         help="Additional staged model_N.stl:extruder assignment")
@@ -130,6 +176,8 @@ def main(argv=None):
         wall_count=arguments.wall_count,
         supports=None if arguments.supports is None else arguments.supports == "on",
         mesh_settings=_parse_native_mesh_roles(arguments.mesh_role),
+        tool_temperatures=_parse_tool_values(arguments.tool_temperature, maximum=450),
+        tool_retractions=_parse_tool_values(arguments.tool_retraction, maximum=40),
         timeout_seconds=arguments.timeout,
     )
     print(json.dumps(result, sort_keys=True))

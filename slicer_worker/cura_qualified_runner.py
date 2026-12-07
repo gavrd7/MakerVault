@@ -16,6 +16,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                extruder_count=1, extra_models=(),
                                infill_density=None, wall_count=None,
                                supports=None, mesh_settings=None,
+                               tool_temperatures=None, tool_retractions=None,
                                timeout_seconds=300):
     """Slice a candidate fixture only when the store passes source admission.
 
@@ -32,7 +33,10 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         layer_height=layer_height, extruder_count=extruder_count,
         extra_models=extra_models, infill_density=infill_density,
         wall_count=wall_count, supports=supports,
-        mesh_settings=mesh_settings, timeout_seconds=timeout_seconds,
+        mesh_settings=mesh_settings,
+        tool_temperatures=tool_temperatures,
+        tool_retractions=tool_retractions,
+        timeout_seconds=timeout_seconds,
     )
     # Re-admit the exact runtime after slicing: fail if any source resource,
     # executable, library, provenance or independent qualification changed.
