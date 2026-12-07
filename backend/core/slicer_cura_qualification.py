@@ -6,7 +6,8 @@ release assets; expressions and non-literal settings are reported unresolved.
 """
 from dataclasses import dataclass
 
-from .slicer_cura_definitions import CuraDefinitionError
+from .slicer_cura_definitions import CuraDefinitionError, resolve_machine_definition
+from .slicer_cura_artwork_source import resolve_verified_cura_artwork
 from .slicer_cura_resource_loader import read_verified_resource_bundle
 from .slicer_cura_resources import (
     inspect_resource_bundle, compatible_machine_quality_instances,
@@ -33,6 +34,8 @@ class CuraPrinterCandidate:
     literal_settings: dict
     unresolved_settings: tuple
     artwork: dict
+    verified_artwork_sources: dict
+    needs_procedural_artwork: bool
     status: str = "preview_only"
 
 
@@ -68,8 +71,10 @@ def inspect_verified_cura_printer(root, manifest, definition_id, *,
     preview = preview_literal_settings(
         definition_id, definitions, setting_keys, quality=selected,
     )
-    # The artwork resolver will separately bind image/mesh files to
-    # versioned hashes and MakerVault's shared cache when that adapter lands.
+    artwork = resolve_verified_cura_artwork(
+        resolve_machine_definition(definition_id, definitions).get("metadata", {}),
+        files, manifest,
+    )
     return CuraPrinterCandidate(
         definition_id=definition_id, name=machine.name,
         manufacturer=machine.manufacturer, extruders=extruders,
@@ -78,4 +83,11 @@ def inspect_verified_cura_printer(root, manifest, definition_id, *,
         literal_settings=dict(preview.settings),
         unresolved_settings=tuple(preview.unresolved),
         artwork=dict(machine.artwork),
+        verified_artwork_sources={
+            "texture": artwork.native_texture,
+            "texture_sha256": artwork.texture_sha256,
+            "mesh": artwork.native_mesh,
+            "mesh_sha256": artwork.mesh_sha256,
+        },
+        needs_procedural_artwork=artwork.fallback,
     )
