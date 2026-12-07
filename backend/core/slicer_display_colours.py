@@ -106,6 +106,9 @@ def apply_native_display_colour(raw, colour):
 
 
 def apply_job_palette(first, palette, colours):
+    expected = 1 if palette is None else len(palette)
+    if not expected or len(colours) != expected:
+        raise ValueError("Incomplete native display palette")
     if palette is None:
         return apply_native_display_colour(first, colours[0]), None
     updated = tuple(apply_native_display_colour(raw, colour)
