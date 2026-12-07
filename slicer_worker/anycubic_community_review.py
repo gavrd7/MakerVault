@@ -33,6 +33,7 @@ REVIEWED_SUITE_207 = {
     # All ten one-model colour/semantic/variable-layer fixture legs passed
     # independently of the known multi-object prime tower incompatibility.
     "anycubic-semantic-paint-combinations": True,
+    "anycubic-two-model-painted-seam-fuzzy": True,
     "anycubic-prime-tower-position": True,
     "anycubic-directional-flush": False,
     "anycubic-native-tower-flush": True,
@@ -80,6 +81,7 @@ def reviewed_community_offline_receipt(release, candidate, *, installed_launcher
     if (features["printer_submission"] != "not_tested"
             or features["combined_features"] != "failed"
             or features["semantic_paint_combinations"] != "passed"
+            or features["two_model_painted_semantics"] != "passed"
             or features["flush_volume_effect"] != "failed"
             or features["tower_flush_volume_effect"] != "passed"):
         raise ValueError("Anycubic offline review has unexpected feature scope.")

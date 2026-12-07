@@ -32,7 +32,8 @@ def anycubic_native_3mf_qualified(version, *, status=None, required_features=())
                 "colour_painting", "seam_painting", "support_painting", "independent_support_models",
                 "fuzzy_painting", "variable_layers", "positive_modifiers",
                 "negative_volumes", "combined_features",
-                "semantic_paint_combinations", "painted_negative_region",
+                "semantic_paint_combinations", "two_model_painted_semantics",
+                "painted_negative_region",
                 "painted_positive_region", "prime_tower_position",
                 "flush_volume_effect", "tower_flush_volume_effect", "printer_submission",
             })
@@ -158,7 +159,21 @@ def anycubic_requested_plate_features(objects):
             else:
                 flags.add("positive_modifiers")
     if len(flags) > 1:
-        if (len(objects) == 1 and frozenset(flags)
+        if (len(objects) == 2
+              and frozenset(flags) == frozenset(
+                  ("colour_painting", "seam_painting", "fuzzy_painting"))
+              and all((row.get("colour_paint") or {}).get("regions")
+                      and not row.get("modifier_volumes")
+                      and not row.get("process_overrides")
+                      and not (row.get("support_paint") or {}).get("regions")
+                      and not (row.get("variable_layer_profile") or {}).get("bands")
+                      for row in objects)
+              and bool((objects[0].get("seam_paint") or {}).get("regions"))
+              and not (objects[0].get("fuzzy_skin_paint") or {}).get("regions")
+              and bool((objects[1].get("fuzzy_skin_paint") or {}).get("regions"))
+              and not (objects[1].get("seam_paint") or {}).get("regions")):
+            flags.add("two_model_painted_semantics")
+        elif (len(objects) == 1 and frozenset(flags)
                 in PROVEN_SINGLE_MODEL_SEMANTIC_COMBINATIONS):
             flags.add("semantic_paint_combinations")
         elif (len(objects) == 1

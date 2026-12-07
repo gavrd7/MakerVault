@@ -45,6 +45,8 @@ SUITE_COVERAGE = {
     # distinct from independent multi-object prime-tower compatibility.
     "anycubic-semantic-paint-combinations": (
         "anycubicslicernext", ("semantic_paint_combinations",)),
+    "anycubic-two-model-painted-seam-fuzzy": (
+        "anycubicslicernext", ("two_model_painted_semantics",)),
     # These two effect-only suites run A/B native G-code audits, not
     # merely a configured process option or generated prime tower.
     "anycubic-prime-tower-position": (

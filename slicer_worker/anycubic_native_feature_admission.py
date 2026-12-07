@@ -79,8 +79,36 @@ def required_anycubic_native_features(project):
                     elif subtype == "modifier_part":
                         required.add("positive_modifiers")
             advanced = required - {"single_material_gcode", "multi_material_gcode"}
+            # Narrow actual four-material A/B: independent seam and fuzzy
+            # masks on separate colour-painted models, no variable layers,
+            # support, modifiers or per-object settings.
+            two_model_semantics = False
+            if (len(native_objects) == len(manifest_objects) == 2
+                    and not has_native_parts
+                    and "Metadata/layer_config_ranges.xml" not in names
+                    and advanced == {"colour_painting", "seam_painting", "fuzzy_painting"}):
+                first, second = native_objects
+                def painted(obj, key):
+                    return any(t.get(key) is not None
+                               for t in obj.iter(CORE_NS + "triangle"))
+                by_id = {o.get("id"): o for o in manifest_objects}
+                bare = all((len(list(by_id.get(obj.get("id"), []))) == 1
+                            and next(iter(by_id[obj.get("id")])).tag == "metadata"
+                            and next(iter(by_id[obj.get("id")])).get("key") == "extruder")
+                           for obj in native_objects)
+                two_model_semantics = (
+                    bare and painted(first, "paint_color")
+                    and painted(second, "paint_color")
+                    and painted(first, "paint_seam")
+                    and not painted(second, "paint_seam")
+                    and painted(second, "paint_fuzzy_skin")
+                    and not painted(first, "paint_fuzzy_skin")
+                    and not any(painted(obj, "paint_supports")
+                                for obj in native_objects))
             if len(advanced) > 1:
-                if (len(native_objects) == 1 and len(manifest_objects) == 1
+                if two_model_semantics:
+                    required.add("two_model_painted_semantics")
+                elif (len(native_objects) == 1 and len(manifest_objects) == 1
                         and not has_native_parts
                         and frozenset(advanced) in PROVEN_SINGLE_MODEL_SEMANTIC_COMBINATIONS):
                     required.add("semantic_paint_combinations")

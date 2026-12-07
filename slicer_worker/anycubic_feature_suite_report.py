@@ -18,6 +18,7 @@ SUITES = {
     "negative_volumes": "anycubic-painted-negative-cutout",
     "combined_features": "anycubic-combined-spatial-effects",
     "semantic_paint_combinations": "anycubic-semantic-paint-combinations",
+    "two_model_painted_semantics": "anycubic-two-model-painted-seam-fuzzy",
 }
 VERSION = re.compile(r"[0-9]+(?:\.[0-9]+){3}\Z")
 

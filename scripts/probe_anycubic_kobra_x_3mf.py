@@ -1657,6 +1657,10 @@ def main():
         semantic_paint_combinations=bool(len(proofs) == 10
                                          and all(value is True for value in proofs)
                                          and semantic_effects),
+        # Real four-tool G-code deposits on two separated source models:
+        # seam-painted first, fuzzy-painted second, ordinary tower enabled.
+        # Does not certify two-model independent variable-layer schedules.
+        two_model_painted_semantics=multi_paint.get((False, False, True)) is True,
     )
     feature_evidence = feature_report(
         version, **individual_features,
