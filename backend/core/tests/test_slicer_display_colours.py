@@ -87,3 +87,17 @@ class DisplayColourTests(TestCase):
         objects = [{"color": "#F2754E", "material_slot": {"slot_id": "gold"}}]
         self.assertEqual(resolve_job_colours(objects, slot_colours={"gold": "#FADD4D"}),
                          ("#FADD4D",))
+
+    def test_missing_native_colour_preserves_black_abs(self):
+        raw = b'{"filament_type":["ABS"],"filament_diameter":["1.75"],"nozzle_temperature":["260"]}'
+        result = json.loads(apply_native_display_colour(raw, "#000000"))
+        self.assertEqual(result.pop("default_filament_colour"), ["#000000"])
+        self.assertEqual(result, json.loads(raw))
+
+    def test_missing_colour_multiple_logical_tools(self):
+        raw = b'{"filament_type":["ABS"],"filament_diameter":["1.75"]}'
+        colours = ("#000000", "#FFFFFF", "#FADD4D", "#112233")
+        first, palette = apply_job_palette(raw, (raw,) * 4, colours)
+        self.assertEqual(first, palette[0])
+        self.assertEqual(tuple(json.loads(p)["default_filament_colour"][0]
+                               for p in palette), colours)
