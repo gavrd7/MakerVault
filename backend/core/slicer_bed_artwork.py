@@ -22,6 +22,8 @@ from django.core.files.storage import default_storage
 from .slicer_official_profiles import VENDORS as ORCA_VENDORS
 from .slicer_creality_official_profiles import VENDORS as CREALITY_VENDORS
 from .slicer_elegoo_official_profiles import SOURCE as ELEGOO_SOURCE, VENDORS as ELEGOO_VENDORS
+from .slicer_snapmaker_official_profiles import VENDORS as SNAPMAKER_VENDORS
+from .slicer_prusa_official_profiles import VENDORS as PRUSA_VENDORS, _native_sections
 from .slicer_official_release_resolver import resolve_official_release
 from .slicer_mesh import inspect_stl, MeshInspectionError
 from .slicer_profile_lineage import _inspect_source
@@ -38,9 +40,9 @@ SOURCES = {
     "orcaslicer": ("OrcaSlicer/OrcaSlicer", ORCA_VENDORS),
     "crealityprint": ("CrealityOfficial/CrealityPrint", CREALITY_VENDORS),
     "bambustudio": ("bambulab/BambuStudio", ("BBL",)),
-    "prusaslicer": ("prusa3d/PrusaSlicer", ("PrusaResearch",)),
+    "prusaslicer": ("prusa3d/PrusaSlicer", tuple(vendor for vendor in PRUSA_VENDORS if vendor != "PrusaResearchINDX")),
     "elegooslicer": (ELEGOO_SOURCE, ELEGOO_VENDORS),
-    "snapmakerorca": ("Snapmaker/OrcaSlicer", ("Snapmaker",)),
+    "snapmakerorca": ("Snapmaker/OrcaSlicer", SNAPMAKER_VENDORS),
 }
 _VERSION = re.compile(r"^v?([0-9]+(?:\.[0-9]+){1,3})$")
 _ASSET_PATH = re.compile(r"^(?:[A-Za-z0-9_ -]+/){0,2}[A-Za-z0-9][A-Za-z0-9_. -]{0,119}$")
@@ -60,9 +62,14 @@ def _owned_profile_data(profile):
         parser = ConfigParser(interpolation=None, strict=False, delimiters=("=",))
         parser.optionxform = str.lower
         try:
-            parser.read_string(raw.decode("utf-8-sig"))
+            text = raw.decode("utf-8-sig")
+            # Executable official imports are flattened INI, unlike older
+            # artwork-only model records that contain a [printer_model:*].
+            parser.read_string(text if text.lstrip().startswith("[") else "[preset]\n" + text)
         except (UnicodeDecodeError, ConfigError):
             raise SlicerProfileError("Prusa vendor bundle cannot be inspected.") from None
+        if parser.has_section("preset"):
+            return dict(parser.items("preset"))
         matches = []
         for section in parser.sections():
             if not section.startswith("printer_model:"):
@@ -78,8 +85,8 @@ def _owned_profile_data(profile):
         data = _check_orca_json(raw.decode("utf-8-sig"))
     except UnicodeDecodeError:
         raise SlicerProfileError("Native JSON is not UTF-8.") from None
-    if profile.engine == "bambustudio" and data.get("type") != "machine_model":
-        raise SlicerProfileError("A Bambu vendor machine-model record is required.")
+    if profile.engine == "bambustudio" and data.get("type") not in ("machine", "machine_model"):
+        raise SlicerProfileError("A Bambu machine or vendor machine-model record is required.")
     return data
 
 
@@ -126,19 +133,13 @@ def official_asset_source(profile, kind="texture"):
     if provider is None:
         return None
     source, vendors = provider
-    match = _VERSION.fullmatch(str(profile.engine_version or ""))
-    if not match:
+    try:
+        release = resolve_official_release(profile.engine, profile.engine_version)
+    except OfficialProfileError:
         return None
-    version = match.group(1)
-    ref = ("version_" if profile.engine == "prusaslicer" else "v") + version
-    if profile.engine == "elegooslicer":
-        try:
-            release = resolve_official_release(profile.engine, profile.engine_version)
-        except OfficialProfileError:
-            return None
-        if release.source != source:
-            return None
-        ref = release.ref
+    if release.source != source:
+        return None
+    ref = release.ref
     if profile.engine == "prusaslicer":
         provenance = re.fullmatch(
             re.escape(source) + "@" + re.escape(ref) +
@@ -153,35 +154,33 @@ def official_asset_source(profile, kind="texture"):
         )
     if not provenance or provenance.group(1) not in vendors:
         return None
+    vendor = provenance.group(1)
+    key = "bed_texture" if kind == "texture" else "bed_model"
     try:
-        if profile.engine == "orcaslicer":
+        if profile.engine in ("orcaslicer", "snapmakerorca"):
             data = _inspect_source(profile)
         elif profile.engine in ("crealityprint", "elegooslicer"):
             data = json.loads(resolved_native_profile(profile))
         else:
             data = _owned_profile_data(profile)
-    except (SlicerProfileError, ValueError, UnicodeDecodeError, OSError, AttributeError):
-        return None
-    key = "bed_texture" if kind == "texture" else "bed_model"
-    filename = data.get(key)
-    if not filename and data.get("inherits") and profile.engine == "orcaslicer":
-        try:
-            filename = json.loads(resolved_native_profile(profile)).get(key)
-        except (SlicerProfileError, ValueError, UnicodeDecodeError, OSError):
-            return None
-    if not filename and profile.engine in ("orcaslicer", "crealityprint", "bambustudio", "elegooslicer"):
+        if not data.get(key) and data.get("inherits") and profile.engine in ("orcaslicer", "snapmakerorca"):
+            data = {**data, **json.loads(resolved_native_profile(profile))}
+        filename = data.get(key)
         model = data.get("printer_model")
-        if isinstance(model, str) and 0 < len(model) <= 200:
-            model_data = _official_machine_model(source, ref, provenance.group(1), model)
+        if not filename and isinstance(model, str) and 0 < len(model) <= 200:
+            model_data = (_native_sections(vendor, release.version).get("printer_model:" + model)
+                          if profile.engine == "prusaslicer"
+                          else _official_machine_model(source, ref, vendor, model))
             if model_data is not None:
                 filename = model_data.get(key)
+    except (SlicerProfileError, OfficialProfileError, ValueError, UnicodeDecodeError, OSError, AttributeError):
+        return None
     extension = ".svg" if kind == "texture" else ".stl"
-    if kind == "texture" and profile.engine == "elegooslicer" and isinstance(filename, str) and filename.lower().endswith(".png"):
+    if kind == "texture" and isinstance(filename, str) and filename.lower().endswith(".png"):
         extension = ".png"
     if not isinstance(filename, str) or not _ASSET_PATH.fullmatch(filename) or not filename.lower().endswith(extension):
         return None
-    # No file paths, percent escapes, query strings, or user-provided hosts.
-    vendor = provenance.group(1)
+    # Only a bounded relative asset path under the approved release/vendor root.
     url = f"https://raw.githubusercontent.com/{source}/{ref}/resources/profiles/{vendor}/{filename}"
     digest = hashlib.sha256(url.encode("utf-8")).hexdigest()
     return url, f"slicer-reviewed-native-artwork/{digest}{extension}"
@@ -285,6 +284,18 @@ def official_artwork_source(profile):
 
 def official_bed_model_source(profile):
     return official_asset_source(profile, "model")
+
+
+def official_bed_model_origin(profile, source):
+    """Placement for a validated decorative asset, independent of the print origin."""
+    if profile.engine in {"crealityprint", "orcaslicer", "bambustudio"}:
+        # The upstream Bed3D implementations place local zero at the bed
+        # centre, except for legacy Bambu models named bbl-3dp-*. Preserve
+        # that exception even when those assets ship in another engine.
+        return "machine" if "bbl-3dp-" in source[0].rsplit("/", 1)[-1] else "center"
+    if profile.engine in {"prusaslicer", "snapmakerorca", "elegooslicer", "anycubicslicernext"}:
+        return "center"
+    return "machine"
 
 
 def _verify_svg(raw):

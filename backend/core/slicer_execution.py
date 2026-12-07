@@ -1215,6 +1215,10 @@ def process_queued_job(job_id):
         model = _read_owned_file(job.input_asset, job.owner_id, input_model_budget(), "Model")
         model_format = "stl"
         material_result = None
+        from .slicer_display_colours import (
+            apply_job_palette, loaded_slot_colours, resolve_loaded_job_palettes,
+        )
+        slot_colours = None
         prusa_placed_stl = False
         creality_placed_stl = False
         orca_streamed_plate = False
@@ -1343,8 +1347,10 @@ def process_queued_job(job_id):
                 stage = "preparing the native multi-filament test plate"
                 if job.engine == "crealityprint":
                     width, depth = trusted_plate_dimensions(job.printer_profile)
+                    slot_colours = loaded_slot_colours(job)
                     material_result = prepare_creality_positioned_project(
-                        job, source_models, bed_width=width, bed_depth=depth)
+                        job, source_models, bed_width=width, bed_depth=depth,
+                        slot_colours=slot_colours)
                     model = material_result["project_geometry"]
                     model_format = "3mf"
                 else:
@@ -1744,29 +1750,34 @@ def process_queued_job(job_id):
             profiles[1] = apply_creality_plate(
                 profiles[2], material_result["filament_profiles"][0],
                 job.plate, job.printer_profile)[1]
-        # Shared display-only palette, after native profile physics/bed
-        # assembly and before native 3MF packaging. All changes are job-local.
-        from .slicer_display_colours import resolve_loaded_job_colours, apply_job_palette
+        # Take one snapshot before the worker runs. Native metadata follows
+        # the material actually selected for this job, never the thumbnail.
+        if slot_colours is None:
+            slot_colours = loaded_slot_colours(job)
         if material_result is None:
-            display_colours = resolve_loaded_job_colours(job, plate)
-            profiles[1], _ = apply_job_palette(profiles[1], None, display_colours)
+            display_colours, physical_colours = resolve_loaded_job_palettes(
+                job, plate, slot_colours=slot_colours)
+            profiles[1], _ = apply_job_palette(profiles[1], None, physical_colours)
         else:
-            display_colours = resolve_loaded_job_colours(
+            display_colours, physical_colours = resolve_loaded_job_palettes(
                 job, plate, material_result["tool_bindings"],
-                len(material_result["filament_profiles"]))
+                len(material_result["filament_profiles"]), slot_colours=slot_colours)
             if material_result.get("tool_colours"):
+                fallback = material_result["tool_colours"]
                 display_colours = tuple(value or previous for value, previous in
-                                        zip(display_colours, material_result["tool_colours"]))
-                material_result["tool_colours"] = display_colours
+                                        zip(display_colours, fallback, strict=True))
+                physical_colours = tuple(value or previous for value, previous in
+                                         zip(physical_colours, fallback, strict=True))
+                material_result["tool_colours"] = physical_colours
             profiles[1], material_result["filament_profiles"] = apply_job_palette(
-                profiles[1], material_result["filament_profiles"], display_colours)
+                profiles[1], material_result["filament_profiles"], physical_colours)
         if material_result is not None and job.engine == "elegooslicer":
             stage = "mapping native Elegoo CANVAS material vectors"
             from .slicer_elegoo_adapter import prepare_canvas_process
             try:
                 profiles[2] = prepare_canvas_process(
                     profiles[0], profiles[2], material_result["filament_profiles"],
-                    display_colours)
+                    physical_colours)
                 if len(material_result["filament_profiles"]) == 4 and eligible_elegoo_colour_layers(
                         plate, version=job.engine_version, multimaterial=is_multi_test):
                     if str(json.loads(profiles[2]).get("enable_prime_tower")) != "0":
@@ -1820,7 +1831,11 @@ def process_queued_job(job_id):
                 colours = selected_bambu_tool_colours(
                     (job.settings or {}).get("plate_objects") or [],
                     material_result["tool_bindings"],
-                    len(material_result["filament_profiles"]))
+                    len(material_result["filament_profiles"]), slot_colours=slot_colours)
+                # Keep the resolved job palette authoritative; saved swatches
+                # are only a fallback for unresolved logical tools.
+                colours = tuple(resolved or fallback for resolved, fallback
+                                in zip(physical_colours, colours, strict=True))
                 model = add_bambu_project_settings(
                     model, printer=profiles[0], process=profiles[2],
                     filaments=material_result["filament_profiles"],
@@ -1840,7 +1855,7 @@ def process_queued_job(job_id):
                 model = add_snapmaker_painted_components(
                     model, printer=profiles[0], process=profiles[2],
                     filaments=material_result["filament_profiles"],
-                    colours=display_colours)
+                    colours=physical_colours)
             except (SlicerProfileError,ValueError,TypeError) as exc:
                 raise SlicerExecutionError(
                     "Snapmaker painted project could not map owned native components: "
@@ -2237,6 +2252,10 @@ def process_queued_job(job_id):
                     "Prusa multi-object fuzzy skin G-code did not preserve "
                     "the selected painted model and smooth neighbour."
                 ) from exc
+        # Some native engines emit a preset default despite the job palette.
+        # Correct declared metadata only, using the pre-slice snapshot.
+        from .slicer_display_colours import preserve_generated_filament_colours
+        output = preserve_generated_filament_colours(output, physical_colours)
         stage = "validating and storing generated G-code"
         mesh_pngs = None
         try:

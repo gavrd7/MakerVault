@@ -122,3 +122,33 @@ class BambuNativeProjectVectorTests(TestCase):
                          ("#FF0000","#0000FF"))
         with self.assertRaises(SlicerProfileError):
             selected_bambu_tool_colours(models, {"a":0,"b":0}, 2)
+
+    def test_known_bay_colour_takes_precedence_over_conflicting_model_swatches(self):
+        models = [
+            {"material_slot": {"slot_id": "bay-4"}, "color": "#F2754E"},
+            {"material_slot": {"slot_id": "bay-4"}, "color": "#FF0000"},
+            {"material_slot": {"slot_id": "bay-1"}, "color": "#FADD4D"},
+        ]
+        bindings = {"bay-4": 0, "bay-1": 1}
+        colours = selected_bambu_tool_colours(
+            models, bindings, 2, slot_colours={"bay-4": "#000000"})
+        self.assertEqual(colours, ("#000000", "#FADD4D"))
+        project = add_bambu_project_settings(
+            self._base_project(), printer=self.printer, process=self.process,
+            filaments=[self.filament, self.filament], tool_colours=colours)
+        with zipfile.ZipFile(io.BytesIO(project)) as archive:
+            native = json.loads(archive.read("Metadata/project_settings.config"))
+        self.assertEqual(native["filament_colour"], ["#000000", "#FADD4D"])
+        for loaded in ({}, {"bay-1": "#000000"}, {"bay-4": "not-a-colour"}):
+            with self.subTest(loaded=loaded), self.assertRaisesRegex(
+                    SlicerProfileError, "conflicting model colours"):
+                selected_bambu_tool_colours(models, bindings, 2, slot_colours=loaded)
+
+    def test_known_bay_colour_is_used_for_paint_only_tool(self):
+        models = [{
+            "material_slot": {"slot_id": "bay-1"}, "color": "#FADD4D",
+            "colour_paint": {"palette": [{"slot_id": "bay-4", "color": "#F2754E"}]},
+        }]
+        self.assertEqual(selected_bambu_tool_colours(
+            models, {"bay-4": 0, "bay-1": 1}, 2,
+            slot_colours={"bay-4": "#000000"}), ("#000000", "#FADD4D"))

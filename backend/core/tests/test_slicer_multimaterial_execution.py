@@ -257,3 +257,54 @@ class MultiMaterialPreflightTests(SimpleTestCase):
         self.settings["plate_objects"] = [self.settings["plate_objects"][1]]
         with self.assertRaisesRegex(MaterialRoutingError, "between two and sixteen"):
             plan_native_multimaterial(self.job)
+
+    def test_creality_painted_project_uses_bound_bay_over_conflicting_saved_colours(self):
+        import io
+        import zipfile
+        from defusedxml import ElementTree
+
+        from core.slicer_creality_project import build_creality_positioned_plate
+        from core.slicer_multimaterial_execution import prepare_creality_positioned_project
+        from core.slicer_plate_3mf import NS, _triangles
+        from core.tests.test_slicer_colour_native_3mf import fixture_paint, PRINTER_ID
+
+        self.job.engine = "crealityprint"
+        self.job.printer_id = PRINTER_ID
+        raw, painting = fixture_paint()
+        triangles = list(_triangles(raw))
+        lower = [min(v[axis] for tri in triangles for v in tri) for axis in range(3)]
+        upper = [max(v[axis] for tri in triangles for v in tri) for axis in range(3)]
+        origin = ((lower[0] + upper[0]) / 2, (lower[1] + upper[1]) / 2, lower[2])
+        local_face = [[v[axis] - origin[axis] for axis in range(3)] for v in triangles[1]]
+        painting["palette"][0]["color"] = "#FF0000"
+        painting["palette"][2]["color"] = "#FADD4D"
+        painting["regions"].append({"slot": 0, "patches": [
+            {"face": 1, "polygon": local_face},
+        ]})
+        base = {"printer_id": PRINTER_ID, "slot_id": "bay-1", "slot_index": 0}
+        row = {"color": "#F2754E", "material_slot": base, "colour_paint": painting,
+               "x_mm": 0, "y_mm": 0, "rotation_deg": 0, "scale_percent": 100}
+        self.job.settings["plate_objects"] = [row]
+        bindings = {"bay-1": 0, "bay-3": 1}
+        with (
+            patch("core.slicer_multimaterial_execution.plan_native_multimaterial",
+                  return_value=("single_nozzle_changer", bindings, self.presets)),
+            patch("core.slicer_multimaterial_execution._require_creality_two_material_single_nozzle"),
+            patch("core.slicer_creality_project.build_creality_positioned_plate",
+                  wraps=build_creality_positioned_plate) as build,
+        ):
+            def prepare(slot_colours):
+                return prepare_creality_positioned_project(
+                    self.job, [(row, raw)], bed_width=260, bed_depth=260,
+                    slot_colours=slot_colours)
+            with self.assertRaisesRegex(MaterialRoutingError, "swatches conflict"):
+                prepare({"bay-3": "#000000"})
+            build.assert_not_called()
+            result = prepare({"bay-1": "#000000"})
+            self.assertEqual(result["tool_colours"], ("#000000", "#FADD4D"))
+            self.assertEqual(result["tool_bindings"], bindings)
+            self.assertEqual(build.call_args.kwargs["colour_tool_maps"], ({0: 0, 2: 1},))
+        with zipfile.ZipFile(io.BytesIO(result["project_geometry"])) as archive:
+            model = ElementTree.fromstring(archive.read("3D/3dmodel.model"))
+        self.assertTrue(any(face.get("paint_color") == "8"
+                            for face in model.findall(f".//{{{NS}}}triangle")))

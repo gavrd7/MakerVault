@@ -50,15 +50,15 @@ Each part of that workflow can be used on its own, but the connections are what 
 
 **OrcaSlicer · Creality Print · Bambu Studio · PrusaSlicer · Snapmaker Orca · Elegoo Slicer · Anycubic Slicer Next**
 
-The workbench includes model placement and transforms, colour, seam, support and fuzzy-skin painting, modifiers, variable layer heights and multi-material preparation where supported by the selected engine and profile. Native printer, process and filament profiles and bed artwork are discovered from each installed engine; MakerVault uses a procedural bed when native artwork is unavailable. Engine versions can be installed, selected and managed separately.
+The workbench includes model placement and transforms, colour, seam, support and fuzzy-skin painting, modifiers, variable layer heights and multi-material preparation where supported by the selected engine and profile. Choose native printer, process and filament profiles for the active engine, or find an official filament profile directly from a loaded slot. The same MakerVault build plate sits under manufacturer artwork whichever engine you use. When no matching artwork is available, the plate uses MakerVault’s own design. Engine versions can be installed, selected and managed separately.
 
-**New in v1.7.7:** Anycubic Slicer Next joins the shared workspace for independently qualified **offline** native slicing. The engine manager prefers the official Linux distribution and may offer separately identified, checksum-reviewed community packages when necessary. Some advanced combinations and manual flushing behaviours remain restricted by the selected native binary; physical Anycubic printer and ACE feeder operation is **not** yet validated. See the [Anycubic release guide](docs/V1_7_7_RELEASE_GUIDE.md) and the [slicer usage guide](docs/guide/3d-printing/slicer.md).
+Anycubic Slicer Next supports verified offline slicing. The engine manager prefers the official Linux distribution and may offer separately identified, checksum-reviewed community packages. See the [Anycubic guide](docs/V1_7_7_RELEASE_GUIDE.md) for native restrictions and hardware validation status.
 
 Printer connectivity and advanced combinations depend on the engine, printer and firmware; software validation does not guarantee hardware compatibility. The [MakerVault Slicer guide](https://gavrd7.github.io/MakerVault-docs/slicer/) explains setup, profiles and supported workflows, with more detailed [compatibility and validation notes](docs/guide/3d-printing/slicer.md).
 
 ## Get started
 
-Application version: v1.7.7. See the [changelog](CHANGELOG.md) for release history.
+Application version: v1.7.8. See the [changelog](CHANGELOG.md) for release history.
 
 MakerVault is designed to be self-hosted with Docker Compose. Its standard deployment uses the application, MakerVault Slicer, PostgreSQL and Redis.
 

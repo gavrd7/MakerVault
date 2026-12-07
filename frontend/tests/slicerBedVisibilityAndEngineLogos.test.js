@@ -10,14 +10,13 @@ const editor = read("components/SlicerPlateEditor.jsx");
 const chooser = read("components/SlicerEngineChoices.jsx");
 const styles = read("styles.css");
 
-test("underside build plate visibility applies to native and procedural bed geometry", () => {
+test("underside visibility applies to the sheet, body and rim of the shared plate", () => {
   assert.match(editor, /const \[undersidePlateMode, setUndersidePlateMode\]/);
   assert.match(editor, /under(s|S)idePlateModeRef\.current/);
   assert.match(editor, /camera\.position\.z < -0\.5/);
   assert.match(editor, /setMaterials\(bed, 0\.22\)/);
   assert.match(editor, /setMaterials\(plateBody, 0\.12\)/);
   assert.match(editor, /setMaterials\(plateRim, 0\.18\)/);
-  assert.match(editor, /if \(nativeBedMesh\) setMaterials\(nativeBedMesh, 0\.12\)/);
   assert.match(editor, /material\.depthWrite = !translucent/);
   assert.match(editor, /updateBedAppearance\(\)/);
   assert.match(editor, /map: bedTexture, side: THREE\.DoubleSide/);
