@@ -55,3 +55,38 @@ class CuraCLIPlanTests(SimpleTestCase):
                 build_cura_cli_plan(
                     definition=definition, meshes=[CuraMesh("model.stl")], output=output
                 )
+
+    def test_distinct_global_extruder_and_model_scopes(self):
+        args = build_cura_cli_plan(
+            definition="printer.def.json",
+            meshes=[
+                CuraMesh("first.stl", 0, {"infill_sparse_density": 20}),
+                CuraMesh("second.stl", 1, {"infill_sparse_density": 50}),
+            ],
+            output="result.gcode",
+            settings={"layer_height": 0.2},
+            extruder_count=2,
+            extruder_settings={
+                0: {"material_print_temperature": 210},
+                1: {"material_print_temperature": 220},
+            },
+        )
+        self.assertEqual(
+            args,
+            ("slice", "-j", "definitions/printer.def.json",
+             "-s", "layer_height=0.2",
+             "-e0", "-s", "material_print_temperature=210",
+             "-e1", "-s", "material_print_temperature=220",
+             "-e0", "-l", "models/first.stl", "-s", "infill_sparse_density=20",
+             "-e1", "-l", "models/second.stl", "-s", "infill_sparse_density=50",
+             "-o", "output/result.gcode"),
+        )
+
+    def test_invalid_extruder_settings_fail_closed(self):
+        for invalid in ({2: {"speed_print": 50}}, {"0": {"speed_print": 50}},
+                        {True: {"speed_print": 50}}, {0: {"machine_start_gcode": "G28"}}):
+            with self.subTest(invalid=invalid), self.assertRaises(CuraCLIError):
+                build_cura_cli_plan(
+                    definition="printer.def.json", meshes=[CuraMesh("model.stl")],
+                    output="result.gcode", extruder_count=2, extruder_settings=invalid,
+                )
