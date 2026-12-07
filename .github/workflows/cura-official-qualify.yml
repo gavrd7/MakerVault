@@ -135,6 +135,29 @@ jobs:
                     candidate.extruders, candidate.status,
                     candidate.needs_procedural_artwork)
               assert candidate.status == "preview_only"
+          ender = inspect_cura_installed_printer(
+              root, environ["CURA_VERSION"], "creality_ender3",
+          )
+          assert ender.compatible_quality_paths
+          selected_quality = sorted(ender.compatible_quality_paths)[0]
+          quality = inspect_cura_installed_printer(
+              root, environ["CURA_VERSION"], "creality_ender3",
+              quality_path=selected_quality,
+          )
+          assert quality.quality_path == selected_quality
+          print("Signed Cura Ender quality:", selected_quality,
+                "literal controls", sorted(quality.literal_settings),
+                "unresolved", quality.unresolved_settings)
+          material_path = sorted(result.material_candidates)[0]
+          material = inspect_cura_installed_printer(
+              root, environ["CURA_VERSION"], "creality_ender3",
+              material_path=material_path,
+          )
+          assert material.material_preview["path"] == material_path
+          assert material.literal_settings == ender.literal_settings
+          print("Signed Cura material preview:", material_path,
+                material.material_preview["status"],
+                "exact_machine_match", material.material_preview["exact_machine_match"])
           PY
       - name: Inspect signed bundled ELF loader and shared libraries
         shell: bash
