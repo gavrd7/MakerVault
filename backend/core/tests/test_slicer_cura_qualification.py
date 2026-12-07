@@ -122,3 +122,31 @@ class CuraQualificationTests(SimpleTestCase):
             candidate.verified_artwork_sources["mesh_sha256"],
             sha256(mesh).hexdigest(),
         )
+
+    def test_pinned_material_preview_does_not_override_slice_settings(self):
+        material_path = "materials/generic_pla.xml.fdm_material"
+        material = (
+            b'<fdmmaterial xmlns="http://www.ultimaker.com/material">'
+            b'<metadata><GUID>material-pla-test</GUID></metadata>'
+            b'<properties><diameter>1.75</diameter></properties>'
+            b'<settings><setting key="print temperature">205</setting>'
+            b'<machine><machine_identifier manufacturer="Creality" product="Ender-3"/>'
+            b'<setting key="heated bed temperature">55</setting></machine>'
+            b'</settings></fdmmaterial>'
+        )
+        (self.root / "materials").mkdir(exist_ok=True)
+        (self.root / material_path).write_bytes(material)
+        self.manifest[material_path] = sha256(material).hexdigest()
+        result = self._inspect(material_path=material_path)
+        self.assertEqual(result.status, "preview_only")
+        self.assertEqual(result.material_preview["identity"], "material-pla-test")
+        self.assertTrue(result.material_preview["exact_machine_match"])
+        self.assertEqual(result.material_preview["machine_values"]["material_bed_temperature"], 55)
+        self.assertEqual(result.material_preview["generic_values"]["material_diameter"], 1.75)
+        self.assertNotIn("material_print_temperature", result.literal_settings)
+
+    def test_unverified_material_path_cannot_be_selected(self):
+        with self.assertRaises(CuraDefinitionError):
+            self._inspect(material_path="materials/unreviewed.xml.fdm_material")
+        with self.assertRaises(CuraDefinitionError):
+            self._inspect(material_path="../materials/pla.xml.fdm_material")
