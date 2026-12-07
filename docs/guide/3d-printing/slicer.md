@@ -1,6 +1,6 @@
 # MakerVault Slicer
 
-MakerVault Slicer provides a browser-based preparation, slicing and G-code review workspace in your self-hosted MakerVault installation. **MakerVault v1.7.7 includes OrcaSlicer, Creality Print, Bambu Studio, PrusaSlicer, Snapmaker Orca, Elegoo Slicer and Anycubic Slicer Next**, all installed independently through the same verified native engine manager. You can choose an engine without changing the printer's manufacturer: a Creality printer, for example, can use a compatible native profile in more than one engine.
+MakerVault Slicer provides a browser-based preparation, slicing and G-code review workspace in your self-hosted MakerVault installation. **MakerVault includes OrcaSlicer, Creality Print, Bambu Studio, PrusaSlicer, Snapmaker Orca, Elegoo Slicer and Anycubic Slicer Next**, all installed independently through the same verified native engine manager. You can choose an engine without changing the printer's manufacturer: a Creality printer, for example, can use a compatible native profile in more than one engine.
 
 The slicer is **optional to deploy**, but it is part of MakerVault's feature set. Printer inventory, filament and spools, live monitoring, saved G-code and print submission remain available even when the worker is not installed.
 
@@ -8,9 +8,9 @@ For the basic host installation see [Install MakerVault](../getting-started/inst
 
 ## Platform compatibility
 
-**The published MakerVault Slicer container supports Linux AMD64 (x86-64) only for v1.7.7.** This refers to the Linux container architecture, not necessarily the host operating system. It can run on x86-64 Linux and on x86-64 Windows or Intel macOS hosts using Docker Desktop with Linux containers (subject to host validation). Native Windows/macOS slicer container images are not provided.
+**The published MakerVault Slicer container supports Linux AMD64 (x86-64) only.** This refers to the Linux container architecture, not necessarily the host operating system. It can run on x86-64 Linux and on x86-64 Windows or Intel macOS hosts using Docker Desktop with Linux containers (subject to host validation). Native Windows/macOS slicer container images are not provided.
 
-**ARM64 is not a supported native slicer architecture for v1.7.7**, including ARM64 Linux servers, Raspberry Pi and Apple Silicon. Docker emulation is not a tested or supported workaround. The **main MakerVault application image** is published for both AMD64 and ARM64, but an ARM64 host cannot run the complete default four-container stack natively while the slicer remains AMD64-only. For ARM64 deployments, the slicer must be excluded or run on a separate compatible AMD64 machine; this release does not provide a tested, supported ARM64-only Compose procedure. Other MakerVault features do not depend on successful slicer startup.
+**ARM64 is not a supported native slicer architecture**, including ARM64 Linux servers, Raspberry Pi and Apple Silicon. Docker emulation is not a tested or supported workaround. The **main MakerVault application image** is published for both AMD64 and ARM64, but an ARM64 host cannot run the complete default four-container stack natively while the slicer remains AMD64-only. For ARM64 deployments, the slicer must be excluded or run on a separate compatible AMD64 machine; this release does not provide a tested, supported ARM64-only Compose procedure. Other MakerVault features do not depend on successful slicer startup.
 
 Native ARM64 slicer support may be added in a later release only after verified engine binaries and integration tests are available.
 
@@ -26,6 +26,10 @@ The engine manager discovers upstream releases in the background and coalesces c
 
 Engine installation, activation and removal refresh active versions, capabilities and saved profiles. Official profile search suggests a matching native machine, hides internal parent presets while resolving their inheritance, and prefills the editable printer model filter for filament searches. Generic searches genuine upstream presets.
 
+For a loaded filament without an assigned profile, select **Find official profiles** in the slot list or open the slot’s **Profile** dialog. Search uses the active engine and version. Review the results before choosing **Import & assign**.
+
+When mapping filaments to a Creality CFS, MakerVault suggests a bay only if the job’s material and colour uniquely match a fresh reading from the printer. Review any unassigned bays manually. Re-slice older affected jobs to regenerate the colour metadata; saved G-code is not changed by an upgrade.
+
 Native adapters are shared across compatible installed releases. Exact binary and profile identity, native feature constraints and per-job output audits still apply; evidence from an earlier release is not proof of hardware or later-release compatibility.
 
 ## Anycubic Slicer Next (v1.7.7)
@@ -37,7 +41,7 @@ Anycubic Slicer Next is available in the same engine manager and **Prepare** wor
 1. Open the slicer engine manager, locate **Anycubic Slicer Next**, and inspect the available releases and their **source labels**.
 2. Prefer the publisher's official Ubuntu DEB when verified and available. If the official distribution is unreachable, a separately identified and **pre-reviewed community AppImage** version may be offered.
 3. Install an approved version and select it explicitly. Previously installed engine versions remain available; a different source or newly released version does not inherit old approvals. No arbitrary AppImage or unreviewed download may be added merely because it is newer.
-4. Use native printer, process and filament profiles discovered from the installed engine. Its compatible PNG bed texture and STL bed geometry are shown when valid; missing assets fall back to MakerVault's normal procedural plate.
+4. Use native printer, process and filament profiles discovered from the installed engine. Compatible manufacturer artwork is shown on MakerVault’s standard 3D build plate. If no matching artwork is available, MakerVault shows its own plate design.
 
 The independent community release reviewed for initial software acceptance was **MineTech13 Anycubic Slicer Next 2.0.0.7**. It is not represented as an official Anycubic-signed binary. A successful download, installation or startup alone does not qualify painting or advanced slicing; MakerVault checks native feature receipts for the exact installed executable and validates each job before preserving its G-code.
 
@@ -102,7 +106,7 @@ sudo docker compose up -d
 sudo docker compose ps
 ```
 
-**Important:** The release workflow publishes the separate combined GHCR slicer image before the main image, and bakes the reviewed slicer digest into the main application image. The slicer still requires verified native engine identities; it cannot be deployed securely with placeholder tokens or example checksums. The old standalone staging and production Compose overlays have been retired; existing staging operators must review their private settings and volumes before switching to this one-file deployment. Use the release-matched combined `makervault-slicer:1.7.7` image; the older `0.1.0` image is incompatible. No manual slicer-image publishing or digest copy/paste is needed for normal installations. Do not substitute the older image or build one locally as part of routine installation.
+**Important:** The release workflow publishes the separate combined GHCR slicer image before the main image, and bakes the reviewed slicer digest into the main application image. The slicer still requires verified native engine identities; it cannot be deployed securely with placeholder tokens or example checksums. The old standalone staging and production Compose overlays have been retired; existing staging operators must review their private settings and volumes before switching to this one-file deployment. Use the release-matched combined slicer image (for example, `makervault-slicer:1.7.8`); the older `0.1.0` image is incompatible. No manual slicer-image publishing or digest copy/paste is needed for normal installations. Do not substitute the older image or build one locally as part of routine installation.
 
 ### Choose where slicer engines are stored
 
