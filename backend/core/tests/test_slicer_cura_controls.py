@@ -28,3 +28,27 @@ class CuraControlTests(SimpleTestCase):
 
     def test_unknown_tool_explicitly_unmapped(self):
         self.assertEqual(describe_cura_control("unsupported_tool")["status"], "unmapped")
+
+    def test_cura_514_native_mesh_modifier_protocols(self):
+        for control, native_key in (
+            ("support_blocker", "anti_overhang_mesh"),
+            ("infill_modifier", "infill_mesh"),
+            ("negative_volume", "cutting_mesh"),
+        ):
+            with self.subTest(control=control):
+                candidate = describe_cura_control(control, [native_key])
+                self.assertEqual(candidate["status"], "candidate")
+                self.assertTrue(candidate["present"])
+                self.assertEqual(candidate["transport"], "arcus_nonprinting_mesh")
+
+    def test_cura_514_uv_paint_uses_arcus_not_plain_cli_settings(self):
+        for control, mode in (
+            ("colour_paint", "extruder"),
+            ("support_paint", "support"),
+            ("seam_paint", "seam"),
+        ):
+            with self.subTest(control=control):
+                candidate = describe_cura_control(control)
+                self.assertEqual(candidate["status"], "candidate")
+                self.assertEqual(candidate["transport"], "arcus_uv_texture_" + mode)
+                self.assertFalse(candidate["present"])
