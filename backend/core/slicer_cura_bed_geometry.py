@@ -109,20 +109,32 @@ def _three_mf(raw):
     vertices = 0
     faces = 0
     for mesh in root.iter(_CORE + "mesh"):
-        for vertex in mesh.iter(_CORE + "vertex"):
+        vertex_block = mesh.find(_CORE + "vertices")
+        triangle_block = mesh.find(_CORE + "triangles")
+        if vertex_block is None or triangle_block is None:
+            raise MeshInspectionError("Cura bed 3MF mesh is incomplete.")
+        local_vertices = 0
+        for vertex in vertex_block.findall(_CORE + "vertex"):
             for axis in ("x", "y", "z"):
                 _finite_number(vertex.get(axis))
+            local_vertices += 1
             vertices += 1
             if vertices > MAX_GEOMETRY_ELEMENTS:
                 raise MeshInspectionError("Cura bed 3MF has too many vertices.")
-        for triangle in mesh.iter(_CORE + "triangle"):
+        local_faces = 0
+        for triangle in triangle_block.findall(_CORE + "triangle"):
             for key in ("v1", "v2", "v3"):
                 val = triangle.get(key)
-                if not isinstance(val, str) or not val.isdecimal() or int(val) >= vertices:
+                if (not isinstance(val, str) or
+                        not re.fullmatch(r"[0-9]{1,8}", val) or
+                        int(val) >= local_vertices):
                     raise MeshInspectionError("Cura bed 3MF triangle index invalid.")
             faces += 1
+            local_faces += 1
             if faces > MAX_GEOMETRY_ELEMENTS:
                 raise MeshInspectionError("Cura bed 3MF has too many triangles.")
+        if not local_vertices or not local_faces:
+            raise MeshInspectionError("Cura bed 3MF mesh contains no triangle geometry.")
     if not vertices or not faces:
         raise MeshInspectionError("Cura bed 3MF has no triangle geometry.")
     return {"format": "3mf", "vertices": vertices, "faces": faces}
