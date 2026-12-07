@@ -17,7 +17,6 @@ on:
       - "slicer_worker/engine_store_admin.py"
       - "scripts/install_slicer_staging.py"
       - "docker-compose.yml"
-      - ".github/workflows/slicer-combined-smoke.yml"
   push:
     branches: [main]
   release:
