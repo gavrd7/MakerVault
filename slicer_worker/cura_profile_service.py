@@ -69,6 +69,7 @@ def _index_machine(runtime, manifest, machine_id, parsed, resolved):
         "definition_id": machine_id, "name": name,
         "manufacturer": manufacturer,
         "version": runtime.name, "status": "preview_only",
+        "_visible": metadata.get("visible") is True,
     }
     trains = metadata.get("machine_extruder_trains", {})
     if not isinstance(trains, dict) or len(trains) > 32:
@@ -121,16 +122,10 @@ def read_installed_cura_profiles(engine_store, payload):
                 machine = _index_machine(runtime, manifest, machine_id, parsed, resolved)
                 if machine_id == "fdmprinter":
                     continue
-                # Resolve visible metadata directly from the leaf and parent
-                # chain. An inherited visible=False remains hidden.
-                leaf = parsed[machine_id]
-                # A machine with explicit false is never published; a machine
-                # with missing visible is retained as candidate only when
-                # its nearest visible ancestor explicitly enables discovery.
-                vis = leaf.get("metadata", {}).get("visible")
-                if vis is not True:
-                    continue
-                entries.append(machine)
+                # Cura visibility is inherited, not only leaf-declared.
+                if machine["_visible"]:
+                    entries.append({key: value for key, value in machine.items()
+                                    if key != "_visible"})
         field = "definition_id"
     else:
         prefix = "materials/" if kind == "materials" else (
