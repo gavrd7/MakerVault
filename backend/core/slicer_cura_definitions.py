@@ -10,6 +10,7 @@ import re
 MAX_DEFINITION_BYTES = 1024 * 1024
 MAX_INHERITANCE_DEPTH = 12
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")
+_SAFE_ART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_. +()\-]{0,119}$")
 
 
 class CuraDefinitionError(ValueError):
@@ -92,9 +93,9 @@ def machine_artwork_names(resolved):
             continue
         if (not isinstance(candidate, str) or len(candidate) > 120
                 or "/" in candidate or "\\" in candidate or ".." in candidate
-                or not _SAFE_ID.fullmatch(candidate)):
+                or not _SAFE_ART.fullmatch(candidate)):
             raise CuraDefinitionError("Unsafe Cura artwork resource name.")
-        if key == "platform" and not candidate.lower().endswith((".stl", ".obj")):
+        if key == "platform" and not candidate.lower().endswith((".stl", ".obj", ".3mf")):
             raise CuraDefinitionError("Unsupported Cura platform geometry extension.")
         if key == "platform_texture" and not candidate.lower().endswith((".png", ".jpg", ".jpeg")):
             raise CuraDefinitionError("Unsupported Cura platform texture extension.")
