@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nativeBedArtworkId, normalizePrinterArtworkName, loadPreferredBedArtwork } from "../src/components/slicerNativePlateMatcher.js";
+import { nativeBedArtworkId, normalizePrinterArtworkName, loadPreferredBedArtwork, nativeBedMeshPosition } from "../src/components/slicerNativePlateMatcher.js";
 import fs from "node:fs";
 
 test("Combo is a removable whole-word descriptor in any position", () => {
@@ -130,4 +130,19 @@ test("matching bundled art is used only after missing native artwork, independen
   assert.equal(await loadPreferredBedArtwork(null, null, load), null);
   assert.equal(await loadPreferredBedArtwork("native", "k2", load, AbortSignal.abort()), null);
   assert.deepEqual(calls, []);
+});
+
+test("Creality K2 native STL stays under the centred printable area", () => {
+  // Measured bounds of the official 7.3.1 K2 model. Its front tabs extend
+  // beyond -130 mm, but the XY reference is still the bed centre.
+  const mesh = { min: [-139.05, -156.2325], max: [139.05, 138.2325, -2.35] };
+  const [x, y, z] = nativeBedMeshPosition("center", 130, 130, mesh.max[2]);
+  assert.deepEqual([x, y], [0, 0]);
+  for (const axis of [0, 1]) {
+    assert.ok(mesh.min[axis] <= -130 && mesh.max[axis] >= 130);
+  }
+  assert.ok(Math.abs(mesh.max[2] + z + 0.55) < 1e-9);
+  assert.deepEqual(nativeBedMeshPosition("machine", 128, 128, 0), [-128, -128, -0.55]);
+  const editor = fs.readFileSync(new URL("../src/components/SlicerPlateEditor.jsx", import.meta.url), "utf8");
+  assert.match(editor, /nativeBedMesh\.position\.set\(\.\.\.nativeBedMeshPosition\(/);
 });

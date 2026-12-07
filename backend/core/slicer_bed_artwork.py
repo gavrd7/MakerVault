@@ -286,6 +286,18 @@ def official_bed_model_source(profile):
     return official_asset_source(profile, "model")
 
 
+def official_bed_model_origin(profile, source):
+    """Placement for a validated decorative asset, independent of the print origin."""
+    if profile.engine in {"crealityprint", "orcaslicer", "bambustudio"}:
+        # The upstream Bed3D implementations place local zero at the bed
+        # centre, except for legacy Bambu models named bbl-3dp-*. Preserve
+        # that exception even when those assets ship in another engine.
+        return "machine" if "bbl-3dp-" in source[0].rsplit("/", 1)[-1] else "center"
+    if profile.engine in {"prusaslicer", "snapmakerorca", "elegooslicer", "anycubicslicernext"}:
+        return "center"
+    return "machine"
+
+
 def _verify_svg(raw):
     if not raw or len(raw) > MAX_ARTWORK_BYTES:
         raise ValueError("Native SVG artwork has an invalid size.")

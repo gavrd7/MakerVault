@@ -13,7 +13,7 @@ import { plateExtentWarning, plateEnvelope, plateFootprintsOverlap, autoArrangeP
   measurementDistance, measurementCircle, measurementFormat,
   findFreeDuplicatePosition } from "./slicerPlateGeometry";
 import { nativeBedArtwork } from "./slicerNativePlateArt";
-import { loadPreferredBedArtwork } from "./slicerNativePlateMatcher.js";
+import { loadPreferredBedArtwork, nativeBedMeshPosition } from "./slicerNativePlateMatcher.js";
 import {autoPrimeTowerPosition,towerFits} from "./slicerPrimeTower";
 import { detectMeshMeasurement, formatDetectedMeasurement } from "./slicerAutoMeasure";
 import { evaluateAutoOrient, AUTO_ORIENT_GOALS } from "./slicerAutoOrient";
@@ -1980,8 +1980,8 @@ export default function SlicerPlateEditor({
           geometry.computeBoundingBox();
           const bounds = geometry.boundingBox;
           if (!bounds || bounds.isEmpty()) { geometry.dispose(); return; }
-          // Native STL coordinates are in machine space. Preserve XY and move
-          // the uppermost face below the actual printable surface at Z=0.
+          // Keep the decorative STL under the printable surface, with the
+          // asset's native XY convention independent of placement/slicing.
           const size = new THREE.Vector3();
           bounds.getSize(size);
           if (size.x > bedX * 1.5 || size.y > bedY * 1.5 ||
@@ -1993,10 +1993,8 @@ export default function SlicerPlateEditor({
             color: "#465968", metalness: 0.35, roughness: 0.78,
             side: THREE.DoubleSide,
           }));
-          // Elegoo/Anycubic upstream Bed3D::update_model_offset places
-          // the STL origin at the printable-area centre, not machine zero.
-          const centered = plate?.bed_model_origin === "center";
-          nativeBedMesh.position.set(centered ? 0 : -centerX, centered ? 0 : -centerY, -bounds.max.z - 0.55);
+          nativeBedMesh.position.set(...nativeBedMeshPosition(
+            plate?.bed_model_origin, centerX, centerY, bounds.max.z));
           nativeBedMesh.userData.decorativeBed = true;
           plateBody.visible = false;
           plateRim.visible = false;

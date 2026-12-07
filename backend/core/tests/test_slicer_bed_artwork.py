@@ -360,3 +360,42 @@ class SlicerBedArtworkTests(SimpleTestCase):
         model.return_value = {"bed_texture": "bbl-3dp-logo.svg"}
         self.assertTrue(official_artwork_source(self.profile)[0].endswith("/BBL/bbl-3dp-logo.svg"))
         model.assert_called_once_with("bambulab/BambuStudio", "v02.09.01.70", "BBL", "Bambu Lab X1 Carbon")
+
+    def test_bed_mesh_origin_follows_native_asset_conventions(self):
+        from core.slicer_bed_artwork import official_bed_model_origin
+        for engine in ("crealityprint", "orcaslicer", "bambustudio", "snapmakerorca",
+                       "prusaslicer", "elegooslicer", "anycubicslicernext"):
+            with self.subTest(engine=engine):
+                self.profile.engine = engine
+                self.assertEqual(official_bed_model_origin(self.profile, ("vendor/bed.stl", "cache")), "center")
+        for engine in ("crealityprint", "orcaslicer", "bambustudio"):
+            with self.subTest(engine=engine):
+                self.profile.engine = engine
+                self.assertEqual(
+                    official_bed_model_origin(self.profile, ("BBL/bbl-3dp-X1.stl", "cache")), "machine")
+
+    @patch("core.slicer_api.inspect_engine_plates", return_value={})
+    @patch("core.slicer_api.official_artwork_source", return_value=None)
+    @patch("core.slicer_api.official_bed_model_source")
+    @patch("core.slicer_api.SlicerProfile.objects.filter")
+    @patch("core.slicer_bed._inspect_source")
+    def test_creality_k2_api_centres_only_the_decorative_mesh(self, inspect, lookup, model, artwork, beds):
+        import json
+        from uuid import uuid4
+        from django.test import RequestFactory
+        from core.slicer_api import profile_plate
+
+        self.profile.pk = uuid4()
+        self.profile.engine = "crealityprint"
+        inspect.return_value = {"printable_area": "0x0,260x0,260x260,0x260", "printable_height": "260"}
+        lookup.return_value.select_related.return_value.first.return_value = self.profile
+        model.return_value = ("https://raw.githubusercontent.com/example/Creality K2_buildplate_model.stl", "cache")
+        request = RequestFactory().get("/plate/")
+        request.user = SimpleNamespace(is_authenticated=True)
+        response = profile_plate(request, self.profile.pk)
+        self.assertEqual(response.status_code, 200)
+        plate = json.loads(response.content)["plate"]
+        self.assertEqual(plate["bed_model_origin"], "center")
+        self.assertTrue(plate["bed_model_url"].endswith("/bed-model/"))
+        self.assertEqual(plate["polygon_mm"], [[0, 0], [260, 0], [260, 260], [0, 260]])
+        self.assertNotIn("artwork_url", plate)

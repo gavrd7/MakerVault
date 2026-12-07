@@ -41,7 +41,7 @@ from .slicer_resource_budget import (
     input_model_budget, source_input_budget, memory_budget, project_archive_budget)
 from .slicer_bed import inspect_orca_plate, inspect_creality_plate, inspect_bambu_plate
 from .slicer_bed_artwork import (official_artwork_source, cached_official_artwork,
-    official_bed_model_source, cached_official_bed_model, official_texture_rect)
+    official_bed_model_source, cached_official_bed_model, official_texture_rect, official_bed_model_origin)
 from .slicer_native_filament_catalogues import native_filament_manufacturers, search_native_filaments
 from .slicer_official_chain import official_profile_chain
 from .slicer_official_release_resolver import (
@@ -2327,12 +2327,12 @@ def profile_plate(request, profile_id):
         rect = official_texture_rect(profile)
         if rect is not None:
             geometry["artwork_rect"] = rect
-    if official_bed_model_source(profile):
+    bed_model_source = official_bed_model_source(profile)
+    if bed_model_source:
         geometry["bed_model_url"] = reverse(
             "api-slicer-profile-bed-model", kwargs={"profile_id": profile.pk}
         )
-        if profile.engine in ("elegooslicer", "anycubicslicernext"):
-            geometry["bed_model_origin"] = "center"
+        geometry["bed_model_origin"] = official_bed_model_origin(profile, bed_model_source)
     return JsonResponse({"profile_id": str(profile.pk), "plate": geometry})
 
 
