@@ -75,7 +75,7 @@ def build_cura_cli_plan(*, definition, meshes, output, settings=None, extruder_c
     if not isinstance(extruder_settings, dict) or len(extruder_settings) > extruder_count:
         raise CuraCLIError("Invalid Cura extruder settings.")
     # -s applies to the most recent global, extruder, or mesh focus.
-    argv = ["slice", "-j", "definitions/" + definition]
+    argv = ["slice", "--force-read-parent", "-j", "definitions/" + definition]
     argv.extend(_setting_flags(settings or {}))
     if any(type(idx) is not int or not 0 <= idx < extruder_count for idx in extruder_settings):
         raise CuraCLIError("Invalid Cura extruder setting index.")
