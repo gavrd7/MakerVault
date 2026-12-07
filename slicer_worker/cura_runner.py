@@ -241,6 +241,19 @@ def run_cura_offline(binary, workdir, resource_root, *,
         loader_mode=loader_mode, library_hashes=library_hashes,
     )
     scratch = Path(workdir)
+    # Cura's native machine definitions inherit from definitions/, while
+    # referenced extruder train definitions reside in extruders/. Restrict
+    # search directories to these exact reviewed release-local directories.
+    resource_path = Path(resource_root)
+    definitions_path = resource_path / "definitions"
+    extruders_path = resource_path / "extruders"
+    if definitions_path.is_symlink() or not definitions_path.is_dir() or extruders_path.is_symlink():
+        raise WorkerError("Unsafe Cura native definition search directories.")
+    search_paths = [str(definitions_path)]
+    if extruders_path.exists():
+        if not extruders_path.is_dir():
+            raise WorkerError("Malformed Cura native extruder resource directory.")
+        search_paths.append(str(extruders_path))
     proc = None
     try:
         proc = subprocess.Popen(
@@ -251,7 +264,7 @@ def run_cura_offline(binary, workdir, resource_root, *,
                 "PATH": "/usr/bin:/bin",
                 # CuraEngine resolves inherited definition IDs relative to
                 # this administrator-provisioned, version-matched folder.
-                "CURA_ENGINE_SEARCH_PATH": str(Path(resource_root) / "definitions"),
+                "CURA_ENGINE_SEARCH_PATH": os.pathsep.join(search_paths),
             },
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True,
