@@ -173,3 +173,36 @@ def matching_machine_instances(catalogue, definition_id, *, kind=None):
             continue
         result[path] = profile
     return result
+
+
+def qualified_machine_extruders(catalogue, definition_id):
+    """Require a complete, contiguous Cura extruder topology before qualification.
+
+    The browsing catalogue may list machines with missing resources; a printer
+    cannot enter execution qualification until each referenced native
+    extruder definition exists in the *same* verified source bundle.
+    """
+    if not isinstance(definition_id, str) or not _ID.fullmatch(definition_id):
+        raise CuraDefinitionError("Invalid Cura printer selection.")
+    if not isinstance(catalogue, dict):
+        raise CuraDefinitionError("Invalid Cura catalogue.")
+    machines = catalogue.get("machines")
+    extruders = catalogue.get("extruders")
+    if not isinstance(machines, list) or not isinstance(extruders, dict):
+        raise CuraDefinitionError("Incomplete Cura printer catalogue.")
+    matches = [m for m in machines
+               if isinstance(m, CuraMachinePreview) and m.definition_id == definition_id]
+    if len(matches) != 1:
+        raise CuraDefinitionError("Cura printer has no unique official definition.")
+    trains = matches[0].extruder_trains
+    if not 1 <= len(trains) <= 16:
+        raise CuraDefinitionError("Unsupported Cura native extruder count.")
+    required = tuple(str(i) for i in range(len(trains)))
+    if tuple(key for key, _name in trains) != required:
+        raise CuraDefinitionError("Cura extruder indices are not contiguous.")
+    for _index, name in trains:
+        if name not in extruders:
+            raise CuraDefinitionError("Cura printer references a missing extruder definition.")
+        if not isinstance(extruders[name], dict):
+            raise CuraDefinitionError("Malformed Cura extruder definition.")
+    return tuple((int(index), name) for index, name in trains)
