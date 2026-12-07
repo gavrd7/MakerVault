@@ -124,6 +124,7 @@ jobs:
         if: ${{ failure() && steps.minimal-runtime-baseline.outcome == 'failure' }}
         shell: bash
         run: |
+          set +e
           set -u
           runtime="/tmp/mv-cura/installer-qualification/$CURA_VERSION"
           full=/tmp/mv-cura/squashfs-root

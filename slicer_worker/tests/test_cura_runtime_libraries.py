@@ -127,3 +127,18 @@ class CuraSystemLoaderTests(unittest.TestCase):
         path.write_text(json.dumps(item))
         with self.assertRaises(WorkerError):
             read_staged_cura_runtime(self.runtime)
+
+
+    def test_transitive_tbb_allocator_is_required_and_digest_pinned(self):
+        self.assertIn("libtbbmalloc.so.2", REQUIRED_LIBRARIES)
+        allocator = self.runtime / "libtbbmalloc.so.2"
+        allocator.unlink()
+        with self.assertRaises(WorkerError):
+            self._manifest()
+        allocator.write_bytes(b"verified allocator")
+        runtime = self._manifest()
+        self.assertEqual(runtime.library_hashes[allocator.name],
+                         sha256(allocator.read_bytes()).hexdigest())
+        allocator.write_bytes(b"modified allocator")
+        with self.assertRaises(WorkerError):
+            self._command(runtime)

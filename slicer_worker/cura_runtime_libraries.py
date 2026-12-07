@@ -23,6 +23,8 @@ REQUIRED_LIBRARIES = (
     "libpolyclipping.so.22",
     "libssl.so.3",
     "libtbb.so.12",
+    # The signed TBB proxy has a transitive DT_NEEDED dependency.
+    "libtbbmalloc.so.2",
     "libtbbmalloc_proxy.so.2",
 )
 _SHA = re.compile(r"^[a-f0-9]{64}$")
