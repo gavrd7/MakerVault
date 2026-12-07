@@ -89,3 +89,17 @@ class CuraResourceTests(SimpleTestCase):
         machines = inspect_resource_bundle(resources)["machines"]
         self.assertEqual([m.definition_id for m in machines], ["base", "child"])
         self.assertEqual(machines[1].manufacturer, "Test")
+
+    def test_official_extruder_definition_is_indexed(self):
+        resources = {
+            "definitions/test.def.json":
+                b'{"version":2,"name":"Test printer","metadata":{"visible":true,'
+                b'"machine_extruder_trains":{"0":"test_extruder_0"}}}',
+            "extruders/test_extruder_0.def.json":
+                b'{"version":2,"name":"Extruder 0","inherits":"fdmextruder",'
+                b'"metadata":{"machine":"test"}}',
+        }
+        result = inspect_resource_bundle(resources)
+        self.assertEqual(result["machines"][0].extruder_trains,
+                         (("0", "test_extruder_0"),))
+        self.assertEqual(result["extruders"]["test_extruder_0"]["name"], "Extruder 0")
