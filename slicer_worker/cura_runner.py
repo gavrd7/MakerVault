@@ -21,6 +21,7 @@ from .runner import (
 )
 from .stl_validation import validate_stl, StlValidationError
 
+_MODEL = re.compile(r"^(?:input|model_[1-9][0-9]?)\.stl$")
 _DEFINITION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\.def\.json$")
 _SETTING = re.compile(r"^[a-z][a-z0-9_]{0,119}$")
 _SHA = re.compile(r"^[0-9a-f]{64}$")
@@ -84,7 +85,7 @@ def _regular_definition(resource_root, definition, expected_sha):
 
 def cura_offline_command(binary, workdir, resource_root, *,
                          definition, definition_sha256, binary_sha256,
-                         settings=None):
+                         settings=None, extra_models=(), extruder_count=1):
     """Prepare a single-model fixture command; does not execute anything.
 
     The expected hashes must originate from the installed, reviewed worker
@@ -105,6 +106,25 @@ def cura_offline_command(binary, workdir, resource_root, *,
         validate_stl(model.read_bytes())
     except StlValidationError:
         raise WorkerError("Cura offline STL model is invalid.") from None
+    if type(extruder_count) is not int or not 1 <= extruder_count <= 16:
+        raise WorkerError("Invalid Cura extruder count.")
+    if not isinstance(extra_models, (tuple, list)) or len(extra_models) > 11:
+        raise WorkerError("Invalid Cura offline model list.")
+    seen = {"input.stl"}
+    validated_models = []
+    for entry in extra_models:
+        if (not isinstance(entry, (tuple, list)) or len(entry) != 2
+                or type(entry[0]) is not str or not _MODEL.fullmatch(entry[0])
+                or entry[0] in seen or type(entry[1]) is not int
+                or not 0 <= entry[1] < extruder_count):
+            raise WorkerError("Invalid Cura offline mesh assignment.")
+        seen.add(entry[0])
+        candidate = _regular_file(workdir, entry[0], MAX_MODEL_BYTES)
+        try:
+            validate_stl(candidate.read_bytes())
+        except StlValidationError:
+            raise WorkerError("Cura offline STL model is invalid.") from None
+        validated_models.append((candidate, entry[1]))
     _output_path(workdir)
     definition_path = _regular_definition(resource_root, definition, definition_sha256)
     if settings is None:
@@ -116,13 +136,20 @@ def cura_offline_command(binary, workdir, resource_root, *,
     # overrides are strictly literal and are not Cura/Uranium expressions.
     for key in sorted(settings):
         command.extend(("-s", _checked_literal(key, settings[key])))
-    command.extend(("-l", str(model), "-o", str(workdir / "output.gcode")))
+    if extruder_count == 1:
+        command.extend(("-l", str(model)))
+    else:
+        command.extend(("-e0", "-l", str(model)))
+    for candidate, extruder in validated_models:
+        command.extend(("-e" + str(extruder), "-l", str(candidate)))
+    command.extend(("-o", str(workdir / "output.gcode")))
     return command
 
 
 def run_cura_offline(binary, workdir, resource_root, *,
                      definition, definition_sha256, binary_sha256,
-                     settings=None, timeout_seconds=DEFAULT_TIMEOUT_SECONDS):
+                     settings=None, extra_models=(), extruder_count=1,
+                     timeout_seconds=DEFAULT_TIMEOUT_SECONDS):
     """Run only a manually provisioned, pinned CuraEngine offline fixture.
 
     The normal MakerVault authenticated service deliberately does not expose
@@ -133,7 +160,7 @@ def run_cura_offline(binary, workdir, resource_root, *,
     command = cura_offline_command(
         binary, workdir, resource_root, definition=definition,
         definition_sha256=definition_sha256, binary_sha256=binary_sha256,
-        settings=settings,
+        settings=settings, extra_models=extra_models, extruder_count=extruder_count,
     )
     scratch = Path(workdir)
     proc = None
