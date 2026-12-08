@@ -48,6 +48,13 @@ def _numeric(raw):
     return value
 
 
+def _unique_child(parent, name):
+    children = parent.findall(_M + name)
+    if len(children) > 1:
+        raise CuraDefinitionError("Ambiguous Cura material " + name + ".")
+    return children[0] if children else None
+
+
 def _mapped_settings(parent):
     result = {}
     if parent is None:
@@ -84,20 +91,21 @@ def inspect_cura_material_settings(raw, *, manufacturer=None, product=None,
         raise CuraDefinitionError("Invalid Cura material XML.") from None
     if root.tag != _M + "fdmmaterial":
         raise CuraDefinitionError("Unsupported Cura material namespace.")
-    metadata = root.find(_M + "metadata")
+    metadata = _unique_child(root, "metadata")
     if metadata is None:
         raise CuraDefinitionError("Cura material metadata is missing.")
-    guid = (metadata.findtext(_M + "GUID") or "").strip()
+    guid_node = _unique_child(metadata, "GUID")
+    guid = ((guid_node.text if guid_node is not None else None) or "").strip()
     if not 0 < len(guid) <= 120:
         raise CuraDefinitionError("Cura material identity is missing.")
-    props = root.find(_M + "properties")
+    props = _unique_child(root, "properties")
     generic = {}
     if props is not None:
         for key, setting in _PROPERTY_MAPPING.items():
-            raw_value = props.findtext(_M + key)
-            if raw_value is not None:
-                generic[setting] = _numeric(raw_value)
-    settings = root.find(_M + "settings")
+            node = _unique_child(props, key)
+            if node is not None:
+                generic[setting] = _numeric(node.text)
+    settings = _unique_child(root, "settings")
     if settings is None:
         raise CuraDefinitionError("Cura material settings are missing.")
     generic.update(_mapped_settings(settings))
