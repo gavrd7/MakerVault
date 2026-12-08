@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Preserve the Workbench positions and individual printer exclusion controls on newly sliced single-material Creality Klipper plates. Verified offline on Creality Print 7.3.1 and 7.3.2 with K1 and K2 profiles. Re-slice affected plates; existing G-code is unchanged.
+- Keep plain placed models separate in OrcaSlicer, Bambu Studio, Elegoo Slicer, Snapmaker Orca, Anycubic Slicer Next and PrusaSlicer. Send each native engine the prepared coordinates with rearrangement disabled, and refuse output that loses the individual firmware exclusion entries. Existing painted, modifier and multi-material routes are unchanged.
 
 ## v1.7.8 — Slicer filament and bed preview hotfix
 

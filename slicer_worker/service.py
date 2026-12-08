@@ -119,7 +119,7 @@ def _decode_payload(payload):
         "model", "printer_profile", "filament_profile", "process_profile",
     }
     if not isinstance(payload, dict) or not expected.issubset(payload) or (
-            set(payload) - expected - {"model_format", "filament_profiles", "creality_model_stls", "creality_tool_ids", "creality_native_project", "native_modifier_project", "prusa_placed_stl", "creality_placed_stl", "creality_model_raw_sha256", "prusa_offline_mmu", "prusa_offline_xl", "prusa_offline_colour", "prusa_offline_xl_colour", "prusa_offline_multi_colour",
+            set(payload) - expected - {"model_format", "independent_objects", "filament_profiles", "creality_model_stls", "creality_tool_ids", "creality_native_project", "native_modifier_project", "prusa_placed_stl", "creality_placed_stl", "creality_model_raw_sha256", "prusa_offline_mmu", "prusa_offline_xl", "prusa_offline_colour", "prusa_offline_xl_colour", "prusa_offline_multi_colour",
                 "orca_streamed_plate", "orca_streamed_sha256", "slice_timeout_seconds", "snapmaker_painted_project", "elegoo_colour_support_project",
                 "elegoo_multi_support_project", "elegoo_multi_semantic_project", "elegoo_colour_semantic_project",
                 "elegoo_seam_modifier_project", "elegoo_colour_layer_project",
@@ -669,6 +669,17 @@ def _decode_payload(payload):
                     "creality_model_stls", "creality_tool_ids"))):
             raise WorkerError("Unsupported native Elegoo combined colour/support contract.")
         files["elegoo_colour_support_project"] = True
+    if "independent_objects" in payload:
+        from .independent_plate import ENGINES
+        count = payload["independent_objects"]
+        if (type(count) is not int or not 1 <= count <= 200
+                or payload["engine"] not in ENGINES or model_format != "3mf"
+                or set(payload) - expected - {"model_format", "independent_objects",
+                                              "slice_timeout_seconds", "anycubic_native_project"}
+                or (payload["engine"] == "anycubicslicernext") !=
+                   (payload.get("anycubic_native_project") is True)):
+            raise WorkerError("Unsupported independent model slicing contract.")
+        files["independent_objects"] = count
     if "creality_native_project" in payload:
         from .creality_project_validation import (
             PLAIN_CONTRACT, PLAIN_VERSIONS, validate_creality_project,
@@ -694,7 +705,10 @@ def _decode_payload(payload):
                 files.get("prusa_offline_xl_colour") or
                 files.get("prusa_offline_multi_colour")):
             from .prusa_3mf_validation import validate_prusa_native_3mf
-            validate_prusa_native_3mf(files["model"])
+            if "independent_objects" in files:
+                validate_prusa_native_3mf(files["model"], independent_objects=files["independent_objects"])
+            else:
+                validate_prusa_native_3mf(files["model"])
     elif model_format == "3mf" and not files.get("native_modifier_project") and not streamed and not files.get("snapmaker_painted_project"):
         options = {"native_tool_count": len(files["filament_profiles"])
                    if "filament_profiles" in files else None}
@@ -715,6 +729,8 @@ def _decode_payload(payload):
             options["allow_elegoo_colour_layer_ranges"] = True
         if files.get("elegoo_multi_support_project") or files.get("elegoo_multi_semantic_project"):
             options["snapmaker_single_material"] = True
+        if "independent_objects" in files:
+            options["independent_objects"] = files["independent_objects"]
         validate_worker_3mf(files["model"], **options)
         if files.get("elegoo_multi_semantic_project"):
             from .elegoo_multi_semantic_validation import validate_elegoo_multi_semantic_3mf
@@ -880,6 +896,8 @@ class Handler(BaseHTTPRequestHandler):
                 if "filament_profiles" in files:
                     for index, native in enumerate(files["filament_profiles"]):
                         (workdir / ("filament-" + str(index) + ".json")).write_bytes(native)
+                if "independent_objects" in files:
+                    (workdir / "independent-plate.marker").write_text(str(files["independent_objects"]))
                 if files.get("creality_native_project"):
                     mode = files["creality_native_project"]
                     (workdir / "creality-native-project.marker").write_text(
@@ -1367,6 +1385,12 @@ class Handler(BaseHTTPRequestHandler):
                 "3MF vertex coordinates are invalid.": "invalid-3mf",
                 "3MF contains unsafe geometry.": "invalid-3mf",
                 "Invalid per-object 3MF settings identity.": "native-object-settings-invalid",
+                "Independent 3MF must contain the requested baked object identities.": "invalid-native-plate",
+                "Independent 3MF object metadata is incomplete.": "native-plate-instance-invalid",
+                "Independent plain plates cannot contain paint attributes.": "native-object-settings-invalid",
+                "Independent plain plates cannot contain per-object overrides.": "native-object-settings-invalid",
+                "Invalid independent 3MF object count.": "invalid-native-plate",
+                "Unsupported independent model slicing contract.": "invalid-native-plate",
                 "Invalid per-object settings count.": "native-object-settings-invalid",
                 "Unsafe per-object 3MF metadata.": "native-object-settings-invalid",
                 "Duplicate native extruder assignment.": "native-object-tool-invalid",

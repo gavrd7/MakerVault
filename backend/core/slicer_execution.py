@@ -20,7 +20,11 @@ from .models import SliceJob, FileAsset, SlicerProfile
 from .slicer_engines import validate_engine_selection
 from .slicer_output import store_generated_gcode
 from .slicer_native_resolution import resolved_native_profile
-from .slicer_bed_dimensions import trusted_plate_dimensions
+from .slicer_bed_dimensions import trusted_plate_dimensions, independent_plate_geometry
+from .slicer_independent_plate import (
+    ENGINES as INDEPENDENT_ENGINES, plain_placement, enable_object_labels,
+    audit_independent_objects,
+)
 from .slicer_material_routing import single_material_slice_assignment, MaterialRoutingError
 from .slicer_multimaterial_execution import (plan_native_multimaterial, prepare_job_multimaterial,
                                              prepare_creality_multistl, prepare_creality_positioned_project)
@@ -1057,7 +1061,10 @@ def _validate_plate_execution(job):
     if _single_unmodified_stl(objects):
         return True
     try:
-        trusted_plate_dimensions(job.printer_profile)
+        if job.engine in INDEPENDENT_ENGINES and plain_placement(objects):
+            independent_plate_geometry(job.printer_profile)
+        else:
+            trusted_plate_dimensions(job.printer_profile)
     except ValueError as exc:
         raise SlicerExecutionError(
             "Edited or multi-model 3MF plate requires supported native rectangular "
@@ -1222,7 +1229,7 @@ def process_queued_job(job_id):
         prusa_placed_stl = False
         creality_placed_stl = False
         creality_plain_plate = False
-        orca_streamed_plate = False
+        independent_objects = None
         is_multi_test = (job.settings or {}).get("multi_material_test") is True
         plate = (job.settings or {}).get("plate_objects")
         elegoo_semantic_channels = set()
@@ -1374,6 +1381,19 @@ def process_queued_job(job_id):
                 # profiles. The native project loader preserves placement;
                 # the STL CLI arranger can move or rotate the combined mesh.
                 creality_plain_plate = True
+            elif job.engine in INDEPENDENT_ENGINES and plain_placement(plate):
+                stage = "assembling the build plate 3MF"
+                width, depth, origin, exclusions = independent_plate_geometry(job.printer_profile)
+                if job.engine == "prusaslicer":
+                    from .slicer_prusa_3mf import build_prusa_native_3mf
+                    model = build_prusa_native_3mf(source_models, bed_width=width, bed_depth=depth)
+                else:
+                    model = build_plate_3mf(
+                        source_models, bed_width=width, bed_depth=depth,
+                        bed_origin=origin, excluded_rects=exclusions,
+                        preserve_native_object_placement=True)
+                model_format = "3mf"
+                independent_objects = len(source_models)
             elif job.engine == "prusaslicer":
                 stage = "baking verified native Prusa single-material plate geometry"
                 from .slicer_prusa_plate import build_prusa_placed_stl
@@ -1386,33 +1406,15 @@ def process_queued_job(job_id):
                 stage = "resolving native printer bed dimensions"
                 width, depth = trusted_plate_dimensions(job.printer_profile)
                 stage = "assembling the build plate 3MF"
-                # Keep every object and its native settings when this route
-                # eventually passes pinned-binary acceptance. The existing
-                # queue admission still blocks unverified per-object jobs.
-                # Ordinary single-material multi-object plates retain their
-                # proven compound-mesh execution path.
-                # Preserve every object setting. Only plain multi-model Orca
-                # plates use the dedicated bounded streamed compound exporter.
-                # Other engines continue through their proven native adapters.
-                if (job.engine == "orcaslicer" and len(source_models) > 1
-                        and all(not any(item.get(key) for key in (
-                            "modifier_volumes", "process_overrides", "colour_paint",
-                            "support_paint", "seam_paint", "fuzzy_skin_paint",
-                            "variable_layer_profile")) for item, _raw in source_models)):
-                    from .slicer_streamed_plate_3mf import build_streamed_compound_3mf
-                    model = build_streamed_compound_3mf(
-                        source_models, bed_width=width, bed_depth=depth)
-                    orca_streamed_plate = True
+                if elegoo_semantic_channels or snapmaker_semantic or (job.engine == "snapmakerorca" and any(
+                        (item.get("variable_layer_profile") or {}).get("bands")
+                        for item, _raw in source_models)):
+                    model = build_plate_3mf(
+                        source_models, bed_width=width, bed_depth=depth,
+                        preserve_native_object_placement=True)
                 else:
-                    if elegoo_semantic_channels or snapmaker_semantic or (job.engine == "snapmakerorca" and any(
-                            (item.get("variable_layer_profile") or {}).get("bands")
-                            for item, _ in source_models)):
-                        model = build_plate_3mf(
-                            source_models, bed_width=width, bed_depth=depth,
-                            preserve_native_object_placement=True)
-                    else:
-                        model = _plate_builder(source_models)(
-                            source_models, bed_width=width, bed_depth=depth)
+                    model = _plate_builder(source_models)(
+                        source_models, bed_width=width, bed_depth=depth)
                 model_format = "3mf"
         if job.engine == "prusaslicer" and is_multi_test:
             stage = "executing qualified offline Prusa MMU/XL material job"
@@ -1904,6 +1906,9 @@ def process_queued_job(job_id):
                     "Anycubic combined multi-tool/composite modifier projects require separate qualification.")
         elif job.engine == "anycubicslicernext" and is_multi_test:
             raise SlicerExecutionError("Anycubic multi-material jobs require a native 3MF source plate.")
+        if independent_objects is not None:
+            profiles[2], profiles[1] = enable_object_labels(
+                profiles[2], job.engine, filament=profiles[1])
         if model_format == "stl" and not (prusa_placed_stl or creality_placed_stl) and job.input_asset.sha256 and hashlib.sha256(model).hexdigest() != job.input_asset.sha256:
             raise SlicerExecutionError("Model contents changed since the job was prepared.")
         stage = "executing the isolated slicer worker"
@@ -1920,7 +1925,6 @@ def process_queued_job(job_id):
             job.pk, job.engine, job.engine_version, model,
             profiles[0], profiles[1], profiles[2],
             native_timeout_seconds=native_timeout,
-            orca_streamed_plate=orca_streamed_plate,
             creality_placed_stl=creality_placed_stl,
             model_format=model_format,
             filament_profiles=(material_result["filament_profiles"]
@@ -1948,7 +1952,11 @@ def process_queued_job(job_id):
             **({"elegoo_multi_support_project": True} if elegoo_multi_support else {}),
             **({"elegoo_multi_semantic_project": True} if elegoo_multi_semantic else {}),
             **({"prusa_placed_stl": True} if prusa_placed_stl else {}),
+            **({"independent_objects": independent_objects} if independent_objects is not None else {}),
         )
+        if independent_objects is not None:
+            stage = "verifying individual object exclusion controls"
+            audit_independent_objects(output, independent_objects)
         if creality_plain_plate:
             stage = "verifying individual Creality exclusion controls"
             from .slicer_creality_plate import audit_creality_plain_object_labels
@@ -2325,7 +2333,8 @@ def process_queued_job(job_id):
         diagnostic = None
         if (stage in ("assembling the build plate 3MF",
                       "assembling a positioned Creality single-material project",
-                      "verifying individual Creality exclusion controls")
+                      "verifying individual Creality exclusion controls",
+                      "verifying individual object exclusion controls")
                 and isinstance(exc, (SlicerProfileError, SlicerExecutionError))):
             diagnostic = str(exc)[:180]
         elif (stage == "building self-contained Creality native 3MF project"
@@ -2356,7 +2365,8 @@ def process_queued_job(job_id):
                     ("Build-plate preparation failed: " + diagnostic)
                     if diagnostic and stage in ("assembling the build plate 3MF",
                                                  "assembling a positioned Creality single-material project",
-                                                 "verifying individual Creality exclusion controls")
+                                                 "verifying individual Creality exclusion controls",
+                                                 "verifying individual object exclusion controls")
                     else ("Creality native project: " + diagnostic)
                     if diagnostic and stage == "building self-contained Creality native 3MF project"
                     else ("Native profile compatibility: " + diagnostic)

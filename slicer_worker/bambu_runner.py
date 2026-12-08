@@ -148,6 +148,8 @@ def bambu_command(binary: Path, workdir: Path, *, version="02.09.01.70") -> list
         except (OSError, RuntimeError, ValueError) as exc:
             raise WorkerError("Bambu Studio executable symlink is invalid.") from exc
     workdir = Path(workdir).resolve(strict=True)
+    from .independent_plate import object_count
+    independent_count = object_count(workdir)
     stl = workdir / "input.stl"
     three_mf = workdir / "input.3mf"
     if stl.is_file() and not stl.is_symlink() and not three_mf.exists():
@@ -162,6 +164,8 @@ def bambu_command(binary: Path, workdir: Path, *, version="02.09.01.70") -> list
         is_stl = False
     else:
         raise WorkerError("Choose exactly one supported STL or 3MF input.")
+    if independent_count is not None and is_stl:
+        raise WorkerError("Independent Bambu models require a native 3MF.")
     printer = _regular_file(workdir, "printer.json", MAX_PROFILE_BYTES)
     process = _regular_file(workdir, "process.json", MAX_PROFILE_BYTES)
     filament = _regular_file(workdir, "filament.json", MAX_PROFILE_BYTES)
@@ -204,7 +208,8 @@ def bambu_command(binary: Path, workdir: Path, *, version="02.09.01.70") -> list
             allow_bambu_project=not native_modifiers,
             allow_bambu_combined_paint=bool(palette),
             allow_bambu_layer_ranges=bool(palette),
-            allow_native_modifier_fixture=native_modifiers)
+            allow_native_modifier_fixture=native_modifiers,
+            independent_objects=independent_count)
         if palette:
             _native_project_matches_palette(model.read_bytes(), palette, version)
     _output_path(workdir)
@@ -215,6 +220,8 @@ def bambu_command(binary: Path, workdir: Path, *, version="02.09.01.70") -> list
     if is_stl:
         # The upstream documented STL flow needs a placement arrangement.
         args += ["--arrange", "1"]
+    elif independent_count is not None:
+        args += ["--arrange", "0"]
     args += ["--load-settings", str(printer) + ";" + str(process)]
     if not palette:
         args += ["--load-filaments", str(filament)]

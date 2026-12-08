@@ -200,13 +200,13 @@ def _bake_native_instance_transform(obj, transform):
             vertex.set(axis, format(value, ".6f"))
 
 
-def _validated_mesh_placement(obj, item, bed_width, bed_depth, index):
+def _validated_mesh_placement(obj, item, bed_width, bed_depth, index, *, bed_origin=(0, 0), excluded_rects=()):
     # Transform the actual welded vertices, not only the original 2D
     # bounding rectangle: a tilted model has a different XY footprint.
     # Compute bottom clearance from the same matrix to ensure it rests at
     # Z=0 in both the 3MF exporter and the browser's 3D preview.
     provisional = [float(value) for value in
-                   _transform(item, bed_width / 2, bed_depth / 2).split()]
+                   _transform(item, bed_width / 2 + bed_origin[0], bed_depth / 2 + bed_origin[1]).split()]
     vertex_nodes = obj.findall(f"./{{{NS}}}mesh/{{{NS}}}vertices/{{{NS}}}vertex")
     # Track transformed bounds incrementally. Materialising a list of every
     # placed vertex doubles the preparation working set on detailed models.
@@ -234,8 +234,8 @@ def _validated_mesh_placement(obj, item, bed_width, bed_depth, index):
         raise SlicerProfileError("The prepared build plate contains an empty model.")
     if (not all(math.isfinite(v) for v in
                 (min_x, max_x, min_y, max_y)) or
-            min_x < -tolerance or max_x > bed_width + tolerance or
-            min_y < -tolerance or max_y > bed_depth + tolerance):
+            min_x < bed_origin[0] - tolerance or max_x > bed_origin[0] + bed_width + tolerance or
+            min_y < bed_origin[1] - tolerance or max_y > bed_origin[1] + bed_depth + tolerance):
         raise SlicerProfileError(
             "Model %d extends beyond the native %.1f × %.1f mm plate "
             "(X %.2f–%.2f, Y %.2f–%.2f mm)."
@@ -243,6 +243,9 @@ def _validated_mesh_placement(obj, item, bed_width, bed_depth, index):
                min_x, max_x, min_y, max_y))
     # Tilted STL always rests on its lowest vertex before applying the
     # explicitly requested elevation. Do not auto-drop stacked objects.
+    if any(min_x < x2 and max_x > x1 and min_y < y2 and max_y > y1
+           for x1, y1, x2, y2 in excluded_rects):
+        raise SlicerProfileError("Model %d overlaps a native printer exclusion zone." % index)
     desired_z = float(item.get("z_mm", 0))
     if not math.isfinite(desired_z) or not 0 <= desired_z <= 1000:
         raise SlicerProfileError("Invalid model elevation.")
@@ -253,7 +256,8 @@ def _validated_mesh_placement(obj, item, bed_width, bed_depth, index):
 
 def build_plate_3mf(objects_with_stl, *, bed_width, bed_depth, native_tool_indices=None,
                     native_colour_tools=None, allow_modifier_fixture=False,
-                    preserve_native_object_placement=False):
+                    preserve_native_object_placement=False,
+                    bed_origin=(0, 0), excluded_rects=()):
     """Render [(validated_plate_item_dict, owned_STL_bytes)] as one core 3MF.
 
     Preview coordinates are centred around the bed. Shift all instances by the
@@ -373,7 +377,9 @@ def build_plate_3mf(objects_with_stl, *, bed_width, bed_depth, native_tool_indic
                     resources, f"{{{NS}}}object", {"id": str(index), "type": "model"})
                 obj.append(copy.deepcopy(mesh))
                 total_triangles += count
-                placement = _validated_mesh_placement(obj, item, bed_width, bed_depth, index)
+                placement = _validated_mesh_placement(
+                    obj, item, bed_width, bed_depth, index,
+                    bed_origin=bed_origin, excluded_rects=excluded_rects)
                 if total_triangles > plate_triangle_budget():
                     raise SlicerProfileError("Total plate triangles exceed the limit.")
                 if bake_native_positions:

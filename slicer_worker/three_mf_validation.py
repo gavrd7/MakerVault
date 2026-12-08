@@ -102,7 +102,12 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                         allow_elegoo_research_colour_support=False,
                         allow_elegoo_research_fuzzy_object=False,
                         allow_elegoo_colour_layer_ranges=False,
-                         elegoo_research_colour_semantic=None, allow_anycubic_semantics=False):
+                         elegoo_research_colour_semantic=None, allow_anycubic_semantics=False,
+                         independent_objects=None):
+    if independent_objects is not None and (
+            type(independent_objects) is not int or not 1 <= independent_objects <= 200
+            or native_tool_count is not None or allow_native_modifier_fixture):
+        raise WorkerError("Invalid independent 3MF object count.")
     if allow_anycubic_semantics and (allow_native_modifier_fixture or allow_bambu_project or allow_snapmaker_semantics or allow_creality_combined_paint):
         raise WorkerError("Anycubic semantic research cannot combine engine-specific admission modes.")
     if allow_elegoo_colour_layer_ranges and (
@@ -288,6 +293,11 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                 allow_snapmaker_semantics or allow_elegoo_colour_layer_ranges or allow_anycubic_semantics)):
             raise WorkerError("Native variable layer test requires an approved single object.")
         validate_layer_ranges(layer_ranges, ids)
+    if independent_objects is not None and (
+            len(objects) != independent_objects or layer_ranges is not None
+            or manifest is None or any(item.get("transform") != "1 0 0 0 1 0 0 0 1 0 0 0"
+                                       for item in items)):
+        raise WorkerError("Independent 3MF must contain the requested baked object identities.")
     count = 0
     used_native_paint_channels = set()
     painted_native_tools = set()
@@ -303,6 +313,8 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
         count += len(triangles)
         for triangle in triangles:
             attributes = set(triangle.attrib)
+            if independent_objects is not None and attributes != {"v1", "v2", "v3"}:
+                raise WorkerError("Independent plain plates cannot contain paint attributes.")
             paint_attrs = attributes & {"paint_supports", "paint_seam", "paint_fuzzy_skin"}
             colour = triangle.attrib.get("paint_color")
             if not {"v1", "v2", "v3"} <= attributes or (
@@ -401,8 +413,10 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                 if set(node.attrib) != {"id"} or obj_id not in ids or obj_id in object_ids:
                     raise WorkerError("Invalid per-object 3MF settings identity.")
                 object_ids.add(obj_id)
+                if independent_objects is not None and len(node):
+                    raise WorkerError("Independent plain plates cannot contain per-object overrides.")
                 if len(node) > MAX_OBJECT_SETTINGS or (
-                        not len(node) and ((len(items) != 1 and not (snapmaker_single_material and len(items) <= 200)) or
+                        independent_objects is None and not len(node) and ((len(items) != 1 and not (snapmaker_single_material and len(items) <= 200)) or
                                            native_tool_count is not None)):
                     # A single, non-multimaterial native object may have an
                     # inert identity-only record to preserve verified 3MF
@@ -454,6 +468,8 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
             if set(mapped_extruders) != ids or len(mapped | painted_native_tools) < min(2, native_tool_count):
                 raise WorkerError(
                     "Every native object must select a tool and two native tools must be used.")
+        if independent_objects is not None and object_ids != ids:
+            raise WorkerError("Independent 3MF object metadata is incomplete.")
         if len(plate_nodes) != 1 or manifest_root[-1] is not plate_nodes[0]:
             raise WorkerError("Exactly one final native plate mapping is required.")
         plate = plate_nodes[0]

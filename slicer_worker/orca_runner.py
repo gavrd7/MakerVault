@@ -264,6 +264,10 @@ def orca_command(binary: Path, workdir: Path, *,
             not isinstance(experimental_no_arrange, bool)):
         raise WorkerError("Invalid isolated slicer probe options.")
     is_project = (workdir / "input.3mf").exists()
+    from .independent_plate import object_count
+    independent_count = object_count(workdir)
+    if independent_count is not None and not is_project:
+        raise WorkerError("Independent models require a native 3MF.")
     if (experimental_all_plates or experimental_no_arrange) and not is_project:
         raise WorkerError("Experimental plate mode requires a 3MF input.")
     streamed_marker = workdir / "orca-streamed-plate.marker"
@@ -406,6 +410,7 @@ def orca_command(binary: Path, workdir: Path, *,
                                 native_tool_count=len(palette) if palette else None,
                                 allow_native_modifier_fixture=native_modifiers,
                                 allow_anycubic_semantics=anycubic_semantic_research,
+                                independent_objects=independent_count,
                                 snapmaker_single_material=not palette and (
                                     anycubic_region_seam_research or
                                     (workdir / "snapmaker-runtime.marker").is_file()
@@ -478,7 +483,8 @@ def orca_command(binary: Path, workdir: Path, *,
             region_seam_research=anycubic_region_seam_research,
             flush_matrix_research=anycubic_flush_matrix_research,
             modifier_colour_research=anycubic_modifier_colour_research,
-            painted_negative_probe=anycubic_painted_negative_probe)
+            painted_negative_probe=anycubic_painted_negative_probe,
+            **({"independent_objects": independent_count} if independent_count is not None else {}))
         model = workdir / "anycubic-native.3mf"
         # Exclusive creation prevents following pre-existing links or replacing
         # files. The original validated input remains intact.
@@ -501,7 +507,8 @@ def orca_command(binary: Path, workdir: Path, *,
         *(["--allow-multicolor-oneplate"] if native_family == "anycubic" and palette else []),
         *([] if native_family == "anycubic" else ["--load-defaultfila"]),
         *(["--arrange", "1"] if not is_project else
-          ["--arrange", "0"] if native_object_settings or experimental_no_arrange else []),
+          ["--arrange", "0"] if native_object_settings or experimental_no_arrange
+          or independent_count is not None else []),
         "--slice", "0" if (experimental_all_plates or native_family == "anycubic") else "1",
         *(["--ensure-on-bed"] if native_family == "anycubic" else []),
         "--mtcpp", str(max(500000, streamed_triangles or 0)), "--mstpp", "300",
