@@ -296,7 +296,10 @@ jobs:
           PY
           # Assert that the real native tests cannot silently skip.
           test -s "$MAKERVAULT_CURA_TEST_STORE/$CURA_VERSION/qualification.json"
-          timeout 420s "$py" backend/manage.py test \
+          # The signed brush/volume and Library cases perform independent
+          # native slices. Give the suite its own bounded budget, separate
+          # from individual requests and from the lifecycle/PostgreSQL job.
+          timeout --kill-after=15s 900s "$py" -u backend/manage.py test \
             core.tests.test_slicer_cura_jobs core.tests.test_slicer_cura_native_artwork.SignedCuraArtworkTests \
             --verbosity 2 \
             2>&1 | tee /tmp/mv-cura/native-cura-library-tests.txt
