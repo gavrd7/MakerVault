@@ -210,6 +210,54 @@ def publish_cura_version(root, version, *, trusted_keyring=None, restrict_native
         return target / version, report
 
 
+
+def select_cura_preview_version(root, version):
+    """Persist an explicit, qualified preview selection, not production activation.
+
+    Selecting an older installed version is a preview rollback. Publication
+    and selection share the same installer lock; existing runtimes are retained.
+    """
+    root = _store(root, version)
+    fd = os.open(root / ".publish.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "rb+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        _, report = read_qualified_cura_version(root, version)
+        selection = {
+            "version": version,
+            "source_receipt_sha256": report["source_receipt_sha256"],
+            "candidate_only": True,
+        }
+        with tempfile.TemporaryDirectory(prefix=".cura-selection-", dir=root) as temp:
+            pending = Path(temp) / "selection.json"
+            with pending.open("x", encoding="utf-8") as stream:
+                json.dump(selection, stream, sort_keys=True)
+                stream.flush()
+                os.fsync(stream.fileno())
+            pending.chmod(0o600)
+            os.replace(pending, root / "preview-selection.json")
+        return selection
+
+
+def read_cura_preview_selection(root):
+    """Return the explicit selection only while its source receipt still verifies."""
+    root = _store(root, "0.0.0")
+    path = root / "preview-selection.json"
+    if not path.exists() and not path.is_symlink():
+        return None
+    try:
+        selection = json.loads(_read(path))
+        if (not isinstance(selection, dict) or set(selection) != {
+                "version", "source_receipt_sha256", "candidate_only",
+            } or selection.get("candidate_only") is not True):
+            raise WorkerError("Invalid Cura preview selection.")
+        _, report = read_qualified_cura_version(root, selection["version"])
+        if selection["source_receipt_sha256"] != report["source_receipt_sha256"]:
+            raise WorkerError("Cura preview selection source changed.")
+        return selection
+    except (OSError, ValueError, TypeError) as exc:
+        raise WorkerError("Invalid Cura preview selection.") from exc
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--store", required=True, type=Path)
