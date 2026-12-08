@@ -46,7 +46,7 @@ jobs:
       - name: Worker contract unit tests (no engine binaries)
         run: |
           python3 -m venv /tmp/mv-worker-tests
-          /tmp/mv-worker-tests/bin/python -m pip install 'defusedxml==0.7.1'
+          /tmp/mv-worker-tests/bin/python -m pip install 'defusedxml==0.7.1' 'cryptography>=50,<51'
           /tmp/mv-worker-tests/bin/python -m unittest discover -s slicer_worker/tests -p "test_*.py" -v
       - name: Verify paired GHCR release publication and immutable image identities
         run: python3 -m unittest scripts.tests.test_release_image_contract -v
