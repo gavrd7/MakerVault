@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 
 from .runner import WorkerError
-from .cura_runtime_libraries import REQUIRED_LIBRARIES, hash_staged_cura_library
+from .cura_runtime_libraries import hash_staged_cura_library, staged_cura_library_names
 
 _VERSION = re.compile(r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$")
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")
@@ -124,7 +124,7 @@ def build_cura_staging_manifest(root, *, version, machine_id, machine_manifest=F
         manifest["loader_mode"] = "system-elf"
         manifest["library_hashes"] = {
             name: hash_staged_cura_library(root, name)
-            for name in REQUIRED_LIBRARIES
+            for name in staged_cura_library_names(root)
         }
     if machine_manifest:
         # Source-sealed releases must remain immutable. Per-printer admission

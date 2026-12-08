@@ -11,7 +11,6 @@ from pathlib import Path
 import re
 
 from .runner import WorkerError
-from .cura_runtime_libraries import REQUIRED_LIBRARIES
 from .cura_runtime_manifest import read_staged_cura_runtime
 from .cura_resource_manifest import read_cura_resource_manifest
 
@@ -79,12 +78,12 @@ def _snapshot(root, version):
         ("CuraEngine", 256 * 1024 * 1024),
         ("runtime-manifest.json", 256 * 1024),
         ("resource-manifest.json", 4 * 1024 * 1024),
-        *((name, 128 * 1024 * 1024) for name in REQUIRED_LIBRARIES),
+        *((name, 128 * 1024 * 1024) for name in runtime.library_hashes),
     ):
         files[name], _ = _digest(root / name, maximum)
     if (files["CuraEngine"] != runtime.binary_sha256
             or any(files[name] != runtime.library_hashes[name]
-                   for name in REQUIRED_LIBRARIES)):
+                   for name in runtime.library_hashes)):
         raise WorkerError("Cura runtime manifest does not match staged bytes.")
     # Unexpected root libraries must not participate in loader resolution.
     allowed = set(files) | {"resources", RECEIPT_NAME, "runtime-manifests"}

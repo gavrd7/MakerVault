@@ -15,7 +15,7 @@ import tempfile
 
 from .cura_manifest_builder import build_cura_staging_manifest
 from .cura_resource_manifest import create_cura_resource_manifest
-from .cura_runtime_libraries import REQUIRED_LIBRARIES, hash_staged_cura_library
+from .cura_runtime_libraries import hash_staged_cura_library, staged_cura_library_names
 from .cura_signature import (verify_official_cura_appimage, CuraSignatureError,
                              MAX_APPIMAGE_BYTES, MAX_SIGNATURE_BYTES)
 from .cura_provenance import OFFICIAL_CURA_SIGNER, write_cura_source_receipt, _digest
@@ -148,7 +148,7 @@ def prepare_official_cura_staging(*, version, appimage, signature,
         runtime.mkdir(mode=0o700)
         shutil.copy2(binary, runtime / "CuraEngine")
         (runtime / "CuraEngine").chmod(0o500)
-        for lib in REQUIRED_LIBRARIES:
+        for lib in staged_cura_library_names(extracted):
             # hash_staged_cura_library rejects links outside the signed tree.
             # Copy their actual signed contents, not upstream symlink aliases.
             hash_staged_cura_library(extracted, lib)

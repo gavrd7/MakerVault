@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 
 from .runner import WorkerError
-from .cura_runtime_libraries import REQUIRED_LIBRARIES
+from .cura_runtime_libraries import valid_cura_library_manifest_names
 
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 _VERSION = re.compile(r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$")
@@ -83,7 +83,7 @@ def read_staged_cura_runtime(install_dir, *, machine_id=None):
     if is_bundled:
         libs = item["library_hashes"]
         if (not isinstance(libs, dict)
-                or set(libs) != set(REQUIRED_LIBRARIES)
+                or not valid_cura_library_manifest_names(libs)
                 or any(not isinstance(digest, str) or not _SHA.fullmatch(digest)
                        for digest in libs.values())):
             raise WorkerError("Malformed Cura library manifest.")

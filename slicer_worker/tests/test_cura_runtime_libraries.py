@@ -129,6 +129,28 @@ class CuraSystemLoaderTests(unittest.TestCase):
             read_staged_cura_runtime(self.runtime)
 
 
+    def test_formulae_library_is_pinned_only_when_present_in_the_release(self):
+        older = self._manifest()
+        formulae = self.runtime / "libcura-formulae-engine.so"
+        self.assertNotIn(formulae.name, older.library_hashes)
+        self._command(older)
+        formulae.write_bytes(b"signed formulae implementation")
+        with self.assertRaises(WorkerError):
+            self._command(older)
+        newer = self._manifest()
+        self.assertEqual(newer.library_hashes[formulae.name], sha256(formulae.read_bytes()).hexdigest())
+        self._command(newer)
+        formulae.unlink()
+        with self.assertRaises(WorkerError):
+            self._command(newer)
+
+    def test_formulae_library_must_not_escape_the_release(self):
+        outside = self.root / "external-formulae.so"
+        outside.write_bytes(b"outside the release")
+        (self.runtime / "libcura-formulae-engine.so").symlink_to(outside)
+        with self.assertRaises(WorkerError):
+            self._manifest()
+
     def test_transitive_tbb_allocator_is_required_and_digest_pinned(self):
         self.assertIn("libtbbmalloc.so.2", REQUIRED_LIBRARIES)
         allocator = self.runtime / "libtbbmalloc.so.2"

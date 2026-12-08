@@ -19,7 +19,6 @@ SYSTEM_LOADER = Path("/lib64/ld-linux-x86-64.so.2")
 REQUIRED_LIBRARIES = (
     "libArcus.so",
     "libcrypto.so.3",
-    "libcura-formulae-engine.so",
     "libpolyclipping.so.22",
     "libssl.so.3",
     "libtbb.so.12",
@@ -27,12 +26,17 @@ REQUIRED_LIBRARIES = (
     "libtbbmalloc.so.2",
     "libtbbmalloc_proxy.so.2",
 )
+# Official 5.13 routes formula evaluation without a separate shared object;
+# newer bundles ship one. Never stage a host copy or an out-of-tree path;
+# when shipped it is pinned exactly like the common libraries.
+_OPTIONAL_LIBRARY = "libcura-formulae-engine.so"
+APPROVED_LIBRARIES = (*REQUIRED_LIBRARIES, _OPTIONAL_LIBRARY)
 _SHA = re.compile(r"^[a-f0-9]{64}$")
 _MAX_LIB_BYTES = 128 * 1024 * 1024
 
 
 def hash_staged_cura_library(root, name):
-    if (not isinstance(name, str) or name not in REQUIRED_LIBRARIES
+    if (not isinstance(name, str) or name not in APPROVED_LIBRARIES
             or not isinstance(root, Path) or not root.is_absolute()
             or root.is_symlink() or not root.is_dir()):
         raise WorkerError("Invalid Cura staged shared-library identity.")
@@ -52,12 +56,20 @@ def hash_staged_cura_library(root, name):
         raise WorkerError("Cura shared library is missing or unsafe.") from None
 
 
+def staged_cura_library_names(root):
+    versioned_library = Path(root) / _OPTIONAL_LIBRARY
+    return APPROVED_LIBRARIES if versioned_library.exists() or versioned_library.is_symlink() else REQUIRED_LIBRARIES
+
+
+def valid_cura_library_manifest_names(names):
+    return set(names) in (set(REQUIRED_LIBRARIES), set(APPROVED_LIBRARIES))
+
+
 def verify_staged_cura_libraries(root, expected_hashes):
     if (not isinstance(expected_hashes, dict)
-            or set(expected_hashes) != set(REQUIRED_LIBRARIES)):
+            or set(expected_hashes) != set(staged_cura_library_names(root))):
         raise WorkerError("Incomplete Cura signed library manifest.")
-    for name in REQUIRED_LIBRARIES:
-        digest = expected_hashes[name]
+    for name, digest in expected_hashes.items():
         if not isinstance(digest, str) or not _SHA.fullmatch(digest):
             raise WorkerError("Invalid Cura library digest.")
         if hash_staged_cura_library(Path(root), name) != digest:

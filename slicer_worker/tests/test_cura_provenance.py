@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from slicer_worker import cura_provenance as tested
+from slicer_worker.cura_runtime_libraries import REQUIRED_LIBRARIES
 from slicer_worker.runner import WorkerError
 
 
@@ -25,7 +26,7 @@ class CuraManifestTreeReceiptTests(unittest.TestCase):
         runtime = SimpleNamespace(
             version="5.14.0", loader_mode="system-elf",
             binary_sha256="a" * 64,
-            library_hashes={key: "a" * 64 for key in tested.REQUIRED_LIBRARIES},
+            library_hashes={key: "a" * 64 for key in REQUIRED_LIBRARIES},
         )
         with patch.object(tested, "read_staged_cura_runtime", return_value=runtime):
             with patch.object(tested, "read_cura_resource_manifest", return_value={}):
