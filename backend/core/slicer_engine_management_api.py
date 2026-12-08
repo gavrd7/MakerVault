@@ -69,9 +69,11 @@ def _sync_operations(rows):
         operation = SlicerEngineOperation.objects.filter(pk=operation_id).first()
         if not operation or operation.status in {"completed", "failed", "cancelled"}:
             continue
+        if row.get("engine") != operation.engine or row.get("version") != operation.version:
+            continue
         operation.status = row["status"]
         progress = row.get("progress")
-        if isinstance(progress, int) and 0 <= progress <= 100:
+        if type(progress) is int and operation.progress <= progress <= 100:
             operation.progress = progress
         operation.status_message = str(row.get("message") or "")[:200]
         if operation.status in {"completed", "failed", "cancelled"}:
