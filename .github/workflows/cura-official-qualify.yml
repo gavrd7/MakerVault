@@ -870,6 +870,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Prepare signed offline mirror and test-only database dependencies
+        env:
+          GITHUB_API_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -880,7 +882,9 @@ jobs:
           test "$actual" = "$TRUSTED_FINGERPRINT"
           gpg --batch --export "$TRUSTED_FINGERPRINT" > "$MAKERVAULT_CURA_LIFECYCLE_FIXTURE/trusted.gpg"
           for version in 5.13.0 5.14.0; do
-            curl -fsSL --retry 3 --max-time 90 "https://api.github.com/repos/Ultimaker/Cura/releases/tags/$version" \
+            curl -fsS --retry 3 --max-time 90 \
+              -H "Authorization: Bearer $GITHUB_API_TOKEN" -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/Ultimaker/Cura/releases/tags/$version" \
               -o "$MAKERVAULT_CURA_LIFECYCLE_FIXTURE/$version.json"
             file="UltiMaker-Cura-$version-linux-X64.AppImage"
             for asset in "$file" "$file.asc"; do
