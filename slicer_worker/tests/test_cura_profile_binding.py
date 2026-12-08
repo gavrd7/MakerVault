@@ -1,0 +1,145 @@
+import hashlib
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from slicer_worker.cura_profile_binding import bind_signed_cura_profiles
+from slicer_worker.cura_resource_manifest import create_cura_resource_manifest
+from slicer_worker import cura_qualified_runner, cura_acceptance
+from slicer_worker.runner import WorkerError
+
+QUALITY = "quality/test/super.inst.cfg"
+MATERIAL = "materials/pla.xml.fdm_material"
+NATIVE = {
+    "material_diameter": {"type": "float", "default_value": 1.75},
+    "material_print_temperature_layer_0": {"value": "material_print_temperature"},
+    "material_initial_print_temperature": {"value": "max(-273.15, material_print_temperature - 10)"},
+    "material_final_print_temperature": {"value": "max(-273.15, material_print_temperature - 15)"},
+    "cool_min_temperature": {"value": "material_print_temperature"},
+    "material_bed_temperature_layer_0": {"value": "resolveOrValue('material_bed_temperature')"},
+}
+
+
+class CuraProfileBindingTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name) / "5.14.0"
+        self.root.mkdir()
+        self.write("definitions/fdmprinter.def.json", {
+            "version": 2, "name": "Base", "settings": NATIVE,
+        })
+        self.write("definitions/model.def.json", {
+            "version": 2, "name": "Machine", "inherits": "fdmprinter",
+            "metadata": {"manufacturer": "Maker", "visible": True,
+                         "machine_extruder_trains": {"0": "train"}},
+        })
+        self.write("extruders/train.def.json", {
+            "version": 2, "name": "Tool", "settings": {"material_diameter": NATIVE["material_diameter"]},
+        })
+        self.write(QUALITY, """[general]
+name = Super
+definition = model
+[metadata]
+type = quality
+global_quality = true
+[values]
+layer_height = 0.12
+wall_line_count = 3
+support_enable = false
+top_bottom_thickness = =layer_height*5
+""")
+        self.write(MATERIAL, """<fdmmaterial xmlns="http://www.ultimaker.com/material">
+<metadata><GUID>test-pla</GUID></metadata><properties><diameter>1.75</diameter></properties>
+<settings><setting key="print temperature">198</setting>
+<setting key="heated bed temperature">62</setting>
+<machine><machine_identifier manufacturer="Maker" product="Machine"/>
+<setting key="print temperature">201</setting></machine>
+</settings></fdmmaterial>
+""")
+        self.seal()
+
+    def write(self, relative, raw):
+        p = self.root / "resources" / relative
+        p.parent.mkdir(exist_ok=True, parents=True)
+        p.write_text(json.dumps(raw) if isinstance(raw, dict) else raw)
+        return p
+
+    def seal(self):
+        (self.root / "resource-manifest.json").unlink(missing_ok=True)
+        create_cura_resource_manifest(self.root, self.root.name)
+
+    def bind(self, **kwargs):
+        supplied = {"quality_path": QUALITY, "material_paths": {0: MATERIAL}, **kwargs}
+        return bind_signed_cura_profiles(self.root, self.root.name, "model", 1, **supplied)
+
+    def test_signed_quality_and_exact_material_apply_in_separate_scopes(self):
+        result = self.bind()
+        self.assertEqual(result.settings, {
+            "layer_height": 0.12, "wall_line_count": 3, "support_enable": False,
+            "material_bed_temperature": 62, "material_bed_temperature_layer_0": 62,
+        })
+        self.assertEqual(result.tools, {0: {
+            "material_print_temperature": 201, "material_print_temperature_layer_0": 201,
+            "material_initial_print_temperature": 191, "material_final_print_temperature": 186,
+            "cool_min_temperature": 201,
+        }})
+        self.assertEqual(result.sources["quality"]["not_mapped"], ["top_bottom_thickness"])
+        self.assertTrue(result.sources["materials"][0]["exact_machine_match"])
+        self.assertEqual(result.sources["quality"]["sha256"],
+                         hashlib.sha256((self.root/"resources"/QUALITY).read_bytes()).hexdigest())
+
+    def test_rejects_tampering_and_wrong_asset_path(self):
+        with self.assertRaises(WorkerError):
+            self.bind(quality_path="quality/../" + QUALITY)
+        p = self.root / "resources" / MATERIAL
+        p.write_bytes(p.read_bytes().replace(b"201", b"205"))
+        with self.assertRaises(WorkerError):
+            self.bind()
+
+    def test_rejects_unrelated_qualities_and_unsupported_expressions(self):
+        p = self.root / "resources" / QUALITY
+        original = p.read_text()
+        for old, new in (("definition = model", "definition = other"),
+                         ("global_quality = true", "global_quality = false"),
+                         ("0.12", "=0.3 * 0.4"),
+                         ("0.12", "0.99")):
+            with self.subTest(new=new):
+                p.write_text(original.replace(old, new))
+                self.seal()
+                with self.assertRaises(WorkerError):
+                    self.bind()
+
+    def test_material_never_bypasses_tool_or_diameter_constraints(self):
+        with self.assertRaises(WorkerError):
+            self.bind(material_paths={1: MATERIAL})
+        p = self.root / "resources" / MATERIAL
+        p.write_bytes(p.read_bytes().replace(b"1.75", b"2.85"))
+        self.seal()
+        with self.assertRaises(WorkerError):
+            self.bind()
+
+    def test_qualified_runner_uses_bound_settings_and_revalidates_source(self):
+        receipt = {"candidate_only": True, "status": "baseline_qualified",
+                   "source_receipt_sha256": "a" * 64}
+        with (patch.object(cura_qualified_runner, "read_qualified_cura_version",
+                           return_value=(self.root, receipt)) as admitted,
+              patch.object(cura_qualified_runner, "run_staged_acceptance",
+                           return_value={"status": "completed", "version": self.root.name,
+                                         "candidate_only": True}) as native):
+            output = cura_qualified_runner.run_qualified_cura_offline(
+                self.root.parent, self.root.name, self.root.parent/"scratch",
+                machine_id="model", quality_path=QUALITY, material_paths={0: MATERIAL},
+            )
+        self.assertEqual(admitted.call_count, 2)
+        self.assertEqual(native.call_args.kwargs["layer_height"], 0.12)
+        self.assertEqual(output["profile_sources"]["quality"]["resource"], QUALITY)
+
+    def test_manual_nominal_must_not_leave_stale_material_targets(self):
+        with self.assertRaises(ValueError):
+            cura_acceptance.run_staged_acceptance(
+                self.root, self.root.parent/"scratch", tool_temperatures={0: 220},
+                _profile_binding=self.bind(),
+            )

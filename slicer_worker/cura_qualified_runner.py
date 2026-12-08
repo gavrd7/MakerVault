@@ -12,7 +12,7 @@ from .runner import WorkerError
 
 
 def run_qualified_cura_offline(store_root, version, scratch_root, *,
-                               machine_id=None, layer_height=0.2,
+                               machine_id=None, layer_height=None,
                                extruder_count=1, extra_models=(),
                                infill_density=None, wall_count=None,
                                supports=None, mesh_settings=None,
@@ -20,7 +20,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                fuzzy_skin=None, adaptive_layers=None,
                                adaptive_variation=None, adhesion=None,
                                prime_tower=None, prime_tower_xy=None,
-                               timeout_seconds=300):
+                               timeout_seconds=300, quality_path=None,
+                               material_paths=None):
     """Slice a candidate fixture only when the store passes source admission.
 
     The version is selected by exact installed identity, not a binary path,
@@ -31,6 +32,20 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     if (record["candidate_only"] is not True
             or record["status"] != "baseline_qualified"):
         raise WorkerError("Cura release has no offline candidate approval.")
+    profile_binding = None
+    if quality_path is not None or material_paths is not None:
+        from .cura_profile_binding import bind_signed_cura_profiles
+        profile_binding = bind_signed_cura_profiles(
+            runtime, version, machine_id, extruder_count,
+            quality_path=quality_path, material_paths=material_paths,
+        )
+    if layer_height is None:
+        layer_height = profile_binding.settings.get("layer_height") if profile_binding else None
+        if layer_height is None and quality_path is not None:
+            raise WorkerError("Choose an explicit layer height for this Cura quality profile.")
+        if layer_height is None:
+            layer_height = 0.2
+    bound_options = {"_profile_binding": profile_binding} if profile_binding else {}
     report = run_staged_acceptance(
         runtime, Path(scratch_root), machine_id=machine_id,
         layer_height=layer_height, extruder_count=extruder_count,
@@ -42,7 +57,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         fuzzy_skin=fuzzy_skin, adaptive_layers=adaptive_layers,
         adaptive_variation=adaptive_variation, adhesion=adhesion,
         prime_tower=prime_tower, prime_tower_xy=prime_tower_xy,
-        timeout_seconds=timeout_seconds,
+        timeout_seconds=timeout_seconds, **bound_options,
     )
     # Re-admit the exact runtime after slicing: fail if any source resource,
     # executable, library, provenance or independent qualification changed.
@@ -57,4 +72,44 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         "engine": "cura",
         "source_receipt_sha256": record["source_receipt_sha256"],
         "candidate_only": True,
+        **({"profile_sources": profile_binding.sources} if profile_binding else {}),
     }
+
+
+def main(argv=None):
+    """Offline native qualification only; never available to printer send."""
+    import argparse
+    import json
+    import re
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--store", required=True, type=Path, help="Qualified Cura version-store root")
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--scratch", required=True, type=Path, help="Contains the source input.stl")
+    parser.add_argument("--machine", required=True, help="Exact official machine definition ID")
+    parser.add_argument("--quality", help="Version-scoped signed quality resource selector")
+    parser.add_argument("--material", action="append", default=[], metavar="TOOL:RESOURCE")
+    parser.add_argument("--extruders", type=int, default=1)
+    parser.add_argument("--layer-height", type=float)
+    args = parser.parse_args(argv)
+    materials = {}
+    for entry in args.material:
+        tool, separator, resource = entry.partition(":")
+        if (not separator or not re.fullmatch(r"(?:0|[1-9]|1[0-5])", tool)
+                or int(tool) in materials or not resource):
+            parser.error("Material selections must be unique numeric TOOL:RESOURCE pairs.")
+        materials[int(tool)] = resource
+    # Operators use this inside the app's isolated Linux AMD64 worker. The
+    # fixture cannot open outgoing connections or submit the generated G-code.
+    from .combined_service import block_worker_outbound_connections
+    block_worker_outbound_connections()
+    report = run_qualified_cura_offline(
+        args.store, args.version, args.scratch, machine_id=args.machine,
+        quality_path=args.quality, material_paths=materials or None,
+        extruder_count=args.extruders, layer_height=args.layer_height,
+    )
+    print(json.dumps(report, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

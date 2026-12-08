@@ -294,3 +294,34 @@ and published the candidate for printer and artwork queries. The installed
 candidate also sliced a repository fixture offline with the exact Creality
 Ender-3, Anycubic i3 Mega and UltiMaker 2 definitions. This is software
 qualification only, not a full profile-stack, painting or printer-send test.
+
+## Profile-bound offline slicing
+
+The qualified worker can now load an exact official global process profile
+and an exact signed material per native tool. It checks the printer's
+resource lineage, tool indices, material diameter and the common bed target.
+It maps a reviewed subset of process literals and uses bounded, recognized
+Cura temperature expressions. The output report identifies the selected
+resources by SHA-256 and lists process settings not mapped. Unsupported
+expressions are not evaluated or silently inserted into a command.
+
+For Cura 5.14.0 and its official Ender-3 definitions, test a copied
+repository fixture in a new scratch directory without touching the worker
+registry:
+
+```bash
+python3 -m slicer_worker.cura_qualified_runner \
+  --store /opt/engine-store/cura-versions --version 5.14.0 \
+  --scratch /absolute/private/fixture-scratch --machine creality_ender3 \
+  --quality quality/creality/base/base_global_super.inst.cfg \
+  --material 0:materials/eryone_pla.xml.fdm_material
+```
+
+The scratch directory must already contain `input.stl`. Use this only inside
+the sandboxed qualification environment as the account that owns the preview
+store. Do not submit the output to a printer. The fixture verifies that the
+signed 0.12 mm Super and 0.32 mm Draft profiles produce different layer
+counts, and the Eryone PLA selection produces the expected 195°C hotend and
+60°C bed G-code. Cura's small-layer temperature is resolved from the signed
+definition instead of falling back to its raw CLI default of zero. This is a
+software fixture, not a claim of complete Uranium resolution or print safety.

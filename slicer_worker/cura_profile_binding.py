@@ -1,0 +1,211 @@
+"""Bounded execution bridge for explicitly selected, signed Cura profiles.
+
+This is not Uranium's settings stack. Only reviewed scalar settings are
+forwarded in their verified global or native-tool scope. The installed
+runner admits and rechecks the independent source receipt around execution.
+"""
+from dataclasses import dataclass
+import hashlib
+import math
+from pathlib import Path
+import re
+
+from backend.core.slicer_cura_definitions import (
+    CuraDefinitionError, MAX_INHERITANCE_DEPTH, parse_machine_definition,
+    resolve_machine_definition,
+)
+from backend.core.slicer_cura_material_settings import inspect_cura_material_settings
+from backend.core.slicer_cura_resources import parse_instance, validate_resource_path
+from backend.core.slicer_cura_settings_preview import _flatten_settings, _literal, preview_literal_settings
+
+from .cura_resource_manifest import read_cura_resource_manifest
+from .runner import WorkerError
+
+_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,119}")
+_PROCESS = {
+    "layer_height": ("float", 0.04, 0.8),
+    "layer_height_0": ("float", 0.04, 1),
+    "wall_line_count": ("int", 0, 20),
+    "infill_sparse_density": ("float", 0, 100),
+    "speed_print": ("float", 1, 500),
+    "speed_travel": ("float", 1, 1000),
+    "support_enable": ("bool", False, True),
+}
+
+
+@dataclass(frozen=True)
+class CuraProfileBinding:
+    settings: dict
+    tools: dict
+    sources: dict
+
+
+def _read_signed(resources, index, relative, maximum):
+    validate_resource_path(relative)
+    if relative not in index:
+        raise WorkerError("Selected Cura resource is not in this signed release.")
+    path = resources / relative
+    if path.resolve(strict=True) != path or not path.is_file():
+        raise WorkerError("Selected Cura resource path is invalid.")
+    with path.open("rb") as stream:
+        raw = stream.read(maximum + 1)
+    if not 0 < len(raw) <= maximum or hashlib.sha256(raw).hexdigest() != index[relative]:
+        raise WorkerError("Selected Cura resource digest does not match the release.")
+    return raw
+
+
+def _lineage(resources, index, leaf, *, train=False):
+    current = leaf
+    definitions = {}
+    for _ in range(MAX_INHERITANCE_DEPTH):
+        if not isinstance(current, str) or not _ID.fullmatch(current) or current in definitions:
+            raise WorkerError("Invalid signed Cura profile ancestry.")
+        name = current + ".def.json"
+        path = "definitions/" + name
+        if train and "extruders/" + name in index:
+            path = "extruders/" + name
+        elif train and current != "fdmextruder":
+            raise WorkerError("Cura material has no verified native extruder definition.")
+        raw = _read_signed(resources, index, path, 1024 * 1024)
+        definitions[current] = raw
+        current = parse_machine_definition(raw).get("inherits")
+        if current is None:
+            return definitions
+    raise WorkerError("Cura profile ancestry exceeds its limit.")
+
+
+def _profile_number(value, lo, hi):
+    if type(value) not in (int, float) or not math.isfinite(value) or not lo <= value <= hi:
+        raise WorkerError("Cura profile setting is outside the reviewed preview limits.")
+    return value
+
+
+_HOTEND_KEYS = ("material_print_temperature_layer_0", "material_initial_print_temperature",
+                "material_final_print_temperature", "cool_min_temperature")
+_MINUS = re.compile(r"max\(-273\.15, material_print_temperature - ([0-9]{1,2})\)")
+
+
+def _temperature_properties(machine_defs, train_defs, wanted):
+    """Collect upstream temperature declarations with inheritance, never eval."""
+    result, overrides = {}, {}
+    for definitions in (machine_defs, train_defs):
+        for raw in reversed(tuple(definitions.values())):
+            doc = parse_machine_definition(raw)
+            properties = _flatten_settings(doc.get("settings", {}))
+            for key in wanted:
+                if key in properties:
+                    result.setdefault(key, {}).update(properties[key])
+                if key in doc.get("overrides", {}):
+                    overrides.setdefault(key, {}).update(doc["overrides"][key])
+    for key, values in overrides.items():
+        result.setdefault(key, {}).update(values)
+    return {key: row.get("value", row.get("default_value")) for key, row in result.items()}
+
+
+def _hotend_targets(machine_defs, train_defs, nominal):
+    raw = _temperature_properties(machine_defs, train_defs, _HOTEND_KEYS)
+    result = {"material_print_temperature": nominal}
+    for key in _HOTEND_KEYS:
+        value = raw.get(key)
+        if value == "material_print_temperature":
+            parsed = nominal
+        elif isinstance(value, str) and (match := _MINUS.fullmatch(value)):
+            parsed = max(-273.15, nominal - int(match.group(1)))
+        else:
+            parsed = _literal(value, "float")
+        result[key] = _profile_number(parsed, 90, 350)
+    return result
+
+
+def _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths):
+    root = Path(runtime)
+    resources = root / "resources"
+    index = read_cura_resource_manifest(root, version)
+    definitions = _lineage(resources, index, machine_id)
+    machine = resolve_machine_definition(machine_id, definitions)
+    meta = machine["metadata"]
+    if meta.get("visible") is not True:
+        raise WorkerError("Selected Cura printer is not visible in its signed catalogue.")
+    trains = meta.get("machine_extruder_trains")
+    if (type(extruder_count) is not int or not 1 <= extruder_count <= 16
+            or not isinstance(trains, dict)
+            or set(trains) != {str(i) for i in range(extruder_count)}):
+        raise WorkerError("Profile-bound Cura fixture requires the exact native tool topology.")
+    settings, tools, sources = {}, {}, {"machine": machine_id, "quality": None, "materials": {}}
+    if quality_path is not None:
+        if not isinstance(quality_path, str) or not quality_path.startswith("quality/"):
+            raise WorkerError("Select an official Cura quality for this printer.")
+        quality = parse_instance(_read_signed(resources, index, quality_path, 256 * 1024))
+        family = meta.get("quality_definition")
+        if family is not None and (not isinstance(family, str) or family not in definitions):
+            raise WorkerError("Cura quality family is outside the printer ancestry.")
+        info = quality["metadata"]
+        if (quality["type"] != "quality" or quality["definition"] not in {machine_id, family}
+                or info.get("global_quality", "").strip().lower() == "false"
+                or "position" in info or info.get("variant") or info.get("material")):
+            raise WorkerError("Cura quality is not an independent global profile for this printer.")
+        for key in quality["values"].keys() & _PROCESS.keys():
+            kind, lo, hi = _PROCESS[key]
+            literal = _literal(quality["values"][key], kind)
+            if kind != "bool":
+                _profile_number(literal, lo, hi)
+            settings[key] = literal
+        if not settings:
+            raise WorkerError("Selected Cura quality has no supported literal settings.")
+        sources["quality"] = {"resource": quality_path, "sha256": index[quality_path],
+                              "not_mapped": sorted(quality["values"].keys() - _PROCESS.keys())}
+    if material_paths is None:
+        material_paths = {}
+    if not isinstance(material_paths, dict) or any(
+            type(tool) is not int or str(tool) not in trains for tool in material_paths):
+        raise WorkerError("Invalid Cura native tool material selection.")
+    beds = set()
+    for tool, material_path in sorted(material_paths.items()):
+        if not isinstance(material_path, str) or not material_path.startswith("materials/"):
+            raise WorkerError("Select a signed Cura material resource.")
+        if not isinstance(meta.get("manufacturer"), str):
+            raise WorkerError("Cura printer manufacturer identity is missing.")
+        material = inspect_cura_material_settings(
+            _read_signed(resources, index, material_path, 512 * 1024),
+            manufacturer=meta["manufacturer"], product=machine["name"],
+        )
+        train = trains[str(tool)]
+        train_definitions = _lineage(resources, index, train, train=True)
+        native = preview_literal_settings(train, train_definitions, {"material_diameter"}).settings
+        physical_diameter = native.get("material_diameter")
+        if physical_diameter is None:
+            physical_diameter = preview_literal_settings(
+                machine_id, definitions, {"material_diameter"},
+            ).settings.get("material_diameter")
+        values = {**material.generic_values, **material.machine_values}
+        diameter = values.get("material_diameter")
+        if (physical_diameter is None or diameter is None
+                or not math.isclose(physical_diameter, diameter, rel_tol=0, abs_tol=0.05)):
+            raise WorkerError("Cura material diameter does not match the verified printer.")
+        print_temp = _profile_number(values.get("material_print_temperature"), 100, 350)
+        tools[tool] = _hotend_targets(definitions, train_definitions, print_temp)
+        if "material_bed_temperature" in values:
+            beds.add(_profile_number(values["material_bed_temperature"], 0, 150))
+        sources["materials"][tool] = {"resource": material_path, "sha256": index[material_path],
+                                       "exact_machine_match": material.exact_machine_match}
+    if len(beds) > 1:
+        raise WorkerError("Selected Cura materials disagree on the one shared bed temperature.")
+    if beds:
+        settings["material_bed_temperature"] = beds.pop()
+        first_bed = _temperature_properties(definitions, {}, ("material_bed_temperature_layer_0",))
+        source_value = first_bed.get("material_bed_temperature_layer_0")
+        if source_value == "resolveOrValue('material_bed_temperature')":
+            resolved = settings["material_bed_temperature"]
+        else:
+            resolved = _literal(source_value, "float")
+        settings["material_bed_temperature_layer_0"] = _profile_number(resolved, 0, 150)
+    return CuraProfileBinding(settings, tools, sources)
+
+
+def bind_signed_cura_profiles(runtime, version, machine_id, extruder_count, *,
+                              quality_path=None, material_paths=None):
+    """Resolve the selected official assets, never fetch or accept preset bytes."""
+    try:
+        return _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths)
+    except (CuraDefinitionError, OSError) as exc:
+        raise WorkerError("Selected Cura profile cannot be resolved from the signed release.") from exc

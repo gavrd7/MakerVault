@@ -26,7 +26,7 @@ def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
                           tool_retractions=None, fuzzy_skin=None,
                           adaptive_layers=None, adaptive_variation=None,
                           adhesion=None, prime_tower=None,
-                          prime_tower_xy=None, timeout_seconds=300):
+                          prime_tower_xy=None, timeout_seconds=300, _profile_binding=None):
     if (type(layer_height) not in (int, float) or
             not 0.04 <= layer_height <= 0.8):
         raise ValueError("Invalid Cura offline layer height.")
@@ -67,7 +67,8 @@ def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
                    or not 0 <= v <= 1000 for v in prime_tower_xy)):
         raise ValueError("Invalid native Cura prime tower position.")
     # Preserve native tool identities from the shared material-slot selector.
-    scoped = {}
+    scoped = ({tool: dict(values) for tool, values in _profile_binding.tools.items()}
+              if _profile_binding else {})
     for values, key, minimum, maximum in (
         (tool_temperatures, "material_print_temperature", 0, 450),
         (tool_retractions, "retraction_amount", 0, 40),
@@ -81,9 +82,16 @@ def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
                     or type(value) not in (int, float)
                     or not math.isfinite(value) or not minimum <= value <= maximum):
                 raise ValueError("Invalid Cura scoped tool setting.")
-            scoped.setdefault(index, {})[key] = value
-    settings = {"layer_height": layer_height,
-                "machine_extruder_count": extruder_count}
+            tool_values = scoped.setdefault(index, {})
+            tool_values[key] = value
+            if _profile_binding and key == "material_print_temperature":
+                # Profile validation derived first/initial/final targets from
+                # the exact reviewed formulas. Do not mix an override with
+                # stale targets that were calculated for a different nominal.
+                if any(k != key and k.startswith("material_") for k in tool_values):
+                    raise ValueError("Use either the bound Cura material or a manual print temperature for this tool.")
+    settings = dict(_profile_binding.settings) if _profile_binding else {}
+    settings.update(layer_height=layer_height, machine_extruder_count=extruder_count)
     if infill_density is not None:
         settings["infill_sparse_density"] = infill_density
     if wall_count is not None:

@@ -34,7 +34,9 @@ _SHA = re.compile(r"^[0-9a-f]{64}$")
 _SIMPLE_SETTINGS = frozenset({
     "layer_height", "layer_height_0", "wall_line_count", "infill_sparse_density",
     "speed_print", "speed_travel", "material_print_temperature",
-    "material_bed_temperature", "support_enable", "support_type",
+    "material_bed_temperature", "material_bed_temperature_layer_0",
+    "material_print_temperature_layer_0", "material_initial_print_temperature",
+    "material_final_print_temperature", "cool_min_temperature", "support_enable", "support_type",
     "adhesion_type", "machine_width", "machine_depth", "machine_height",
     "machine_center_is_zero", "machine_extruder_count",
     "material_diameter", "retraction_enable", "retraction_amount",
