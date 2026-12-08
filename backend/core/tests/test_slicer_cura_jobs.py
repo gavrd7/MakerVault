@@ -1447,6 +1447,109 @@ class CuraJobTests(TestCase):
                     quality="quality/ultimaker_s5/um_s5_global_Normal_Quality.inst.cfg",
                     material=material, material_2=material)
 
+    def colour_pair_fixture(self, reverse=False):
+        from core.slicer_paint_assets import store_paint
+        from scripts.check_cura_brush_preview import _cube, _stl
+        from scripts.check_cura_colour_preview import _brush
+        from scripts.check_cura_multimodel_colour import POLYGONS
+
+        triangles = _cube()
+        self.raw = _stl(triangles)
+        source = self.make_asset(self.owner, "s5-two-colour-instances.stl")
+        models, routes = [], []
+        sides = ("back", "front") if reverse else ("front", "back")
+        for index, (x, side) in enumerate(zip((-42, 42), sides, strict=True)):
+            annotation = _brush(triangles, POLYGONS[side])
+            if index:
+                annotation["palette"].insert(0, {"color": "#112233", "label": "Unused local swatch"})
+                annotation["regions"][0]["slot"] = 1
+            paint = store_paint(self.owner, source.pk, {"colour_paint": annotation})
+            model = dict(self.item(source, x), y_mm=10, paint_asset_id=str(paint.pk))
+            models.append(model)
+            routes.append({"instance_id": model["instance_id"], "swatches": [{"slot": index, "tool": 1}]})
+        # Intent order is deliberately not mesh order. Routing is by ID.
+        return models, {"mode": "colour", "auto_supports": False, "swatches": routes[::-1]}, sides
+
+    @patch("core.slicer_cura_preview_api._approved_plate")
+    @patch("core.tasks.execute_slice_job_task.apply_async")
+    def test_two_colour_models_reject_unqualified_swatches_and_mixed_effects(self, dispatch, signed):
+        models, intent, _ = self.colour_pair_fixture()
+        recipe = self.colour_selection()
+        bed = dict(BED, tools=2, colour_brush=True, tower_width_mm=40, colour_tower=True)
+        signed.return_value = (RECEIPT, bed)
+        data = self.payload(plate_objects=models, brush=intent, cura_selection=recipe)
+        self.assertEqual(self.client.post(JOBS, data, content_type="application/json").status_code, 400)
+        signed.return_value = (RECEIPT, dict(bed, colour_pair=True))
+        for changes in (
+            {"brush": dict(intent, swatches=[intent["swatches"][0]] * 2)},
+            {"brush": dict(intent, swatches=[dict(route, swatches=[{"slot": 0, "tool": 1}])
+                                             for route in intent["swatches"]])},
+            {"brush": dict(intent, auto_supports=True)},
+            {"brush": dict(intent, mode="colour+seam")},
+            {"prime_tower": {"x": 55, "y": 60}},
+            {"cura_selection": dict(recipe, material_2="materials/eryone_pla.xml.fdm_material")},
+        ):
+            result = self.client.post(JOBS, data | changes, content_type="application/json")
+            self.assertEqual(result.status_code, 400, result.content)
+        self.assertFalse(SliceJob.objects.exists())
+        dispatch.assert_not_called()
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_s5_colour_pair_flips_each_models_native_tool_paths(self):
+        from core.slicer_cura_preview_api import _normalize_cura_tool_offsets
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_positive_modifier import _inside_length
+
+        def check_regions(preview, plate, sides):
+            self.assertTrue(preview["complete"])
+            self.assertFalse(preview["sampled"])
+            for offset, side in zip((-42, 42), sides, strict=True):
+                cx, cy = plate.width / 2 + offset, plate.depth / 2 + 10
+                model_walls = [row for row in preview["segments"] if row[5] == "WALL-OUTER"
+                               and all(abs(row[i] - cx) <= 11 for i in (0, 2))
+                               and all(abs(row[i] - cy) <= 11 for i in (1, 3))]
+                t1 = [row for row in model_walls if row[7] == 1]
+                t0 = [row for row in model_walls if row[7] == 0]
+                self.assertGreater(len(t1), 100)
+                self.assertGreater(len(t0), 100)
+                low, high = (-11, .15) if side == "front" else (-.15, 11)
+                self.assertTrue(all(cx + 5 <= row[i] <= cx + 11 for row in t1 for i in (0, 2)))
+                self.assertTrue(all(low <= row[i] - cy <= high for row in t1 for i in (1, 3)))
+                # T0 retains the unpainted side and far-left wall.
+                opposite = (cy + .5, cy + 11) if side == "front" else (cy - 11, cy - .5)
+                witness = (cx + 9, opposite[0], cx + 11, opposite[1])
+                self.assertGreater(sum(_inside_length(row[:4], witness) for row in t0), 500)
+                self.assertTrue(any(all(row[i] < cx - 8 for i in (0, 2)) for row in t0))
+
+        selection = self.colour_selection()
+        with native_transport(selection) as (receipt, plate, native):
+            for reverse in (False, True):
+                models, intent, sides = self.colour_pair_fixture(reverse)
+                resp = self.client.post("/api/printing/slicer/cura-preview/", {
+                    **selection, "plate_objects": models, "brush": intent,
+                }, content_type="application/json")
+                self.assertEqual(resp.status_code, 200, resp.content[:500])
+                preview = resp.json()["preview"]
+                counts = preview["cura_painted_model_tool_wall_moves"]
+                self.assertEqual(len(counts), 2)
+                self.assertTrue(all(min(row) > 100 for row in counts))
+                check_regions(preview, plate, sides)
+                job_id = self.create_and_start(plate_objects=models, brush=intent, source_receipt=receipt,
+                                               cura_selection=selection)
+                self.assertEqual(process_queued_job(job_id)["status"], "completed")
+                output = self.assert_library_roundtrip(job_id)
+                self.assertEqual(output.metadata["cura_brush_recipe"], intent)
+                self.assertEqual(output.metadata["cura_source_receipt"], receipt)
+                with output.file.storage.open(output.file.name, "rb") as archived:
+                    self.assertEqual(archived.read(), native[-1])
+                # Cura can split/sort colour paths differently between runs.
+                # Verify spatial intent on both runs; only Library storage
+                # must preserve a specific native result byte-for-byte.
+                queued_preview = generated_preview(native[-1].decode("utf-8"))
+                _normalize_cura_tool_offsets(queued_preview, [list(row) for row in plate.tool_offsets])
+                check_regions(queued_preview, plate, sides)
+                print(f"Signed S5 colour witnesses, flip={reverse}: both tools on both models {counts}")
+
     @patch("core.slicer_cura_preview_api._approved_plate", return_value=(
         RECEIPT, dict(BED, tools=2, colour_brush=True, colour_tower=True, colour_support=True, tower_width_mm=40)))
     @patch("core.slicer_cura_preview_api._preview_on_worker")

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {restoreCuraDraftOptions} from "../src/components/slicerCuraDraft.js";
+import {curaSwatchKey} from "../src/components/slicerCuraColour.js";
 
 const selection = {version: "5.14.0", machine: "ultimaker_s5", quality: "normal",
   material: "pla", material_2: "pla"};
@@ -45,4 +46,21 @@ test("paired support options restore only to the same model instances and qualif
   assert.equal(restoreCuraDraftOptions(pair, selected, [model("right"), model("left")]).autoSupports, true);
   assert.equal(restoreCuraDraftOptions(pair, selected, [model("left"), model("replacement")]).autoSupports, false);
   assert.equal(restoreCuraDraftOptions(pair, recipe, [model("left"), model("right")]).autoSupports, false);
+});
+
+test("two S5 colour masks restore swatches by saved model ID, not list order", () => {
+  const first = {...model("left"), colour_paint: {palette: [{label: "Warm", color: "#ff6600"}]}};
+  const second = {...model("right"), colour_paint: {palette: [{label: "Warm", color: "#ff6600"}]}};
+  const selected = {...recipe, bed: {...recipe.bed, colour_pair: true}};
+  const draft = {...saved, tools: [], instances: ["left", "right"], brush: {
+    mode: "colour", auto_supports: false, swatches: [
+      {instance_id: "right", swatches: [{slot: 0, tool: 1}]},
+      {instance_id: "left", swatches: [{slot: 0, tool: 0}]},
+    ],
+  }};
+  const restored = restoreCuraDraftOptions(draft, selected, [second, first]).swatches;
+  assert.equal(restored[curaSwatchKey(second, 0)], 1);
+  assert.equal(restored[curaSwatchKey(first, 0)], 0);
+  assert.deepEqual(restoreCuraDraftOptions(draft, recipe, [second, first]).swatches, {});
+  assert.deepEqual(restoreCuraDraftOptions(draft, selected, [second, model("foreign")]).swatches, {});
 });

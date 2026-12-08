@@ -18,11 +18,19 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
   const brushLimit = recipe.bed.multi_model_brush_limit || (recipe.bed.two_model_brush ? 2 : 0);
   const samePlate = objects.length >= 2 && objects.length <= brushLimit && instances.length === objects.length &&
     new Set(instances).size === instances.length && instances.every(id => current.has(id));
+  const sameColourPair = recipe.bed.colour_pair === true && objects.length === 2 && instances.length === 2 &&
+    new Set(instances).size === 2 && instances.every(id => current.has(id)) && saved.brush?.mode === "colour";
   const brush = saved.brush && (sameBrushModels ||
     (samePlate && ["support", "seam", "seam+support"].includes(saved.brush.mode))) ? saved.brush : null;
-  const swatches = Object.fromEntries((Array.isArray(brush?.swatches) ? brush.swatches : []).flatMap(({slot, tool}) => {
-    const key = curaSwatchKey(objects[0], slot);
-    return key && (tool === 0 || tool === 1) ? [[key, tool]] : [];
+  const pairedSwatches = sameColourPair && Array.isArray(saved.brush.swatches) ? saved.brush.swatches : [];
+  const swatches = Object.fromEntries(objects.flatMap(model => {
+    const rows = sameColourPair
+      ? pairedSwatches.find(row => row?.instance_id === model.instance_id)?.swatches
+      : model === objects[0] ? brush?.swatches : null;
+    return (Array.isArray(rows) ? rows : []).flatMap(({slot, tool}) => {
+      const key = curaSwatchKey(model, slot);
+      return key && (tool === 0 || tool === 1) ? [[key, tool]] : [];
+    });
   }));
   const completeDualPlate = objects.length === assigned.length && Object.keys(tools).length === objects.length &&
     new Set(Object.values(tools)).size === 2;

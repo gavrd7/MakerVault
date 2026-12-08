@@ -338,6 +338,22 @@ class CuraPreviewTransportTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 preview._decode(json.dumps(dict(wire, **change)).encode(), len(STL) + 2)
 
+    def test_colour_pair_wire_has_two_colour_atlases_and_no_other_effects(self):
+        wire = {key: value for key, value in WIRE.items() if key != "model"}
+        pair = {"uv": "YQ==", "png": "Yg=="}
+        wire.update(scope=preview.COLOUR_PAIR_PLACED_SCOPE, models=[WIRE["model"]] * 2,
+                    material_2=SELECTION["material"], auto_supports=False, model_brushes=[pair, pair])
+        maximum = 2 * len(STL) + 4
+        selection, _, models = preview._decode(json.dumps(wire).encode(), maximum)
+        self.assertEqual(models, (STL, STL))
+        self.assertEqual(selection["_colour_pair"], (((b"a", b"b"), (b"a", b"b")), False))
+        for change in (
+                {"material_2": "materials/another.xml.fdm_material"}, {"auto_supports": True},
+                {"model_brushes": [None, pair]}, {"model_brushes": [pair]},
+                {"tools": [0, 1]}, {"prime_tower": {"x": 55, "y": 60}}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                preview._decode(json.dumps(wire | change).encode(), maximum)
+
     def test_colour_support_wire_requires_same_material_and_no_prime_tower(self):
         wire = {key: value for key, value in WIRE.items() if key != "model"}
         wire.update(scope=preview.COLOUR_PLACED_SCOPE, models=[WIRE["model"]],

@@ -535,6 +535,25 @@ three- and twelve-model plates with paint, combined brushes and plain
 neighbours, checking local toolpaths, normal job dispatch and Library
 reopen. All output remains offline-only.
 
+### Two separately colour-painted S5 models
+
+On the signed UltiMaker S5 profile for Cura 5.14.0, two separated models may
+each have one independent colour mask. Select the same signed material
+profile for T0 and T1, assign the swatches per instance, and keep the
+prime tower, other brushes and modifiers off for this two-model path. T0
+prints the base; each model must have painted T1 deposition. A shared
+mesh asset or swatch number does not share the routing: the job freezes
+both per-model masks, tool assignments and placement for the signed
+runtime. The worker audits both tools on each footprint using signed
+nozzle offsets before output enters the private Library.
+
+The [operator probe](../../scripts/check_cura_multimodel_colour.py) checks
+that swapping front/back masks moves T1 to the intended half of each
+model, while T0 keeps the opposite unpainted region. The native app
+regression exercises both cases through authenticated preview, queue and
+private Library; it does not qualify physical print submission or the
+colour-plus-seam combination below.
+
 ### S5 colour and seam: tested limitation
 
 The [signed S5 probe](../../scripts/check_cura_colour_seam.py) paints T1

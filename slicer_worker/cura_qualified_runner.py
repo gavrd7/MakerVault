@@ -73,6 +73,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         raise WorkerError("Cura preview prime towers require prepared dual-tool models.")
     brush_mode = None
     model_brushes = _placed_model_brushes is not None
+    colour_pair = model_brushes and _placed_colour
     has_infill_modifier = _placed_infill is not None
     has_volumes = bool(_placed_cutters) or has_infill_modifier
     brush_infill = (_placed_brush is not None and has_infill_modifier and not _placed_cutters
@@ -86,7 +87,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             or mesh_settings or _placed_tower is not None or prime_tower or supports or fuzzy_skin
             or adaptive_layers or (profile_binding and profile_binding.settings.get("support_enable"))):
         raise WorkerError("Cura modifiers require a qualified single-tool preview without mixed mesh effects.")
-    if _placed_colour and _placed_brush is None:
+    if _placed_colour and _placed_brush is None and not colour_pair:
         raise WorkerError("Cura colour preview needs a generated brush atlas.")
     if _placed_brush is not None and (
             _placed_models is None or (has_volumes and not (brush_infill or seam_cutters))
@@ -97,7 +98,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     if model_brushes and (
             not isinstance(_placed_models, tuple) or len(_placed_models) < 2
             or not isinstance(_placed_model_brushes, tuple) or len(_placed_model_brushes) != 2
-            or _placed_brush is not None or extruder_count != 1 or _placed_tower is not None
+            or _placed_brush is not None or extruder_count != (2 if colour_pair else 1) or _placed_tower is not None
             or has_volumes or _placed_tools is not None or mesh_settings or prime_tower
             or not isinstance(_placed_model_brushes[0], tuple)
             or len(_placed_model_brushes[0]) != len(_placed_models)
@@ -126,8 +127,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 raise WorkerError("Use only verified prepared Cura settings for supports and prime towers.")
             supports, prime_tower = False, False
             if _placed_colour:
-                if _placed_tools is not None or len(_placed_models) != 1:
-                    raise WorkerError("Cura colour preview uses one model with a T0 base.")
+                if _placed_tools is not None or len(_placed_models) != (2 if colour_pair else 1):
+                    raise WorkerError("Cura colour preview requires its qualified model count and a T0 base.")
                 tools = (0, 1)
             else:
                 try:
@@ -187,19 +188,25 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         if model_brushes:
             from .cura_brush_sidecars import validate_cura_brush_pair
 
-            limit = (plate.multi_model_brush_limit if _expanded_model_brushes else
+            limit = ((2 if plate.colour_pair_qualified else 0) if colour_pair else
+                     plate.multi_model_brush_limit if _expanded_model_brushes else
                      2 if plate.two_model_brush_qualified else 0)
             if not 2 <= len(_placed_models) <= limit:
                 raise WorkerError("This signed Cura printer does not qualify for the painted plate.")
             brush_pairs, automatic_supports = _placed_model_brushes
+            if colour_pair and (automatic_supports or material_paths[0] != material_paths[1]):
+                raise WorkerError("Two colour-painted Cura models require the same signed material without supports.")
             modes = set()
             for model, pair in zip(_placed_models, brush_pairs, strict=True):
                 if pair is None and _expanded_model_brushes:
                     continue
                 if not isinstance(pair, tuple) or len(pair) != 2:
                     raise WorkerError("Cura needs a qualified brush atlas per painted model.")
-                mode = validate_cura_brush_pair(model, *pair,
-                    require_single_semantic=not _expanded_model_brushes, require_semantic=True)
+                mode = validate_cura_brush_pair(model, *pair, colour=colour_pair,
+                    require_single_semantic=not colour_pair and not _expanded_model_brushes,
+                    require_semantic=not colour_pair)
+                if colour_pair and mode != "extruder":
+                    raise WorkerError("Two colour-painted Cura models cannot use other brush channels.")
                 modes.update(mode.split("+"))
             if not modes:
                 raise WorkerError("Cura painted plate needs at least one brush atlas.")
@@ -226,7 +233,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                     with (scratch / Path(name).with_suffix("." + suffix)).open("xb") as output:
                         output.write(data)
             if index:
-                trailing.append((name, _placed_tools[index] if dual else 0))
+                trailing.append((name, _placed_tools[index] if dual and not _placed_colour else 0))
         if dual and not _placed_colour:
             from .cura_toolpath_audit import separated_cura_wall_regions
             regions = separated_cura_wall_regions(bounds)
@@ -296,7 +303,16 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             or report.get("candidate_only") is not True):
         raise WorkerError("Installed Cura candidate did not complete normally.")
     evidence = {"brush_modes": brush_mode.split("+")} if brush_mode else {}
-    if _placed_colour:
+    if colour_pair:
+        from .cura_toolpath_audit import audit_cura_colour_pair_walls
+        by_model = audit_cura_colour_pair_walls(
+            Path(scratch_root) / "output.gcode", regions, offsets=plate.tool_offsets,
+        )
+        evidence["painted_model_tool_wall_moves"] = by_model
+        evidence["painted_model_wall_moves"] = [sum(pair) for pair in by_model]
+        evidence["painted_tool_wall_moves"] = [sum(pair[t] for pair in by_model) for t in (0, 1)]
+        evidence["placed_tool_offsets"] = plate.tool_offsets
+    elif _placed_colour:
         from .cura_toolpath_audit import audit_cura_colour_walls
         evidence["painted_tool_wall_moves"] = audit_cura_colour_walls(
             Path(scratch_root) / "output.gcode", bounds[0], offsets=plate.tool_offsets,
@@ -320,11 +336,11 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             evidence["negative_cutter_count"] = len(_placed_cutters)
         if has_infill_modifier:
             evidence["infill_modifier_density"] = bound_options["_infill_region_density"]
-    if model_brushes:
+    if model_brushes and not colour_pair:
         from .cura_toolpath_audit import audit_cura_placed_tool_walls
         walls = audit_cura_placed_tool_walls(Path(scratch_root) / "output.gcode", regions, [0] * len(regions))
         evidence["painted_model_wall_moves"] = [item["outer_wall_moves"] for item in walls]
-    elif regions is not None:
+    elif regions is not None and not colour_pair:
         from .cura_toolpath_audit import audit_cura_placed_tool_walls
         evidence["placed_tool_evidence"] = audit_cura_placed_tool_walls(
             Path(scratch_root) / "output.gcode", regions, _placed_tools, offsets=plate.tool_offsets,

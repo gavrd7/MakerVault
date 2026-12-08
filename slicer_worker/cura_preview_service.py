@@ -10,7 +10,7 @@ import tempfile
 
 from backend.core.slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_REQUEST_BYTES,
-    BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
+    BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
     PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, TWO_MODEL_BRUSH_SCOPE, MULTI_MODEL_BRUSH_SCOPE,
@@ -45,7 +45,8 @@ def _decode(raw, model_limit):
     scope = request.get("scope")
     dual = scope == DUAL_PLACED_SCOPE
     multi_brush = scope == MULTI_MODEL_BRUSH_SCOPE
-    model_brushes = multi_brush or scope == TWO_MODEL_BRUSH_SCOPE
+    colour_pair = scope == COLOUR_PAIR_PLACED_SCOPE
+    model_brushes = multi_brush or colour_pair or scope == TWO_MODEL_BRUSH_SCOPE
     seam_cutters = scope in (SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE)
     negative = seam_cutters or scope in (CUTTER_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE)
     infill_brush = scope in _INFILL_SCOPES
@@ -65,15 +66,17 @@ def _decode(raw, model_limit):
         fields.add("brush")
     if model_brushes:
         fields.update(("model_brushes", "auto_supports"))
-    if colour:
+    if colour or colour_pair:
         fields.add("material_2")
     if (dual or colour) and "prime_tower" in request:
         fields.add("prime_tower")
     if ((not placed and scope != PREVIEW_SCOPE)
-            or set(request) != common | fields or ((dual or colour) and request["material_2"] is None)):
+            or set(request) != common | fields or ((dual or colour or colour_pair) and request["material_2"] is None)):
         raise ValueError("Invalid Cura preview request scope.")
     selection = preview_selection(*(request[key] for key in ("version", "machine", "quality", "material")),
                                   material_2=request.get("material_2"))
+    if colour_pair and selection["material"] != selection["material_2"]:
+        raise ValueError("Cura colour-painted pairs use the same signed material on both tools.")
     receipt = request["receipt"]
     if not isinstance(receipt, str) or not SHA256.fullmatch(receipt):
         raise ValueError("Invalid Cura preview receipt.")
@@ -132,6 +135,7 @@ def _decode(raw, model_limit):
         if (not 2 <= len(models) <= (MAX_PLATE_MODELS if multi_brush else 2)
                 or not isinstance(pairs, list) or len(pairs) != len(models)
                 or type(request["auto_supports"]) is not bool
+                or (colour_pair and request["auto_supports"])
                 or not any(pair is not None for pair in pairs)
                 or any((pair is not None or not multi_brush) and
                        (not isinstance(pair, dict) or set(pair) != {"uv", "png"}) for pair in pairs)):
@@ -143,7 +147,7 @@ def _decode(raw, model_limit):
             else:
                 result, remaining = _decode_brush_pair(pair, remaining)
                 decoded_pairs.append(result)
-        key = "_multi_brushes" if multi_brush else "_two_brushes"
+        key = "_colour_pair" if colour_pair else "_multi_brushes" if multi_brush else "_two_brushes"
         selection[key] = (tuple(decoded_pairs), request["auto_supports"])
     return selection, receipt, tuple(decoded[:len(models)]) if placed else decoded[0]
 
@@ -175,10 +179,11 @@ def _slice(selection, receipt, stl):
     infill = selection.get("_infill")
     brush = selection.get("_brush")
     multi_brush = "_multi_brushes" in selection
-    model_brushes = selection.get("_multi_brushes", selection.get("_two_brushes"))
+    colour_pair = "_colour_pair" in selection
+    model_brushes = selection.get("_colour_pair", selection.get("_multi_brushes", selection.get("_two_brushes")))
     infill_brush = selection.get("_infill_brush")
-    colour = brush is not None and "material_2" in selection
-    selection = {key: value for key, value in selection.items() if key not in ("_cutters", "_infill", "_brush", "_infill_brush", "_two_brushes", "_multi_brushes")}
+    colour = colour_pair or (brush is not None and "material_2" in selection)
+    selection = {key: value for key, value in selection.items() if key not in ("_cutters", "_infill", "_brush", "_infill_brush", "_two_brushes", "_multi_brushes", "_colour_pair")}
     if dual and not placed:
         raise WorkerError("Dual-tool Cura preview requires a prepared plate.")
     materials = {0: selection["material"]}
@@ -220,7 +225,8 @@ def _slice(selection, receipt, stl):
                 or report["source_receipt_sha256"] != receipt or report["candidate_only"] is not True):
             raise WorkerError("Cura preview output exceeded its budget or lost source provenance.")
         return {
-            "scope": (MULTI_MODEL_BRUSH_SCOPE if multi_brush
+            "scope": (COLOUR_PAIR_PLACED_SCOPE if colour_pair
+                      else MULTI_MODEL_BRUSH_SCOPE if multi_brush
                       else TWO_MODEL_BRUSH_SCOPE if model_brushes is not None
                       else SEAM_MIXED_PLACED_SCOPE if cutters and brush is not None and infill is not None
                       else SEAM_CUTTER_PLACED_SCOPE if cutters and brush is not None
@@ -234,6 +240,7 @@ def _slice(selection, receipt, stl):
             **({"infill_modifier_density": report["infill_modifier_density"]} if infill is not None else {}),
             **({"brush_modes": report["brush_modes"]} if brush is not None or model_brushes is not None else {}),
             **({"painted_model_wall_moves": report["painted_model_wall_moves"]} if model_brushes is not None else {}),
+            **({"painted_model_tool_wall_moves": report["painted_model_tool_wall_moves"]} if colour_pair else {}),
             **({key: report[key] for key in ("placed_tool_evidence", "placed_tool_offsets")} if dual else {}),
             **({key: report[key] for key in ("painted_tool_wall_moves", "placed_tool_offsets")} if colour else {}),
             **({"prime_tower_evidence": report["prime_tower_evidence"]} if "prime_tower" in selection else {}),

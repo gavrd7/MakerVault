@@ -210,6 +210,28 @@ def audit_cura_colour_walls(path, bounds, *, offsets, support_tool=None):
     return counts
 
 
+def audit_cura_colour_pair_walls(path, regions, *, offsets):
+    """Require both tools to deposit in each separate colour-painted model."""
+    if len(regions) != 2 or len(offsets) != 2:
+        raise WorkerError("Cura colour pair evidence requires two regions and two signed offsets.")
+    counts = [[0, 0], [0, 0]]
+
+    def observe(tool, start, end):
+        if tool not in (0, 1):
+            raise WorkerError("Unexpected native tool in Cura colour brush preview.")
+        dx, dy = offsets[tool]
+        matches = [i for i, (x0, y0, x1, y1) in enumerate(regions) if all(
+            x0 <= point[b"X"] + dx <= x1 and y0 <= point[b"Y"] + dy <= y1 for point in (start, end))]
+        if len(matches) != 1:
+            raise WorkerError("Cura colour brush wall did not belong to one prepared model.")
+        counts[matches[0]][tool] += 1
+
+    report = inspect_cura_gcode_tools(path, _observe_wall=observe)
+    if set(report["deposition_moves"]) != {0, 1} or any(min(row) < 3 for row in counts):
+        raise WorkerError("Cura colour brush did not deposit with both tools on each model.")
+    return counts
+
+
 def audit_cura_prime_tower(path, region, *, offsets):
     """Verify native tower deposition for both tools in the requested footprint."""
     from backend.core.slicer_cura_preview_contract import CURA_TOWER_DIAMETER_MM

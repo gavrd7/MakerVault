@@ -14,7 +14,7 @@ from django.views.decorators.http import require_POST
 from .models import FileAsset
 from .slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_RESPONSE_BYTES,
-    BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
+    BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, PLACED_SCOPE,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
     PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
@@ -61,7 +61,7 @@ def _approved_plate(identity):
             or not isinstance(bed, dict)
             or not {"size_mm", "height_mm", "center_origin"} <= set(bed)
             or set(bed) - {"size_mm", "height_mm", "center_origin", "exclusion_rects_mm"} - (
-                {"tools", "tower_width_mm", "colour_brush", "colour_tower", "colour_support"} if "tools" in bed
+                {"tools", "tower_width_mm", "colour_brush", "colour_tower", "colour_support", "colour_pair"} if "tools" in bed
                 else {"negative_cutter_limit", "infill_modifier", "brush_modes", "seam_infill", "support_infill", "seam_support_infill", "seam_cutters", "seam_cutters_infill", "two_model_brush", "multi_model_brush_limit"}
             )
             or ("multi_model_brush_limit" in bed and (
@@ -84,6 +84,9 @@ def _approved_plate(identity):
             or ("seam_support_infill" in bed and (bed["seam_support_infill"] is not True
                     or bed.get("seam_infill") is not True or bed.get("support_infill") is not True))
             or ("colour_brush" in bed and bed["colour_brush"] is not True)
+            or ("colour_pair" in bed and (bed["colour_pair"] is not True
+                                              or bed.get("colour_brush") is not True
+                                              or bed.get("tools") != 2))
             or ("colour_support" in bed and (bed["colour_support"] is not True
                                               or bed.get("colour_brush") is not True))
             or ("colour_tower" in bed and (bed["colour_tower"] is not True
@@ -178,6 +181,33 @@ def _prepared_brush(user, items, bed, intent, *, colour=False):
     from .slicer_api import _draft_plate_settings, _uuid
     from .slicer_cura_brush_regions import prepare_cura_brush_model
     from .slicer_paint_assets import PAINT_FIELDS, expand_painted_item
+
+    if colour and isinstance(items, list) and len(items) == 2:
+        if (bed.get("colour_pair") is not True or not isinstance(intent, dict)
+                or set(intent) != {"mode", "auto_supports", "swatches"}
+                or intent["mode"] != "colour" or intent["auto_supports"] is not False
+                or not isinstance(intent["swatches"], list) or len(intent["swatches"]) != 2
+                or any(not isinstance(item, dict) for item in items)):
+            raise ValueError("This Cura printer needs two qualified colour-only models with explicit swatch routing.")
+        ids = [_uuid(row.get("instance_id")) for row in items]
+        routes = {}
+        for row in intent["swatches"]:
+            if not isinstance(row, dict) or set(row) != {"instance_id", "swatches"}:
+                raise ValueError("Choose a swatch assignment for each colour-painted model.")
+            route_id = _uuid(row["instance_id"])
+            if route_id in routes:
+                raise ValueError("Assign each colour-painted instance once.")
+            routes[route_id] = row["swatches"]
+        if len(set(ids)) != 2 or set(ids) != set(routes):
+            raise ValueError("Cura swatches must match the two colour-painted instances.")
+        prepared = [_prepared_brush(user, [item], bed, {
+            "mode": "colour", "auto_supports": False, "swatches": routes[ident],
+        }, colour=True) for item, ident in zip(items, ids, strict=True)]
+        if sum(len(models[0]) + len(brush[0]) + len(brush[1]) for models, brush in prepared) > MAX_MODEL_BYTES:
+            raise ValueError("The prepared Cura colour plate exceeds its shared geometry budget.")
+        return (tuple(models[0] for models, _ in prepared),
+                (tuple(brush[0] for _, brush in prepared), tuple(brush[1] for _, brush in prepared),
+                 "extruder", False))
 
     if not colour and isinstance(items, list) and len(items) > 1:
         limit = bed.get("multi_model_brush_limit", 0)
@@ -274,7 +304,10 @@ def _prepared_brush(user, items, bed, intent, *, colour=False):
     return (prepared.stl,), (prepared.uv, prepared.png, mode.replace("colour", "extruder") if colour else mode, intent["auto_supports"])
 
 
-def _check_cura_colour_brush_options(selection, bed, mode):
+def _check_cura_colour_brush_options(selection, bed, mode, *, model_count=1):
+    if model_count == 2 and (bed.get("colour_pair") is not True or mode != "colour"
+                             or "prime_tower" in selection or selection["material"] != selection["material_2"]):
+        raise ValueError("Two Cura colour-painted models need the same signed material on both tools and no tower.")
     if "prime_tower" in selection and (
             bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM or bed.get("colour_tower") is not True):
         raise ValueError("This Cura colour brush configuration does not qualify for a prime tower.")
@@ -348,11 +381,15 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     colour = brush is not None and brush[2].startswith("extruder")
     brush_infill = brush is not None and infill is not None
     multi_brush = brush is not None and isinstance(brush[0], tuple)
+    colour_pair = multi_brush and colour
+    if colour_pair and (not placed or len(raw) != 2 or brush[2:] != ("extruder", False)
+                        or selection.get("material") != selection.get("material_2")):
+        raise ValueError("Cura colour-painted pairs require two colour-only models and the same signed material.")
     if multi_brush and (not placed or not 2 <= len(raw) <= MAX_PLATE_MODELS
                      or len(brush[0]) != len(raw) or len(brush[1]) != len(raw)
-                     or brush[2] not in ("seam", "support", "seam+support")
+                     or not (colour_pair or brush[2] in ("seam", "support", "seam+support"))
                      or (brush[2] == "seam" and brush[3]) or cutters or infill is not None
-                     or "prime_tower" in selection or colour or dual or "material_2" in selection):
+                     or "prime_tower" in selection or dual or ("material_2" in selection and not colour_pair)):
         raise ValueError("Cura multi-model painting does not combine with modifiers, colour or a prime tower.")
     if brush is not None and (not placed or dual or (len(raw) != 1 and not multi_brush)
                               or (cutters and (brush[2] != "seam" or brush[3]))
@@ -360,7 +397,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
                               or (brush_infill and (brush[2] not in INFILL_BRUSH_SCOPES
                                                     or (brush[2] == "seam" and brush[3])))):
         raise ValueError("This Cura brush and modifier combination is not qualified.")
-    scope = (MULTI_MODEL_BRUSH_SCOPE if multi_brush else SEAM_MIXED_PLACED_SCOPE if brush_infill and cutters
+    scope = (COLOUR_PAIR_PLACED_SCOPE if colour_pair else MULTI_MODEL_BRUSH_SCOPE if multi_brush else SEAM_MIXED_PLACED_SCOPE if brush_infill and cutters
              else SEAM_CUTTER_PLACED_SCOPE if brush is not None and cutters
              else INFILL_BRUSH_SCOPES[brush[2]] if brush_infill
              else COLOUR_PLACED_SCOPE if colour else BRUSH_PLACED_SCOPE if brush is not None
@@ -456,6 +493,16 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
                 type(count) is not int or not 3 <= count <= MAX_GCODE_BYTES for count in counts):
             raise ValueError("Cura did not confirm wall deposition on every model of the painted plate.")
         preview["cura_painted_model_wall_moves"] = counts
+    if colour_pair:
+        per_model = data.get("painted_model_tool_wall_moves")
+        if (not isinstance(per_model, list) or len(per_model) != 2
+                or any(not isinstance(row, list) or len(row) != 2 or any(
+                    type(value) is not int or value < 3 or value > MAX_GCODE_BYTES for value in row)
+                    for row in per_model)
+                or [sum(row) for row in per_model] != counts
+                or [sum(row[t] for row in per_model) for t in (0, 1)] != data.get("painted_tool_wall_moves")):
+            raise ValueError("Cura did not verify both colour tools on both models.")
+        preview["cura_painted_model_tool_wall_moves"] = per_model
     if colour:
         counts = data.get("painted_tool_wall_moves")
         if not isinstance(counts, list) or len(counts) != 2 or any(
@@ -568,7 +615,8 @@ def cura_slice_preview(request):
                         request.user, values["plate_objects"], bed, values["brush"], colour=colour,
                     )
                     if colour:
-                        _check_cura_colour_brush_options(selection, bed, values["brush"]["mode"])
+                        _check_cura_colour_brush_options(selection, bed, values["brush"]["mode"],
+                                                       model_count=len(values["plate_objects"]))
                 else:
                     raw = _prepared_models(request.user, values["plate_objects"], bed, dual=dual)
                 if "negative_volumes" in values or "infill_volume" in values:

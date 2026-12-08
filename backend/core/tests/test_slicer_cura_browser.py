@@ -77,7 +77,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             if painted:
                 left = {0: (4, 5, 10, 11), 1: (6, 7, 8, 9)}
                 for index, row in enumerate(parts):
-                    mask = left if index == 0 else {slot ^ 1: faces for slot, faces in left.items()}
+                    mask = left if index == (1 if painted == 3 else 0) else {slot ^ 1: faces for slot, faces in left.items()}
                     row["rotation_deg"] = 0
                     if painted == 3 and index == 0:
                         continue

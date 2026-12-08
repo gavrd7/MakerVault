@@ -26,7 +26,8 @@ _VOLUME_SCOPE = "cura-offline-volume-job-v1"
 _BRUSH_SCOPE = "cura-offline-brush-job-v1"
 _TWO_MODEL_BRUSH_JOB_SCOPE = "cura-offline-two-model-brush-job-v1"
 _MULTI_MODEL_BRUSH_JOB_SCOPE = "cura-offline-multi-model-brush-job-v1"
-_MODEL_BRUSH_SCOPES = (_TWO_MODEL_BRUSH_JOB_SCOPE, _MULTI_MODEL_BRUSH_JOB_SCOPE)
+_COLOUR_PAIR_JOB_SCOPE = "cura-offline-colour-pair-job-v1"
+_MODEL_BRUSH_SCOPES = (_TWO_MODEL_BRUSH_JOB_SCOPE, _MULTI_MODEL_BRUSH_JOB_SCOPE, _COLOUR_PAIR_JOB_SCOPE)
 _SEAM_INFILL_SCOPE = "cura-offline-seam-infill-job-v1"
 _SUPPORT_INFILL_SCOPE = "cura-offline-support-infill-job-v1"
 _SEAM_SUPPORT_INFILL_SCOPE = "cura-offline-seam-support-infill-job-v1"
@@ -77,10 +78,11 @@ def _brush_intent(value, rows, *, colour=False):
             or value["mode"] not in modes or type(value["auto_supports"]) is not bool
             or (value["mode"] in ("seam", "colour") and value["auto_supports"])
             or not isinstance(rows, list)
-            or not 1 <= len(rows) <= (1 if colour else MAX_PLATE_MODELS)
+            or not 1 <= len(rows) <= (2 if colour and value["mode"] == "colour" else 1 if colour else MAX_PLATE_MODELS)
             or any(not isinstance(row, dict) or ("paint_asset_id" in row and (
                 not isinstance(row["paint_asset_id"], str) or not row["paint_asset_id"])) for row in rows)
-            or not any(row.get("paint_asset_id") for row in rows)):
+            or not any(row.get("paint_asset_id") for row in rows)
+            or (colour and not all(row.get("paint_asset_id") for row in rows))):
         raise ValueError("Cura painted SliceJobs need owned STLs with qualified saved brushes.")
     return value
 
@@ -173,16 +175,16 @@ def create_cura_draft(user, data):
     intent = _brush_intent(data["brush"], rows, colour=colour) if painted else None
     if colour:
         options = dict(selection, **({"prime_tower": tower} if tower is not None else {}))
-        _check_cura_colour_brush_options(options, bed, intent["mode"])
+        _check_cura_colour_brush_options(options, bed, intent["mode"], model_count=len(rows))
     if painted:
         models, brush = _prepared_brush(user, rows, bed, intent, colour=colour)
     else:
         models = _prepared_models(user, rows, bed, dual=dual)
     volumes, modifiers = _prepare_job_volumes(data["plate_volumes"], rows, bed) if edited else (None, {})
     if painted and len(rows) > 1:
-        if edited or tower is not None or dual:
+        if edited or tower is not None:
             raise ValueError("Multi-model Cura painting does not qualify with other edits.")
-        scope = _MULTI_MODEL_BRUSH_JOB_SCOPE
+        scope = _COLOUR_PAIR_JOB_SCOPE if colour else _MULTI_MODEL_BRUSH_JOB_SCOPE
     elif edited and painted:
         mode = intent["mode"]
         if set(modifiers) == {"cutters"} and mode == "seam" and bed.get("seam_cutters") is True:
@@ -319,8 +321,11 @@ def validate_cura_job(job):
         raise ValueError("Invalid saved Cura modifier plate.")
     if painted:
         _brush_intent(private["brush"], rows, colour="material_2" in selection)
+        colour_pair = private["scope"] == _COLOUR_PAIR_JOB_SCOPE
         if ((len(rows) > 1) != model_brushes or (model_brushes and (
-                edited or "material_2" in selection or "prime_tower" in private))
+                edited or ("material_2" in selection) != colour_pair or "prime_tower" in private))
+                or (colour_pair and (len(rows) != 2 or private["brush"]["mode"] != "colour"
+                                     or selection["material"] != selection["material_2"]))
                 or (private["scope"] == _TWO_MODEL_BRUSH_JOB_SCOPE and (
                     len(rows) != 2 or not all(row.get("paint_asset_id") for row in rows)))):
             raise ValueError("Invalid saved Cura multi-model painted plate.")
@@ -379,7 +384,7 @@ def execute_cura_job(job):
         elif mixed and not infill_brush_qualified(bed, private["brush"]["mode"]):
             raise ValueError("This signed Cura runtime no longer qualifies for painting with infill.")
         if dual:
-            _check_cura_colour_brush_options(selection, bed, private["brush"]["mode"])
+            _check_cura_colour_brush_options(selection, bed, private["brush"]["mode"], model_count=len(rows))
         models, brush = _prepared_brush(job.owner, rows, bed, private["brush"], colour=dual)
         if _brush_digest(brush, selection.get("prime_tower")) != private["brush_sha256"]:
             raise ValueError("Cura painting changed; create a new slice.")
