@@ -1,0 +1,99 @@
+import base64
+from io import BytesIO
+import json
+from pathlib import Path
+from threading import BoundedSemaphore
+import unittest
+from unittest.mock import Mock, patch
+
+from slicer_worker import cura_preview_service as preview
+from slicer_worker import service
+from slicer_worker.runner import WorkerError
+
+TOKEN = "w" * 40
+STL = (Path(__file__).parents[1] / "fixtures" / "tetrahedron.stl").read_bytes()
+SELECTION = {
+    "version": "5.14.0", "machine": "creality_ender3",
+    "quality": "quality/creality/base/base_global_super.inst.cfg",
+    "material": "materials/eryone_pla.xml.fdm_material",
+}
+WIRE = dict(SELECTION, scope=preview.PREVIEW_SCOPE, receipt="a" * 64,
+            model=base64.b64encode(STL).decode("ascii"))
+
+
+class CuraPreviewTransportTests(unittest.TestCase):
+    def request(self, changes=None, *, auth=TOKEN, enabled=True, uid=preview.WORKER_UID,
+                slot=None, path="/v1/cura-preview", sandboxed=True):
+        raw = json.dumps(dict(WIRE, **(changes or {}))).encode()
+        handler = service.Handler.__new__(service.Handler)
+        handler.path = path
+        handler.headers = {"Content-Length": str(len(raw)), "Authorization": "Bearer " + auth}
+        handler.rfile = BytesIO(raw)
+        handler.connection = Mock()
+        handler._json = Mock()
+        if slot is None:
+            slot = BoundedSemaphore(1)
+        with (patch.dict("os.environ", {preview.PREVIEW_OPT_IN: "1" if enabled else "0",
+                                       "SLICER_WORKER_TOKEN": TOKEN}),
+              patch.object(preview.os, "geteuid", return_value=uid),
+              patch.object(service, "SLICE_SLOT", slot),
+              patch.object(service, "CURA_PREVIEW_SANDBOXED", sandboxed)):
+            handler.do_POST()
+        return handler._json.call_args.args
+
+    @patch.object(preview, "_slice")
+    def test_worker_user_and_bearer_are_required_before_model_decode(self, native):
+        for opts, status in (({"enabled": False}, 404), ({"auth": "installer-token"}, 403),
+                             ({"uid": 10002}, 404), ({"sandboxed": False}, 404)):
+            self.assertEqual(self.request(**opts)[0], status)
+        native.assert_not_called()
+
+    @patch.object(preview, "_slice")
+    def test_only_a_strict_preview_envelope_is_accepted(self, native):
+        for bad in ({"scope": "print"}, {"extruders": 2}, {"machine": "../model"},
+                    {"quality": "quality/../bad.inst.cfg"}, {"model": "!!!"},
+                    {"material": "https://example.test/pla"}, {"receipt": "not-digest"}):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.request(bad)[0], 422)
+        native.assert_not_called()
+        native.return_value = {"preview_only": True}
+        self.assertEqual(self.request(), (200, {"preview_only": True}))
+        native.assert_called_once_with(SELECTION, "a" * 64, STL)
+
+    @patch.object(preview, "_slice")
+    def test_preview_shares_the_worker_slot_and_slot_recovers_after_failure(self, native):
+        slot = BoundedSemaphore(1)
+        self.assertTrue(slot.acquire(False))
+        self.assertEqual(self.request(slot=slot)[0], 429)
+        native.assert_not_called()
+        slot.release()
+        native.side_effect = WorkerError("receipt mismatch")
+        self.assertEqual(self.request(slot=slot)[0], 422)
+        self.assertTrue(slot.acquire(False))
+
+    @patch.object(preview, "run_qualified_cura_offline")
+    def test_same_runtime_receipt_is_pinned_and_scratch_is_destroyed(self, native):
+        retained = []
+        def run(root, version, scratch, **kwargs):
+            self.assertEqual((scratch / "input.stl").read_bytes(), STL)
+            self.assertEqual(root, preview.ENGINE_STORE / "cura-versions")
+            self.assertEqual(kwargs["_preview_receipt"], "a" * 64)
+            self.assertEqual(kwargs["material_paths"], {0: SELECTION["material"]})
+            retained.append(scratch)
+            gcode = b";TYPE:WALL-OUTER\nG1 X10 Y10 E2\n"
+            (scratch / "output.gcode").write_bytes(gcode)
+            return {"bytes": len(gcode), "candidate_only": True,
+                    "source_receipt_sha256": "a" * 64}
+        native.side_effect = run
+        result = preview._slice(SELECTION, "a" * 64, STL)
+        self.assertTrue(result["preview_only"])
+        self.assertFalse(retained[0].exists())
+        self.assertEqual(result["machine"], SELECTION["machine"])
+
+    @patch.object(preview, "run_qualified_cura_offline")
+    def test_image_service_never_starts_native_for_extreme_model_coordinates(self, native):
+        invalid = STL.replace(b"vertex 10", b"vertex 10000", 1)
+        self.assertNotEqual(invalid, STL)
+        with self.assertRaises(ValueError):
+            preview._slice(SELECTION, "a" * 64, invalid)
+        native.assert_not_called()

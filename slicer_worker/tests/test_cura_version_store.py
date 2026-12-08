@@ -104,3 +104,22 @@ class CuraVersionInventoryTests(CuraVersionStoreTests):
             path.write_text(json.dumps(item))
             with self.assertRaises(WorkerError):
                 store.read_qualified_cura_version(self.root, "5.14.0")
+
+    @patch.object(store, "verify_cura_source_receipt")
+    def test_opt_in_publishes_readonly_runtime_without_activating_it(self, verify):
+        import os
+        self.root = self.root / "cura-versions"
+        self.root.mkdir(mode=0o700)
+        with (patch.object(store, "_stage_official_cura_candidate", side_effect=self.stage),
+              patch.object(store, "qualify_cura_runtime", side_effect=self.qualify),
+              patch("slicer_worker.combined_service.INSTALLER_UID", os.geteuid())):
+            store.publish_cura_version(self.root, "5.14.0")
+            self.assertEqual(self.root.stat().st_mode & 0o777, 0o700)
+            runtime, report = store.publish_cura_version(self.root, "5.14.0", share_with_worker=True)
+            self.assertEqual(self.root.stat().st_mode & 0o777, 0o711)
+            self.assertEqual((runtime.parent/"qualification.json").stat().st_mode & 0o777, 0o444)
+            self.assertEqual(store.read_worker_cura_version(self.root, "5.14.0"), (runtime, report))
+            (runtime / store.RECEIPT_NAME).chmod(0o666)
+            with self.assertRaises(WorkerError):
+                store.read_worker_cura_version(self.root, "5.14.0")
+        self.assertFalse((self.root.parent / "active.json").exists())

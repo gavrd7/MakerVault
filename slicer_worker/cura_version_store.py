@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import tempfile
 import fcntl
 
@@ -24,11 +25,12 @@ _SHA = re.compile(r"[0-9a-f]{64}")
 _REPORT = "qualification.json"
 
 
-def _store(root, version):
+def _store(root, version, *, owner_uid=None):
     root = Path(root)
+    owner_uid = os.geteuid() if owner_uid is None else owner_uid
     if (not isinstance(version, str) or not _VERSION.fullmatch(version)
             or not root.is_absolute() or root.resolve() != root
-            or not root.is_dir() or root.stat().st_uid != os.geteuid()
+            or not root.is_dir() or root.stat().st_uid != owner_uid
             or root.stat().st_mode & 0o022):
         raise WorkerError("Unsafe Cura version store or version.")
     return root
@@ -66,11 +68,30 @@ def _validate_report(report, version, digest):
 
 def read_qualified_cura_version(root, version):
     """Read a published version and verify its independently retained receipt."""
-    root = _store(root, version)
+    return _read_qualified(root, version)
+
+
+def _check_readonly_entry(path, owner_uid, *, directory):
+    info = path.stat(follow_symlinks=False)
+    kind = stat.S_ISDIR if directory else stat.S_ISREG
+    if not kind(info.st_mode) or info.st_uid != owner_uid or info.st_mode & 0o022:
+        raise WorkerError("Unsafe Cura preview ownership or write permissions.")
+
+
+def _read_qualified(root, version, *, worker_owner=None):
+    root = _store(root, version, owner_uid=worker_owner)
     entry = root / version
     if entry.is_symlink() or not entry.is_dir():
         raise WorkerError("Cura version is not published.")
     try:
+        if worker_owner is not None:
+            # Verify the installer-controlled trust boundary before touching
+            # qualification data or native executable files as the worker.
+            _check_readonly_entry(root.parent, worker_owner, directory=True)
+            _check_readonly_entry(entry, worker_owner, directory=True)
+            _check_readonly_entry(entry / _REPORT, worker_owner, directory=False)
+            _check_readonly_entry(entry / version, worker_owner, directory=True)
+            _check_worker_tree(entry / version, worker_owner)
         report = json.loads(_read(entry / _REPORT))
         digest = report.get("source_receipt_sha256") if isinstance(report, dict) else None
         if not isinstance(digest, str) or not _SHA.fullmatch(digest):
@@ -81,6 +102,47 @@ def read_qualified_cura_version(root, version):
         return runtime, report
     except (OSError, ValueError, TypeError) as exc:
         raise WorkerError("Invalid published Cura version.") from exc
+
+
+def _check_worker_tree(runtime, owner_uid, *, make_readable=False):
+    # Limit and validate every entry, including non-indexed native resources.
+    visited = 0
+    def traversal_error(error):
+        raise error
+    for parent, directories, files in os.walk(runtime, followlinks=False, onerror=traversal_error):
+        for name, directory in [(x, True) for x in directories] + [(x, False) for x in files]:
+            visited += 1
+            if visited > 50_000:
+                raise WorkerError("Cura preview tree exceeds its file limit.")
+            path = Path(parent) / name
+            _check_readonly_entry(path, owner_uid, directory=directory)
+        if make_readable:
+            p = Path(parent)
+            p.chmod(stat.S_IMODE(p.stat().st_mode) | 0o055)
+            for name in files:
+                p = Path(parent) / name
+                mode = stat.S_IMODE(p.stat().st_mode)
+                p.chmod(mode | 0o044 | (0o011 if mode & 0o100 else 0))
+
+
+def read_worker_cura_version(root, version):
+    """The restricted worker trusts only the known installer UID's store."""
+    from .combined_service import INSTALLER_UID
+    return _read_qualified(root, version, worker_owner=INSTALLER_UID)
+
+
+def _share_worker_candidate(root, entry, version):
+    runtime = entry / version
+    owner = os.geteuid()
+    _check_readonly_entry(root.parent, owner, directory=True)
+    _check_readonly_entry(entry, owner, directory=True)
+    _check_readonly_entry(runtime, owner, directory=True)
+    _check_readonly_entry(entry / _REPORT, owner, directory=False)
+    _check_worker_tree(runtime, owner, make_readable=True)
+    (entry / _REPORT).chmod(0o444)
+    # Publish traversal last. The root remains unlistable to the worker.
+    entry.chmod(0o755)
+    root.chmod(0o711)
 
 
 def list_qualified_cura_versions(root):
@@ -107,7 +169,8 @@ def list_qualified_cura_versions(root):
     return tuple(sorted(versions, key=lambda item: tuple(int(part) for part in item["version"].split("."))))
 
 
-def publish_cura_version(root, version, *, trusted_keyring=None, restrict_native_network=False):
+def publish_cura_version(root, version, *, trusted_keyring=None, restrict_native_network=False,
+                         share_with_worker=False):
     """Stage, qualify and publish one version; never replace existing versions."""
     root = _store(root, version)
     # Serialize concurrent installer requests, including the existence check.
@@ -116,7 +179,10 @@ def publish_cura_version(root, version, *, trusted_keyring=None, restrict_native
         fcntl.flock(lock, fcntl.LOCK_EX)
         target = root / version
         if target.exists() or target.is_symlink():
-            return read_qualified_cura_version(root, version)
+            checked = read_qualified_cura_version(root, version)
+            if share_with_worker:
+                _share_worker_candidate(root, target, version)
+            return checked
         with tempfile.TemporaryDirectory(prefix=".cura-publication-", dir=root) as temp:
             work = Path(temp)
             entry = work / "entry"
@@ -138,6 +204,8 @@ def publish_cura_version(root, version, *, trusted_keyring=None, restrict_native
                 os.fsync(stream.fileno())
             (entry / _REPORT).chmod(0o400)
             verify_cura_source_receipt(runtime, version, expected_receipt_sha256=digest)
+            if share_with_worker:
+                _share_worker_candidate(root, entry, version)
             os.rename(entry, target)
         return target / version, report
 

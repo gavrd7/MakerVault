@@ -73,3 +73,13 @@ class CuraQualifiedRunnerTests(unittest.TestCase):
                             "candidate_only": True}
         with self.assertRaises(WorkerError):
             tested.run_qualified_cura_offline(self.root, "5.14.0", self.scratch)
+
+    @patch.object(tested, "run_staged_acceptance")
+    @patch.object(tested, "read_worker_cura_version")
+    def test_preview_refuses_changed_receipt_before_native_launch(self, read, run):
+        read.return_value = (self.runtime, self.record)
+        with self.assertRaisesRegex(WorkerError, "source changed"):
+            tested.run_qualified_cura_offline(
+                self.root, "5.14.0", self.scratch, _preview_receipt="b" * 64,
+            )
+        run.assert_not_called()

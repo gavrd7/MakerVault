@@ -1586,13 +1586,16 @@ def _install_cura_preview(op_id, version):
             raise ValueError("Cura trust prerequisites are unavailable.")
         _write_operation(op_id, status="downloading", progress=5,
                          message="Downloading and checking the signed Cura release")
-        # Do not create any production engine paths or identities. The worker
-        # is not permitted to select from this installer-private candidate store.
+        # Do not create any active registry identities. The opt-in test
+        # transport may read the sealed candidate, never write or activate it.
         root = STORE / "cura-versions"
         root.mkdir(mode=0o700, exist_ok=True)
-        publish_cura_version(root, version, restrict_native_network=True)
+        share = os.environ.get("MAKERVAULT_CURA_PREVIEW_SLICING") == "1"
+        options = {"share_with_worker": True} if share else {}
+        publish_cura_version(root, version, restrict_native_network=True, **options)
         _write_operation(op_id, status="completed", progress=100,
-                         message="Cura preview is ready to browse. Slicing is not enabled.")
+                         message=("Cura is staged for preview-only slicing." if share else
+                                  "Cura preview is ready to browse. Slicing is not enabled."))
     except Exception:
         LOGGER.exception("Cura preview installation failed")
         _write_operation(op_id, status="failed", progress=0,

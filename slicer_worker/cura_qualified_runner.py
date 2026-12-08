@@ -1,12 +1,11 @@
 """Operator-only bridge from the installed Cura version store to native slicing.
 
-The public slicer worker, engine registry and printer submission remain
-unchanged. This bridge exists to test the actual installed, receipt-bound
+Neither this runner nor the preview transport qualifies printer submission. This bridge exists to test the actual installed, receipt-bound
 runtime instead of a manually selected executable or an arbitrary path.
 """
 from pathlib import Path
 
-from .cura_version_store import read_qualified_cura_version
+from .cura_version_store import read_qualified_cura_version, read_worker_cura_version
 from .cura_acceptance import run_staged_acceptance
 from .runner import WorkerError
 
@@ -21,14 +20,18 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                adaptive_variation=None, adhesion=None,
                                prime_tower=None, prime_tower_xy=None,
                                timeout_seconds=300, quality_path=None,
-                               material_paths=None):
+                               material_paths=None, _preview_receipt=None):
     """Slice a candidate fixture only when the store passes source admission.
 
     The version is selected by exact installed identity, not a binary path,
     release URL, client-uploaded manifest or untrusted receipt hash. This
-    deliberately cannot submit output to printers or enable HTTP slicing.
+    can never submit output to printers. The authenticated preview transport
+    additionally pins the installer receipt and uses the read-only worker store.
     """
-    runtime, record = read_qualified_cura_version(store_root, version)
+    read_candidate = read_worker_cura_version if _preview_receipt is not None else read_qualified_cura_version
+    runtime, record = read_candidate(store_root, version)
+    if _preview_receipt is not None and record["source_receipt_sha256"] != _preview_receipt:
+        raise WorkerError("Cura preview source changed since profile selection.")
     if (record["candidate_only"] is not True
             or record["status"] != "baseline_qualified"):
         raise WorkerError("Cura release has no offline candidate approval.")
@@ -61,7 +64,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     )
     # Re-admit the exact runtime after slicing: fail if any source resource,
     # executable, library, provenance or independent qualification changed.
-    checked_runtime, checked_record = read_qualified_cura_version(store_root, version)
+    checked_runtime, checked_record = read_candidate(store_root, version)
     if checked_runtime != runtime or checked_record != record:
         raise WorkerError("Cura installed runtime changed during slicing.")
     if (report.get("version") != version or report.get("status") != "completed"
