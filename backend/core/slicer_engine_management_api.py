@@ -10,7 +10,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
-from .models import SliceJob, SlicerEngineOperation, SlicerEngineAccessSettings
+from .models import SliceJob, SlicerEngineOperation, SlicerEngineAccessSettings, CuraRuntimeGate
 from .slicer_engine_installer_client import installer_request, EngineInstallerUnavailable
 from .slicer_engines import get_engine
 from .slicer_official_release_resolver import resolve_official_release
@@ -71,6 +71,7 @@ def _sync_operations(rows):
                                      "completed_at", "updated_at"])
 
 
+@transaction.non_atomic_requests
 @login_required
 @require_http_methods(["GET", "POST"])
 def engine_operations(request):
@@ -172,6 +173,8 @@ def engine_operations(request):
             "cura_preview_install_available": request.user.is_superuser and cura_preview_available,
             "cura_preview_versions": cura_versions,
             "cura_preview_selected_version": cura_selection,
+            "cura_removal_enabled": bool(request.user.is_superuser and connected and connection.vendor == "postgresql" and os.environ.get("MAKERVAULT_CURA_REMOVAL_ENABLED") == "1"),
+            "cura_pending_removals": list(CuraRuntimeGate.objects.filter(removal_token__isnull=False).values_list("version", flat=True)) if request.user.is_superuser else [],
             "cura_preview_can_select": request.user.is_superuser and connected,
             "cura_preview_slice_allowed": bool(request.user.is_superuser and
                 os.environ.get("MAKERVAULT_CURA_PREVIEW_SLICING") == "1"),
@@ -203,6 +206,22 @@ def engine_operations(request):
         data["engine"], data["version"], data["action"], data["release_sha256"])
     if any(not isinstance(x, str) for x in (engine, version, action, digest)):
         return JsonResponse({"error": "Invalid engine request."}, status=400)
+    if engine == "cura" and action in {"remove", "reconcile"}:
+        if not request.user.is_superuser:
+            return JsonResponse({"error": "Administrator access required."}, status=403)
+        if digest != "0" * 64 or not re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", version):
+            return JsonResponse({"error": "Invalid Cura removal selection."}, status=400)
+        if action == "remove" and os.environ.get("MAKERVAULT_CURA_REMOVAL_ENABLED") != "1":
+            return JsonResponse({"error": "Cura removal is disabled."}, status=403)
+        from .slicer_cura_removal import remove_version, reconcile_version
+        from .slicer_cura_runtime import CuraRuntimeConflict
+        try:
+            result = (remove_version if action == "remove" else reconcile_version)(version)
+        except CuraRuntimeConflict as exc:
+            return JsonResponse({"error": str(exc)}, status=409)
+        except (EngineInstallerUnavailable, ValueError, OSError):
+            return JsonResponse({"error": "Removal outcome unavailable. Check pending removal status before retrying."}, status=503)
+        return JsonResponse({"version": version, "status": result["status"] if result else "none"})
     if action not in {"install", "update", "rollback", "activate", "uninstall"}:
         return JsonResponse({"error": "Unsupported engine operation."}, status=400)
     cura_preview = engine == "cura"
