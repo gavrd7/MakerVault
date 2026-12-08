@@ -4,6 +4,7 @@ import os
 import tempfile
 import uuid
 import fcntl
+import stat
 
 from .cura_version_store import _store, _SHA, _read, retire_cura_version
 from .cura_runtime_lock import CuraRuntimeBusy
@@ -42,7 +43,7 @@ def _write(root, path, record):
             os.close(fd)
 
 
-def removal_status(root, version, receipt, token):
+def _read_status(root, version, receipt, token):
     root, _, identity = _identity(root, version, receipt, token)
     path = root / (".cura-removal-" + token + ".json")
     if not path.exists() and not path.is_symlink():
@@ -65,7 +66,7 @@ def request_removal(root, version, receipt, token):
     fd = os.open(root / ".removal.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "rb+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        existing = removal_status(root, version, receipt, token)
+        existing = _read_status(root, version, receipt, token)
         if existing["status"] != "unknown":
             return existing
         _write(root, path, {**identity, "status": "pending"})
@@ -77,3 +78,37 @@ def request_removal(root, version, receipt, token):
             result = {**identity, "status": "removed"}
         _write(root, path, result)
         return result
+
+
+def removal_status(root, version, receipt, token):
+    """Reconcile a completed rename after a lost acknowledgement or restart.
+
+    Never repeat a removal or infer success from missing inventory alone.
+    Lock order matches request_removal: removal lock, then publication lock.
+    """
+    root, _, identity = _identity(root, version, receipt, token)
+    fd = os.open(root / ".removal.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "rb+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        record = _read_status(root, version, receipt, token)
+        if record["status"] != "pending":
+            return record
+        fd = os.open(root / ".publish.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "rb+") as publication:
+            fcntl.flock(publication, fcntl.LOCK_EX)
+            quarantine = root / (".cura-retired-" + token)
+            if not quarantine.exists() or quarantine.is_symlink():
+                return record
+            info = quarantine.stat(follow_symlinks=False)
+            if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
+                    or info.st_mode & 0o077):
+                raise WorkerError("Unsafe Cura removal quarantine.")
+            if (root / version).exists() or (root / version).is_symlink():
+                return record
+            from .cura_version_store import read_qualified_cura_version
+            _, report = read_qualified_cura_version(quarantine, version)
+            if report["source_receipt_sha256"] != receipt:
+                raise WorkerError("Retired Cura receipt mismatch.")
+            result = {**identity, "status": "removed"}
+            _write(root, root / (".cura-removal-" + token + ".json"), result)
+            return result
