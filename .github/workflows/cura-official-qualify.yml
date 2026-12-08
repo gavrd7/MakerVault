@@ -130,7 +130,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m venv /tmp/mv-cura/profile-binding-venv
-          /tmp/mv-cura/profile-binding-venv/bin/python -m pip install 'defusedxml==0.7.1'
+          /tmp/mv-cura/profile-binding-venv/bin/python -m pip install 'defusedxml==0.7.1' 'Pillow>=13,<14'
           /tmp/mv-cura/profile-binding-venv/bin/python - <<'PY' | tee /tmp/mv-cura/native-signed-profile-preview.json
           import json
           import os
@@ -366,7 +366,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          /tmp/mv-cura/profile-binding-venv/bin/python -m pip install -q 'Pillow>=13,<14'
           timeout 240s /tmp/mv-cura/profile-binding-venv/bin/python -m unittest -v \
             core.tests.test_slicer_cura_paint_native core.tests.test_slicer_cura_brush_regions \
             2>&1 | tee /tmp/mv-cura/native-cura-brush-preview.txt
