@@ -19,7 +19,7 @@ TYPE = re.compile(r"^;\s*(?:TYPE|FEATURE)\s*:\s*([^;]+)", re.I)
 WIDTH = re.compile(r"^;\s*(?:WIDTH|LINE_WIDTH)\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*$", re.I)
 # Cura writes these near the file header, with identity after the totals.
 _CURA_GENERATOR = re.compile(r"^;\s*Generated with Cura_SteamEngine [\w.+-]+\s*$", re.I)
-_CURA_TIME = re.compile(r"^;\s*TIME\s*:\s*(\d{1,10})\s*$", re.I)
+_CURA_TIME = re.compile(r"^;\s*(?:TIME|PRINT\.TIME)\s*:\s*(\d{1,10})\s*$", re.I)
 _CURA_LENGTH = re.compile(
     r"^;\s*Filament used\s*:\s*([0-9]{1,7}(?:\.[0-9]{1,10})?m"
     r"(?:[ \t]*,[ \t]*[0-9]{1,7}(?:\.[0-9]{1,10})?m){0,15})$",

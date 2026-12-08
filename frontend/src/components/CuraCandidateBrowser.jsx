@@ -25,13 +25,16 @@ export default function CuraCandidateBrowser({refreshKey, previewAllowed, previe
   const [missingTexture, setMissingTexture] = useState(false);
   const [quality, setQuality] = useState(null);
   const [material, setMaterial] = useState(null);
+  const [material2, setMaterial2] = useState(null);
   const [previewBusy, setPreviewBusy] = useState(false);
   const previewRequest = useRef(null);
   useEffect(() => () => previewRequest.current?.abort(), []);
 
-  const profilesChosen = previewAllowed && selected?.native_extruder_trains === 1
-    && selected?.version === version && quality?.version === version && material?.version === version;
-  const canPreview = profilesChosen && onPreview && previewSource?.id;
+  const dual = selected?.native_extruder_trains === 2;
+  const profilesChosen = previewAllowed && (selected?.native_extruder_trains === 1 || dual)
+    && selected?.version === version && quality?.version === version && material?.version === version
+    && (!dual || (material2?.version === version && material2.resource_path !== material.resource_path));
+  const canPreview = profilesChosen && !dual && onPreview && previewSource?.id;
 
 
   useEffect(() => {
@@ -96,6 +99,7 @@ export default function CuraCandidateBrowser({refreshKey, previewAllowed, previe
     setSelected(null);
     setQuality(null);
     setMaterial(null);
+    setMaterial2(null);
     setMissingTexture(false);
   }, [version]);
 
@@ -107,13 +111,15 @@ export default function CuraCandidateBrowser({refreshKey, previewAllowed, previe
     setError("");
     try {
       const identity = {version, machine: selected.definition_id};
-      const selection = {...identity, quality: quality.resource_path, material: material.resource_path};
+      const selection = {...identity, quality: quality.resource_path, material: material.resource_path,
+        ...(dual ? {material_2: material2.resource_path} : {})};
       if (preparePlate) {
         const result = await apiFetch("/api/printing/slicer/cura-preview/placement/", {
           method: "POST", signal: controller.signal, body: identity,
         });
         if (result.engine !== "cura" || result.preview_only !== true
             || result.version !== version || result.machine !== selected.definition_id
+            || (result.bed?.tools ?? 1) !== (dual ? 2 : 1)
             || !Array.isArray(result.bed?.size_mm) || result.bed.size_mm.length !== 2) {
           throw new Error("Could not verify Cura’s build volume.");
         }
@@ -191,7 +197,10 @@ export default function CuraCandidateBrowser({refreshKey, previewAllowed, previe
                         onClick={() => setQuality(item)}>Use as preview quality</button>}
                     {previewAllowed && kind === "materials" && item.resource_path?.startsWith("materials/") &&
                       <button type="button" className="secondary" disabled={busy || previewBusy}
-                        onClick={() => setMaterial(item)}>Use as preview material</button>}
+                        onClick={() => setMaterial(item)}>{dual ? "Use for Cura T0" : "Use as preview material"}</button>}
+                    {previewAllowed && dual && kind === "materials" && item.resource_path?.startsWith("materials/") &&
+                      <button type="button" className="secondary" disabled={busy || previewBusy}
+                        onClick={() => setMaterial2(item)}>Use for Cura T1</button>}
                   </>}
             </li>;
           })}
@@ -207,15 +216,16 @@ export default function CuraCandidateBrowser({refreshKey, previewAllowed, previe
         <strong>Staging: Cura slice preview</strong>
         <small>Use the prepared plate to keep model placement, rotation and scale. Both modes are preview only.</small>
         <small>Model: {previewSource?.name || "Put one saved STL on the active plate."}</small>
-        <small>Printer: {selected?.name || "Choose an official single-extruder printer above."}</small>
+        <small>Printer: {selected?.name || "Choose an official printer above."}</small>
         <small>Quality: {quality?.resource_path || "Choose a global quality under Qualities and variants."}</small>
-        <small>Material: {material?.resource_path || "Choose a material under Filaments and materials."}</small>
+        <small>{dual ? "T0 material:" : "Material:"} {material?.resource_path || "Choose a material under Filaments and materials."}</small>
+        {dual && <small>T1 material: {material2?.resource_path || "Choose a different signed material for T1."}</small>}
         {onConfigurePlate && <button type="button" disabled={!profilesChosen || busy || previewBusy}
           onClick={() => showPreview(true)}>Use Cura for prepared plate</button>}
-        <button type="button" className="secondary" disabled={!canPreview || busy || previewBusy}
+        {!dual && <button type="button" className="secondary" disabled={!canPreview || busy || previewBusy}
           onClick={() => showPreview(false)}>
           {previewBusy ? "Preparing preview…" : "Preview original STL only"}
-        </button>
+        </button>}
       </div>}
       {selected && kind==="printers" && <div style={{display:"grid",gap:"0.4rem"}}>
         <strong>{selected.name}</strong>

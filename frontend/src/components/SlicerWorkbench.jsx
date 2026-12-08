@@ -166,6 +166,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const [previewJobId, setPreviewJobId] = useState(null);
   const [curaPreview, setCuraPreview] = useState(null);
   const [curaRecipe, setCuraRecipe] = useState(null);
+  const [curaModelTools, setCuraModelTools] = useState({});
   const awaitingSlicePreviewRef = useRef(null);
   const [customBed, setCustomBed] = useState({ enabled: false, x: "220", y: "220" });
   const [flushSettings, setFlushSettings] = useState(null);
@@ -1102,16 +1103,24 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       setError("Cura preview does not yet support painting, modifiers, overrides, purge towers, or elevated models.");
       return;
     }
-    if (new Set(plateObjects.map(item => item.material_slot?.slot_id).filter(Boolean)).size > 1) {
+    const dual = curaRecipe.bed.tools === 2;
+    const assignments = plateObjects.map(item => ({instance_id: item.instance_id, tool: curaModelTools[item.instance_id]}));
+    if (dual && (assignments.length !== 2 || !assignments.some(row => row.tool === 0)
+                || !assignments.some(row => row.tool === 1))) {
+      setError("Assign exactly two models to different Cura tools, T0 and T1.");
+      return;
+    }
+    if (!dual && new Set(plateObjects.map(item => item.material_slot?.slot_id).filter(Boolean)).size > 1) {
       setError("Choose one material for all models before using Cura preview.");
       return;
     }
     setNotice("Preparing the active plate for Cura preview…");
     setBusy(true);
     try {
-      const {version, machine, quality, material} = curaRecipe;
+      const {version, machine, quality, material, material_2} = curaRecipe;
       const result = await apiFetch("/api/printing/slicer/cura-preview/", {
-        method: "POST", body: {version, machine, quality, material, plate_objects: plateObjects},
+        method: "POST", body: {version, machine, quality, material, plate_objects: plateObjects,
+          ...(dual ? {material_2, tool_assignments: assignments} : {})},
       });
       if (result.preview_only !== true || result.engine !== "cura" || !Array.isArray(result.preview?.segments)) {
         throw new Error("Unexpected Cura plate preview result.");
@@ -2061,7 +2070,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         }
       }}
       onSaveCustomProcessProfile={saveInteractiveProcessProfile}
-      curaPreviewMode={curaRecipe ? {version: curaRecipe.version, printer: curaRecipe.printerLabel} : null}
+      curaPreviewMode={curaRecipe ? {version: curaRecipe.version, printer: curaRecipe.printerLabel,
+        tools: curaRecipe.bed.tools ?? 1, material: curaRecipe.material, material2: curaRecipe.material_2} : null}
+      curaModelTools={curaModelTools}
+      onCuraModelTool={(id, tool) => setCuraModelTools(current => ({...current, [id]: tool}))}
       onExitCuraPreview={() => {setCuraRecipe(null); setError(""); setNotice("");}}
       onBackToSetup={() => {setCuraRecipe(null); setEditorOpen(false);}} onSaveDraft={() => saveDraft("draft")}
       onSaveProject={()=>openProjectNameDialog("project")} onExportProject={()=>openProjectNameDialog("export-project")} onSliceAll={() => saveDraft("all")}
@@ -2394,6 +2406,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         curaPreviewSource={curaPreviewSource}
         onConfigureCuraPlate={recipe => {
           setCuraRecipe(recipe);
+          setCuraModelTools({});
           setError("");
           setNotice("");
           setProfileModal("");
@@ -2413,6 +2426,11 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     {profileModal === "cura-preview" && curaPreview && <Modal title="Cura toolpath preview"
       subtitle="Staging only. This toolpath cannot be saved or sent to a printer."
       onClose={() => {setCuraPreview(null); setProfileModal(curaRecipe ? "" : "engines");}} wide>
+      {Array.isArray(curaPreview.cura_tool_evidence) && <p role="status">
+        Verified model-wall deposition: {curaPreview.cura_tool_evidence.map(row =>
+          "T" + row.tool + " (" + row.outer_wall_moves + " moves)").join(" · ")}.
+        Use the Logical filament / tool view to inspect the two paths.
+      </p>}
       <SlicerGcodePreview preview={curaPreview} />
     </Modal>}
     {profileModal === "search" && <Modal title="Search official profiles" onClose={() => setProfileModal("")} wide>

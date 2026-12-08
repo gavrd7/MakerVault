@@ -177,3 +177,14 @@ test("the opted-in Cura action uses the active prepared plate without creating a
   assert.match(prepare, /curaPreviewMode \? "Slice Cura preview" : "Slice"/);
   assert.match(prepare, /!curaPreviewMode && sliceMenuOpen/);
 });
+
+test("dual Cura preview requires explicit current-model T0 and T1 assignments", () => {
+  const prepare = fs.readFileSync(path.join(root, "src/components/SlicerPrepareWorkspace.jsx"), "utf8");
+  const scoped = source.slice(source.indexOf("async function slicePreparedCura"), source.indexOf("async function saveDraft"));
+  assert.match(scoped, /instance_id: item.instance_id, tool: curaModelTools\[item.instance_id\]/);
+  assert.match(scoped, /material_2, tool_assignments: assignments/);
+  assert.match(scoped, /"\/api\/printing\/slicer\/cura-preview\/"/);
+  assert.doesNotMatch(scoped, /slicer\/jobs|output_asset/);
+  assert.match(prepare, /Cura tool for model /);
+  assert.match(prepare, /!curaToolsReady/);
+});

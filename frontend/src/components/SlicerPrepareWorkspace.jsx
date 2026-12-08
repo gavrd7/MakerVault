@@ -77,7 +77,7 @@ export default function SlicerPrepareWorkspace({
   processProfiles = [], onSelectProcessProfile, onResetProcessSettings,
   printerDetails, nozzleMm, selectedPlateType = "Native / profile default",
   localAssets = [], onLocalAssetsChange, onPlateIssuesChange, plateIssues = null,
-  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, onExitCuraPreview,
+  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, onExitCuraPreview, curaModelTools = {}, onCuraModelTool,
 }) {
   const editorRef = useRef(null);
   const [sceneHeight, setSceneHeight] = useState(0);
@@ -1019,6 +1019,10 @@ export default function SlicerPrepareWorkspace({
   }
   const projectHasModels=plates.length?plates.some(item=>item.objects.length>0):objects.length>0;
   const plateReady = canEdit && projectHasModels && !busy;
+  const curaDual = curaPreviewMode?.tools === 2;
+  const curaToolsReady = !curaDual || (objects.length === 2 &&
+    objects.some(item => curaModelTools[item.instance_id] === 0) &&
+    objects.some(item => curaModelTools[item.instance_id] === 1));
   const activePlateReady = canEdit && !!objects.length && !busy;
   const conflictsBlockSlice = !plateIssues || plateIssues.signature !== JSON.stringify(objects) ||
     plateIssues.issues.length > 0;
@@ -3014,9 +3018,24 @@ export default function SlicerPrepareWorkspace({
         </p>}
       <div className="settingsActions">
         {curaPreviewMode && <p className="slicerActionStatus" role="status">
-          Cura {curaPreviewMode.version} · {curaPreviewMode.printer}. Preview only, using the signed Cura quality and one material.
+          Cura {curaPreviewMode.version} · {curaPreviewMode.printer}. Preview only, using signed Cura profiles.
           <button type="button" className="secondary" disabled={busy} onClick={onExitCuraPreview}>Exit Cura preview</button>
         </p>}
+        {curaDual && <fieldset className="slicerActionStatus">
+          <legend>Assign Cura model tools</legend>
+          <p>Use exactly two models, one on each tool. These assignments do not change printer bays.</p>
+          {objects.map((item, index) => <label key={item.instance_id}>
+            {index + 1}. {files.find(file => String(file.id) === String(item.asset_id))?.name || "Model"}
+            <select aria-label={"Cura tool for model " + (index + 1)}
+              value={curaModelTools[item.instance_id] ?? ""} disabled={busy}
+              onChange={e => onCuraModelTool?.(item.instance_id,
+                e.target.value === "" ? undefined : Number(e.target.value))}>
+              <option value="">Choose a tool</option>
+              <option value="0">T0 · {curaPreviewMode.material?.split("/").pop()}</option>
+              <option value="1">T1 · {curaPreviewMode.material2?.split("/").pop()}</option>
+            </select>
+          </label>)}
+        </fieldset>}
         {!curaPreviewMode && plates.length>1 && <p className="slicerPlateSliceScope" role="status">
           Save draft and project export preserve all {plates.length} plates. The main Slice button uses <strong>{plateLabel}</strong>.
         </p>}
@@ -3030,7 +3049,7 @@ export default function SlicerPrepareWorkspace({
         </>}
         <div className="slicerSliceSplit">
           <button type="button" className="primary"
-            disabled={curaPreviewMode ? !activePlateReady || conflictsBlockSlice || objects.length > 12
+            disabled={curaPreviewMode ? !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady
               : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
             onClick={onSlice}>{curaPreviewMode ? "Slice Cura preview" : "Slice"}</button>
           {!curaPreviewMode && <button type="button" aria-label="More slicing options"

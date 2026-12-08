@@ -149,3 +149,35 @@ class CuraPreviewResultTests(SimpleTestCase):
             response.iter_content.return_value = [json.dumps(dict(data, **change)).encode()]
             with self.assertRaises(ValueError):
                 _preview_on_worker(SELECTION, "a" * 64, STL)
+
+
+class CuraDualEvidenceTests(SimpleTestCase):
+    def test_preview_normalizes_verified_cura_offsets_and_keeps_model_order(self):
+        from core.slicer_cura_preview_api import _apply_dual_preview_evidence
+        model = {"segments": [[178, 150, 180, 154, .12, "WALL-OUTER", None, 1]]}
+        data = {"placed_tool_offsets": [[0, 0], [22, 0]], "placed_tool_evidence": [
+            {"tool": 1, "outer_wall_moves": 45}, {"tool": 0, "outer_wall_moves": 32},
+        ]}
+        _apply_dual_preview_evidence(model, data, [1, 0])
+        self.assertEqual(model["segments"][0][:4], [200, 150, 202, 154])
+        with self.assertRaises(ValueError):
+            _apply_dual_preview_evidence(model, data, [0, 1])
+
+    def test_assignments_are_keyed_by_current_instance_not_row_order(self):
+        from core.slicer_cura_preview_api import _ordered_tool_assignments
+        a, b = (str(uuid.uuid4()) for _ in range(2))
+        items = [{"instance_id": a}, {"instance_id": b}]
+        self.assertEqual(_ordered_tool_assignments(items, [{"instance_id": b, "tool": 0},
+                                                               {"instance_id": a, "tool": 1}]), [1, 0])
+        for assignments in ([{"instance_id": a, "tool": 0}, {"instance_id": a, "tool": 1}],
+                            [{"instance_id": a, "tool": 0}, {"instance_id": b, "tool": 0}],
+                            [{"instance_id": a, "tool": 0}, {"instance_id": b, "tool": True}]):
+            with self.assertRaises(ValueError):
+                _ordered_tool_assignments(items, assignments)
+
+    def test_griffin_print_time_is_recognized_only_in_a_native_cura_header(self):
+        from core.slicer_preview import generated_preview
+        self.assertEqual(generated_preview(
+            ";FLAVOR:Griffin\n;PRINT.TIME:665\n;Generated with Cura_SteamEngine 5.14.0\n"
+        )["estimated_time_seconds"], 665)
+        self.assertIsNone(generated_preview(";PRINT.TIME:665\n")["estimated_time_seconds"])

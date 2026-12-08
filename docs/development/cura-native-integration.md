@@ -373,3 +373,19 @@ elevation, custom object settings and purge towers are not silently discarded.
 No preview produces a saveable G-code asset or triggers a printer. See Cura's
 [MeshGroup placement source](https://github.com/Ultimaker/CuraEngine/blob/5.14.0/src/MeshGroup.cpp)
 for the native centre-to-corner convention.
+
+### Two-tool prepared plate
+
+The opted-in staging Workbench can preview exactly two separate STL models
+with two signed materials on the reviewed UltiMaker S5/Cura 5.14.0 build.
+Choose a global quality and distinct T0/T1 materials in the Engine Manager.
+Then assign one model to each tool in Prepare and select **Slice Cura preview**.
+These tool choices do not change printer bay assignments.
+
+The worker verifies the exact signed release and checks native outer-wall
+deposition separately within each model's spatial envelope. The audit and
+viewer restore the signed nozzle offset (22 mm on S5 T1) for model-space
+coordinates without rewriting G-code. CI runs the same fixture twice with
+swapped assignments. The two-tool path does not qualify supports, prime
+towers, painting, more than two models, CFS/AMS/MMU routing, or physical
+printing. No printable G-code leaves the preview endpoint.

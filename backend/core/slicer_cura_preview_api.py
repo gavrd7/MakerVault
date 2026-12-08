@@ -14,8 +14,8 @@ from django.views.decorators.http import require_POST
 from .models import FileAsset
 from .slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_RESPONSE_BYTES,
-    PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256,
-    preview_machine, preview_selection,
+    DUAL_PLACED_SCOPE, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256,
+    dual_model_tools, preview_machine, preview_selection,
 )
 from .slicer_engine_installer_client import installer_request
 from .slicer_execution import _read_owned_file, approved_worker_image
@@ -45,7 +45,10 @@ def _approved_plate(identity):
     if (report.get("engine") != "cura" or report.get("status") != "preview_only"
             or any(report.get(key) != value for key, value in identity.items())
             or not isinstance(receipt, str) or not SHA256.fullmatch(receipt)
-            or not isinstance(bed, dict) or set(bed) != {"size_mm", "height_mm", "center_origin"}
+            or not isinstance(bed, dict)
+            or set(bed) not in ({"size_mm", "height_mm", "center_origin"},
+                               {"size_mm", "height_mm", "center_origin", "tools"})
+            or ("tools" in bed and (type(bed["tools"]) is not int or bed["tools"] != 2))
             or not isinstance(bed["size_mm"], list) or len(bed["size_mm"]) != 2
             or type(bed["center_origin"]) is not bool
             or any(type(dim) not in (int, float) or not math.isfinite(dim) or not 1 <= dim <= 1000
@@ -54,7 +57,7 @@ def _approved_plate(identity):
     return receipt, bed
 
 
-def _prepared_models(user, items, bed):
+def _prepared_models(user, items, bed, *, dual=False):
     from .slicer_api import _draft_plate_settings, _uuid
     from .slicer_mesh import inspect_stl
     from .slicer_placed_stl import build_placed_stl
@@ -81,7 +84,7 @@ def _prepared_models(user, items, bed):
             if not isinstance(slot, dict) or not isinstance(slot.get("slot_id"), str):
                 raise ValueError("Invalid Cura preview material assignment.")
             slots.add(slot["slot_id"])
-    if len(slots) > 1:
+    if not dual and len(slots) > 1:
         raise ValueError("Cura preview supports only one material across the plate.")
 
     ids = [_uuid(row.get("asset_id")) for row in items]
@@ -109,6 +112,50 @@ def _prepared_models(user, items, bed):
     return tuple(build_placed_stl([source], bed_width=width, bed_depth=depth) for source in sources)
 
 
+def _ordered_tool_assignments(items, assignments):
+    if (not isinstance(items, list) or len(items) != 2 or not isinstance(assignments, list)
+            or len(assignments) != 2 or any(not isinstance(row, dict)
+                                           or set(row) != {"instance_id", "tool"} for row in assignments)):
+        raise ValueError("Choose two models and give each a Cura tool assignment.")
+    try:
+        ids = [str(uuid.UUID(row["instance_id"])) for row in items]
+        mapped = {str(uuid.UUID(row["instance_id"])): row["tool"] for row in assignments}
+        if len(set(ids)) != 2 or set(ids) != set(mapped):
+            raise ValueError("Tool assignments no longer match the active Cura plate.")
+        return dual_model_tools([mapped[model] for model in ids])
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ValueError("Invalid Cura model tool assignment.") from exc
+
+
+def _apply_dual_preview_evidence(preview, data, tools):
+    evidence = data.get("placed_tool_evidence")
+    offsets = data.get("placed_tool_offsets")
+    if (not isinstance(evidence, list) or len(evidence) != 2
+            or not isinstance(offsets, list) or len(offsets) != 2
+            or any(not isinstance(row, dict) or row.get("tool") != tools[i]
+                   or type(row.get("tool")) is not int
+                   or type(row.get("outer_wall_moves")) is not int or row["outer_wall_moves"] < 3
+                   for i, row in enumerate(evidence))
+            or any(not isinstance(offset, list) or len(offset) != 2 or any(
+                type(coord) not in (int, float) or not math.isfinite(coord) or abs(coord) > 100
+                for coord in offset) for offset in offsets)):
+        raise ValueError("Cura preview lacks independently checked tool routing.")
+    # Visualise the model-space paths, not the carriage coordinates with the
+    # signed nozzle offsets subtracted. Raw G-code never leaves this endpoint.
+    for segment in preview["segments"]:
+        tool = segment[7]
+        if tool is None:
+            # Nothing before the first explicit tool command contributes to
+            # verified native model walls.
+            continue
+        if type(tool) is not int or tool not in (0, 1):
+            raise ValueError("The Cura preview used an unexpected tool.")
+        dx, dy = offsets[tool]
+        for index, adjustment in enumerate((dx, dy, dx, dy)):
+            segment[index] = round(segment[index] + adjustment, 3)
+    preview["cura_tool_evidence"] = evidence
+
+
 class CuraPlateRejected(ValueError):
     pass
 
@@ -123,7 +170,10 @@ def _preview_on_worker(selection, receipt, raw):
         raise ValueError("The Cura preview worker lacks an image approval.")
     url, token = worker_settings()
     placed = isinstance(raw, tuple)
-    scope = PLACED_SCOPE if placed else PREVIEW_SCOPE
+    dual = "tools" in selection
+    if dual and not placed:
+        raise ValueError("Dual-tool Cura preview requires prepared models.")
+    scope = DUAL_PLACED_SCOPE if dual else PLACED_SCOPE if placed else PREVIEW_SCOPE
     if placed and (not 1 <= len(raw) <= MAX_PLATE_MODELS or sum(map(len, raw)) > MAX_MODEL_BYTES):
         raise ValueError("The prepared Cura preview exceeds its geometry budget.")
     files = ({"models": [base64.b64encode(item).decode("ascii") for item in raw]}
@@ -156,7 +206,10 @@ def _preview_on_worker(selection, receipt, raw):
     if (not 0 < len(gcode) <= MAX_GCODE_BYTES or b"\0" in gcode
             or hashlib.sha256(gcode).hexdigest() != data.get("gcode_sha256")):
         raise ValueError("Cura preview output integrity check failed.")
-    return generated_preview(gcode.decode("utf-8", errors="strict"))
+    preview = generated_preview(gcode.decode("utf-8", errors="strict"))
+    if dual:
+        _apply_dual_preview_evidence(preview, data, selection["tools"])
+    return preview
 
 
 @login_required
@@ -175,7 +228,7 @@ def cura_preview_placement(request):
         identity = preview_machine(values["version"], values["machine"])
         _, bed = _approved_plate(identity)
     except (ValueError, OSError, TypeError, RecursionError):
-        return JsonResponse({"error": "This signed Cura printer is not ready for rectangular, single-extruder plate preview."}, status=422)
+        return JsonResponse({"error": "This signed Cura printer is not qualified for prepared-plate preview."}, status=422)
     response = JsonResponse({"preview_only": True, "engine": "cura", **identity, "bed": bed})
     response["Cache-Control"] = "no-store"
     return response
@@ -193,10 +246,16 @@ def cura_slice_preview(request):
             raise ValueError("Invalid Cura preview input.")
         values = json.loads(request.body)
         fields = {"version", "machine", "quality", "material"}
-        if not isinstance(values, dict) or set(values) not in (fields | {"asset_id"}, fields | {"plate_objects"}):
+        if not isinstance(values, dict) or set(values) not in (
+                fields | {"asset_id"}, fields | {"plate_objects"},
+                fields | {"plate_objects", "material_2", "tool_assignments"}):
             raise ValueError("Invalid Cura preview input.")
         asset_id = uuid.UUID(values["asset_id"]) if "asset_id" in values else None
-        selection = preview_selection(*(values[key] for key in ("version", "machine", "quality", "material")))
+        dual = "material_2" in values
+        if dual and values["material_2"] is None:
+            raise ValueError("Choose a second signed Cura material.")
+        selection = preview_selection(*(values[key] for key in ("version", "machine", "quality", "material")),
+                                      material_2=values.get("material_2"))
     except (ValueError, TypeError, AttributeError, RecursionError):
         return JsonResponse({"error": "Select a saved STL and exact official Cura profiles."}, status=400)
     bed = None
@@ -204,7 +263,11 @@ def cura_slice_preview(request):
         if asset_id is None:
             receipt, bed = _approved_plate({key: selection[key] for key in ("version", "machine")})
             try:
-                raw = _prepared_models(request.user, values["plate_objects"], bed)
+                if bed.get("tools", 1) != (2 if dual else 1):
+                    raise ValueError("Choose the material count supported by the signed Cura configuration.")
+                if dual:
+                    selection["tools"] = _ordered_tool_assignments(values["plate_objects"], values["tool_assignments"])
+                raw = _prepared_models(request.user, values["plate_objects"], bed, dual=dual)
             except ValueError as exc:
                 return JsonResponse({"error": str(exc)}, status=422)
         else:
