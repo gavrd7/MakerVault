@@ -85,7 +85,9 @@ class SignedCuraArtworkTests(TestCase):
                     response = self.client.get(ROUTE, {"version": VERSION, "machine": machine})
                     self.assertEqual(response.status_code, 200, response.content[:512])
                     self.assertEqual(response["Content-Type"], "image/png")
-                    self.assertEqual(response["Cache-Control"], "private, max-age=3600")
+                    # A runtime can be removed or published again under the
+                    # same version with a different signature-bound receipt.
+                    self.assertEqual(response["Cache-Control"], "private, no-store")
                     self.assertEqual(response["X-Content-Type-Options"], "nosniff")
                     self.assertLessEqual(len(response.content), MAX_ARTWORK_PNG_BYTES)
                     with (Image.open(BytesIO(raw)) as original, Image.open(BytesIO(response.content)) as clean):
