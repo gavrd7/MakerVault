@@ -167,6 +167,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const [curaPreview, setCuraPreview] = useState(null);
   const [curaRecipe, setCuraRecipe] = useState(null);
   const [curaModelTools, setCuraModelTools] = useState({});
+  const [curaTowers, setCuraTowers] = useState({});
   const awaitingSlicePreviewRef = useRef(null);
   const [customBed, setCustomBed] = useState({ enabled: false, x: "220", y: "220" });
   const [flushSettings, setFlushSettings] = useState(null);
@@ -208,6 +209,18 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const curaPreviewSource = curaPreviewModel && /\.stl$/i.test(curaPreviewModel.name || "")
     ? curaPreviewModel : null;
   const primeTower=activePlate?.prime_tower||null;
+  const curaTower = curaTowers[activePlateId];
+  const curaTowerWidth = curaRecipe?.bed?.tower_width_mm;
+  const setCuraTowerPosition = useCallback(position => {
+    setCuraTowers(current => current[activePlateId]?.enabled ? ({
+      ...current, [activePlateId]: {enabled: true, position},
+    }) : current);
+  }, [activePlateId]);
+  const toggleCuraTower = useCallback(enabled => {
+    setCuraTowers(current => ({...current, [activePlateId]: {
+      enabled, position: current[activePlateId]?.position || null,
+    }}));
+  }, [activePlateId]);
   const setPrimeTower=useCallback(position=>{
     setProjectPlates(current=>current.map(plate=>plate.id===activePlateId
       ?{...plate,...(position?{prime_tower:position}:{prime_tower:undefined})}:plate));
@@ -1094,13 +1107,13 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       setError("Cura preview supports one to twelve saved STL models on the active plate.");
       return;
     }
-    if (primeTower || (activePlate?.volumes || []).length || flushSettings ||
+    if ((activePlate?.volumes || []).length || flushSettings ||
         plateObjects.some(item => Number(item.z_mm || 0) !== 0 || item.paint_asset_id ||
           item.modifier_volumes?.length ||
           Object.keys(item.process_overrides || {}).length ||
           ["colour_paint", "support_paint", "seam_paint", "fuzzy_skin_paint", "variable_layer_profile"].some(key =>
             item[key]?.regions?.length || Object.keys(item[key]?.faces || {}).length || item[key]?.bands?.length))) {
-      setError("Cura preview does not yet support painting, modifiers, overrides, purge towers, or elevated models.");
+      setError("Cura preview does not yet support painting, modifiers, overrides, custom flushing, or elevated models.");
       return;
     }
     const dual = curaRecipe.bed.tools === 2;
@@ -1108,6 +1121,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     if (dual && (assignments.length < 2 || assignments.some(row => row.tool !== 0 && row.tool !== 1)
                 || !assignments.some(row => row.tool === 0) || !assignments.some(row => row.tool === 1))) {
       setError("Assign every Cura model and use both tools, T0 and T1.");
+      return;
+    }
+    if (curaTower?.enabled && (!dual || !curaTowerWidth || !curaTower.position)) {
+      setError("Place the Cura prime tower on a clear area of the build plate.");
       return;
     }
     if (!dual && new Set(plateObjects.map(item => item.material_slot?.slot_id).filter(Boolean)).size > 1) {
@@ -1120,7 +1137,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       const {version, machine, quality, material, material_2} = curaRecipe;
       const result = await apiFetch("/api/printing/slicer/cura-preview/", {
         method: "POST", body: {version, machine, quality, material, plate_objects: plateObjects,
-          ...(dual ? {material_2, tool_assignments: assignments} : {})},
+          ...(dual ? {material_2, tool_assignments: assignments} : {}),
+          ...(curaTower?.enabled ? {prime_tower: curaTower.position} : {})},
       });
       if (result.preview_only !== true || result.engine !== "cura" || !Array.isArray(result.preview?.segments)) {
         throw new Error("Unexpected Cura plate preview result.");
@@ -1969,7 +1987,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     {editorOpen ? <SlicerPrepareWorkspace key={workspaceEpoch}
       plateLabel={plateLabel} onPlateLabelChange={setPlateLabel}
       plates={projectPlates} activePlateId={activePlateId}
-      primeTower={primeTower} onPrimeTowerChange={setPrimeTower}
+      primeTower={curaRecipe ? (curaTower?.enabled ? curaTower.position : null) : primeTower}
+      onPrimeTowerChange={curaRecipe ? setCuraTowerPosition : setPrimeTower}
       onChoosePlate={chooseProjectPlate} onAddPlate={addProjectPlate} onRemovePlate={removeProjectPlate}
        onMoveModelsToPlate={moveProjectModels}
       objects={plateObjects} plateVolumes={activePlate?.volumes || []}
@@ -2071,7 +2090,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       }}
       onSaveCustomProcessProfile={saveInteractiveProcessProfile}
       curaPreviewMode={curaRecipe ? {version: curaRecipe.version, printer: curaRecipe.printerLabel,
-        tools: curaRecipe.bed.tools ?? 1, material: curaRecipe.material, material2: curaRecipe.material_2} : null}
+        tools: curaRecipe.bed.tools ?? 1, material: curaRecipe.material, material2: curaRecipe.material_2,
+        towerWidth: curaTowerWidth, towerEnabled: !!curaTower?.enabled} : null}
+      onCuraTowerToggle={toggleCuraTower}
       curaModelTools={curaModelTools}
       onCuraModelTool={(id, tool) => setCuraModelTools(current => ({...current, [id]: tool}))}
       onExitCuraPreview={() => {setCuraRecipe(null); setError(""); setNotice("");}}
@@ -2407,6 +2428,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         onConfigureCuraPlate={recipe => {
           setCuraRecipe(recipe);
           setCuraModelTools({});
+          setCuraTowers({});
           setError("");
           setNotice("");
           setProfileModal("");
@@ -2430,6 +2452,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         Verified model-wall deposition: {curaPreview.cura_tool_evidence.map((row, index) =>
           "Model " + (index + 1) + ": T" + row.tool + " (" + row.outer_wall_moves + " moves)").join(" · ")}.
         Use the Logical filament / tool view to inspect each tool’s paths.
+      </p>}
+      {Array.isArray(curaPreview.cura_prime_tower_evidence) && <p role="status">
+        Prime tower verified at the requested position for both tools.
       </p>}
       <SlicerGcodePreview preview={curaPreview} />
     </Modal>}

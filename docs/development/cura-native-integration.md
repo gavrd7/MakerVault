@@ -389,6 +389,20 @@ envelopes are rejected before slicing. The audit and
 viewer restore the signed nozzle offset (22 mm on S5 T1) for model-space
 coordinates without rewriting G-code. The native qualification workflow
 checks swapped assignments and prepared plates of three and twelve models.
-The two-tool path does not qualify supports, prime towers, painting,
+The two-tool path does not qualify supports, painting,
 CFS/AMS/MMU routing or physical printing. No printable G-code leaves the
 preview endpoint.
+
+### Prime tower in the two-tool preview
+
+For the signed Cura 5.14.0 S5 profile, turn on **Prime tower (Cura preview)**
+in the shared Prepare workspace. Drag the marker or enter its X/Y position
+using the existing tower controls. The marker reserves up to 40 mm square for
+the signed 20 mm native tower and its optional base. The worker converts the
+Workbench lower-left position to [Cura's native right/front anchor](https://github.com/Ultimaker/CuraEngine/blob/5.14.0/src/PrimeTower/PrimeTower.cpp).
+It rejects a tower that overlaps model envelopes, excluded bed regions or bed
+edges. After slicing it checks positive extrusion from both tools at the
+requested native tower location and independently rechecks each model's wall
+assignment. A missing or misplaced tower is an error, not a fallback to
+tower-off. Settings are local to the Cura preview and do not alter the original
+plate or any production profile. This does not qualify hardware printing.

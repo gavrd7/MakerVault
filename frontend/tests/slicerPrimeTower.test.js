@@ -34,12 +34,12 @@ test("a manually shifted model changes the available tower positions",()=>{
 test("Creality Print exposes the existing draggable tower with native X/Y persistence",()=>{
   const workspace=readFileSync(new URL("../src/components/SlicerPrepareWorkspace.jsx",import.meta.url),"utf8");
   const workbench=readFileSync(new URL("../src/components/SlicerWorkbench.jsx",import.meta.url),"utf8");
-  assert.match(workspace,/primeTowerEnabled=\{\(\(\["orcaslicer","crealityprint"\]\.includes\(activeEngine\)\) \|\|/);
+  assert.match(workspace,/primeTowerEnabled=\{curaPreviewMode[^]*?: \(\(\["orcaslicer","crealityprint"\]\.includes\(activeEngine\)\) \|\|/);
   assert.match(workspace,/activeEngine==="snapmakerorca" &&/);
   assert.match(workspace,/snapmakerMultiReady \|\| snapmakerPaintReady\)\)\) &&/);
   assert.match(workspace,/assignedSlotIds=\{requiredMultiSlots\}/);
   assert.match(workspace,/engine=\{activeEngine\}/);
-  assert.match(workbench,/primeTower=\{primeTower\} onPrimeTowerChange=\{setPrimeTower\}/);
+  assert.match(workbench,/onPrimeTowerChange=\{curaRecipe \? setCuraTowerPosition : setPrimeTower\}/);
   assert.doesNotMatch(workbench,/\(\(!singlePainted && !twoPlain\) \|\| flushSettings\)/);
 });
 
@@ -48,4 +48,16 @@ test("Creality flush modal retains a native multiplier and blocks unmapped slot 
   assert.match(modal,/id="slicer-flush-multiplier"[^]*?disabled=\{disabled\}/);
   assert.match(modal,/disabled=\{disabled \|\| !editableTransition\(from,to\)\}/);
   assert.match(modal,/Selected process profile belongs to a different slicer engine/);
+});
+
+test("Cura uses the shared tower editor but keeps production placement untouched",()=>{
+  const workspace=readFileSync(new URL("../src/components/SlicerPrepareWorkspace.jsx",import.meta.url),"utf8");
+  const workbench=readFileSync(new URL("../src/components/SlicerWorkbench.jsx",import.meta.url),"utf8");
+  assert.match(workspace,/curaDual && curaPreviewMode.towerWidth/);
+  assert.match(workspace,/Prime tower \(Cura preview\)/);
+  assert.match(workspace,/curaPreviewMode.towerEnabled && !primeTower/);
+  assert.match(workbench,/curaTower\?\.enabled \? \{prime_tower: curaTower.position\}/);
+  assert.match(workbench,/setCuraTowers\(\{\}\)/);
+  const op=workbench.slice(workbench.indexOf("const setCuraTowerPosition"),workbench.indexOf("const setPrimeTower"));
+  assert.doesNotMatch(op,/setProjectPlates/);
 });

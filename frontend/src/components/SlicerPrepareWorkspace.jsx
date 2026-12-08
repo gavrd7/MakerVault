@@ -77,7 +77,7 @@ export default function SlicerPrepareWorkspace({
   processProfiles = [], onSelectProcessProfile, onResetProcessSettings,
   printerDetails, nozzleMm, selectedPlateType = "Native / profile default",
   localAssets = [], onLocalAssetsChange, onPlateIssuesChange, plateIssues = null,
-  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, onExitCuraPreview, curaModelTools = {}, onCuraModelTool,
+  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle,
 }) {
   const editorRef = useRef(null);
   const [sceneHeight, setSceneHeight] = useState(0);
@@ -2868,14 +2868,16 @@ export default function SlicerPrepareWorkspace({
         </section> : <SlicerPlateEditor key={activePlateId} plateIndex={Math.max(0,plates.findIndex(item=>item.id===activePlateId))} plateCount={plates.length||1} toolbar={modelToolbar} paintControls={variableLayerPanel || paintPanel} files={files} localAssets={localAssets}
           onLocalAssetsChange={onLocalAssetsChange} onPlateIssuesChange={onPlateIssuesChange} validationRefreshKey={validationRefreshKey} objects={objects} onChange={updatePlate}
           primeTower={primeTower} onPrimeTowerChange={onPrimeTowerChange}
-          primeTowerEnabled={((["orcaslicer","crealityprint"].includes(activeEngine)) ||
+          primeTowerEnabled={curaPreviewMode
+            ? !!(curaPreviewMode.towerEnabled && curaPreviewMode.towerWidth && curaToolsReady)
+            : ((["orcaslicer","crealityprint"].includes(activeEngine)) ||
             (activeEngine==="anycubicslicernext" &&
               (activeEngineVersion==="2.0.0.7" || anycubicNativeTowerQualified)) ||
             (activeEngine==="snapmakerorca" &&
               (snapmakerMultiReady || snapmakerPaintReady))) &&
             requiredMultiSlots.length>1 &&
             !snapmakerIndependentLayers && String(processOverrides.enable_prime_tower ?? nativeProcessFields.enable_prime_tower?.current ?? "1")!=="0" && flushSettings?.prime_tower!=="disabled"}
-          primeTowerWidth={Number(processOverrides.prime_tower_width ??
+          primeTowerWidth={curaPreviewMode?.towerWidth || Number(processOverrides.prime_tower_width ??
             nativeProcessFields.prime_tower_width?.current ?? 35) || 35}
           colourPaintOptions={{mode:paintMode,slot:paintErase?null:(isSupportPainting?supportSlot:isSeamPainting?seamSlot:isFuzzyPainting?0:paintSlot),palette:paintPalette,
             radiusMm:paintBrushMm,angleDeg:paintAngle,minHeightMm:paintHeight[0],maxHeightMm:paintHeight[1],
@@ -3022,6 +3024,11 @@ export default function SlicerPrepareWorkspace({
           Cura {curaPreviewMode.version} · {curaPreviewMode.printer}. Preview only, using signed Cura profiles.
           <button type="button" className="secondary" disabled={busy} onClick={onExitCuraPreview}>Exit Cura preview</button>
         </p>}
+        {curaDual && curaPreviewMode.towerWidth && <label className="slicerActionStatus">
+          <input type="checkbox" checked={curaPreviewMode.towerEnabled} disabled={busy || !canEdit}
+            onChange={event => onCuraTowerToggle?.(event.target.checked)} />
+          Prime tower (Cura preview)
+        </label>}
         {curaDual && <fieldset className="slicerActionStatus">
           <legend>Assign Cura model tools</legend>
           <p>Assign 2–12 models and use both tools. These assignments do not change printer bays.</p>
@@ -3050,7 +3057,7 @@ export default function SlicerPrepareWorkspace({
         </>}
         <div className="slicerSliceSplit">
           <button type="button" className="primary"
-            disabled={curaPreviewMode ? !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady
+            disabled={curaPreviewMode ? !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
               : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
             onClick={onSlice}>{curaPreviewMode ? "Slice Cura preview" : "Slice"}</button>
           {!curaPreviewMode && <button type="button" aria-label="More slicing options"
