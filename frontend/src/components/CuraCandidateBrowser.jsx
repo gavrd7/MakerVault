@@ -47,6 +47,12 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
     searchGeneration.current += 1;
     setBusy(false);
     setInventoryBusy(true);
+    previewRequest.current?.abort();
+    setSelected(null);
+    setQuality(null);
+    setMaterial(null);
+    setMaterial2(null);
+    setMissingTexture(false);
     setItems([]);
     setResultContext(null);
     setTotal(0);
@@ -69,7 +75,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
         }
       })
       .finally(() => { if (active) setInventoryBusy(false); });
-    return () => { active = false; searchGeneration.current += 1; };
+    return () => { active = false; searchGeneration.current += 1; previewRequest.current?.abort(); };
   }, [open, refreshKey, preferredVersion]);
 
   const search = useCallback(async (requestedPage = 1, value = query) => {
@@ -89,7 +95,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
         throw new Error("Unexpected Cura catalogue response.");
       }
       setItems(result.items);
-      setResultContext({version, kind});
+      setResultContext({version, kind, query: value});
       setTotal(result.total);
       setPage(requestedPage);
       setNextPage(result.next_page);
@@ -236,9 +242,9 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
         </ul>
         <div style={{display:"flex",gap:"0.5rem"}}>
           <button type="button" className="secondary" disabled={busy || previewBusy || page===1}
-            onClick={() => search(page-1)}>Previous</button>
+            onClick={() => search(page-1, resultContext.query)}>Previous</button>
           <button type="button" className="secondary" disabled={busy || previewBusy || !nextPage}
-            onClick={() => search(nextPage)}>Next</button>
+            onClick={() => search(nextPage, resultContext.query)}>Next</button>
         </div>
       </div>}
       {previewAllowed && version && <div style={{display:"grid",gap:"0.4rem"}}>
