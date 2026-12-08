@@ -114,7 +114,25 @@ def removal_status(root, version, receipt, token):
                     or info.st_mode & 0o077):
                 raise WorkerError("Unsafe Cura removal quarantine.")
             if (root / version).exists() or (root / version).is_symlink():
-                return record
+                from .cura_version_store import read_qualified_cura_version
+                _, report = read_qualified_cura_version(root, version)
+                if report["source_receipt_sha256"] != receipt:
+                    return record
+                if any(entry.name != "selection.json" for entry in quarantine.iterdir()):
+                    return record
+                saved = quarantine / "selection.json"
+                selection = root / "preview-selection.json"
+                if saved.exists() or saved.is_symlink():
+                    expected = {"version": version, "source_receipt_sha256": receipt,
+                                "candidate_only": True}
+                    if json.loads(_read(saved)) != expected:
+                        raise WorkerError("Invalid retired Cura selection.")
+                    if not selection.exists() and not selection.is_symlink():
+                        os.rename(saved, selection)
+                    # Never overwrite a newer explicit selection.
+                result = {**identity, "status": "busy"}
+                _write(root, root / (".cura-removal-" + token + ".json"), result)
+                return result
             from .cura_version_store import read_qualified_cura_version
             _, report = read_qualified_cura_version(quarantine, version)
             if report["source_receipt_sha256"] != receipt:
