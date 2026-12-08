@@ -1180,3 +1180,22 @@ switches its second heater off after that tool finishes but before the
 first tool's final output. A previous zero target without a later shutdown
 does not count; comments and firmware cancellation labels remain distinct.
 Printer upload and print start are still blocked.
+
+#### Cross-brand negative cutters and regional infill
+
+The exact signed Cura 5.14.0 build exposes the existing one-model
+negative cutter and regional infill controls for Anycubic Kobra, Snapmaker
+A250 and Creality K1 Max in addition to the Ender-3 and Ender-3 V2 Neo.
+The checked recipes use their signed stock profiles: Kobra PLA, A250 fast
+PLA and K1 Max Super Quality with Eryone PLA. These checks cover standalone
+rotated cutters, 0/10/60/100% regional infill, and both disjoint and
+overlapping cutter/infill combinations, using one or two cutters. The
+reopened private output checks the cavity and target region against an
+untouched infill region. The 100% overlap witness compares against the
+same printer's 80% witness, rather than assuming that different layer
+heights create the same absolute toolpath length.
+
+This does not qualify these modifiers with painting, multiple models,
+arbitrary regional settings, or dual-tool jobs. It is not approval to
+stand in a K1 Max profile for a K1 or K2. Hardware and direct submission
+remain separate and off until qualified.

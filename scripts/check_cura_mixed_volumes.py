@@ -9,7 +9,7 @@ from unittest.mock import patch
 from backend.core.slicer_cura_negative import cura_cutter_stls, cura_infill_region
 from backend.core.slicer_preview import generated_preview
 from scripts.check_cura_positive_modifier import (
-    CENTER, MACHINES, MATERIAL, QUALITY, VERSION, _box_stl, _inside_length,
+    CENTER, VERSION, VOLUME_WITNESS_SELECTIONS, _box_stl, _inside_length,
 )
 from slicer_worker import combined_service, cura_preview_service as worker
 from slicer_worker.cura_placed_plate import signed_cura_plate
@@ -31,9 +31,11 @@ def verify(machine, receipt, plate):
     printable = _box_stl((x, y, 6), (42, 32, 12))
     bed = (plate.width, plate.depth)
 
+    quality, material = VOLUME_WITNESS_SELECTIONS[machine]
+
     def slice_plate(cutter=None, density=None):
-        wire = {"version": VERSION, "machine": machine, "receipt": receipt, "quality": QUALITY,
-                "material": MATERIAL, "scope": worker.PLACED_SCOPE, "models": [_encode(printable)]}
+        wire = {"version": VERSION, "machine": machine, "receipt": receipt, "quality": quality,
+                "material": material, "scope": worker.PLACED_SCOPE, "models": [_encode(printable)]}
         if cutter is not None:
             wire["cutters"] = [_encode(cut) for cut in cura_cutter_stls(
                 [_volume("negative", offset, 10, 10, 6, {}) for offset in cutter], bed)]
@@ -58,6 +60,7 @@ def verify(machine, receipt, plate):
 
     model_features = {"WALL-OUTER", "WALL-INNER", "SKIN", "FILL"}
     measures = {}
+    overlapping_dense = None
     for label, cutters in (("disjoint", (-10,)), ("overlapping", (8,)), ("two_cutters", (-10, 8))):
         baseline = slice_plate(cutters)
         dense = slice_plate(cutters, 80)
@@ -65,6 +68,8 @@ def verify(machine, receipt, plate):
         assert all(length < .01 for length in cavity), (label, cavity)
         target = [measure(rows, 14, 4, 1.8, {"FILL"}) for rows in (baseline, dense)]
         assert target[1] > 1.5 * target[0] > 150, (label, target)
+        if label == "overlapping":
+            overlapping_dense = target[1]
         untouched = [measure(rows, -11, 10, 2.4, {"FILL"}) for rows in (baseline, dense)]
         assert abs(untouched[0] - untouched[1]) < 1 and untouched[0] > 100
         measures[label] = {"cavity_deposition_mm": cavity, "adjacent_infill_mm": [round(v, 2) for v in target]}
@@ -75,7 +80,12 @@ def verify(machine, receipt, plate):
         cavity = measure(paths, 8, 0, 2.4, model_features)
         adjacent = measure(paths, 14, 4, 1.8, {"FILL"})
         assert cavity < .01
-        assert (adjacent < .01 if density == 0 else adjacent > 400), (density, adjacent)
+        # Compare against this same profile's 80% witness. A fixed millimetre
+        # minimum assumes identical layer heights and incorrectly rejects
+        # otherwise equivalent native infill on thicker layer schedules.
+        assert (adjacent < .01 if density == 0 else adjacent > 1.1 * overlapping_dense), (
+            density, adjacent, overlapping_dense,
+        )
         measures[f"overlap_{density}"] = {"cavity_deposition_mm": cavity, "adjacent_infill_mm": round(adjacent, 2)}
     return measures
 
@@ -90,4 +100,4 @@ if __name__ == "__main__":
     with (patch.object(combined_service, "INSTALLER_UID", os.geteuid()),
           patch.object(worker, "ENGINE_STORE", args.store.parent)):
         print(json.dumps({machine: verify(machine, receipt, signed_cura_plate(runtime, VERSION, machine, receipt=receipt))
-                          for machine in MACHINES}, sort_keys=True))
+                          for machine in VOLUME_WITNESS_SELECTIONS}, sort_keys=True))

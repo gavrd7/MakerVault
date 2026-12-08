@@ -10,12 +10,11 @@ from unittest.mock import patch
 from backend.core.slicer_cura_negative import cura_cutter_stls
 from backend.core.slicer_placed_stl import build_placed_stl
 from backend.core.slicer_preview import generated_preview
+from scripts.check_cura_positive_modifier import VERSION, VOLUME_WITNESS_SELECTIONS
 from slicer_worker import combined_service, cura_preview_service as worker
 from slicer_worker.cura_placed_plate import CuraVolumePlacementError, signed_cura_plate
 from slicer_worker.cura_version_store import read_qualified_cura_version
 
-VERSION = "5.14.0"
-MACHINES = ("creality_ender3", "creality_ender3v2neo")
 MODEL = (-27, -19)
 SIZE = (42, 32, 12)
 FEATURES = {"WALL-OUTER", "WALL-INNER", "SKIN", "FILL"}
@@ -72,9 +71,9 @@ def check_machine(runtime, receipt, machine):
     ], bed_width=plate.width, bed_depth=plate.depth)
     bed = (plate.width, plate.depth)
     witnesses = [_volume("box", MODEL[0] - 11, 23), _volume("cylinder", MODEL[0] + 10, 36)]
+    quality, material = VOLUME_WITNESS_SELECTIONS[machine]
     req = {"version": VERSION, "machine": machine, "receipt": receipt,
-           "quality": "quality/creality/base/base_global_super.inst.cfg",
-           "material": "materials/eryone_pla.xml.fdm_material",
+           "quality": quality, "material": material,
            "models": [base64.b64encode(model).decode("ascii")]}
 
     def run(volumes):
@@ -138,4 +137,4 @@ if __name__ == "__main__":
     with (patch.object(combined_service, "INSTALLER_UID", os.geteuid()),
           patch.object(worker, "ENGINE_STORE", args.store.parent)):
         print(json.dumps({machine: check_machine(runtime, qualification["source_receipt_sha256"], machine)
-                          for machine in MACHINES}, sort_keys=True))
+                          for machine in VOLUME_WITNESS_SELECTIONS}, sort_keys=True))

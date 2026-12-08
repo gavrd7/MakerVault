@@ -582,17 +582,16 @@ class CuraJobTests(TestCase):
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_modifier_job_and_private_reopen_keep_native_regional_effects(self):
         from core.slicer_preview import generated_preview
-        from scripts.check_cura_positive_modifier import CENTER, _box_stl, _inside_length
+        from scripts.check_cura_positive_modifier import CENTER, VOLUME_WITNESS_SELECTIONS, _box_stl, _inside_length
 
         self.raw = _box_stl((0, 0, 6), (42, 32, 12))
         model = dict(self.item(self.make_asset(self.owner, "regional-box.stl"), CENTER[0]), y_mm=CENTER[1])
         cutter = self.volume("negative", CENTER[0] + 8, CENTER[1])
         infill = self.volume("modifier", CENTER[0] + 8, CENTER[1], width=18, depth=18, height=7,
                              settings={"sparse_infill_density": 80})
-        for machine in ("creality_ender3", "creality_ender3v2neo"):
-            with self.subTest(machine=machine), native_transport(dict(SELECTION, machine=machine)) as (
-                    receipt, plate, _native_output):
-                recipe = dict(SELECTION, machine=machine)
+        for machine, (quality, material) in VOLUME_WITNESS_SELECTIONS.items():
+            recipe = dict(SELECTION, machine=machine, quality=quality, material=material)
+            with self.subTest(machine=machine), native_transport(recipe) as (receipt, plate, _native_output):
                 results = []
                 for volumes in ([cutter], [cutter, infill]):
                     job_id = self.create_and_start(plate_objects=[model], cura_selection=recipe,

@@ -130,13 +130,15 @@ _DUAL_NATIVE_PREVIEW = {
 }
 _NEGATIVE_NATIVE_PREVIEW = {
     ("5.14.0", machine): _CURA_514_SHA256
-    for machine in ("creality_ender3", "creality_ender3v2neo")
+    for machine in ("creality_ender3", "creality_ender3v2neo", "anycubic_kobra",
+                    "snapmaker2_A250", "creality_k1max")
 }
 
 
 _INFILL_NATIVE_PREVIEW = {
     ("5.14.0", machine): _CURA_514_SHA256
-    for machine in ("creality_ender3", "creality_ender3v2neo")
+    for machine in ("creality_ender3", "creality_ender3v2neo", "anycubic_kobra",
+                    "snapmaker2_A250", "creality_k1max")
 }
 
 

@@ -11,6 +11,10 @@ on:
       - 'backend/core/tests/test_slicer_cura_jobs.py'
       - 'backend/core/tests/test_cura_signed_lifecycle.py'
       - 'scripts/check_cura_colour_infill.py'
+      - 'scripts/check_cura_negative_preview.py'
+      - 'scripts/check_cura_positive_modifier.py'
+      - 'scripts/check_cura_mixed_volumes.py'
+      - 'slicer_worker/cura_placed_plate.py'
       - 'scripts/check_cura_firmware_evidence.py'
       - 'slicer_worker/tests/test_cura_firmware_evidence.py'
       - 'scripts/check_cura_container_staging.sh'
@@ -373,7 +377,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout 150s /tmp/mv-cura/profile-binding-venv/bin/python \
+          timeout 240s /tmp/mv-cura/profile-binding-venv/bin/python \
             scripts/check_cura_mixed_volumes.py --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-mixed-volumes.json
       - name: Check native limits of regional wall-loop modifiers

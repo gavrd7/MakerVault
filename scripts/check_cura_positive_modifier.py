@@ -19,6 +19,15 @@ VERSION = "5.14.0"
 MACHINES = ("creality_ender3", "creality_ender3v2neo")
 QUALITY = "quality/creality/base/base_global_super.inst.cfg"
 MATERIAL = "materials/eryone_pla.xml.fdm_material"
+# These are exact native witnesses, not runtime profile defaults.
+VOLUME_WITNESS_SELECTIONS = {
+    **{machine: (QUALITY, MATERIAL) for machine in MACHINES},
+    "anycubic_kobra": ("quality/anycubic_kobra/anycubic_kobra_pla.inst.cfg",
+                      "materials/generic_pla_175.xml.fdm_material"),
+    "snapmaker2_A250": ("quality/snapmaker2/snapmaker2_fast.inst.cfg",
+                       "materials/generic_pla_175.xml.fdm_material"),
+    "creality_k1max": (QUALITY, MATERIAL),
+}
 CENTER = (-27.0, -19.0)
 LAYER_BAND = (3.8, 8.2)
 MODEL_WALLS = {"WALL-OUTER", "WALL-INNER"}
@@ -65,8 +74,9 @@ def _preview(machine, receipt, plate, region_density=None):
     # The modifier goes through the shared independent-volume converter.
     x, y = CENTER[0] + plate.width / 2, CENTER[1] + plate.depth / 2
     printable = _box_stl((x, y, 6), (42, 32, 12))
-    wire = {"version": VERSION, "machine": machine, "receipt": receipt, "quality": QUALITY,
-            "material": MATERIAL, "scope": worker.PLACED_SCOPE,
+    quality, material = VOLUME_WITNESS_SELECTIONS[machine]
+    wire = {"version": VERSION, "machine": machine, "receipt": receipt, "quality": quality,
+            "material": material, "scope": worker.PLACED_SCOPE,
             "models": [base64.b64encode(printable).decode("ascii")]}
     if region_density is not None:
         region = dict(x_mm=CENTER[0] + 8, y_mm=CENTER[1], z_mm=6, width_mm=16,
@@ -124,7 +134,7 @@ def main():
     with (patch.object(combined_service, "INSTALLER_UID", os.geteuid()),
           patch.object(worker, "ENGINE_STORE", args.store.parent)):
         result = {machine: _prove_machine(runtime, qualification["source_receipt_sha256"], machine)
-                  for machine in MACHINES}
+                  for machine in VOLUME_WITNESS_SELECTIONS}
     print(json.dumps(result, sort_keys=True))
 
 
