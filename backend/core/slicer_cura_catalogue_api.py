@@ -113,7 +113,8 @@ def _checked_page(data, *, version, kind, offset):
             next_offset != offset + len(checked) or
             next_offset >= data["total"])):
         raise ValueError("Invalid Cura catalogue pagination.")
-    if offset + len(checked) > data["total"]:
+    expected_count = min(_PAGE_SIZE, max(0, data["total"] - offset))
+    if len(checked) != expected_count or (next_offset is None) != (offset + len(checked) >= data["total"]):
         raise ValueError("Cura catalogue count mismatch.")
     return checked, data["total"], next_offset
 
@@ -122,6 +123,8 @@ def _checked_page(data, *, version, kind, offset):
 @require_GET
 def installed_cura_profiles(request):
     """List authenticated Cura release candidates; never import or slice."""
+    if any(len(request.GET.getlist(key)) != 1 for key in request.GET):
+        return JsonResponse({"error": "Duplicate Cura search selector."}, status=400)
     action = request.GET.get("action", "search")
     if action == "versions":
         if set(request.GET) != {"action"}:
