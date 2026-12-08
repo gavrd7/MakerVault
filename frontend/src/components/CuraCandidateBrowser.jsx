@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useRef, useState} from "react";
 import {apiFetch} from "../api";
+import {chooseCuraVersion} from "./curaVersionSelection";
 
 const BASE = "/api/printing/slicer/official-cura-profiles/";
 const KINDS = ["printers", "instances", "materials"];
@@ -49,9 +50,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
           item => item.status === "baseline_qualified" && item.candidate_only === true,
         );
         setVersions(candidates);
-        setVersion(previous => candidates.some(item => item.version === preferredVersion)
-          ? preferredVersion : candidates.some(item => item.version === previous)
-            ? previous : "");
+        setVersion(previous => chooseCuraVersion(candidates, preferredVersion, previous));
         setError("");
       })
       .catch(() => {
@@ -95,6 +94,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
 
   useEffect(() => {
     searchGeneration.current += 1;
+    setBusy(false);
     setItems([]);
     setTotal(0);
     setNextPage(null);
