@@ -1140,7 +1140,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       setError("Assign each painted swatch to T0 or T1, with at least one region on T1. T0 prints the base.");
       return;
     }
-    if (colourBrush && curaTower?.enabled) {
+    if (colourBrush && curaTower?.enabled && !curaRecipe.bed.colour_tower) {
       setError("Turn off the prime tower to preview Cura colour paint. That combination isn't qualified yet.");
       return;
     }
@@ -1162,7 +1162,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       setError("Assign every Cura model to T0 or T1.");
       return;
     }
-    if (curaTower?.enabled && !(assignments.some(row => row.tool === 0) && assignments.some(row => row.tool === 1))) {
+    if (curaTower?.enabled && !colourBrush && !(assignments.some(row => row.tool === 0) && assignments.some(row => row.tool === 1))) {
       setError("Use both Cura tools or turn off the prime tower.");
       return;
     }
@@ -2153,7 +2153,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         towerWidth: curaTowerWidth, towerEnabled: !!curaTower?.enabled,
         qualityLabel: curaRecipe.qualityLabel, materialLabel: curaRecipe.materialLabel,
         material2Label: curaRecipe.material2Label, brushModes: curaRecipe.bed.brush_modes || [],
-        autoSupports: !!curaAutoSupports[activePlateId], colourBrush: !!curaRecipe.bed.colour_brush} : null}
+        autoSupports: !!curaAutoSupports[activePlateId], colourBrush: !!curaRecipe.bed.colour_brush,
+        colourTower: !!curaRecipe.bed.colour_tower} : null}
       curaSwatchAssignments={curaSwatchAssignments}
       onCuraSwatchAssignment={(model, slot, tool) => {
         const key = curaSwatchKey(model, slot);

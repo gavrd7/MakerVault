@@ -66,7 +66,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         raise WorkerError("Cura colour preview needs a generated brush atlas.")
     if _placed_brush is not None and (
             _placed_models is None or has_volumes or extruder_count != (2 if _placed_colour else 1) or mesh_settings
-            or _placed_tower is not None or prime_tower or supports is not None
+            or (_placed_tower is not None and not _placed_colour) or prime_tower or supports is not None
             or fuzzy_skin or adaptive_layers):
         raise WorkerError("Cura brush preview needs one model without other mesh effects.")
     if _placed_tools is not None and _placed_models is None:
@@ -150,9 +150,11 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             from .cura_toolpath_audit import separated_cura_wall_regions
             regions = separated_cura_wall_regions(bounds)
             bound_options["_first_tool"] = _placed_tools[0]
-            if _placed_tower is not None:
-                prime_tower_xy, tower_region = native_prime_tower(plate, _placed_tower, bounds)
-                prime_tower = True
+        if _placed_tower is not None:
+            if _placed_colour and not plate.colour_tower_qualified:
+                raise WorkerError("Colour paint and a prime tower are not qualified for this signed Cura profile.")
+            prime_tower_xy, tower_region = native_prime_tower(plate, _placed_tower, bounds)
+            prime_tower = True
         if has_volumes:
             supports = False
             mesh_settings = {}
@@ -235,11 +237,11 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             Path(scratch_root) / "output.gcode", regions, _placed_tools, offsets=plate.tool_offsets,
         )
         evidence["placed_tool_offsets"] = plate.tool_offsets
-        if tower_region is not None:
-            from .cura_toolpath_audit import audit_cura_prime_tower
-            evidence["prime_tower_evidence"] = audit_cura_prime_tower(
-                Path(scratch_root) / "output.gcode", tower_region, offsets=plate.tool_offsets,
-            )
+    if tower_region is not None:
+        from .cura_toolpath_audit import audit_cura_prime_tower
+        evidence["prime_tower_evidence"] = audit_cura_prime_tower(
+            Path(scratch_root) / "output.gcode", tower_region, offsets=plate.tool_offsets,
+        )
     return {
         **report, **evidence,
         "engine": "cura",

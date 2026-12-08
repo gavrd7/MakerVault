@@ -198,6 +198,19 @@ class CuraPreviewTransportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             preview._decode(json.dumps(wire).encode(), len(STL) + 1)
 
+    def test_colour_brush_allows_verified_tower_shape_but_not_other_mix_fields(self):
+        wire = {key: value for key, value in WIRE.items() if key != "model"}
+        wire.update(scope=preview.COLOUR_PLACED_SCOPE, models=[WIRE["model"]],
+                    material_2=SELECTION["material"], brush={"uv": "YQ==", "png": "Yg=="},
+                    prime_tower={"x": 55, "y": 60})
+        selection, _, _ = preview._decode(json.dumps(wire).encode(), len(STL) + 2)
+        self.assertEqual(selection["prime_tower"], {"x": 55, "y": 60})
+        self.assertEqual(selection["_brush"], (b"a", b"b", False))
+        for change in ({"material_2": None}, {"prime_tower": {"x": -1, "y": 0}},
+                       {"brush": dict(wire["brush"], auto_supports=False)}, {"tools": [0]}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                preview._decode(json.dumps(dict(wire, **change)).encode(), len(STL) + 2)
+
     def test_tower_is_admitted_only_for_valid_prepared_dual_envelope(self):
         wire = {key: value for key, value in WIRE.items() if key != "model"}
         wire.update(scope=preview.DUAL_PLACED_SCOPE, models=[WIRE["model"]] * 2, tools=[0, 1],

@@ -42,7 +42,7 @@ def _brush(triangles, polygons):
     }
 
 
-def _preview(machine, receipt, plate, triangles, polygons=None):
+def _preview(machine, receipt, plate, triangles, polygons=None, tower=None):
     source = _stl(triangles)
     wire = {"version": VERSION, "machine": machine, "quality": f"quality/{CASES[machine][0]}_global_Normal_Quality.inst.cfg",
             "material": MATERIAL, "material_2": MATERIAL, "receipt": receipt}
@@ -58,12 +58,18 @@ def _preview(machine, receipt, plate, triangles, polygons=None):
         assert painted.used_tools == {0, 1}
         model = painted.stl
         wire.update(scope=worker.COLOUR_PLACED_SCOPE, brush={"uv": _encode(painted.uv), "png": _encode(painted.png)})
+    if tower is not None:
+        wire["prime_tower"] = tower
     wire["models"] = [_encode(model)]
     selection, returned_receipt, models = worker._decode(json.dumps(wire).encode(), worker.MAX_MODEL_BYTES)
     reply = worker._slice(selection, returned_receipt, models)
     assert reply["scope"] == wire["scope"] and reply["receipt"] == receipt and reply["preview_only"] is True
     assert reply["material"] == reply["material_2"] == MATERIAL
     assert reply.get("brush_modes", []) == (["extruder"] if polygons else [])
+    if tower is not None:
+        assert reply["prime_tower"] == tower and min(reply["prime_tower_evidence"]) > 50
+    else:
+        assert "prime_tower_evidence" not in reply
     assert not any(key in reply for key in ("brush", "_brush", "uv", "png", "models")), "Brush data leaked."
     offsets = tuple(map(tuple, reply["placed_tool_offsets"]))
     assert offsets == plate.tool_offsets == ((0, 0), (CASES[machine][1], 0))
@@ -91,9 +97,13 @@ def verify_preview(machine, receipt, plate):
     cx = plate.width / 2 + PLACEMENT["x_mm"]
     cy = plate.depth / 2 + PLACEMENT["y_mm"]
     summary = {"unpainted_t0_outer_wall_moves": len(baseline[0]), "unpainted_t1_outer_wall_moves": 0}
-    for label, polygons, band in (("front_half", front, (cy - 11, cy + .15)),
-                                  ("back_half", back, (cy - .15, cy + 11))):
-        walls, offsets = _preview(machine, receipt, plate, triangles, polygons)
+    cases = [("front_half", front, (cy - 11, cy + .15), None),
+             ("back_half", back, (cy - .15, cy + 11), None)]
+    if plate.colour_tower_qualified:
+        cases.extend((("front_and_tower", front, (cy - 11, cy + .15), {"x": 55, "y": 60}),
+                      ("back_and_moved_tower", back, (cy - .15, cy + 11), {"x": 55, "y": 75})))
+    for label, polygons, band, tower in cases:
+        walls, offsets = _preview(machine, receipt, plate, triangles, polygons, tower)
         assert len(walls[0]) > 100 and len(walls[1]) > 100, (len(walls[0]), len(walls[1]))
         sx, sy = offsets[1]
         xs = [row[i] + sx for row in walls[1] for i in (0, 2)]

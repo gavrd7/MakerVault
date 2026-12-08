@@ -527,6 +527,15 @@ paths. The signed regression moves T1 paint between opposite halves of a
 translated wall and verifies that deposition moves with it. Mixed brush
 modes, modifiers and printable output remain outside this preview.
 
+### Prime tower with colour painting
+
+The same six signed colour-brush profiles also support a user-positioned
+prime tower. The worker reuses the verified native anchor and bed guards,
+independently checks deposition by both tools in the tower footprint, and
+keeps the colour-wall check in force. The signed colour fixture moves both
+the painted half-wall and the tower and verifies each separately. The
+ordinary print, save and submission paths stay gated.
+
 ### Why selective fuzzy-skin paint remains unavailable
 
 [CuraEngine 5.14.0 applies fuzzy displacement to a mesh's outer paths](https://github.com/Ultimaker/CuraEngine/blob/5.14.0/src/FffPolygonGenerator.cpp#L1090-L1209)

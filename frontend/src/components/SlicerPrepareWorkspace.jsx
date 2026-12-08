@@ -3052,7 +3052,8 @@ export default function SlicerPrepareWorkspace({
         {curaDual && curaPreviewMode.towerWidth && <label className="slicerActionStatus">
           <input type="checkbox" checked={curaPreviewMode.towerEnabled} disabled={busy || !canEdit}
             onChange={event => onCuraTowerToggle?.(event.target.checked)} />
-          Prime tower (Cura preview){curaColourActive ? " · turn off for colour paint"
+          Prime tower (Cura preview){curaColourActive
+            ? (!curaPreviewMode.colourTower && " · turn off for colour paint")
             : !curaBothToolsUsed && " · requires both tools"}
         </label>}
         {curaColourActive && <fieldset className="slicerActionStatus">

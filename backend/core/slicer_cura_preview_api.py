@@ -50,11 +50,13 @@ def _approved_plate(identity):
             or not isinstance(bed, dict)
             or not {"size_mm", "height_mm", "center_origin"} <= set(bed)
             or set(bed) - {"size_mm", "height_mm", "center_origin"} - (
-                {"tools", "tower_width_mm", "colour_brush"} if "tools" in bed
+                {"tools", "tower_width_mm", "colour_brush", "colour_tower"} if "tools" in bed
                 else {"negative_cutter_limit", "infill_modifier", "brush_modes"}
             )
             or ("brush_modes" in bed and bed["brush_modes"] != ["seam", "support"])
             or ("colour_brush" in bed and bed["colour_brush"] is not True)
+            or ("colour_tower" in bed and (bed["colour_tower"] is not True
+                                          or bed.get("colour_brush") is not True or "tower_width_mm" not in bed))
             or ("tower_width_mm" in bed and (bed["tower_width_mm"] != CURA_TOWER_FOOTPRINT_MM
                                              or bed["center_origin"] is not False))
             or ("tools" in bed and (type(bed["tools"]) is not int or bed["tools"] != 2))
@@ -387,6 +389,7 @@ def cura_slice_preview(request):
                 fields | {"plate_objects", "negative_volumes"},
                 fields | {"plate_objects", "infill_volume"}, fields | {"plate_objects", "brush"},
                 fields | {"plate_objects", "brush", "material_2"},
+                fields | {"plate_objects", "brush", "material_2", "prime_tower"},
                 fields | {"plate_objects", "material_2", "tool_assignments"},
                 fields | {"plate_objects", "material_2", "tool_assignments", "prime_tower"}):
             raise ValueError("Invalid Cura preview input.")
@@ -410,10 +413,11 @@ def cura_slice_preview(request):
                     selection["tools"] = _ordered_tool_assignments(
                         values["plate_objects"], values["tool_assignments"], require_both="prime_tower" in values,
                     )
-                    if "prime_tower" in values:
-                        if bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM:
-                            raise ValueError("Prime towers are not qualified for this Cura printer.")
-                        selection["prime_tower"] = preview_tower_position(values["prime_tower"])
+                if "prime_tower" in values:
+                    if bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM or (
+                            colour and bed.get("colour_tower") is not True):
+                        raise ValueError("This Cura printer or brush combination does not qualify for a prime tower.")
+                    selection["prime_tower"] = preview_tower_position(values["prime_tower"])
                 if "brush" in values:
                     raw, brush = _prepared_brush(
                         request.user, values["plate_objects"], bed, values["brush"], colour=colour,

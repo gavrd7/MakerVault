@@ -256,10 +256,14 @@ class CuraPreviewApiTests(TestCase):
             denied = self.client.post(self.endpoint, dict(payload, brush=dict(payload["brush"], swatches=swatches)),
                                       content_type="application/json")
             self.assertEqual(denied.status_code, 422, denied.content)
-        mixed = self.client.post(self.endpoint, dict(payload, prime_tower={"x": 60, "y": 60}),
-                                 content_type="application/json")
-        self.assertEqual(mixed.status_code, 400, mixed.content)
+        with_tower = dict(payload, prime_tower={"x": 60, "y": 60})
+        mixed = self.client.post(self.endpoint, with_tower, content_type="application/json")
+        self.assertEqual(mixed.status_code, 422, mixed.content)
         worker.assert_not_called()
+        bed.update(tower_width_mm=40, colour_tower=True)
+        allowed = self.client.post(self.endpoint, with_tower, content_type="application/json")
+        self.assertEqual(allowed.status_code, 200, allowed.content)
+        self.assertEqual(worker.call_args.args[0]["prime_tower"], {"x": 60, "y": 60})
 
     @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1"})
     @patch("core.slicer_cura_preview_api._preview_on_worker")

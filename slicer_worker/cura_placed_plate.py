@@ -44,6 +44,7 @@ class CuraPlate:
     infill_qualified: bool = False
     brush_qualified: bool = False
     colour_qualified: bool = False
+    colour_tower_qualified: bool = False
 
     def public(self):
         return {"size_mm": [self.width, self.depth], "height_mm": self.height,
@@ -53,7 +54,8 @@ class CuraPlate:
                 **({"negative_cutter_limit": MAX_CURA_CUTTERS} if self.cutters_qualified else {}),
                 **({"infill_modifier": True} if self.infill_qualified else {}),
                 **({"brush_modes": ["seam", "support"]} if self.brush_qualified else {}),
-                **({"colour_brush": True} if self.colour_qualified else {})}
+                **({"colour_brush": True} if self.colour_qualified else {}),
+                **({"colour_tower": True} if self.colour_tower_qualified else {})}
 
 
 def _areas(value, width, depth):
@@ -100,6 +102,12 @@ _BRUSH_NATIVE_PREVIEW = {
 
 
 _COLOUR_NATIVE_PREVIEW = {
+    ("5.14.0", machine): _CURA_514_SHA256
+    for machine in ("ultimaker_s3", "ultimaker_s5", "ultimaker_s7", "ultimaker_s8", "ultimaker3", "ultimaker3_extended")
+}
+
+
+_COLOUR_TOWER_NATIVE_PREVIEW = {
     ("5.14.0", machine): _CURA_514_SHA256
     for machine in ("ultimaker_s3", "ultimaker_s5", "ultimaker_s7", "ultimaker_s8", "ultimaker3", "ultimaker3_extended")
 }
@@ -185,9 +193,12 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
                 offsets = ((0, 0), (0, 0))
     except (CuraDefinitionError, json.JSONDecodeError, OSError, KeyError, TypeError, OverflowError, RecursionError) as exc:
         raise WorkerError("Cura’s signed build volume could not be resolved.") from exc
+    colour_tower = colour_qualified and tower_qualified and _matches_appimage(
+        runtime, receipt, _COLOUR_TOWER_NATIVE_PREVIEW.get((version, machine)),
+    )
     return CuraPlate(width, depth, height, centre_origin, exclusions, tool_count,
                      offsets, tower_qualified, cutters_qualified, infill_qualified, brush_qualified,
-                     colour_qualified)
+                     colour_qualified, colour_tower)
 
 
 def native_placed_stl(plate, raw, *, remaining_faces=_MAX_FACES, xy_bounds=None,

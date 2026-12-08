@@ -56,7 +56,7 @@ def _decode(raw, model_limit):
         fields.add("brush")
     if colour:
         fields.add("material_2")
-    if dual and "prime_tower" in request:
+    if (dual or colour) and "prime_tower" in request:
         fields.add("prime_tower")
     if (scope not in (PREVIEW_SCOPE, PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE,
                       INFILL_PLACED_SCOPE, BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE)
@@ -74,8 +74,8 @@ def _decode(raw, model_limit):
         selection["tools"] = dual_model_tools(
             request["tools"], model_count=len(models), require_both="prime_tower" in request,
         )
-        if "prime_tower" in request:
-            selection["prime_tower"] = preview_tower_position(request["prime_tower"])
+    if (dual or colour) and "prime_tower" in request:
+        selection["prime_tower"] = preview_tower_position(request["prime_tower"])
     volumes = request["cutters"] if negative else []
     if negative and (len(models) != 1 or not isinstance(volumes, list)
                      or not 1 <= len(volumes) <= MAX_CURA_CUTTERS):
