@@ -102,3 +102,29 @@ class CuraCatalogueBrowserTests(SimpleTestCase):
         request.user = SimpleNamespace(is_authenticated=False)
         response = tested.installed_cura_profiles(request)
         self.assertEqual(response.status_code, 302)
+
+    @patch.object(tested, "installer_request")
+    def test_duplicate_search_selectors_rejected(self, installer):
+        for query in ("version=5.14.0&version=5.13.0",
+                      "action=versions&action=versions",
+                      "version=5.14.0&page=1&page=2"):
+            request = self.factory.get("/profiles/?" + query)
+            request.user = self.user
+            self.assertEqual(tested.installed_cura_profiles(request).status_code, 400)
+        installer.assert_not_called()
+
+    @patch.object(tested, "installer_request")
+    def test_empty_out_of_range_page_is_valid_but_truncated_page_is_not(self, installer):
+        base = {"engine": "cura", "version": "5.14.0", "kind": "printers",
+                "status": "preview_only", "candidate_only": True,
+                "source_receipt_sha256": "a" * 64, "total": 1,
+                "items": [], "next_offset": None}
+        installer.return_value = {**base, "offset": 40}
+        response = tested.installed_cura_profiles(
+            self.request({"version": "5.14.0", "page": "2"}))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(json.loads(response.content)["items"], [])
+        installer.return_value = {**base, "offset": 0}
+        response = tested.installed_cura_profiles(
+            self.request({"version": "5.14.0"}))
+        self.assertEqual(response.status_code, 503)
