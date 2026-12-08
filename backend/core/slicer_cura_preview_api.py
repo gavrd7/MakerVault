@@ -63,7 +63,7 @@ def _approved_plate(identity):
             or set(bed) - {"size_mm", "height_mm", "center_origin", "exclusion_rects_mm"} - (
                 {"tools", "tower_width_mm", "colour_brush", "colour_tower", "colour_support", "colour_pair", "colour_pair_tower",
                  "multi_model_colour_limit", "colour_pair_support", "colour_support_tower",
-                 "colour_pair_support_tower"} if "tools" in bed
+                 "colour_pair_support_tower", "multi_model_colour_support_limit"} if "tools" in bed
                 else {"negative_cutter_limit", "infill_modifier", "brush_modes", "seam_infill", "support_infill", "seam_support_infill", "seam_cutters", "seam_cutters_infill", "two_model_brush", "multi_model_brush_limit"}
             )
             or ("multi_model_brush_limit" in bed and (
@@ -97,6 +97,11 @@ def _approved_plate(identity):
                     or bed.get("colour_pair") is not True or bed.get("colour_tower") is not True))
             or ("colour_pair_support" in bed and (bed["colour_pair_support"] is not True
                     or bed.get("colour_pair") is not True or bed.get("colour_support") is not True))
+            or ("multi_model_colour_support_limit" in bed and (
+                    type(bed["multi_model_colour_support_limit"]) is not int
+                    or type(bed.get("multi_model_colour_limit")) is not int
+                    or not 3 <= bed["multi_model_colour_support_limit"] <= bed["multi_model_colour_limit"]
+                    or bed.get("colour_pair_support") is not True))
             or ("colour_support_tower" in bed and (bed["colour_support_tower"] is not True
                     or bed.get("colour_support") is not True or bed.get("colour_tower") is not True))
             or ("colour_pair_support_tower" in bed and (bed["colour_pair_support_tower"] is not True
@@ -203,7 +208,7 @@ def _prepared_brush(user, items, bed, intent, *, colour=False):
                 or intent["mode"] not in ("colour", "colour+support") or type(intent["auto_supports"]) is not bool
                 or (intent["mode"] == "colour" and intent["auto_supports"])
                 or (intent["mode"] == "colour+support"
-                    and (len(items) != 2 or bed.get("colour_pair_support") is not True))
+                    and len(items) > _colour_support_model_limit(bed))
                 or not isinstance(intent["swatches"], list) or len(intent["swatches"]) != len(items)
                 or any(not isinstance(item, dict) for item in items)):
             raise ValueError("This Cura printer needs a qualified colour-painted plate with explicit swatch routing.")
@@ -334,6 +339,12 @@ def _colour_model_limit(bed):
     return bed.get("multi_model_colour_limit", 2)
 
 
+def _colour_support_model_limit(bed):
+    if bed.get("colour_pair_support") is not True:
+        return 1
+    return bed.get("multi_model_colour_support_limit", 2)
+
+
 def _check_cura_colour_brush_options(selection, bed, mode, *, model_count=1):
     if model_count > 1 and (model_count > _colour_model_limit(bed) or mode not in ("colour", "colour+support")
                              or selection["material"] != selection["material_2"]):
@@ -346,8 +357,8 @@ def _check_cura_colour_brush_options(selection, bed, mode, *, model_count=1):
             bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM or bed.get(tower_cap) is not True):
         raise ValueError("This Cura colour brush configuration does not qualify for a prime tower.")
     if mode == "colour+support" and model_count > 1 and (
-            model_count != 2 or bed.get("colour_pair_support") is not True):
-        raise ValueError("This signed Cura printer does not qualify for a pair with colour and support paint.")
+            model_count > _colour_support_model_limit(bed)):
+        raise ValueError("This signed Cura printer does not qualify for this many models with colour and support paint.")
     if mode == "colour+support" and selection["material"] != selection["material_2"]:
         raise ValueError("Cura colour and support paint need the same signed material on both tools.")
 
@@ -417,8 +428,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     colour_pair = multi_brush and colour
     if colour_pair and (not placed or not 2 <= len(raw) <= MAX_PLATE_MODELS
                         or not (brush[2:] == ("extruder", False) or (
-                            brush[2] == "extruder+support" and type(brush[3]) is bool
-                            and len(raw) == 2))
+                            brush[2] == "extruder+support" and type(brush[3]) is bool))
                         or selection.get("material") != selection.get("material_2")):
         raise ValueError("This multi-model Cura colour configuration is not qualified.")
     if multi_brush and (not placed or not 2 <= len(raw) <= MAX_PLATE_MODELS

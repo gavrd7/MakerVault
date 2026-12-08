@@ -105,3 +105,16 @@ test("paired colour and support restores the prime tower only with the exact sig
   assert.equal(restoreCuraDraftOptions(draft, {...selected, bed: {...selected.bed, colour_pair_support: false}},
     objects).autoSupports, false);
 });
+
+test("larger combined colour/support drafts require a signed support count, not just colour", () => {
+  const objects = ["left", "middle", "right"].map(model);
+  const selected = {...recipe, bed: {...recipe.bed, colour_pair: true, colour_pair_support: true,
+    colour_pair_support_tower: true, multi_model_colour_limit: 12}};
+  const draft = {...saved, tools: [], instances: objects.map(row => row.instance_id),
+    brush: {mode: "colour+support", auto_supports: true, swatches: []}};
+  assert.equal(restoreCuraDraftOptions(draft, selected, objects).autoSupports, false);
+  const qualified = {...selected, bed: {...selected.bed, multi_model_colour_support_limit: 12}};
+  const result = restoreCuraDraftOptions(draft, qualified, objects.slice().reverse());
+  assert.equal(result.autoSupports, true);
+  assert.deepEqual(result.tower, saved.prime_tower);
+});

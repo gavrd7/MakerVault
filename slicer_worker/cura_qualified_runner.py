@@ -211,8 +211,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 modes.update(mode.split("+"))
                 atlas_modes.add(mode)
             if colour_pair and atlas_modes != {"extruder"} and not (
-                    atlas_modes == {"extruder+support"} and len(_placed_models) == 2
-                    and plate.colour_pair_support_qualified):
+                    atlas_modes == {"extruder+support"} and plate.colour_pair_support_qualified
+                    and len(_placed_models) <= (plate.multi_model_colour_support_limit or 2)):
                 raise WorkerError("This Cura colour and support painting combination is not qualified.")
             if not modes:
                 raise WorkerError("Cura painted plate needs at least one brush atlas.")

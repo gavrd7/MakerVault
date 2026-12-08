@@ -363,10 +363,12 @@ class CuraPreviewTransportTests(unittest.TestCase):
         selection, _, _ = preview._decode(json.dumps(wire | {"auto_supports": True, "prime_tower": tower}).encode(), maximum)
         self.assertTrue(selection["_colour_pair"][1])  # Runner verifies both atlas channels.
         for count in (3, 12):
-            enlarged = wire | {"models": [WIRE["model"]] * count, "model_brushes": [pair] * count}
+            enlarged = wire | {"models": [WIRE["model"]] * count, "model_brushes": [pair] * count,
+                               "auto_supports": True, "prime_tower": tower}
             selection, _, models = preview._decode(json.dumps(enlarged).encode(), count * (len(STL) + 2))
             self.assertEqual(len(models), count)
             self.assertEqual(len(selection["_colour_pair"][0]), count)
+            self.assertTrue(selection["_colour_pair"][1])
         with self.assertRaises(ValueError):
             preview._decode(json.dumps(wire | {
                 "models": [WIRE["model"]] * 13, "model_brushes": [pair] * 13,
