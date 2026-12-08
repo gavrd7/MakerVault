@@ -26,8 +26,9 @@ class CuraProfileBindingTests(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name) / "5.14.0"
-        self.root.mkdir()
+        self.store = Path(temp.name) / "cura-versions"
+        self.root = self.store / "5.14.0" / "5.14.0"
+        self.root.mkdir(parents=True)
         self.write("definitions/fdmprinter.def.json", {
             "version": 2, "name": "Base", "settings": NATIVE,
         })
@@ -169,7 +170,7 @@ top_bottom_thickness = =layer_height*5
                            return_value={"status": "completed", "version": self.root.name,
                                          "candidate_only": True}) as native):
             output = cura_qualified_runner.run_qualified_cura_offline(
-                self.root.parent, self.root.name, self.root.parent/"scratch",
+                self.store, self.root.name, self.store.parent / "scratch",
                 machine_id="model", quality_path=QUALITY, material_paths={0: MATERIAL},
             )
         self.assertEqual(admitted.call_count, 2)

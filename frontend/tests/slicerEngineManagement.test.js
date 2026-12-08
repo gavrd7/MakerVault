@@ -20,7 +20,7 @@ test("engine installer shows actual approved releases and worker status",()=>{
 
 test("user-initiated engine installation uses a pinned release and confirmation",()=>{
   assert.match(manager,/window\.confirm/);
-  assert.match(manager,/release_sha256:action===/);
+  assert.match(manager,/release_sha256:\s*curaSelect\s*\|\|\s*action==="uninstall"\s*\|\|\s*action==="activate"\s*\?\s*"0"\.repeat\(64\)\s*:\s*digest/);
   assert.match(manager,/method:"POST"/);
   assert.match(manager,/installation_available/);
   assert.match(manager,/!operation/);

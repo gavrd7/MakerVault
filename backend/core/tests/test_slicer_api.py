@@ -1291,14 +1291,14 @@ class SliceJobApiTests(TestCase):
         self.assertNotEqual(job.filament_profile_id, main.pk)
         self.assertEqual(job.settings["slot_filament_profiles"][0]["profile_id"], str(slot_abs.pk))
 
-    def test_slot_profile_inheritance_is_engine_agnostic_at_draft_creation(self):
+    def test_slot_profile_inheritance_for_generic_drafts_never_bypasses_cura_admission(self):
         source = FileAsset.objects.create(
             owner=self.owner, name="Engine native profiles", category="source",
             metadata={"extension": ".json"},
         )
         self.client.force_login(self.owner)
-        # All catalogue entries share the same draft/profile inheritance
-        # contract. This does NOT claim that their engines can execute yet.
+        # Generic draft/profile inheritance cannot create a signed Cura job.
+        # This does NOT claim that all generic engines can execute yet.
         for engine, version in (
             ("orcaslicer", "2.5.0"),
             ("crealityprint", "7.3.0"),
@@ -1345,6 +1345,10 @@ class SliceJobApiTests(TestCase):
                     },
                 }
                 response = self.post(payload)
+                if engine == "cura":
+                    self.assertEqual(response.status_code, 400, response.content)
+                    self.assertFalse(SliceJob.objects.filter(engine="cura").exists())
+                    continue
                 self.assertEqual(response.status_code, 201, response.content)
                 job = SliceJob.objects.get(pk=response.json()["job"]["id"])
                 self.assertEqual(job.filament_profile_id, slot.pk)

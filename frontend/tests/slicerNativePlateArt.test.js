@@ -49,7 +49,7 @@ test("failed official artwork keeps the user's toggle selected and reports a use
   assert.ok(!editor.includes("setShowNativeArtwork(false)"));
   assert.ok(editor.includes("setNativeArtworkError("));
   assert.ok(editor.includes("useProceduralFallback();"));
-  assert.match(editor, /loadPreferredBedArtwork\(profileArtwork, bundledArtwork/);
+  assert.match(editor, /loadPreferredBedArtwork\(curaArtwork \|\| profileArtwork, bundledArtwork/);
   assert.match(editor, /allowBundledArtwork \? nativeBedArtwork/);
   const workbench = fs.readFileSync(new URL("../src/components/SlicerWorkbench.jsx", import.meta.url), "utf8");
   const prepare = fs.readFileSync(new URL("../src/components/SlicerPrepareWorkspace.jsx", import.meta.url), "utf8");

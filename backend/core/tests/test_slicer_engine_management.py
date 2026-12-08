@@ -248,6 +248,12 @@ class EngineManagementAPITests(TestCase):
                 return {"releases": releases}
             if path == "/status":
                 return {"operations": []}
+            if (method, path) == ("POST", "/cura-profiles"):
+                self.assertEqual(payload.get("engine"), "cura")
+                if payload == {"engine": "cura", "action": "versions"}:
+                    return {"engine": "cura", "status": "preview_only", "versions": []}
+                if payload == {"engine": "cura", "action": "preview-selection"}:
+                    return {"engine": "cura", "status": "preview_only", "selection": None}
             raise AssertionError("Unsupported download must not reach installer")
         with patch("core.slicer_engine_management_api.installer_request", side_effect=installer), \
                 patch("core.slicer_official_release_resolver._get_json", side_effect=__import__("core.slicer_official_profiles", fromlist=["OfficialProfileError"]).OfficialProfileError("Unavailable")):
@@ -266,11 +272,22 @@ class EngineManagementAPITests(TestCase):
     def test_cura_signed_preview_is_admin_only_and_never_an_active_engine(self, installer):
         import uuid
         op_id = str(uuid.uuid4())
+        selected = {"version": "5.14.0", "candidate_only": True, "source_receipt_sha256": "b" * 64}
+
         def respond(method, path, payload=None):
             if (method, path) == ("GET", "/status"):
                 return {"cura_preview_install_available": True, "operations": []}
             if (method, path) == ("GET", "/catalog"):
                 return {"releases": []}
+            if (method, path) == ("POST", "/cura-profiles"):
+                if payload == {"engine": "cura", "action": "versions"}:
+                    return {"engine": "cura", "status": "preview_only",
+                            "versions": [{**selected, "status": "baseline_qualified"}]}
+                if payload == {"engine": "cura", "action": "preview-selection"}:
+                    return {"engine": "cura", "status": "preview_only", "selection": selected}
+            if (method, path) == ("POST", "/cura-preview-select"):
+                self.assertEqual(payload, {"version": "5.14.0"})
+                return {"engine": "cura", "status": "preview_only", "selection": selected}
             if (method, path) == ("POST", "/cura-preview-install"):
                 assert payload == {"version": "5.14.0"}
                 return {"operation": {"id": op_id, "engine": "cura",
@@ -285,19 +302,30 @@ class EngineManagementAPITests(TestCase):
         self.client.force_login(self.user)
         self.assertFalse(self.client.get(self.endpoint).json()["cura_preview_install_available"])
         self.assertEqual(post().status_code, 403)
+        self.assertEqual(post(action="activate").status_code, 403)
         self.client.force_login(self.admin)
         listing = self.client.get(self.endpoint).json()
         self.assertTrue(listing["cura_preview_install_available"])
+        self.assertEqual(listing["cura_preview_selected_version"], "5.14.0")
         self.assertFalse(listing["installation_available"])
         self.assertNotIn("cura", listing["installed_versions"])
-        for overrides in ({"action": "activate"}, {"action": "update"},
-                          {"version": "5.14.0-beta"}, {"release_sha256": "a" * 64}):
-            self.assertEqual(post(**overrides).status_code, 400)
-        result = post()
-        self.assertEqual(result.status_code, 202, result.content)
-        self.assertEqual(result.json()["operation"]["id"], op_id)
-        self.assertTrue(SlicerEngineOperation.objects.filter(pk=op_id, engine="cura").exists())
-        self.assertEqual(post().status_code, 409)
+        for overrides in ({"action": "uninstall"}, {"version": "5.14.0-beta"},
+                          {"release_sha256": "a" * 64}):
+            with self.subTest(overrides=overrides):
+                self.assertEqual(post(**overrides).status_code, 400)
+        for action in ("activate", "rollback"):
+            result = post(action=action)
+            self.assertEqual(result.status_code, 200, result.content)
+            self.assertEqual(result.json(), {"engine": "cura", "status": "preview_only", "selection": selected})
+        self.assertFalse(SlicerEngineOperation.objects.filter(engine="cura").exists())
+        for action in ("install", "update"):
+            with self.subTest(action=action):
+                result = post(action=action)
+                self.assertEqual(result.status_code, 202, result.content)
+                self.assertEqual(result.json()["operation"]["id"], op_id)
+                self.assertTrue(SlicerEngineOperation.objects.filter(pk=op_id, engine="cura", action=action).exists())
+                self.assertEqual(post().status_code, 409)
+                SlicerEngineOperation.objects.filter(pk=op_id).delete()
 
     @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
     @patch("core.slicer_engine_management_api.installer_request")
