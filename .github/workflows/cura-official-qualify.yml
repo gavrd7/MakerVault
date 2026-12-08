@@ -295,8 +295,22 @@ jobs:
         run: |
           /tmp/mv-cura/profile-binding-venv/bin/python -m unittest -v \
             slicer_worker.tests.test_cura_runtime_lock slicer_worker.tests.test_cura_qualified_runner
-      - name: Verify queued Cura output and Library reopen over authenticated loopback HTTP
+      - name: Prepare the signed application test environment
+        id: signed-app-test-env
         if: ${{ env.CURA_VERSION == '5.14.0' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          /tmp/mv-cura/profile-binding-venv/bin/python -m pip install -q -r requirements.txt
+          cat > /tmp/mv-cura/cura_native_ci_settings.py <<'PY'
+          from makervault.settings import *
+          DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
+          MEDIA_ROOT = "/tmp/mv-cura/private-library-test"
+          PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+          PY
+          test -s "/tmp/mv-cura/cura-versions/$CURA_VERSION/qualification.json"
+      - name: Verify queued Cura output and Library reopen over authenticated loopback HTTP
+        if: ${{ steps.signed-app-test-env.outcome == 'success' }}
         env:
           DJANGO_DEBUG: '1'
           DJANGO_SETTINGS_MODULE: cura_native_ci_settings
@@ -306,25 +320,29 @@ jobs:
         run: |
           set -euo pipefail
           py=/tmp/mv-cura/profile-binding-venv/bin/python
-          "$py" -m pip install -q -r requirements.txt
           export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
-          cat > /tmp/mv-cura/cura_native_ci_settings.py <<'PY'
-          from makervault.settings import *
-          DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
-          MEDIA_ROOT = "/tmp/mv-cura/private-library-test"
-          PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
-          PY
-          # Assert that the real native tests cannot silently skip.
-          test -s "$MAKERVAULT_CURA_TEST_STORE/$CURA_VERSION/qualification.json"
-          # The signed brush/volume and Library cases perform independent
-          # native slices. The expanded suite exceeded 15 minutes on the
-          # hosted runner while still passing. Keep this aggregate budget
-          # separate from the unchanged deadlines for individual requests.
-          timeout --kill-after=15s 1500s "$py" -u backend/manage.py test \
-            core.tests.test_slicer_cura_jobs core.tests.test_slicer_cura_native_artwork.SignedCuraArtworkTests \
-            --verbosity 2 \
+          # The complete queue/paint suite took just under 25 minutes on a
+          # slower hosted runner. Keep individual native deadlines unchanged.
+          timeout --kill-after=15s 1800s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --verbosity 2 \
             2>&1 | tee /tmp/mv-cura/native-cura-library-tests.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-library-tests.txt
+      - name: Verify authenticated signed Cura artwork and procedural fallback
+        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=10s 180s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_native_artwork.SignedCuraArtworkTests --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-artwork-tests.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-artwork-tests.txt
       - name: Verify native negative-volume subtraction in the Workbench preview
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
@@ -836,6 +854,7 @@ jobs:
             /tmp/mv-cura/native-cura-firmware-evidence.json
             /tmp/mv-cura/native-cura-profile-matrix.json
             /tmp/mv-cura/native-cura-library-tests.txt
+            /tmp/mv-cura/native-cura-artwork-tests.txt
             /tmp/mv-cura/native-cura-container-staging.txt
             /tmp/mv-cura/native-cura-negative-preview.json
             /tmp/mv-cura/native-cura-brush-preview.txt

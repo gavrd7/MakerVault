@@ -1151,3 +1151,12 @@ activate, switch or start an engine job. If the runtime was removed or
 its receipt changed, the button leaves the models, volumes and paint
 intact and directs the user to explicitly choose compatible profiles.
 Normal queue admission rechecks the receipt when a slice is requested.
+
+#### Hosted qualification with an immutable browser checkout
+
+The Chromium fixture uses Vite's runtime config loader so that neither
+the fixture nor Vite needs write access to checked-out source files.
+Vite's dependency cache is still disposable. Native queue/Library and
+signed artwork/fallback have separate bounded steps and logs: a slow
+queue cannot silently skip artwork, and neither step relaxes the native
+per-request deadlines or permits skipped signed tests.

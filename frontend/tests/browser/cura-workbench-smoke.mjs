@@ -358,7 +358,10 @@ async function exerciseLive(browser, origin, mobile) {
 
 let browser, server;
 try {
-  server = await createServer({root, cacheDir, server: {host: "127.0.0.1", port: 0, proxy}});
+  // Load the normal Vite config without writing a bundled config beside it.
+  // The hosted Chromium user can read the checkout, but cannot modify it.
+  server = await createServer({root, cacheDir, configLoader: "runner",
+    server: {host: "127.0.0.1", port: 0, proxy}});
   await server.listen();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   browser = await chromium.launch({
