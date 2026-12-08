@@ -132,7 +132,7 @@ def cura_offline_command(binary, workdir, resource_root, *,
                          settings=None, extra_models=(), extruder_count=1,
                          parent_hashes=None, extruder_settings=None,
                          loader_mode=None, library_hashes=None,
-                         mesh_settings=None, _preserve_placement=False):
+                         mesh_settings=None, _preserve_placement=False, _first_tool=0):
     """Prepare a single-model fixture command; does not execute anything.
 
     The expected hashes must originate from the installed, reviewed worker
@@ -155,6 +155,8 @@ def cura_offline_command(binary, workdir, resource_root, *,
         raise WorkerError("Cura offline STL model is invalid.") from None
     if type(extruder_count) is not int or not 1 <= extruder_count <= 16:
         raise WorkerError("Invalid Cura extruder count.")
+    if type(_first_tool) is not int or not 0 <= _first_tool < extruder_count:
+        raise WorkerError("Invalid Cura first model tool.")
     if not isinstance(extra_models, (tuple, list)) or len(extra_models) > 11:
         raise WorkerError("Invalid Cura offline model list.")
     seen = {"input.stl"}
@@ -250,7 +252,7 @@ def cura_offline_command(binary, workdir, resource_root, *,
     if extruder_count == 1:
         command.extend(("-l", str(model)))
     else:
-        command.extend(("-e0", "-l", str(model)))
+        command.extend((f"-e{_first_tool}", "-l", str(model)))
     append_mesh_scope("input.stl")
     for candidate, extruder in validated_models:
         command.extend(("-e" + str(extruder), "-l", str(candidate)))
@@ -264,7 +266,7 @@ def run_cura_offline(binary, workdir, resource_root, *,
                      settings=None, extra_models=(), extruder_count=1,
                      parent_hashes=None, extruder_settings=None,
                      loader_mode=None, library_hashes=None,
-                     mesh_settings=None, _preserve_placement=False,
+                     mesh_settings=None, _preserve_placement=False, _first_tool=0,
                      timeout_seconds=DEFAULT_TIMEOUT_SECONDS):
     """Run only a manually provisioned, pinned CuraEngine offline fixture.
 
@@ -279,7 +281,7 @@ def run_cura_offline(binary, workdir, resource_root, *,
         settings=settings, extra_models=extra_models, extruder_count=extruder_count,
         parent_hashes=parent_hashes, extruder_settings=extruder_settings,
         loader_mode=loader_mode, library_hashes=library_hashes,
-        mesh_settings=mesh_settings, _preserve_placement=_preserve_placement,
+        mesh_settings=mesh_settings, _preserve_placement=_preserve_placement, _first_tool=_first_tool,
     )
     scratch = Path(workdir)
     # Cura's native machine definitions inherit from definitions/, while

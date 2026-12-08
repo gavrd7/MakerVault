@@ -107,7 +107,7 @@ def read_installed_cura_profiles(engine_store, payload):
             raise WorkerError("Invalid Cura placement selector.")
         identity = preview_machine(payload["version"], payload["machine"])
         runtime, report = read_qualified_cura_version(root, identity["version"])
-        plate = signed_cura_plate(runtime, **identity)
+        plate = signed_cura_plate(runtime, **identity, receipt=report["source_receipt_sha256"])
         return {"engine": "cura", "status": "preview_only", **identity,
                 "source_receipt_sha256": report["source_receipt_sha256"], "bed": plate.public()}
     if (payload.get("action") != "search"

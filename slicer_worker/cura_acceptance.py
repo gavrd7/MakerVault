@@ -27,7 +27,7 @@ def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
                           adaptive_layers=None, adaptive_variation=None,
                           adhesion=None, prime_tower=None,
                           prime_tower_xy=None, timeout_seconds=300, _profile_binding=None,
-                          _preserve_placement=False):
+                          _preserve_placement=False, _first_tool=0):
     if (type(layer_height) not in (int, float) or
             not 0.04 <= layer_height <= 0.8):
         raise ValueError("Invalid Cura offline layer height.")
@@ -140,6 +140,7 @@ def run_staged_acceptance(runtime_root, scratch_root, *, machine_id=None,
         extruder_settings=scoped,
         timeout_seconds=timeout_seconds,
         **({"_preserve_placement": True} if _preserve_placement else {}),
+        **({"_first_tool": _first_tool} if _first_tool else {}),
     )
     # Report the staging slice and version, never grant production capability.
     return {

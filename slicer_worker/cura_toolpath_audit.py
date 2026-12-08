@@ -26,7 +26,7 @@ _MAX_LINE = 128 * 1024
 _MAX_TOOLS = 16
 
 
-def inspect_cura_gcode_tools(path):
+def inspect_cura_gcode_tools(path, *, _observe_wall=None):
     """Report bounded per-tool deposition evidence, without running commands."""
     source = Path(path)
     if (source.is_symlink() or not source.is_file() or
@@ -40,10 +40,15 @@ def inspect_cura_gcode_tools(path):
     counts = {}
     bounds = {}
     tool_commands = {}
+    outer_wall = False
     with source.open("rb") as stream:
         for line in stream:
             if len(line) > _MAX_LINE or b"\x00" in line:
                 raise WorkerError("Malformed Cura native toolpath line.")
+            if _observe_wall is not None:
+                comment = line.strip().upper()
+                if comment.startswith(b";TYPE:"):
+                    outer_wall = comment[6:].strip() == b"WALL-OUTER"
             command = line.split(b";", 1)[0].strip().upper()
             if not command:
                 continue
@@ -103,6 +108,8 @@ def inspect_cura_gcode_tools(path):
             last_e[active] = value if e_absolute else previous + value
             if delta <= 1e-8 or not any(abs(pos[axis] - old[axis]) > 1e-8 for axis in pos):
                 continue
+            if outer_wall:
+                _observe_wall(active, old, pos)
             counts[active] = counts.get(active, 0) + 1
             low, high = bounds.setdefault(active, ([float("inf")] * 2, [float("-inf")] * 2))
             for index, axis in enumerate((b"X", b"Y")):
@@ -117,3 +124,42 @@ def inspect_cura_gcode_tools(path):
             for tool, (low, high) in sorted(bounds.items())
         },
     }
+
+
+
+def separated_cura_wall_regions(model_bounds):
+    """Require spatially distinguishable envelopes before native execution."""
+    margin = 0.8
+    regions = tuple((x0 - margin, y0 - margin, x1 + margin, y1 + margin)
+                    for x0, y0, x1, y1 in model_bounds)
+    if len(regions) != 2:
+        raise WorkerError("Cura dual-tool preview requires two distinct model envelopes.")
+    a, b = regions
+    if a[0] <= b[2] and a[2] >= b[0] and a[1] <= b[3] and a[3] >= b[1]:
+        raise WorkerError("Separate the two Cura models so their native toolpaths can be verified.")
+    return regions
+
+
+def audit_cura_placed_tool_walls(path, regions, tools, *, offsets=((0, 0), (0, 0))):
+    """Reject missing, ambiguous or wrong-tool outer walls on either model."""
+    counts = [0, 0]
+
+    def inside(box, pos, offset):
+        # CuraEngine subtracts the native nozzle offset from carriage XY.
+        # Restore nozzle/model coordinates before comparing wall placement.
+        x, y = pos[b"X"] + offset[0], pos[b"Y"] + offset[1]
+        return box[0] <= x <= box[2] and box[1] <= y <= box[3]
+
+    def observe(tool, start, end):
+        if tool not in (0, 1):
+            raise WorkerError("Unexpected native Cura tool during model deposition.")
+        matches = [i for i, box in enumerate(regions)
+                   if inside(box, start, offsets[tool]) and inside(box, end, offsets[tool])]
+        if len(matches) != 1 or tools[matches[0]] != tool:
+            raise WorkerError("Cura native wall deposition did not match its assigned material.")
+        counts[matches[0]] += 1
+
+    report = inspect_cura_gcode_tools(path, _observe_wall=observe)
+    if set(report["deposition_moves"]) != {0, 1} or any(count < 3 for count in counts):
+        raise WorkerError("Native Cura output lacks verified deposition for both assigned models.")
+    return [{"tool": tool, "outer_wall_moves": count} for tool, count in zip(tools, counts)]

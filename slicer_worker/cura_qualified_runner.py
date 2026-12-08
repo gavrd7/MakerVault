@@ -20,7 +20,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                adaptive_variation=None, adhesion=None,
                                prime_tower=None, prime_tower_xy=None,
                                timeout_seconds=300, quality_path=None,
-                               material_paths=None, _preview_receipt=None, _placed_models=None):
+                               material_paths=None, _preview_receipt=None, _placed_models=None, _placed_tools=None):
     """Slice a candidate fixture only when the store passes source admission.
 
     The version is selected by exact installed identity, not a binary path,
@@ -49,25 +49,52 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         if layer_height is None:
             layer_height = 0.2
     bound_options = {"_profile_binding": profile_binding} if profile_binding else {}
+    regions = None
+    if _placed_tools is not None and _placed_models is None:
+        raise WorkerError("Native tool assignments require prepared Cura models.")
     if _placed_models is not None:
         from backend.core.slicer_cura_preview_contract import MAX_PLATE_MODELS
         from .cura_placed_plate import native_placed_stl, signed_cura_plate
-        if (_preview_receipt is None or extruder_count != 1 or extra_models
+        if (_preview_receipt is None or extruder_count not in (1, 2) or extra_models
                 or not isinstance(_placed_models, tuple)
                 or not 1 <= len(_placed_models) <= MAX_PLATE_MODELS):
             raise WorkerError("Invalid prepared Cura preview scope.")
-        plate = signed_cura_plate(runtime, version, machine_id)
+        dual = extruder_count == 2
+        if dual:
+            if (supports is True or prime_tower is True
+                    or (profile_binding and profile_binding.settings.get("support_enable") is True)):
+                raise WorkerError("Supports and prime towers are not qualified for prepared dual Cura previews.")
+            supports, prime_tower = False, False
+            if (len(_placed_models) != 2 or not isinstance(_placed_tools, tuple)
+                    or any(type(tool) is not int for tool in _placed_tools)
+                    or _placed_tools not in ((0, 1), (1, 0))
+                    or not isinstance(material_paths, dict) or set(material_paths) != {0, 1}):
+                raise WorkerError("Assign two distinct models to the two Cura tools.")
+            plate = signed_cura_plate(runtime, version, machine_id, receipt=_preview_receipt)
+            if plate.tools != 2:
+                raise WorkerError("This Cura printer does not qualify for dual-tool preview.")
+        else:
+            if _placed_tools is not None:
+                raise WorkerError("Single-tool preview cannot accept model tool assignments.")
+            plate = signed_cura_plate(runtime, version, machine_id)
+        bounds = []
         scratch = Path(scratch_root)
         remaining = 100_000
         trailing = []
         for index, raw in enumerate(_placed_models):
-            transformed, faces = native_placed_stl(plate, raw, remaining_faces=remaining)
+            transformed, faces = native_placed_stl(
+                plate, raw, remaining_faces=remaining, **({"xy_bounds": bounds} if dual else {}),
+            )
             remaining -= faces
             name = f"model_{index}.stl" if index else "input.stl"
             with (scratch / name).open("xb") as output:
                 output.write(transformed)
             if index:
-                trailing.append((name, 0))
+                trailing.append((name, _placed_tools[index] if dual else 0))
+        if dual:
+            from .cura_toolpath_audit import separated_cura_wall_regions
+            regions = separated_cura_wall_regions(bounds)
+            bound_options["_first_tool"] = _placed_tools[0]
         extra_models = tuple(trailing)
         bound_options["_preserve_placement"] = True
     report = run_staged_acceptance(
@@ -91,8 +118,15 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     if (report.get("version") != version or report.get("status") != "completed"
             or report.get("candidate_only") is not True):
         raise WorkerError("Installed Cura candidate did not complete normally.")
+    evidence = {}
+    if regions is not None:
+        from .cura_toolpath_audit import audit_cura_placed_tool_walls
+        evidence["placed_tool_evidence"] = audit_cura_placed_tool_walls(
+            Path(scratch_root) / "output.gcode", regions, _placed_tools, offsets=plate.tool_offsets,
+        )
+        evidence["placed_tool_offsets"] = plate.tool_offsets
     return {
-        **report,
+        **report, **evidence,
         "engine": "cura",
         "source_receipt_sha256": record["source_receipt_sha256"],
         "candidate_only": True,

@@ -10,7 +10,8 @@ import tempfile
 
 from backend.core.slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_REQUEST_BYTES,
-    PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, preview_selection,
+    DUAL_PLACED_SCOPE, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256,
+    dual_model_tools, preview_selection,
 )
 
 from .combined_service import WORKER_UID
@@ -37,15 +38,22 @@ def _decode(raw, model_limit):
     if not isinstance(request, dict):
         raise ValueError("Invalid Cura preview request.")
     scope = request.get("scope")
-    if not ((scope == PREVIEW_SCOPE and set(request) == common | {"model"})
-            or (scope == PLACED_SCOPE and set(request) == common | {"models"})):
+    dual = scope == DUAL_PLACED_SCOPE
+    placed = scope in (PLACED_SCOPE, DUAL_PLACED_SCOPE)
+    fields = {"models", "material_2", "tools"} if dual else {"models"} if placed else {"model"}
+    if (scope not in (PREVIEW_SCOPE, PLACED_SCOPE, DUAL_PLACED_SCOPE)
+            or set(request) != common | fields or (dual and request["material_2"] is None)):
         raise ValueError("Invalid Cura preview request scope.")
-    selection = preview_selection(*(request[key] for key in ("version", "machine", "quality", "material")))
+    selection = preview_selection(*(request[key] for key in ("version", "machine", "quality", "material")),
+                                  material_2=request.get("material_2"))
+    if dual:
+        selection["tools"] = dual_model_tools(request["tools"])
     receipt = request["receipt"]
     if not isinstance(receipt, str) or not SHA256.fullmatch(receipt):
         raise ValueError("Invalid Cura preview receipt.")
-    models = request["models"] if scope == PLACED_SCOPE else [request["model"]]
-    if not isinstance(models, list) or not 1 <= len(models) <= MAX_PLATE_MODELS:
+    models = request["models"] if placed else [request["model"]]
+    if (not isinstance(models, list) or not 1 <= len(models) <= MAX_PLATE_MODELS
+            or (dual and len(models) != 2)):
         raise ValueError("Invalid Cura preview model count.")
     decoded = []
     remaining = model_limit
@@ -60,13 +68,19 @@ def _decode(raw, model_limit):
             raise ValueError("Invalid or oversized Cura preview model.")
         remaining -= len(stl)
         decoded.append(stl)
-    return selection, receipt, tuple(decoded) if scope == PLACED_SCOPE else decoded[0]
+    return selection, receipt, tuple(decoded) if placed else decoded[0]
 
 
 def _slice(selection, receipt, stl):
     # This is a staging-only preview, not an admission path for massive or
     # remote-world CAD coordinates. Refuse them before launching the engine.
     placed = isinstance(stl, tuple)
+    dual = "tools" in selection
+    if dual and not placed:
+        raise WorkerError("Dual-tool Cura preview requires a prepared plate.")
+    materials = {0: selection["material"]}
+    if dual:
+        materials[1] = selection["material_2"]
     if not placed:
         validate_stl(stl, max_triangles=100_000, max_coordinate_mm=1000)
     with tempfile.TemporaryDirectory(prefix="makervault-cura-preview-") as tmp:
@@ -76,7 +90,9 @@ def _slice(selection, receipt, stl):
         report = run_qualified_cura_offline(
             ENGINE_STORE / "cura-versions", selection["version"], workdir,
             machine_id=selection["machine"], quality_path=selection["quality"],
-            material_paths={0: selection["material"]}, timeout_seconds=45,
+            material_paths=materials, timeout_seconds=45,
+            **({"extruder_count": 2, "_placed_tools": tuple(selection["tools"]), "prime_tower": False}
+               if dual else {}),
             _preview_receipt=receipt,
             **({"_placed_models": stl} if placed else {}),
         )
@@ -90,7 +106,8 @@ def _slice(selection, receipt, stl):
                 or report["source_receipt_sha256"] != receipt or report["candidate_only"] is not True):
             raise WorkerError("Cura preview output exceeded its budget or lost source provenance.")
         return {
-            "scope": PLACED_SCOPE if placed else PREVIEW_SCOPE,
+            "scope": DUAL_PLACED_SCOPE if dual else PLACED_SCOPE if placed else PREVIEW_SCOPE,
+            **({key: report[key] for key in ("placed_tool_evidence", "placed_tool_offsets")} if dual else {}),
             "preview_only": True, "engine": "cura",
             **selection, "receipt": receipt,
             "gcode_sha256": hashlib.sha256(gcode).hexdigest(),

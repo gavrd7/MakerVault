@@ -109,3 +109,17 @@ class CuraPreviewTransportTests(unittest.TestCase):
         wire["models"] = [WIRE["model"]] * (MAX_PLATE_MODELS + 1)
         with self.assertRaises(ValueError):
             preview._decode(json.dumps(wire).encode(), (MAX_PLATE_MODELS + 1) * len(STL))
+
+    def test_only_dual_scope_admits_two_distinct_and_exhaustive_tool_assignments(self):
+        from backend.core.slicer_cura_preview_contract import DUAL_PLACED_SCOPE, PLACED_SCOPE
+        request = {key: value for key, value in WIRE.items() if key != "model"}
+        request.update(scope=DUAL_PLACED_SCOPE, models=[WIRE["model"]] * 2,
+                       material_2="materials/second.xml.fdm_material", tools=[1, 0])
+        raw = json.dumps(request).encode()
+        selection, _, models = preview._decode(raw, 2 * len(STL))
+        self.assertEqual(selection["tools"], [1, 0])
+        self.assertEqual(models, (STL, STL))
+        for updates in ({"tools": [0, 0]}, {"tools": [True, 0]}, {"material_2": request["material"]},
+                        {"material_2": None}, {"models": [WIRE["model"]]}, {"scope": PLACED_SCOPE}):
+            with self.subTest(updates=updates), self.assertRaises(ValueError):
+                preview._decode(json.dumps(dict(request, **updates)).encode(), 2 * len(STL))

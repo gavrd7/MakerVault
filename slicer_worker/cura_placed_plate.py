@@ -1,5 +1,6 @@
 """Cura's verified rectangular build geometry and positioned STL hand-off."""
 from dataclasses import dataclass
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -32,10 +33,13 @@ class CuraPlate:
     height: float
     centre_origin: bool
     exclusions: tuple
+    tools: int = 1
+    tool_offsets: tuple = ()
 
     def public(self):
         return {"size_mm": [self.width, self.depth], "height_mm": self.height,
-                "center_origin": self.centre_origin}
+                "center_origin": self.centre_origin,
+                **({"tools": self.tools} if self.tools == 2 else {})}
 
 
 def _areas(value, width, depth):
@@ -56,15 +60,40 @@ def _areas(value, width, depth):
         yield (min(xs), min(ys), max(xs), max(ys))
 
 
-def signed_cura_plate(runtime, version, machine):
+# Only the signed native build and machine with verified two-model spatial
+# deposition. Future releases do not inherit this preview qualification.
+_DUAL_NATIVE_PREVIEW = {
+    ("5.14.0", "ultimaker_s5"):
+        "988a2a67cce7ee7b9b9a843aad65ec4754d2ceb0a72e70eeaf884b995b75990f",
+}
+
+
+def _qualified_tool_count(runtime, version, machine, receipt, trains):
+    if isinstance(trains, dict) and set(trains) == {"0"}:
+        return 1
+    expected = _DUAL_NATIVE_PREVIEW.get((version, machine))
+    if (expected and receipt and isinstance(trains, dict) and set(trains) == {"0", "1"}):
+        source = Path(runtime) / "source-receipt.json"
+        if source.is_file() and not source.is_symlink():
+            with source.open("rb") as stream:
+                raw = stream.read(8193)
+            if 0 < len(raw) <= 8192 and hashlib.sha256(raw).hexdigest() == receipt:
+                identity = json.loads(raw)
+                if isinstance(identity, dict) and identity.get("appimage_sha256") == expected:
+                    return 2
+    raise WorkerError("This Cura build and printer do not have qualified native tool routing.")
+
+
+def signed_cura_plate(runtime, version, machine, *, receipt=None):
     resources = Path(runtime) / "resources"
     index = read_cura_resource_manifest(runtime, version)
     try:
         definitions = _lineage(resources, index, machine)
         meta = resolve_machine_definition(machine, definitions)["metadata"]
         trains = meta.get("machine_extruder_trains")
-        if meta.get("visible") is not True or not isinstance(trains, dict) or set(trains) != {"0"}:
-            raise WorkerError("Prepared-plate preview requires an official single-extruder profile.")
+        if meta.get("visible") is not True:
+            raise WorkerError("Prepared-plate preview requires an official visible printer profile.")
+        tool_count = _qualified_tool_count(runtime, version, machine, receipt, trains)
         values = _effective_properties(definitions, {}, _GEOMETRY_KEYS)
         if values.get("machine_shape") != "rectangular":
             raise WorkerError("Prepared-plate preview requires a verified rectangular Cura bed.")
@@ -75,12 +104,30 @@ def signed_cura_plate(runtime, version, machine):
         exclusions = tuple(
             box for key in ("machine_disallowed_areas", "nozzle_disallowed_areas")
             for box in _areas(values.get(key), width, depth))
+        offsets = ()
+        if tool_count == 2:
+            flag = "machine_use_extruder_offset_to_offset_coords"
+            effective = _effective_properties(definitions, {}, (flag,))
+            compensated = _literal(effective.get(flag), "bool")
+            if compensated:
+                axes = ("machine_nozzle_offset_x", "machine_nozzle_offset_y")
+                scoped = []
+                for tool in ("0", "1"):
+                    train = _lineage(resources, index, trains[tool], train=True)
+                    raw_offsets = _effective_properties(definitions, train, axes)
+                    offset = tuple(_literal(raw_offsets.get(axis), "float") for axis in axes)
+                    if any(abs(value) > 100 for value in offset):
+                        raise WorkerError("Unqualified Cura tool-coordinate offset.")
+                    scoped.append(offset)
+                offsets = tuple(scoped)
+            else:
+                offsets = ((0, 0), (0, 0))
     except (CuraDefinitionError, json.JSONDecodeError, OSError, KeyError, TypeError, OverflowError, RecursionError) as exc:
         raise WorkerError("Cura’s signed build volume could not be resolved.") from exc
-    return CuraPlate(width, depth, height, centre_origin, exclusions)
+    return CuraPlate(width, depth, height, centre_origin, exclusions, tool_count, offsets)
 
 
-def native_placed_stl(plate, raw, *, remaining_faces=_MAX_FACES):
+def native_placed_stl(plate, raw, *, remaining_faces=_MAX_FACES, xy_bounds=None):
     """Validate each baked object separately, then convert corner to Cura XY."""
     if not isinstance(raw, bytes) or len(raw) < 84:
         raise WorkerError("Cura needs prepared binary STL geometry.")
@@ -112,4 +159,9 @@ def native_placed_stl(plate, raw, *, remaining_faces=_MAX_FACES):
     for minx, miny, maxx, maxy in plate.exclusions:
         if lower[0] < maxx and upper[0] > minx and lower[1] < maxy and upper[1] > miny:
             raise CuraPlacementError("A model overlaps a signed Cura exclusion zone.")
+    if xy_bounds is not None:
+        # Match G-code coordinates, not STL input coordinates.
+        ox = plate.width / 2 if plate.centre_origin else 0
+        oy = plate.depth / 2 if plate.centre_origin else 0
+        xy_bounds.append((lower[0] - ox, lower[1] - oy, upper[0] - ox, upper[1] - oy))
     return bytes(result), faces

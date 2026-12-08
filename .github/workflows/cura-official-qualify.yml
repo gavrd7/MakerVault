@@ -210,6 +210,32 @@ jobs:
                        for x, y in [(67.5, 84.5), (165.5, 154.5)]]
           assert all(count > 50 for count in deposited), deposited
           results["placed"] = {"models": 2, "outer_wall_moves_by_requested_location": deposited}
+          # Verify the actual model/tool association, not just whether T1
+          # deposited somewhere. The S5's second nozzle is offset by 22 mm.
+          machine = "ultimaker_s5"
+          plate = signed_cura_plate(runtime, version, machine,
+                                    receipt=release["source_receipt_sha256"])
+          models = tuple(build_placed_stl([(dict(x_mm=x, y_mm=y, rotation_deg=angle,
+                                                  scale_percent=scale), source)],
+                                           bed_width=plate.width, bed_depth=plate.depth)
+                         for x, y, angle, scale in [(-52, -30, 0, 100), (55, 36, 37, 70)])
+          for tools in ((0, 1), (1, 0)):
+              scratch = base / ("profile-dual-" + "".join(map(str, tools)))
+              scratch.mkdir(mode=0o700)
+              with patch.object(combined_service, "INSTALLER_UID", os.geteuid()):
+                  dual = run_qualified_cura_offline(
+                      store, version, scratch, machine_id=machine, extruder_count=2,
+                      quality_path="quality/ultimaker_s5/um_s5_global_Normal_Quality.inst.cfg",
+                      material_paths={0: "materials/generic_pla.xml.fdm_material",
+                                      1: "materials/generic_tough_pla.xml.fdm_material"},
+                      _preview_receipt=release["source_receipt_sha256"],
+                      _placed_models=models, _placed_tools=tools,
+                  )
+              evidence = dual["placed_tool_evidence"]
+              assert [row["tool"] for row in evidence] == list(tools)
+              assert all(row["outer_wall_moves"] > 50 for row in evidence)
+              assert dual["placed_tool_offsets"] == ((0, 0), (22, 0))
+              results["dual-" + "".join(map(str, tools))] = evidence
           print(json.dumps(results, sort_keys=True))
           PY
       - name: Diagnose failed minimal native runtime

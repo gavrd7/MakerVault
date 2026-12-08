@@ -111,6 +111,13 @@ def _hotend_targets(machine_defs, train_defs, nominal):
             parsed = nominal
         elif isinstance(value, str) and (match := _MINUS.fullmatch(value)):
             parsed = max(-273.15, nominal - int(match.group(1)))
+        elif key == "cool_min_temperature" and value == (
+                "max([material_final_print_temperature, material_initial_print_temperature, "
+                "material_print_temperature - 15])"):
+            # Exact reviewed signed Cura expression used by the UltiMaker S5.
+            # No evaluation of arbitrary Python or other profile expressions.
+            parsed = max(result["material_final_print_temperature"],
+                         result["material_initial_print_temperature"], nominal - 15)
         else:
             parsed = _literal(value, "float")
         result[key] = _profile_number(parsed, 90, 350)

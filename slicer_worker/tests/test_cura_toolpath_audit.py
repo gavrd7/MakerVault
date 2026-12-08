@@ -63,3 +63,27 @@ class CuraToolpathAuditTests(unittest.TestCase):
         self.file.symlink_to(original)
         with self.assertRaises(WorkerError):
             inspect_cura_gcode_tools(self.file)
+
+
+class CuraPlacedWallAuditTests(unittest.TestCase):
+    def test_requires_spatially_correct_walls_with_actual_signed_offsets(self):
+        from slicer_worker.cura_toolpath_audit import audit_cura_placed_tool_walls, separated_cura_wall_regions
+        import tempfile
+        regions = separated_cura_wall_regions([(100, 80, 110, 90), (200, 150, 210, 160)])
+        with tempfile.TemporaryDirectory() as temp:
+            file = Path(temp) / "output.gcode"
+            # T1 carriage is at X=178 before restoring its +22 mm nozzle offset.
+            first = "T1\nM83\nG0 X178 Y150\n;TYPE:WALL-OUTER\nG1 X180 E1\nG1 Y154 E1\nG1 X183 E1\n"
+            second = "T0\nG0 X100 Y80\n;TYPE:WALL-OUTER\nG1 X102 E1\nG1 Y85 E1\nG1 X105 E1\n"
+            file.write_text(first + second)
+            self.assertEqual(audit_cura_placed_tool_walls(file, regions, (0, 1), offsets=((0, 0), (22, 0))), [
+                {"tool": 0, "outer_wall_moves": 3}, {"tool": 1, "outer_wall_moves": 3},
+            ])
+            for tools, offsets in (((1, 0), ((0, 0), (22, 0))), ((0, 1), ((0, 0), (0, 0)))):
+                with self.assertRaises(WorkerError):
+                    audit_cura_placed_tool_walls(file, regions, tools, offsets=offsets)
+            file.write_text(first.replace("WALL-OUTER", "SKIRT") + second)
+            with self.assertRaises(WorkerError):
+                audit_cura_placed_tool_walls(file, regions, (0, 1), offsets=((0, 0), (22, 0)))
+        with self.assertRaises(WorkerError):
+            separated_cura_wall_regions([(100, 80, 110, 90), (111, 85, 120, 92)])
