@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Run only on a disposable Docker runner. No host ports or production mounts.
+set -euo pipefail
+runtime=$(realpath "${1:?supply the qualified Cura 5.14.0 store (cura-versions)}")
+[[ -d $runtime/5.14.0/5.14.0 && -s $runtime/5.14.0/qualification.json ]]
+receipt=$(sha256sum "$runtime/5.14.0/5.14.0/source-receipt.json" | cut -d ' ' -f 1)
+prefix="mv-cura-$(python3 -c 'import secrets; print(secrets.token_hex(6))')"
+network="$prefix-net"
+store="$prefix-store"
+slicer="$prefix-slicer"
+pg="$prefix-postgres"
+redis="$prefix-redis"
+
+cleanup() {
+  for name in "$slicer" "$pg" "$redis"; do
+    docker logs --tail 60 "$name" 2>/dev/null >&2 || true
+    docker rm -f -v "$name" >/dev/null 2>&1 || true
+  done
+  docker volume rm "$store" >/dev/null 2>&1 || true
+  docker network rm "$network" >/dev/null 2>&1 || true
+  docker image rm "$prefix-app:ci" "$prefix-slicer:ci" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+secret() { python3 -c 'import secrets; print(secrets.token_hex(32))'; }
+export SLICER_WORKER_TOKEN=$(secret) SLICER_INSTALLER_TOKEN=$(secret)
+export POSTGRES_PASSWORD=$(secret) MAKERVAULT_STORAGE_KEY=$(secret)
+export MAKERVAULT_SLICER_WORKER_TOKEN=$SLICER_WORKER_TOKEN
+export MAKERVAULT_SLICER_INSTALLER_TOKEN=$SLICER_INSTALLER_TOKEN
+
+docker build -f slicer_worker/Dockerfile.generic -t "$prefix-slicer:ci" .
+image=$(docker image inspect --format '{{.Id}}' "$prefix-slicer:ci")
+docker build -t "$prefix-app:ci" \
+  --build-arg MAKERVAULT_SLICER_WORKER_IMAGE="$image" \
+  --build-arg MAKERVAULT_SLICER_ENGINE_IMAGE_DIGEST="$image" .
+printf 'Staging images: app %s, slicer %s\n' "$(docker image inspect --format '{{.Id}}' "$prefix-app:ci")" "$image"
+
+docker network create --internal "$network" >/dev/null
+docker volume create "$store" >/dev/null
+# The offline mirror is the already signature-verified CI candidate. Transfer
+# it into a fresh store, then let the real installer UID apply its publication
+# checks and read-only sharing rules. The app never mounts this store.
+docker run --rm --network none --user 0 --entrypoint /bin/sh \
+  -v "$runtime:/fixture:ro" -v "$store:/opt/engine-store:rw" "$image" -ec \
+  'mkdir -m 0700 /opt/engine-store/cura-versions
+   cp -a /fixture/5.14.0 /opt/engine-store/cura-versions/
+   chown -R 10002:10002 /opt/engine-store
+   chmod 0755 /opt/engine-store'
+docker run --rm --network none --user 10002:10002 --entrypoint python3 \
+  -v "$store:/opt/engine-store:rw" "$image" -c \
+  'from pathlib import Path
+from slicer_worker.cura_version_store import publish_cura_version, select_cura_preview_version
+store = Path("/opt/engine-store/cura-versions")
+publish_cura_version(store, "5.14.0", share_with_worker=True)
+select_cura_preview_version(store, "5.14.0")'
+docker run -d --name "$slicer" --network "$network" --network-alias makervault-slicer \
+  --read-only --init --cap-drop ALL --cap-add SETUID --cap-add SETGID --cap-add KILL \
+  --security-opt no-new-privileges:true --tmpfs /tmp:rw,nosuid,size=1g,mode=1777 \
+  -v "$store:/opt/engine-store:rw" -e SLICER_WORKER_TOKEN -e SLICER_INSTALLER_TOKEN \
+  -e MAKERVAULT_CURA_PREVIEW_SLICING=1 -e 'SLICER_ENGINES_JSON={}' "$image" >/dev/null
+# Use the same major services as the candidate Compose stack.
+docker run -d --name "$pg" --network "$network" --network-alias postgres \
+  -e POSTGRES_DB=cura_staging -e POSTGRES_USER=cura_staging -e POSTGRES_PASSWORD postgres:18.6 >/dev/null
+docker run -d --name "$redis" --network "$network" --network-alias redis redis:8.10.1-alpine >/dev/null
+for attempt in {1..60}; do
+  if docker exec "$pg" pg_isready -h 127.0.0.1 -U cura_staging -d cura_staging &&
+     docker exec "$redis" redis-cli ping | grep -qx PONG &&
+     docker exec "$slicer" python3 -c \
+       'import socket; [socket.create_connection(("127.0.0.1", port), 2).close() for port in (8088, 8091)]'; then
+    break
+  fi
+  test "$attempt" -lt 60
+  sleep 2
+done
+
+docker exec -u 10001:10001 "$slicer" python3 -c \
+  'import os; from pathlib import Path; from slicer_worker.cura_version_store import read_worker_cura_version
+p = Path("/opt/engine-store"); assert os.geteuid() == 10001 and not os.access(p, os.W_OK)
+r, _ = read_worker_cura_version(p / "cura-versions", "5.14.0"); assert not os.access(r, os.W_OK)'
+docker exec -u 10002:10002 "$slicer" python3 -c \
+  'import os; assert os.geteuid() == 10002 and os.access("/opt/engine-store", os.W_OK)'
+
+# Run the app image under its deployment UID. Mount the shared standalone
+# fixture/helper sources, never a signed runtime or app business code.
+docker run --rm --network "$network" --user 911:911 --entrypoint python \
+  -v "$PWD/scripts:/app/scripts:ro" -v "$PWD/slicer_worker:/app/slicer_worker:ro" \
+  -e PYTHONPATH=/app:/app/backend \
+  -e DJANGO_DEBUG=1 -e DATABASE_HOST=postgres -e DATABASE_PORT=5432 \
+  -e POSTGRES_DB=cura_staging -e POSTGRES_USER=cura_staging -e POSTGRES_PASSWORD \
+  -e REDIS_URL=redis://redis:6379/14 -e MAKERVAULT_STORAGE_KEY \
+  -e MAKERVAULT_SLICER_WORKER_URL=http://makervault-slicer:8088 -e MAKERVAULT_SLICER_WORKER_TOKEN \
+  -e MAKERVAULT_SLICER_INSTALLER_URL=http://makervault-slicer:8091 -e MAKERVAULT_SLICER_INSTALLER_TOKEN \
+  -e MAKERVAULT_CURA_PREVIEW_SLICING=1 -e MAKERVAULT_CURA_OFFLINE_JOBS=1 \
+  -e MAKERVAULT_CURA_CONTAINER_ACCEPTANCE=1 -e MAKERVAULT_CURA_CONTAINER_RECEIPT="$receipt" \
+  "$prefix-app:ci" /app/backend/manage.py test core.tests.test_cura_container_staging --noinput -v 2

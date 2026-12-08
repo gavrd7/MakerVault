@@ -1018,6 +1018,26 @@ preview without rewriting stored G-code.
 No upload or printer start is part of this check.
 
 
+### Matched container queue qualification
+
+The signed qualification workflow also runs
+`bash scripts/check_cura_container_staging.sh /absolute/cura-versions`
+with the already verified 5.14.0 candidate. Use a disposable Docker
+runner from the repository checkout. The script builds both candidate
+images from that checkout and pins the app to the actual local worker
+image ID. It starts a fresh internal network, PostgreSQL, Redis and the
+production combined slicer with distinct worker and installer UIDs. The
+installer UID checks and shares the verified candidate; the worker can
+read but cannot write its runtime. The app never mounts the engine store.
+
+The app image runs the normal authenticated SliceJob start and private
+Library routes, with real broker delivery to its Celery task and the
+actual authenticated installer/worker HTTP services. The fixtures audit
+an Ender-3 cutter and regional infill and an S5 colour/support plate with
+a movable prime tower. It checks downloaded bytes, exact-layer preview
+and owner isolation. The test does not cover the application entrypoint,
+live release downloads, an interactive browser or printer submission.
+
 ### Signed runtime lifecycle acceptance
 
 Use a disposable installer-owned store and isolated PostgreSQL test database,

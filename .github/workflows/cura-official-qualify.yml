@@ -11,6 +11,8 @@ on:
       - 'backend/core/tests/test_slicer_cura_jobs.py'
       - 'backend/core/tests/test_cura_signed_lifecycle.py'
       - 'scripts/check_cura_colour_infill.py'
+      - 'scripts/check_cura_container_staging.sh'
+      - 'backend/core/tests/test_cura_container_staging.py'
   workflow_dispatch:
     inputs:
       version:
@@ -25,7 +27,7 @@ permissions:
 jobs:
   qualify-official-cura:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     env:
       CURA_VERSION: ${{ inputs.version || '5.14.0' }}
       # UltiMaker maintainer documented this full AppImage-signing fingerprint
@@ -804,6 +806,14 @@ jobs:
           else
             echo 'Verified-source staging slice is NOT qualified; see diagnostic logs and dependency report.' >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Verify signed Cura jobs in matched restricted containers
+        if: ${{ !cancelled() && env.CURA_VERSION == '5.14.0' && steps.minimal-runtime-baseline.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout --kill-after=30s 1200s bash scripts/check_cura_container_staging.sh /tmp/mv-cura/cura-versions \
+            2>&1 | tee /tmp/mv-cura/native-cura-container-staging.txt
+          ! grep -q "opt-in matched Cura container test" /tmp/mv-cura/native-cura-container-staging.txt
       - name: Publish metadata-only qualification report
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -819,6 +829,7 @@ jobs:
             /tmp/mv-cura/native-cura-firmware-evidence.json
             /tmp/mv-cura/native-cura-profile-matrix.json
             /tmp/mv-cura/native-cura-library-tests.txt
+            /tmp/mv-cura/native-cura-container-staging.txt
             /tmp/mv-cura/native-cura-negative-preview.json
             /tmp/mv-cura/native-cura-brush-preview.txt
             /tmp/mv-cura/native-cura-brush-worker.json
