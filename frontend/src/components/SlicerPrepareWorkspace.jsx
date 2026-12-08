@@ -77,7 +77,7 @@ export default function SlicerPrepareWorkspace({
   processProfiles = [], onSelectProcessProfile, onResetProcessSettings,
   printerDetails, nozzleMm, selectedPlateType = "Native / profile default",
   localAssets = [], onLocalAssetsChange, onPlateIssuesChange, plateIssues = null,
-  validationRefreshKey = 0, allowBundledArtwork = true,
+  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, onExitCuraPreview,
 }) {
   const editorRef = useRef(null);
   const [sceneHeight, setSceneHeight] = useState(0);
@@ -2969,7 +2969,7 @@ export default function SlicerPrepareWorkspace({
         {!draftBlockReason && !error && <p className="slicerActionStatus">
           Draft ready to save. Saving a draft does not require a slicing worker.
         </p>}
-        {draftBlockReason && <p className="slicerActionStatus" role="status">
+        {!curaPreviewMode && draftBlockReason && <p className="slicerActionStatus" role="status">
           <strong>Draft unavailable:</strong> {draftBlockReason}
           {!busy && canEdit && !!objects.length && !profilesReady &&
             <button type="button" onClick={onChangeProfiles}>Choose profiles</button>}
@@ -2996,7 +2996,7 @@ export default function SlicerPrepareWorkspace({
             <small>The base slot selects the main native filament preset when a job is saved.
               Different loaded slots can share a preset; select the intended physical bay.</small>
           </div>}
-        {!draftBlockReason && sliceBlockReason && <p className="slicerActionStatus" role="status">
+        {!curaPreviewMode && !draftBlockReason && sliceBlockReason && <p className="slicerActionStatus" role="status">
           <strong>Slicing unavailable:</strong> {sliceBlockReason}
           {conflictsBlockSlice
             ? <button type="button" onClick={() => {
@@ -3013,24 +3013,31 @@ export default function SlicerPrepareWorkspace({
             : "Creality Print will slice both positioned models using the native 3MF project."}
         </p>}
       <div className="settingsActions">
-        {plates.length>1 && <p className="slicerPlateSliceScope" role="status">
+        {curaPreviewMode && <p className="slicerActionStatus" role="status">
+          Cura {curaPreviewMode.version} · {curaPreviewMode.printer}. Preview only, using the signed Cura quality and one material.
+          <button type="button" className="secondary" disabled={busy} onClick={onExitCuraPreview}>Exit Cura preview</button>
+        </p>}
+        {!curaPreviewMode && plates.length>1 && <p className="slicerPlateSliceScope" role="status">
           Save draft and project export preserve all {plates.length} plates. The main Slice button uses <strong>{plateLabel}</strong>.
         </p>}
-        <button type="button" disabled={!plateReady || !profilesReady} onClick={onSaveDraft}>Save draft</button>
-        <button type="button" disabled={!plateReady || !profilesReady || busy}
-          onClick={onExportProject}
-          title="Download the complete MakerVault project, including every plate and its model settings.">
-          Export Project (.3mf)
-        </button>
+        {!curaPreviewMode && <>
+          <button type="button" disabled={!plateReady || !profilesReady} onClick={onSaveDraft}>Save draft</button>
+          <button type="button" disabled={!plateReady || !profilesReady || busy}
+            onClick={onExportProject}
+            title="Download the complete MakerVault project, including every plate and its model settings.">
+            Export Project (.3mf)
+          </button>
+        </>}
         <div className="slicerSliceSplit">
           <button type="button" className="primary"
-            disabled={!activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
-            onClick={onSlice}>Slice</button>
-          <button type="button" aria-label="More slicing options"
+            disabled={curaPreviewMode ? !activePlateReady || conflictsBlockSlice || objects.length > 12
+              : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
+            onClick={onSlice}>{curaPreviewMode ? "Slice Cura preview" : "Slice"}</button>
+          {!curaPreviewMode && <button type="button" aria-label="More slicing options"
             aria-haspopup="menu" aria-expanded={sliceMenuOpen}
             disabled={!plateReady || !profilesReady || !workerConfigured}
-            onClick={()=>setSliceMenuOpen(value=>!value)}>▾</button>
-          {sliceMenuOpen && <div className="slicerSliceMenu" role="menu">
+            onClick={()=>setSliceMenuOpen(value=>!value)}>▾</button>}
+          {!curaPreviewMode && sliceMenuOpen && <div className="slicerSliceMenu" role="menu">
             <button type="button" role="menuitem"
               disabled={!activePlateReady || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
               onClick={()=>{setSliceMenuOpen(false);onSlice?.();}}>Slice active plate</button>

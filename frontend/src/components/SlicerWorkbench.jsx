@@ -165,6 +165,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const [previewJobId, setPreviewJobId] = useState(null);
   const [curaPreview, setCuraPreview] = useState(null);
+  const [curaRecipe, setCuraRecipe] = useState(null);
   const awaitingSlicePreviewRef = useRef(null);
   const [customBed, setCustomBed] = useState({ enabled: false, x: "220", y: "220" });
   const [flushSettings, setFlushSettings] = useState(null);
@@ -705,7 +706,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const bedTypes = currentNativePlate?.bed_types;
   const printerBedX = Number(selectedPrinter?.build_volume?.x);
   const printerBedY = Number(selectedPrinter?.build_volume?.y);
-  const displayedPlate = customBed.enabled ? {size_mm: [Number(customBed.x), Number(customBed.y)]}
+  const displayedPlate = curaRecipe ? {size_mm: curaRecipe.bed.size_mm}
+    : customBed.enabled ? {size_mm: [Number(customBed.x), Number(customBed.y)]}
     : ["available", "partial"].includes(currentNativePlate?.status) ? currentNativePlate
     : printerBedX > 0 && printerBedY > 0 ? {...currentNativePlate, size_mm: [printerBedX, printerBedY]}
     : currentNativePlate;
@@ -1082,6 +1084,47 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       Object.keys(item.colour_paint?.faces || {}).length > 0 ||
       (item.colour_paint?.regions || []).length > 0);
     return painted || new Set(baseSlots).size > 1;
+  }
+
+  async function slicePreparedCura() {
+    if (!curaRecipe || !canPrepare || busy) return;
+    setError("");
+    if (!plateObjects.length || plateObjects.length > 12) {
+      setError("Cura preview supports one to twelve saved STL models on the active plate.");
+      return;
+    }
+    if (primeTower || (activePlate?.volumes || []).length || flushSettings ||
+        plateObjects.some(item => Number(item.z_mm || 0) !== 0 || item.paint_asset_id ||
+          item.modifier_volumes?.length ||
+          Object.keys(item.process_overrides || {}).length ||
+          ["colour_paint", "support_paint", "seam_paint", "fuzzy_skin_paint", "variable_layer_profile"].some(key =>
+            item[key]?.regions?.length || Object.keys(item[key]?.faces || {}).length || item[key]?.bands?.length))) {
+      setError("Cura preview does not yet support painting, modifiers, overrides, purge towers, or elevated models.");
+      return;
+    }
+    if (new Set(plateObjects.map(item => item.material_slot?.slot_id).filter(Boolean)).size > 1) {
+      setError("Choose one material for all models before using Cura preview.");
+      return;
+    }
+    setNotice("Preparing the active plate for Cura preview…");
+    setBusy(true);
+    try {
+      const {version, machine, quality, material} = curaRecipe;
+      const result = await apiFetch("/api/printing/slicer/cura-preview/", {
+        method: "POST", body: {version, machine, quality, material, plate_objects: plateObjects},
+      });
+      if (result.preview_only !== true || result.engine !== "cura" || !Array.isArray(result.preview?.segments)) {
+        throw new Error("Unexpected Cura plate preview result.");
+      }
+      setNotice("");
+      setCuraPreview(result.preview);
+      setProfileModal("cura-preview");
+    } catch (err) {
+      setNotice("");
+      setError(err.message || "Could not slice the prepared Cura plate.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function saveDraft(mode = "draft", namedProject = null) {
@@ -1928,11 +1971,12 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       onPrimaryChange={id => update("input_asset_id", String(id))}
       onFilesUploaded={onFilesUploaded} defaultColor={selectedSpoolHex}
       onManualColorChange={instanceId => manuallyColouredModels.current.add(instanceId)}
-      plateType={form.plate} allowBundledArtwork={!customBed.enabled}
+      plateType={form.plate} allowBundledArtwork={!customBed.enabled && !curaRecipe}
       plate={displayedPlate}
       canEdit={canPrepare} busy={busy || loading} error={error} notice={notice}
-      engine={form.engine + " " + form.engine_version} printer={selectedPrinter?.name}
-      printerDetails={selectedPrinter} nozzleMm={form.nozzle_mm} plateType={form.plate}
+      engine={curaRecipe ? "cura " + curaRecipe.version : form.engine + " " + form.engine_version}
+      printer={curaRecipe?.printerLabel || selectedPrinter?.name}
+      printerDetails={curaRecipe ? null : selectedPrinter} nozzleMm={form.nozzle_mm} plateType={form.plate}
       printerId={form.printer_id}
       nativeToolTopology={nativePlate?.id === form.printer_profile_id ? nativePlate?.plate?.native_tool_topology : null}
       onOpenDevice={onOpenDevice}
@@ -2017,10 +2061,12 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         }
       }}
       onSaveCustomProcessProfile={saveInteractiveProcessProfile}
-      onBackToSetup={() => setEditorOpen(false)} onSaveDraft={() => saveDraft("draft")}
+      curaPreviewMode={curaRecipe ? {version: curaRecipe.version, printer: curaRecipe.printerLabel} : null}
+      onExitCuraPreview={() => {setCuraRecipe(null); setError(""); setNotice("");}}
+      onBackToSetup={() => {setCuraRecipe(null); setEditorOpen(false);}} onSaveDraft={() => saveDraft("draft")}
       onSaveProject={()=>openProjectNameDialog("project")} onExportProject={()=>openProjectNameDialog("export-project")} onSliceAll={() => saveDraft("all")}
        onImportProject={importProjectFile}
-      onSlice={() => saveDraft("slice")}
+      onSlice={curaRecipe ? slicePreparedCura : () => saveDraft("slice")}
     /> : <>
     <div className="slicerWorkbenchTop">
     <section className="panel printingSection" aria-labelledby="slicer-preparation-heading">
@@ -2345,7 +2391,15 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     {profileModal === "engines" && <Modal title="Slicer engine installations"
       subtitle="Optional self-hosted engines" onClose={() => { setProfileModal(""); refreshEngineInstallation(); }} wide>
       <SlicerEngineManager engines={engines} onChanged={refreshEngineInstallation}
-        curaPreviewSource={curaPreviewSource} onCuraPreview={result => {
+        curaPreviewSource={curaPreviewSource}
+        onConfigureCuraPlate={recipe => {
+          setCuraRecipe(recipe);
+          setError("");
+          setNotice("");
+          setProfileModal("");
+          setEditorOpen(true);
+        }}
+        onCuraPreview={result => {
           setProfileModal("cura-preview");
           setCuraPreview(result);
         }} />
@@ -2358,7 +2412,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     </Modal>}
     {profileModal === "cura-preview" && curaPreview && <Modal title="Cura toolpath preview"
       subtitle="Staging only. This toolpath cannot be saved or sent to a printer."
-      onClose={() => {setCuraPreview(null); setProfileModal("engines");}} wide>
+      onClose={() => {setCuraPreview(null); setProfileModal(curaRecipe ? "" : "engines");}} wide>
       <SlicerGcodePreview preview={curaPreview} />
     </Modal>}
     {profileModal === "search" && <Modal title="Search official profiles" onClose={() => setProfileModal("")} wide>

@@ -29,6 +29,7 @@ urlpatterns = [
     path("printing/slicer/profiles/<uuid:profile_id>/default/", slicer_api.set_default_profile, name="api-slicer-default-profile"),
     path("printing/slicer/official-profiles/", slicer_api.official_profiles, name="api-slicer-official-profiles"),
     path("printing/slicer/official-cura-profiles/", slicer_cura_catalogue_api.installed_cura_profiles, name="api-slicer-official-cura-profiles"),
+    path("printing/slicer/cura-preview/placement/", slicer_cura_preview_api.cura_preview_placement, name="api-slicer-cura-preview-placement"),
     path("printing/slicer/cura-preview/", slicer_cura_preview_api.cura_slice_preview, name="api-slicer-cura-preview"),
     path("printing/slicer/official-cura-artwork/", slicer_cura_artwork_api.installed_cura_artwork, name="api-slicer-official-cura-artwork"),
     path("printing/slicer/profiles/<uuid:profile_id>/dependencies/", slicer_api.profile_dependencies, name="api-slicer-profile-dependencies"),

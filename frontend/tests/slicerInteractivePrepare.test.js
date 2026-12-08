@@ -17,7 +17,7 @@ test("setup is retained and a separate interactive Prepare workspace is availabl
   assert.match(workbench, /editorOpen \? <SlicerPrepareWorkspace/);
   assert.match(workbench, /setEditorOpen\(true\)/);
   assert.match(workbench, /onSaveDraft=\{\(\) => saveDraft\("draft"\)\}/);
-  assert.match(workbench, /onSlice=\{\(\) => saveDraft\("slice"\)\}/);
+  assert.match(workbench, /onSlice=\{curaRecipe \? slicePreparedCura : \(\) => saveDraft\("slice"\)\}/);
   assert.doesNotMatch(workbench, /onSaveAndSlice=/);
 });
 
@@ -846,7 +846,7 @@ test("multi-material slicing uses explicit offline admission with profile checks
   const prepare = read("SlicerPrepareWorkspace.jsx");
   assert.match(workbench, /const offlineMultiMaterial = sliceNow/);
   assert.match(workbench, /offlineMultiMaterial \? \{multi_material_test:true\}/);
-  assert.match(workbench, /onSlice=\{\(\) => saveDraft\("slice"\)\}/);
+  assert.match(workbench, /onSlice=\{curaRecipe \? slicePreparedCura : \(\) => saveDraft\("slice"\)\}/);
   assert.match(prepare, /requiredMultiSlots\.every\(compatibleSlotProfile\)/);
   assert.match(prepare, /materialRoutingPending/);
   assert.doesNotMatch(prepare, /Material changeover system/);

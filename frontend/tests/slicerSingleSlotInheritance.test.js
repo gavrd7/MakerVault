@@ -27,7 +27,7 @@ test("different physical slots and unrelated profiles stay blocked", () => {
   assert.match(scene, /slot\.slot_index === assignedSlots\[0\]\.slot_index/);
   assert.match(scene, /const materialRoutingPending = requiredMultiSlots\.length > 1/);
   assert.match(scene, /\!\(hasSingleSlot && singleSlotProfileMatches\)/);
-  assert.match(scene, /disabled=\{!activePlateReady \|\| !profilesReady \|\| !workerConfigured \|\| conflictsBlockSlice \|\| objectSettingsPending/);
+  assert.match(scene, /: !activePlateReady \|\| !profilesReady \|\| !workerConfigured \|\| conflictsBlockSlice \|\| objectSettingsPending/);
   assert.match(scene, /hasPaintedColours && !paintedNativeReady/);
   assert.match(scene, /\|\| materialRoutingPending\}/);
 });

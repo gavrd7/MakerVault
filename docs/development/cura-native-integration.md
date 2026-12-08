@@ -352,3 +352,24 @@ apply editor transforms, painting, modifiers or multi-model assembly. It
 requires the signed source receipt and the non-networked slicer UID, returns
 visualisation data only and creates no SliceJob, G-code asset or print action.
 The normal **Slice** button and production engine registry remain unchanged.
+
+### Preview the prepared active plate
+
+With staging preview enabled, choose the signed printer, quality and material
+in Engine Manager and click **Use Cura for prepared plate**. The interactive
+bed switches to the verified Cura profile dimensions. Use the main **Slice
+Cura preview** button to preview the active plate, or **Exit Cura preview**
+to restore the normal engine controls. The original-STL action stays
+available separately for diagnosis.
+
+The prepared lane sends up to 12 owned STL instances with distinct geometry.
+MakerVault bakes each model's current XY placement, rotation (including
+tilt) and scale, then Cura applies its verified native origin. For this preview
+the worker disables automatic recentering, sequential printing and additional
+shrinkage compensation. The worker checks the signed rectangular build volume
+and conservatively guards signed excluded areas before starting Cura. Only one
+material and bed-resting models are admitted. Painting, modifier volumes,
+elevation, custom object settings and purge towers are not silently discarded.
+No preview produces a saveable G-code asset or triggers a printer. See Cura's
+[MeshGroup placement source](https://github.com/Ultimaker/CuraEngine/blob/5.14.0/src/MeshGroup.cpp)
+for the native centre-to-corner convention.

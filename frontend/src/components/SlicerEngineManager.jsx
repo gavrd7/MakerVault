@@ -123,7 +123,7 @@ function CuraPreviewDownload({available, disabled, onRequest}) {
   </form>;
 }
 
-export default function SlicerEngineManager({engines = [], onChanged, curaPreviewSource, onCuraPreview}) {
+export default function SlicerEngineManager({engines = [], onChanged, curaPreviewSource, onCuraPreview, onConfigureCuraPlate}) {
   const [state,setState] = useState(null);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
@@ -239,7 +239,7 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
             <CuraPreviewDownload available={state?.cura_preview_install_available}
               disabled={!canOperate} onRequest={request}/>
             <CuraCandidateBrowser previewAllowed={state?.cura_preview_slice_allowed === true}
-              previewSource={curaPreviewSource} onPreview={onCuraPreview}
+              previewSource={curaPreviewSource} onPreview={onCuraPreview} onConfigurePlate={onConfigureCuraPlate}
               refreshKey={lastOperation?.engine === "cura" &&
               lastOperation?.status === "completed" ? lastOperation.id : null}/>
           </> : <EngineReleasePicker engine={engine} releases={approved} installedVersions={versions}

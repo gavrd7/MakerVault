@@ -125,7 +125,7 @@ test("explicit slice-all creates independent queued jobs, while default Slice is
   assert.match(source,/active_plate_id:target\.id/);
   assert.match(source,/plate_objects:target\.objects/);
   assert.match(source,/onSliceAll=\{\(\) => saveDraft\("all"\)\}/);
-  assert.match(source,/onSlice=\{\(\) => saveDraft\("slice"\)\}/);
+  assert.match(source,/onSlice=\{curaRecipe \? slicePreparedCura : \(\) => saveDraft\("slice"\)\}/);
 });
 test("3mf project export uses owner-scoped server endpoint",()=>{
   assert.match(source,/export-project\//);
@@ -165,4 +165,15 @@ test("six slicer workspace actions render as a flat grid with no nested project-
   assert.match(source, /Open project \(\.3mf\)/);
   assert.match(source, /New project \/ Reset slicer/);
   assert.match(styles, /\.slicerWorkbenchRoot\.slicerEditorOpen \.slicerHeroActions > button/);
+});
+
+test("the opted-in Cura action uses the active prepared plate without creating a SliceJob", () => {
+  const prepare = fs.readFileSync(path.join(root, "src/components/SlicerPrepareWorkspace.jsx"), "utf8");
+  const scoped = source.slice(source.indexOf("async function slicePreparedCura"), source.indexOf("async function saveDraft"));
+  assert.match(scoped, /"\/api\/printing\/slicer\/cura-preview\/"/);
+  assert.match(scoped, /plate_objects: plateObjects/);
+  assert.doesNotMatch(scoped, /slicer\/jobs|onOpenGcode|output_asset/);
+  assert.match(source, /curaRecipe \? \{size_mm: curaRecipe\.bed\.size_mm\}/);
+  assert.match(prepare, /curaPreviewMode \? "Slice Cura preview" : "Slice"/);
+  assert.match(prepare, /!curaPreviewMode && sliceMenuOpen/);
 });

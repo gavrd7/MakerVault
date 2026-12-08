@@ -1,11 +1,14 @@
 """The experimental Cura path never grants active-engine or printer access."""
 import base64
 from hashlib import sha256
+from pathlib import Path
+import struct
 import json
 from unittest.mock import MagicMock, patch
 import uuid
 
 from django.contrib.auth import get_user_model
+from django.core.files.base import ContentFile
 from django.test import SimpleTestCase, TestCase
 
 from core.models import FileAsset, SliceJob
@@ -75,6 +78,52 @@ class CuraPreviewApiTests(TestCase):
         installer.assert_called_once_with("POST", "/cura-profiles", {"action": "versions", "engine": "cura"})
         self.assertEqual(FileAsset.objects.count(), 2)
         self.assertFalse(SliceJob.objects.exists())
+
+
+    def plate_payload(self, *items):
+        return dict(SELECTION, plate_objects=list(items))
+
+    def model(self, x, y, **changes):
+        return dict({"asset_id": str(self.asset.pk), "instance_id": str(uuid.uuid4()),
+                     "x_mm": x, "y_mm": y, "rotation_deg": 0,
+                     "scale_percent": 100, "color": "#77aa99"}, **changes)
+
+    @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1"})
+    @patch("core.slicer_cura_preview_api._preview_on_worker")
+    @patch("core.slicer_cura_preview_api._approved_plate")
+    def test_prepared_plate_keeps_per_model_geometry_and_does_not_create_assets(self, plate, worker):
+        plate.return_value = ("a" * 64, {"size_mm": [235., 235.], "height_mm": 250., "center_origin": False})
+        fixture = Path(__file__).resolve().parents[3] / "slicer_worker/fixtures/tetrahedron.stl"
+        self.asset.file.save("prepared-cura-fixture.stl", ContentFile(fixture.read_bytes()), save=True)
+        self.client.force_login(self.admin)
+        worker.return_value = {"segment_count": 2}
+        response = self.client.post(self.endpoint, self.plate_payload(
+            self.model(-50, -33), self.model(48, 37, rotation_deg=37, scale_percent=70),
+        ), content_type="application/json")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["bed"]["size_mm"], [235, 235])
+        models = worker.call_args.args[2]
+        self.assertEqual(len(models), 2)
+        self.assertNotEqual(models[0], models[1])
+        first, second = (struct.unpack_from("<12fH", model, 84)[3] for model in models)
+        self.assertLess(first, 80)
+        self.assertGreater(second, 150)
+        self.assertEqual(FileAsset.objects.count(), 2)
+        self.assertFalse(SliceJob.objects.exists())
+
+    @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1"})
+    @patch("core.slicer_cura_preview_api._preview_on_worker")
+    @patch("core.slicer_cura_preview_api._approved_plate")
+    def test_prepared_plate_does_not_ignore_unowned_or_painted_models(self, plate, worker):
+        plate.return_value = ("a" * 64, {"size_mm": [235., 235.], "height_mm": 250., "center_origin": False})
+        self.client.force_login(self.admin)
+        for row in (self.model(0, 0, asset_id=str(self.private.pk)),
+                    self.model(0, 0, paint_asset_id=str(uuid.uuid4())),
+                    self.model(0, 0, z_mm=2)):
+            response = self.client.post(self.endpoint, self.plate_payload(row),
+                                        content_type="application/json")
+            self.assertEqual(response.status_code, 422)
+        worker.assert_not_called()
 
 
 class CuraPreviewResultTests(SimpleTestCase):
