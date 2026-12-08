@@ -11,7 +11,8 @@ import uuid
 
 from .models import FileAsset, Printer, SliceJob
 from .slicer_cura_preview_contract import (
-    CURA_TOWER_FOOTPRINT_MM, MAX_CURA_CUTTERS, PREVIEW_OPT_IN, SHA256, dual_model_tools, preview_selection, preview_tower_position,
+    CURA_TOWER_FOOTPRINT_MM, MAX_CURA_CUTTERS, PREVIEW_OPT_IN, SHA256,
+    dual_model_tools, infill_brush_qualified, preview_selection, preview_tower_position,
 )
 
 CURA_JOBS_OPT_IN = "MAKERVAULT_CURA_OFFLINE_JOBS"
@@ -22,6 +23,8 @@ _SCOPE = "cura-offline-job-v1"
 _VOLUME_SCOPE = "cura-offline-volume-job-v1"
 _BRUSH_SCOPE = "cura-offline-brush-job-v1"
 _SEAM_INFILL_SCOPE = "cura-offline-seam-infill-job-v1"
+_SUPPORT_INFILL_SCOPE = "cura-offline-support-infill-job-v1"
+_BRUSH_INFILL_SCOPES = {"seam": _SEAM_INFILL_SCOPE, "support": _SUPPORT_INFILL_SCOPE}
 _SINGLE_BRUSH_MODES = ("seam", "support", "seam+support")
 _COLOUR_BRUSH_MODES = ("colour", "colour+support")
 
@@ -124,9 +127,9 @@ def create_cura_draft(user, data):
         raise ValueError("Cura modifier SliceJobs require a qualified single-tool profile.")
     if bed.get("tools", 1) != (2 if dual else 1) or assign_tools != ("tool_assignments" in data):
         raise ValueError("Give each model an explicit tool for a qualified dual-tool Cura Library slice.")
-    if edited and painted and (bed.get("seam_infill") is not True or not isinstance(data["brush"], dict)
-                               or data["brush"].get("mode") != "seam"):
-        raise ValueError("Only seam paint with one infill modifier is qualified on this Cura profile.")
+    if edited and painted and (not isinstance(data["brush"], dict)
+                               or not infill_brush_qualified(bed, data["brush"].get("mode"))):
+        raise ValueError("This Cura profile does not qualify this brush with an infill modifier.")
     tower = None
     if "prime_tower" in data:
         if not dual or bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM:
@@ -146,12 +149,14 @@ def create_cura_draft(user, data):
         models = _prepared_models(user, rows, bed, dual=dual)
     volumes, modifiers = _prepare_job_volumes(data["plate_volumes"], rows, bed) if edited else (None, {})
     if edited and painted and set(modifiers) != {"infill"}:
-        raise ValueError("Use one infill modifier without cutters on a seam-painted Cura plate.")
+        raise ValueError("Use one infill modifier without cutters on a painted Cura plate.")
     asset = FileAsset.objects.filter(
         pk=rows[0]["asset_id"], owner=user, category="mesh", superseded_by__isnull=True,
     ).first()
     if not asset:
         raise ValueError("Select your own current saved STL.")
+    scope = (_BRUSH_INFILL_SCOPES[intent["mode"]] if edited and painted else
+             _BRUSH_SCOPE if painted else _VOLUME_SCOPE if edited else _SCOPE)
     return SliceJob.objects.create(
         owner=user, printer=printer, input_asset=asset, engine="cura",
         engine_version=selection["version"], printer_preset=selection["machine"],
@@ -159,8 +164,7 @@ def create_cura_draft(user, data):
         nozzle_mm=Decimal("0.40"), settings={
             "workflow": "interactive", "plate_objects": rows, "save_gcode_to_library": True,
             **({"plate_volumes": volumes} if edited else {}),
-            "cura_offline": {"scope": (_SEAM_INFILL_SCOPE if edited and painted else _BRUSH_SCOPE if painted
-                                       else _VOLUME_SCOPE if edited else _SCOPE),
+            "cura_offline": {"scope": scope,
                              "selection": selection, "receipt": receipt,
                              "prepared_sha256": _model_digests(models),
                              **({"volume_sha256": _volume_digest(modifiers)} if edited else {}),
@@ -185,7 +189,7 @@ def validate_cura_job(job):
     base = {"workflow", "plate_objects", "save_gcode_to_library", "cura_offline"}
     identity = {"scope", "selection", "receipt", "prepared_sha256"}
     edited = "plate_volumes" in settings
-    painted = isinstance(private, dict) and private.get("scope") in (_BRUSH_SCOPE, _SEAM_INFILL_SCOPE)
+    painted = isinstance(private, dict) and private.get("scope") in (_BRUSH_SCOPE, *_BRUSH_INFILL_SCOPES.values())
     mixed = edited and painted
     brush_fields = identity | {"brush", "brush_sha256"}
     valid_private = ((brush_fields | {"volume_sha256"},) if mixed else
@@ -195,8 +199,8 @@ def validate_cura_job(job):
     if (set(settings) != (base | {"plate_volumes"} if edited else base)
             or settings["workflow"] != "interactive" or settings["save_gcode_to_library"] is not True
             or not isinstance(private, dict) or set(private) not in valid_private
-            or private["scope"] != (_SEAM_INFILL_SCOPE if mixed else _BRUSH_SCOPE if painted
-                                    else _VOLUME_SCOPE if edited else _SCOPE)
+            or (private["scope"] not in _BRUSH_INFILL_SCOPES.values() if mixed
+                else private["scope"] != (_BRUSH_SCOPE if painted else _VOLUME_SCOPE if edited else _SCOPE))
             or not isinstance(private["receipt"], str)
             or not SHA256.fullmatch(private["receipt"])
             or not isinstance(rows, list) or not 1 <= len(rows) <= 12
@@ -214,10 +218,11 @@ def validate_cura_job(job):
         raise ValueError("Invalid saved Cura modifier plate.")
     if painted:
         _brush_intent(private["brush"], rows, colour="material_2" in selection)
-        if mixed and (private["brush"]["mode"] != "seam" or len(settings["plate_volumes"]) != 1
+        if mixed and (_BRUSH_INFILL_SCOPES.get(private["brush"]["mode"]) != private["scope"]
+                      or len(settings["plate_volumes"]) != 1
                       or not isinstance(settings["plate_volumes"][0], dict)
                       or settings["plate_volumes"][0].get("kind") != "modifier"):
-            raise ValueError("Invalid saved Cura seam and infill plate.")
+            raise ValueError("Invalid saved Cura brush and infill plate.")
         if (not isinstance(private["brush_sha256"], str) or not SHA256.fullmatch(private["brush_sha256"])
                 or ("prime_tower" in private and "material_2" not in selection)):
             raise ValueError("Invalid saved Cura painted plate.")
@@ -250,9 +255,10 @@ def execute_cura_job(job):
         raise ValueError("The installed Cura qualification changed; create a new slice.")
     rows = job.settings["plate_objects"]
     modifiers = {}
-    if private["scope"] in (_BRUSH_SCOPE, _SEAM_INFILL_SCOPE):
-        if private["scope"] == _SEAM_INFILL_SCOPE and bed.get("seam_infill") is not True:
-            raise ValueError("This signed Cura runtime no longer qualifies for seam with infill.")
+    mixed = private["scope"] in _BRUSH_INFILL_SCOPES.values()
+    if mixed or private["scope"] == _BRUSH_SCOPE:
+        if mixed and not infill_brush_qualified(bed, private["brush"]["mode"]):
+            raise ValueError("This signed Cura runtime no longer qualifies for painting with infill.")
         if dual:
             _check_cura_colour_brush_options(selection, bed, private["brush"]["mode"])
         models, brush = _prepared_brush(job.owner, rows, bed, private["brush"], colour=dual)
@@ -263,12 +269,12 @@ def execute_cura_job(job):
         models = _prepared_models(job.owner, rows, bed, dual=dual)
     if _model_digests(models) != private["prepared_sha256"]:
         raise ValueError("A Cura source model changed; create a new slice.")
-    if private["scope"] in (_VOLUME_SCOPE, _SEAM_INFILL_SCOPE):
+    if mixed or private["scope"] == _VOLUME_SCOPE:
         _, volumes = _prepare_job_volumes(job.settings["plate_volumes"], rows, bed)
         if _volume_digest(volumes) != private["volume_sha256"]:
             raise ValueError("A Cura modifier changed; create a new slice.")
-        if private["scope"] == _SEAM_INFILL_SCOPE and set(volumes) != {"infill"}:
-            raise ValueError("Only one infill modifier is qualified with Cura seam paint.")
+        if mixed and set(volumes) != {"infill"}:
+            raise ValueError("Only one infill modifier is qualified with Cura painting.")
         modifiers.update(volumes)
     try:
         output = _preview_on_worker(selection, receipt, models, _return_gcode=True, **modifiers)

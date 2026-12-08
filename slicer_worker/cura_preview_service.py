@@ -12,7 +12,7 @@ from backend.core.slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_REQUEST_BYTES,
     BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES,
-    MIXED_VOLUME_PLACED_SCOPE, SEAM_INFILL_PLACED_SCOPE, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256,
+    MIXED_VOLUME_PLACED_SCOPE, SEAM_INFILL_PLACED_SCOPE, SUPPORT_INFILL_PLACED_SCOPE, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256,
     dual_model_tools, preview_infill_density, preview_selection, preview_tower_position,
 )
 
@@ -42,11 +42,14 @@ def _decode(raw, model_limit):
     scope = request.get("scope")
     dual = scope == DUAL_PLACED_SCOPE
     negative = scope in (CUTTER_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE)
-    infill = scope in (INFILL_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE, SEAM_INFILL_PLACED_SCOPE)
+    infill_brush = scope in (SEAM_INFILL_PLACED_SCOPE, SUPPORT_INFILL_PLACED_SCOPE)
+    infill = infill_brush or scope in (INFILL_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE)
     colour = scope == COLOUR_PLACED_SCOPE
-    brush = scope in (BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, SEAM_INFILL_PLACED_SCOPE)
-    placed = scope in (PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE, INFILL_PLACED_SCOPE,
-                       BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE, SEAM_INFILL_PLACED_SCOPE)
+    brush = infill_brush or colour or scope == BRUSH_PLACED_SCOPE
+    placed = infill_brush or scope in (
+        PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE, INFILL_PLACED_SCOPE,
+        BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE,
+    )
     fields = {"models", "material_2", "tools"} if dual else {"models"} if placed else {"model"}
     if negative:
         fields.add("cutters")
@@ -58,8 +61,7 @@ def _decode(raw, model_limit):
         fields.add("material_2")
     if (dual or colour) and "prime_tower" in request:
         fields.add("prime_tower")
-    if (scope not in (PREVIEW_SCOPE, PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE,
-                      INFILL_PLACED_SCOPE, BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE, SEAM_INFILL_PLACED_SCOPE)
+    if ((not placed and scope != PREVIEW_SCOPE)
             or set(request) != common | fields or ((dual or colour) and request["material_2"] is None)):
         raise ValueError("Invalid Cura preview request scope.")
     selection = preview_selection(*(request[key] for key in ("version", "machine", "quality", "material")),
@@ -128,6 +130,8 @@ def _decode(raw, model_limit):
             pair.append(payload)
             remaining -= len(payload)
         selection["_brush"] = (*pair, paint.get("auto_supports", False))
+        if infill_brush:
+            selection["_infill_brush"] = "seam" if scope == SEAM_INFILL_PLACED_SCOPE else "support"
     return selection, receipt, tuple(decoded[:len(models)]) if placed else decoded[0]
 
 
@@ -139,8 +143,9 @@ def _slice(selection, receipt, stl):
     cutters = selection.get("_cutters", ())
     infill = selection.get("_infill")
     brush = selection.get("_brush")
+    infill_brush = selection.get("_infill_brush")
     colour = brush is not None and "material_2" in selection
-    selection = {key: value for key, value in selection.items() if key not in ("_cutters", "_infill", "_brush")}
+    selection = {key: value for key, value in selection.items() if key not in ("_cutters", "_infill", "_brush", "_infill_brush")}
     if dual and not placed:
         raise WorkerError("Dual-tool Cura preview requires a prepared plate.")
     materials = {0: selection["material"]}
@@ -167,6 +172,7 @@ def _slice(selection, receipt, stl):
             **({"_placed_cutters": cutters} if cutters else {}),
             **({"_placed_infill": infill} if infill is not None else {}),
             **({"_placed_brush": brush} if brush is not None else {}),
+            **({"_expected_infill_brush": infill_brush} if infill_brush else {}),
             **({"extruder_count": 2, "_placed_colour": True} if colour else {}),
         )
         path = workdir / "output.gcode"
@@ -179,7 +185,8 @@ def _slice(selection, receipt, stl):
                 or report["source_receipt_sha256"] != receipt or report["candidate_only"] is not True):
             raise WorkerError("Cura preview output exceeded its budget or lost source provenance.")
         return {
-            "scope": (SEAM_INFILL_PLACED_SCOPE if brush is not None and infill is not None
+            "scope": (SUPPORT_INFILL_PLACED_SCOPE if infill_brush == "support"
+                      else SEAM_INFILL_PLACED_SCOPE if infill_brush == "seam"
                       else COLOUR_PLACED_SCOPE if colour else BRUSH_PLACED_SCOPE if brush is not None
                       else MIXED_VOLUME_PLACED_SCOPE if cutters and infill is not None
                       else CUTTER_PLACED_SCOPE if cutters

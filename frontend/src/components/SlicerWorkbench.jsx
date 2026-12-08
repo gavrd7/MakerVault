@@ -1149,10 +1149,12 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const otherCuraAnnotations = ["colour_paint", "fuzzy_skin_paint", "variable_layer_profile"];
   const activeCuraSingleBrushes = ["seam", "support"].filter(mode =>
     plateObjects.some(item => hasCuraAnnotation(item, mode + "_paint")));
-  const curaSeamInfill = curaRecipe?.bed.seam_infill === true && curaVolumesFitScope &&
-    curaVolumes.length === 1 && !!curaInfillVolume && activeCuraSingleBrushes.join("+") === "seam";
+  const curaBrushInfill = curaVolumesFitScope && curaVolumes.length === 1 && !!curaInfillVolume &&
+    activeCuraSingleBrushes.length === 1 &&
+    ((activeCuraSingleBrushes[0] === "seam" && curaRecipe?.bed.seam_infill === true) ||
+     (activeCuraSingleBrushes[0] === "support" && curaRecipe?.bed.support_infill === true));
   const curaQueuedBrush = activeCuraSingleBrushes.length > 0 && plateObjects.length === 1 &&
-    (curaRecipe?.bed.tools ?? 1) === 1 && (!curaVolumes.length || curaSeamInfill) && !curaTower?.enabled &&
+    (curaRecipe?.bed.tools ?? 1) === 1 && (!curaVolumes.length || curaBrushInfill) && !curaTower?.enabled &&
     !otherCuraAnnotations.some(key => hasCuraAnnotation(plateObjects[0], key)) &&
     activeCuraSingleBrushes.every(mode => curaRecipe?.bed.brush_modes?.includes(mode) &&
       plateObjects[0][mode + "_paint"]?.regions?.length);
@@ -1197,9 +1199,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     const qualifiedBrush = colourBrush
       ? curaRecipe.bed.colour_brush && (brushMode === "colour" || (colourSupport && curaRecipe.bed.colour_support))
       : brushModes.every(mode => curaRecipe.bed.brush_modes?.includes(mode));
-    if (brushMode && (plateObjects.length !== 1 || (volumes.length && !(brushMode === "seam" && curaSeamInfill)) || !qualifiedBrush ||
+    if (brushMode && (plateObjects.length !== 1 || (volumes.length && !(!colourBrush && curaBrushInfill)) || !qualifiedBrush ||
         !brushModes.every(mode => plateObjects[0][mode + "_paint"]?.regions?.length))) {
-      setError("This Cura combination isn't qualified for the selected printer. Use one model; only seam paint can be combined with a qualified infill box.");
+      setError("This Cura combination isn't qualified for the selected printer. Use one model; a qualified infill box can be combined with either seam or support paint, not both.");
       return;
     }
     if (colourSupport && (curaRecipe.material !== curaRecipe.material_2 || curaTower?.enabled)) {

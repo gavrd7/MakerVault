@@ -504,6 +504,75 @@ class CuraJobTests(TestCase):
                 print(f"Signed Cura seam+infill {machine}: "
                       f"target and untouched infill millimetres {[(k, [round(n, 2) for n in v[0]]) for k, v in observations.items()]}")
 
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_support_and_infill_preserve_enforcers_and_blockers(self):
+        from core.slicer_paint_assets import store_paint
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_brush_preview import MACHINES, POSITION, _brush, _cantilever, _stl
+        from scripts.check_cura_positive_modifier import _inside_length
+
+        triangles = _cantilever()
+        self.raw = _stl(triangles)
+        asset = self.make_asset(self.owner, "support-infill-cantilever.stl")
+        item = {**self.item(asset, POSITION["x_mm"]), **POSITION}
+        for machine in MACHINES:
+            recipe = dict(SELECTION, machine=machine)
+            with self.subTest(machine=machine), native_transport(recipe) as (receipt, plate, _output):
+                cx, cy = plate.width / 2 + POSITION["x_mm"], plate.depth / 2 + POSITION["y_mm"]
+                witnesses = ((cx - 8, cy - 2.3, cx - 6, cy + 2.3),
+                             (cx - 8, cy + 5, cx - 6, cy + 8))
+                for label, faces, automatic in (
+                    ("manual", {0: (12, 13)}, False),
+                    ("automatic", {1: (8, 9)}, True),
+                    ("blocker", {1: (12, 13)}, True),
+                ):
+                    with self.subTest(paint=label):
+                        mask = store_paint(self.owner, asset.pk, {"support_paint": _brush(triangles, faces)})
+                        model = dict(item, paint_asset_id=str(mask.pk))
+                        intent = {"mode": "support", "auto_supports": automatic}
+                        baseline = None
+                        for density in ((None, 0, 80) if label == "manual" else (None, 80)):
+                            volume = self.volume(
+                                "modifier", POSITION["x_mm"] - 7, POSITION["y_mm"],
+                                width=5, depth=7, height=7, settings={"sparse_infill_density": density},
+                            )
+                            job_id = self.create_and_start(
+                                plate_objects=[model], cura_selection=recipe, brush=intent,
+                                **({"plate_volumes": [dict(volume, z_mm=5)]} if density is not None else {}),
+                            )
+                            self.assertEqual(process_queued_job(job_id)["status"], "completed")
+                            output = self.assert_library_roundtrip(job_id)
+                            self.assertEqual(output.metadata["cura_source_receipt"], receipt)
+                            self.assertEqual(output.metadata["cura_brush_recipe"], intent)
+                            with output.file.storage.open(output.file.name, "rb") as saved:
+                                preview = generated_preview(saved.read().decode())
+                            self.assertTrue(preview["complete"])
+                            self.assertFalse(preview["sampled"])
+                            supports = sorted(tuple(row) for row in preview["segments"] if row[5] == "SUPPORT")
+                            shells = [preview["feature_counts"][key] for key in ("WALL-OUTER", "WALL-INNER", "SKIN")]
+                            infill = [sum(_inside_length(row, bounds) for row in preview["segments"]
+                                          if row[5] == "FILL" and 2.2 <= row[4] <= 7.8)
+                                      for bounds in witnesses]
+                            if density is None:
+                                baseline = (supports, shells, infill)
+                                self.assertGreater(infill[0], 100)
+                                if label == "blocker":
+                                    self.assertFalse(supports)
+                                else:
+                                    self.assertGreater(len(supports), 1000)
+                                continue
+                            self.assertEqual(output.metadata["cura_plate_volumes"][0]["settings"]["sparse_infill_density"],
+                                             density)
+                            self.assertEqual(supports, baseline[0])
+                            self.assertEqual(shells, baseline[1])
+                            self.assertAlmostEqual(infill[1], baseline[2][1], delta=.1)
+                            if density == 0:
+                                self.assertLess(infill[0], .01)
+                            else:
+                                self.assertGreater(infill[0], baseline[2][0] * 1.5)
+                            print(f"Signed Cura support+infill {machine} {label} {density}%: "
+                                  f"{len(supports)} support segments; infill witnesses {[round(v, 2) for v in infill]}")
+
     def colour_fixture(self, *, variant=None):
         from core.slicer_paint_assets import store_paint
         from scripts.check_cura_brush_preview import _brush, _cantilever, _cube, _stl

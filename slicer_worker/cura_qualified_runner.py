@@ -37,7 +37,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                timeout_seconds=300, quality_path=None,
                                material_paths=None, _preview_receipt=None, _placed_models=None, _placed_tools=None,
                                _placed_tower=None, _placed_cutters=(), _placed_infill=None, _placed_brush=None, _placed_colour=False,
-                               _runtime_lease_fd=None):
+                               _expected_infill_brush=None, _runtime_lease_fd=None):
     """Slice a candidate fixture only when the store passes source admission.
 
     The version is selected by exact installed identity, not a binary path,
@@ -73,8 +73,10 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     brush_mode = None
     has_infill_modifier = _placed_infill is not None
     has_volumes = bool(_placed_cutters) or has_infill_modifier
-    seam_infill = (_placed_brush is not None and has_infill_modifier and not _placed_cutters
-                   and not _placed_colour)
+    brush_infill = (_placed_brush is not None and has_infill_modifier and not _placed_cutters
+                    and not _placed_colour)
+    if _expected_infill_brush is not None and not brush_infill:
+        raise WorkerError("The Cura infill brush is missing its native modifier.")
     if has_volumes and (
             _placed_models is None or extruder_count != 1
             or mesh_settings or _placed_tower is not None or prime_tower or supports or fuzzy_skin
@@ -83,7 +85,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     if _placed_colour and _placed_brush is None:
         raise WorkerError("Cura colour preview needs a generated brush atlas.")
     if _placed_brush is not None and (
-            _placed_models is None or (has_volumes and not seam_infill)
+            _placed_models is None or (has_volumes and not brush_infill)
             or extruder_count != (2 if _placed_colour else 1) or mesh_settings
             or (_placed_tower is not None and not _placed_colour) or prime_tower or supports is not None
             or fuzzy_skin or adaptive_layers):
@@ -146,8 +148,12 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 raise WorkerError("Cura brush preview is not qualified for this signed configuration.")
             uv, png, auto_supports = _placed_brush
             brush_mode = validate_cura_brush_pair(_placed_models[0], uv, png, colour=_placed_colour)
-            if seam_infill and (not plate.seam_infill_qualified or brush_mode != "seam" or auto_supports):
-                raise WorkerError("Only seam paint is qualified with a Cura infill modifier.")
+            if brush_infill:
+                qualified_modes = ({"seam"} if plate.seam_infill_qualified else set()) | (
+                    {"support"} if plate.support_infill_qualified else set())
+                if brush_mode not in qualified_modes or (
+                        _expected_infill_brush is not None and _expected_infill_brush != brush_mode):
+                    raise WorkerError("This Cura brush is not qualified with an infill modifier.")
             if brush_mode == "extruder+support" and (
                     not plate.colour_support_qualified or _placed_tower is not None
                     or material_paths[0] != material_paths[1]):
@@ -181,7 +187,10 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             prime_tower_xy, tower_region = native_prime_tower(plate, _placed_tower, bounds)
             prime_tower = True
         if has_volumes:
-            supports = False
+            # Qualified support masks may explicitly request automatic
+            # supports; do not reset that option while adding the infill mesh.
+            if brush_mode is None:
+                supports = False
             mesh_settings = {}
             raw_volumes = (*_placed_cutters, _placed_infill[0]) if has_infill_modifier else _placed_cutters
             if has_infill_modifier:

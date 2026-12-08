@@ -229,12 +229,14 @@ test("qualified Cura brush preview stores masks and keeps automatic supports loc
 });
 
 
-test("Cura exposes seam with one qualified infill modifier", () => {
-  const scoped = source.slice(source.indexOf("const curaSeamInfill"), source.indexOf("async function saveDraft"));
-  assert.match(scoped, /bed.seam_infill === true && curaVolumesFitScope/);
-  assert.match(scoped, /curaVolumes.length === 1 && !!curaInfillVolume && activeCuraSingleBrushes.join\("\+"\) === "seam"/);
-  assert.match(scoped, /!curaVolumes.length \|\| curaSeamInfill/);
-  assert.match(scoped, /brushMode === "seam" && curaSeamInfill/);
+test("Cura exposes separate seam or support paint with one qualified infill modifier", () => {
+  const scoped = source.slice(source.indexOf("const curaBrushInfill"), source.indexOf("async function saveDraft"));
+  assert.match(scoped, /curaVolumesFitScope && curaVolumes.length === 1 && !!curaInfillVolume/);
+  assert.match(scoped, /activeCuraSingleBrushes.length === 1/);
+  assert.match(scoped, /activeCuraSingleBrushes\[0\] === "seam" && curaRecipe\?\.bed.seam_infill === true/);
+  assert.match(scoped, /activeCuraSingleBrushes\[0\] === "support" && curaRecipe\?\.bed.support_infill === true/);
+  assert.match(scoped, /!curaVolumes.length \|\| curaBrushInfill/);
+  assert.match(scoped, /!colourBrush && curaBrushInfill/);
   assert.match(scoped, /plate_volumes: volumes/);
   assert.match(scoped, /infill_volume: infillVolume/);
 });
