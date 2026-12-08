@@ -43,8 +43,11 @@ def _index_machine(runtime, manifest, machine_id, parsed, resolved):
             try:
                 with path.open("rb") as stream:
                     raw = stream.read(1024 * 1024 + 1)
-                if len(raw) > 1024 * 1024 or hashlib.sha256(raw).hexdigest() != expected:
-                    raise WorkerError("Cura printer definition is not source-bound.")
+            except OSError:
+                raise WorkerError("Invalid Cura printer metadata.") from None
+            if len(raw) > 1024 * 1024 or hashlib.sha256(raw).hexdigest() != expected:
+                raise WorkerError("Cura printer definition is not source-bound.")
+            try:
                 item = json.loads(raw.decode("utf-8-sig"),
                                   object_pairs_hook=_unique_object,
                                   parse_constant=_no_nonfinite)
