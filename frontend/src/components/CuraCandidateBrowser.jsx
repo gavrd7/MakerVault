@@ -102,6 +102,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
     } catch {
       if (generation !== searchGeneration.current) return;
       setItems([]);
+      setResultContext(null);
       setTotal(0);
       setNextPage(null);
       setError("Official Cura profile candidates could not be inspected.");
@@ -114,6 +115,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
     searchGeneration.current += 1;
     setBusy(false);
     setItems([]);
+    setResultContext(null);
     setTotal(0);
     setNextPage(null);
     setPage(1);
@@ -214,8 +216,9 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
         </label>
         <button disabled={!version || busy || previewBusy} type="submit">{busy ? "Searching…" : "Search candidates"}</button>
       </form>}
-      {resultContext?.version === version && resultContext?.kind === kind && !!items.length && <div>
+      {resultContext?.version === version && resultContext?.kind === kind && <div>
         <small role="status">{total} matching official candidate{total===1?"":"s"} · page {page}</small>
+        {!items.length && <small role="status">{total ? "No candidates on this page. Return to a previous page or search again." : "No matching official candidates."}</small>}
         <ul style={{maxHeight:"17rem",overflowY:"auto",paddingLeft:"1.25rem"}}>
           {items.map(item => {
             const key = item.definition_id || item.resource_path;
