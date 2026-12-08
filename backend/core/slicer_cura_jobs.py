@@ -20,7 +20,12 @@ from .slicer_cura_preview_contract import (
 CURA_JOBS_OPT_IN = "MAKERVAULT_CURA_OFFLINE_JOBS"
 # These are Workbench+Library qualification pairs, not the installer catalogue.
 _SINGLE = {("5.14.0", machine) for machine in ("creality_ender3", "creality_ender3v2neo")}
-_DUAL = {("5.14.0", "ultimaker_s5")}
+# Native positioned dual-tool plates and tower geometry are already qualified
+# for this signed family. Individual brush capabilities remain worker-gated.
+_DUAL = {("5.14.0", machine) for machine in (
+    "ultimaker_s3", "ultimaker_s5", "ultimaker_s7", "ultimaker_s8",
+    "ultimaker3", "ultimaker3_extended",
+)}
 _SCOPE = "cura-offline-job-v1"
 _VOLUME_SCOPE = "cura-offline-volume-job-v1"
 _BRUSH_SCOPE = "cura-offline-brush-job-v1"
