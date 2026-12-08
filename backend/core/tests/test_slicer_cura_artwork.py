@@ -3,10 +3,11 @@ from hashlib import sha256
 from io import BytesIO
 
 from django.test import SimpleTestCase
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 from core.slicer_cura_artwork import normalize_official_cura_texture
 from core.slicer_cura_definitions import CuraDefinitionError
+from core.slicer_cura_preview_contract import MAX_ARTWORK_SOURCE_BYTES
 
 
 class CuraArtworkTests(SimpleTestCase):
@@ -41,11 +42,25 @@ class CuraArtworkTests(SimpleTestCase):
             )
 
     def test_corrupted_and_oversized_images_are_rejected(self):
-        for raw in (b"not an image", b"a" * (256 * 1024 + 1)):
+        for raw in (b"not an image", self._source() + b"a" * MAX_ARTWORK_SOURCE_BYTES):
             with self.subTest(size=len(raw)), self.assertRaises(CuraDefinitionError):
                 normalize_official_cura_texture(
                     {"platform_texture": "bed.png"}, raw, sha256(raw).hexdigest()
                 )
+
+    def test_normalized_artwork_does_not_retain_image_metadata(self):
+        stream = BytesIO()
+        metadata = PngImagePlugin.PngInfo()
+        metadata.add_text("Comment", "publisher source metadata")
+        Image.new("RGBA", (4, 4), (10, 20, 30, 255)).save(
+            stream, format="PNG", pnginfo=metadata, icc_profile=b"source color profile",
+        )
+        raw = stream.getvalue()
+        result = normalize_official_cura_texture({"platform_texture": "bed.png"}, raw, sha256(raw).hexdigest())
+        with Image.open(BytesIO(result["png"])) as clean:
+            self.assertNotIn("Comment", clean.info)
+            self.assertNotIn("icc_profile", clean.info)
+            self.assertEqual(clean.getpixel((0, 0)), (10, 20, 30, 255))
 
     def test_no_texture_returns_fallback_signal(self):
         self.assertIsNone(normalize_official_cura_texture({}, b"", ""))

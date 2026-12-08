@@ -13,6 +13,7 @@ from django.http import HttpResponse, JsonResponse
 from django.views.decorators.http import require_GET
 
 from .slicer_cura_artwork import normalize_official_cura_texture
+from .slicer_cura_preview_contract import MAX_ARTWORK_SOURCE_BASE64
 from .slicer_cura_definitions import CuraDefinitionError
 from .slicer_engine_installer_client import installer_request, EngineInstallerUnavailable
 
@@ -46,10 +47,14 @@ def installed_cura_artwork(request):
                 or not _SHA.fullmatch(result["source_receipt_sha256"])):
             raise CuraDefinitionError("Untrusted native Cura artwork response.")
         if result.get("fallback") is True:
-            return JsonResponse({
+            response = JsonResponse({
                 "engine": "cura", "version": version,
                 "definition_id": machine, "fallback": "procedural",
             }, status=404)
+            # A fresh install may extend the set of indexed assets. Do not
+            # retain an old fallback behind the immutable version URL.
+            response["Cache-Control"] = "private, no-store"
+            return response
         name = result.get("native_texture")
         digest = result.get("source_image_sha256")
         encoded = result.get("base64")
@@ -57,7 +62,7 @@ def installed_cura_artwork(request):
                 or not _ART.fullmatch(name) or ".." in name
                 or not name.lower().endswith((".png", ".jpg", ".jpeg"))
                 or not isinstance(digest, str) or not _SHA.fullmatch(digest)
-                or not isinstance(encoded, str) or not 0 < len(encoded) <= 350000):
+                or not isinstance(encoded, str) or not 0 < len(encoded) <= MAX_ARTWORK_SOURCE_BASE64):
             raise CuraDefinitionError("Invalid native Cura texture source.")
         raw = base64.b64decode(encoded, validate=True)
         if hashlib.sha256(raw).hexdigest() != digest:

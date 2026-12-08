@@ -9,6 +9,8 @@ import json
 from pathlib import Path
 import re
 
+from backend.core.slicer_cura_preview_contract import MAX_ARTWORK_SOURCE_BYTES
+
 from .runner import WorkerError
 
 MAX_RESOURCE_FILES = 20000
@@ -32,7 +34,7 @@ def _max_size(path):
     if path.endswith(".inst.cfg"):
         return 256 * 1024
     if path.startswith("images/"):
-        return 256 * 1024
+        return MAX_ARTWORK_SOURCE_BYTES
     if path.startswith("meshes/"):
         return 4 * 1024 * 1024
     return 512 * 1024

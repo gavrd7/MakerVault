@@ -1838,6 +1838,7 @@ class Handler(BaseHTTPRequestHandler):
             except (WorkerError, ValueError, TypeError, OSError, UnicodeError):
                 return self.respond(422, {"error": "Cura preview version unavailable."})
         if self.path == "/cura-profiles":
+            from backend.core.slicer_cura_preview_contract import MAX_ARTWORK_REPLY
             from .runner import WorkerError
             # Independently authenticated, installer-owned, preview-only Cura
             # index. No path, executable or source URL may be supplied by a
@@ -1854,7 +1855,7 @@ class Handler(BaseHTTPRequestHandler):
                     from .cura_profile_service import read_installed_cura_profiles
                     result = read_installed_cura_profiles(STORE, data)
                 encoded = json.dumps(result, separators=(",", ":")).encode()
-                limit = (512 * 1024 if isinstance(data, dict)
+                limit = (MAX_ARTWORK_REPLY if isinstance(data, dict)
                          and data.get("action") == "artwork" else 128 * 1024)
                 if len(encoded) > limit:
                     raise ValueError("Oversized Cura profile or artwork response.")

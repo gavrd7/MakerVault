@@ -1,6 +1,13 @@
-"""Small shared wire contract for Cura's staging-only STL preview."""
+"""Small shared wire contract for Cura’s signed preview and artwork."""
 import math
 import re
+
+# The response is an authenticated JSON envelope wrapping raw signed image
+# bytes. The browser only receives the bounded normalized PNG.
+MAX_ARTWORK_SOURCE_BYTES = 1024 * 1024
+MAX_ARTWORK_SOURCE_BASE64 = 4 * ((MAX_ARTWORK_SOURCE_BYTES + 2) // 3)
+MAX_ARTWORK_REPLY = MAX_ARTWORK_SOURCE_BASE64 + 4096
+MAX_ARTWORK_PNG_BYTES = 512 * 1024
 
 MAX_MODEL_BYTES = 8 * 1024 * 1024
 MAX_GCODE_BYTES = 4 * 1024 * 1024

@@ -6,10 +6,11 @@ Actual image decoding, PNG rewriting and shared-bed rendering belong to the
 Django-side trusted artwork adapter, not to the installer HTTP service.
 """
 import base64
+import hashlib
 from pathlib import Path
 import re
 
-from .cura_manifest_builder import _sha_file
+from backend.core.slicer_cura_preview_contract import MAX_ARTWORK_SOURCE_BYTES
 from .cura_profile_service import _index_machine
 from .cura_resource_manifest import read_cura_resource_manifest
 from .cura_version_store import read_qualified_cura_version
@@ -17,7 +18,6 @@ from .runner import WorkerError
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")
 _ART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_. +()\-]{0,119}$")
-_MAX_IMAGE = 256 * 1024
 
 
 def read_installed_cura_artwork(engine_store, payload):
@@ -63,11 +63,14 @@ def read_installed_cura_artwork(engine_store, payload):
     if expected is None:
         return {**response, "fallback": True}
     path = runtime / "resources" / asset
-    if path.is_symlink() or not path.is_file() or _sha_file(path, _MAX_IMAGE) != expected:
-        raise WorkerError("Official Cura artwork digest mismatch.")
-    raw = path.read_bytes()
-    if not 0 < len(raw) <= _MAX_IMAGE:
+    if path.is_symlink() or not path.is_file():
+        raise WorkerError("Official Cura artwork is not a regular file.")
+    with path.open("rb") as source:
+        raw = source.read(MAX_ARTWORK_SOURCE_BYTES + 1)
+    if not 0 < len(raw) <= MAX_ARTWORK_SOURCE_BYTES:
         raise WorkerError("Official Cura artwork exceeds its size limit.")
+    if hashlib.sha256(raw).hexdigest() != expected:
+        raise WorkerError("Official Cura artwork digest mismatch.")
     # The installer only authenticates source bytes. Django MUST decode and
     # normalize image content before showing or caching it.
     return {

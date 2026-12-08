@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from backend.core.slicer_cura_preview_contract import MAX_ARTWORK_SOURCE_BYTES
 from slicer_worker.cura_resource_manifest import (
     create_cura_resource_manifest, read_cura_resource_manifest,
 )
@@ -47,12 +48,14 @@ class CuraResourceManifestTests(unittest.TestCase):
         self.assertEqual(len(entries), 3)
 
     def test_skips_oversized_optional_images_without_approving_them(self):
-        (self.resources / "images" / "too_big.png").write_bytes(b"x" * (256 * 1024 + 1))
+        (self.resources / "images" / "fits.png").write_bytes(b"x" * MAX_ARTWORK_SOURCE_BYTES)
+        (self.resources / "images" / "too_big.png").write_bytes(b"x" * (MAX_ARTWORK_SOURCE_BYTES + 1))
         output = create_cura_resource_manifest(self.root, "5.14.0")
         doc = json.loads(output.read_text())
         self.assertEqual(doc["skipped_oversized"], 1)
-        self.assertNotIn("images/too_big.png",
-                         read_cura_resource_manifest(self.root, "5.14.0"))
+        entries = read_cura_resource_manifest(self.root, "5.14.0")
+        self.assertIn("images/fits.png", entries)
+        self.assertNotIn("images/too_big.png", entries)
 
     def test_symlinked_file_cannot_be_indexed(self):
         target = self.root / "untrusted"

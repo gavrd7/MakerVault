@@ -62,6 +62,7 @@ class CuraArtworkBrowserTests(SimpleTestCase):
         response = tested.installed_cura_artwork(self.request())
         self.assertEqual(response.status_code, 404)
         self.assertEqual(json.loads(response.content)["fallback"], "procedural")
+        self.assertEqual(response["Cache-Control"], "private, no-store")
 
     @patch.object(tested, "installer_request")
     def test_mismatched_digest_is_not_rendered(self, installer):
