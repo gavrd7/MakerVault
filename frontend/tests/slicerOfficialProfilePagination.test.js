@@ -68,9 +68,11 @@ test("official profile search modal opens before slow installer discovery", () =
 
 test("engine installs and removals refresh version, capability and native profile state", () => {
   const manager=fs.readFileSync(path.resolve(dir,"../src/components/SlicerEngineManager.jsx"),"utf8");
-  assert.match(manager,/JSON\.stringify\(result\.installed_versions \|\| \{\}\)/);
-  assert.match(manager,/current !== lastInstalledSnapshot\.current/);
-  assert.match(manager,/onChanged\?\.\(\)/);
+  assert.match(manager,/JSON\.stringify\(\{\s*installed: result\.installed_versions \|\| \{\},\s*cura: result\.cura_preview_versions \|\| \[\],\s*selected: result\.cura_preview_selected_version \|\| null,/);
+  assert.match(manager,/current !== lastInstalledSnapshot\.current\)\s*onChanged\?\.\(\)/);
+  assert.match(manager,/if \(!force\) return refreshing\.current;\s*await refreshing\.current;\s*return refresh\(\)/);
+  const remove=manager.slice(manager.indexOf("const changeCuraRemoval"),manager.indexOf("return <section",manager.indexOf("const changeCuraRemoval")));
+  assert.match(remove,/finally \{ await refresh\(true\);.*onChanged\?\.\(\)/);
   assert.match(workbench,/onChanged=\{refreshEngineInstallation\}/);
   assert.match(workbench,/apiFetch\("\/api\/printing\/slicer\/engines\/"\)/);
   assert.match(workbench,/apiFetch\("\/api\/printing\/slicer\/profiles\/"\)/);
