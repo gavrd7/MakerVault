@@ -117,3 +117,15 @@ class CuraArtworkBrowserTests(SimpleTestCase):
         })
         self.assertEqual(response["Cache-Control"], "private, max-age=3600")
         self.assertEqual(response["X-Content-Type-Options"], "nosniff")
+
+    @patch.object(tested, "installer_request")
+    def test_duplicate_selectors_are_rejected(self, installer):
+        for query in (
+            "version=5.14.0&version=5.13.0&machine=creality_ender3",
+            "version=5.14.0&machine=creality_ender3&machine=ultimaker_s5",
+        ):
+            with self.subTest(query=query):
+                request = self.factory.get("/api/printing/slicer/official-cura-artwork/?" + query)
+                request.user = self.user
+                self.assertEqual(tested.installed_cura_artwork(request).status_code, 400)
+        installer.assert_not_called()
