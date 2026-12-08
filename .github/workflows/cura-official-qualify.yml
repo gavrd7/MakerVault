@@ -320,6 +320,16 @@ jobs:
           timeout 120s /tmp/mv-cura/profile-binding-venv/bin/python \
             scripts/check_cura_layer_schedule.py --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-layer-schedule.json
+      - name: Verify Cura colour paint with manual or automatic supports on the signed S5
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_colour_support_preview.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-colour-support.json
       - name: Check native limits of selective fuzzy-skin painting
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
@@ -733,6 +743,7 @@ jobs:
             /tmp/mv-cura/native-cura-colour-worker.json
             /tmp/mv-cura/native-cura-fuzzy-limit.json
             /tmp/mv-cura/native-cura-infill-preview.json
+            /tmp/mv-cura/native-cura-colour-support.json
             /tmp/mv-cura/native-cura-wall-modifier-limit.json
             /tmp/mv-cura/minimal-loader-dependencies.txt
             /tmp/mv-cura/minimal-engine-diagnostics.txt

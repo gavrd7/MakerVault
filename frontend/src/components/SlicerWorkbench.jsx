@@ -1130,14 +1130,19 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       Object.keys(item[key]?.faces || {}).length || item[key]?.bands?.length);
     const brushModes = ["seam", "support", "colour"].filter(mode =>
       plateObjects.some(item => hasAnnotation(item, mode + "_paint")));
-    const brushMode = brushModes.join("+");
-    const colourBrush = brushMode === "colour";
-    const qualifiedBrush = brushModes.includes("colour")
-      ? colourBrush && curaRecipe.bed.colour_brush
+    const colourBrush = brushModes.includes("colour");
+    const colourSupport = colourBrush && brushModes.includes("support") && brushModes.length === 2;
+    const brushMode = colourSupport ? "colour+support" : brushModes.join("+");
+    const qualifiedBrush = colourBrush
+      ? curaRecipe.bed.colour_brush && (brushMode === "colour" || (colourSupport && curaRecipe.bed.colour_support))
       : brushModes.every(mode => curaRecipe.bed.brush_modes?.includes(mode));
     if (brushMode && (plateObjects.length !== 1 || volumes.length || !qualifiedBrush ||
         !brushModes.every(mode => plateObjects[0][mode + "_paint"]?.regions?.length))) {
-      setError("Cura preview supports seam and support together on qualified single-tool printers, or colour alone on qualified two-tool printers. Use one model with saved brush regions and no modifiers.");
+      setError("This combination of Cura brushes isn't qualified for the selected printer. Use one model with saved brush regions and no modifiers.");
+      return;
+    }
+    if (colourSupport && (curaRecipe.material !== curaRecipe.material_2 || curaTower?.enabled)) {
+      setError("To combine Cura colour and support paint, choose the same material profile for both tools and turn off the prime tower.");
       return;
     }
     const swatches = colourBrush ? curaPaintedSwatches(plateObjects[0], curaSwatchAssignments) : [];
@@ -2080,7 +2085,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       workerConfigured={workerConfigured && engines.some(engine => engine.key === form.engine && engine.available)}
       engineCapabilities={curaRecipe
         ? {
-            ...Object.fromEntries((curaRecipe.bed.brush_modes || []).map(mode =>
+            ...Object.fromEntries((curaRecipe.bed.brush_modes || (curaRecipe.bed.colour_support ? ["support"] : [])).map(mode =>
               [mode + "_paint", {status: "test_only", reason: "Qualified Cura toolpath preview only."}])),
             ...(curaRecipe.bed.colour_brush ? {colour_paint: {status: "test_only", reason: "Qualified Cura T0/T1 brush preview."}} : {}),
             fuzzy_skin_paint: {status: "unsupported", reason: "Cura cannot texture only the painted surface without changing other walls."},
@@ -2159,7 +2164,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         tools: curaRecipe.bed.tools ?? 1, material: curaRecipe.material, material2: curaRecipe.material_2,
         towerWidth: curaTowerWidth, towerEnabled: !!curaTower?.enabled,
         qualityLabel: curaRecipe.qualityLabel, materialLabel: curaRecipe.materialLabel,
-        material2Label: curaRecipe.material2Label, brushModes: curaRecipe.bed.brush_modes || [],
+        material2Label: curaRecipe.material2Label, brushModes: curaRecipe.bed.brush_modes || (curaRecipe.bed.colour_support ? ["support"] : []),
         autoSupports: !!curaAutoSupports[activePlateId], colourBrush: !!curaRecipe.bed.colour_brush,
         colourTower: !!curaRecipe.bed.colour_tower} : null}
       curaSwatchAssignments={curaSwatchAssignments}
@@ -2536,7 +2541,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         Use the Logical filament / tool view to inspect each tool’s paths.
       </p>}
       {curaPreview.cura_brush_modes?.length > 0 && <p role="status">
-        Cura {curaPreview.cura_brush_modes.includes("extruder") ? "colour" : curaPreview.cura_brush_modes.join(", ")} brush preview.
+        Cura {curaPreview.cura_brush_modes.map(mode => mode === "extruder" ? "colour" : mode).join(" and ")} brush preview.
       </p>}
       {typeof curaPreview.cura_infill_modifier_density === "number" && <p role="status">
         Regional sparse infill: {curaPreview.cura_infill_modifier_density}%.

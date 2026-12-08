@@ -268,7 +268,24 @@ class CuraPreviewApiTests(TestCase):
         self.assertEqual(result.json()["preview"]["cura_painted_tool_walls"], [4, 4])
         self.assertFalse(SliceJob.objects.exists())
 
+        support = dict(payload, plate_objects=[dict(model, support_paint=probe.paint())],
+                       brush=dict(payload["brush"], mode="colour+support", auto_supports=True))
+        rejected = self.client.post(self.endpoint, support, content_type="application/json")
+        self.assertEqual(rejected.status_code, 422, rejected.content)
+        bed["colour_support"] = True
+        worker.return_value = {"segment_count": 8, "cura_brush_modes": ["extruder", "support"]}
+        allowed = self.client.post(self.endpoint, support, content_type="application/json")
+        self.assertEqual(allowed.status_code, 200, allowed.content)
+        stl, = worker.call_args.args[2]
+        uv, png, mode, automatic = worker.call_args.kwargs["brush"]
+        self.assertEqual((mode, automatic), ("extruder+support", True))
+        self.assertEqual(validate_cura_brush_pair(stl, uv, png, colour=True), "extruder+support")
+        self.assertEqual(allowed.json()["preview"]["cura_brush_modes"], ["extruder", "support"])
+
         worker.reset_mock()
+        wrong_material = self.client.post(self.endpoint, dict(support, material_2="materials/other.xml.fdm_material"),
+                                          content_type="application/json")
+        self.assertEqual(wrong_material.status_code, 422, wrong_material.content)
         for swatches in ([], [{"slot": 0, "tool": 0}], [{"slot": 0, "tool": True}],
                          [{"slot": 0, "tool": 2}], [{"slot": 1, "tool": 1}]):
             denied = self.client.post(self.endpoint, dict(payload, brush=dict(payload["brush"], swatches=swatches)),

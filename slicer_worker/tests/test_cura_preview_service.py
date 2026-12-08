@@ -211,6 +211,16 @@ class CuraPreviewTransportTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 preview._decode(json.dumps(dict(wire, **change)).encode(), len(STL) + 2)
 
+    def test_colour_support_wire_requires_same_material_and_no_prime_tower(self):
+        wire = {key: value for key, value in WIRE.items() if key != "model"}
+        wire.update(scope=preview.COLOUR_PLACED_SCOPE, models=[WIRE["model"]],
+                    material_2=SELECTION["material"], brush={"uv": "YQ==", "png": "Yg==", "auto_supports": True})
+        selection, _, _ = preview._decode(json.dumps(wire).encode(), len(STL) + 2)
+        self.assertEqual(selection["_brush"], (b"a", b"b", True))
+        for change in ({"material_2": "materials/other.xml.fdm_material"}, {"prime_tower": {"x": 55, "y": 60}}):
+            with self.assertRaises(ValueError):
+                preview._decode(json.dumps(dict(wire, **change)).encode(), len(STL) + 2)
+
     def test_tower_is_admitted_only_for_valid_prepared_dual_envelope(self):
         wire = {key: value for key, value in WIRE.items() if key != "model"}
         wire.update(scope=preview.DUAL_PLACED_SCOPE, models=[WIRE["model"]] * 2, tools=[0, 1],

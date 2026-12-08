@@ -1662,6 +1662,9 @@ export default function SlicerPrepareWorkspace({
         <strong>{curaDual ? "T0 material" : "Material"}</strong><span>{curaPreviewMode.materialLabel}</span>
         {curaDual && <><strong>T1 material</strong><span>{curaPreviewMode.material2Label}</span></>}
         <small>Edits for other slicer engines do not apply here.</small>
+        {curaColourActive && curaPreviewMode.brushModes?.includes("support") && <small>
+          For colour and support together, use the same material profile on T0 and T1, and turn off the prime tower. Supports use T0.
+        </small>}
         {curaPreviewMode.brushModes?.includes("support") &&
           objects.some(item => item.support_paint?.regions?.length) && <label>
             <input type="checkbox" checked={curaPreviewMode.autoSupports} disabled={busy || !canEdit}

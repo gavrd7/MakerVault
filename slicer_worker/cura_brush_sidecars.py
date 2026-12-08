@@ -10,6 +10,7 @@ _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _TILE = 4
 _FACE_UV = struct.Struct("<6f")
 _ALLOWED_BITS = {
+    b'{"extruder":[0,4],"support":[5,6]}': "extruder+support",
     b'{"seam":[7,8],"support":[5,6]}': "seam+support",
     b'{"seam":[7,8]}': "seam", b'{"support":[5,6]}': "support", b'{"extruder":[0,4]}': "extruder",
 }
@@ -21,7 +22,8 @@ def _validate_channel_pixels(pixels, stride, mode):
     # and each admitted channel must have at least one non-default value.
     previous = bytearray(stride - 1)
     used = 0
-    colour = mode == "extruder"
+    colour = mode.startswith("extruder")
+    mixed = mode == "extruder+support"
     for offset in range(0, len(pixels), stride):
         filter_type = pixels[offset]
         row = pixels[offset + 1:offset + stride]
@@ -48,9 +50,12 @@ def _validate_channel_pixels(pixels, stride, mode):
                 predictor = left if dl <= du and dl <= dc else up if du <= dc else upper_left
             current[i] = (byte + predictor) & 255
         if colour:
-            if any(value > 1 for value in current[2::3]):
-                return False
-            used |= int(any(current[2::3]))
+            for blue in current[2::3]:
+                tool = blue & 31
+                support = blue >> 5
+                if tool > 1 or support > (2 if mixed else 0):
+                    return False
+                used |= tool | (int(bool(support)) << 1)
         else:
             for green, blue in zip(current[1::3], current[2::3]):
                 seam = (green << 1) | (blue >> 7)
@@ -59,7 +64,7 @@ def _validate_channel_pixels(pixels, stride, mode):
                     return False
                 used |= int(bool(seam)) | (int(bool(support)) << 1)
         previous = current
-    return used == (1 if colour else 3)
+    return used == (1 if mode == "extruder" else 3)
 
 
 def validate_cura_brush_pair(model, uv, png, *, colour=False):
@@ -103,7 +108,7 @@ def validate_cura_brush_pair(model, uv, png, *, colour=False):
             header = True
         elif tag == b"tEXt" and header and mode is None and not idat and data.startswith(_TEXT_PREFIX):
             mode = _ALLOWED_BITS.get(data[len(_TEXT_PREFIX):])
-            if mode is None or (mode == "extruder") != colour:
+            if mode is None or mode.startswith("extruder") != colour:
                 break
         elif tag == b"IDAT" and mode and data:
             idat.append(data)
@@ -117,7 +122,7 @@ def validate_cura_brush_pair(model, uv, png, *, colour=False):
                 break
             if (len(pixels) == limit and codec.eof and not codec.unconsumed_tail
                     and not codec.unused_data and all(v <= 4 for v in pixels[::stride])
-                    and (mode not in ("extruder", "seam+support") or _validate_channel_pixels(pixels, stride, mode))):
+                    and (mode not in ("extruder", "extruder+support", "seam+support") or _validate_channel_pixels(pixels, stride, mode))):
                 return mode
             break
         else:

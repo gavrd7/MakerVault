@@ -220,7 +220,7 @@ test("qualified Cura brush preview stores masks and keeps automatic supports loc
   const prepare = fs.readFileSync(path.join(root, "src/components/SlicerPrepareWorkspace.jsx"), "utf8");
   const scoped = source.slice(source.indexOf("async function slicePreparedCura"), source.indexOf("async function saveDraft"));
   assert.match(scoped, /brushModes.every\(mode => curaRecipe.bed.brush_modes\?\.includes\(mode\)\)/);
-  assert.match(scoped, /const brushMode = brushModes.join\("\+"\)/);
+  assert.match(scoped, /const brushMode = colourSupport \? "colour\+support" : brushModes.join\("\+"\)/);
   assert.match(scoped, /separatePaintedPlates\(\[\{objects: plateObjects\}\], \{force: true\}\)/);
   assert.match(scoped, /auto_supports: brushModes.includes\("support"\) && !!curaAutoSupports\[activePlateId\]/);
   assert.match(prepare, /Generate automatic supports as well/);

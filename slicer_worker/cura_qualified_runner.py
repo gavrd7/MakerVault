@@ -127,6 +127,10 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 raise WorkerError("Cura brush preview is not qualified for this signed configuration.")
             uv, png, auto_supports = _placed_brush
             brush_mode = validate_cura_brush_pair(_placed_models[0], uv, png, colour=_placed_colour)
+            if brush_mode == "extruder+support" and (
+                    not plate.colour_support_qualified or _placed_tower is not None
+                    or material_paths[0] != material_paths[1]):
+                raise WorkerError("Cura colour and support paint require the same signed material and no prime tower.")
             if brush_mode in ("seam", "extruder") and (auto_supports or
                     (profile_binding and profile_binding.settings.get("support_enable"))):
                 raise WorkerError("Combining Cura seam or colour paint with supports has not been qualified.")
@@ -212,6 +216,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         from .cura_toolpath_audit import audit_cura_colour_walls
         evidence["painted_tool_wall_moves"] = audit_cura_colour_walls(
             Path(scratch_root) / "output.gcode", bounds[0], offsets=plate.tool_offsets,
+            support_tool=0 if brush_mode == "extruder+support" else None,
         )
         evidence["placed_tool_offsets"] = plate.tool_offsets
     if has_volumes:

@@ -45,6 +45,7 @@ class CuraPlate:
     brush_qualified: bool = False
     colour_qualified: bool = False
     colour_tower_qualified: bool = False
+    colour_support_qualified: bool = False
 
     def public(self):
         return {"size_mm": [self.width, self.depth], "height_mm": self.height,
@@ -55,7 +56,8 @@ class CuraPlate:
                 **({"infill_modifier": True} if self.infill_qualified else {}),
                 **({"brush_modes": ["seam", "support"]} if self.brush_qualified else {}),
                 **({"colour_brush": True} if self.colour_qualified else {}),
-                **({"colour_tower": True} if self.colour_tower_qualified else {})}
+                **({"colour_tower": True} if self.colour_tower_qualified else {}),
+                **({"colour_support": True} if self.colour_support_qualified else {})}
 
 
 def _areas(value, width, depth):
@@ -198,7 +200,8 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
     )
     return CuraPlate(width, depth, height, centre_origin, exclusions, tool_count,
                      offsets, tower_qualified, cutters_qualified, infill_qualified, brush_qualified,
-                     colour_qualified, colour_tower)
+                     colour_qualified, colour_tower,
+                     colour_qualified and version == "5.14.0" and machine == "ultimaker_s5")
 
 
 def native_placed_stl(plate, raw, *, remaining_faces=_MAX_FACES, xy_bounds=None,

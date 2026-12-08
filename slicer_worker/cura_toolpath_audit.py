@@ -26,7 +26,7 @@ _MAX_LINE = 128 * 1024
 _MAX_TOOLS = 16
 
 
-def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None):
+def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _support_tool=None):
     """Report bounded per-tool deposition evidence, without running commands."""
     source = Path(path)
     if (source.is_symlink() or not source.is_file() or
@@ -45,7 +45,7 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None):
         for line in stream:
             if len(line) > _MAX_LINE or b"\x00" in line:
                 raise WorkerError("Malformed Cura native toolpath line.")
-            if _observe_wall is not None or _observe_tower is not None:
+            if _observe_wall is not None or _observe_tower is not None or _support_tool is not None:
                 comment = line.strip().upper()
                 if comment.startswith(b";TYPE:"):
                     feature = comment[6:].strip()
@@ -108,6 +108,9 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None):
             last_e[active] = value if e_absolute else previous + value
             if delta <= 1e-8 or not any(abs(pos[axis] - old[axis]) > 1e-8 for axis in pos):
                 continue
+            if _support_tool is not None and (feature == b"SUPPORT" or feature.startswith(b"SUPPORT-")):
+                if active != _support_tool:
+                    raise WorkerError("Cura colour and support preview must deposit supports with T0.")
             if feature == b"WALL-OUTER" and _observe_wall is not None:
                 _observe_wall(active, old, pos)
             if feature == b"PRIME-TOWER" and _observe_tower is not None:
@@ -174,7 +177,7 @@ def audit_cura_placed_tool_walls(path, regions, tools, *, offsets=((0, 0), (0, 0
     return [{"tool": tool, "outer_wall_moves": count} for tool, count in zip(tools, counts)]
 
 
-def audit_cura_colour_walls(path, bounds, *, offsets):
+def audit_cura_colour_walls(path, bounds, *, offsets, support_tool=None):
     """Require real in-model outer walls from both tools, not just purge moves."""
     counts = [0, 0]
     x0, y0, x1, y1 = bounds
@@ -189,7 +192,7 @@ def audit_cura_colour_walls(path, bounds, *, offsets):
             raise WorkerError("Cura colour brush produced outer walls outside its model position.")
         counts[tool] += 1
 
-    report = inspect_cura_gcode_tools(path, _observe_wall=observe)
+    report = inspect_cura_gcode_tools(path, _observe_wall=observe, _support_tool=support_tool)
     if min(counts) < 3 or set(report["deposition_moves"]) != {0, 1}:
         raise WorkerError("Cura colour brush did not deposit model walls with both T0 and T1.")
     return counts

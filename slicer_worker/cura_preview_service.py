@@ -109,7 +109,8 @@ def _decode(raw, model_limit):
         if (len(models) != 1 or not isinstance(paint, dict)
                 or set(paint) not in ({"uv", "png"}, {"uv", "png", "auto_supports"})
                 or type(paint.get("auto_supports", False)) is not bool
-                or (colour and "auto_supports" in paint)):
+                or (colour and "auto_supports" in paint
+                    and ("prime_tower" in request or selection["material"] != selection["material_2"]))):
             raise ValueError("Cura brush preview needs one model with a UV and PNG pair.")
         pair = []
         for name, maximum in (("uv", MAX_CURA_BRUSH_UV), ("png", MAX_CURA_BRUSH_PNG)):

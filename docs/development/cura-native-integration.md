@@ -503,8 +503,9 @@ model and uses the same overhang to compare enforced, automatic and
 blocked supports. With seam and support painted together, it also checks
 that the seams move without altering the intended support paths, and that
 painted blockers remove automatic supports without undoing the seam choice.
-Colour combined with either brush is not yet qualified. Selective fuzzy
-painting remains unavailable for the native reasons below.
+Colour and support paint can also be combined on the signed UltiMaker S5
+under the conditions below. Colour with seam paint is not yet qualified.
+Selective fuzzy painting remains unavailable for the native reasons below.
 
 ### Why per-object layer bands remain unavailable in Cura
 
@@ -543,6 +544,17 @@ independently checks deposition by both tools in the tower footprint, and
 keeps the colour-wall check in force. The signed colour fixture moves both
 the painted half-wall and the tower and verifies each separately. The
 ordinary print, save and submission paths stay gated.
+
+### Colour with support painting on the UltiMaker S5
+
+One saved STL on the signed S5 preview profile can carry both colour and
+support paint. T0 prints the unpainted base and supports. For this
+combination, select the same signed material profile for both tools and
+turn off the prime tower. Other printers, distinct material profiles and
+a tower with both brushes are not qualified by this test.
+The signed regression compares colour-only, manual enforcer, automatic
+support and painted blocker on the same ledge. It verifies T1 model
+deposition stays in the painted region in all four cases.
 
 ### Why selective fuzzy-skin paint remains unavailable
 
