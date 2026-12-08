@@ -216,6 +216,24 @@ class CuraPreviewTransportTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 preview._decode(json.dumps(dict(wire, **bad)).encode(), 3 * len(STL))
 
+    def test_seam_cutter_scope_requires_exact_models_and_no_other_effects(self):
+        wire = {key: value for key, value in WIRE.items() if key != "model"}
+        pair = base64.b64encode(b"sample").decode()
+        wire.update(scope=preview.SEAM_CUTTER_PLACED_SCOPE, models=[WIRE["model"]],
+                    cutters=[WIRE["model"]], brush={"uv": pair, "png": pair})
+        limit = 2 * len(STL) + 12
+        selection, _, models = preview._decode(json.dumps(wire).encode(), limit)
+        self.assertEqual((models, selection["_cutters"], selection["_brush"]),
+                         ((STL,), (STL,), (b"sample", b"sample", False)))
+        with self.assertRaises(ValueError):
+            preview._decode(json.dumps(wire).encode(), limit - 1)
+        for bad in ({"infill": {"model": WIRE["model"], "density": 50}},
+                    {"tools": [0]}, {"models": [WIRE["model"]] * 2},
+                    {"brush": dict(wire["brush"], auto_supports=True)},
+                    {"scope": preview.BRUSH_PLACED_SCOPE}, {"scope": preview.CUTTER_PLACED_SCOPE}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                preview._decode(json.dumps(dict(wire, **bad)).encode(), 3 * len(STL))
+
     def test_mixed_volumes_keep_cutter_and_infill_distinct_with_one_budget(self):
         import base64
         wire = {key: value for key, value in WIRE.items() if key != "model"}

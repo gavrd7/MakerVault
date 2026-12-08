@@ -1153,8 +1153,11 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     activeCuraSingleBrushes.length === 1 &&
     ((activeCuraSingleBrushes[0] === "seam" && curaRecipe?.bed.seam_infill === true) ||
      (activeCuraSingleBrushes[0] === "support" && curaRecipe?.bed.support_infill === true));
+  const curaSeamCutters = curaRecipe?.bed.seam_cutters === true && curaVolumesFitScope &&
+    curaVolumes.length > 0 && curaNegativeVolumes.length === curaVolumes.length &&
+    activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes[0] === "seam";
   const curaQueuedBrush = activeCuraSingleBrushes.length > 0 && plateObjects.length === 1 &&
-    (curaRecipe?.bed.tools ?? 1) === 1 && (!curaVolumes.length || curaBrushInfill) && !curaTower?.enabled &&
+    (curaRecipe?.bed.tools ?? 1) === 1 && (!curaVolumes.length || curaBrushInfill || curaSeamCutters) && !curaTower?.enabled &&
     !otherCuraAnnotations.some(key => hasCuraAnnotation(plateObjects[0], key)) &&
     activeCuraSingleBrushes.every(mode => curaRecipe?.bed.brush_modes?.includes(mode) &&
       plateObjects[0][mode + "_paint"]?.regions?.length);
@@ -1199,9 +1202,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     const qualifiedBrush = colourBrush
       ? curaRecipe.bed.colour_brush && (brushMode === "colour" || (colourSupport && curaRecipe.bed.colour_support))
       : brushModes.every(mode => curaRecipe.bed.brush_modes?.includes(mode));
-    if (brushMode && (plateObjects.length !== 1 || (volumes.length && !(!colourBrush && curaBrushInfill)) || !qualifiedBrush ||
+    if (brushMode && (plateObjects.length !== 1 || (volumes.length && !(!colourBrush && (curaBrushInfill || curaSeamCutters))) || !qualifiedBrush ||
         !brushModes.every(mode => plateObjects[0][mode + "_paint"]?.regions?.length))) {
-      setError("This Cura combination isn't qualified for the selected printer. Use one model; a qualified infill box can be combined with either seam or support paint, not both.");
+      setError("This Cura combination isn't qualified for the selected printer. Use one model; seam paint can be combined with qualified cutters or one infill box, and support paint with one infill box.");
       return;
     }
     if (colourSupport && (curaRecipe.material !== curaRecipe.material_2 || curaTower?.enabled)) {

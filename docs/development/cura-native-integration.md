@@ -624,7 +624,8 @@ cuts to overlapping and disjoint combinations, including 0%, 80% and
 untouched witness is preserved. Signed queue-to-Library tests also compare
 a cutter-only control to an overlapping cutter and 80% infill modifier
 on both printers. Reopened private G-code retains the empty cavity and
-changed local infill. Combining cutters with painting remains unqualified.
+changed local infill. The independent seam-and-cutters scope below does
+not qualify a plate that also includes the infill modifier.
 
 ## Seam painting with one regional infill box
 
@@ -642,8 +643,25 @@ unchanged and generates no support. A separate signed scope on the same
 two profiles combines support paint with one regional infill box. It
 preserves the exact support paths for a manual enforcer and an automatic
 support control; a painted blocker still suppresses support. Other mixes,
-including seam+support+infill, colour+infill and paint+negative cutters,
-remain unqualified. Printer submission remains blocked.
+including seam+support+infill, colour+infill and support/colour with
+negative cutters, remain unqualified. Printer submission remains blocked.
+
+## Seam painting with negative cutters
+
+On the signed Cura 5.14 Ender-3 and Ender-3 V2 Neo, one seam-painted STL
+can use the existing one- or two-cutter box/cylinder scope without other
+modifiers. The app binds the owned brush mask, cutter geometry and signed
+runtime receipt to the saved job. The native worker accepts this exact
+single-tool combination and rejects support masks and additional infill.
+The private Library retains both edits; the result is still offline-only.
+
+Signed toolpath fixtures reverse seam paint while leaving the cutters
+fixed. They check the outer-wall starts on the retained model through the
+cut's Z range, absence of model deposition in the cut regions, and
+remaining deposition at an untouched corner. The cases include a box
+opening at an outer wall and a paired cylinder/box. The claim is that the
+seam still follows painted surviving geometry, not that surfaces removed
+by a cut retain paint.
 
 ## Dual-tool private Cura jobs on S5
 

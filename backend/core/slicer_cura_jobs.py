@@ -25,6 +25,8 @@ _BRUSH_SCOPE = "cura-offline-brush-job-v1"
 _SEAM_INFILL_SCOPE = "cura-offline-seam-infill-job-v1"
 _SUPPORT_INFILL_SCOPE = "cura-offline-support-infill-job-v1"
 _BRUSH_INFILL_SCOPES = {"seam": _SEAM_INFILL_SCOPE, "support": _SUPPORT_INFILL_SCOPE}
+_SEAM_CUTTER_SCOPE = "cura-offline-seam-negative-job-v1"
+_BRUSH_VOLUME_SCOPES = (_SEAM_CUTTER_SCOPE, *_BRUSH_INFILL_SCOPES.values())
 _SINGLE_BRUSH_MODES = ("seam", "support", "seam+support")
 _COLOUR_BRUSH_MODES = ("colour", "colour+support")
 
@@ -127,9 +129,6 @@ def create_cura_draft(user, data):
         raise ValueError("Cura modifier SliceJobs require a qualified single-tool profile.")
     if bed.get("tools", 1) != (2 if dual else 1) or assign_tools != ("tool_assignments" in data):
         raise ValueError("Give each model an explicit tool for a qualified dual-tool Cura Library slice.")
-    if edited and painted and (not isinstance(data["brush"], dict)
-                               or not infill_brush_qualified(bed, data["brush"].get("mode"))):
-        raise ValueError("This Cura profile does not qualify this brush with an infill modifier.")
     tower = None
     if "prime_tower" in data:
         if not dual or bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM:
@@ -148,15 +147,21 @@ def create_cura_draft(user, data):
     else:
         models = _prepared_models(user, rows, bed, dual=dual)
     volumes, modifiers = _prepare_job_volumes(data["plate_volumes"], rows, bed) if edited else (None, {})
-    if edited and painted and set(modifiers) != {"infill"}:
-        raise ValueError("Use one infill modifier without cutters on a painted Cura plate.")
+    if edited and painted:
+        mode = intent["mode"]
+        if set(modifiers) == {"cutters"} and mode == "seam" and bed.get("seam_cutters") is True:
+            scope = _SEAM_CUTTER_SCOPE
+        elif set(modifiers) == {"infill"} and infill_brush_qualified(bed, mode):
+            scope = _BRUSH_INFILL_SCOPES[mode]
+        else:
+            raise ValueError("This Cura profile does not qualify the selected painting and modifier combination.")
+    else:
+        scope = _BRUSH_SCOPE if painted else _VOLUME_SCOPE if edited else _SCOPE
     asset = FileAsset.objects.filter(
         pk=rows[0]["asset_id"], owner=user, category="mesh", superseded_by__isnull=True,
     ).first()
     if not asset:
         raise ValueError("Select your own current saved STL.")
-    scope = (_BRUSH_INFILL_SCOPES[intent["mode"]] if edited and painted else
-             _BRUSH_SCOPE if painted else _VOLUME_SCOPE if edited else _SCOPE)
     return SliceJob.objects.create(
         owner=user, printer=printer, input_asset=asset, engine="cura",
         engine_version=selection["version"], printer_preset=selection["machine"],
@@ -189,7 +194,7 @@ def validate_cura_job(job):
     base = {"workflow", "plate_objects", "save_gcode_to_library", "cura_offline"}
     identity = {"scope", "selection", "receipt", "prepared_sha256"}
     edited = "plate_volumes" in settings
-    painted = isinstance(private, dict) and private.get("scope") in (_BRUSH_SCOPE, *_BRUSH_INFILL_SCOPES.values())
+    painted = isinstance(private, dict) and private.get("scope") in (_BRUSH_SCOPE, *_BRUSH_VOLUME_SCOPES)
     mixed = edited and painted
     brush_fields = identity | {"brush", "brush_sha256"}
     valid_private = ((brush_fields | {"volume_sha256"},) if mixed else
@@ -199,7 +204,7 @@ def validate_cura_job(job):
     if (set(settings) != (base | {"plate_volumes"} if edited else base)
             or settings["workflow"] != "interactive" or settings["save_gcode_to_library"] is not True
             or not isinstance(private, dict) or set(private) not in valid_private
-            or (private["scope"] not in _BRUSH_INFILL_SCOPES.values() if mixed
+            or (private["scope"] not in _BRUSH_VOLUME_SCOPES if mixed
                 else private["scope"] != (_BRUSH_SCOPE if painted else _VOLUME_SCOPE if edited else _SCOPE))
             or not isinstance(private["receipt"], str)
             or not SHA256.fullmatch(private["receipt"])
@@ -218,11 +223,17 @@ def validate_cura_job(job):
         raise ValueError("Invalid saved Cura modifier plate.")
     if painted:
         _brush_intent(private["brush"], rows, colour="material_2" in selection)
-        if mixed and (_BRUSH_INFILL_SCOPES.get(private["brush"]["mode"]) != private["scope"]
-                      or len(settings["plate_volumes"]) != 1
-                      or not isinstance(settings["plate_volumes"][0], dict)
-                      or settings["plate_volumes"][0].get("kind") != "modifier"):
-            raise ValueError("Invalid saved Cura brush and infill plate.")
+        if mixed:
+            volumes = settings["plate_volumes"]
+            mode = private["brush"]["mode"]
+            if private["scope"] == _SEAM_CUTTER_SCOPE:
+                valid = (mode == "seam" and 1 <= len(volumes) <= MAX_CURA_CUTTERS
+                         and all(isinstance(v, dict) and v.get("kind") == "negative" for v in volumes))
+            else:
+                valid = (_BRUSH_INFILL_SCOPES.get(mode) == private["scope"] and len(volumes) == 1
+                         and isinstance(volumes[0], dict) and volumes[0].get("kind") == "modifier")
+            if not valid:
+                raise ValueError("Invalid saved Cura painting and modifier plate.")
         if (not isinstance(private["brush_sha256"], str) or not SHA256.fullmatch(private["brush_sha256"])
                 or ("prime_tower" in private and "material_2" not in selection)):
             raise ValueError("Invalid saved Cura painted plate.")
@@ -255,9 +266,12 @@ def execute_cura_job(job):
         raise ValueError("The installed Cura qualification changed; create a new slice.")
     rows = job.settings["plate_objects"]
     modifiers = {}
-    mixed = private["scope"] in _BRUSH_INFILL_SCOPES.values()
+    mixed = private["scope"] in _BRUSH_VOLUME_SCOPES
     if mixed or private["scope"] == _BRUSH_SCOPE:
-        if mixed and not infill_brush_qualified(bed, private["brush"]["mode"]):
+        if private["scope"] == _SEAM_CUTTER_SCOPE:
+            if bed.get("seam_cutters") is not True:
+                raise ValueError("This signed Cura runtime no longer qualifies for seam painting with cutters.")
+        elif mixed and not infill_brush_qualified(bed, private["brush"]["mode"]):
             raise ValueError("This signed Cura runtime no longer qualifies for painting with infill.")
         if dual:
             _check_cura_colour_brush_options(selection, bed, private["brush"]["mode"])
@@ -273,8 +287,8 @@ def execute_cura_job(job):
         _, volumes = _prepare_job_volumes(job.settings["plate_volumes"], rows, bed)
         if _volume_digest(volumes) != private["volume_sha256"]:
             raise ValueError("A Cura modifier changed; create a new slice.")
-        if mixed and set(volumes) != {"infill"}:
-            raise ValueError("Only one infill modifier is qualified with Cura painting.")
+        if mixed and set(volumes) != ({"cutters"} if private["scope"] == _SEAM_CUTTER_SCOPE else {"infill"}):
+            raise ValueError("The saved Cura painting and modifier roles no longer match.")
         modifiers.update(volumes)
     try:
         output = _preview_on_worker(selection, receipt, models, _return_gcode=True, **modifiers)

@@ -599,6 +599,105 @@ class CuraJobTests(TestCase):
                             print(f"Signed Cura support+infill {machine} {label} {density}%: "
                                   f"{len(supports)} support segments; infill witnesses {[round(v, 2) for v in infill]}")
 
+    @patch("core.slicer_cura_preview_api._approved_plate", return_value=(
+        RECEIPT, dict(BED, brush_modes=["seam", "support"], infill_modifier=True,
+                      seam_cutters=True, negative_cutter_limit=2)))
+    @patch("core.slicer_cura_preview_api._preview_on_worker")
+    def test_seam_cutter_admission_excludes_other_edits_and_binds_cut_geometry(self, worker, plate):
+        model = self.seam_cube(self.owner)
+        cutter = self.volume("negative", model["x_mm"], model["y_mm"])
+        intent = {"mode": "seam", "auto_supports": False}
+        for changes in ({"brush": {"mode": "support", "auto_supports": False}},
+                        {"brush": {"mode": "seam", "auto_supports": True}},
+                        {"plate_volumes": [cutter, self.seam_infill_volume(80)]},
+                        {"plate_volumes": [cutter, cutter]}):
+            args = {"plate_objects": [model], "brush": intent, "plate_volumes": [cutter], **changes}
+            response = self.client.post(JOBS, self.payload(**args), content_type="application/json")
+            self.assertEqual(response.status_code, 400, response.content)
+        self.assertFalse(SliceJob.objects.exists())
+        job_id = self.create_and_start(plate_objects=[model], brush=intent, plate_volumes=[cutter])
+        job = SliceJob.objects.get(pk=job_id)
+        job.settings["plate_volumes"][0]["width_mm"] = 9
+        job.save(update_fields=["settings"])
+        self.assertEqual(process_queued_job(job_id)["status"], "failed")
+        job.refresh_from_db()
+        self.assertIsNone(job.output_asset_id)
+        worker.assert_not_called()
+
+        worker.return_value = {"segment_count": 1, "cura_brush_modes": ["seam"], "cura_negative_cutter_count": 1}
+        response = self.client.post("/api/printing/slicer/cura-preview/", {
+            **SELECTION, "plate_objects": [model], "brush": intent, "negative_volumes": [cutter],
+        }, content_type="application/json")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(len(worker.call_args.kwargs["cutters"]), 1)
+        self.assertEqual(worker.call_args.kwargs["brush"][2], "seam")
+        self.assertNotIn("gcode", response.json())
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_seam_and_negative_cutters_reopen_in_private_library(self):
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_brush_preview import MACHINES, POSITION
+        from scripts.check_cura_positive_modifier import _inside_length
+
+        intent = {"mode": "seam", "auto_supports": False}
+        cases = {
+            "edge_box": (("box", 9, 0),),
+            "two_cutters": (("cylinder", -4, -2), ("box", 3, 2)),
+        }
+        for machine in MACHINES:
+            recipe = dict(SELECTION, machine=machine)
+            with self.subTest(machine=machine), native_transport(recipe) as (receipt, plate, _):
+                models = {left: self.seam_cube(self.owner, left=left) for left in (True, False)}
+                cx, cy = plate.width / 2 + POSITION["x_mm"], plate.depth / 2 + POSITION["y_mm"]
+
+                def measure(rows, dx, dy):
+                    x, y = cx + min(dx, 8.2), cy + dy
+                    return sum(_inside_length(row, (x-1.2, y-1.2, x+1.2, y+1.2)) for row in rows
+                               if 2.3 <= row[4] <= 7.7 and row[5] in ("WALL-OUTER", "WALL-INNER", "SKIN", "FILL"))
+
+                def slice_model(left, specs):
+                    volumes = [dict(self.volume("negative", POSITION["x_mm"]+dx, POSITION["y_mm"]+dy,
+                                                width=7, depth=7, height=7), shape=shape, z_mm=5)
+                               for shape, dx, dy in specs]
+                    job = self.create_and_start(
+                        plate_objects=[models[left]], cura_selection=recipe, brush=intent,
+                        **({"plate_volumes": volumes} if volumes else {}),
+                    )
+                    self.assertEqual(process_queued_job(job)["status"], "completed")
+                    asset = self.assert_library_roundtrip(job)
+                    self.assertEqual(asset.metadata["cura_source_receipt"], receipt)
+                    self.assertEqual(asset.metadata["cura_brush_recipe"], intent)
+                    self.assertEqual([v["id"] for v in asset.metadata.get("cura_plate_volumes", [])],
+                                     [v["id"] for v in volumes])
+                    with asset.file.storage.open(asset.file.name, "rb") as saved:
+                        preview = generated_preview(saved.read().decode())
+                    self.assertTrue(preview["complete"])
+                    self.assertFalse(preview["sampled"])
+                    self.assertFalse(preview["feature_counts"].get("SUPPORT"))
+                    return preview["segments"]
+
+                uncut = slice_model(True, ())
+                for label, specs in cases.items():
+                    for _, dx, dy in specs:
+                        self.assertGreater(measure(uncut, dx, dy), 5, (label, dx, dy))
+                    sides = []
+                    for left in (True, False):
+                        rows = slice_model(left, specs)
+                        # Exclude starts on an interior cutter wall and
+                        # business-as-usual layers outside the cut's Z range.
+                        starts = {}
+                        for x, y, _x1, _y1, z, role, *_ in rows:
+                            if role == "WALL-OUTER" and 2.3 <= z <= 7.7 and max(abs(x-cx), abs(y-cy)) > 9:
+                                starts.setdefault(z, x)
+                        self.assertGreater(len(starts), 35)
+                        correct = sum(x < cx-7 if left else x > cx+7 for x in starts.values())
+                        self.assertGreater(correct, .85 * len(starts), (machine, label, left))
+                        for _, dx, dy in specs:
+                            self.assertLess(measure(rows, dx, dy), .01, (machine, label, left))
+                        self.assertGreater(measure(rows, -8, 8), 10)
+                        sides.append((correct, len(starts)))
+                    print(f"Signed Cura seam+cutters {machine} {label}: seam starts {sides}; cut witnesses empty")
+
     def colour_fixture(self, *, variant=None):
         from core.slicer_paint_assets import store_paint
         from scripts.check_cura_brush_preview import _brush, _cantilever, _cube, _stl

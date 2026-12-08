@@ -236,9 +236,17 @@ test("Cura exposes separate seam or support paint with one qualified infill modi
   assert.match(scoped, /activeCuraSingleBrushes\[0\] === "seam" && curaRecipe\?\.bed.seam_infill === true/);
   assert.match(scoped, /activeCuraSingleBrushes\[0\] === "support" && curaRecipe\?\.bed.support_infill === true/);
   assert.match(scoped, /!curaVolumes.length \|\| curaBrushInfill/);
-  assert.match(scoped, /!colourBrush && curaBrushInfill/);
+  assert.match(scoped, /!colourBrush && \(curaBrushInfill \|\| curaSeamCutters\)/);
   assert.match(scoped, /plate_volumes: volumes/);
   assert.match(scoped, /infill_volume: infillVolume/);
+});
+
+test("Cura exposes negative cutters only with qualified seam-only painting", () => {
+  const scoped = source.slice(source.indexOf("const curaSeamCutters"), source.indexOf("async function saveDraft"));
+  assert.match(scoped, /bed.seam_cutters === true && curaVolumesFitScope/);
+  assert.match(scoped, /curaNegativeVolumes.length === curaVolumes.length/);
+  assert.match(scoped, /activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes\[0\] === "seam"/);
+  assert.match(scoped, /negative_volumes: negativeVolumes/);
 });
 
 test("Cura explains unsupported regional wall loops and selective fuzzy painting", () => {
