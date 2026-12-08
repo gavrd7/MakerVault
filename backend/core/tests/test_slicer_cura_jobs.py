@@ -1512,6 +1512,74 @@ class CuraJobTests(TestCase):
         self.assertFalse(SliceJob.objects.exists())
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_s5_two_colour_and_support_masks_stay_model_local(self):
+        from core.slicer_cura_preview_api import _normalize_cura_tool_offsets
+        from core.slicer_paint_assets import store_paint
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_brush_preview import _brush, _cantilever, _stl
+
+        def witness(preview, plate, slots):
+            self.assertTrue(preview["complete"])
+            self.assertFalse(preview["sampled"])
+            t1 = [row for row in preview["segments"] if row[5] == "WALL-OUTER" and row[7] == 1]
+            support = [row for row in preview["segments"] if row[5].startswith("SUPPORT")]
+            colour_counts, support_counts = [], []
+            cy = plate.depth / 2 + 10
+            for offset in (-42, 42):
+                cx = plate.width / 2 + offset
+                colour_counts.append(sum(7.9 <= row[4] <= 12.1
+                    and all(cx + 5 <= row[i] <= cx + 11 for i in (0, 2))
+                    and all(abs(row[i] - cy) <= 11 for i in (1, 3)) for row in t1))
+                support_counts.append(sum(row[7] == 0 and 0 < row[4] <= 8.2
+                    and all(cx - 7 <= row[i] <= cx + 13 for i in (0, 2))
+                    and all(abs(row[i] - cy) <= 13 for i in (1, 3)) for row in support))
+            self.assertEqual(sum(colour_counts), len(t1))
+            self.assertEqual(sum(support_counts), len(support))
+            self.assertTrue(all(count > 100 for count in colour_counts))
+            self.assertGreater(support_counts[slots.index(0)], 100)
+            self.assertEqual(support_counts[slots.index(1)], 0)
+            return colour_counts, support_counts
+
+        triangles = _cantilever()
+        self.raw = _stl(triangles)
+        source = self.make_asset(self.owner, "s5-colour-and-support-cantilever.stl")
+        recipe = self.colour_selection()
+        with native_transport(recipe) as (receipt, plate, native):
+            self.assertTrue(plate.colour_pair_support_qualified)
+            for automatic, slots in ((False, (0, 1)), (True, (1, 0))):
+                models = []
+                for x, slot in zip((-42, 42), slots, strict=True):
+                    colour = _brush(triangles, {0: (14, 15)})
+                    colour["palette"] = [{"color": "#ef5000", "label": "T1"}]
+                    paint = store_paint(self.owner, source.pk, {
+                        "colour_paint": colour, "support_paint": _brush(triangles, {slot: (12, 13)}),
+                    })
+                    models.append(dict(self.item(source, x), y_mm=10, paint_asset_id=str(paint.pk)))
+                intent = {"mode": "colour+support", "auto_supports": automatic, "swatches": [
+                    {"instance_id": row["instance_id"], "swatches": [{"slot": 0, "tool": 1}]}
+                    for row in models[::-1]
+                ]}
+                data = {**recipe, "plate_objects": models, "brush": intent}
+                rejected = self.client.post("/api/printing/slicer/cura-preview/",
+                    data | {"prime_tower": {"x": 55, "y": 60}}, content_type="application/json")
+                self.assertEqual(rejected.status_code, 422, rejected.content)
+                result = self.client.post("/api/printing/slicer/cura-preview/", data, content_type="application/json")
+                self.assertEqual(result.status_code, 200, result.content[:500])
+                self.assertEqual(result.json()["preview"]["cura_brush_modes"], ["extruder", "support"])
+                counts = witness(result.json()["preview"], plate, slots)
+                job_id = self.create_and_start(plate_objects=models, brush=intent, source_receipt=receipt,
+                                               cura_selection=recipe)
+                self.assertEqual(process_queued_job(job_id)["status"], "completed")
+                output = self.assert_library_roundtrip(job_id)
+                self.assertEqual(output.metadata["cura_brush_recipe"], intent)
+                with output.file.storage.open(output.file.name, "rb") as archived:
+                    self.assertEqual(archived.read(), native[-1])
+                queued = generated_preview(native[-1].decode())
+                _normalize_cura_tool_offsets(queued, [list(row) for row in plate.tool_offsets])
+                witness(queued, plate, slots)
+                print(f"Signed S5 colour and support masks, automatic={automatic}: {counts}")
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_s5_larger_colour_plates_stay_model_local_and_private(self):
         from tempfile import TemporaryDirectory
 

@@ -139,7 +139,7 @@ def _decode(raw, model_limit):
         if (not 2 <= len(models) <= (MAX_PLATE_MODELS if (multi_brush or colour_pair) else 2)
                 or not isinstance(pairs, list) or len(pairs) != len(models)
                 or type(request["auto_supports"]) is not bool
-                or (colour_pair and request["auto_supports"])
+                or (colour_pair and request["auto_supports"] and (len(models) != 2 or "prime_tower" in request))
                 or not any(pair is not None for pair in pairs)
                 or any((pair is not None or not multi_brush) and
                        (not isinstance(pair, dict) or set(pair) != {"uv", "png"}) for pair in pairs)):

@@ -19,8 +19,11 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
   const samePlate = objects.length >= 2 && objects.length <= brushLimit && instances.length === objects.length &&
     new Set(instances).size === instances.length && instances.every(id => current.has(id));
   const colourLimit = recipe.bed.colour_pair === true ? (recipe.bed.multi_model_colour_limit || 2) : 0;
+  const colourSupportPair = objects.length === 2 && recipe.bed.colour_pair_support === true &&
+    saved.brush?.mode === "colour+support";
   const sameColourPlate = objects.length >= 2 && objects.length <= colourLimit && instances.length === objects.length &&
-    new Set(instances).size === instances.length && instances.every(id => current.has(id)) && saved.brush?.mode === "colour";
+    new Set(instances).size === instances.length && instances.every(id => current.has(id)) &&
+    (saved.brush?.mode === "colour" || colourSupportPair);
   const brush = saved.brush && (sameBrushModels ||
     (samePlate && ["support", "seam", "seam+support"].includes(saved.brush.mode))) ? saved.brush : null;
   const pairedSwatches = sameColourPlate && Array.isArray(saved.brush.swatches) ? saved.brush.swatches : [];
@@ -36,7 +39,7 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
   const completeDualPlate = objects.length === assigned.length && Object.keys(tools).length === objects.length &&
     new Set(Object.values(tools)).size === 2;
   const hasTower = recipe.bed.tower_width_mm && (sameColourPlate
-    ? recipe.bed.colour_pair_tower === true : brush ? recipe.bed.colour_tower : completeDualPlate);
-  return {tools, autoSupports: brush?.auto_supports === true, swatches,
+    ? !colourSupportPair && recipe.bed.colour_pair_tower === true : brush ? recipe.bed.colour_tower : completeDualPlate);
+  return {tools, autoSupports: (colourSupportPair && sameColourPlate ? saved.brush : brush)?.auto_supports === true, swatches,
     tower: hasTower && saved.prime_tower ? saved.prime_tower : null};
 }

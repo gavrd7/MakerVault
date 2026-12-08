@@ -541,7 +541,7 @@ On the signed UltiMaker S5 profile for Cura 5.14.0, up to twelve separated
 models may each have one independent colour mask. Select the same signed
 material profile for T0 and T1 and assign the swatches per instance. A movable prime
 tower is optional on this signed profile; place it clear of all models and
-bed exclusions. Other brushes and modifiers remain outside this scope. T0
+bed exclusions. Keep modifiers off. T0
 prints the base; each model must have painted T1 deposition. A shared
 mesh asset or swatch number does not share the routing: the job freezes
 the per-model masks, tool assignments and placement for the signed
@@ -560,6 +560,17 @@ plates. The native app regression checks a pair at both tower positions,
 a three-model plate without a tower, and a twelve-model plate with a
 tower via authenticated preview, queue and private Library. It does not
 qualify physical print submission or the colour-plus-seam combination below.
+
+### Two S5 models with colour and support paint
+
+The same signed Cura 5.14 S5 profile accepts separated pairs when **each**
+model has both an independent colour mask and a support brush mask. Use
+the same signed material on both tools, and keep the tower and modifiers
+off. T0 generates support; the worker rejects support deposition on T1.
+Automatic supports are optional. With either setting, the tested enforcer
+and blocker swap moved support between the two objects without moving T1
+off their painted walls. This does not qualify other multi-model support
+counts, colour+seam, colour+support+tower or firmware submission.
 
 ### S5 colour and seam: tested limitation
 

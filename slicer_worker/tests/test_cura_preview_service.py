@@ -360,6 +360,8 @@ class CuraPreviewTransportTests(unittest.TestCase):
         tower = {"x": 55, "y": 60}
         selection, _, _ = preview._decode(json.dumps(wire | {"prime_tower": tower}).encode(), maximum)
         self.assertEqual(selection["prime_tower"], tower)
+        selection, _, _ = preview._decode(json.dumps(wire | {"auto_supports": True}).encode(), maximum)
+        self.assertTrue(selection["_colour_pair"][1])  # Runner verifies both atlas channels.
         for count in (3, 12):
             enlarged = wire | {"models": [WIRE["model"]] * count, "model_brushes": [pair] * count}
             selection, _, models = preview._decode(json.dumps(enlarged).encode(), count * (len(STL) + 2))
@@ -370,7 +372,7 @@ class CuraPreviewTransportTests(unittest.TestCase):
                 "models": [WIRE["model"]] * 13, "model_brushes": [pair] * 13,
             }).encode(), 13 * (len(STL) + 2))
         for change in (
-                {"material_2": "materials/another.xml.fdm_material"}, {"auto_supports": True},
+                {"material_2": "materials/another.xml.fdm_material"}, {"auto_supports": True, "prime_tower": tower},
                 {"model_brushes": [None, pair]}, {"model_brushes": [pair]},
                 {"tools": [0, 1]}, {"prime_tower": {"x": -1, "y": 60}}, {"cutters": []}):
             with self.subTest(change=change), self.assertRaises(ValueError):

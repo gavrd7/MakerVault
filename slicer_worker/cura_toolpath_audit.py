@@ -210,7 +210,7 @@ def audit_cura_colour_walls(path, bounds, *, offsets, support_tool=None):
     return counts
 
 
-def audit_cura_multi_model_colour_walls(path, regions, *, offsets):
+def audit_cura_multi_model_colour_walls(path, regions, *, offsets, support_tool=None):
     """Require both tools to deposit in each separate colour-painted model."""
     from backend.core.slicer_cura_preview_contract import MAX_PLATE_MODELS
 
@@ -228,7 +228,7 @@ def audit_cura_multi_model_colour_walls(path, regions, *, offsets):
             raise WorkerError("Cura colour brush wall did not belong to one prepared model.")
         counts[matches[0]][tool] += 1
 
-    report = inspect_cura_gcode_tools(path, _observe_wall=observe)
+    report = inspect_cura_gcode_tools(path, _observe_wall=observe, _support_tool=support_tool)
     if set(report["deposition_moves"]) != {0, 1} or any(min(row) < 3 for row in counts):
         raise WorkerError("Cura colour brush did not deposit with both tools on each model.")
     return counts

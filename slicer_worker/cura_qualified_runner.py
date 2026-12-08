@@ -197,9 +197,9 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             if not 2 <= len(_placed_models) <= limit:
                 raise WorkerError("This signed Cura printer does not qualify for the painted plate.")
             brush_pairs, automatic_supports = _placed_model_brushes
-            if colour_pair and (automatic_supports or material_paths[0] != material_paths[1]):
-                raise WorkerError("Multiple colour-painted Cura models require the same signed material without supports.")
-            modes = set()
+            if colour_pair and material_paths[0] != material_paths[1]:
+                raise WorkerError("Multiple colour-painted Cura models require the same signed material.")
+            modes, atlas_modes = set(), set()
             for model, pair in zip(_placed_models, brush_pairs, strict=True):
                 if pair is None and _expanded_model_brushes:
                     continue
@@ -208,9 +208,12 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 mode = validate_cura_brush_pair(model, *pair, colour=colour_pair,
                     require_single_semantic=not colour_pair and not _expanded_model_brushes,
                     require_semantic=not colour_pair)
-                if colour_pair and mode != "extruder":
-                    raise WorkerError("Multiple colour-painted Cura models cannot use other brush channels.")
                 modes.update(mode.split("+"))
+                atlas_modes.add(mode)
+            if colour_pair and atlas_modes != {"extruder"} and not (
+                    atlas_modes == {"extruder+support"} and len(_placed_models) == 2
+                    and plate.colour_pair_support_qualified and _placed_tower is None):
+                raise WorkerError("This Cura colour and support painting combination is not qualified.")
             if not modes:
                 raise WorkerError("Cura painted plate needs at least one brush atlas.")
             if "support" not in modes and (automatic_supports or (
@@ -311,6 +314,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         from .cura_toolpath_audit import audit_cura_multi_model_colour_walls
         by_model = audit_cura_multi_model_colour_walls(
             Path(scratch_root) / "output.gcode", regions, offsets=plate.tool_offsets,
+            support_tool=0 if brush_mode == "extruder+support" else None,
         )
         evidence["painted_model_tool_wall_moves"] = by_model
         evidence["painted_model_wall_moves"] = [sum(pair) for pair in by_model]
