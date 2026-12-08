@@ -499,6 +499,22 @@ class CuraJobTests(TestCase):
         self.native_roundtrip(selection, dual=True, tower={"x": 55, "y": 60})
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_dual_family_standard_queue_and_library(self):
+        material = "materials/generic_pla.xml.fdm_material"
+        for machine, family, tag in (
+            ("ultimaker_s3", "ultimaker_s3", "um_s3"),
+            ("ultimaker_s7", "ultimaker_s5", "um_s5"),
+            ("ultimaker_s8", "ultimaker_s8", "um_s8"),
+            ("ultimaker3", "ultimaker3", "um3"),
+            ("ultimaker3_extended", "ultimaker3", "um3"),
+        ):
+            with self.subTest(machine=machine):
+                recipe = dict(SELECTION, machine=machine,
+                              quality=f"quality/{family}/{tag}_global_Normal_Quality.inst.cfg",
+                              material=material, material_2=material)
+                self.native_roundtrip(recipe, dual=True)
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_queue_and_library_over_authenticated_loopback_http(self):
         self.native_roundtrip(SELECTION)
 
@@ -2135,7 +2151,8 @@ class CuraJobTests(TestCase):
             if tower:
                 self.assertIn(b";TYPE:PRIME-TOWER", generated)
                 self.assertEqual(asset.metadata["cura_recipe"]["prime_tower"], tower)
-            self.assertEqual(asset.metadata["cura_visualisation"]["tool_offsets"], [[0, 0], [22, 0]])
+            self.assertEqual(asset.metadata["cura_visualisation"]["tool_offsets"],
+                             [list(offset) for offset in plate.tool_offsets])
             url = f"/api/files/{asset.pk}/gcode/"
             inspection = self.client.get(url + "inspect/").json()
             self.assertIs(inspection["cura_offline"], True)
