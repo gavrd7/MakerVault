@@ -418,3 +418,28 @@ requested native tower location and independently rechecks each model's wall
 assignment. A missing or misplaced tower is an error, not a fallback to
 tower-off. Settings are local to the Cura preview and do not alter the original
 plate or any production profile. This does not qualify hardware printing.
+
+### Negative volumes in prepared Cura previews
+
+For the signed Cura 5.14.0 Ender-3 and Ender-3 V2 Neo profiles, the shared
+Workbench can subtract up to two independent box or cylinder cutters from
+one printable STL. Add them through **Add negative volume** in Prepare, then
+position them in the model and use **Slice Cura preview**. The signed-bed
+check rejects cutters that miss the printable model, extend beyond the
+build volume, overlap excluded bed regions, or cover the entire model envelope.
+Positive settings modifiers, other cutter shapes, affected multi-model
+plates and mixed painting/supports are not admitted on this path.
+
+Do not map a negative volume to `cutting_mesh` alone. In [CuraEngine 5.14.0's
+native carving code](https://github.com/Ultimaker/CuraEngine/blob/5.14.0/src/multiVolumes.cpp#L110-L236),
+an extruder-tagged cutter becomes printable again after carving; a toolpath
+can appear valid while refilling the void. On the qualified no-support path,
+the worker keeps the same cutter nonprinting with the native
+`anti_overhang_mesh` flag. Cutter geometry retains its Workbench orientation
+and Z position and is never sent as an independent printable object.
+
+`scripts/check_cura_negative_preview.py` checks the actual signed worker
+preview, comparing layer deposition in rotated box and cylinder voids
+against a baseline, both singly and together. It checks that deposition
+remains above, below and outside each intended cut and that detached
+volumes are rejected. This is staging-only evidence, not print admission.

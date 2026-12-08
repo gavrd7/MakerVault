@@ -1107,13 +1107,21 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       setError("Cura preview supports one to twelve saved STL models on the active plate.");
       return;
     }
-    if ((activePlate?.volumes || []).length || flushSettings ||
+    const negativeVolumes = activePlate?.volumes || [];
+    if (negativeVolumes.length && (!curaRecipe.bed.negative_cutter_limit || plateObjects.length !== 1 ||
+        negativeVolumes.length > curaRecipe.bed.negative_cutter_limit || negativeVolumes.some(volume =>
+          volume.kind !== "negative" || !["box", "cylinder"].includes(volume.shape)))) {
+      setError("Cura preview supports up to two box or cylinder negative cutters on one model with a qualified printer.");
+      return;
+    }
+    if (flushSettings ||
         plateObjects.some(item => Number(item.z_mm || 0) !== 0 || item.paint_asset_id ||
-          item.modifier_volumes?.length ||
+          item.modifier_volumes?.some(volume => volume.coordinate_space !== "world" ||
+            !negativeVolumes.some(cutter => cutter.id === volume.id)) ||
           Object.keys(item.process_overrides || {}).length ||
           ["colour_paint", "support_paint", "seam_paint", "fuzzy_skin_paint", "variable_layer_profile"].some(key =>
             item[key]?.regions?.length || Object.keys(item[key]?.faces || {}).length || item[key]?.bands?.length))) {
-      setError("Cura preview does not yet support painting, modifiers, overrides, custom flushing, or elevated models.");
+      setError("Cura preview does not yet support painting, local modifiers, overrides, custom flushing, or elevated models.");
       return;
     }
     const dual = curaRecipe.bed.tools === 2;
@@ -1138,8 +1146,11 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setBusy(true);
     try {
       const {version, machine, quality, material, material_2} = curaRecipe;
+      const printableModels = negativeVolumes.length
+        ? plateObjects.map(({modifier_volumes, ...model}) => model) : plateObjects;
       const result = await apiFetch("/api/printing/slicer/cura-preview/", {
-        method: "POST", body: {version, machine, quality, material, plate_objects: plateObjects,
+        method: "POST", body: {version, machine, quality, material, plate_objects: printableModels,
+          ...(negativeVolumes.length ? {negative_volumes: negativeVolumes} : {}),
           ...(dual ? {material_2, tool_assignments: assignments} : {}),
           ...(curaTower?.enabled ? {prime_tower: curaTower.position} : {})},
       });
@@ -2461,6 +2472,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         Verified model-wall deposition: {curaPreview.cura_tool_evidence.map((row, index) =>
           "Model " + (index + 1) + ": T" + row.tool + " (" + row.outer_wall_moves + " moves)").join(" · ")}.
         Use the Logical filament / tool view to inspect each tool’s paths.
+      </p>}
+      {curaPreview.cura_negative_cutter_count > 0 && <p role="status">
+        Negative cutters applied: {curaPreview.cura_negative_cutter_count}.
       </p>}
       {Array.isArray(curaPreview.cura_prime_tower_evidence) && <p role="status">
         Prime tower verified at the requested position for both tools.

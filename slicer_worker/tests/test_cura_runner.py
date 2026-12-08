@@ -236,6 +236,16 @@ class CuraRunnerTests(unittest.TestCase):
         self.assertEqual(argv[idx + 1:idx + 3], ["-s", "cutting_mesh=true"])
         self.assertEqual(argv[-2:], ["-o", str(self.scratch / "output.gcode")])
 
+    def test_native_negative_cutter_remains_nonprinting_after_carving(self):
+        (self.scratch / "model_1.stl").write_bytes(_single_triangle())
+        argv = self._command(
+            _preserve_placement=True, extra_models=(("model_1.stl", 0),),
+            mesh_settings={"model_1.stl": {"cutting_mesh": True, "anti_overhang_mesh": True}},
+        )
+        idx = argv.index(str(self.scratch / "model_1.stl"))
+        self.assertNotIn("cutting_mesh=true", argv[:idx])
+        self.assertEqual(argv[idx + 9:idx + 13], ["-s", "anti_overhang_mesh=true", "-s", "cutting_mesh=true"])
+
     def test_invalid_native_mesh_modifier_inputs_rejected(self):
         (self.scratch / "model_1.stl").write_bytes(_single_triangle())
         for modifiers in (
@@ -245,6 +255,7 @@ class CuraRunnerTests(unittest.TestCase):
             {"model_1.stl": {"cutting_mesh": "true"}},
             {"model_1.stl": {"cutting_mesh": 1}},
             {"model_1.stl": {"cutting_mesh": True, "infill_mesh": True}},
+            {"model_1.stl": {"cutting_mesh": True, "anti_overhang_mesh": True}},
             {"model_1.stl": {}},
         ):
             with self.subTest(modifiers=modifiers), self.assertRaises(WorkerError):

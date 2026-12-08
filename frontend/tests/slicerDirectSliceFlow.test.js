@@ -171,7 +171,10 @@ test("the opted-in Cura action uses the active prepared plate without creating a
   const prepare = fs.readFileSync(path.join(root, "src/components/SlicerPrepareWorkspace.jsx"), "utf8");
   const scoped = source.slice(source.indexOf("async function slicePreparedCura"), source.indexOf("async function saveDraft"));
   assert.match(scoped, /"\/api\/printing\/slicer\/cura-preview\/"/);
-  assert.match(scoped, /plate_objects: plateObjects/);
+  assert.match(scoped, /plate_objects: printableModels/);
+  assert.match(scoped, /activePlate\?\.volumes/);
+  assert.match(scoped, /negative_volumes: negativeVolumes/);
+  assert.match(scoped, /negative_cutter_limit/);
   assert.doesNotMatch(scoped, /slicer\/jobs|onOpenGcode|output_asset/);
   assert.match(source, /curaRecipe \? \{size_mm: curaRecipe\.bed\.size_mm\}/);
   assert.match(prepare, /curaPreviewMode \? "Slice Cura preview" : "Slice"/);

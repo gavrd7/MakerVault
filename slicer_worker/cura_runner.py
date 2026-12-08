@@ -240,7 +240,12 @@ def cura_offline_command(binary, workdir, resource_root, *,
                        or type(value) is not bool
                        for key, value in overrides.items())):
             raise WorkerError("Unsupported Cura native per-mesh modifier settings.")
-        if sum(bool(overrides.get(key)) for key in ("cutting_mesh", "infill_mesh", "anti_overhang_mesh")) > 1:
+        # Cura 5.14 removes cutting_mesh from an extruder-tagged cutter after
+        # carving, treating the intersection as a new printable. Keep the
+        # no-support cutter non-printing through the later model pass.
+        subtractive = _preserve_placement and overrides == {"cutting_mesh": True, "anti_overhang_mesh": True}
+        if not subtractive and sum(bool(overrides.get(key)) for key in (
+                "cutting_mesh", "infill_mesh", "anti_overhang_mesh")) > 1:
             raise WorkerError("Conflicting Cura native nonprinting mesh roles.")
     def append_mesh_scope(filename):
         if _preserve_placement:

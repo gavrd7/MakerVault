@@ -14,7 +14,8 @@ from django.views.decorators.http import require_POST
 from .models import FileAsset
 from .slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_RESPONSE_BYTES,
-    DUAL_PLACED_SCOPE, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256,
+    CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, MAX_CURA_CUTTERS, PLACED_SCOPE,
+    PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, preview_machine, preview_selection, preview_tower_position,
 )
 from .slicer_engine_installer_client import installer_request
@@ -47,11 +48,14 @@ def _approved_plate(identity):
             or not isinstance(receipt, str) or not SHA256.fullmatch(receipt)
             or not isinstance(bed, dict)
             or set(bed) not in ({"size_mm", "height_mm", "center_origin"},
+                               {"size_mm", "height_mm", "center_origin", "negative_cutter_limit"},
                                {"size_mm", "height_mm", "center_origin", "tools"},
                                {"size_mm", "height_mm", "center_origin", "tools", "tower_width_mm"})
             or ("tower_width_mm" in bed and (bed["tower_width_mm"] != CURA_TOWER_FOOTPRINT_MM
                                              or bed["center_origin"] is not False))
             or ("tools" in bed and (type(bed["tools"]) is not int or bed["tools"] != 2))
+            or ("negative_cutter_limit" in bed and (type(bed["negative_cutter_limit"]) is not int
+                                                    or bed["negative_cutter_limit"] != MAX_CURA_CUTTERS))
             or not isinstance(bed["size_mm"], list) or len(bed["size_mm"]) != 2
             or type(bed["center_origin"]) is not bool
             or any(type(dim) not in (int, float) or not math.isfinite(dim) or not 1 <= dim <= 1000
@@ -163,7 +167,7 @@ class CuraPlateRejected(ValueError):
     pass
 
 
-def _preview_on_worker(selection, receipt, raw):
+def _preview_on_worker(selection, receipt, raw, *, cutters=()):
     # Require the exact paired worker image, the same configuration boundary
     # as native production jobs. The preview is not an active engine approval.
     image, digest = approved_worker_image()
@@ -176,11 +180,15 @@ def _preview_on_worker(selection, receipt, raw):
     dual = "tools" in selection
     if dual and not placed:
         raise ValueError("Dual-tool Cura preview requires prepared models.")
-    scope = DUAL_PLACED_SCOPE if dual else PLACED_SCOPE if placed else PREVIEW_SCOPE
-    if placed and (not 1 <= len(raw) <= MAX_PLATE_MODELS or sum(map(len, raw)) > MAX_MODEL_BYTES):
+    if cutters and (not placed or dual or len(raw) != 1 or not 1 <= len(cutters) <= MAX_CURA_CUTTERS):
+        raise ValueError("Cura negative cutters require one model in the prepared preview.")
+    scope = CUTTER_PLACED_SCOPE if cutters else DUAL_PLACED_SCOPE if dual else PLACED_SCOPE if placed else PREVIEW_SCOPE
+    if placed and (not 1 <= len(raw) <= MAX_PLATE_MODELS or sum(map(len, (*raw, *cutters))) > MAX_MODEL_BYTES):
         raise ValueError("The prepared Cura preview exceeds its geometry budget.")
     files = ({"models": [base64.b64encode(item).decode("ascii") for item in raw]}
              if placed else {"model": base64.b64encode(raw).decode("ascii")})
+    if cutters:
+        files["cutters"] = [base64.b64encode(cutter).decode("ascii") for cutter in cutters]
     payload = dict(selection, scope=scope, receipt=receipt, **files)
     with _session() as session, session.post(
             url + PREVIEW_PATH, json=payload, headers={"Authorization": "Bearer " + token},
@@ -195,6 +203,8 @@ def _preview_on_worker(selection, receipt, raw):
             result.extend(chunk)
     data = json.loads(result)
     if response.status_code == 422:
+        if cutters and isinstance(data, dict) and data.get("reason") == "cura-negative-placement":
+            raise CuraPlateRejected("Keep each negative cutter inside the bed, overlapping but not covering the whole model.")
         if placed and isinstance(data, dict) and data.get("reason") == "cura-tower-placement":
             raise CuraPlateRejected("Move the Cura prime tower clear of models and excluded bed edges.")
         if placed and isinstance(data, dict) and data.get("reason") == "cura-plate-placement":
@@ -212,6 +222,11 @@ def _preview_on_worker(selection, receipt, raw):
             or hashlib.sha256(gcode).hexdigest() != data.get("gcode_sha256")):
         raise ValueError("Cura preview output integrity check failed.")
     preview = generated_preview(gcode.decode("utf-8", errors="strict"))
+    if cutters:
+        count = data.get("negative_cutter_count")
+        if type(count) is not int or count != len(cutters):
+            raise ValueError("Cura preview did not confirm all of the requested cutters.")
+        preview["cura_negative_cutter_count"] = count
     if dual:
         _apply_dual_preview_evidence(preview, data, selection["tools"])
     if "prime_tower" in selection:
@@ -259,6 +274,7 @@ def cura_slice_preview(request):
         fields = {"version", "machine", "quality", "material"}
         if not isinstance(values, dict) or set(values) not in (
                 fields | {"asset_id"}, fields | {"plate_objects"},
+                fields | {"plate_objects", "negative_volumes"},
                 fields | {"plate_objects", "material_2", "tool_assignments"},
                 fields | {"plate_objects", "material_2", "tool_assignments", "prime_tower"}):
             raise ValueError("Invalid Cura preview input.")
@@ -270,7 +286,7 @@ def cura_slice_preview(request):
                                       material_2=values.get("material_2"))
     except (ValueError, TypeError, AttributeError, RecursionError):
         return JsonResponse({"error": "Select a saved STL and exact official Cura profiles."}, status=400)
-    bed = None
+    bed, cutters = None, ()
     try:
         if asset_id is None:
             receipt, bed = _approved_plate({key: selection[key] for key in ("version", "machine")})
@@ -286,6 +302,14 @@ def cura_slice_preview(request):
                             raise ValueError("Prime towers are not qualified for this Cura printer.")
                         selection["prime_tower"] = preview_tower_position(values["prime_tower"])
                 raw = _prepared_models(request.user, values["plate_objects"], bed, dual=dual)
+                if "negative_volumes" in values:
+                    from .slicer_api import _validate_independent_plate_volumes
+                    from .slicer_cura_negative import cura_cutter_stls
+                    if bed.get("negative_cutter_limit") != MAX_CURA_CUTTERS or len(raw) != 1:
+                        raise ValueError("Negative cutters require one model on a qualified single-tool Cura printer.")
+                    identifiers = [str(uuid.UUID(item["instance_id"])) for item in values["plate_objects"]]
+                    volumes = _validate_independent_plate_volumes(values["negative_volumes"], identifiers)
+                    cutters = cura_cutter_stls(volumes, bed["size_mm"])
             except ValueError as exc:
                 return JsonResponse({"error": str(exc)}, status=422)
         else:
@@ -296,7 +320,7 @@ def cura_slice_preview(request):
                 return JsonResponse({"error": "The source STL is unavailable."}, status=404)
             receipt = _approved_receipt(selection["version"])
             raw = _read_owned_file(asset, request.user.id, MAX_MODEL_BYTES, "Cura preview STL")
-        preview = _preview_on_worker(selection, receipt, raw)
+        preview = _preview_on_worker(selection, receipt, raw, **({"cutters": cutters} if cutters else {}))
     except CuraPlateRejected as exc:
         return JsonResponse({"error": str(exc)}, status=422)
     except (ValueError, OSError, requests.RequestException, KeyError, TypeError, RecursionError):

@@ -157,6 +157,19 @@ class CuraPreviewTransportTests(unittest.TestCase):
         result = preview._slice(selection, "a" * 64, (STL,))
         self.assertEqual(result["placed_tool_evidence"][0]["tool"], 1)
 
+    def test_negative_preview_decodes_geometry_separately_and_rejects_other_scopes(self):
+        wire = {key: value for key, value in WIRE.items() if key != "model"}
+        wire.update(scope=preview.CUTTER_PLACED_SCOPE, models=[WIRE["model"]], cutters=[WIRE["model"]])
+        selection, _, models = preview._decode(json.dumps(wire).encode(), 2 * len(STL))
+        self.assertEqual(models, (STL,))
+        self.assertEqual(selection["_cutters"], (STL,))
+        for changes in ({"models": [WIRE["model"]] * 2}, {"cutters": []}, {"cutters": ["@@"]},
+                        {"cutters": [WIRE["model"]] * 3}, {"scope": preview.PLACED_SCOPE}, {"tools": [0]}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                preview._decode(json.dumps(dict(wire, **changes)).encode(), 3 * len(STL))
+        with self.assertRaises(ValueError):
+            preview._decode(json.dumps(wire).encode(), 2 * len(STL) - 1)
+
     def test_tower_is_admitted_only_for_valid_prepared_dual_envelope(self):
         wire = {key: value for key, value in WIRE.items() if key != "model"}
         wire.update(scope=preview.DUAL_PLACED_SCOPE, models=[WIRE["model"]] * 2, tools=[0, 1],

@@ -128,6 +128,43 @@ class CuraPreviewApiTests(TestCase):
     @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1"})
     @patch("core.slicer_cura_preview_api._preview_on_worker")
     @patch("core.slicer_cura_preview_api._approved_plate")
+    def test_negative_cutters_are_separate_from_owned_printable_models(self, plate, worker):
+        bed = {"size_mm": [235, 235], "height_mm": 250, "center_origin": False,
+               "negative_cutter_limit": 2}
+        plate.return_value = ("a" * 64, bed)
+        fixture = Path(__file__).resolve().parents[3] / "slicer_worker/fixtures/tetrahedron.stl"
+        self.asset.file.save("cura-negative-preview.stl", ContentFile(fixture.read_bytes()), save=True)
+        self.client.force_login(self.admin)
+        worker.return_value = {"segment_count": 2, "cura_negative_cutter_count": 1}
+        model = self.model(-35, -27)
+        volume = dict(id=str(uuid.uuid4()), kind="negative", shape="box", width_mm=5, depth_mm=4,
+                      height_mm=2, x_mm=-35, y_mm=-27, z_mm=3, settings={}, coordinate_space="world",
+                      rotation_xyz_deg=[0, 0, 0], scale_xyz_percent=[100, 100, 100])
+        payload = dict(self.plate_payload(model), negative_volumes=[volume])
+        accepted = self.client.post(self.endpoint, payload, content_type="application/json")
+        self.assertEqual(accepted.status_code, 200, accepted.content)
+        self.assertEqual(accepted.json()["preview"]["cura_negative_cutter_count"], 1)
+        self.assertEqual(len(worker.call_args.args[2]), 1)
+        cutter, = worker.call_args.kwargs["cutters"]
+        self.assertEqual(struct.unpack_from("<I", cutter, 80)[0], 12)
+        first = struct.unpack_from("<12fH", cutter, 84)
+        self.assertEqual(first[3:6], (80.0, 88.5, 2.0))
+        self.assertFalse(SliceJob.objects.exists())
+        self.assertEqual(FileAsset.objects.count(), 2)
+
+        worker.reset_mock()
+        for changed in ([], [volume, volume], [dict(volume, shape="torus")],
+                        [dict(volume, kind="modifier", settings={"wall_loops": "3"})]):
+            rejected = self.client.post(self.endpoint, dict(payload, negative_volumes=changed),
+                                        content_type="application/json")
+            self.assertEqual(rejected.status_code, 422, rejected.content)
+        bed.pop("negative_cutter_limit")
+        self.assertEqual(self.client.post(self.endpoint, payload, content_type="application/json").status_code, 422)
+        worker.assert_not_called()
+
+    @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1"})
+    @patch("core.slicer_cura_preview_api._preview_on_worker")
+    @patch("core.slicer_cura_preview_api._approved_plate")
     def test_tower_intent_goes_only_to_the_qualified_preview_worker(self, plate, worker):
         bed = {"size_mm": [330, 240], "height_mm": 300, "center_origin": False,
                "tools": 2, "tower_width_mm": 40}
