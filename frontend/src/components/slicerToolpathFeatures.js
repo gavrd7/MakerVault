@@ -20,6 +20,11 @@ export const FEATURE_COLOURS = Object.freeze({
 
 export function featureFamily(feature = "") {
   const name = String(feature).trim().toLowerCase();
+  // Cura's native TYPE tokens use wall-first spelling. Keep the raw text in
+  // the legend while matching the same semantic focus as older engines.
+  if (name === "wall-outer") return "outer";
+  if (name === "wall-inner") return "inner";
+  if (name === "skin") return "solid";
   if (/support.*(interface|roof|floor|contact)|interface.*support/.test(name)) return "interface";
   if (/support/.test(name)) return "support";
   if (/bridge|overhang/.test(name)) return "bridge";

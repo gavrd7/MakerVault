@@ -160,3 +160,41 @@ G1 X10 Y20 E2.0
         output = generated_preview("G90\nM83\nG1 X0 Y0 Z0.2\nG1 X10 Y0 E1\n")
         self.assertEqual(output["observed_tools"], [])
         self.assertEqual(output["segments"][0][7], None)
+
+    def test_cura_native_header_and_preview_keep_original_feature_labels(self):
+        from core.slicer_preview_features import overview_family, overview_priority
+        from core.slicer_layer_preview import exact_layer_toolpaths
+        native = (
+            ";FLAVOR:Marlin\n;TIME:286\n;Filament used: 0.0817279m\n"
+            ";TARGET_MACHINE.NAME:Creality Ender-3\n;Generated with Cura_SteamEngine 5.14.0\n"
+            "G90\nM83\nG0 X10 Y10 Z0.12\n"
+            ";TYPE:WALL-INNER\nG1 X15 E1\n"
+            ";TYPE:WALL-OUTER\nG1 Y15 E1\n"
+            ";TYPE:SKIN\nG1 X10 E1\n"
+        )
+        report = generated_preview(iter(native.splitlines()))
+        self.assertEqual(report["estimated_time_seconds"], 286)
+        self.assertEqual(report["filament_mm"], 81.73)
+        self.assertEqual(report["layers"], [0.12])
+        self.assertEqual(report["feature_counts"], {"WALL-INNER": 1, "WALL-OUTER": 1, "SKIN": 1})
+        self.assertEqual(overview_family("WALL-OUTER"), "shell")
+        self.assertEqual(overview_priority("WALL-OUTER"), 0)
+        self.assertEqual(overview_family("WALL-INNER"), "inner")
+        self.assertEqual(overview_family("SKIN"), "skin")
+        exact = exact_layer_toolpaths(native, 0.12)
+        self.assertEqual({segment[5] for segment in exact["segments"]},
+                         {"WALL-INNER", "WALL-OUTER", "SKIN"})
+
+    def test_only_native_cura_headers_accept_short_time_and_metre_values(self):
+        source = ";TIME:19\n;Filament used: 0.21m, 0.192m\n"
+        self.assertIsNone(generated_preview(source)["filament_mm"])
+        self.assertIsNone(generated_preview(source)["estimated_time_seconds"])
+        late_label = source + "G90\n;Generated with Cura_SteamEngine 5.14.0\n"
+        self.assertIsNone(generated_preview(late_label)["filament_mm"])
+        result = generated_preview(source + ";Generated with Cura_SteamEngine 5.14.0\n")
+        self.assertEqual(result["estimated_time_seconds"], 19)
+        self.assertEqual(result["filament_mm"], 402)
+
+    def test_cura_malformed_filament_token_is_ignored(self):
+        raw = ";Filament used: 0.21m0.192m\n;Generated with Cura_SteamEngine 5.14.0\n"
+        self.assertIsNone(generated_preview(raw)["filament_mm"])

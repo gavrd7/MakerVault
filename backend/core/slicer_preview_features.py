@@ -4,6 +4,19 @@ Only affects visual preview; complete G-code and single-layer inspection retain
 every native extrusion move. Priority follows visual shell significance.
 """
 
+_NATIVE_DISPLAY_NAMES = {
+    "wall-outer": "outer wall",
+    "wall-inner": "inner wall",
+    "skin": "solid infill",   # Cura SKIN can be top or bottom.
+    "support-interface": "support interface",
+}
+
+
+def _feature_name(feature):
+    name = str(feature or "").lower().strip()
+    return _NATIVE_DISPLAY_NAMES.get(name, name)
+
+
 def is_prime_tower_feature(feature):
     """Recognise explicit native tower labels without guessing G-code geometry."""
     name = str(feature or "").lower().replace("_", " ").replace("-", " ")
@@ -19,7 +32,7 @@ def is_support_feature(feature):
 
 
 def overview_priority(feature):
-    name = str(feature or "").lower().strip()
+    name = _feature_name(feature)
     if is_prime_tower_feature(name):
         return 0
     if any(value in name for value in ("outer wall", "external perimeter", "external wall", "outer perimeter")):
@@ -51,7 +64,9 @@ def overview_family(feature):
         return "tower"
     if is_support_feature(feature):
         return "support"
-    name = str(feature or "").lower().strip()
+    if str(feature or "").lower().strip() == "skin":
+        return "skin"
+    name = _feature_name(feature)
     if any(part in name for part in ("outer wall", "external perimeter",
                                     "external wall", "outer perimeter")):
         return "shell"

@@ -325,3 +325,9 @@ counts, and the Eryone PLA selection produces the expected 195°C hotend and
 60°C bed G-code. Cura's small-layer temperature is resolved from the signed
 definition instead of falling back to its raw CLI default of zero. This is a
 software fixture, not a claim of complete Uranium resolution or print safety.
+
+MakerVault's shared G-code preview now reads Cura's native time and
+filament-length headers and recognises its wall, skin and support labels
+without changing the original toolpath or feature labels. The opt-in
+Cura qualification workflow exercises the signed Ender-3 process/material
+fixtures through both the full preview and exact-layer reader.

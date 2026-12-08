@@ -59,3 +59,13 @@ test("3D preview filters by selected layers and uses shaded bead geometry", () =
   assert.match(renderer, /THREE\.MeshLambertMaterial/);
   assert.match(renderer, /const target = valid \? centre : bedCentre/);
 });
+
+test("native Cura outer walls are available in shared preview focus", () => {
+  assert.equal(featureFamily("WALL-OUTER"), "outer");
+  assert.equal(featureFamily("WALL-INNER"), "inner");
+  assert.equal(featureFamily("SKIN"), "solid");
+  assert.equal(featureFamily("SUPPORT-INTERFACE"), "interface");
+  assert.ok(featureMatchesFocus("WALL-OUTER", "outer"));
+  assert.ok(!featureMatchesFocus("WALL-INNER", "outer"));
+  assert.ok(hasFeatureFocus(["WALL-INNER", "WALL-OUTER"], "outer"));
+});

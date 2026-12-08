@@ -17,6 +17,14 @@ DURATION = re.compile(r"^;\s*(?:estimated printing time(?: \(normal mode\))?|"
 FILAMENT = re.compile(r"^;\s*(?:filament used|total filament (?:length|weight|volume))\s*\[(mm|g|cm3|cm\^3)\]\s*[:=]\s*(.+)$", re.I)
 TYPE = re.compile(r"^;\s*(?:TYPE|FEATURE)\s*:\s*([^;]+)", re.I)
 WIDTH = re.compile(r"^;\s*(?:WIDTH|LINE_WIDTH)\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*$", re.I)
+# Cura writes these near the file header, with identity after the totals.
+_CURA_GENERATOR = re.compile(r"^;\s*Generated with Cura_SteamEngine [\w.+-]+\s*$", re.I)
+_CURA_TIME = re.compile(r"^;\s*TIME\s*:\s*(\d{1,10})\s*$", re.I)
+_CURA_LENGTH = re.compile(
+    r"^;\s*Filament used\s*:\s*([0-9]{1,7}(?:\.[0-9]{1,10})?m"
+    r"(?:[ \t]*,[ \t]*[0-9]{1,7}(?:\.[0-9]{1,10})?m){0,15})$",
+    re.I,
+)
 MAX_SEGMENTS = 80000
 MAX_LAYERS = 2000
 
@@ -71,11 +79,24 @@ def generated_preview(text, *, truncated=False):
     counts = Counter()
     tool = None
     observed_tools = set()
-    for raw in (text.splitlines() if isinstance(text, str) else text):
+    cura_header = False
+    cura_time = None
+    cura_length = None
+    in_header = True
+    for line_number, raw in enumerate(text.splitlines() if isinstance(text, str) else text):
         if len(raw) > 4096:
             continue
         line = raw.strip()
         if line.startswith(";"):
+            if in_header and line_number < 128:
+                if _CURA_GENERATOR.fullmatch(line):
+                    cura_header = True
+                if cura_time is None and (match := _CURA_TIME.fullmatch(line)):
+                    cura_time = _duration_seconds(match.group(1))
+                if cura_length is None and (match := _CURA_LENGTH.fullmatch(line)):
+                    mm = sum(float(token.strip()[:-1]) * 1000 for token in match.group(1).split(","))
+                    if 0 <= mm <= 100000000:
+                        cura_length = round(mm, 2)
             found = DURATION.match(line)
             if found and stats["estimated_time_seconds"] is None:
                 stats["estimated_time_seconds"] = _duration_seconds(found.group(1))
@@ -103,6 +124,8 @@ def generated_preview(text, *, truncated=False):
                 if math.isfinite(candidate) and 0.05 <= candidate <= 3.0:
                     width = round(candidate, 3)
             continue
+        if line:
+            in_header = False
         line = line.split(";", 1)[0].strip().upper()
         command = line.split(None, 1)[0] if line else ""
         if len(command) in (2, 3) and command.startswith("T") and command[1:].isdigit():
@@ -166,6 +189,11 @@ def generated_preview(text, *, truncated=False):
                         stats["sampled"] = True
                     px,py,pz=ax,ay,az
             x, y, z, e = nx, ny, nz, ne
+    if cura_header:
+        if stats["estimated_time_seconds"] is None:
+            stats["estimated_time_seconds"] = cura_time
+        if stats["filament_mm"] is None:
+            stats["filament_mm"] = cura_length
     stats["segments"] = segments
     # Segments are exact native XY/Z moves within the bounded sample. Width
     # is reported only when declared in G-code, never invented server-side.

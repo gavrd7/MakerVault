@@ -120,6 +120,67 @@ jobs:
             --receipt-sha256 "$(cat /tmp/mv-cura/source-receipt-sha256.txt)" \
             --scratch-parent /tmp/mv-cura/baseline-scratch \
             | tee /tmp/mv-cura/minimal-runtime-baseline.json
+      - name: Verify signed process and material in the shared preview
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/mv-cura/profile-binding-venv
+          /tmp/mv-cura/profile-binding-venv/bin/python -m pip install 'defusedxml==0.7.1'
+          /tmp/mv-cura/profile-binding-venv/bin/python - <<'PY' | tee /tmp/mv-cura/native-signed-profile-preview.json
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import shutil
+          from backend.core.slicer_layer_preview import exact_layer_toolpaths
+          from backend.core.slicer_preview import generated_preview
+          from backend.core.slicer_preview_features import overview_family
+          from slicer_worker.combined_service import block_worker_outbound_connections
+          from slicer_worker.cura_qualified_runner import run_qualified_cura_offline
+
+          base = Path("/tmp/mv-cura")
+          version = os.environ["CURA_VERSION"]
+          store = base / "profile-bound-store"
+          store.mkdir(mode=0o700)
+          entry = store / version
+          entry.mkdir(mode=0o700)
+          # Reuse the authenticated release and independently retained
+          # baseline. No second download or changes to the original runtime.
+          shutil.copytree(base / "installer-qualification" / version, entry / version)
+          shutil.copyfile(base / "minimal-runtime-baseline.json", entry / "qualification.json")
+          block_worker_outbound_connections()
+          results = {}
+          for quality, first_z in (("super", 0.12), ("draft", 0.32)):
+              scratch = base / ("profile-" + quality)
+              scratch.mkdir(mode=0o700)
+              shutil.copyfile("slicer_worker/fixtures/tetrahedron.stl", scratch / "input.stl")
+              run = run_qualified_cura_offline(
+                  store, version, scratch, machine_id="creality_ender3",
+                  quality_path=f"quality/creality/base/base_global_{quality}.inst.cfg",
+                  material_paths={0: "materials/eryone_pla.xml.fdm_material"},
+              )
+              raw = (scratch / "output.gcode").read_text()
+              header, separator, _ = raw.partition(";LAYER:0")
+              assert separator and "M109 S195" in header and "M190 S60" in header
+              # The nominal target must not fall toward the uncomputed raw
+              # small-layer default during extrusion; S0 after print is fine.
+              temperatures = {float(value) for value in re.findall(r"^M10[49]\s+S([\d.]+)", raw, re.M)}
+              assert temperatures <= {0, 195} and 195 in temperatures, temperatures
+              preview = generated_preview(raw)
+              assert first_z in preview["layers"] and preview["estimated_time_seconds"] > 0
+              assert preview["filament_mm"] > 0 and preview["feature_counts"]["WALL-OUTER"] > 0
+              assert any(overview_family(seg[5]) == "shell"
+                         for seg in exact_layer_toolpaths(raw, first_z)["segments"])
+              results[quality] = {
+                  "sources": run["profile_sources"], "layers": preview["layer_count"],
+                  "filament_mm": preview["filament_mm"],
+                  "estimated_time_seconds": preview["estimated_time_seconds"],
+                  "head_c": 195, "bed_c": 60,
+              }
+          assert results["super"]["layers"] > results["draft"]["layers"] > 0
+          print(json.dumps(results, sort_keys=True))
+          PY
       - name: Diagnose failed minimal native runtime
         if: ${{ failure() && steps.minimal-runtime-baseline.outcome == 'failure' }}
         shell: bash
@@ -514,6 +575,7 @@ jobs:
             /tmp/mv-cura/source-receipt.json
             /tmp/mv-cura/source-receipt-sha256.txt
             /tmp/mv-cura/minimal-runtime-baseline.json
+            /tmp/mv-cura/native-signed-profile-preview.json
             /tmp/mv-cura/minimal-loader-dependencies.txt
             /tmp/mv-cura/minimal-engine-diagnostics.txt
             /tmp/mv-cura/image-sha256.txt
