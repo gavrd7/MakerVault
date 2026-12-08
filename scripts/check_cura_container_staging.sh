@@ -93,6 +93,8 @@ docker exec -u 10002:10002 "$slicer" python3 -c \
 
 # Run the app image under its deployment UID. Mount the shared standalone
 # fixture/helper sources, never a signed runtime or app business code.
+# The test bypasses the production entrypoint that provisions writable
+# backups. Keep its maintenance lock/state inside the disposable container.
 docker run -d --name "$app" --network "$network" --user 911:911 --entrypoint python \
   -v "$PWD/scripts:/app/scripts:ro" -v "$PWD/slicer_worker:/app/slicer_worker:ro" \
   -v "$exchange/requests:/browser-handoff:rw" -e MAKERVAULT_CURA_BROWSER_HANDOFF=/browser-handoff \
@@ -100,6 +102,7 @@ docker run -d --name "$app" --network "$network" --user 911:911 --entrypoint pyt
   -e DJANGO_DEBUG=1 -e DATABASE_HOST=postgres -e DATABASE_PORT=5432 \
   -e POSTGRES_DB=cura_staging -e POSTGRES_USER=cura_staging -e POSTGRES_PASSWORD \
   -e REDIS_URL=redis://redis:6379/14 -e MAKERVAULT_STORAGE_KEY \
+  -e MAKERVAULT_BACKUP_ROOT=/tmp/mv-cura-backups \
   -e MAKERVAULT_SLICER_WORKER_URL=http://makervault-slicer:8088 -e MAKERVAULT_SLICER_WORKER_TOKEN \
   -e MAKERVAULT_SLICER_INSTALLER_URL=http://makervault-slicer:8091 -e MAKERVAULT_SLICER_INSTALLER_TOKEN \
   -e MAKERVAULT_CURA_PREVIEW_SLICING=1 -e MAKERVAULT_CURA_OFFLINE_JOBS=1 \
