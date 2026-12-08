@@ -119,7 +119,7 @@ function CuraPreviewDownload({available, disabled, onRequest, installedVersions 
         onChange={event=>setVersion(event.target.value.trim())}/>
     </label>
     <button type="submit" disabled={disabled || !valid}>Download signed preview</button>
-    <small>Downloads only Cura. Other engines stay unchanged. Preview versions never enable normal slicing or printing.</small>
+    <small>Downloads only Cura. Other engines stay unchanged. Installing a candidate does not itself enable slicing or printer submission.</small>
   </form>;
 }
 
@@ -250,12 +250,15 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
         const approved=releases.filter(row=>row.engine===engine.key);
         const versions=state?.installed_versions?.[engine.key]||[];
         const installed=engine.available===true || engine.status==="validated" || versions.some(row=>row.active);
+        const curaQualified = (state?.cura_preview_versions || []).filter(row=>row.status === "baseline_qualified" && row.candidate_only === true);
         const matching=(state?.operations||[]).find(item=>item.engine===engine.key && !TERMINAL.has(item.status));
         return <article key={engine.key} className="slicerEngineManagerCard">
           <div className="slicerEngineManagerIdentity">
             <SlicerEngineLogo engine={engine.key} label={engine.label} size="small"/>
             <div><strong>{engine.label}</strong>
-              <small>{installed
+              <small>{refreshError ? "Installation status unavailable"
+                : engine.key === "cura" && curaQualified.length ? `${curaQualified.length} qualified preview version${curaQualified.length === 1 ? "" : "s"} installed`
+                : installed
                 ? "Installed · "+(engine.installed_version||versions.find(row=>row.active)?.version||"Current")
                 : !state?.host_updater_connected || engine.status === "unknown" ? "Installation status unavailable" : "Not installed"}</small>
             </div>
@@ -281,10 +284,9 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
             </div>}
             {(state?.cura_pending_removals || []).map(version=><div key={version} role="status">Cura {version}: removal pending <button type="button" disabled={!canOperate} onClick={()=>changeCuraRemoval(version,"reconcile")}>Check removal status</button></div>)}
             <CuraCandidateBrowser key={curaRefresh} preferredVersion={state?.cura_preview_selected_version}
-              previewAllowed={state?.cura_preview_slice_allowed === true}
+              previewAllowed={!refreshError && state?.host_updater_connected === true && state?.cura_preview_slice_allowed === true}
               previewSource={curaPreviewSource} onPreview={onCuraPreview} onConfigurePlate={onConfigureCuraPlate}
-              refreshKey={lastOperation?.engine === "cura" &&
-              lastOperation?.status === "completed" ? lastOperation.id : null}/>
+              refreshKey={JSON.stringify([state?.cura_preview_versions || [], lastOperation?.engine === "cura" && lastOperation?.status === "completed" ? lastOperation.id : null])}/>
           </> : <EngineReleasePicker engine={engine} releases={approved} installedVersions={versions}
             installed={installed} disabled={!canOperate} onRequest={request}/>}
         </article>;
