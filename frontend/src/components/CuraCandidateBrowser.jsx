@@ -40,6 +40,10 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
     && (!dual || material2?.version === version);
   const canPreview = profilesChosen && !dual && onPreview && previewSource?.id;
 
+  useEffect(() => {
+    if (!previewAllowed) previewRequest.current?.abort();
+  }, [previewAllowed]);
+
 
   useEffect(() => {
     if (!open) return undefined;
