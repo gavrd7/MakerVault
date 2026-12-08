@@ -85,6 +85,7 @@ function CuraPreviewDownload({available, disabled, onRequest, installedVersions 
   const [loading, setLoading] = useState(false);
   const [catalogueError, setCatalogueError] = useState("");
   const valid = /^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$/.test(version);
+  const alreadyQualified = installedVersions.some(row => row.version === version && row.status === "baseline_qualified" && row.candidate_only === true);
   async function loadReleases() {
     setLoading(true);
     setCatalogueError("");
@@ -101,7 +102,7 @@ function CuraPreviewDownload({available, disabled, onRequest, installedVersions 
   }
   if (!available) return <small>Production Cura is not available yet.</small>;
   return <form className="slicerEngineManagerControls"
-    onSubmit={event=>{event.preventDefault(); if (valid && !disabled) onRequest("cura",version,installedVersions.length ? "update" : "install","0".repeat(64));}}>
+    onSubmit={event=>{event.preventDefault(); if (valid && !disabled && !alreadyQualified) onRequest("cura",version,installedVersions.length ? "update" : "install","0".repeat(64));}}>
     <button type="button" className="secondary" disabled={disabled || loading} onClick={loadReleases}>
       {loading ? "Checking official Cura releases…" : "Find official Cura releases"}
     </button>
@@ -118,7 +119,8 @@ function CuraPreviewDownload({available, disabled, onRequest, installedVersions 
       <input value={version} maxLength={11} placeholder="e.g. 5.14.0" disabled={disabled}
         onChange={event=>setVersion(event.target.value.trim())}/>
     </label>
-    <button type="submit" disabled={disabled || !valid}>Download signed preview</button>
+    <button type="submit" disabled={disabled || !valid || alreadyQualified}>Download signed preview</button>
+    {alreadyQualified && <small role="status">This signed version is already installed. Select it below instead of downloading it again.</small>}
     <small>Downloads only Cura. Other engines stay unchanged. Installing a candidate does not itself enable slicing or printer submission.</small>
   </form>;
 }
