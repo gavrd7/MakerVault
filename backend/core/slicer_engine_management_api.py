@@ -106,6 +106,7 @@ def engine_operations(request):
         github_token_configured = False
         github_token_environment = False
         cura_preview_available = False
+        installer_cura_removal = False
         if enabled:
             try:
                 report = installer_request("GET", "/status")
@@ -115,6 +116,7 @@ def engine_operations(request):
                 github_token_environment = report.get("github_token_environment") is True
                 installed = report.get("installed_versions", {})
                 cura_preview_available = report.get("cura_preview_install_available") is True
+                installer_cura_removal = report.get("cura_removal_enabled") is True
                 connected = True
             except EngineInstallerUnavailable:
                 pass
@@ -173,7 +175,7 @@ def engine_operations(request):
             "cura_preview_install_available": request.user.is_superuser and cura_preview_available,
             "cura_preview_versions": cura_versions,
             "cura_preview_selected_version": cura_selection,
-            "cura_removal_enabled": bool(request.user.is_superuser and connected and connection.vendor == "postgresql" and os.environ.get("MAKERVAULT_CURA_REMOVAL_ENABLED") == "1"),
+            "cura_removal_enabled": bool(request.user.is_superuser and connected and installer_cura_removal and connection.vendor == "postgresql" and os.environ.get("MAKERVAULT_CURA_REMOVAL_ENABLED") == "1"),
             "cura_pending_removals": list(CuraRuntimeGate.objects.filter(removal_token__isnull=False).values_list("version", flat=True)) if request.user.is_superuser else [],
             "cura_preview_can_select": request.user.is_superuser and connected,
             "cura_preview_slice_allowed": bool(request.user.is_superuser and
@@ -213,6 +215,12 @@ def engine_operations(request):
             return JsonResponse({"error": "Invalid Cura removal selection."}, status=400)
         if action == "remove" and os.environ.get("MAKERVAULT_CURA_REMOVAL_ENABLED") != "1":
             return JsonResponse({"error": "Cura removal is disabled."}, status=403)
+        if action == "remove":
+            try:
+                if installer_request("GET", "/status").get("cura_removal_enabled") is not True:
+                    return JsonResponse({"error": "Installer removal is disabled."}, status=403)
+            except (EngineInstallerUnavailable, AttributeError, ValueError):
+                return JsonResponse({"error": "Installer removal capability unavailable."}, status=503)
         from .slicer_cura_removal import remove_version, reconcile_version
         from .slicer_cura_runtime import CuraRuntimeConflict
         try:
