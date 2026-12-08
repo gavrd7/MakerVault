@@ -1649,7 +1649,19 @@ export default function SlicerPrepareWorkspace({
     return () => observer.disconnect();
   }, []);
 
-  const settingsPanel = (
+  const settingsPanel = curaPreviewMode ? (
+    <aside id="slicer-prepare-settings" className="slicerPrepareSettings" aria-label="Signed Cura profiles">
+      <div className="slicerSettingsPanelHeader"><div><h4>Cura preview settings</h4>
+        <small>Profiles are read-only during preview.</small></div></div>
+      <div className="slicerProcessQuickSelect">
+        <strong>Quality</strong><span>{curaPreviewMode.qualityLabel}</span>
+        <strong>{curaDual ? "T0 material" : "Material"}</strong><span>{curaPreviewMode.materialLabel}</span>
+        {curaDual && <><strong>T1 material</strong><span>{curaPreviewMode.material2Label}</span></>}
+        <small>Edits for other slicer engines do not apply here.</small>
+        <button type="button" onClick={onChangeProfiles} disabled={busy}>Choose signed Cura profiles</button>
+      </div>
+    </aside>
+  ) : (
       <aside id="slicer-prepare-settings" className={"slicerPrepareSettings" + (settingsExpanded ? " slicerPrepareSettingsExpanded" : "")}
         style={!settingsExpanded && sceneHeight ? { maxHeight: sceneHeight + "px" } : undefined}
         aria-label="Process settings categories">
@@ -2325,7 +2337,7 @@ export default function SlicerPrepareWorkspace({
           Native profiles remain engine-specific.</p>
       </div>
       <button type="button" className="slicerChangeProfiles" onClick={onChangeProfiles}>
-        <SlicerUiIcon name="others" /> Change profiles
+        <SlicerUiIcon name="others" /> {curaPreviewMode ? "Change Cura profiles" : "Change profiles"}
       </button>
     </div>
     <nav className="slicerMobilePaneTabs" role="tablist" aria-label="Mobile slicer workspace">
@@ -2909,7 +2921,7 @@ export default function SlicerPrepareWorkspace({
           onPrimaryChange={onPrimaryChange} onFilesUploaded={onFilesUploaded}
           onManualColorChange={onManualColorChange} defaultColor={defaultColor}
           plate={plate} allowBundledArtwork={allowBundledArtwork} plateType={plateType} plateLabel={plateLabel}
-          printerLabel={selectedProfiles?.printer || printerDetails?.model || printerDetails?.name || ""}
+          printerLabel={curaPreviewMode?.printer || selectedProfiles?.printer || printerDetails?.model || printerDetails?.name || ""}
           onPlateLabelChange={onPlateLabelChange} canEdit={canEdit && !busy} toolMode={toolMode} selectedInstanceId={selectedId}
           autoOrientGoal={autoOrientGoal} autoOrientRequest={autoOrientRequest}
           splitRequest={splitRequest} solidRequest={solidRequest}
@@ -2924,7 +2936,7 @@ export default function SlicerPrepareWorkspace({
           onMeasureFinish={() => setMeasurementVisible(false)}
           onExitToolMode={() => setToolMode("select")} />}
       </div>
-      {settingsExpanded ? createPortal(
+      {settingsExpanded && !curaPreviewMode ? createPortal(
         <div className="slicerSettingsModalBackdrop" role="presentation"
           onMouseDown={event => {
             if (event.target === event.currentTarget) setSettingsExpanded(false);
@@ -3039,8 +3051,8 @@ export default function SlicerPrepareWorkspace({
               onChange={e => onCuraModelTool?.(item.instance_id,
                 e.target.value === "" ? undefined : Number(e.target.value))}>
               <option value="">Choose a tool</option>
-              <option value="0">T0 · {curaPreviewMode.material?.split("/").pop()}</option>
-              <option value="1">T1 · {curaPreviewMode.material2?.split("/").pop()}</option>
+              <option value="0">T0 · {curaPreviewMode.materialLabel || curaPreviewMode.material?.split("/").pop()}</option>
+              <option value="1">T1 · {curaPreviewMode.material2Label || curaPreviewMode.material2?.split("/").pop()}</option>
             </select>
           </label>)}
         </fieldset>}

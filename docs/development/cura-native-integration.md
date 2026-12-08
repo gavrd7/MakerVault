@@ -360,7 +360,10 @@ in Engine Manager and click **Use Cura for prepared plate**. The interactive
 bed switches to the verified Cura profile dimensions. Use the main **Slice
 Cura preview** button to preview the active plate, or **Exit Cura preview**
 to restore the normal engine controls. The original-STL action stays
-available separately for diagnosis.
+available separately for diagnosis. Prepare shows the exact signed Cura
+quality and materials; use **Change Cura profiles** to choose different
+profiles in Engine Manager. Edits to other engines’ presets are not applied
+to the Cura preview.
 
 The prepared lane sends up to 12 owned STL instances with distinct geometry.
 MakerVault bakes each model's current XY placement, rotation (including

@@ -180,7 +180,7 @@ test("model gizmos and profile switch are accessible without leaving Prepare", (
   assert.match(plate, /transform\.setRotationSnap/);
   assert.match(plate, /validPlacement\(candidate, current\)/);
   assert.match(workbench, /profileModal === "change"/);
-  assert.match(workbench, /onChangeProfiles=\{\(\) => setProfileModal\("change"\)\}/);
+  assert.match(workbench, /onChangeProfiles=\{\(\) => setProfileModal\(curaRecipe \? "engines" : "change"\)\}/);
   assert.match(scene, /SlicerUiIcon name=\{tool\.icon/);
 });
 
@@ -294,7 +294,7 @@ test("print settings scroll inside their own rail and expand into the same share
   const css = fs.readFileSync(path.resolve(root, "../styles.css"), "utf8");
   assert.match(scene, /createPortal/);
   assert.match(scene, /const settingsPanel =/);
-  assert.match(scene, /settingsExpanded \? createPortal/);
+  assert.match(scene, /settingsExpanded && !curaPreviewMode \? createPortal/);
   assert.match(scene, /: settingsPanel/);
   assert.match(scene, /aria-modal="true"/);
   assert.match(scene, /Expand settings/);

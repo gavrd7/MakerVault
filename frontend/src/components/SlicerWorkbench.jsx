@@ -2018,7 +2018,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       onResetProcessSettings={() => setProcessOverrides({})}
       selectedProfiles={{ printer: form.printer_preset, process: form.process_preset, filament: form.filament_preset,
         printer_id: form.printer_profile_id, process_id: form.process_profile_id, filament_id: form.filament_profile_id }}
-      onChangeProfiles={() => setProfileModal("change")}
+      onChangeProfiles={() => setProfileModal(curaRecipe ? "engines" : "change")}
       selectedPlateType={ORCA_PLATE_TYPES.find(([id]) => id === form.plate)?.[1] || "Native / profile default"}
       workerConfigured={workerConfigured && engines.some(engine => engine.key === form.engine && engine.available)}
       engineCapabilities={engines.find(item => item.key === form.engine)?.feature_capabilities?.[form.engine_version] || engines.find(item => item.key === form.engine)?.feature_capabilities?.default || {}}
@@ -2091,7 +2091,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       onSaveCustomProcessProfile={saveInteractiveProcessProfile}
       curaPreviewMode={curaRecipe ? {version: curaRecipe.version, printer: curaRecipe.printerLabel,
         tools: curaRecipe.bed.tools ?? 1, material: curaRecipe.material, material2: curaRecipe.material_2,
-        towerWidth: curaTowerWidth, towerEnabled: !!curaTower?.enabled} : null}
+        towerWidth: curaTowerWidth, towerEnabled: !!curaTower?.enabled,
+        qualityLabel: curaRecipe.qualityLabel, materialLabel: curaRecipe.materialLabel,
+        material2Label: curaRecipe.material2Label} : null}
       onCuraTowerToggle={toggleCuraTower}
       curaModelTools={curaModelTools}
       onCuraModelTool={(id, tool) => setCuraModelTools(current => ({...current, [id]: tool}))}
@@ -2426,9 +2428,13 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       <SlicerEngineManager engines={engines} onChanged={refreshEngineInstallation}
         curaPreviewSource={curaPreviewSource}
         onConfigureCuraPlate={recipe => {
+          const unchangedPrinter = curaRecipe?.machine === recipe.machine &&
+            curaRecipe?.version === recipe.version && curaRecipe?.bed.tools === recipe.bed.tools;
           setCuraRecipe(recipe);
-          setCuraModelTools({});
-          setCuraTowers({});
+          if (!unchangedPrinter) {
+            setCuraModelTools({});
+            setCuraTowers({});
+          }
           setError("");
           setNotice("");
           setProfileModal("");

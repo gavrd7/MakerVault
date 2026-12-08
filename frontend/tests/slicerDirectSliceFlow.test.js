@@ -191,3 +191,14 @@ test("dual Cura preview requires explicit current-model T0 and T1 assignments", 
   assert.match(scoped, /assignments.some\(row => row.tool !== 0 && row.tool !== 1\)/);
   assert.match(prepare, /!curaToolsReady/);
 });
+
+test("the Cura workspace shows the signed quality and routes profile changes to Engine Manager", () => {
+  const prepare = fs.readFileSync(path.join(root, "src/components/SlicerPrepareWorkspace.jsx"), "utf8");
+  const browser = fs.readFileSync(path.join(root, "src/components/CuraCandidateBrowser.jsx"), "utf8");
+  assert.match(prepare, /const settingsPanel = curaPreviewMode \? \(/);
+  assert.match(prepare, /aria-label="Signed Cura profiles"/);
+  assert.match(prepare, /curaPreviewMode.qualityLabel/);
+  assert.match(browser, /qualityLabel: quality.name \|\| quality.resource_path/);
+  assert.match(source, /onChangeProfiles=\{\(\) => setProfileModal\(curaRecipe \? "engines" : "change"\)/);
+  assert.match(source, /if \(!unchangedPrinter\) \{\s*setCuraModelTools\(\{\}\);/);
+});

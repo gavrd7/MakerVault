@@ -123,7 +123,12 @@ export default function CuraCandidateBrowser({refreshKey, previewAllowed, previe
             || !Array.isArray(result.bed?.size_mm) || result.bed.size_mm.length !== 2) {
           throw new Error("Could not verify Cura’s build volume.");
         }
-        if (!controller.signal.aborted) onConfigurePlate({...selection, bed: result.bed, printerLabel: selected.name});
+        if (!controller.signal.aborted) onConfigurePlate({
+          ...selection, bed: result.bed, printerLabel: selected.name,
+          qualityLabel: quality.name || quality.resource_path,
+          materialLabel: material.name || material.resource_path,
+          material2Label: dual ? material2.name || material2.resource_path : null,
+        });
         return;
       }
       const result = await apiFetch("/api/printing/slicer/cura-preview/", {
