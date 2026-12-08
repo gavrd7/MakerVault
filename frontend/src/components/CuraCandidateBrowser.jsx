@@ -181,6 +181,12 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
 
   const view = item => {
     if (kind !== "printers") return;
+    if (selected?.definition_id !== item.definition_id) {
+      // Quality and material compatibility must be reconsidered for the new machine.
+      setQuality(null);
+      setMaterial(null);
+      setMaterial2(null);
+    }
     setSelected(item);
     setMissingTexture(false);
   };
