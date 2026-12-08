@@ -1,4 +1,5 @@
 """Standard Cura SliceJob, private Library and printer admission regressions."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -126,23 +127,55 @@ class CuraJobTests(TestCase):
         self.assertIsNone(SliceJob.objects.get(pk=job_id).output_asset_id)
         worker.assert_not_called()
 
+    @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, dict(BED, tools=2)))
+    def test_dual_job_does_not_guess_tools_or_materials(self, plate):
+        selection = dict(SELECTION, machine="ultimaker_s5", material_2=SELECTION["material"])
+        parts = [self.item(self.asset, -45), self.item(self.make_asset(self.owner, "second.stl"), 45)]
+        assignments = [{"tool": index, "instance_id": part["instance_id"]} for index, part in enumerate(parts)]
+        cases = [
+            {"tool_assignments": assignments[:1]},
+            {"tool_assignments": [dict(assignments[0], tool=True), assignments[1]]},
+            {"tool_assignments": [assignments[0], dict(assignments[1], instance_id=str(uuid.uuid4()))]},
+            {"tool_assignments": assignments, "cura_selection": dict(selection, material_2=None)},
+        ]
+        for change in cases:
+            response = self.client.post(JOBS, self.payload(**{
+                "cura_selection": selection, "plate_objects": parts, **change,
+            }), content_type="application/json")
+            self.assertEqual(response.status_code, 400, response.content)
+        self.assertFalse(SliceJob.objects.exists())
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_s5_library_preview_retains_native_bytes_and_restores_coordinates(self):
+        material = "materials/generic_pla.xml.fdm_material"
+        selection = dict(SELECTION, machine="ultimaker_s5",
+                         quality="quality/ultimaker_s5/um_s5_global_Normal_Quality.inst.cfg",
+                         material=material, material_2=material)
+        self.native_roundtrip(selection, dual=True)
+        self.native_roundtrip(selection, dual=True, tower={"x": 55, "y": 60})
+
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_queue_and_library_with_in_process_worker_transport(self):
+        self.native_roundtrip(SELECTION)
+
+    def native_roundtrip(self, recipe, dual=False, tower=None):
         from slicer_worker import combined_service, cura_preview_service as worker
         from slicer_worker.cura_placed_plate import signed_cura_plate
         from slicer_worker.cura_version_store import read_qualified_cura_version
 
         store = Path(os.environ["MAKERVAULT_CURA_TEST_STORE"])
-        runtime, qualification = read_qualified_cura_version(store, SELECTION["version"])
+        runtime, qualification = read_qualified_cura_version(store, recipe["version"])
         receipt = qualification["source_receipt_sha256"]
-        plate = signed_cura_plate(runtime, SELECTION["version"], SELECTION["machine"], receipt=receipt)
+        plate = signed_cura_plate(runtime, recipe["version"], recipe["machine"], receipt=receipt)
+        native_output = []
 
-        def native_post(_url, *, json, **kwargs):
-            selection, digest, models = worker._decode(__import__("json").dumps(json).encode(), worker.MAX_MODEL_BYTES)
+        def native_post(_url, **kwargs):
+            selection, digest, models = worker._decode(json.dumps(kwargs["json"]).encode(), worker.MAX_MODEL_BYTES)
             reply = worker._slice(selection, digest, models)
+            native_output.append(base64.b64decode(reply["gcode"], validate=True))
             response = MagicMock(status_code=200)
             response.__enter__.return_value = response
-            response.iter_content.return_value = [__import__("json").dumps(reply).encode()]
+            response.iter_content.return_value = [json.dumps(reply).encode()]
             return response
 
         session = MagicMock()
@@ -156,7 +189,10 @@ class CuraJobTests(TestCase):
               patch.object(worker, "ENGINE_STORE", store.parent),
               patch("core.tasks.warm_gcode_preview_task.delay")):
             parts = [self.item(self.asset, -45), self.item(self.make_asset(self.owner, "second.stl"), 45)]
-            job_id = self.create_and_start(plate_objects=parts)
+            assignments = [{"tool": index, "instance_id": part["instance_id"]} for index, part in enumerate(parts)]
+            job_id = self.create_and_start(plate_objects=parts, cura_selection=recipe,
+                                           **({"tool_assignments": assignments[::-1]} if dual else {}),
+                                           **({"prime_tower": tower} if tower else {}))
             self.assertEqual(process_queued_job(job_id)["status"], "completed")
         asset = self.assert_library_roundtrip(job_id)
         self.assertEqual(asset.metadata["cura_source_receipt"], receipt)
@@ -164,3 +200,31 @@ class CuraJobTests(TestCase):
             generated = saved.read()
             self.assertIn(b";MESH:input", generated)
             self.assertIn(b";MESH:model_1", generated)
+        if dual:
+            self.assertEqual(generated, native_output[0])
+            if tower:
+                self.assertIn(b";TYPE:PRIME-TOWER", generated)
+                self.assertEqual(asset.metadata["cura_recipe"]["prime_tower"], tower)
+            self.assertEqual(asset.metadata["cura_visualisation"]["tool_offsets"], [[0, 0], [22, 0]])
+            url = f"/api/files/{asset.pk}/gcode/"
+            inspection = self.client.get(url + "inspect/").json()
+            self.assertIs(inspection["cura_offline"], True)
+            summary = inspection["analysis"]["slicer_preview"]
+            self.assertEqual(summary["signed_bed_size_mm"], [plate.width, plate.depth])
+            layer = summary["layers"][3]
+            exact = self.client.get(url + "layer/", {"z": layer}).json()
+            batch_url = url + "layers/"
+            batch_args = {"zs": layer, "overview": "1", "direct": "1"}
+            # Also reopen from cache: offsets must not be applied twice.
+            batch = self.client.get(batch_url, batch_args).json()["layers"][0]
+            cached = self.client.get(batch_url, batch_args).json()["layers"][0]
+            self.assertEqual(batch, cached)
+            for view in (summary, exact, batch):
+                for tool, x in ((0, plate.width / 2 - 45), (1, plate.width / 2 + 45)):
+                    walls = [r for r in view["segments"] if r[5] == "WALL-OUTER" and r[7] == tool]
+                    self.assertTrue(walls)
+                    self.assertTrue(all(abs(row[i] - x) < 13 for row in walls for i in (0, 2)))
+            revision = self.client.post(f"/api/files/{asset.pk}/versions/", {
+                "file": ContentFile(GCODE, name="edited.gcode"), "version": "edited",
+            })
+            self.assertEqual(revision.status_code, 409)

@@ -1115,7 +1115,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   }
 
   const curaQueuedSlice = !!curaRecipe?.bed.offline_queue_available &&
-    !(activePlate?.volumes || []).length && !curaTower?.enabled &&
+    !(activePlate?.volumes || []).length && (!curaTower?.enabled || curaRecipe.bed.tools === 2) &&
     plateObjects.every(item => !item.paint_asset_id &&
       !["colour_paint", "support_paint", "seam_paint", "fuzzy_skin_paint", "variable_layer_profile"]
         .some(key => item[key]?.regions?.length || item[key]?.bands?.length ||
@@ -1218,7 +1218,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         const {job} = await apiFetch("/api/printing/slicer/jobs/", {
           method: "POST",
           body: {engine: "cura", printer_id: form.printer_id,
-            cura_selection: {version, machine, quality, material}, plate_objects: printableModels},
+            cura_selection: {version, machine, quality, material, ...(dual ? {material_2} : {})},
+            plate_objects: printableModels, ...(dual ? {tool_assignments: assignments} : {}),
+            ...(curaTower?.enabled ? {prime_tower: curaTower.position} : {})},
         });
         setJobs(current => [job, ...current]);
         try {

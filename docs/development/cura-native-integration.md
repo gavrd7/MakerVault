@@ -605,3 +605,22 @@ cuts to overlapping and disjoint combinations, including 0%, 80% and
 100% densities: cavities stay empty, the intended infill changes and the
 untouched witness is preserved. This is Workbench preview evidence;
 mixes with painting and printable output remain separate.
+
+## Dual-tool private Cura jobs on S5
+
+The signed Cura 5.14.0 UltiMaker S5 is also qualified for the opt-in
+plain-plate SliceJob path. Choose two signed material profiles (the same
+profile may be used twice) and explicitly assign each saved STL to T0 or
+T1. A movable prime tower is also available on the signed S5 when both
+tools are used; the native worker independently verifies tower deposition.
+Painted/modified plates continue to use preview in this pass.
+
+The Library stores the exact audited native G-code and separately retains
+the signed bed dimensions and nozzle offsets. Model positions are restored
+in the shared visualiser, including reopen, precise layers and cached
+progressive batches; the original source and its digest are unchanged.
+These files remain owner-private and read-only, with printer upload and
+print start blocked. The opted-in test covers signed Ender-3 and S5
+two-model jobs, native routing, Library reopen and exact/cached layer paths
+in process; it does not establish physical printer or staged deployment
+qualification.

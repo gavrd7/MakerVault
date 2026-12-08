@@ -90,6 +90,7 @@ export default function GcodeViewerModal({ file, canEdit = false, onClose, onSav
   }
 
   const analysis = report?.analysis || {};
+  const offlineCura = report?.cura_offline === true;
   const bounds = analysis.bounds_mm || {};
   const startTemps=analysis.print_setup?.temperatures_c || {};
   const profileTemps=analysis.print_setup?.profile_temperatures_c || {};
@@ -145,14 +146,14 @@ export default function GcodeViewerModal({ file, canEdit = false, onClose, onSav
       <p className="slicerGcodeDetailRow"><strong>Linked model</strong><span> {report.linked_models?.length
         ? report.linked_models.map(link => <button key={link.revision_id} type="button" onClick={() => onOpenModel?.(link.model_id)} disabled={!onOpenModel}>{link.model_name} · revision {link.revision}</button>)
         : "Not linked"}</span></p>
-      {!embedded && <label>Check against a MakerVault printer
+      {!embedded && !offlineCura && <label>Check against a MakerVault printer
         <select value={printerId} onChange={e => choosePrinter(e.target.value)}>
           <option value="">Choose printer for advisory compatibility check</option>
           {(report.printers || []).map(printer => <option value={printer.id} key={printer.id}>{printer.name} · {printer.model}</option>)}
         </select>
       </label>}
-      {!embedded && checkingPrinter && <p>Checking explicit printer metadata…</p>}
-      {!embedded && printerCheck && <p role="status"><strong>{printerCheck.status === "mismatch" ? "Printer mismatch — block printing" : printerCheck.status === "metadata_match" ? "Printer metadata matches (not safety-verified)" : "Printer compatibility unknown — do not start"}:</strong> {printerCheck.reason}</p>}
+      {!embedded && !offlineCura && checkingPrinter && <p>Checking explicit printer metadata…</p>}
+      {!embedded && !offlineCura && printerCheck && <p role="status"><strong>{printerCheck.status === "mismatch" ? "Printer mismatch — block printing" : printerCheck.status === "metadata_match" ? "Printer metadata matches (not safety-verified)" : "Printer compatibility unknown — do not start"}:</strong> {printerCheck.reason}</p>}
       <p className="slicerGcodeDetailRow"><strong>Intended printer</strong><span>{analysis.printer_hints?.join(", ") || "Unknown — no verified printer metadata"}</span></p>
       {slicerGenerator && <p className="slicerGcodeDetailRow"><strong>Slicer</strong><span>{slicerGenerator}</span></p>}
       <p className="slicerGcodeDetailRow"><strong>Requested start temperatures</strong>
@@ -199,9 +200,10 @@ export default function GcodeViewerModal({ file, canEdit = false, onClose, onSav
       </section>}
       {(analysis.warnings || []).map((warning, i) => <div className="projectUploadHint" key={i}>{warning}</div>)}
       </div>
-      {mode === "visual" && embedded && analysis.slicer_preview
-        ? <SlicerGcodePreview fileId={file.id} preview={analysis.slicer_preview} bedSize={bedSize}
-            file={file} canEdit={canEdit} onSaved={onSaved}
+      {mode === "visual" && (embedded || offlineCura) && analysis.slicer_preview
+        ? <SlicerGcodePreview fileId={file.id} preview={analysis.slicer_preview}
+            bedSize={analysis.slicer_preview.signed_bed_size_mm || bedSize}
+            file={file} canEdit={canEdit && !offlineCura} onSaved={onSaved}
             startTemperatures={analysis.print_setup?.temperatures_c}
             profileTemperatures={analysis.print_setup?.profile_temperatures_c}
             filamentColours={Object.fromEntries((analysis.filaments?.requirements||[])
@@ -217,15 +219,16 @@ export default function GcodeViewerModal({ file, canEdit = false, onClose, onSav
           <button type="button" className={!fullSource ? "primary" : ""} onClick={() => setFullSource(false)}>Quick inspection</button>
           <button type="button" className={fullSource ? "primary" : ""} onClick={() => setFullSource(true)}>Complete G-code</button>
         </div>
-        {fullSource ? <GcodeFullSource fileId={file.id} /> : <textarea value={text} onChange={e => { setText(e.target.value); setEdited(true); setPrinterCheck(null); }} readOnly={!canEdit || report.preview_truncated} spellCheck={false} aria-label="G-code source" rows={17} style={{ width: "100%", fontFamily: "monospace", fontSize: 12 }} />}
+        {fullSource ? <GcodeFullSource fileId={file.id} /> : <textarea value={text} onChange={e => { setText(e.target.value); setEdited(true); setPrinterCheck(null); }} readOnly={!canEdit || offlineCura || report.preview_truncated} spellCheck={false} aria-label="G-code source" rows={17} style={{ width: "100%", fontFamily: "monospace", fontSize: 12 }} />}
         {!fullSource && report.preview_truncated && <p>This quick inspection is limited to the beginning of the file. Open <strong>Complete G-code</strong> to search, inspect, copy or download all lines. Editing remains disabled to protect the original.</p>}
-        {!fullSource && canEdit && !report.preview_truncated && <>
+        {!fullSource && canEdit && !offlineCura && !report.preview_truncated && <>
           <label>New file version<input value={version} onChange={e => setVersion(e.target.value)} placeholder="e.g. 1.1" /></label>
           <button type="button" disabled={!edited || !version.trim() || busy} onClick={saveRevision}>{busy ? "Saving…" : "Save as new file version"}</button>
           <small>Original G-code is retained. Always revalidate edited instructions before printing.</small>
         </>}
       </div>}
-      {!embedded && <div className="settingsCallout">
+      {offlineCura && <p role="status">Saved Cura slice for inspection. Printer upload and start are not qualified.</p>}
+      {!embedded && !offlineCura && <div className="settingsCallout">
         <strong>Send to printer</strong>
         <p>Use the selected printer to upload this original G-code file. Upload only is the default; starting a print requires separate confirmation and available printer capabilities.</p>
         {edited && <p>Unsaved editor changes will not be sent. Save a new file version and inspect it before sending.</p>}

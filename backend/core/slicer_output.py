@@ -84,7 +84,8 @@ def generated_slice_name(job):
     label = label[:56].rstrip(" ._") or "Model"
     return label + ".gcode"
 
-def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fallback=True):
+def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fallback=True,
+                          cura_visualisation=None):
     """Called by the approved worker dispatcher after a verified slice result.
 
     Idempotence: only an owned, running job with no existing output is accepted.
@@ -116,7 +117,13 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                 raw, None if prusa_offline or cura_offline else job.printer)
             if cura_offline:
                 from .slicer_cura_jobs import validate_cura_job
+                from .slicer_cura_library_preview import validate_visualisation
                 selection, provenance = validate_cura_job(job)
+                dual = "tools" in selection
+                if dual != (cura_visualisation is not None):
+                    raise SlicerOutputError("Cura dual-tool output lacks its signed visualisation data.")
+                if dual:
+                    validate_visualisation(cura_visualisation)
                 report["target_review"] = {
                     "status": "offline_native_only",
                     "reason": "No physical Cura printer or firmware approval.",
@@ -131,13 +138,16 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
             # previously validated, working printer toolpath.
             original_raw = raw
             thumbnail_sizes = ()
-            try:
-                enriched, candidate_sizes = add_gcode_thumbnails(raw, mesh_pngs=mesh_pngs, allow_path_fallback=allow_path_fallback)
-                if len(enriched) <= gcode_transport_budget():
-                    raw, thumbnail_sizes = enriched, candidate_sizes
-            except Exception:
-                # Optional image errors can never invalidate authenticated G-code.
-                raw = original_raw
+            # Cura carriage coordinates are not nozzle coordinates. Keep
+            # native bytes exact; a reopen restores offsets in view data only.
+            if not cura_offline or not dual:
+                try:
+                    enriched, candidate_sizes = add_gcode_thumbnails(raw, mesh_pngs=mesh_pngs, allow_path_fallback=allow_path_fallback)
+                    if len(enriched) <= gcode_transport_budget():
+                        raw, thumbnail_sizes = enriched, candidate_sizes
+                except Exception:
+                    # Optional image errors can never invalidate authenticated G-code.
+                    raw = original_raw
             ensure_storage_capacity(job.owner, len(raw))
             output_name = generated_slice_name(job)
             keep_in_library = (job.settings or {}).get("save_gcode_to_library") is True
@@ -172,7 +182,8 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                     "printer_id": str(job.printer_id),
                     "source_review": report.get("target_review", {}),
                     **({"cura_offline_native": True, "printer_submission_verified": False,
-                        "cura_recipe": selection, "cura_source_receipt": provenance["receipt"]}
+                        "cura_recipe": selection, "cura_source_receipt": provenance["receipt"],
+                        **({"cura_visualisation": cura_visualisation} if dual else {})}
                        if cura_offline else {}),
                     **({"prusa_offline_native": True, "printer_submission_verified": False}
                        if prusa_offline else {}),

@@ -235,24 +235,12 @@ def _apply_dual_preview_evidence(preview, data, tools):
 
 
 def _normalize_cura_tool_offsets(preview, offsets):
-    if (not isinstance(offsets, list) or len(offsets) != 2
-            or any(not isinstance(offset, list) or len(offset) != 2 or any(
-                type(coord) not in (int, float) or not math.isfinite(coord) or abs(coord) > 100
-                for coord in offset) for offset in offsets)):
-        raise ValueError("Cura preview lacks verified nozzle offsets.")
-    # Visualise the model-space paths, not the carriage coordinates with the
-    # signed nozzle offsets subtracted. Raw G-code never leaves this endpoint.
-    for segment in preview["segments"]:
-        tool = segment[7]
-        if tool is None:
-            # Nothing before the first explicit tool command contributes to
-            # verified native model walls.
-            continue
-        if type(tool) is not int or tool not in (0, 1):
-            raise ValueError("The Cura preview used an unexpected tool.")
-        dx, dy = offsets[tool]
-        for index, adjustment in enumerate((dx, dy, dx, dy)):
-            segment[index] = round(segment[index] + adjustment, 3)
+    from .slicer_cura_library_preview import orient_layer, validate_tool_offsets
+
+    # The same transform serves an immediate preview and a later Library
+    # reopen. Native carriage-coordinate G-code is never modified.
+    oriented = orient_layer(preview, validate_tool_offsets(offsets))
+    preview["segments"] = oriented["segments"]
 
 
 class CuraPlateRejected(ValueError):
@@ -368,7 +356,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     if _return_gcode:
         if not preview["segment_count"]:
             raise ValueError("Cura returned no printable paths.")
-        return gcode
+        return (gcode, data["placed_tool_offsets"]) if dual else gcode
     return preview
 
 

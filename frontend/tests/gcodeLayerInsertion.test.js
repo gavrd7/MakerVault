@@ -51,7 +51,7 @@ test("existing slicer visualiser exposes layer editing without printer submissio
   assert.match(view, /Add G-code at selected layer/);
   assert.match(view, /nextZ=\{layers\[currentLayer \+ 1\]\}/);
   assert.match(view, /<GcodeLayerInsert/);
-  assert.match(modal, /canEdit=\{canEdit\}/);
+  assert.match(modal, /canEdit=\{canEdit && !offlineCura\}/);
   assert.match(workbench, /canEdit=\{canPrepare\} onSaved=\{refresh\}/);
   const dialog = fs.readFileSync(path.join(root, "GcodeLayerInsert.jsx"), "utf8");
   assert.match(dialog, /Save as new G-code version/);
@@ -59,4 +59,11 @@ test("existing slicer visualiser exposes layer editing without printer submissio
   assert.match(dialog, /gcode\/source\//);
   assert.match(dialog, /versions\//);
   assert.doesNotMatch(dialog, /\/printing\/.*submit/);
+});
+
+test("offline Cura reopens in the nozzle-space viewer and cannot be edited or sent", () => {
+  assert.match(modal, /const offlineCura = report\?\.cura_offline === true/);
+  assert.match(modal, /bedSize=\{analysis\.slicer_preview\.signed_bed_size_mm \|\| bedSize\}/);
+  assert.match(modal, /!embedded && !offlineCura && <div className="settingsCallout">/);
+  assert.match(modal, /Printer upload and start are not qualified/);
 });
