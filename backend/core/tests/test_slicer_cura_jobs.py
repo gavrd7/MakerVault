@@ -400,7 +400,7 @@ class CuraJobTests(TestCase):
         for changes in ({"printer_id": str(self.other_printer.pk)},
                         {"plate_objects": [self.item(self.other_asset, 0)]},
                         {"plate_objects": [transformed]}, {"brush": {"mode": "colour"}},
-                        {"cura_selection": dict(SELECTION, machine="ultimaker_s5")}):
+                        {"cura_selection": dict(SELECTION, material_2=SELECTION["material"])}):
             with self.subTest(changes=changes):
                 response = self.client.post(JOBS, self.payload(**changes), content_type="application/json")
                 self.assertEqual(response.status_code, 400, response.content)
@@ -408,6 +408,22 @@ class CuraJobTests(TestCase):
             response = self.client.post(JOBS, self.payload(), content_type="application/json")
         self.assertEqual(response.status_code, 400)
         self.assertFalse(SliceJob.objects.exists())
+
+    @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, BED))
+    def test_standard_draft_uses_signed_placement_not_manufacturer_allowlist(self, plate):
+        for machine in ("anycubic_kobra", "snapmaker2_A250", "gmax15plus"):
+            with self.subTest(machine=machine):
+                recipe = dict(SELECTION, machine=machine)
+                response = self.client.post(JOBS, self.payload(cura_selection=recipe),
+                                            content_type="application/json")
+                self.assertEqual(response.status_code, 201, response.content)
+                self.assertTrue(SliceJob.objects.filter(printer_preset=machine).exists())
+                plate.assert_called_with({"version": recipe["version"], "machine": machine})
+        plate.side_effect = ValueError("Unsupported signed placement")
+        response = self.client.post(JOBS, self.payload(cura_selection=dict(
+            SELECTION, machine="unsupported_machine")), content_type="application/json")
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertFalse(SliceJob.objects.filter(printer_preset="unsupported_machine").exists())
 
     @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, BED))
     @patch("core.slicer_cura_preview_api._preview_on_worker")
