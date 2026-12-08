@@ -73,6 +73,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     brush_mode = None
     has_infill_modifier = _placed_infill is not None
     has_volumes = bool(_placed_cutters) or has_infill_modifier
+    seam_infill = (_placed_brush is not None and has_infill_modifier and not _placed_cutters
+                   and not _placed_colour)
     if has_volumes and (
             _placed_models is None or extruder_count != 1
             or mesh_settings or _placed_tower is not None or prime_tower or supports or fuzzy_skin
@@ -81,7 +83,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     if _placed_colour and _placed_brush is None:
         raise WorkerError("Cura colour preview needs a generated brush atlas.")
     if _placed_brush is not None and (
-            _placed_models is None or has_volumes or extruder_count != (2 if _placed_colour else 1) or mesh_settings
+            _placed_models is None or (has_volumes and not seam_infill)
+            or extruder_count != (2 if _placed_colour else 1) or mesh_settings
             or (_placed_tower is not None and not _placed_colour) or prime_tower or supports is not None
             or fuzzy_skin or adaptive_layers):
         raise WorkerError("Cura brush preview needs one model without other mesh effects.")
@@ -143,6 +146,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 raise WorkerError("Cura brush preview is not qualified for this signed configuration.")
             uv, png, auto_supports = _placed_brush
             brush_mode = validate_cura_brush_pair(_placed_models[0], uv, png, colour=_placed_colour)
+            if seam_infill and (not plate.seam_infill_qualified or brush_mode != "seam" or auto_supports):
+                raise WorkerError("Only seam paint is qualified with a Cura infill modifier.")
             if brush_mode == "extruder+support" and (
                     not plate.colour_support_qualified or _placed_tower is not None
                     or material_paths[0] != material_paths[1]):

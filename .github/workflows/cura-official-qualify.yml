@@ -286,7 +286,7 @@ jobs:
           PY
           # Assert that the real native tests cannot silently skip.
           test -s "$MAKERVAULT_CURA_TEST_STORE/$CURA_VERSION/qualification.json"
-          timeout 300s "$py" backend/manage.py test core.tests.test_slicer_cura_jobs --verbosity 2 \
+          timeout 420s "$py" backend/manage.py test core.tests.test_slicer_cura_jobs --verbosity 2 \
             2>&1 | tee /tmp/mv-cura/native-cura-library-tests.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-library-tests.txt
       - name: Verify native negative-volume subtraction in the Workbench preview

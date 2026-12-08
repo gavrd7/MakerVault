@@ -12,7 +12,7 @@ from backend.core.slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_REQUEST_BYTES,
     BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES,
-    MIXED_VOLUME_PLACED_SCOPE, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256,
+    MIXED_VOLUME_PLACED_SCOPE, SEAM_INFILL_PLACED_SCOPE, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256,
     dual_model_tools, preview_infill_density, preview_selection, preview_tower_position,
 )
 
@@ -42,11 +42,11 @@ def _decode(raw, model_limit):
     scope = request.get("scope")
     dual = scope == DUAL_PLACED_SCOPE
     negative = scope in (CUTTER_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE)
-    infill = scope in (INFILL_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE)
+    infill = scope in (INFILL_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE, SEAM_INFILL_PLACED_SCOPE)
     colour = scope == COLOUR_PLACED_SCOPE
-    brush = scope in (BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE)
+    brush = scope in (BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, SEAM_INFILL_PLACED_SCOPE)
     placed = scope in (PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE, INFILL_PLACED_SCOPE,
-                       BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE)
+                       BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE, SEAM_INFILL_PLACED_SCOPE)
     fields = {"models", "material_2", "tools"} if dual else {"models"} if placed else {"model"}
     if negative:
         fields.add("cutters")
@@ -59,7 +59,7 @@ def _decode(raw, model_limit):
     if (dual or colour) and "prime_tower" in request:
         fields.add("prime_tower")
     if (scope not in (PREVIEW_SCOPE, PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE,
-                      INFILL_PLACED_SCOPE, BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE)
+                      INFILL_PLACED_SCOPE, BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE, SEAM_INFILL_PLACED_SCOPE)
             or set(request) != common | fields or ((dual or colour) and request["material_2"] is None)):
         raise ValueError("Invalid Cura preview request scope.")
     selection = preview_selection(*(request[key] for key in ("version", "machine", "quality", "material")),
@@ -109,6 +109,7 @@ def _decode(raw, model_limit):
         if (len(models) != 1 or not isinstance(paint, dict)
                 or set(paint) not in ({"uv", "png"}, {"uv", "png", "auto_supports"})
                 or type(paint.get("auto_supports", False)) is not bool
+                or (scope == SEAM_INFILL_PLACED_SCOPE and paint.get("auto_supports"))
                 or (colour and "auto_supports" in paint
                     and ("prime_tower" in request or selection["material"] != selection["material_2"]))):
             raise ValueError("Cura brush preview needs one model with a UV and PNG pair.")
@@ -178,7 +179,8 @@ def _slice(selection, receipt, stl):
                 or report["source_receipt_sha256"] != receipt or report["candidate_only"] is not True):
             raise WorkerError("Cura preview output exceeded its budget or lost source provenance.")
         return {
-            "scope": (COLOUR_PLACED_SCOPE if colour else BRUSH_PLACED_SCOPE if brush is not None
+            "scope": (SEAM_INFILL_PLACED_SCOPE if brush is not None and infill is not None
+                      else COLOUR_PLACED_SCOPE if colour else BRUSH_PLACED_SCOPE if brush is not None
                       else MIXED_VOLUME_PLACED_SCOPE if cutters and infill is not None
                       else CUTTER_PLACED_SCOPE if cutters
                       else INFILL_PLACED_SCOPE if infill is not None

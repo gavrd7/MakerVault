@@ -2974,7 +2974,7 @@ export default function SlicerPrepareWorkspace({
         {objects.some(item => (item.seam_paint?.regions || []).length > 0) &&
           engineCapabilities.seam_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
-            {curaPreviewMode ? "Cura preview can combine seam and support brushes on one model without colour, fuzzy paint or modifiers." :
+            {curaPreviewMode ? "Cura can combine seam and support brushes on one model without colour, fuzzy paint or modifiers. Seam alone can also use one infill box on qualified profiles." :
               activeEngine==="snapmakerorca"
               ? "Paint seam enforcers or blockers on an upright, unscaled model. MakerVault checks the perimeter starts against the painted regions after slicing."
               : "Seam painting is an experimental offline native test. For Creality 7.3.x use one upright, unscaled colour-painted CFS model with two assigned filaments. Verify extrusion starts follow painted enforcer/blocker regions; generated G-code is not print-approved."}

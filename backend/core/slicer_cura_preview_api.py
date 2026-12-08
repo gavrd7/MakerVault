@@ -16,7 +16,7 @@ from .slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_RESPONSE_BYTES,
     BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, PLACED_SCOPE,
-    MIXED_VOLUME_PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256,
+    MIXED_VOLUME_PLACED_SCOPE, SEAM_INFILL_PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, preview_machine, preview_selection, preview_tower_position,
 )
 from .slicer_engine_installer_client import installer_request
@@ -61,9 +61,11 @@ def _approved_plate(identity):
             or not {"size_mm", "height_mm", "center_origin"} <= set(bed)
             or set(bed) - {"size_mm", "height_mm", "center_origin", "exclusion_rects_mm"} - (
                 {"tools", "tower_width_mm", "colour_brush", "colour_tower", "colour_support"} if "tools" in bed
-                else {"negative_cutter_limit", "infill_modifier", "brush_modes"}
+                else {"negative_cutter_limit", "infill_modifier", "brush_modes", "seam_infill"}
             )
             or ("brush_modes" in bed and bed["brush_modes"] != ["seam", "support"])
+            or ("seam_infill" in bed and (bed["seam_infill"] is not True
+                    or bed.get("infill_modifier") is not True or "seam" not in bed.get("brush_modes", ())))
             or ("colour_brush" in bed and bed["colour_brush"] is not True)
             or ("colour_support" in bed and (bed["colour_support"] is not True
                                               or bed.get("colour_brush") is not True))
@@ -277,15 +279,22 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     if infill is not None and (not placed or dual or len(raw) != 1):
         raise ValueError("Cura infill modifiers require one prepared single-tool model.")
     colour = brush is not None and brush[2].startswith("extruder")
-    if brush is not None and (cutters or infill is not None or not placed or dual or len(raw) != 1
-                              or colour != ("material_2" in selection)):
-        raise ValueError("Cura brush preview requires one prepared model without other volumes.")
-    scope = (COLOUR_PLACED_SCOPE if colour else BRUSH_PLACED_SCOPE if brush is not None
+    seam_infill = brush is not None and infill is not None
+    if brush is not None and (cutters or not placed or dual or len(raw) != 1
+                              or colour != ("material_2" in selection)
+                              or (seam_infill and (brush[2] != "seam" or brush[3]))):
+        raise ValueError("Cura brush preview only combines seam paint with one infill modifier.")
+    scope = (SEAM_INFILL_PLACED_SCOPE if seam_infill
+             else COLOUR_PLACED_SCOPE if colour else BRUSH_PLACED_SCOPE if brush is not None
              else MIXED_VOLUME_PLACED_SCOPE if cutters and infill is not None
              else CUTTER_PLACED_SCOPE if cutters
              else INFILL_PLACED_SCOPE if infill is not None
              else DUAL_PLACED_SCOPE if dual else PLACED_SCOPE if placed else PREVIEW_SCOPE)
-    extra = brush[:2] if brush is not None else (*cutters, infill[0]) if infill is not None else cutters
+    extra = tuple(cutters)
+    if infill is not None:
+        extra += (infill[0],)
+    if brush is not None:
+        extra += brush[:2]
     if brush is not None and (not 0 < len(brush[0]) <= MAX_CURA_BRUSH_UV or not 0 < len(brush[1]) <= MAX_CURA_BRUSH_PNG):
         raise ValueError("The Cura brush preview exceeds its sidecar budget.")
     if placed and (not 1 <= len(raw) <= MAX_PLATE_MODELS or sum(map(len, (*raw, *extra))) > MAX_MODEL_BYTES):
@@ -420,6 +429,7 @@ def cura_slice_preview(request):
                 fields | {"plate_objects", "negative_volumes", "infill_volume"},
                 fields | {"plate_objects", "negative_volumes"},
                 fields | {"plate_objects", "infill_volume"}, fields | {"plate_objects", "brush"},
+                fields | {"plate_objects", "brush", "infill_volume"},
                 fields | {"plate_objects", "brush", "material_2"},
                 fields | {"plate_objects", "brush", "material_2", "prime_tower"},
                 fields | {"plate_objects", "material_2", "tool_assignments"},
@@ -450,6 +460,10 @@ def cura_slice_preview(request):
                         raise ValueError("This Cura printer or brush combination does not qualify for a prime tower.")
                     selection["prime_tower"] = preview_tower_position(values["prime_tower"])
                 if "brush" in values:
+                    if "infill_volume" in values and (
+                            bed.get("seam_infill") is not True or not isinstance(values["brush"], dict)
+                            or values["brush"].get("mode") != "seam"):
+                        raise ValueError("Only seam paint with one infill modifier is qualified on this Cura profile.")
                     raw, brush = _prepared_brush(
                         request.user, values["plate_objects"], bed, values["brush"], colour=colour,
                     )

@@ -624,8 +624,23 @@ cuts to overlapping and disjoint combinations, including 0%, 80% and
 untouched witness is preserved. Signed queue-to-Library tests also compare
 a cutter-only control to an overlapping cutter and 80% infill modifier
 on both printers. Reopened private G-code retains the empty cavity and
-changed local infill. Mixes with painting and printer submission remain
-unqualified.
+changed local infill. Combining cutters with painting remains unqualified.
+
+## Seam painting with one regional infill box
+
+The signed Cura 5.14.0 Ender-3 and Ender-3 V2 Neo can combine seam paint on
+one saved STL with one world-space box that overrides sparse infill density.
+The Workbench supports this in the signed preview and in the opt-in normal
+slice queue. The app binds the owned mask, prepared mesh, modifier geometry
+and density to the same signed receipt; the worker accepts the separate
+sidecar and infill mesh only for the qualified combination.
+
+The native queue regression flips the seam, compares inherited infill to
+0%, 80% and 100% overrides, checks an untouched interior region, and
+reopens the private G-code. The verified case leaves shell/skin counts
+unchanged and generates no support. Support or colour paint, automatic
+supports, negative cutters and other regional overrides are not part of
+this qualification. Printer submission remains blocked.
 
 ## Dual-tool private Cura jobs on S5
 

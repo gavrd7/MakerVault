@@ -221,12 +221,23 @@ test("qualified Cura brush preview stores masks and keeps automatic supports loc
   const scoped = source.slice(source.indexOf("async function slicePreparedCura"), source.indexOf("async function saveDraft"));
   assert.match(scoped, /brushModes.every\(mode => curaRecipe.bed.brush_modes\?\.includes\(mode\)\)/);
   assert.match(scoped, /const brushMode = colourSupport \? "colour\+support" : brushModes.join\("\+"\)/);
-  assert.match(scoped, /separatePaintedPlates\(\[\{objects: plateObjects\}\], \{force: true\}\)/);
+  assert.match(scoped, /separatePaintedPlates\(\[\{objects: models\}\], \{force: true\}\)/);
+  assert.match(scoped, /const models = volumes.length \? plateObjects.map\(\(\{modifier_volumes, \.\.\.model\}\) => model\)/);
   assert.match(scoped, /auto_supports: brushModes.includes\("support"\) && !!curaAutoSupports\[activePlateId\]/);
   assert.match(prepare, /Generate automatic supports as well/);
   assert.doesNotMatch(scoped.slice(scoped.indexOf('const result = await apiFetch("/api/printing/slicer/cura-preview/"')), /output_asset/);
 });
 
+
+test("Cura exposes seam with one qualified infill modifier", () => {
+  const scoped = source.slice(source.indexOf("const curaSeamInfill"), source.indexOf("async function saveDraft"));
+  assert.match(scoped, /bed.seam_infill === true && curaVolumesFitScope/);
+  assert.match(scoped, /curaVolumes.length === 1 && !!curaInfillVolume && activeCuraSingleBrushes.join\("\+"\) === "seam"/);
+  assert.match(scoped, /!curaVolumes.length \|\| curaSeamInfill/);
+  assert.match(scoped, /brushMode === "seam" && curaSeamInfill/);
+  assert.match(scoped, /plate_volumes: volumes/);
+  assert.match(scoped, /infill_volume: infillVolume/);
+});
 
 test("Cura explains unsupported regional wall loops and selective fuzzy painting", () => {
   const scoped = source.slice(source.indexOf("async function slicePreparedCura"), source.indexOf("async function saveDraft"));

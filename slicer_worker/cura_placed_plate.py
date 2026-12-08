@@ -46,6 +46,7 @@ class CuraPlate:
     colour_qualified: bool = False
     colour_tower_qualified: bool = False
     colour_support_qualified: bool = False
+    seam_infill_qualified: bool = False
 
     def public(self):
         # Use the same conservative bounds as placement admission. Only the
@@ -63,6 +64,7 @@ class CuraPlate:
                 **({"negative_cutter_limit": MAX_CURA_CUTTERS} if self.cutters_qualified else {}),
                 **({"infill_modifier": True} if self.infill_qualified else {}),
                 **({"brush_modes": ["seam", "support"]} if self.brush_qualified else {}),
+                **({"seam_infill": True} if self.seam_infill_qualified else {}),
                 **({"colour_brush": True} if self.colour_qualified else {}),
                 **({"colour_tower": True} if self.colour_tower_qualified else {}),
                 **({"colour_support": True} if self.colour_support_qualified else {})}
@@ -209,7 +211,9 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
     return CuraPlate(width, depth, height, centre_origin, exclusions, tool_count,
                      offsets, tower_qualified, cutters_qualified, infill_qualified, brush_qualified,
                      colour_qualified, colour_tower,
-                     colour_qualified and version == "5.14.0" and machine == "ultimaker_s5")
+                     colour_qualified and version == "5.14.0" and machine == "ultimaker_s5",
+                     brush_qualified and infill_qualified and version == "5.14.0"
+                     and machine in ("creality_ender3", "creality_ender3v2neo"))
 
 
 def native_placed_stl(plate, raw, *, remaining_faces=_MAX_FACES, xy_bounds=None,

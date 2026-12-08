@@ -1149,8 +1149,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const otherCuraAnnotations = ["colour_paint", "fuzzy_skin_paint", "variable_layer_profile"];
   const activeCuraSingleBrushes = ["seam", "support"].filter(mode =>
     plateObjects.some(item => hasCuraAnnotation(item, mode + "_paint")));
+  const curaSeamInfill = curaRecipe?.bed.seam_infill === true && curaVolumesFitScope &&
+    curaVolumes.length === 1 && !!curaInfillVolume && activeCuraSingleBrushes.join("+") === "seam";
   const curaQueuedBrush = activeCuraSingleBrushes.length > 0 && plateObjects.length === 1 &&
-    (curaRecipe?.bed.tools ?? 1) === 1 && !curaVolumes.length && !curaTower?.enabled &&
+    (curaRecipe?.bed.tools ?? 1) === 1 && (!curaVolumes.length || curaSeamInfill) && !curaTower?.enabled &&
     !otherCuraAnnotations.some(key => hasCuraAnnotation(plateObjects[0], key)) &&
     activeCuraSingleBrushes.every(mode => curaRecipe?.bed.brush_modes?.includes(mode) &&
       plateObjects[0][mode + "_paint"]?.regions?.length);
@@ -1195,9 +1197,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     const qualifiedBrush = colourBrush
       ? curaRecipe.bed.colour_brush && (brushMode === "colour" || (colourSupport && curaRecipe.bed.colour_support))
       : brushModes.every(mode => curaRecipe.bed.brush_modes?.includes(mode));
-    if (brushMode && (plateObjects.length !== 1 || volumes.length || !qualifiedBrush ||
+    if (brushMode && (plateObjects.length !== 1 || (volumes.length && !(brushMode === "seam" && curaSeamInfill)) || !qualifiedBrush ||
         !brushModes.every(mode => plateObjects[0][mode + "_paint"]?.regions?.length))) {
-      setError("This combination of Cura brushes isn't qualified for the selected printer. Use one model with saved brush regions and no modifiers.");
+      setError("This Cura combination isn't qualified for the selected printer. Use one model; only seam paint can be combined with a qualified infill box.");
       return;
     }
     if (colourSupport && (curaRecipe.material !== curaRecipe.material_2 || curaTower?.enabled)) {
@@ -1251,9 +1253,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       const brush = brushMode ? {mode: brushMode,
         auto_supports: brushModes.includes("support") && !!curaAutoSupports[activePlateId],
         ...(colourBrush ? {swatches} : {})} : null;
+      const models = volumes.length ? plateObjects.map(({modifier_volumes, ...model}) => model) : plateObjects;
       const printableModels = brushMode
-        ? (await separatePaintedPlates([{objects: plateObjects}], {force: true}))[0].objects
-        : volumes.length ? plateObjects.map(({modifier_volumes, ...model}) => model) : plateObjects;
+        ? (await separatePaintedPlates([{objects: models}], {force: true}))[0].objects
+        : models;
       if (curaQueuedSlice) {
         if (!form.printer_id) throw new Error("Choose an owned printer for the private Cura Library record.");
         const {job} = await apiFetch("/api/printing/slicer/jobs/", {
