@@ -219,6 +219,24 @@ class CuraPreviewTransportTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 preview._decode(json.dumps(dict(wire, **bad)).encode(), 3 * len(STL))
 
+    def test_seam_mixed_scope_requires_both_modifiers_and_no_automatic_support(self):
+        wire = {key: value for key, value in WIRE.items() if key != "model"}
+        pair = base64.b64encode(b"sample").decode()
+        wire.update(scope=preview.SEAM_MIXED_PLACED_SCOPE, models=[WIRE["model"]],
+                    cutters=[WIRE["model"]], infill={"model": WIRE["model"], "density": 80},
+                    brush={"uv": pair, "png": pair})
+        limit = 3 * len(STL) + 12
+        selection, _, models = preview._decode(json.dumps(wire).encode(), limit)
+        self.assertEqual((models, selection["_cutters"], selection["_infill"]),
+                         ((STL,), (STL,), (STL, 80)))
+        with self.assertRaises(ValueError):
+            preview._decode(json.dumps(wire).encode(), limit - 1)
+        for field in ("cutters", "infill", "brush"):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                preview._decode(json.dumps({k: v for k, v in wire.items() if k != field}).encode(), limit)
+        with self.assertRaises(ValueError):
+            preview._decode(json.dumps(dict(wire, brush=dict(wire["brush"], auto_supports=True))).encode(), limit)
+
     def test_seam_cutter_scope_requires_exact_models_and_no_other_effects(self):
         wire = {key: value for key, value in WIRE.items() if key != "model"}
         pair = base64.b64encode(b"sample").decode()

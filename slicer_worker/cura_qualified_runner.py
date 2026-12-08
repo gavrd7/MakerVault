@@ -76,7 +76,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     brush_infill = (_placed_brush is not None and has_infill_modifier and not _placed_cutters
                     and not _placed_colour)
     seam_cutters = (_placed_brush is not None and bool(_placed_cutters)
-                    and not has_infill_modifier and not _placed_colour)
+                    and not _placed_colour)
     if _expected_infill_brush is not None and not brush_infill:
         raise WorkerError("The Cura infill brush is missing its native modifier.")
     if has_volumes and (
@@ -150,7 +150,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 raise WorkerError("Cura brush preview is not qualified for this signed configuration.")
             uv, png, auto_supports = _placed_brush
             brush_mode = validate_cura_brush_pair(_placed_models[0], uv, png, colour=_placed_colour)
-            if seam_cutters and (not plate.seam_cutters_qualified or brush_mode != "seam" or auto_supports):
+            if seam_cutters and (not plate.seam_cutters_qualified or brush_mode != "seam" or auto_supports
+                    or (has_infill_modifier and not plate.seam_cutters_infill_qualified)):
                 raise WorkerError("Only seam paint is qualified with Cura negative cutters.")
             if brush_infill:
                 qualified_modes = {

@@ -1154,8 +1154,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       ((activeCuraSingleBrushes[0] === "seam" && curaRecipe?.bed.seam_infill === true) ||
        (activeCuraSingleBrushes[0] === "support" && curaRecipe?.bed.support_infill === true))) ||
      (activeCuraSingleBrushes.length === 2 && curaRecipe?.bed.seam_support_infill === true));
-  const curaSeamCutters = curaRecipe?.bed.seam_cutters === true && curaVolumesFitScope &&
-    curaVolumes.length > 0 && curaNegativeVolumes.length === curaVolumes.length &&
+  const curaSeamCutters = curaVolumesFitScope && curaNegativeVolumes.length > 0 &&
+    (curaInfillVolume ? curaRecipe?.bed.seam_cutters_infill === true : curaRecipe?.bed.seam_cutters === true) &&
     activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes[0] === "seam";
   const curaQueuedBrush = activeCuraSingleBrushes.length > 0 && plateObjects.length === 1 &&
     (curaRecipe?.bed.tools ?? 1) === 1 && (!curaVolumes.length || curaBrushInfill || curaSeamCutters) && !curaTower?.enabled &&

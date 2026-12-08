@@ -30,7 +30,9 @@ _BRUSH_INFILL_SCOPES = {
     "seam+support": _SEAM_SUPPORT_INFILL_SCOPE,
 }
 _SEAM_CUTTER_SCOPE = "cura-offline-seam-negative-job-v1"
-_BRUSH_VOLUME_SCOPES = (_SEAM_CUTTER_SCOPE, *_BRUSH_INFILL_SCOPES.values())
+_SEAM_MIXED_SCOPE = "cura-offline-seam-negative-infill-job-v1"
+_SEAM_CUTTER_SCOPES = (_SEAM_CUTTER_SCOPE, _SEAM_MIXED_SCOPE)
+_BRUSH_VOLUME_SCOPES = (*_SEAM_CUTTER_SCOPES, *_BRUSH_INFILL_SCOPES.values())
 _SINGLE_BRUSH_MODES = ("seam", "support", "seam+support")
 _COLOUR_BRUSH_MODES = ("colour", "colour+support")
 
@@ -155,6 +157,9 @@ def create_cura_draft(user, data):
         mode = intent["mode"]
         if set(modifiers) == {"cutters"} and mode == "seam" and bed.get("seam_cutters") is True:
             scope = _SEAM_CUTTER_SCOPE
+        elif (set(modifiers) == {"cutters", "infill"} and mode == "seam"
+              and bed.get("seam_cutters_infill") is True):
+            scope = _SEAM_MIXED_SCOPE
         elif set(modifiers) == {"infill"} and infill_brush_qualified(bed, mode):
             scope = _BRUSH_INFILL_SCOPES[mode]
         else:
@@ -230,9 +235,12 @@ def validate_cura_job(job):
         if mixed:
             volumes = settings["plate_volumes"]
             mode = private["brush"]["mode"]
-            if private["scope"] == _SEAM_CUTTER_SCOPE:
-                valid = (mode == "seam" and 1 <= len(volumes) <= MAX_CURA_CUTTERS
-                         and all(isinstance(v, dict) and v.get("kind") == "negative" for v in volumes))
+            if private["scope"] in _SEAM_CUTTER_SCOPES:
+                negative_count = sum(isinstance(v, dict) and v.get("kind") == "negative" for v in volumes)
+                modifier_count = sum(isinstance(v, dict) and v.get("kind") == "modifier" for v in volumes)
+                valid = (mode == "seam" and 1 <= negative_count <= MAX_CURA_CUTTERS
+                         and modifier_count == int(private["scope"] == _SEAM_MIXED_SCOPE)
+                         and len(volumes) == negative_count + modifier_count)
             else:
                 valid = (_BRUSH_INFILL_SCOPES.get(mode) == private["scope"] and len(volumes) == 1
                          and isinstance(volumes[0], dict) and volumes[0].get("kind") == "modifier")
@@ -272,9 +280,10 @@ def execute_cura_job(job):
     modifiers = {}
     mixed = private["scope"] in _BRUSH_VOLUME_SCOPES
     if mixed or private["scope"] == _BRUSH_SCOPE:
-        if private["scope"] == _SEAM_CUTTER_SCOPE:
-            if bed.get("seam_cutters") is not True:
-                raise ValueError("This signed Cura runtime no longer qualifies for seam painting with cutters.")
+        if private["scope"] in _SEAM_CUTTER_SCOPES:
+            capability = "seam_cutters_infill" if private["scope"] == _SEAM_MIXED_SCOPE else "seam_cutters"
+            if bed.get(capability) is not True:
+                raise ValueError("This signed Cura runtime no longer qualifies for these seam painting modifiers.")
         elif mixed and not infill_brush_qualified(bed, private["brush"]["mode"]):
             raise ValueError("This signed Cura runtime no longer qualifies for painting with infill.")
         if dual:
@@ -291,7 +300,9 @@ def execute_cura_job(job):
         _, volumes = _prepare_job_volumes(job.settings["plate_volumes"], rows, bed)
         if _volume_digest(volumes) != private["volume_sha256"]:
             raise ValueError("A Cura modifier changed; create a new slice.")
-        if mixed and set(volumes) != ({"cutters"} if private["scope"] == _SEAM_CUTTER_SCOPE else {"infill"}):
+        expected_roles = ({"cutters", "infill"} if private["scope"] == _SEAM_MIXED_SCOPE
+                          else {"cutters"} if private["scope"] == _SEAM_CUTTER_SCOPE else {"infill"})
+        if mixed and set(volumes) != expected_roles:
             raise ValueError("The saved Cura painting and modifier roles no longer match.")
         modifiers.update(volumes)
     try:

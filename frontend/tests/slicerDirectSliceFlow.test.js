@@ -244,8 +244,8 @@ test("Cura exposes separate seam or support paint with one qualified infill modi
 
 test("Cura exposes negative cutters only with qualified seam-only painting", () => {
   const scoped = source.slice(source.indexOf("const curaSeamCutters"), source.indexOf("async function saveDraft"));
-  assert.match(scoped, /bed.seam_cutters === true && curaVolumesFitScope/);
-  assert.match(scoped, /curaNegativeVolumes.length === curaVolumes.length/);
+  assert.match(scoped, /curaVolumesFitScope && curaNegativeVolumes.length > 0/);
+  assert.match(scoped, /curaInfillVolume \? curaRecipe\?\.bed.seam_cutters_infill === true : curaRecipe\?\.bed.seam_cutters === true/);
   assert.match(scoped, /activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes\[0\] === "seam"/);
   assert.match(scoped, /negative_volumes: negativeVolumes/);
 });

@@ -624,8 +624,8 @@ cuts to overlapping and disjoint combinations, including 0%, 80% and
 untouched witness is preserved. Signed queue-to-Library tests also compare
 a cutter-only control to an overlapping cutter and 80% infill modifier
 on both printers. Reopened private G-code retains the empty cavity and
-changed local infill. The independent seam-and-cutters scope below does
-not qualify a plate that also includes the infill modifier.
+changed local infill. Painted plates additionally require the corresponding
+joint capability described below.
 
 ## Seam and support painting with one regional infill box
 
@@ -651,9 +651,8 @@ Library tests compare inherited, 0% and 80% target infill; confirm the seam
 follows the paint in both directions; and check that manual enforcer
 toolpaths remain identical, automatic supports remain blocked by a painted
 blocker, and neighbouring infill and shell counts stay unchanged. Other
-mixes, including colour with infill, support/colour with negative cutters,
-and paint with both cutters and infill, remain unqualified. Printer
-submission remains blocked.
+mixes, including colour with infill and support or colour with negative
+cutters, remain unavailable. Printer submission remains blocked.
 
 ## Seam painting with negative cutters
 
@@ -661,7 +660,8 @@ On the signed Cura 5.14 Ender-3 and Ender-3 V2 Neo, one seam-painted STL
 can use the existing one- or two-cutter box/cylinder scope without other
 modifiers. The app binds the owned brush mask, cutter geometry and signed
 runtime receipt to the saved job. The native worker accepts this exact
-single-tool combination and rejects support masks and additional infill.
+single-tool combination and rejects support masks. The separate joint
+capability below is required for additional infill.
 The private Library retains both edits; the result is still offline-only.
 
 Signed toolpath fixtures reverse seam paint while leaving the cutters
@@ -671,6 +671,25 @@ remaining deposition at an untouched corner. The cases include a box
 opening at an outer wall and a paired cylinder/box. The claim is that the
 seam still follows painted surviving geometry, not that surfaces removed
 by a cut retain paint.
+
+### Seam painting, cutters and regional infill on the same plate
+
+The same signed profiles expose one seam-painted STL, one or two existing
+box/cylinder cutters and one infill box through a distinct preview and
+private job scope. The joint capability is not inferred from the
+individual features. A native regression crosses a cylinder with the
+infill box: both cut witnesses remain free of model deposition while
+0%/80% apply only in the intended region. The retained exterior follows
+reversed seam paint and the jobs reopen in the private Library.
+
+Support paint with cutters was probed separately and is not exposed.
+On a signed cantilever fixture, Cura continued emitting support inside
+the projected through-cut under a manually painted enforcer, although
+the model deposition in the hole was correctly removed. A separate
+cut in the stem kept the original overhang support unchanged with
+manual paint but produced extra automatic support at the new cavity.
+These are measured interactions in the tested build, not a claim
+that all non-overlapping support/cutter configurations are impossible.
 
 ## Dual-tool private Cura jobs on S5
 
