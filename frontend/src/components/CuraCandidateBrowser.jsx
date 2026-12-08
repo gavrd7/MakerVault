@@ -32,6 +32,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
   const [previewBusy, setPreviewBusy] = useState(false);
   const previewRequest = useRef(null);
   const searchGeneration = useRef(0);
+  const searchRequest = useRef(null);
   useEffect(() => () => previewRequest.current?.abort(), []);
 
   const dual = selected?.native_extruder_trains === 2;
@@ -48,7 +49,9 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
   useEffect(() => {
     if (!open) return undefined;
     let active = true;
+    const inventoryRequest = new AbortController();
     searchGeneration.current += 1;
+    searchRequest.current?.abort();
     setBusy(false);
     setInventoryBusy(true);
     previewRequest.current?.abort();
@@ -61,7 +64,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
     setResultContext(null);
     setTotal(0);
     setNextPage(null);
-    apiFetch(BASE + "?action=versions")
+    apiFetch(BASE + "?action=versions", {signal: inventoryRequest.signal})
       .then(result => {
         if (!active) return;
         const candidates = (result.versions || []).filter(
@@ -79,20 +82,29 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
         }
       })
       .finally(() => { if (active) setInventoryBusy(false); });
-    return () => { active = false; searchGeneration.current += 1; previewRequest.current?.abort(); };
+    return () => {
+      active = false;
+      inventoryRequest.abort();
+      searchGeneration.current += 1;
+      searchRequest.current?.abort();
+      previewRequest.current?.abort();
+    };
   }, [open, refreshKey, preferredVersion]);
 
   const search = useCallback(async (requestedPage = 1, value = query) => {
     if (!version || inventoryBusy || !KINDS.includes(kind)) return;
     const generation = ++searchGeneration.current;
+    searchRequest.current?.abort();
+    const controller = new AbortController();
+    searchRequest.current = controller;
     setBusy(true);
     setError("");
     try {
       const params = new URLSearchParams({
         version, kind, q: value, page: String(requestedPage),
       });
-      const result = await apiFetch(BASE + "?" + params);
-      if (generation !== searchGeneration.current) return;
+      const result = await apiFetch(BASE + "?" + params, {signal: controller.signal});
+      if (controller.signal.aborted || generation !== searchGeneration.current) return;
       if (result.engine !== "cura" || result.engine_version !== version
           || result.kind !== kind || result.status !== "preview_only"
           || result.execution_available !== false || !Array.isArray(result.items)) {
@@ -104,19 +116,21 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
       setPage(requestedPage);
       setNextPage(result.next_page);
     } catch {
-      if (generation !== searchGeneration.current) return;
+      if (controller.signal.aborted || generation !== searchGeneration.current) return;
       setItems([]);
       setResultContext(null);
       setTotal(0);
       setNextPage(null);
       setError("Official Cura profile candidates could not be inspected.");
     } finally {
+      if (searchRequest.current === controller) searchRequest.current = null;
       if (generation === searchGeneration.current) setBusy(false);
     }
   }, [kind, query, version, inventoryBusy]);
 
   useEffect(() => {
     searchGeneration.current += 1;
+    searchRequest.current?.abort();
     setBusy(false);
     setItems([]);
     setResultContext(null);
