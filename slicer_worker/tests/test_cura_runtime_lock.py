@@ -70,3 +70,31 @@ class CuraRuntimeLeaseTests(unittest.TestCase):
         self.entry.symlink_to(".original")
         with self.assertRaises(WorkerError), self.lease():
             self.fail("accepted a symlinked runtime")
+
+    def test_independent_worker_process_blocks_removal_until_exit(self):
+        script = (
+            "import sys\n"
+            "from slicer_worker.cura_runtime_lock import cura_runtime_lease\n"
+            "with cura_runtime_lease(sys.argv[1], sys.argv[2]):\n"
+            "    print('ready', flush=True)\n"
+            "    sys.stdin.buffer.read()\n"
+        )
+        child = subprocess.Popen(
+            [sys.executable, "-c", script, str(self.root), self.version],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        try:
+            import select
+            self.assertTrue(select.select([child.stdout], [], [], 10)[0])
+            self.assertEqual(child.stdout.readline().strip(), b"ready")
+            with self.assertRaises(runtime.CuraRuntimeBusy), self.lease(exclusive=True):
+                self.fail("independent worker did not block retirement")
+            with self.lease():
+                self.assertTrue(self.entry.is_dir())
+        finally:
+            child.kill()
+            child.communicate(timeout=5)
+        with self.lease(exclusive=True):
+            self.entry.rename(self.root / ".retired")
+        with self.assertRaises(WorkerError), self.lease():
+            self.fail("retired runtime accepted a new worker")
