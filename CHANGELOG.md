@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.7.9 — Slicer placement and object exclusion hotfix
+
+- Preserve each model’s Workbench position and rotation when slicing ordinary single-material plates across all seven released engines. Compatible printers can select and exclude models individually rather than seeing the plate as one object.
+- Preserve separate object exclusion for supported jobs that assign different filaments to whole models, including Creality CFS, Elegoo CANVAS and Prusa MMU. Painted and modifier projects still use their existing slicing paths.
+- Fix a Bambu Studio CLI crash when the first model uses the second logical filament. MakerVault rejects an affected slice if Bambu uses the wrong filament on a model wall; it does not disable the prime tower or modify tool-change commands. Smooth Timelapse in Bambu Studio is a verified software workaround for the tested X1C layouts, not a general engine fix.
+
+Update the app and slicer worker together, then re-slice affected plates from the Workbench. Existing G-code is unchanged. See [PR #241](https://github.com/gavrd7/MakerVault/pull/241) and the [upgrade guide](docs/guide/administration/updates.md).
+
 ## v1.7.8 — Slicer filament and bed preview hotfix
 
 - Preserve the selected filament colour in newly generated G-code metadata and print previews, including the Creality K2 case where black CR-ABS appeared orange. Thumbnail-only overrides do not change the filament used for print matching; existing G-code is not rewritten.

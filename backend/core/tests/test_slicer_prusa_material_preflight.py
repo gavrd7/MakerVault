@@ -1573,7 +1573,7 @@ class PrusaOfflineMmuPreflightTests(TestCase):
             result=prepare_prusa_offline_xl_candidate(**xl)
         self.assertEqual(result["topology"],"independent_tools")
         self.assertTrue(result["research_only"])
-        self.assertEqual(result["process"],assets[1])
+        self.assertEqual(result["process"],assets[1] + b"gcode_label_objects = firmware\n")
         self.assertIn(b"temperature = 205,220,210,205,205",result["filament"])
         with zipfile.ZipFile(io.BytesIO(result["model"])) as archive:
             self.assertNotIn("Metadata/Prusa_Slicer_wipe_tower_information.xml",
@@ -1698,11 +1698,11 @@ class PrusaOfflineMmuPreflightTests(TestCase):
         self.addCleanup(scope.stop)
         values,assets=self.parts()
         from core.tests.test_slicer_prusa_material_gcode_audit import toolpaths
-        remote.return_value=toolpaths(include_tower=True)
+        remote.return_value=toolpaths(include_tower=True) + b"M486 S0\nM486 S1\n"
         with patch("core.slicer_prusa_material_preflight.resolved_prusa_profile",
                    side_effect=assets):
             output=slice_prusa_offline_mmu_candidate(uuid.uuid4(),**values)
-        self.assertEqual(output,toolpaths(include_tower=True))
+        self.assertEqual(output,remote.return_value)
         self.assertEqual(remote.call_args.kwargs["prusa_offline_mmu"],
                          {"tools":[1,2],"tower":[55,150,0,250,210]})
         self.assertEqual(remote.call_args.kwargs["model_format"],"3mf")
@@ -1777,11 +1777,11 @@ class PrusaOfflineMmuPreflightTests(TestCase):
         remote,scope=self.offline_worker_stub()
         scope.start()
         self.addCleanup(scope.stop)
-        remote.return_value=toolpaths()
+        remote.return_value=toolpaths() + b"M486 S0\nM486 S1\n"
         with patch("core.slicer_prusa_material_preflight.resolved_prusa_profile",
                    side_effect=assets):
             result=slice_prusa_offline_xl_candidate(uuid.uuid4(),**arguments)
-        self.assertEqual(result,toolpaths())
+        self.assertEqual(result,remote.return_value)
         self.assertEqual(remote.call_args.kwargs["prusa_offline_xl"],{"tools":[1,2]})
         self.assertNotIn("prusa_offline_mmu",remote.call_args.kwargs)
         self.assertEqual(remote.call_args.kwargs["model_format"],"3mf")

@@ -106,7 +106,7 @@ sudo docker compose up -d
 sudo docker compose ps
 ```
 
-**Important:** The release workflow publishes the separate combined GHCR slicer image before the main image, and bakes the reviewed slicer digest into the main application image. The slicer still requires verified native engine identities; it cannot be deployed securely with placeholder tokens or example checksums. The old standalone staging and production Compose overlays have been retired; existing staging operators must review their private settings and volumes before switching to this one-file deployment. Use the release-matched combined slicer image (for example, `makervault-slicer:1.7.8`); the older `0.1.0` image is incompatible. No manual slicer-image publishing or digest copy/paste is needed for normal installations. Do not substitute the older image or build one locally as part of routine installation.
+**Important:** The release workflow publishes the separate combined GHCR slicer image before the main image, and bakes the reviewed slicer digest into the main application image. The slicer still requires verified native engine identities; it cannot be deployed securely with placeholder tokens or example checksums. The old standalone staging and production Compose overlays have been retired; existing staging operators must review their private settings and volumes before switching to this one-file deployment. Use the release-matched combined slicer image (for example, `makervault-slicer:1.7.9`); the older `0.1.0` image is incompatible. No manual slicer-image publishing or digest copy/paste is needed for normal installations. Do not substitute the older image or build one locally as part of routine installation.
 
 ### Choose where slicer engines are stored
 

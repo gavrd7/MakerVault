@@ -139,7 +139,13 @@ def creality_command(binary: Path, workdir: Path):
     placed = workdir / "creality-placed-stl.marker"
     model = _regular_file(
         workdir, "input.3mf" if is_project else "input.stl", model_input_budget())
-    native_project = (workdir / "creality-native-project.marker").exists()
+    project_marker = workdir / "creality-native-project.marker"
+    native_project = project_marker.exists()
+    if project_marker.is_symlink() or (native_project and not project_marker.is_file()):
+        raise WorkerError("Invalid Creality native project marker.")
+    project_mode = project_marker.read_text() if native_project else None
+    if project_mode not in (None, "v1", "plain-v1") or (native_project and not is_project):
+        raise WorkerError("Invalid Creality native project marker.")
     native_modifiers = (workdir / "native-modifier-project.marker").exists()
     if placed.is_symlink() or (placed.exists() and
             (not placed.is_file() or placed.read_bytes() != b"v1")):
@@ -153,7 +159,8 @@ def creality_command(binary: Path, workdir: Path):
         from .creality_modifier_validation import validate_creality_modifier_project
         validate_creality_modifier_project(model.read_bytes())
     elif is_project and native_project:
-        validate_creality_project(model.read_bytes(), native_tool_count=2)
+        validate_creality_project(model.read_bytes(),
+                                  native_tool_count=1 if project_mode == "plain-v1" else 2)
     elif is_project:
         validate_worker_3mf(model.read_bytes())
     else:

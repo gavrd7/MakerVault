@@ -98,7 +98,7 @@ def _validate_layer_ranges(root, object_count):
     return total
 
 
-def validate_prusa_native_3mf(data, *, research_colour=False):
+def validate_prusa_native_3mf(data, *, research_colour=False, independent_objects=None):
     _require(type(research_colour) is bool)
     _require(isinstance(data, bytes) and 0 < len(data) <= 32 * 1024 * 1024)
     try:
@@ -150,6 +150,13 @@ def validate_prusa_native_3mf(data, *, research_colour=False):
         _require(not resources.attrib and not build.attrib and 1 <= len(resources) <= 200
                  and len(build) == len(resources))
         _require(config.tag == "config" and not config.attrib and len(config) == len(resources))
+        if independent_objects is not None:
+            _require(type(independent_objects) is int and len(resources) == independent_objects
+                     and not declared_paints and layer_root is None)
+            for record in config:
+                _require(len(record) == 1 and record[0].tag == "volume"
+                         and len(record[0]) == 1 and record[0][0].attrib ==
+                         {"type": "volume", "key": "volume_type", "value": "ModelPart"})
         count = 0
         regions = 0
         observed_paints = set()

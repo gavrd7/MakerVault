@@ -203,7 +203,8 @@ def plan_native_multimaterial(job, *, settings=None):
     return topology, bindings, palette
 
 
-def prepare_job_multimaterial(job, source_models, *, bed_width, bed_depth):
+def prepare_job_multimaterial(job, source_models, *, bed_width, bed_depth,
+                              bed_origin=(0, 0), excluded_rects=()):
     if job.engine not in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"}:
         raise MaterialRoutingError("Native 3MF palette preparation requires an Orca-family or Bambu engine.")
     topology, bindings, profiles = plan_native_multimaterial(job)
@@ -213,6 +214,8 @@ def prepare_job_multimaterial(job, source_models, *, bed_width, bed_depth):
         engine=job.engine, engine_version=job.engine_version,
         topology=topology, tool_bindings=bindings,
         native_filament_profiles=profiles,
+        **({"bed_origin": bed_origin, "excluded_rects": excluded_rects}
+           if bed_origin != (0, 0) or excluded_rects else {}),
     )
     # Internal execution metadata: never a firmware-side slot mapping.
     result["tool_bindings"] = bindings

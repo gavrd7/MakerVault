@@ -129,7 +129,7 @@ def probe(fixtures, binary, *, engine="orcaslicer", creality_native_project=Fals
                             or any(mesh.find(ns + "mesh") is None for mesh in meshes)):
                         raise WorkerError("Unsafe Creality native external modifier mesh mapping.")
                 if not production_validator or label == "baseline":
-                    (root / "creality-native-project.marker").write_text("fixture-only")
+                    (root / "creality-native-project.marker").write_text("v1")
                 (root / "input.3mf").write_bytes(data)
             else:
                 (root / "input.3mf").write_bytes(source_data)

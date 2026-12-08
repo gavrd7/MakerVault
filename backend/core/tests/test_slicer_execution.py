@@ -703,8 +703,10 @@ class FullPlateAdmissionTests(SimpleTestCase):
                     engine_version="2.5.0",
                     printer_profile_id="printer", printer_profile=SimpleNamespace(),
                 )
-                with patch("core.slicer_execution.trusted_plate_dimensions",
-                           return_value=(300, 300)):
+                with (patch("core.slicer_execution.trusted_plate_dimensions",
+                            return_value=(300, 300)),
+                      patch("core.slicer_execution.independent_plate_geometry",
+                            return_value=(300, 300, (0, 0), ()))):
                     self.assertTrue(_validate_plate_execution(job))
 
 
@@ -784,7 +786,7 @@ class NativePlateAdmissionTests(SimpleTestCase):
         job = SimpleNamespace(settings={"plate_objects": plate},
                               engine="orcaslicer", printer_profile_id="printer",
                               printer_profile=SimpleNamespace())
-        with patch("core.slicer_execution.trusted_plate_dimensions",
+        with patch("core.slicer_execution.independent_plate_geometry",
                    side_effect=ValueError("Missing polygon")):
             with self.assertRaisesRegex(SlicerExecutionError, "3MF plate"):
                 _validate_plate_execution(job)

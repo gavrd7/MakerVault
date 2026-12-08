@@ -422,7 +422,7 @@ _CREALITY_SUPPORT_OVERRIDE_KEYS = frozenset({
     "enable_support", "support_type", "support_threshold_angle",
     "minimum_support_area", "support_remove_small_overhang",
     "support_on_build_plate_only", "support_critical_regions_only",
-    "bridge_no_support", "max_bridge_length",
+    "bridge_no_support", "max_bridge_length", "exclude_object", "gcode_label_objects",
 })
 
 
@@ -585,7 +585,8 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
                                     tool_bindings=None, layer_ranges=None,
                                     bed_width=260, bed_depth=260,
                                     preserve_native_flush_overrides=True,
-                                    require_verified_multicolor_purge=False):
+                                    require_verified_multicolor_purge=False,
+                                    plain_plate=False, independent_labels=False):
     """Create a self-contained *candidate* Creality project 3MF.
 
     Deliberately not a verified CLI route. Project settings must first pass
@@ -597,8 +598,11 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
         raise SlicerProfileError("Invalid native Creality machine purge requirement.")
     if not isinstance(plate, bytes) or len(plate) > project_archive_budget():
         raise SlicerProfileError("Invalid Creality plate archive.")
-    if not isinstance(filaments, (list, tuple)) or len(filaments) != 2:
-        raise SlicerProfileError("Creality project candidate needs two assigned filaments.")
+    if type(plain_plate) is not bool or (plain_plate and any(value is not None for value in
+            (prime_tower, tool_colours, flush_settings, tool_bindings, layer_ranges))):
+        raise SlicerProfileError("Invalid plain Creality plate options.")
+    if not isinstance(filaments, (list, tuple)) or len(filaments) != (1 if plain_plate else 2):
+        raise SlicerProfileError("Creality project candidate has an invalid filament count.")
     if not isinstance(version, str) or not version:
         raise SlicerProfileError("Missing Creality project version.")
     machine = _read_native_profile(printer, "machine")
@@ -678,17 +682,48 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
                        for colour in tool_colours)):
             raise SlicerProfileError("Invalid Creality selected filament colour palette.")
         project["filament_colour"] = [colour.upper() for colour in tool_colours]
-    _native_palette_settings(project, filament_settings)
+    if plain_plate:
+        # Unlike a CFS project, the native single-material loader accepts
+        # one logical filament. Do not expose fictitious bays or a tower.
+        if (project.get("gcode_flavor") != "klipper"
+                or not isinstance(project.get("nozzle_diameter"), list)
+                or len(project["nozzle_diameter"]) != 1):
+            raise SlicerProfileError("A native single-nozzle Klipper profile is required for this Creality plate.")
+        project.update(exclude_object="1", gcode_label_objects="1", enable_prime_tower="0")
+        for key in ("filament_map", "filament_map_2", "filament_colour_type",
+                    "filament_volume_map", "filament_nozzle_variant", "filament_multi_colour"):
+            project.pop(key, None)
+        for key in ("flush_volumes_matrix", "flush_volumes_vector"):
+            project.pop(key, None)
+        project["filament_map"] = ["1"]
+        # Creality reloads the named system presets when opening the 3MF.
+        # Keep all values in the resolved, job-scoped preset copies (including
+        # the selected bed, temps, global overrides and physical swatch).
+        sources = (set(print_settings) | {"exclude_object", "gcode_label_objects",
+                                         "enable_prime_tower", "curr_bed_type"},
+                   set(filament_settings[0]), set(machine))
+        project["different_settings_to_system"] = [
+            ";".join(sorted(key for key in keys
+                            if key in project and re.fullmatch(r"[a-z][a-z0-9_]{0,79}", key)))
+            for keys in sources
+        ]
+    else:
+        _native_palette_settings(project, filament_settings)
     # Creality's project loader restores a system print preset and otherwise
     # discards non-default support options from project_settings.config.
     # Mark only explicitly selected native support keys, not arbitrary user
     # JSON or printer/filament G-code settings.
-    _mark_creality_support_overrides(
-        project, ("enable_support", "support_type"))
-    # Preserve only the selected machine preset's explicit capability. Never
-    # infer it from a K2 name, CFS material count, or the diagnostic probe.
-    _preserve_creality_machine_multicolor_capability(
-        project, machine, require_verified=require_verified_multicolor_purge)
+    if type(independent_labels) is not bool or (independent_labels and project.get("gcode_flavor") != "klipper"):
+        raise SlicerProfileError("Invalid native Creality independent exclusion request.")
+    if not plain_plate:
+        tracked = ("enable_support", "support_type")
+        if independent_labels:
+            project.update(exclude_object="1", gcode_label_objects="1")
+            tracked += ("exclude_object", "gcode_label_objects")
+        _mark_creality_support_overrides(project, tracked)
+        # Preserve only the selected machine preset's explicit capability.
+        _preserve_creality_machine_multicolor_capability(
+            project, machine, require_verified=require_verified_multicolor_purge)
     if flush_settings is not None:
         _apply_creality_flush_settings(project, flush_settings, tool_bindings)
         # The ordinary builder retains native values through the CLI preset
@@ -702,7 +737,7 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
     # two physical nozzle_diameter entries. Native upstream tests explicitly
     # accept [1, 1] for two filaments / one nozzle.
     nozzles = project.get("nozzle_diameter")
-    if isinstance(nozzles, list) and len(nozzles) == 1:
+    if not plain_plate and isinstance(nozzles, list) and len(nozzles) == 1:
         project["filament_map"] = ["1", "1", "1", "1"]
     project["print_settings_id"] = str(print_settings.get("name") or "MakerVault process")
     project["printer_settings_id"] = str(machine.get("name") or "MakerVault printer")
@@ -726,7 +761,8 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
     # Official resolved Creality machine presets may carry host-connection UI
     # metadata. It is not slicing input and must never enter executable 3MF
     # project settings; the worker independently forbids these keys.
-    for key in ("printhost_authorization_type", "printhost_password", "printer_agent"):
+    for key in ("printhost_authorization_type", "printhost_password", "printer_agent",
+                "printhost_ssl_ignore_revoke", "printhost_apikey", "print_host", "print_host_webui"):
         project.pop(key, None)
     encoded = json.dumps(project, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     if len(encoded) > 4 * 1024 * 1024:
@@ -772,8 +808,8 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
     from xml.etree import ElementTree as ET
     objects = settings_root.findall("object")
     plate_nodes = settings_root.findall("plate")
-    if not 1 <= len(objects) <= 2 or len(plate_nodes) != 1:
-        raise SlicerProfileError("Creality model settings do not match two prepared objects.")
+    if not 1 <= len(objects) <= (200 if plain_plate else 2) or len(plate_nodes) != 1:
+        raise SlicerProfileError("Creality model settings do not match the prepared objects.")
     for index, object_node in enumerate(objects, 1):
         if object_node.get("id") != str(index):
             raise SlicerProfileError("Native Creality object IDs are inconsistent.")

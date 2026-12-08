@@ -118,7 +118,7 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
                     elegoo_colour_layer_project=False, elegoo_seam_negative_project=False,
                    prusa_offline_mmu=None, prusa_offline_xl=None,
                    prusa_offline_colour=None, prusa_offline_xl_colour=None,
-                   prusa_offline_multi_colour=None):
+                   prusa_offline_multi_colour=None, independent_objects=None):
     if model_format not in {"stl", "3mf"}:
         raise SlicerWorkerError("Unsupported slicer input format.")
     if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 900:
@@ -167,6 +167,15 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         payload["model_format"] = "3mf"
     if native_timeout_seconds != 300:
         payload["slice_timeout_seconds"] = native_timeout_seconds
+    if independent_objects is not None:
+        from .slicer_independent_plate import ENGINES
+        if (type(independent_objects) is not int or not 1 <= independent_objects <= 200
+                or engine not in ENGINES or model_format != "3mf"
+                or filament_profiles is not None or orca_streamed_plate
+                or native_modifier_project or creality_native_project
+                or (engine == "anycubicslicernext") != (anycubic_native_project is True)):
+            raise SlicerWorkerError("Invalid independent model slicing contract.")
+        payload["independent_objects"] = independent_objects
     if orca_streamed_plate:
         payload["orca_streamed_plate"] = True
         payload["orca_streamed_sha256"] = hashlib.sha256(model).hexdigest()
@@ -447,12 +456,15 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
             raise SlicerWorkerError("Unsupported native Elegoo combined colour/support transport.")
         payload["elegoo_colour_support_project"] = True
     if creality_native_project:
-        if (creality_native_project is not True or engine != "crealityprint"
-                or model_format != "3mf" or creality_model_stls is not None
-                or creality_tool_ids is not None or
-                filament_profiles is None or len(filament_profiles) != 2):
+        plain = creality_native_project == "plain-v1"
+        if (engine != "crealityprint" or model_format != "3mf"
+                or native_modifier_project or creality_model_stls is not None
+                or creality_tool_ids is not None
+                or (plain and (version not in {"7.3.1", "7.3.2"} or filament_profiles is not None))
+                or (not plain and (creality_native_project is not True
+                                   or filament_profiles is None or len(filament_profiles) != 2))):
             raise SlicerWorkerError("Invalid Creality self-contained project contract.")
-        payload["creality_native_project"] = True
+        payload["creality_native_project"] = creality_native_project
     if creality_model_stls is not None:
         if (engine != "crealityprint" or model_format != "stl" or
                 filament_profiles is None or not isinstance(creality_model_stls, (list, tuple))

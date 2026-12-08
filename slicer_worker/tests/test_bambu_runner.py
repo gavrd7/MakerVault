@@ -408,3 +408,31 @@ class BambuRunnerContractTests(TestCase):
         }
         decoded = _decode_payload(payload)
         self.assertEqual(decoded["model_format"], "stl")
+
+
+class BambuStagedFilamentTemplateTests(TestCase):
+    def test_adds_per_tool_exact_templates_only_to_worker_owned_copy(self):
+        import tempfile
+        import zipfile
+        from pathlib import Path
+        from scripts.probe_bambu_multicolour import make_bambu_material_fixture
+        from slicer_worker.bambu_runner import _stage_native_filament_templates
+
+        with tempfile.TemporaryDirectory() as tmp:
+            workdir = Path(tmp)
+            original = make_bambu_material_fixture()
+            source = workdir / "input.3mf"
+            source.write_bytes(original)
+            (workdir / "printer.json").write_text('{"printer_extruder_variant":["Direct Drive High Flow"]}')
+            (workdir / "filament-0.json").write_text(json.dumps(
+                {"filament_start_gcode": ["; start A"], "filament_end_gcode": ""}))
+            (workdir / "filament-1.json").write_text(json.dumps({
+                "filament_extruder_variant": ["Direct Drive Standard", "Direct Drive High Flow"],
+                "filament_start_gcode": ["; standard", "; high flow"], "filament_end_gcode": ["; end B"],
+            }))
+            prepared = _stage_native_filament_templates(source, workdir)
+            self.assertEqual(source.read_bytes(), original)
+            with zipfile.ZipFile(prepared) as archive:
+                result = json.loads(archive.read("Metadata/project_settings.config"))
+            self.assertEqual(result["filament_start_gcode"], ["; start A", "; high flow"])
+            self.assertEqual(result["filament_end_gcode"], ["", "; end B"])

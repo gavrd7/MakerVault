@@ -8,6 +8,8 @@ on:
   pull_request:
     paths:
       - .github/workflows/prusa-official-flatpak-probe.yml
+      - scripts/check_independent_plate.py
+      - scripts/check_prusa_multifilament_placement.py
       - docs/development/PRUSA_221_RUNTIME_RECOVERY.md
       - slicer_worker/prusa_flatpak_identity.py
       - slicer_worker/tests/test_prusa_flatpak_identity.py
@@ -316,6 +318,36 @@ jobs:
             --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
             --entrypoint python3 prusa-flatpak-runner:research \
             /tmp/scripts/prusa_native_mixed_colour_research.py \
+            /opt/engine-store/versions/prusaslicer/2.9.7/flatpak-app/bin/prusa-slicer \
+            /opt/engine-store/versions/prusaslicer/2.9.7/flatpak-app/share/PrusaSlicer/profiles/PrusaResearch.ini
+      - name: Verify separate positioned objects and firmware exclusion with official Prusa 2.9.7
+        run: |
+          set -euo pipefail
+          timeout 300s docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 2g \
+            --user 10001:10001 --env HOME=/tmp --env TMPDIR=/tmp \
+            --env PYTHONPATH=/tmp:/tmp/mv-backend:/opt/makervault-slicer \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$RUNNER_TEMP/verified-prusa-stage:/opt/engine-store:ro" \
+            --volume "$GITHUB_WORKSPACE/backend:/tmp/mv-backend:ro" \
+            --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
+            --entrypoint python3 prusa-flatpak-runner:research \
+            /tmp/scripts/check_independent_plate.py prusa \
+            /opt/engine-store/versions/prusaslicer/2.9.7/flatpak-app/bin/prusa-slicer \
+            /opt/engine-store/versions/prusaslicer/2.9.7/flatpak-app/share/PrusaSlicer/profiles/PrusaResearch.ini
+      - name: Verify assigned MMU models and firmware exclusion with official Prusa 2.9.7
+        run: |
+          set -euo pipefail
+          timeout 300s docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 2g \
+            --user 10001:10001 --env HOME=/tmp --env TMPDIR=/tmp \
+            --env PYTHONPATH=/tmp:/tmp/mv-backend:/opt/makervault-slicer \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$RUNNER_TEMP/verified-prusa-stage:/opt/engine-store:ro" \
+            --volume "$GITHUB_WORKSPACE/backend:/tmp/mv-backend:ro" \
+            --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
+            --entrypoint python3 prusa-flatpak-runner:research \
+            /tmp/scripts/check_prusa_multifilament_placement.py \
             /opt/engine-store/versions/prusaslicer/2.9.7/flatpak-app/bin/prusa-slicer \
             /opt/engine-store/versions/prusaslicer/2.9.7/flatpak-app/share/PrusaSlicer/profiles/PrusaResearch.ini
       - name: Summarize integration boundary
