@@ -48,8 +48,16 @@ class CuraPlate:
     colour_support_qualified: bool = False
 
     def public(self):
+        # Use the same conservative bounds as placement admission. Only the
+        # visible portion is drawn; off-bed geometry remains in the audit.
+        visible_exclusions = []
+        for x0, y0, x1, y1 in self.exclusions:
+            x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, self.width), min(y1, self.depth)
+            if x0 < x1 and y0 < y1:
+                visible_exclusions.append([x0, y0, x1, y1])
         return {"size_mm": [self.width, self.depth], "height_mm": self.height,
                 "center_origin": self.centre_origin,
+                **({"exclusion_rects_mm": visible_exclusions} if visible_exclusions else {}),
                 **({"tools": self.tools} if self.tools == 2 else {}),
                 **({"tower_width_mm": CURA_TOWER_FOOTPRINT_MM} if self.tower_qualified else {}),
                 **({"negative_cutter_limit": MAX_CURA_CUTTERS} if self.cutters_qualified else {}),

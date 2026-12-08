@@ -80,6 +80,24 @@ class CuraPreviewApiTests(TestCase):
         self.assertFalse(SliceJob.objects.exists())
 
 
+    @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1"})
+    @patch("core.slicer_cura_preview_api.installer_request")
+    def test_placement_discloses_only_bounded_signed_keepouts(self, installer):
+        self.client.force_login(self.admin)
+        identity = {key: SELECTION[key] for key in ("version", "machine")}
+        bed = {"size_mm": [235, 235], "height_mm": 250, "center_origin": False,
+               "exclusion_rects_mm": [[0, 0, 235, 9.5], [0, 225.5, 235, 235]]}
+        installer.return_value = dict(identity, engine="cura", status="preview_only",
+                                      source_receipt_sha256="a" * 64, bed=bed)
+        endpoint = self.endpoint + "placement/"
+        result = self.client.post(endpoint, identity, content_type="application/json")
+        self.assertEqual(result.status_code, 200, result.content)
+        self.assertEqual(result.json()["bed"]["exclusion_rects_mm"], bed["exclusion_rects_mm"])
+        for invalid in ([[0, 0, 235, 236]], [[0, 0, True, 9]], [[0, 9, 235, 9]], [[0, 0, 1, 1]] * 33):
+            bed["exclusion_rects_mm"] = invalid
+            result = self.client.post(endpoint, identity, content_type="application/json")
+            self.assertEqual(result.status_code, 422, result.content)
+
     def plate_payload(self, *items):
         return dict(SELECTION, plate_objects=list(items))
 

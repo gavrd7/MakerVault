@@ -12,6 +12,7 @@ import { apiFetch } from "../api";
 import { plateExtentWarning, plateEnvelope, plateFootprintsOverlap, autoArrangePlate, plateModelMeasurement,
   measurementDistance, measurementCircle, measurementFormat,
   findFreeDuplicatePosition } from "./slicerPlateGeometry";
+import { plateExclusionOverlays } from "./slicerPlateExclusions.js";
 import { nativeBedArtwork } from "./slicerNativePlateArt";
 import { loadPreferredBedArtwork } from "./slicerNativePlateMatcher.js";
 import {autoPrimeTowerPosition,towerFits} from "./slicerPrimeTower";
@@ -1835,6 +1836,17 @@ export default function SlicerPlateEditor({
       }),
     );
     scene.add(bed);
+    const exclusionOverlays = plateExclusionOverlays(plate?.exclusion_rects_mm, bedX, bedY).map(zone => {
+      const overlay = new THREE.Mesh(
+        new THREE.PlaneGeometry(zone.width, zone.depth),
+        new THREE.MeshBasicMaterial({color: "#f36c49", opacity: 0.32, transparent: true,
+          side: THREE.DoubleSide, depthWrite: false, polygonOffset: true,
+          polygonOffsetFactor: -3, polygonOffsetUnits: -3}),
+      );
+      overlay.position.set(zone.x, zone.y, 0);
+      scene.add(overlay);
+      return overlay;
+    });
     // Use the same generated body for every slicer; native artwork is
     // only a texture on the printable sheet at Z=0.
     // The supporting chassis extends beyond the print surface and has a
@@ -3055,6 +3067,11 @@ export default function SlicerPlateEditor({
       bed.geometry.dispose();
       bed.material.map?.dispose();
       bed.material.dispose();
+      for (const overlay of exclusionOverlays) {
+        scene.remove(overlay);
+        overlay.geometry.dispose();
+        overlay.material.dispose();
+      }
       gridLines.forEach(line => {
         scene.remove(line);
         line.geometry.dispose();
@@ -3071,7 +3088,7 @@ export default function SlicerPlateEditor({
       renderer.dispose();
       if (mount.contains(renderer.domElement)) mount.removeChild(renderer.domElement);
     };
-  }, [bedX, bedY, plate?.polygon_mm, plate?.bounds_mm, plateType, printerLabel,
+  }, [bedX, bedY, plate?.polygon_mm, plate?.bounds_mm, plate?.exclusion_rects_mm, plateType, printerLabel,
     showNativeArtwork, showOrientationLabels, showMachineLabel, showDimensionsLabel, showAxisLabels, plate?.artwork_url, plate?.artwork_rect, plate?.artwork_source, allowBundledArtwork]);
 
   // Modifier meshes are non-printing, independently selectable region overlays.
@@ -3959,6 +3976,9 @@ export default function SlicerPlateEditor({
 
     <fieldset className="slicerPlateDisplayOptions">
       <legend>Build plate display</legend>
+      {plate?.exclusion_rects_mm?.length > 0 && <small>
+        Shaded areas are excluded by the signed Cura printer profile.
+      </small>}
       <div className="slicerPlateDisplayOptionsRow">
         {((allowBundledArtwork ? nativeBedArtwork(printerLabel, bedX, bedY) : null) || plate?.artwork_url) && <label>
           <input type="checkbox" checked={showNativeArtwork}

@@ -40,6 +40,16 @@ def _approved_receipt(version):
     return matches[0]["source_receipt_sha256"]
 
 
+def _valid_bed_exclusions(rectangles, size):
+    if not isinstance(rectangles, list) or len(rectangles) > 32:
+        return False
+    width, depth = size
+    return all(isinstance(box, list) and len(box) == 4
+               and all(type(value) in (int, float) and math.isfinite(value) for value in box)
+               and 0 <= box[0] < box[2] <= width and 0 <= box[1] < box[3] <= depth
+               for box in rectangles)
+
+
 def _approved_plate(identity):
     report = installer_request("POST", "/cura-profiles", {"action": "placement", "engine": "cura", **identity})
     receipt = report.get("source_receipt_sha256")
@@ -49,7 +59,7 @@ def _approved_plate(identity):
             or not isinstance(receipt, str) or not SHA256.fullmatch(receipt)
             or not isinstance(bed, dict)
             or not {"size_mm", "height_mm", "center_origin"} <= set(bed)
-            or set(bed) - {"size_mm", "height_mm", "center_origin"} - (
+            or set(bed) - {"size_mm", "height_mm", "center_origin", "exclusion_rects_mm"} - (
                 {"tools", "tower_width_mm", "colour_brush", "colour_tower", "colour_support"} if "tools" in bed
                 else {"negative_cutter_limit", "infill_modifier", "brush_modes"}
             )
@@ -68,7 +78,8 @@ def _approved_plate(identity):
             or not isinstance(bed["size_mm"], list) or len(bed["size_mm"]) != 2
             or type(bed["center_origin"]) is not bool
             or any(type(dim) not in (int, float) or not math.isfinite(dim) or not 1 <= dim <= 1000
-                   for dim in (*bed["size_mm"], bed["height_mm"]))):
+                   for dim in (*bed["size_mm"], bed["height_mm"]))
+            or not _valid_bed_exclusions(bed.get("exclusion_rects_mm", []), bed["size_mm"])):
         raise ValueError("Invalid signed Cura build plate.")
     return receipt, bed
 

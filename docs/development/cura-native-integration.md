@@ -377,6 +377,11 @@ No preview produces a saveable G-code asset or triggers a printer. See Cura's
 [MeshGroup placement source](https://github.com/Ultimaker/CuraEngine/blob/5.14.0/src/MeshGroup.cpp)
 for the native centre-to-corner convention.
 
+The Workbench shades the portion of each signed keep-out that intersects
+the bed. These are the same conservative rectangles used by worker
+admission, including excluded edge strips and clips. The overlay is not
+bed artwork and does not alter model or prime-tower placement.
+
 ### Two-tool prepared plate
 
 The opted-in staging Workbench can preview 1–12 separate STL instances

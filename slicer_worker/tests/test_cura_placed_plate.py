@@ -57,6 +57,14 @@ class CuraPlacedModelTests(unittest.TestCase):
         actual = signed_cura_plate(Path("/native/5.14.0"), "5.14.0", "fixture")
         self.assertEqual(actual, self.plate)
 
+    def test_public_exclusions_match_visible_worker_limits(self):
+        plate = CuraPlate(200, 220, 250, True, ((-5, 209, 25, 226), (185, -5, 204, 32),
+                                              (-20, -20, -10, -10)))
+        self.assertEqual(plate.public()["exclusion_rects_mm"], [[0, 209, 25, 220], [185, 0, 200, 32]])
+        with self.assertRaisesRegex(WorkerError, "exclusion zone"):
+            native_placed_stl(plate, solid_facet(5, 211, 0, 10))
+        self.assertNotIn("exclusion_rects_mm", CuraPlate(200, 220, 250, False, ()).public())
+
     def test_tower_reserves_signed_base_and_converts_its_anchor(self):
         from slicer_worker.cura_placed_plate import CuraTowerPlacementError, native_prime_tower
 
