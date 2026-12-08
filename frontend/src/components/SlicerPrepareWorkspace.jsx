@@ -1671,7 +1671,9 @@ export default function SlicerPrepareWorkspace({
           objects.some(item => item.support_paint?.regions?.length) && <label>
             <input type="checkbox" checked={curaPreviewMode.autoSupports} disabled={busy || !canEdit}
               onChange={event => onCuraAutoSupports?.(event.target.checked)} />
-            Generate automatic supports as well (support blockers apply)
+            {curaColourActive && curaPreviewMode.mixedModelColourSupport
+              ? "Generate automatic supports as well (including colour-only models; blockers apply)"
+              : "Generate automatic supports as well (support blockers apply)"}
           </label>}
         <button type="button" onClick={onChangeProfiles} disabled={busy}>Choose signed Cura profiles</button>
       </div>
@@ -3071,7 +3073,8 @@ export default function SlicerPrepareWorkspace({
           {objects.length >= 2 && objects.length <= curaPreviewMode.multiModelColourLimit && <p>Use the same signed material on both tools for a multi-model colour-painted plate. Leave modifiers off. {curaPreviewMode.multiModelColourTower
             ? "You can add a prime tower clear of all models." : "Leave the prime tower off."}
             {objects.length <= curaPreviewMode.multiModelColourSupportLimit
-              ? (curaPreviewMode.colourPairSupportTower ? " You can also add support paint to every model."
+              ? (curaPreviewMode.mixedModelColourSupport ? " Support paint is optional on each model."
+                : curaPreviewMode.colourPairSupportTower ? " You can also add support paint to every model."
                 : " With the tower off, you can add support paint to every model.") : " Leave other brushes off."}</p>}
           {objects.flatMap((model, index) => curaPaintedSwatches(model, curaSwatchAssignments).map(({slot, tool}) =>
             <label key={model.instance_id + ":" + slot}>

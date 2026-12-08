@@ -63,7 +63,8 @@ def _approved_plate(identity):
             or set(bed) - {"size_mm", "height_mm", "center_origin", "exclusion_rects_mm"} - (
                 {"tools", "tower_width_mm", "colour_brush", "colour_tower", "colour_support", "colour_pair", "colour_pair_tower",
                  "multi_model_colour_limit", "colour_pair_support", "colour_support_tower",
-                 "colour_pair_support_tower", "multi_model_colour_support_limit"} if "tools" in bed
+                 "colour_pair_support_tower", "multi_model_colour_support_limit",
+                 "mixed_model_colour_support"} if "tools" in bed
                 else {"negative_cutter_limit", "infill_modifier", "brush_modes", "seam_infill", "support_infill", "seam_support_infill", "seam_cutters", "seam_cutters_infill", "two_model_brush", "multi_model_brush_limit"}
             )
             or ("multi_model_brush_limit" in bed and (
@@ -102,6 +103,8 @@ def _approved_plate(identity):
                     or type(bed.get("multi_model_colour_limit")) is not int
                     or not 3 <= bed["multi_model_colour_support_limit"] <= bed["multi_model_colour_limit"]
                     or bed.get("colour_pair_support") is not True))
+            or ("mixed_model_colour_support" in bed and (bed["mixed_model_colour_support"] is not True
+                    or bed.get("colour_pair_support") is not True or "multi_model_colour_support_limit" not in bed))
             or ("colour_support_tower" in bed and (bed["colour_support_tower"] is not True
                     or bed.get("colour_support") is not True or bed.get("colour_tower") is not True))
             or ("colour_pair_support_tower" in bed and (bed["colour_pair_support_tower"] is not True
@@ -197,7 +200,7 @@ def _brush_swatch_tools(entries, paint):
     return result
 
 
-def _prepared_brush(user, items, bed, intent, *, colour=False):
+def _prepared_brush(user, items, bed, intent, *, colour=False, _allow_colour_only=False):
     from .slicer_api import _draft_plate_settings, _uuid
     from .slicer_cura_brush_regions import prepare_cura_brush_model
     from .slicer_paint_assets import PAINT_FIELDS, expand_painted_item
@@ -224,16 +227,20 @@ def _prepared_brush(user, items, bed, intent, *, colour=False):
         if len(set(ids)) != len(items) or set(ids) != set(routes):
             raise ValueError("Cura swatches must match the colour-painted instances.")
         prepared = []
+        allow_colour_only = intent["mode"] == "colour+support" and bed.get("mixed_model_colour_support") is True
         remaining_bytes, remaining_faces = MAX_MODEL_BYTES, 100_000
         for item, ident in zip(items, ids, strict=True):
             models, brush = _prepared_brush(user, [item], bed, {
                 "mode": intent["mode"], "auto_supports": intent["auto_supports"], "swatches": routes[ident],
-            }, colour=True)
+            }, colour=True, _allow_colour_only=allow_colour_only)
             remaining_bytes -= len(models[0]) + len(brush[0]) + len(brush[1])
             remaining_faces -= (len(models[0]) - 84) // 50  # Canonical baked binary STL.
             if remaining_bytes < 0 or remaining_faces < 0:
                 raise ValueError("The prepared Cura colour plate exceeds its shared geometry budget.")
             prepared.append((models, brush))
+        if intent["mode"] == "colour+support" and not any(
+                brush[2] == "extruder+support" for _, brush in prepared):
+            raise ValueError("Choose at least one model with a support paint mask.")
         return (tuple(models[0] for models, _ in prepared),
                 (tuple(brush[0] for _, brush in prepared), tuple(brush[1] for _, brush in prepared),
                  intent["mode"].replace("colour", "extruder"), intent["auto_supports"]))
@@ -309,6 +316,13 @@ def _prepared_brush(user, items, bed, intent, *, colour=False):
     if not asset or not asset.file or not 0 < asset.file.size <= MAX_MODEL_BYTES:
         raise ValueError("Use your own saved STL for Cura brush preview.")
     row = expand_painted_item(user, row)
+    if _allow_colour_only:
+        # Classify the owned paint data, not a client-provided per-model mode.
+        # A legacy or malformed support annotation still fails validation.
+        support = row.get("support_paint")
+        if support is None or (isinstance(support, dict)
+                               and not any(support.get(key) for key in ("regions", "faces", "bands"))):
+            mode = "colour"
     if any(row.get(key) for key in ("process_overrides", "modifier_volumes", "z_mm")):
         raise ValueError("Cura brush preview does not mix painted models with modifiers or object overrides.")
     paint_fields = {part + "_paint" for part in mode.split("+")}
@@ -330,7 +344,8 @@ def _prepared_brush(user, items, bed, intent, *, colour=False):
     route = _brush_swatch_tools(intent["swatches"], checked["colour_paint"]) if colour else None
     prepared = prepare_cura_brush_model(checked, source, bed_width=width, bed_depth=depth,
                                         tool_count=2 if colour else 1, base_tool=0, colour_tool_indices=route)
-    return (prepared.stl,), (prepared.uv, prepared.png, mode.replace("colour", "extruder") if colour else mode, intent["auto_supports"])
+    return ((prepared.stl,), (prepared.uv, prepared.png, mode.replace("colour", "extruder") if colour else mode,
+                             intent["auto_supports"] if mode != "colour" else False))
 
 
 def _colour_model_limit(bed):

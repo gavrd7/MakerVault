@@ -1227,7 +1227,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       (!curaTower?.enabled || curaRecipe.bed.colour_pair_tower) &&
       (!multiColourSupport || (plateObjects.length <= colourSupportLimit &&
         (!curaTower?.enabled || curaRecipe.bed.colour_pair_support_tower) &&
-        plateObjects.every(item => item.support_paint?.regions?.length))) &&
+        plateObjects.every(item => item.support_paint?.regions?.length ||
+          (curaRecipe.bed.mixed_model_colour_support && !hasCuraAnnotation(item, "support_paint"))))) &&
       plateObjects.every(item => item.colour_paint?.regions?.length &&
         !["seam_paint", "fuzzy_skin_paint", "variable_layer_profile"]
           .some(key => hasCuraAnnotation(item, key))));
@@ -1276,7 +1277,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       ? curaRecipe.bed.colour_brush && (brushMode === "colour" || (colourSupport && curaRecipe.bed.colour_support))
       : brushModes.every(mode => curaRecipe.bed.brush_modes?.includes(mode));
     if (colourBrush && plateObjects.length > 1 && curaRecipe.bed.colour_pair && !curaMultiModelColour) {
-      throw new Error("Use the same signed material on both tools and no modifiers. Adding support paint requires a qualified plate, with support painted on every model. Towers also require the signed combination.");
+      throw new Error("Use the same signed material on both tools and no modifiers. Adding support paint requires a qualified plate, whose support masks must match the signed profile. Towers also require the signed combination.");
     }
     if (brushMode && !curaMultiModelBrush && !curaMultiModelColour && (plateObjects.length !== 1 || (volumes.length && !(!colourBrush && (curaBrushInfill || curaSeamCutters))) || !qualifiedBrush ||
         !brushModes.every(mode => plateObjects[0][mode + "_paint"]?.regions?.length))) {
@@ -2431,6 +2432,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         autoSupports: !!curaAutoSupports[activePlateId], colourBrush: !!curaRecipe.bed.colour_brush,
         colourTower: !!curaRecipe.bed.colour_tower, multiModelColourLimit: curaRecipe.bed.multi_model_colour_limit || (curaRecipe.bed.colour_pair ? 2 : 0),
         multiModelColourTower: !!curaRecipe.bed.colour_pair_tower,
+        mixedModelColourSupport: !!curaRecipe.bed.mixed_model_colour_support,
         multiModelColourSupportLimit: curaRecipe.bed.multi_model_colour_support_limit || (curaRecipe.bed.colour_pair_support ? 2 : 0),
         colourSupportTower: !!curaRecipe.bed.colour_support_tower,
         colourPairSupportTower: !!curaRecipe.bed.colour_pair_support_tower,
