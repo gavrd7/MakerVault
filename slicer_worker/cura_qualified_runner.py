@@ -207,7 +207,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     if (report.get("version") != version or report.get("status") != "completed"
             or report.get("candidate_only") is not True):
         raise WorkerError("Installed Cura candidate did not complete normally.")
-    evidence = {"brush_modes": [brush_mode]} if brush_mode else {}
+    evidence = {"brush_modes": brush_mode.split("+")} if brush_mode else {}
     if _placed_colour:
         from .cura_toolpath_audit import audit_cura_colour_walls
         evidence["painted_tool_wall_moves"] = audit_cura_colour_walls(

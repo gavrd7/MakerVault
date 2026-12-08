@@ -479,9 +479,9 @@ fuzzy-skin paint remain unimplemented.
 ### Seam and support brushes in Workbench preview
 
 On the signed Cura 5.14.0 Ender-3 and Ender-3 V2 Neo profiles, use the
-shared **Seam paint** or **Support paint** tool on one saved STL, then
-choose **Slice Cura preview**. Modes are qualified individually, without
-other painting, modifiers or per-object process overrides. The ordinary
+shared **Seam paint** and **Support paint** tools on one saved STL, separately
+or together, then choose **Slice Cura preview**. Other painting, modifiers
+and per-object process overrides cannot be combined with these modes. The ordinary
 Cura preview still handles unpainted plates as before.
 
 Support enforcers work with automatic supports off. Enable **Generate
@@ -495,8 +495,11 @@ printer submission leaves this preview path.
 
 The native regression moves seam starts to either side of the same
 model and uses the same overhang to compare enforced, automatic and
-blocked supports. Colour brush selection, fuzzy-skin painting and mixed
-brush modes are still not enabled.
+blocked supports. With seam and support painted together, it also checks
+that the seams move without altering the intended support paths, and that
+painted blockers remove automatic supports without undoing the seam choice.
+Colour combined with either brush is not yet qualified. Selective fuzzy
+painting remains unavailable for the native reasons below.
 
 ### Why per-object layer bands remain unavailable in Cura
 

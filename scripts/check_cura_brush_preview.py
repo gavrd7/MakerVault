@@ -64,17 +64,19 @@ def _encode(raw):
     return base64.b64encode(raw).decode("ascii")
 
 
-def _preview(machine, receipt, plate, triangles, *, mode=None, by_slot=None, auto_supports=False):
+def _preview(machine, receipt, plate, triangles, *, mode=None, by_slot=None, auto_supports=False, annotations=None):
     source = _stl(triangles)
     wire = {"scope": worker.PLACED_SCOPE, "version": VERSION, "machine": machine,
             "quality": QUALITY, "material": MATERIAL, "receipt": receipt}
-    if mode is None:
+    if mode is None and annotations is None:
         model = build_placed_stl([(POSITION, source)], bed_width=plate.width, bed_depth=plate.depth)
     else:
         # Use the same region tessellation and pose as the Workbench, rather
         # than proving only that prebuilt sidecar bytes can be uploaded.
+        annotations = annotations or {mode: by_slot}
+        masks = {f"{name}_paint": _brush(triangles, slots) for name, slots in annotations.items()}
         painted = prepare_cura_brush_model(
-            {**POSITION, f"{mode}_paint": _brush(triangles, by_slot)}, source,
+            {**POSITION, **masks}, source,
             bed_width=plate.width, bed_depth=plate.depth, tool_count=1, base_tool=0,
         )
         model = painted.stl
@@ -86,7 +88,7 @@ def _preview(machine, receipt, plate, triangles, *, mode=None, by_slot=None, aut
     selection, digest, models = worker._decode(json.dumps(wire).encode(), worker.MAX_MODEL_BYTES)
     reply = worker._slice(selection, digest, models)
     assert reply["scope"] == wire["scope"] and reply["receipt"] == receipt and reply["preview_only"] is True
-    assert reply.get("brush_modes", []) == ([mode] if mode else [])
+    assert reply.get("brush_modes", []) == sorted(annotations or {})
     assert not any(key in reply for key in ("brush", "_brush", "uv", "png")), "A brush sidecar leaked."
     preview = generated_preview(base64.b64decode(reply["gcode"], validate=True).decode("utf-8"))
     assert preview["complete"] and not preview["sampled"] and preview["segment_count"] > 0
@@ -143,6 +145,50 @@ def _verify_support(machine, receipt, plate, center):
     return {**samples, "blocker_support_moves": 0}
 
 
+def _verify_combined(machine, receipt, plate, center):
+    triangles = _cantilever()
+    seam_left = {0: (18, 19), 1: (0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 14, 15)}
+    seam_right = {slot ^ 1: faces for slot, faces in seam_left.items()}
+    scenarios = [
+        ("manual", {0: (12, 13)}, False, True),
+        ("auto_control", {1: (8, 9)}, True, True),
+        ("blocked", {1: (12, 13)}, True, False),
+    ]
+    evidence = {}
+    for label, support, automatic, expected in scenarios:
+        baseline = _preview(machine, receipt, plate, triangles, mode="support",
+                            by_slot=support, auto_supports=automatic)
+        runs = [
+            _preview(machine, receipt, plate, triangles, auto_supports=automatic,
+                     annotations={"seam": seam, "support": support})
+            for seam in (seam_left, seam_right)
+        ]
+        support_path = lambda p: sorted(tuple(row) for row in p["segments"] if row[5] == "SUPPORT")
+        expected_path = support_path(baseline)
+        assert bool(expected_path) == expected
+        assert all(support_path(run) == expected_path for run in runs), label
+        if expected:
+            assert len(expected_path) > 100
+            for x, y, x1, y1, z, *_ in expected_path:
+                assert 0 < z <= 8.2 and all(
+                    center[0] - 5 <= px <= center[0] + 12 and abs(py - center[1]) <= 12
+                    for px, py in ((x, y), (x1, y1))
+                ), (x, y, x1, y1, z)
+        counts = []
+        for run in runs:
+            starts = {}
+            for row in run["segments"]:
+                if row[5] == "WALL-OUTER":
+                    starts.setdefault(row[4], row[0])
+            assert len(starts) > 85
+            counts.append((sum(x < center[0] - 8 for x in starts.values()), len(starts)))
+            for feature in ("WALL-OUTER", "WALL-INNER", "SKIN"):
+                assert run["feature_counts"][feature] == baseline["feature_counts"][feature]
+        assert counts[0][0] > 0.85 * counts[0][1] and counts[1][0] < 0.15 * counts[1][1], counts
+        evidence[label] = {"starts_on_left_with_left_and_right_seam": counts, "support_moves": len(expected_path)}
+    return evidence
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--store", type=Path, required=True)
@@ -160,7 +206,8 @@ def main():
             assert plate.brush_qualified and plate.tools == 1 and not plate.centre_origin
             center = (plate.width / 2 + POSITION["x_mm"], plate.depth / 2 + POSITION["y_mm"])
             result[machine] = {"seam": _verify_seam(machine, receipt, plate, center),
-                               "support": _verify_support(machine, receipt, plate, center)}
+                               "support": _verify_support(machine, receipt, plate, center),
+                               "combined": _verify_combined(machine, receipt, plate, center)}
     print(json.dumps(result, sort_keys=True))
 
 

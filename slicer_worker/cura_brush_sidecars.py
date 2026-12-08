@@ -10,26 +10,30 @@ _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _TILE = 4
 _FACE_UV = struct.Struct("<6f")
 _ALLOWED_BITS = {
+    b'{"seam":[7,8],"support":[5,6]}': "seam+support",
     b'{"seam":[7,8]}': "seam", b'{"support":[5,6]}': "support", b'{"extruder":[0,4]}': "extruder",
 }
 _TEXT_PREFIX = b"Description\0"
 
 
-def _two_tool_pixels(pixels, stride, width):
-    # Undo PNG filters for the blue channel, in which the two-tool encoder
-    # stores all tool bits. The other channels are zero even after filtering.
-    previous = [0] * width
-    used_t1 = False
+def _validate_channel_pixels(pixels, stride, mode):
+    # Decode only bounded RGB rows. Every texel must use the declared bits
+    # and each admitted channel must have at least one non-default value.
+    previous = bytearray(stride - 1)
+    used = 0
+    colour = mode == "extruder"
     for offset in range(0, len(pixels), stride):
         filter_type = pixels[offset]
         row = pixels[offset + 1:offset + stride]
-        if any(row[0::3]) or any(row[1::3]):
+        if any(row[0::3]) or (colour and any(row[1::3])):
             return False
-        current = []
-        for i, byte in enumerate(row[2::3]):
-            left = current[i - 1] if i else 0
+        current = bytearray(len(row))
+        for i, byte in enumerate(row):
+            if i % 3 == 0 or (colour and i % 3 == 1):
+                continue
+            left = current[i - 3] if i >= 3 else 0
             up = previous[i]
-            upper_left = previous[i - 1] if i else 0
+            upper_left = previous[i - 3] if i >= 3 else 0
             if filter_type == 0:
                 predictor = 0
             elif filter_type == 1:
@@ -42,13 +46,20 @@ def _two_tool_pixels(pixels, stride, width):
                 estimate = left + up - upper_left
                 dl, du, dc = abs(estimate - left), abs(estimate - up), abs(estimate - upper_left)
                 predictor = left if dl <= du and dl <= dc else up if du <= dc else upper_left
-            value = (byte + predictor) & 255
-            if value > 1:
+            current[i] = (byte + predictor) & 255
+        if colour:
+            if any(value > 1 for value in current[2::3]):
                 return False
-            used_t1 |= bool(value)
-            current.append(value)
+            used |= int(any(current[2::3]))
+        else:
+            for green, blue in zip(current[1::3], current[2::3]):
+                seam = (green << 1) | (blue >> 7)
+                support = (blue >> 5) & 3
+                if blue & 31 or seam > 2 or support > 2:
+                    return False
+                used |= int(bool(seam)) | (int(bool(support)) << 1)
         previous = current
-    return used_t1
+    return used == (1 if colour else 3)
 
 
 def validate_cura_brush_pair(model, uv, png, *, colour=False):
@@ -106,7 +117,7 @@ def validate_cura_brush_pair(model, uv, png, *, colour=False):
                 break
             if (len(pixels) == limit and codec.eof and not codec.unconsumed_tail
                     and not codec.unused_data and all(v <= 4 for v in pixels[::stride])
-                    and (not colour or _two_tool_pixels(pixels, stride, width))):
+                    and (mode not in ("extruder", "seam+support") or _validate_channel_pixels(pixels, stride, mode))):
                 return mode
             break
         else:

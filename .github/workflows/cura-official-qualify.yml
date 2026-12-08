@@ -280,7 +280,7 @@ jobs:
           timeout 240s /tmp/mv-cura/profile-binding-venv/bin/python -m unittest -v \
             core.tests.test_slicer_cura_paint_native core.tests.test_slicer_cura_brush_regions \
             2>&1 | tee /tmp/mv-cura/native-cura-brush-preview.txt
-      - name: Verify Cura seam and support through the prepared-plate worker
+      - name: Verify Cura seam and support individually and together through the prepared-plate worker
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
           PYTHONPATH: .

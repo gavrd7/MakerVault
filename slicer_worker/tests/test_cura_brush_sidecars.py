@@ -40,6 +40,17 @@ class CuraBrushSidecarTests(unittest.TestCase):
         with self.assertRaises(WorkerError):
             validate_cura_brush_pair(self.raw, self.uv, _png(), colour=True)
 
+    def test_combined_channels_require_valid_seam_and_support_values(self):
+        mapping = b'{"seam":[7,8],"support":[5,6]}'
+        # Sub-filtered RGB: seam blocker (bit 8), support enforcer (bit 5).
+        rows = (b"\1\0\1\x20" + b"\0" * 9) * 4
+        self.assertEqual(validate_cura_brush_pair(self.raw, self.uv, _png(mapping=mapping, pixels=rows)),
+                         "seam+support")
+        for texel in (b"\0\0\x80", b"\0\0\x20", b"\0\1\x60", b"\0\1\xA0", b"\0\1\x21"):
+            with self.subTest(texel=texel), self.assertRaises(WorkerError):
+                validate_cura_brush_pair(self.raw, self.uv,
+                                         _png(mapping=mapping, pixels=(b"\0" + texel * 4) * 4))
+
     def test_rejects_hidden_chunks_excess_expansion_and_invalid_channels(self):
         for png in (_png(width=4096), _png(extra=_chunk(b"eXIf", b"private")),
                     _png(pixels=bytes(1_000_000)), _png(mapping=b'{"extruder":[0,4]}'),

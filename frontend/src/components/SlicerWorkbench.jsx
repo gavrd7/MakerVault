@@ -1126,12 +1126,14 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       Object.keys(item[key]?.faces || {}).length || item[key]?.bands?.length);
     const brushModes = ["seam", "support", "colour"].filter(mode =>
       plateObjects.some(item => hasAnnotation(item, mode + "_paint")));
-    const brushMode = brushModes[0];
+    const brushMode = brushModes.join("+");
     const colourBrush = brushMode === "colour";
-    const qualifiedBrush = colourBrush ? curaRecipe.bed.colour_brush : curaRecipe.bed.brush_modes?.includes(brushMode);
-    if (brushModes.length && (brushModes.length !== 1 || plateObjects.length !== 1 || volumes.length ||
-        !qualifiedBrush || !plateObjects[0][brushMode + "_paint"]?.regions?.length)) {
-      setError("Cura preview supports one qualified brush mode on one model, without modifiers.");
+    const qualifiedBrush = brushModes.includes("colour")
+      ? colourBrush && curaRecipe.bed.colour_brush
+      : brushModes.every(mode => curaRecipe.bed.brush_modes?.includes(mode));
+    if (brushMode && (plateObjects.length !== 1 || volumes.length || !qualifiedBrush ||
+        !brushModes.every(mode => plateObjects[0][mode + "_paint"]?.regions?.length))) {
+      setError("Cura preview supports seam and support together on qualified single-tool printers, or colour alone on qualified two-tool printers. Use one model with saved brush regions and no modifiers.");
       return;
     }
     const swatches = colourBrush ? curaPaintedSwatches(plateObjects[0], curaSwatchAssignments) : [];
@@ -1186,7 +1188,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           ...(negativeVolumes.length ? {negative_volumes: negativeVolumes} : {}),
           ...(infillVolume ? {infill_volume: infillVolume} : {}),
           ...(brushMode ? {brush: {mode: brushMode,
-            auto_supports: brushMode === "support" && !!curaAutoSupports[activePlateId],
+            auto_supports: brushModes.includes("support") && !!curaAutoSupports[activePlateId],
             ...(colourBrush ? {swatches} : {})}} : {}),
           ...(colourBrush ? {material_2} : dual ? {material_2, tool_assignments: assignments} : {}),
           ...(curaTower?.enabled ? {prime_tower: curaTower.position} : {})},

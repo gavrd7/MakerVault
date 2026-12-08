@@ -209,8 +209,23 @@ class CuraPreviewApiTests(TestCase):
         self.assertFalse(SliceJob.objects.exists())
         self.assertEqual(FileAsset.objects.count(), 3)
 
+        # Both brushes cover the same patch: neither channel may replace the other.
+        combined_mask = store_paint(self.admin, self.asset.pk, {"support_paint": brush, "seam_paint": brush})
+        combined = dict(self.plate_payload(dict(start, paint_asset_id=str(combined_mask.pk))),
+                        brush={"mode": "seam+support", "auto_supports": True})
+        worker.return_value = {"segment_count": 2, "cura_brush_modes": ["seam", "support"]}
+        result = self.client.post(self.endpoint, combined, content_type="application/json")
+        self.assertEqual(result.status_code, 200, result.content)
+        self.assertEqual(result.json()["preview"]["cura_brush_modes"], ["seam", "support"])
+        stl, = worker.call_args.args[2]
+        uv, png, mode, automatic = worker.call_args.kwargs["brush"]
+        self.assertEqual((mode, automatic), ("seam+support", True))
+        self.assertEqual(validate_cura_brush_pair(stl, uv, png), "seam+support")
+        self.assertFalse(SliceJob.objects.exists())
+
         worker.reset_mock()
-        for change in (dict(brush={"mode": "seam", "auto_supports": True}),
+        for change in (dict(brush={"mode": "seam+support", "auto_supports": True}),
+                       dict(brush={"mode": "seam", "auto_supports": True}),
                        dict(brush={"mode": "support", "auto_supports": "true"}),
                        dict(brush={"mode": "support", "auto_supports": True, "png": "bytes"}),
                        dict(plate_objects=[dict(start, paint_asset_id=str(uuid.uuid4()))]),

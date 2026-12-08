@@ -156,9 +156,10 @@ def _prepared_brush(user, items, bed, intent, *, colour=False):
     if colour:
         if mode != "colour" or bed.get("colour_brush") is not True or intent["auto_supports"]:
             raise ValueError("Cura colour painting requires a qualified two-tool printer without supports.")
-    elif mode not in ("seam", "support") or mode not in bed.get("brush_modes", ()) or (
-            intent["auto_supports"] and mode != "support"):
-        raise ValueError("Cura painting requires a qualified seam or support brush.")
+    elif mode not in ("seam", "support", "seam+support") or any(
+            part not in bed.get("brush_modes", ()) for part in mode.split("+")) or (
+            intent["auto_supports"] and mode == "seam"):
+        raise ValueError("Cura preview needs qualified seam and/or support painting.")
     row = items[0]
     asset = FileAsset.objects.filter(pk=_uuid(row.get("asset_id")), owner=user,
                                      category="mesh", name__iendswith=".stl").first()
@@ -167,14 +168,14 @@ def _prepared_brush(user, items, bed, intent, *, colour=False):
     row = expand_painted_item(user, row)
     if any(row.get(key) for key in ("process_overrides", "modifier_volumes", "z_mm")):
         raise ValueError("Cura brush preview does not mix painted models with modifiers or object overrides.")
-    paint_field = mode + "_paint"
+    paint_fields = {part + "_paint" for part in mode.split("+")}
     row = dict(row)
     for name in PAINT_FIELDS:
         annotation = row.get(name)
         if annotation is not None and not isinstance(annotation, dict):
             raise ValueError("Invalid Cura brush annotation.")
         active = annotation and any(annotation.get(key) for key in ("regions", "faces", "bands"))
-        if name != paint_field:
+        if name not in paint_fields:
             if active:
                 raise ValueError("Cura preview does not combine different brush modes.")
             row.pop(name, None)
@@ -183,7 +184,7 @@ def _prepared_brush(user, items, bed, intent, *, colour=False):
     checked, = _draft_plate_settings(user, asset, {"plate_objects": [row]})["plate_objects"]
     width, depth = bed["size_mm"]
     source = _read_owned_file(asset, user.id, MAX_MODEL_BYTES, "Cura painted STL")
-    route = _brush_swatch_tools(intent["swatches"], checked[paint_field]) if colour else None
+    route = _brush_swatch_tools(intent["swatches"], checked["colour_paint"]) if colour else None
     prepared = prepare_cura_brush_model(checked, source, bed_width=width, bed_depth=depth,
                                         tool_count=2 if colour else 1, base_tool=0, colour_tool_indices=route)
     return (prepared.stl,), (prepared.uv, prepared.png, "extruder" if colour else mode, intent["auto_supports"])
@@ -329,9 +330,10 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             raise ValueError("Cura preview did not confirm the requested infill modifier.")
         preview["cura_infill_modifier_density"] = density
     if brush is not None:
-        if data.get("brush_modes") != [brush[2]]:
-            raise ValueError("Cura preview did not confirm the selected brush.")
-        preview["cura_brush_modes"] = [brush[2]]
+        modes = brush[2].split("+")
+        if data.get("brush_modes") != modes:
+            raise ValueError("Cura preview did not confirm all selected brushes.")
+        preview["cura_brush_modes"] = modes
     if colour:
         counts = data.get("painted_tool_wall_moves")
         if not isinstance(counts, list) or len(counts) != 2 or any(
