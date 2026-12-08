@@ -58,7 +58,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     has_infill_modifier = _placed_infill is not None
     has_volumes = bool(_placed_cutters) or has_infill_modifier
     if has_volumes and (
-            (_placed_cutters and has_infill_modifier) or _placed_models is None or extruder_count != 1
+            _placed_models is None or extruder_count != 1
             or mesh_settings or _placed_tower is not None or prime_tower or supports or fuzzy_skin
             or adaptive_layers or (profile_binding and profile_binding.settings.get("support_enable"))):
         raise WorkerError("Cura modifiers require a qualified single-tool preview without mixed mesh effects.")
@@ -162,7 +162,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         if has_volumes:
             supports = False
             mesh_settings = {}
-            raw_volumes = (_placed_infill[0],) if has_infill_modifier else _placed_cutters
+            raw_volumes = (*_placed_cutters, _placed_infill[0]) if has_infill_modifier else _placed_cutters
             if has_infill_modifier:
                 bound_options["_infill_region_density"] = preview_infill_density(_placed_infill[1])
             for index, raw in enumerate(raw_volumes, start=len(_placed_models)):
@@ -174,13 +174,14 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                     )
                 except CuraPlacementError as exc:
                     raise CuraVolumePlacementError("The Cura volume does not fit the signed bed.") from exc
-                check_volume_overlap(xyz[0], model_xyz[0], infill=has_infill_modifier)
+                is_infill = has_infill_modifier and index == len(_placed_models) + len(raw_volumes) - 1
+                check_volume_overlap(xyz[0], model_xyz[0], infill=is_infill)
                 remaining -= faces
                 name = f"model_{index}.stl"
                 with (scratch / name).open("xb") as output:
                     output.write(transformed)
                 trailing.append((name, 0))
-                if not has_infill_modifier:
+                if not is_infill:
                     mesh_settings[name] = {"cutting_mesh": True, "anti_overhang_mesh": True}
         if brush_mode is not None:
             # The placement conversion preserves triangle order and winding;

@@ -177,7 +177,7 @@ test("the Cura preview branch uses the active prepared plate without creating a 
   assert.match(scoped, /infill_volume: infillVolume/);
   assert.match(scoped, /negative_cutter_limit/);
   assert.doesNotMatch(scoped.slice(scoped.indexOf('const result = await apiFetch("/api/printing/slicer/cura-preview/"')), /onOpenGcode|output_asset/);
-  assert.match(source, /const displayedPlate = curaRecipe \? \{\.\.\.curaRecipe\.bed/);
+  assert.match(source, /const displayedPlate = curaRecipe \? \{\s*\.\.\.curaRecipe\.bed/);
   assert.match(prepare, /curaPreviewMode && !curaPreviewMode.queueAvailable \? "Slice Cura preview" : "Slice"/);
   assert.match(prepare, /!curaPreviewMode && sliceMenuOpen/);
 });

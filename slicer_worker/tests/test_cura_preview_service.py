@@ -183,6 +183,25 @@ class CuraPreviewTransportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             preview._decode(json.dumps(dict(wire, cutters=[WIRE["model"]])).encode(), 3 * len(STL))
 
+    def test_mixed_volumes_keep_cutter_and_infill_distinct_with_one_budget(self):
+        import base64
+        wire = {key: value for key, value in WIRE.items() if key != "model"}
+        cutter = STL + b"C"
+        infill = STL + b"I"
+        wire.update(scope=preview.MIXED_VOLUME_PLACED_SCOPE, models=[WIRE["model"]],
+                    cutters=[base64.b64encode(cutter).decode()],
+                    infill={"model": base64.b64encode(infill).decode(), "density": 80})
+        size = len(STL) + len(cutter) + len(infill)
+        selection, _, models = preview._decode(json.dumps(wire).encode(), size)
+        self.assertEqual(models, (STL,))
+        self.assertEqual(selection["_cutters"], (cutter,))
+        self.assertEqual(selection["_infill"], (infill, 80))
+        for change in ({"scope": preview.CUTTER_PLACED_SCOPE}, {"cutters": []}, {"models": [WIRE["model"]] * 2}):
+            with self.assertRaises(ValueError):
+                preview._decode(json.dumps(dict(wire, **change)).encode(), size)
+        with self.assertRaises(ValueError):
+            preview._decode(json.dumps(wire).encode(), size - 1)
+
     def test_brush_preview_keeps_sidecars_inside_the_shared_input_budget(self):
         wire = {key: value for key, value in WIRE.items() if key != "model"}
         wire.update(scope=preview.BRUSH_PLACED_SCOPE, models=[WIRE["model"]],

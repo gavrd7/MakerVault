@@ -457,7 +457,7 @@ printable STL with no other volume. The preview admits zero or 1–100 percent.
 CuraEngine CLI needs explicit line spacing; the worker uses the signed
 0.4 mm line width with two line families for grid and a single full-width
 raster at 100%. The infill region does not introduce model walls or skin.
-Mixes with cutters or painting remain unqualified. Regional wall loops
+Cutter and infill mixes are covered below; mixes with painting remain unqualified. Regional wall loops
 are disabled: the signed 5.14.0 wall-count probe changes the whole shell
 when applied to the model, while the infill and cutting mesh roles both
 add an unintended internal outer wall through the selected region. None
@@ -594,3 +594,14 @@ The opted-in Django integration test can use
 `MAKERVAULT_CURA_TEST_STORE` to run the signed binary through the worker
 decoder and slice handler in process. This validates normal job and Library
 behaviour, but is not split-container or physical-printer qualification.
+
+## Combined negative cutters and infill preview
+
+Signed Cura 5.14.0 on the Ender-3 and Ender-3 V2 Neo can combine one
+regional box infill modifier with up to two qualified negative cutters on
+one saved STL. The worker assigns the density only to the separate infill
+mesh and keeps the cutters non-printing. Signed tests compare standalone
+cuts to overlapping and disjoint combinations, including 0%, 80% and
+100% densities: cavities stay empty, the intended infill changes and the
+untouched witness is preserved. This is Workbench preview evidence;
+mixes with painting and printable output remain separate.

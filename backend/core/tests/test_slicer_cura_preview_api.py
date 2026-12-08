@@ -196,9 +196,15 @@ class CuraPreviewApiTests(TestCase):
             self.assertEqual(denied.status_code, 422)
             if "wall_loops" in settings:
                 self.assertIn("Cura does not support regional wall loops", denied.json()["error"])
-        bad = dict(infill, negative_volumes=[volume])
-        self.assertEqual(self.client.post(self.endpoint, bad, content_type="application/json").status_code, 400)
         worker.assert_not_called()
+        mixed = dict(infill, negative_volumes=[volume])
+        # A signed printer must advertise both volume roles independently.
+        self.assertEqual(self.client.post(self.endpoint, mixed, content_type="application/json").status_code, 422)
+        bed["negative_cutter_limit"] = 2
+        result = self.client.post(self.endpoint, mixed, content_type="application/json")
+        self.assertEqual(result.status_code, 200, result.content)
+        self.assertEqual(len(worker.call_args.kwargs["cutters"]), 1)
+        self.assertEqual(worker.call_args.kwargs["infill"][1], 60)
 
     @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1"})
     @patch("core.slicer_cura_preview_api._preview_on_worker")

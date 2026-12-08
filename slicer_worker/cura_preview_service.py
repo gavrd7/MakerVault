@@ -12,7 +12,7 @@ from backend.core.slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_REQUEST_BYTES,
     BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES,
-    PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256,
+    MIXED_VOLUME_PLACED_SCOPE, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256,
     dual_model_tools, preview_infill_density, preview_selection, preview_tower_position,
 )
 
@@ -41,12 +41,12 @@ def _decode(raw, model_limit):
         raise ValueError("Invalid Cura preview request.")
     scope = request.get("scope")
     dual = scope == DUAL_PLACED_SCOPE
-    negative = scope == CUTTER_PLACED_SCOPE
-    infill = scope == INFILL_PLACED_SCOPE
+    negative = scope in (CUTTER_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE)
+    infill = scope in (INFILL_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE)
     colour = scope == COLOUR_PLACED_SCOPE
     brush = scope in (BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE)
     placed = scope in (PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE, INFILL_PLACED_SCOPE,
-                       BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE)
+                       BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE)
     fields = {"models", "material_2", "tools"} if dual else {"models"} if placed else {"model"}
     if negative:
         fields.add("cutters")
@@ -59,7 +59,7 @@ def _decode(raw, model_limit):
     if (dual or colour) and "prime_tower" in request:
         fields.add("prime_tower")
     if (scope not in (PREVIEW_SCOPE, PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE,
-                      INFILL_PLACED_SCOPE, BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE)
+                      INFILL_PLACED_SCOPE, BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE)
             or set(request) != common | fields or ((dual or colour) and request["material_2"] is None)):
         raise ValueError("Invalid Cura preview request scope.")
     selection = preview_selection(*(request[key] for key in ("version", "machine", "quality", "material")),
@@ -85,7 +85,7 @@ def _decode(raw, model_limit):
         if len(models) != 1 or not isinstance(region, dict) or set(region) != {"model", "density"}:
             raise ValueError("Cura infill preview requires one model and one modifier.")
         density = preview_infill_density(region["density"])
-        volumes.append(region["model"])
+        volumes = [*volumes, region["model"]]
     decoded = []
     remaining = model_limit
     for index, model in enumerate([*models, *volumes]):
@@ -101,7 +101,7 @@ def _decode(raw, model_limit):
         remaining -= len(stl)
         decoded.append(stl)
     if negative:
-        selection["_cutters"] = tuple(decoded[len(models):])
+        selection["_cutters"] = tuple(decoded[len(models):len(models) + len(request["cutters"])])
     if infill:
         selection["_infill"] = (decoded[-1], density)
     if brush:
@@ -179,6 +179,7 @@ def _slice(selection, receipt, stl):
             raise WorkerError("Cura preview output exceeded its budget or lost source provenance.")
         return {
             "scope": (COLOUR_PLACED_SCOPE if colour else BRUSH_PLACED_SCOPE if brush is not None
+                      else MIXED_VOLUME_PLACED_SCOPE if cutters and infill is not None
                       else CUTTER_PLACED_SCOPE if cutters
                       else INFILL_PLACED_SCOPE if infill is not None
                       else DUAL_PLACED_SCOPE if dual else PLACED_SCOPE if placed else PREVIEW_SCOPE),

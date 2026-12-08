@@ -1130,18 +1130,21 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     }
     const volumes = activePlate?.volumes || [];
     const negativeVolumes = volumes.filter(volume => volume.kind === "negative");
-    const infillVolume = volumes.length === 1 && volumes[0].kind === "modifier" ? volumes[0] : null;
+    const modifierVolumes = volumes.filter(volume => volume.kind === "modifier");
+    const infillVolume = modifierVolumes.length === 1 ? modifierVolumes[0] : null;
     if (volumes.some(volume => Object.hasOwn(volume.settings || {}, "wall_loops"))) {
       setError("Cura does not support regional wall loops. Its volume roles add interior walls instead. Remove the wall override to preview this plate in Cura.");
       return;
     }
     const validCutters = curaRecipe.bed.negative_cutter_limit &&
-      negativeVolumes.length === volumes.length && negativeVolumes.length <= curaRecipe.bed.negative_cutter_limit &&
+      negativeVolumes.length <= curaRecipe.bed.negative_cutter_limit &&
       negativeVolumes.every(volume => ["box", "cylinder"].includes(volume.shape));
     const validInfill = curaRecipe.bed.infill_modifier && infillVolume?.shape === "box" &&
       Object.keys(infillVolume.settings || {}).join() === "sparse_infill_density";
-    if (volumes.length && (plateObjects.length !== 1 || !(validCutters || validInfill))) {
-      setError("On qualified Cura printers, use one model with up to two box or cylinder negative cutters, or one box with only a sparse infill density override.");
+    if (volumes.length && (plateObjects.length !== 1 ||
+        negativeVolumes.length + (infillVolume ? 1 : 0) !== volumes.length ||
+        (negativeVolumes.length && !validCutters) || (infillVolume && !validInfill))) {
+      setError("On qualified Cura printers, use one model with up to two box or cylinder negative cutters and/or one box with only a sparse infill density override.");
       return;
     }
     const hasAnnotation = (item, key) => !!(item[key]?.regions?.length ||

@@ -16,7 +16,7 @@ from .slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_RESPONSE_BYTES,
     BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, PLACED_SCOPE,
-    PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256,
+    MIXED_VOLUME_PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, preview_machine, preview_selection, preview_tower_position,
 )
 from .slicer_engine_installer_client import installer_request
@@ -274,17 +274,18 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
         raise ValueError("Dual-tool Cura preview requires prepared models.")
     if cutters and (not placed or dual or len(raw) != 1 or not 1 <= len(cutters) <= MAX_CURA_CUTTERS):
         raise ValueError("Cura negative cutters require one model in the prepared preview.")
-    if infill is not None and (cutters or not placed or dual or len(raw) != 1):
-        raise ValueError("Cura infill modifiers require one model without other volumes.")
+    if infill is not None and (not placed or dual or len(raw) != 1):
+        raise ValueError("Cura infill modifiers require one prepared single-tool model.")
     colour = brush is not None and brush[2].startswith("extruder")
     if brush is not None and (cutters or infill is not None or not placed or dual or len(raw) != 1
                               or colour != ("material_2" in selection)):
         raise ValueError("Cura brush preview requires one prepared model without other volumes.")
     scope = (COLOUR_PLACED_SCOPE if colour else BRUSH_PLACED_SCOPE if brush is not None
+             else MIXED_VOLUME_PLACED_SCOPE if cutters and infill is not None
              else CUTTER_PLACED_SCOPE if cutters
              else INFILL_PLACED_SCOPE if infill is not None
              else DUAL_PLACED_SCOPE if dual else PLACED_SCOPE if placed else PREVIEW_SCOPE)
-    extra = brush[:2] if brush is not None else (infill[0],) if infill is not None else cutters
+    extra = brush[:2] if brush is not None else (*cutters, infill[0]) if infill is not None else cutters
     if brush is not None and (not 0 < len(brush[0]) <= MAX_CURA_BRUSH_UV or not 0 < len(brush[1]) <= MAX_CURA_BRUSH_PNG):
         raise ValueError("The Cura brush preview exceeds its sidecar budget.")
     if placed and (not 1 <= len(raw) <= MAX_PLATE_MODELS or sum(map(len, (*raw, *extra))) > MAX_MODEL_BYTES):
@@ -411,6 +412,7 @@ def cura_slice_preview(request):
         fields = {"version", "machine", "quality", "material"}
         if not isinstance(values, dict) or set(values) not in (
                 fields | {"asset_id"}, fields | {"plate_objects"},
+                fields | {"plate_objects", "negative_volumes", "infill_volume"},
                 fields | {"plate_objects", "negative_volumes"},
                 fields | {"plate_objects", "infill_volume"}, fields | {"plate_objects", "brush"},
                 fields | {"plate_objects", "brush", "material_2"},
@@ -478,8 +480,10 @@ def cura_slice_preview(request):
                 return JsonResponse({"error": "The source STL is unavailable."}, status=404)
             receipt = _approved_receipt(selection["version"])
             raw = _read_owned_file(asset, request.user.id, MAX_MODEL_BYTES, "Cura preview STL")
-        modifier = ({"brush": brush} if brush is not None else {"cutters": cutters} if cutters
-                    else {"infill": infill} if infill is not None else {})
+        modifier = ({"brush": brush} if brush is not None else {
+            **({"cutters": cutters} if cutters else {}),
+            **({"infill": infill} if infill is not None else {}),
+        })
         preview = _preview_on_worker(selection, receipt, raw, **modifier)
     except CuraPlateRejected as exc:
         return JsonResponse({"error": str(exc)}, status=422)

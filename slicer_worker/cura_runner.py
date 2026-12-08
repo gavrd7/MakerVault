@@ -248,10 +248,15 @@ def cura_offline_command(binary, workdir, resource_root, *,
                 "cutting_mesh", "infill_mesh", "anti_overhang_mesh")) > 1:
             raise WorkerError("Conflicting Cura native nonprinting mesh roles.")
     if _infill_region_density is not None:
-        from backend.core.slicer_cura_preview_contract import preview_infill_density
+        from backend.core.slicer_cura_preview_contract import MAX_CURA_CUTTERS, preview_infill_density
         density = preview_infill_density(_infill_region_density)
-        if not _preserve_placement or extruder_count != 1 or len(validated_models) != 1 or mesh_settings:
-            raise WorkerError("Cura infill modifiers require one separately scoped mesh.")
+        # The sole infill region is always last. Every previous auxiliary
+        # mesh must be an independently scoped, non-printing negative cutter.
+        if (not _preserve_placement or extruder_count != 1
+                or not 1 <= len(validated_models) <= 1 + MAX_CURA_CUTTERS
+                or mesh_settings != {path.name: {"cutting_mesh": True, "anti_overhang_mesh": True}
+                                     for path, _ in validated_models[:-1]}):
+            raise WorkerError("Cura infill modifiers require one separately scoped mesh after any cutters.")
         # Cura CLI does not run Uranium's formula for infill_line_distance.
         # A reviewed 0.4 mm grid uses two lines per period. Zero walls and
         # skin layers prevent the region from generating extra interior walls.
@@ -281,8 +286,9 @@ def cura_offline_command(binary, workdir, resource_root, *,
     for candidate, extruder in validated_models:
         command.extend(("-e" + str(extruder), "-l", str(candidate)))
         append_mesh_scope(candidate.name)
-        for control in infill_controls:
-            command.extend(("-s", control))
+        if candidate == validated_models[-1][0]:
+            for control in infill_controls:
+                command.extend(("-s", control))
     command.extend(("-o", str(workdir / "output.gcode")))
     return command
 
