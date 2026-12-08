@@ -117,10 +117,13 @@ class SignedCuraArtworkRendererTests(LiveServerTestCase):
         session = self.client.cookies[settings.SESSION_COOKIE_NAME].value
         root = Path(__file__).resolve().parents[3]
         with artwork_installer():
-            result = subprocess.run(
-                ["node", "tests/browser/cura-artwork-smoke.mjs"], cwd=root / "frontend", check=False,
-                input=json.dumps({"origin": self.live_server_url, "cookie": [settings.SESSION_COOKIE_NAME, session]}),
-                text=True, capture_output=True, timeout=120,
-            )
+            try:
+                result = subprocess.run(
+                    ["node", "tests/browser/cura-artwork-smoke.mjs"], cwd=root / "frontend", check=False,
+                    input=json.dumps({"origin": self.live_server_url, "cookie": [settings.SESSION_COOKIE_NAME, session]}),
+                    text=True, capture_output=True, timeout=120,
+                )
+            except subprocess.TimeoutExpired as exc:
+                self.fail(f"Chromium smoke timed out: {exc.stdout!r} {exc.stderr!r}")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         print(result.stdout)
