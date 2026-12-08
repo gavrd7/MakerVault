@@ -1789,6 +1789,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(200, {"operations": list(OPERATIONS.values())[-30:],
                                           "installed_versions": versions,
                                           "cura_preview_install_available": managed_cura_preview_available(),
+                                          "cura_removal_enabled": os.environ.get("MAKERVAULT_CURA_REMOVAL_ENABLED") == "1",
                                           "compatibility": installed_qualification_reports(STORE, versions),
                                           "github_token_configured": bool(_github_token()),
                                           "github_token_environment": bool(os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip()),
