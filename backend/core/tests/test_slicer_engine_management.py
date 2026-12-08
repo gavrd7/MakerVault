@@ -307,6 +307,17 @@ class EngineManagementAPITests(TestCase):
         listing = self.client.get(self.endpoint).json()
         self.assertTrue(listing["cura_preview_install_available"])
         self.assertEqual(listing["cura_preview_selected_version"], "5.14.0")
+        def stale_selection(method, path, payload=None):
+            result = respond(method, path, payload)
+            if payload == {"engine": "cura", "action": "preview-selection"}:
+                return {**result, "selection": {**selected, "source_receipt_sha256": "c" * 64}}
+            return result
+        installer.side_effect = stale_selection
+        stale = self.client.get(self.endpoint).json()
+        self.assertIsNone(stale["cura_preview_selected_version"])
+        self.assertEqual(stale["cura_preview_versions"][0]["version"], "5.14.0")
+        installer.side_effect = respond
+
         self.assertFalse(listing["installation_available"])
         self.assertNotIn("cura", listing["installed_versions"])
         for overrides in ({"action": "uninstall"}, {"version": "5.14.0-beta"},
