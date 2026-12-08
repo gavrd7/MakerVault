@@ -97,8 +97,18 @@ def removal_status(root, version, receipt, token):
         with os.fdopen(fd, "rb+") as publication:
             fcntl.flock(publication, fcntl.LOCK_EX)
             quarantine = root / (".cura-retired-" + token)
-            if not quarantine.exists() or quarantine.is_symlink():
-                return record
+            if quarantine.is_symlink():
+                raise WorkerError("Unsafe Cura removal quarantine.")
+            if not quarantine.exists():
+                from .cura_version_store import read_qualified_cura_version
+                _, report = read_qualified_cura_version(root, version)
+                if report["source_receipt_sha256"] != receipt:
+                    return record
+                # No retirement directory was created; the serialized request
+                # has ended and cannot replay this token after terminal status.
+                result = {**identity, "status": "busy"}
+                _write(root, root / (".cura-removal-" + token + ".json"), result)
+                return result
             info = quarantine.stat(follow_symlinks=False)
             if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
                     or info.st_mode & 0o077):
