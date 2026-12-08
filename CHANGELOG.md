@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
+## v1.7.9 — Slicer placement and object exclusion hotfix
 
-- Preserve the Workbench positions and individual printer exclusion controls on newly sliced single-material Creality Klipper plates. Verified offline on Creality Print 7.3.1 and 7.3.2 with K1 and K2 profiles. Re-slice affected plates; existing G-code is unchanged.
-- Keep plain placed models separate in OrcaSlicer, Bambu Studio, Elegoo Slicer, Snapmaker Orca, Anycubic Slicer Next and PrusaSlicer. Send each native engine the prepared coordinates with rearrangement disabled, and refuse output that loses the individual firmware exclusion entries. Existing painted, modifier and multi-material routes are unchanged.
+- Preserve each model’s Workbench position and rotation when slicing ordinary single-material plates across all seven released engines. Compatible printers can select and exclude models individually rather than seeing the plate as one object.
+- Preserve separate object exclusion for supported jobs that assign different filaments to whole models, including Creality CFS, Elegoo CANVAS and Prusa MMU. Painted and modifier projects still use their existing slicing paths.
+- Fix a Bambu Studio CLI crash when the first model uses the second logical filament. MakerVault rejects an affected slice if Bambu uses the wrong filament on a model wall; it does not disable the prime tower or modify tool-change commands. Smooth Timelapse in Bambu Studio is a verified software workaround for the tested X1C layouts, not a general engine fix.
 
-- Enable and verify separate firmware exclusion labels for ordinary multi-filament model assignments, including Elegoo CANVAS and Prusa MMU/XL/INDX. Bambu now supplies the selected filament templates to its native slicer so tool 1 can start a rotated plate, and rejects slices that use the wrong filament on a model wall. Native prime-tower settings are not changed automatically.
+Update the app and slicer worker together, then re-slice affected plates from the Workbench. Existing G-code is unchanged. See [PR #241](https://github.com/gavrd7/MakerVault/pull/241) and the [upgrade guide](docs/guide/administration/updates.md).
 
 ## v1.7.8 — Slicer filament and bed preview hotfix
 
