@@ -42,6 +42,7 @@ class CuraPlate:
     tower_qualified: bool = False
     cutters_qualified: bool = False
     infill_qualified: bool = False
+    brush_qualified: bool = False
 
     def public(self):
         return {"size_mm": [self.width, self.depth], "height_mm": self.height,
@@ -49,7 +50,8 @@ class CuraPlate:
                 **({"tools": self.tools} if self.tools == 2 else {}),
                 **({"tower_width_mm": CURA_TOWER_FOOTPRINT_MM} if self.tower_qualified else {}),
                 **({"negative_cutter_limit": MAX_CURA_CUTTERS} if self.cutters_qualified else {}),
-                **({"infill_modifier": True} if self.infill_qualified else {})}
+                **({"infill_modifier": True} if self.infill_qualified else {}),
+                **({"brush_modes": ["seam", "support"]} if self.brush_qualified else {})}
 
 
 def _areas(value, width, depth):
@@ -84,6 +86,12 @@ _NEGATIVE_NATIVE_PREVIEW = {
 
 
 _INFILL_NATIVE_PREVIEW = {
+    ("5.14.0", machine): _CURA_514_SHA256
+    for machine in ("creality_ender3", "creality_ender3v2neo")
+}
+
+
+_BRUSH_NATIVE_PREVIEW = {
     ("5.14.0", machine): _CURA_514_SHA256
     for machine in ("creality_ender3", "creality_ender3v2neo")
 }
@@ -126,6 +134,9 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
         infill_qualified = tool_count == 1 and _matches_appimage(
             runtime, receipt, _INFILL_NATIVE_PREVIEW.get((version, machine)),
         )
+        brush_qualified = tool_count == 1 and _matches_appimage(
+            runtime, receipt, _BRUSH_NATIVE_PREVIEW.get((version, machine)),
+        )
         values = _effective_properties(definitions, {}, _GEOMETRY_KEYS)
         if values.get("machine_shape") != "rectangular":
             raise WorkerError("Prepared-plate preview requires a verified rectangular Cura bed.")
@@ -164,7 +175,7 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
     except (CuraDefinitionError, json.JSONDecodeError, OSError, KeyError, TypeError, OverflowError, RecursionError) as exc:
         raise WorkerError("Cura’s signed build volume could not be resolved.") from exc
     return CuraPlate(width, depth, height, centre_origin, exclusions, tool_count,
-                     offsets, tower_qualified, cutters_qualified, infill_qualified)
+                     offsets, tower_qualified, cutters_qualified, infill_qualified, brush_qualified)
 
 
 def native_placed_stl(plate, raw, *, remaining_faces=_MAX_FACES, xy_bounds=None,

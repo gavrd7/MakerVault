@@ -182,6 +182,47 @@ class CuraPreviewApiTests(TestCase):
     @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1"})
     @patch("core.slicer_cura_preview_api._preview_on_worker")
     @patch("core.slicer_cura_preview_api._approved_plate")
+    def test_qualified_brush_regenerates_sidecars_from_owned_mask(self, plate, worker):
+        from core.slicer_paint_assets import store_paint
+        from core.tests.test_slicer_cura_brush_regions import CuraBrushRegionsTests
+        from slicer_worker.cura_brush_sidecars import validate_cura_brush_pair
+
+        probe = CuraBrushRegionsTests()
+        probe.setUp()
+        bed = {"size_mm": [235, 235], "height_mm": 250, "center_origin": False,
+               "brush_modes": ["seam", "support"]}
+        plate.return_value = ("a" * 64, bed)
+        self.asset.file.save("cura-brush.stl", ContentFile(probe.source), save=True)
+        self.client.force_login(self.admin)
+        brush = probe.paint()
+        owned = store_paint(self.admin, self.asset.pk, {"support_paint": brush})
+        start = self.model(-23, -24, paint_asset_id=str(owned.pk))
+        payload = dict(self.plate_payload(start), brush={"mode": "support", "auto_supports": True})
+        worker.return_value = {"segment_count": 2, "cura_brush_modes": ["support"]}
+        accepted = self.client.post(self.endpoint, payload, content_type="application/json")
+        self.assertEqual(accepted.status_code, 200, accepted.content)
+        stl, = worker.call_args.args[2]
+        uv, png, mode, automatic = worker.call_args.kwargs["brush"]
+        self.assertEqual((mode, automatic), ("support", True))
+        self.assertEqual(validate_cura_brush_pair(stl, uv, png), "support")
+        self.assertEqual(accepted.json()["preview"]["cura_brush_modes"], ["support"])
+        self.assertFalse(SliceJob.objects.exists())
+        self.assertEqual(FileAsset.objects.count(), 3)
+
+        worker.reset_mock()
+        for change in (dict(brush={"mode": "seam", "auto_supports": True}),
+                       dict(brush={"mode": "support", "auto_supports": "true"}),
+                       dict(brush={"mode": "support", "auto_supports": True, "png": "bytes"}),
+                       dict(plate_objects=[dict(start, paint_asset_id=str(uuid.uuid4()))]),
+                       dict(plate_objects=[dict(start, asset_id=str(self.private.pk))]),
+                       dict(plate_objects=[self.model(0, 0, support_paint=brush, seam_paint=brush)])):
+            bad = self.client.post(self.endpoint, dict(payload, **change), content_type="application/json")
+            self.assertEqual(bad.status_code, 422, bad.content)
+        worker.assert_not_called()
+
+    @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1"})
+    @patch("core.slicer_cura_preview_api._preview_on_worker")
+    @patch("core.slicer_cura_preview_api._approved_plate")
     def test_tower_intent_goes_only_to_the_qualified_preview_worker(self, plate, worker):
         bed = {"size_mm": [330, 240], "height_mm": 300, "center_origin": False,
                "tools": 2, "tower_width_mm": 40}

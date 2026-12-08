@@ -215,3 +215,14 @@ test("Cura can reuse the signed T0 material profile without losing T1", () => {
   assert.match(browser, /setMaterial2\(material\)\}>Use T0 material profile for T1/);
   assert.match(browser, /material_2: material2.resource_path/);
 });
+
+test("qualified Cura brush preview stores masks and keeps automatic supports local", () => {
+  const prepare = fs.readFileSync(path.join(root, "src/components/SlicerPrepareWorkspace.jsx"), "utf8");
+  const scoped = source.slice(source.indexOf("async function slicePreparedCura"), source.indexOf("async function saveDraft"));
+  assert.match(scoped, /curaRecipe.bed.brush_modes\?\.includes\(brushMode\)/);
+  assert.match(scoped, /brushModes.length !== 1/);
+  assert.match(scoped, /separatePaintedPlates\(\[\{objects: plateObjects\}\], \{force: true\}\)/);
+  assert.match(scoped, /auto_supports: brushMode === "support" && !!curaAutoSupports\[activePlateId\]/);
+  assert.match(prepare, /Generate automatic supports as well/);
+  assert.doesNotMatch(scoped, /slicer\/jobs|output_asset/);
+});

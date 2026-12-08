@@ -1,0 +1,42 @@
+"""The unprivileged Cura worker accepts only the canonical brush atlas."""
+import struct
+import unittest
+import zlib
+
+from slicer_worker.cura_brush_sidecars import validate_cura_brush_pair
+from slicer_worker.runner import WorkerError
+
+
+def _chunk(tag, data):
+    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+
+def _png(*, mapping=b'{"seam":[7,8]}', width=4, extra=b'', pixels=None):
+    identity = struct.pack(">2I5B", width, 4, 8, 2, 0, 0, 0)
+    if pixels is None:
+        pixels = (b"\0" + b"\0\0\x80"*width)*4
+    return b"".join((b"\x89PNG\r\n\x1a\n", _chunk(b"IHDR", identity),
+                     _chunk(b"tEXt", b"Description\0" + mapping), extra,
+                     _chunk(b"IDAT", zlib.compress(pixels)), _chunk(b"IEND", b"")))
+
+
+class CuraBrushSidecarTests(unittest.TestCase):
+    raw = bytes(80) + struct.pack("<I", 1) + bytes(50)
+    uv = struct.pack("<I6f", 3, .25, .25, .75, .25, .25, .75)
+
+    def test_validates_exact_dimensions_and_single_mode(self):
+        self.assertEqual(validate_cura_brush_pair(self.raw, self.uv, _png()), "seam")
+        self.assertEqual(validate_cura_brush_pair(self.raw, self.uv, _png(mapping=b'{"support":[5,6]}')), "support")
+
+    def test_rejects_hidden_chunks_excess_expansion_and_invalid_channels(self):
+        for png in (_png(width=4096), _png(extra=_chunk(b"eXIf", b"private")),
+                    _png(pixels=bytes(1_000_000)), _png(mapping=b'{"extruder":[0,4]}'),
+                    _png(mapping=b'{"seam":[7,8],"support":[5,6]}'), _png()[:-3]):
+            with self.subTest(png_len=len(png)), self.assertRaises(WorkerError):
+                validate_cura_brush_pair(self.raw, self.uv, png)
+
+    def test_rejects_changed_uv_count_or_corners(self):
+        for uv in (self.uv[:-1], struct.pack("<I", 4) + self.uv[4:],
+                   struct.pack("<I6f", 3, float("nan"), .25, .75, .25, .25, .75)):
+            with self.subTest(uv=uv), self.assertRaises(WorkerError):
+                validate_cura_brush_pair(self.raw, uv, _png())

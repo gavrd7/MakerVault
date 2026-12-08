@@ -475,3 +475,25 @@ cantilever, and seam preference and avoidance on an Ender-3 solid. This
 qualifies the native transport and candidate adapter only. The shared
 Workbench request, worker admission, mixed-feature qualification and
 fuzzy-skin paint remain unimplemented.
+
+### Seam and support brushes in Workbench preview
+
+On the signed Cura 5.14.0 Ender-3 and Ender-3 V2 Neo profiles, use the
+shared **Seam paint** or **Support paint** tool on one saved STL, then
+choose **Slice Cura preview**. Modes are qualified individually, without
+other painting, modifiers or per-object process overrides. The ordinary
+Cura preview still handles unpainted plates as before.
+
+Support enforcers work with automatic supports off. Enable **Generate
+automatic supports as well** in Cura preview settings to use blockers
+against automatic supports; the setting is local to the active preview
+plate. The app loads a private paint asset tied to the source STL,
+re-tessellates the brush regions, then sends bounded generated UV and PNG
+sidecars to the worker. The worker checks each UV corner and the native
+atlas before the signed slicer runs. No sidecar, printable G-code, job or
+printer submission leaves this preview path.
+
+The native regression moves seam starts to either side of the same
+model and uses the same overhang to compare enforced, automatic and
+blocked supports. Colour brush selection, fuzzy-skin painting and mixed
+brush modes are still not enabled.

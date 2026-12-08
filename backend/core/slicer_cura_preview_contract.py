@@ -5,6 +5,8 @@ import re
 MAX_MODEL_BYTES = 8 * 1024 * 1024
 MAX_GCODE_BYTES = 4 * 1024 * 1024
 MAX_PLATE_MODELS = 12
+MAX_CURA_BRUSH_UV = 4 + 24 * 100_000
+MAX_CURA_BRUSH_PNG = 2 * 1024 * 1024
 MAX_CURA_CUTTERS = 2
 MAX_CURA_CUTTER_FACES = 96
 MAX_REQUEST_BYTES = 4 * ((MAX_MODEL_BYTES + 2) // 3) + 4096
@@ -14,6 +16,7 @@ PREVIEW_SCOPE = "cura-preview-v1"
 PLACED_SCOPE = "cura-placed-preview-v1"
 CUTTER_PLACED_SCOPE = "cura-negative-placed-preview-v1"
 INFILL_PLACED_SCOPE = "cura-infill-placed-preview-v1"
+BRUSH_PLACED_SCOPE = "cura-brush-placed-preview-v1"
 DUAL_PLACED_SCOPE = "cura-dual-placed-preview-v1"
 PREVIEW_OPT_IN = "MAKERVAULT_CURA_PREVIEW_SLICING"
 SHA256 = re.compile(r"[0-9a-f]{64}")

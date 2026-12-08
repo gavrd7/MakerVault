@@ -168,6 +168,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const [curaRecipe, setCuraRecipe] = useState(null);
   const [curaModelTools, setCuraModelTools] = useState({});
   const [curaTowers, setCuraTowers] = useState({});
+  const [curaAutoSupports, setCuraAutoSupports] = useState({});
   const awaitingSlicePreviewRef = useRef(null);
   const [customBed, setCustomBed] = useState({ enabled: false, x: "220", y: "220" });
   const [flushSettings, setFlushSettings] = useState(null);
@@ -1119,14 +1120,25 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       setError("On qualified Cura printers, use one model with up to two box or cylinder negative cutters, or one box with only a sparse infill density override.");
       return;
     }
+    const hasAnnotation = (item, key) => !!(item[key]?.regions?.length ||
+      Object.keys(item[key]?.faces || {}).length || item[key]?.bands?.length);
+    const brushModes = ["seam", "support"].filter(mode => plateObjects.some(item => hasAnnotation(item, mode + "_paint")));
+    const brushMode = brushModes[0];
+    if (brushModes.length && (brushModes.length !== 1 || plateObjects.length !== 1 || volumes.length ||
+        !curaRecipe.bed.brush_modes?.includes(brushMode) || !plateObjects[0][brushMode + "_paint"]?.regions?.length)) {
+      setError("Cura preview supports one model with either seam or support brush regions on a qualified printer, without modifiers.");
+      return;
+    }
     if (flushSettings ||
         plateObjects.some(item => Number(item.z_mm || 0) !== 0 || item.paint_asset_id ||
           item.modifier_volumes?.some(volume => volume.coordinate_space !== "world" ||
             !volumes.some(region => region.id === volume.id)) ||
           Object.keys(item.process_overrides || {}).length ||
-          ["colour_paint", "support_paint", "seam_paint", "fuzzy_skin_paint", "variable_layer_profile"].some(key =>
-            item[key]?.regions?.length || Object.keys(item[key]?.faces || {}).length || item[key]?.bands?.length))) {
-      setError("Cura preview does not yet support painting, local modifiers, overrides, custom flushing, or elevated models.");
+          ["colour_paint", "fuzzy_skin_paint", "variable_layer_profile"].some(key => hasAnnotation(item, key)))) {
+      setError("Cura preview does not support colour or fuzzy painting, per-model layer bands, local modifiers, overrides, custom flushing, or elevated models.");
+      return;
+    } else if (brushMode && String(plateObjects[0].asset_id).startsWith("local:")) {
+      setError("Save the source model to Files before previewing Cura brush paint.");
       return;
     }
     const dual = curaRecipe.bed.tools === 2;
@@ -1151,12 +1163,15 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setBusy(true);
     try {
       const {version, machine, quality, material, material_2} = curaRecipe;
-      const printableModels = volumes.length
-        ? plateObjects.map(({modifier_volumes, ...model}) => model) : plateObjects;
+      const printableModels = brushMode
+        ? (await separatePaintedPlates([{objects: plateObjects}], {force: true}))[0].objects
+        : volumes.length ? plateObjects.map(({modifier_volumes, ...model}) => model) : plateObjects;
       const result = await apiFetch("/api/printing/slicer/cura-preview/", {
         method: "POST", body: {version, machine, quality, material, plate_objects: printableModels,
           ...(negativeVolumes.length ? {negative_volumes: negativeVolumes} : {}),
           ...(infillVolume ? {infill_volume: infillVolume} : {}),
+          ...(brushMode ? {brush: {mode: brushMode,
+            auto_supports: brushMode === "support" && !!curaAutoSupports[activePlateId]}} : {}),
           ...(dual ? {material_2, tool_assignments: assignments} : {}),
           ...(curaTower?.enabled ? {prime_tower: curaTower.position} : {})},
       });
@@ -2041,7 +2056,11 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       onChangeProfiles={() => setProfileModal(curaRecipe ? "engines" : "change")}
       selectedPlateType={ORCA_PLATE_TYPES.find(([id]) => id === form.plate)?.[1] || "Native / profile default"}
       workerConfigured={workerConfigured && engines.some(engine => engine.key === form.engine && engine.available)}
-      engineCapabilities={engines.find(item => item.key === form.engine)?.feature_capabilities?.[form.engine_version] || engines.find(item => item.key === form.engine)?.feature_capabilities?.default || {}}
+      engineCapabilities={curaRecipe
+        ? Object.fromEntries((curaRecipe.bed.brush_modes || []).map(mode =>
+            [mode + "_paint", {status: "test_only", reason: "Qualified Cura toolpath preview only."}]))
+        : (engines.find(item => item.key === form.engine)?.feature_capabilities?.[form.engine_version] ||
+           engines.find(item => item.key === form.engine)?.feature_capabilities?.default || {})}
       anycubicTowerFlushQualified={engines.some(item =>
         item.key==="anycubicslicernext" && item.installed_version===form.engine_version &&
         item.native_tower_flush_reviewed===true)}
@@ -2113,7 +2132,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         tools: curaRecipe.bed.tools ?? 1, material: curaRecipe.material, material2: curaRecipe.material_2,
         towerWidth: curaTowerWidth, towerEnabled: !!curaTower?.enabled,
         qualityLabel: curaRecipe.qualityLabel, materialLabel: curaRecipe.materialLabel,
-        material2Label: curaRecipe.material2Label} : null}
+        material2Label: curaRecipe.material2Label, brushModes: curaRecipe.bed.brush_modes || [],
+        autoSupports: !!curaAutoSupports[activePlateId]} : null}
+      onCuraAutoSupports={enabled => setCuraAutoSupports(current => ({...current, [activePlateId]: enabled}))}
       onCuraTowerToggle={toggleCuraTower}
       curaModelTools={curaModelTools}
       onCuraModelTool={(id, tool) => setCuraModelTools(current => ({...current, [id]: tool}))}
@@ -2454,6 +2475,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           if (!unchangedPrinter) {
             setCuraModelTools({});
             setCuraTowers({});
+            setCuraAutoSupports({});
           }
           setError("");
           setNotice("");
@@ -2478,6 +2500,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         Verified model-wall deposition: {curaPreview.cura_tool_evidence.map((row, index) =>
           "Model " + (index + 1) + ": T" + row.tool + " (" + row.outer_wall_moves + " moves)").join(" · ")}.
         Use the Logical filament / tool view to inspect each tool’s paths.
+      </p>}
+      {curaPreview.cura_brush_modes?.length > 0 && <p role="status">
+        Cura {curaPreview.cura_brush_modes.join(", ")} brush preview.
       </p>}
       {typeof curaPreview.cura_infill_modifier_density === "number" && <p role="status">
         Regional sparse infill: {curaPreview.cura_infill_modifier_density}%.

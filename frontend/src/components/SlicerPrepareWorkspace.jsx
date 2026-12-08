@@ -77,7 +77,7 @@ export default function SlicerPrepareWorkspace({
   processProfiles = [], onSelectProcessProfile, onResetProcessSettings,
   printerDetails, nozzleMm, selectedPlateType = "Native / profile default",
   localAssets = [], onLocalAssetsChange, onPlateIssuesChange, plateIssues = null,
-  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle,
+  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports,
 }) {
   const editorRef = useRef(null);
   const [sceneHeight, setSceneHeight] = useState(0);
@@ -1659,6 +1659,12 @@ export default function SlicerPrepareWorkspace({
         <strong>{curaDual ? "T0 material" : "Material"}</strong><span>{curaPreviewMode.materialLabel}</span>
         {curaDual && <><strong>T1 material</strong><span>{curaPreviewMode.material2Label}</span></>}
         <small>Edits for other slicer engines do not apply here.</small>
+        {curaPreviewMode.brushModes?.includes("support") &&
+          objects.some(item => item.support_paint?.regions?.length) && <label>
+            <input type="checkbox" checked={curaPreviewMode.autoSupports} disabled={busy || !canEdit}
+              onChange={event => onCuraAutoSupports?.(event.target.checked)} />
+            Generate automatic supports as well (support blockers apply)
+          </label>}
         <button type="button" onClick={onChangeProfiles} disabled={busy}>Choose signed Cura profiles</button>
       </div>
     </aside>
@@ -2961,14 +2967,16 @@ export default function SlicerPrepareWorkspace({
         {objects.some(item => (item.seam_paint?.regions || []).length > 0) &&
           engineCapabilities.seam_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
-            {activeEngine==="snapmakerorca"
+            {curaPreviewMode ? "Cura preview can apply the seam brush to one model without other paint or modifiers." :
+              activeEngine==="snapmakerorca"
               ? "Paint seam enforcers or blockers on an upright, unscaled model. MakerVault checks the perimeter starts against the painted regions after slicing."
               : "Seam painting is an experimental offline native test. For Creality 7.3.x use one upright, unscaled colour-painted CFS model with two assigned filaments. Verify extrusion starts follow painted enforcer/blocker regions; generated G-code is not print-approved."}
           </p>}
         {objects.some(item => (item.support_paint?.regions || []).length > 0) &&
           engineCapabilities.support_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
-            {activeEngine==="snapmakerorca"
+            {curaPreviewMode ? "Cura preview adds supports at painted enforcers. To test blockers against automatic supports, enable them in Cura preview settings." :
+              activeEngine==="snapmakerorca"
               ? "Use enforcers for manual supports. Adding a blocker selects automatic supports and excludes the marked ledge."
               : "Support painting is an experimental offline native test. Creality 7.3.x requires one upright, unscaled colour-painted CFS model and two assigned filaments. Enable supports in the process profile and inspect the generated supports; experimental G-code is not print-approved."}
           </p>}

@@ -21,7 +21,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                prime_tower=None, prime_tower_xy=None,
                                timeout_seconds=300, quality_path=None,
                                material_paths=None, _preview_receipt=None, _placed_models=None, _placed_tools=None,
-                               _placed_tower=None, _placed_cutters=(), _placed_infill=None):
+                               _placed_tower=None, _placed_cutters=(), _placed_infill=None, _placed_brush=None):
     """Slice a candidate fixture only when the store passes source admission.
 
     The version is selected by exact installed identity, not a binary path,
@@ -54,6 +54,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     regions = tower_region = None
     if _placed_tower is not None and (_placed_models is None or extruder_count != 2):
         raise WorkerError("Cura preview prime towers require prepared dual-tool models.")
+    brush_mode = None
     has_infill_modifier = _placed_infill is not None
     has_volumes = bool(_placed_cutters) or has_infill_modifier
     if has_volumes and (
@@ -61,6 +62,11 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             or mesh_settings or _placed_tower is not None or prime_tower or supports or fuzzy_skin
             or adaptive_layers or (profile_binding and profile_binding.settings.get("support_enable"))):
         raise WorkerError("Cura modifiers require a qualified single-tool preview without mixed mesh effects.")
+    if _placed_brush is not None and (
+            _placed_models is None or has_volumes or extruder_count != 1 or mesh_settings
+            or _placed_tower is not None or prime_tower or supports is not None
+            or fuzzy_skin or adaptive_layers):
+        raise WorkerError("Cura brush preview needs one model without other mesh effects.")
     if _placed_tools is not None and _placed_models is None:
         raise WorkerError("Native tool assignments require prepared Cura models.")
     if _placed_models is not None:
@@ -105,6 +111,18 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 not plate.infill_qualified or len(_placed_models) != 1
                 or not isinstance(_placed_infill, tuple) or len(_placed_infill) != 2):
             raise WorkerError("Cura infill modifiers require one model on a qualified single-tool printer.")
+        if _placed_brush is not None:
+            from .cura_brush_sidecars import validate_cura_brush_pair
+            if (not plate.brush_qualified or len(_placed_models) != 1
+                    or not isinstance(_placed_brush, tuple) or len(_placed_brush) != 3
+                    or type(_placed_brush[2]) is not bool):
+                raise WorkerError("Cura brush preview is not qualified for this signed configuration.")
+            uv, png, auto_supports = _placed_brush
+            brush_mode = validate_cura_brush_pair(_placed_models[0], uv, png)
+            if brush_mode == "seam" and (auto_supports or
+                    (profile_binding and profile_binding.settings.get("support_enable"))):
+                raise WorkerError("Combining Cura seam paint with supports has not been qualified.")
+            supports = auto_supports
         bounds, model_xyz = [], []
         scratch = Path(scratch_root)
         remaining = 100_000
@@ -150,6 +168,12 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 trailing.append((name, 0))
                 if not has_infill_modifier:
                     mesh_settings[name] = {"cutting_mesh": True, "anti_overhang_mesh": True}
+        if brush_mode is not None:
+            # The placement conversion preserves triangle order and winding;
+            # fixed sibling names are the signed Cura 5.14 CLI contract.
+            for suffix, payload in (("uv", uv), ("png", png)):
+                with (scratch / ("input." + suffix)).open("xb") as output:
+                    output.write(payload)
         extra_models = tuple(trailing)
         bound_options["_preserve_placement"] = True
     report = run_staged_acceptance(
@@ -173,7 +197,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     if (report.get("version") != version or report.get("status") != "completed"
             or report.get("candidate_only") is not True):
         raise WorkerError("Installed Cura candidate did not complete normally.")
-    evidence = {}
+    evidence = {"brush_modes": [brush_mode]} if brush_mode else {}
     if has_volumes:
         from .cura_toolpath_audit import inspect_cura_gcode_tools
         walls = 0

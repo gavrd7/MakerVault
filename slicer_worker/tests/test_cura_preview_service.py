@@ -183,6 +183,21 @@ class CuraPreviewTransportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             preview._decode(json.dumps(dict(wire, cutters=[WIRE["model"]])).encode(), 3 * len(STL))
 
+    def test_brush_preview_keeps_sidecars_inside_the_shared_input_budget(self):
+        wire = {key: value for key, value in WIRE.items() if key != "model"}
+        wire.update(scope=preview.BRUSH_PLACED_SCOPE, models=[WIRE["model"]],
+                    brush={"uv": "YQ==", "png": "Yg==", "auto_supports": True})
+        selection, _, models = preview._decode(json.dumps(wire).encode(), len(STL) + 2)
+        self.assertEqual((models, selection["_brush"]), ((STL,), (b"a", b"b", True)))
+        for change in (dict(models=[WIRE["model"]]*2), dict(scope=preview.PLACED_SCOPE),
+                       dict(brush=dict(wire["brush"], auto_supports=1)),
+                       dict(brush=dict(wire["brush"], uv="/tmp/not-a-file.uv")),
+                       dict(brush=dict(wire["brush"], path="input.uv"))):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                preview._decode(json.dumps(dict(wire, **change)).encode(), len(STL) + 2)
+        with self.assertRaises(ValueError):
+            preview._decode(json.dumps(wire).encode(), len(STL) + 1)
+
     def test_tower_is_admitted_only_for_valid_prepared_dual_envelope(self):
         wire = {key: value for key, value in WIRE.items() if key != "model"}
         wire.update(scope=preview.DUAL_PLACED_SCOPE, models=[WIRE["model"]] * 2, tools=[0, 1],
