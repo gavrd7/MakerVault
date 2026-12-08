@@ -29,7 +29,7 @@ CASES = {
                     "quality/ultimaker_s5/um_s5_global_Normal_Quality.inst.cfg",
                     "materials/generic_pla.xml.fdm_material"),
 }
-_CANCELLATION = re.compile(rb"(?:M486|EXCLUDE_OBJECT_(?:DEFINE|START|END))(?=\s|$)", re.I)
+_CANCELLATION = re.compile(rb"(?:M486(?=\s|[A-Z]|$)|EXCLUDE_OBJECT_(?:DEFINE|START|END)(?=\s|$))", re.I)
 _UNRESOLVED = re.compile(rb"[{}]|\[[A-Za-z_][A-Za-z0-9_]*\]|%[A-Za-z_][A-Za-z0-9_]*%")
 _TOOL_IDENTITIES = re.compile(rb"^;EXTRUDER_TRAIN\.([01])\.(NOZZLE\.NAME|MATERIAL\.GUID):([^\r\n]+)$")
 
@@ -131,7 +131,7 @@ def firmware_facts(raw, *, deposition_span=None):
             continue
         if _UNRESOLVED.search(code):
             raise ValueError("Unresolved Cura placeholder in executable fixture output.")
-        if match := _CANCELLATION.match(code):
+        if match := _CANCELLATION.match(re.sub(rb"^N[0-9]+\s*", b"", code, flags=re.I).split(b"*", 1)[0].rstrip()):
             markers[match[0].decode("ascii").upper()] += 1
         cmd = code.split()[0].upper()
         if cmd in (b"G28", b"G280"):
