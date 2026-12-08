@@ -825,3 +825,73 @@ jobs:
             /tmp/mv-cura/native-cli.log
           if-no-files-found: warn
           retention-days: 14
+
+  qualify-signed-cura-lifecycle:
+    if: ${{ (inputs.version || '5.14.0') == '5.14.0' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: cura_acceptance
+          POSTGRES_USER: cura_acceptance
+          POSTGRES_PASSWORD: disposable-test-password
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DJANGO_DEBUG: '1'
+      DJANGO_SETTINGS_MODULE: makervault.settings
+      PYTHONPATH: .:backend
+      DATABASE_HOST: 127.0.0.1
+      DATABASE_PORT: '5432'
+      POSTGRES_DB: cura_acceptance
+      POSTGRES_USER: cura_acceptance
+      POSTGRES_PASSWORD: disposable-test-password
+      MAKERVAULT_CURA_LIFECYCLE_FIXTURE: /tmp/mv-cura-lifecycle-input
+      TRUSTED_FINGERPRINT: '1889EAED2DB93BF7DFFB3CA6C1A1B91069C4AF59'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare signed offline mirror and test-only database dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$MAKERVAULT_CURA_LIFECYCLE_FIXTURE"
+          export GNUPGHOME=$(mktemp -d)
+          timeout 90s gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys "$TRUSTED_FINGERPRINT"
+          actual=$(gpg --batch --with-colons --fingerprint "$TRUSTED_FINGERPRINT" | awk -F: '$1=="fpr" { print $10; exit }')
+          test "$actual" = "$TRUSTED_FINGERPRINT"
+          gpg --batch --export "$TRUSTED_FINGERPRINT" > "$MAKERVAULT_CURA_LIFECYCLE_FIXTURE/trusted.gpg"
+          for version in 5.13.0 5.14.0; do
+            curl -fsSL --retry 3 --max-time 90 "https://api.github.com/repos/Ultimaker/Cura/releases/tags/$version" \
+              -o "$MAKERVAULT_CURA_LIFECYCLE_FIXTURE/$version.json"
+            file="UltiMaker-Cura-$version-linux-X64.AppImage"
+            for asset in "$file" "$file.asc"; do
+              curl -fsSL --retry 3 --max-time 180 "https://github.com/Ultimaker/Cura/releases/download/$version/$asset" \
+                -o "$MAKERVAULT_CURA_LIFECYCLE_FIXTURE/$asset"
+            done
+          done
+          python3 -m venv /tmp/mv-cura-lifecycle-venv
+          /tmp/mv-cura-lifecycle-venv/bin/python -m pip install -q -r requirements.txt
+      - name: Execute authenticated signed lifecycle and PostgreSQL concurrency checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura-lifecycle-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout 420s "$py" backend/manage.py test \
+            core.tests.test_cura_signed_lifecycle core.tests.test_slicer_cura_runtime \
+            core.tests.test_slicer_cura_removal core.tests.test_cura_removal_admin_api \
+            --noinput --verbosity 2 2>&1 | tee /tmp/mv-cura-native-lifecycle.txt
+          ! grep -q "signed lifecycle fixture not provided" /tmp/mv-cura-native-lifecycle.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cura-signed-runtime-lifecycle
+          path: /tmp/mv-cura-native-lifecycle.txt
+          if-no-files-found: warn
+          retention-days: 14
