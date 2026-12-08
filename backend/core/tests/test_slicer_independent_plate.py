@@ -90,3 +90,17 @@ class IndependentPlateTests(SimpleTestCase):
                                                filament=b'{"filament_colour":["#123456"]}')
         self.assertEqual(json.loads(result), {"wall_loops": "4", "exclude_object": "1", "gcode_label_objects": "1"})
         self.assertEqual(json.loads(material)["filament_colour"], ["#123456"])
+
+    def test_bambu_starting_at_tool_one_and_rejecting_wrong_last_wall(self):
+        from core.slicer_bambu_material_audit import audit_bambu_assigned_walls
+
+        project = [(item(x_mm=-50), cube(10)), (item(x_mm=50), cube(10))]
+        geometry = {"bed_width": 220, "bed_depth": 220, "printer": b'{"extruder_offset":["0x2"]}'}
+        valid = (b"G90\nM83\nM621 S1A\nT1000\n; FEATURE: Outer wall\n"
+                 b"G1 X158 Y106 Z1\nG1 X162 Y106 E1\n"
+                 b"T0\nG1 X58 Y106 Z1\nG1 X62 Y106 E1\n")
+        self.assertEqual(audit_bambu_assigned_walls(valid, project, [0, 1], **geometry), [1, 1])
+        with self.assertRaisesRegex(SlicerProfileError, "wrong filament"):
+            audit_bambu_assigned_walls(
+                valid + b"G1 X158 Y106 Z1.2\nG1 X162 Y106 E1\n",
+                project, [0, 1], **geometry)

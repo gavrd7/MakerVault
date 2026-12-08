@@ -422,7 +422,7 @@ _CREALITY_SUPPORT_OVERRIDE_KEYS = frozenset({
     "enable_support", "support_type", "support_threshold_angle",
     "minimum_support_area", "support_remove_small_overhang",
     "support_on_build_plate_only", "support_critical_regions_only",
-    "bridge_no_support", "max_bridge_length",
+    "bridge_no_support", "max_bridge_length", "exclude_object", "gcode_label_objects",
 })
 
 
@@ -586,7 +586,7 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
                                     bed_width=260, bed_depth=260,
                                     preserve_native_flush_overrides=True,
                                     require_verified_multicolor_purge=False,
-                                    plain_plate=False):
+                                    plain_plate=False, independent_labels=False):
     """Create a self-contained *candidate* Creality project 3MF.
 
     Deliberately not a verified CLI route. Project settings must first pass
@@ -713,9 +713,14 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
     # discards non-default support options from project_settings.config.
     # Mark only explicitly selected native support keys, not arbitrary user
     # JSON or printer/filament G-code settings.
+    if type(independent_labels) is not bool or (independent_labels and project.get("gcode_flavor") != "klipper"):
+        raise SlicerProfileError("Invalid native Creality independent exclusion request.")
     if not plain_plate:
-        _mark_creality_support_overrides(
-            project, ("enable_support", "support_type"))
+        tracked = ("enable_support", "support_type")
+        if independent_labels:
+            project.update(exclude_object="1", gcode_label_objects="1")
+            tracked += ("exclude_object", "gcode_label_objects")
+        _mark_creality_support_overrides(project, tracked)
         # Preserve only the selected machine preset's explicit capability.
         _preserve_creality_machine_multicolor_capability(
             project, machine, require_verified=require_verified_multicolor_purge)

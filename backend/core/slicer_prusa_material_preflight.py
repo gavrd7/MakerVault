@@ -12,6 +12,9 @@ from .slicer_prusa_purge import compile_prusa_purge_matrix
 from .slicer_prusa_process_settings import apply_prusa_process_overrides
 from .slicer_prusa_wipe_tower import add_prusa_native_wipe_tower
 from .slicer_profiles import SlicerProfileError
+from .slicer_independent_plate import (
+    audit_independent_objects, enable_object_labels, plain_multifilament_models,
+)
 from slicer_worker.prusa_material_validation import validate_prusa_material_candidate
 
 
@@ -55,6 +58,8 @@ def prepare_prusa_offline_mmu_candidate(
         raise SlicerProfileError("This research route is for an MMU changer, not XL independent tools.")
     if len(filaments) != topology["logical_tool_count"]:
         raise SlicerProfileError("Each native MMU tool requires its own owned filament preset.")
+    if plain_multifilament_models([item for item, _ in rows]):
+        process, _ = enable_object_labels(process, "prusaslicer", filament=b"")
     palette = compile_prusa_filament_palette(printer, filaments, display_colours=display_colours)
     print_settings = compile_prusa_purge_matrix(printer, process, purge_matrix)
     project, assigned = build_prusa_multitool_candidate(
@@ -111,6 +116,8 @@ def prepare_prusa_offline_xl_candidate(
     if (topology["kind"] not in ("independent_tools", "indx") or
             len(filaments) != topology["logical_tool_count"]):
         raise SlicerProfileError("Prusa XL candidate needs one preset per independent toolhead.")
+    if plain_multifilament_models([item for item, _ in rows]):
+        process, _ = enable_object_labels(process, "prusaslicer", filament=b"")
     palette = compile_prusa_filament_palette(printer, filaments, display_colours=display_colours)
     project, assignment = build_prusa_multitool_candidate(
         rows, printer_ini=printer, tools=tools,
@@ -149,6 +156,8 @@ def slice_prusa_offline_mmu_candidate(job_id, **prepared_settings):
         output,candidate["model"],printer_ini=candidate["printer"],
         tools=list(prepared_settings["tools"]),tower=list(candidate["tower"]),
         process_ini=candidate["process"])
+    if plain_multifilament_models([item for item, _ in prepared_settings["rows"]]):
+        audit_independent_objects(output, len(prepared_settings["rows"]))
     # MMU modifier meshes are audited by the ordinary typed-volume project
     # validator and the independent native material-deposition guard above.
     # Per-Object layer-height ranges remain disabled for this pinned MMU
@@ -175,6 +184,8 @@ def slice_prusa_offline_xl_candidate(job_id, **prepared_settings):
     # on a particular model. The existing spatial auditor measures actual
     # moving extrusion within each original object's independent footprint.
     rows = prepared_settings["rows"]
+    if plain_multifilament_models([item for item, _ in rows]):
+        audit_independent_objects(output, len(rows))
     if any(isinstance(row.get("variable_layer_profile"), dict) and
            row["variable_layer_profile"].get("bands") for row, _ in rows):
         from .slicer_prusa_native_resolution import parse_prusa_profile

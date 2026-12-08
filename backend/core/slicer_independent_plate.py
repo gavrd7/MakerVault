@@ -29,6 +29,11 @@ def plain_placement(objects):
     return True
 
 
+def plain_multifilament_models(objects):
+    """Independent whole-model assignments, not paint or typed assemblies."""
+    return bool(objects) and len(objects) > 1 and plain_placement(objects)
+
+
 def enable_object_labels(process, engine, *, filament):
     """Modify only the disposable resolved copy, not the saved profile."""
     if engine == "prusaslicer":

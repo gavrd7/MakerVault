@@ -23,7 +23,7 @@ from .slicer_native_resolution import resolved_native_profile
 from .slicer_bed_dimensions import trusted_plate_dimensions, independent_plate_geometry
 from .slicer_independent_plate import (
     ENGINES as INDEPENDENT_ENGINES, plain_placement, enable_object_labels,
-    audit_independent_objects,
+    audit_independent_objects, plain_multifilament_models,
 )
 from .slicer_material_routing import single_material_slice_assignment, MaterialRoutingError
 from .slicer_multimaterial_execution import (plan_native_multimaterial, prepare_job_multimaterial,
@@ -974,7 +974,11 @@ def _validate_plate_execution(job):
                 # material planners and must never rely on Elegoo's return
                 # shape.
                 plan_native_multimaterial(job, settings=settings)
-            trusted_plate_dimensions(job.printer_profile)
+            if (job.engine in {"elegooslicer", "snapmakerorca", "anycubicslicernext"}
+                    and plain_multifilament_models(objects)):
+                independent_plate_geometry(job.printer_profile)
+            else:
+                trusted_plate_dimensions(job.printer_profile)
         except (MaterialRoutingError, ValueError, KeyError, TypeError) as exc:
             raise SlicerExecutionError(str(exc)) from exc
         for item in objects:
@@ -1232,6 +1236,8 @@ def process_queued_job(job_id):
         independent_objects = None
         is_multi_test = (job.settings or {}).get("multi_material_test") is True
         plate = (job.settings or {}).get("plate_objects")
+        labelled_multifilament = is_multi_test and plain_multifilament_models(plate)
+        material_dimensions = None
         elegoo_semantic_channels = set()
         if job.engine == "elegooslicer" and plate:
             from .slicer_snapmaker_adapter import semantic_channels
@@ -1362,9 +1368,16 @@ def process_queued_job(job_id):
                     model = material_result["project_geometry"]
                     model_format = "3mf"
                 else:
-                    width, depth = trusted_plate_dimensions(job.printer_profile)
+                    extra_geometry = {}
+                    if (labelled_multifilament and
+                            job.engine in {"elegooslicer", "snapmakerorca", "anycubicslicernext"}):
+                        width, depth, origin, excluded = independent_plate_geometry(job.printer_profile)
+                        extra_geometry = {"bed_origin": origin, "excluded_rects": excluded}
+                        material_dimensions = (width, depth)
+                    else:
+                        width, depth = trusted_plate_dimensions(job.printer_profile)
                     material_result = prepare_job_multimaterial(
-                        job, source_models, bed_width=width, bed_depth=depth,
+                        job, source_models, bed_width=width, bed_depth=depth, **extra_geometry,
                     )
                     model = material_result["model_3mf"]
                     model_format = "3mf"
@@ -1835,7 +1848,9 @@ def process_queued_job(job_id):
                 tool_bindings=material_result["tool_bindings"],
                 layer_ranges=material_result.get("layer_ranges"),
                 bed_width=width, bed_depth=depth,
-                require_verified_multicolor_purge=selected_creality_multicolor)
+                require_verified_multicolor_purge=selected_creality_multicolor,
+                independent_labels=(labelled_multifilament and
+                                    json.loads(profiles[0]).get("gcode_flavor") == "klipper"))
             model_format = "3mf"
         if material_result is not None and job.engine == "bambustudio":
             # Bambu's native 02.09.01.70 CLI requires the 3MF project's
@@ -1906,6 +1921,20 @@ def process_queued_job(job_id):
                     "Anycubic combined multi-tool/composite modifier projects require separate qualification.")
         elif job.engine == "anycubicslicernext" and is_multi_test:
             raise SlicerExecutionError("Anycubic multi-material jobs require a native 3MF source plate.")
+        check_material_labels = (material_result is not None and labelled_multifilament
+                                 and (job.engine == "bambustudio" or
+                                      json.loads(profiles[0]).get("gcode_flavor") == "klipper"))
+        if check_material_labels and job.engine != "crealityprint":
+            profiles[2], _ = enable_object_labels(
+                profiles[2], job.engine, filament=profiles[1])
+            if job.engine == "anycubicslicernext":
+                palette = material_result["filament_profiles"]
+                # Apply the same established display-only fallback to any
+                # uncoloured slot; respect explicitly selected spool colours.
+                material_result["filament_profiles"] = tuple(
+                    enable_object_labels(profiles[2], job.engine, filament=filament)[1]
+                    for filament in palette)
+                profiles[1] = material_result["filament_profiles"][0]
         if independent_objects is not None:
             profiles[2], profiles[1] = enable_object_labels(
                 profiles[2], job.engine, filament=profiles[1])
@@ -1961,6 +1990,9 @@ def process_queued_job(job_id):
             stage = "verifying individual Creality exclusion controls"
             from .slicer_creality_plate import audit_creality_plain_object_labels
             audit_creality_plain_object_labels(output, expected=len(source_models))
+        if check_material_labels:
+            stage = "verifying individual object exclusion controls"
+            audit_independent_objects(output, len(source_models))
         if material_result is not None:
             stage = "auditing multi-material tool selections and extrusion"
             try:
@@ -1972,6 +2004,14 @@ def process_queued_job(job_id):
                 raise SlicerExecutionError(
                     "Multi-colour test G-code did not pass the native tool/extrusion audit."
                 ) from exc
+        if (check_material_labels and job.engine == "bambustudio"
+                and material_result["topology"] == "single_nozzle_changer"):
+            stage = "auditing Bambu assigned model walls"
+            from .slicer_bambu_material_audit import audit_bambu_assigned_walls
+            width, depth = trusted_plate_dimensions(job.printer_profile)
+            audit_bambu_assigned_walls(
+                output, source_models, material_result["native_tool_indices"],
+                printer=profiles[0], bed_width=width, bed_depth=depth)
         if material_result is not None and job.engine == "anycubicslicernext":
             # A tool appearing in G-code or on the purge tower is not proof
             # that its assigned owner-model actually prints with that tool.
@@ -1981,7 +2021,7 @@ def process_queued_job(job_id):
             from .slicer_native_version_qualification import (
                 anycubic_expanded_materials_qualified, anycubic_full_materials_qualified,
                 anycubic_independent_support_qualified)
-            width, depth = trusted_plate_dimensions(job.printer_profile)
+            width, depth = material_dimensions or trusted_plate_dimensions(job.printer_profile)
             try:
                 audit_anycubic_native_plate(
                     output, source_models, material_result["native_tool_indices"],
@@ -2003,7 +2043,7 @@ def process_queued_job(job_id):
         if material_result is not None and job.engine == "elegooslicer":
             stage = "auditing native Elegoo CANVAS per-model filament deposition"
             from .slicer_elegoo_material_audit import audit_elegoo_canvas_plate
-            width, depth = trusted_plate_dimensions(job.printer_profile)
+            width, depth = material_dimensions or trusted_plate_dimensions(job.printer_profile)
             try:
                 audit_elegoo_canvas_plate(
                     output, source_models, material_result["native_tool_indices"],
@@ -2334,7 +2374,8 @@ def process_queued_job(job_id):
         if (stage in ("assembling the build plate 3MF",
                       "assembling a positioned Creality single-material project",
                       "verifying individual Creality exclusion controls",
-                      "verifying individual object exclusion controls")
+                      "verifying individual object exclusion controls",
+                      "auditing Bambu assigned model walls")
                 and isinstance(exc, (SlicerProfileError, SlicerExecutionError))):
             diagnostic = str(exc)[:180]
         elif (stage == "building self-contained Creality native 3MF project"
@@ -2366,7 +2407,8 @@ def process_queued_job(job_id):
                     if diagnostic and stage in ("assembling the build plate 3MF",
                                                  "assembling a positioned Creality single-material project",
                                                  "verifying individual Creality exclusion controls",
-                                                 "verifying individual object exclusion controls")
+                                                 "verifying individual object exclusion controls",
+                                                 "auditing Bambu assigned model walls")
                     else ("Creality native project: " + diagnostic)
                     if diagnostic and stage == "building self-contained Creality native 3MF project"
                     else ("Native profile compatibility: " + diagnostic)

@@ -12,6 +12,7 @@ import math
 from xml.etree import ElementTree as ET
 import re
 import signal
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -232,6 +233,52 @@ def bambu_command(binary: Path, workdir: Path, *, version="02.09.01.70") -> list
     return args
 
 
+def _stage_native_filament_templates(source, workdir):
+    """Fill native logical-tool vectors from the already checked preset copies.
+
+    Bambu's G-code startup reads filament_start_gcode at the first printed
+    tool index. A project with only the engine default vector crashes when
+    the first object uses tool 1. The untrusted input schema still forbids
+    embedded templates: only this scratch copy gains the verified values.
+    """
+    machine = json.loads((workdir / "printer.json").read_bytes())
+    selected = machine.get("printer_extruder_variant")
+    if isinstance(selected, list) and len(selected) == 1:
+        selected = selected[0]
+    settings_key = "Metadata/project_settings.config"
+    vectors = {"filament_start_gcode": [], "filament_end_gcode": []}
+    for index in range(16):
+        profile = workdir / f"filament-{index}.json"
+        if not profile.exists():
+            break
+        preset = json.loads(profile.read_bytes())
+        for key, items in vectors.items():
+            value = preset.get(key, "")
+            if isinstance(value, list):
+                if len(value) == 1:
+                    value = value[0]
+                else:
+                    variants = preset.get("filament_extruder_variant", [])
+                    if len(variants) != len(value) or selected not in variants:
+                        raise WorkerError("Bambu filament G-code does not match the selected nozzle variant.")
+                    value = value[variants.index(selected)]
+            if not isinstance(value, str) or len(value.encode("utf-8")) > 32768 or "\x00" in value:
+                raise WorkerError("Invalid Bambu native filament G-code template.")
+            items.append(value)
+    target = workdir / "bambu-resolved-native.3mf"
+    with zipfile.ZipFile(source) as archive, target.open("xb") as stream:
+        with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=False) as staged:
+            for item in archive.infolist():
+                if item.filename == settings_key:
+                    project = json.loads(archive.read(item))
+                    project.update(vectors)
+                    staged.writestr(settings_key, json.dumps(project, separators=(",", ":")))
+                else:
+                    with archive.open(item) as src, staged.open(item.filename, "w") as dst:
+                        shutil.copyfileobj(src, dst)
+    return target
+
+
 def verified_bambu_modifier_shift(source_project: bytes, sliced_project: Path) -> tuple[float, float]:
     """Verify a native assembly's Bambu placement before auditing toolpaths.
 
@@ -432,6 +479,12 @@ def run_bambu(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIM
     if not workdir.is_dir():
         raise WorkerError("Worker scratch directory is invalid.")
     command = bambu_command(binary, workdir, version=version)
+    if (workdir / "filament-1.json").is_file():
+        try:
+            command[-1] = str(_stage_native_filament_templates(Path(command[-1]), workdir))
+        except (ValueError, OSError, zipfile.BadZipFile) as exc:
+            raise WorkerError("Unable to stage verified Bambu filament G-code templates.") from exc
+        command[1:1] = ["--arrange", "0"]
     try:
         # Bounded, ephemeral diagnostics stay in an anonymous temporary file.
         # Never persist or relay native CLI output, file paths or profile data.

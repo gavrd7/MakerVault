@@ -462,9 +462,10 @@ class SnapmakerMappingTests(SimpleTestCase):
 
     @patch("core.slicer_execution.plan_native_multimaterial")
     @patch("core.slicer_execution.resolved_native_profile")
+    @patch("core.slicer_execution.independent_plate_geometry", return_value=(270, 270, (0.5, 1), ()))
     @patch("core.slicer_execution.trusted_plate_dimensions", return_value=(220, 220))
     def test_multi_tool_admission_follows_native_profile_count_not_bay_number(
-            self, _dimensions, native, routing):
+            self, _dimensions, _independent, native, routing):
         from core.slicer_execution import _validate_plate_execution, SlicerExecutionError
         native.return_value = b'{"name":"Snapmaker U1 (0.4 nozzle)","nozzle_diameter":["0.4","0.4","0.4","0.4"],"single_extruder_multi_material":"0"}'
         objects = [{

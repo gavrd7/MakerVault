@@ -5,6 +5,8 @@
 - Preserve the Workbench positions and individual printer exclusion controls on newly sliced single-material Creality Klipper plates. Verified offline on Creality Print 7.3.1 and 7.3.2 with K1 and K2 profiles. Re-slice affected plates; existing G-code is unchanged.
 - Keep plain placed models separate in OrcaSlicer, Bambu Studio, Elegoo Slicer, Snapmaker Orca, Anycubic Slicer Next and PrusaSlicer. Send each native engine the prepared coordinates with rearrangement disabled, and refuse output that loses the individual firmware exclusion entries. Existing painted, modifier and multi-material routes are unchanged.
 
+- Enable and verify separate firmware exclusion labels for ordinary multi-filament model assignments, including Elegoo CANVAS and Prusa MMU/XL/INDX. Bambu now supplies the selected filament templates to its native slicer so tool 1 can start a rotated plate, and rejects slices that use the wrong filament on a model wall. Native prime-tower settings are not changed automatically.
+
 ## v1.7.8 — Slicer filament and bed preview hotfix
 
 - Preserve the selected filament colour in newly generated G-code metadata and print previews, including the Creality K2 case where black CR-ABS appeared orange. Thumbnail-only overrides do not change the filament used for print matching; existing G-code is not rewritten.
