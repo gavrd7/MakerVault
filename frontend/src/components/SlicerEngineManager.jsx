@@ -129,36 +129,47 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
   const lastInstalledSnapshot = useRef(null);
-  const refreshing = useRef(false);
+  const refreshing = useRef(null);
 
-  const refresh=useCallback(async()=>{
-    if (refreshing.current) return;
-    refreshing.current = true;
-    try {
-      const result=await apiFetch("/api/printing/slicer/engines/operations/");
-      setState(result);setError("");
-      if (TERMINAL.has(result.operations?.[0]?.status)) setNotice("");
-      return result;
-    } catch(e){setError(e.message);}
-    finally { refreshing.current = false; }
+  const refresh=useCallback(async(force=false)=>{
+    if (refreshing.current) {
+      if (!force) return refreshing.current;
+      await refreshing.current;
+      return refresh();
+    }
+    const pending = (async()=>{
+      try {
+        const result=await apiFetch("/api/printing/slicer/engines/operations/");
+        setState(result);
+        return result;
+      } catch(e){setError(e.message); return null;}
+    })();
+    refreshing.current = pending;
+    try { return await pending; }
+    finally { if (refreshing.current === pending) refreshing.current = null; }
   },[]);
   useEffect(()=>{
-    refresh().then(result => {
-      if (result?.host_updater_connected && lastInstalledSnapshot.current === null)
-        lastInstalledSnapshot.current = JSON.stringify(result.installed_versions || {});
-    });
-    const timer=window.setInterval(async()=>{
+    let stopped = false;
+    let timer;
+    const poll = async()=>{
       const result = await refresh();
-      if (!result?.host_updater_connected) return;
-      const current = JSON.stringify(result.installed_versions || {});
-      if (lastInstalledSnapshot.current === null) {
+      if (stopped) return;
+      if (result?.host_updater_connected) {
+        const current = JSON.stringify({
+          installed: result.installed_versions || {},
+          cura: result.cura_preview_versions || [],
+          selected: result.cura_preview_selected_version || null,
+        });
+        if (lastInstalledSnapshot.current !== null && current !== lastInstalledSnapshot.current)
+          onChanged?.();
         lastInstalledSnapshot.current = current;
-      } else if (current !== lastInstalledSnapshot.current) {
-        lastInstalledSnapshot.current = current;
-        onChanged?.();
       }
-    },2500);
-    return ()=>window.clearInterval(timer);
+      // Avoid overlapping requests and slow idle polling.
+      const active = (result?.operations || []).some(row=>!TERMINAL.has(row.status));
+      timer = window.setTimeout(poll, active ? 2500 : 10000);
+    };
+    poll();
+    return ()=>{stopped=true; window.clearTimeout(timer);};
   },[refresh,onChanged]);
 
   const operation=(state?.operations||[]).find(row=>!TERMINAL.has(row.status));
@@ -196,7 +207,7 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
         },
       });
       setNotice(curaSelect ? "Cura preview "+result.selection.version+" selected." : label+" "+action+" requested.");
-      await refresh();
+      await refresh(true);
       onChanged?.();
     } catch(e){setError(e.message);}
     finally{setBusy(false);}
@@ -211,7 +222,7 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
       const result = await apiFetch("/api/printing/slicer/engines/operations/", {method:"POST", body:{engine:"cura",version,action,release_sha256:"0".repeat(64)}});
       setNotice("Cura "+version+": "+result.status);
     } catch(e) { setError(e.message); }
-    finally { await refresh(); setCuraRefresh(value=>value+1); setBusy(false); onChanged?.(); }
+    finally { await refresh(true); setCuraRefresh(value=>value+1); setBusy(false); onChanged?.(); }
   };
 
   return <section className="slicerEngineManager" aria-label="Engine installations and updates">
@@ -220,7 +231,7 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
         <h4>Installed engines and versions</h4>
         <p>Install, change versions or uninstall individual engines. An update installs alongside the active version; switch to it separately after its compatibility checks are reviewed.</p>
       </div>
-      <button type="button" onClick={refresh} disabled={busy}>Refresh</button>
+      <button type="button" onClick={()=>{setError(""); refresh(true);}} disabled={busy}>Refresh</button>
     </div>
     {!canManage && <p role="status">Engine changes are restricted by this instance’s administrator.</p>}
     {error && <p role="alert" className="integrationError">{error}</p>}
