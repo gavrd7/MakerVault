@@ -656,3 +656,33 @@ tests with the signed native worker in process. This verifies the Cura
 path automatically without deploying or requiring hardware. The split
 container, interactive desktop/mobile staging and physical firmware
 checks remain separate.
+
+### Runtime lifetime and removal integration
+
+A normal Cura SliceJob records its exact installed version and signed source
+receipt. Queue admission locks that version's database gate and checks the
+receipt immediately before marking the job queued. Both queued and running jobs
+from any account block removal of that version; draft and terminal jobs do not.
+The installer selection is only a browser default and never rebinds a draft.
+
+The manager must call `core.slicer_cura_runtime.begin_cura_removal(version)`
+outside any enclosing transaction, before installer IPC. It commits a durable
+fence and returns a token. Call `finish_cura_removal(version, token)` only for
+a definitive installer terminal result. A timeout or restart is not a terminal
+result: retain the fence and reconcile the same operation with installer status.
+The manager must not bypass this gate via a general uninstall route.
+
+Removal must also acquire the installer publication lock, then a nonblocking
+exclusive `cura_runtime_lease` on the published directory, before validating
+the expected receipt and atomically moving the exact directory out of the
+published namespace. The isolated worker holds a shared lease from before
+runtime verification through native execution and auditing; the native process
+inherits it. Do not unlink or replace a published runtime without the exclusive
+lease. If the lease is busy, report the conflict without changing the install
+or selection. Uncertain results require reconciliation, not a lease timeout.
+
+Keep recipes editable when a version is missing or its receipt changed. Require
+reinstallation of the original qualified receipt or explicit profile reselection
+and a new draft to slice. Keep all generated private Library files and saved
+preview metadata independently of the runtime. Removal of the selected preview
+version clears the default without choosing another version automatically.

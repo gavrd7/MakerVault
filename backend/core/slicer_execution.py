@@ -1133,6 +1133,9 @@ def queue_draft(job_id, user):
                     "Build plate geometry could not be checked. "
                     "Please reopen the draft and inspect the model transforms."
                 ) from exc
+        if job.engine == "cura":
+            from .slicer_cura_runtime import admit_cura_job
+            admit_cura_job(job)
         job.status = "queued"
         job.progress = 0
         job.message = "Queued for the isolated slicing worker."

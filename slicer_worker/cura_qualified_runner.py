@@ -3,13 +3,28 @@
 Neither this runner nor the preview transport qualifies printer submission. This bridge exists to test the actual installed, receipt-bound
 runtime instead of a manually selected executable or an arbitrary path.
 """
+from functools import wraps
 from pathlib import Path
 
 from .cura_version_store import read_qualified_cura_version, read_worker_cura_version
 from .cura_acceptance import run_staged_acceptance
+from .cura_runtime_lock import cura_runtime_lease
 from .runner import WorkerError
 
 
+def _hold_runtime_lease(run):
+    @wraps(run)
+    def leased(store_root, version, *args, **kwargs):
+        owner = None
+        if kwargs.get("_preview_receipt") is not None:
+            from .combined_service import INSTALLER_UID
+            owner = INSTALLER_UID
+        with cura_runtime_lease(store_root, version, owner_uid=owner) as fd:
+            return run(store_root, version, *args, _runtime_lease_fd=fd, **kwargs)
+    return leased
+
+
+@_hold_runtime_lease
 def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                machine_id=None, layer_height=None,
                                extruder_count=1, extra_models=(),
@@ -21,7 +36,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                prime_tower=None, prime_tower_xy=None,
                                timeout_seconds=300, quality_path=None,
                                material_paths=None, _preview_receipt=None, _placed_models=None, _placed_tools=None,
-                               _placed_tower=None, _placed_cutters=(), _placed_infill=None, _placed_brush=None, _placed_colour=False):
+                               _placed_tower=None, _placed_cutters=(), _placed_infill=None, _placed_brush=None, _placed_colour=False,
+                               _runtime_lease_fd=None):
     """Slice a candidate fixture only when the store passes source admission.
 
     The version is selected by exact installed identity, not a binary path,
@@ -202,7 +218,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         fuzzy_skin=fuzzy_skin, adaptive_layers=adaptive_layers,
         adaptive_variation=adaptive_variation, adhesion=adhesion,
         prime_tower=prime_tower, prime_tower_xy=prime_tower_xy,
-        timeout_seconds=timeout_seconds, **bound_options,
+        timeout_seconds=timeout_seconds, _runtime_lease_fd=_runtime_lease_fd, **bound_options,
     )
     # Re-admit the exact runtime after slicing: fail if any source resource,
     # executable, library, provenance or independent qualification changed.

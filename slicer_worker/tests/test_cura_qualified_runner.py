@@ -1,10 +1,12 @@
 """Installed Cura candidate execution must preserve source admission."""
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from slicer_worker import cura_qualified_runner as tested
+from slicer_worker import combined_service, cura_qualified_runner as tested
+from slicer_worker.cura_runtime_lock import CuraRuntimeBusy, cura_runtime_lease
 from slicer_worker.runner import WorkerError
 
 
@@ -12,8 +14,12 @@ class CuraQualifiedRunnerTests(unittest.TestCase):
     def setUp(self):
         self.temp = TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        owner = patch.object(combined_service, "INSTALLER_UID", os.geteuid())
+        owner.start()
+        self.addCleanup(owner.stop)
+        self.root = Path(self.temp.name) / "cura-versions"
         self.runtime = self.root / "5.14.0" / "5.14.0"
+        self.runtime.mkdir(parents=True)
         self.scratch = self.root / "scratch"
         self.record = {
             "status": "baseline_qualified",
@@ -25,10 +31,14 @@ class CuraQualifiedRunnerTests(unittest.TestCase):
     @patch.object(tested, "read_qualified_cura_version")
     def test_offline_run_is_pre_and_post_verified(self, read, run):
         read.return_value = (self.runtime, self.record.copy())
-        run.return_value = {
-            "status": "completed", "version": "5.14.0",
-            "candidate_only": True, "bytes": 100,
-        }
+        def run_with_lease(*args, **kwargs):
+            self.assertIsInstance(kwargs["_runtime_lease_fd"], int)
+            with self.assertRaises(CuraRuntimeBusy):
+                with cura_runtime_lease(self.root, "5.14.0", exclusive=True):
+                    self.fail("removal raced with native execution")
+            return {"status": "completed", "version": "5.14.0", "candidate_only": True, "bytes": 100}
+
+        run.side_effect = run_with_lease
         result = tested.run_qualified_cura_offline(
             self.root, "5.14.0", self.scratch, machine_id="creality_ender3",
             extruder_count=1, wall_count=3,

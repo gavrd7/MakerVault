@@ -88,7 +88,10 @@ class CuraRunnerTests(unittest.TestCase):
             return (None, None)
         popen.return_value.communicate.side_effect = finish
         popen.return_value.returncode = 0
-        result = run_cura_offline(self.binary, self.scratch, self.resources, **self.options)
+        with self.binary.open("rb") as inherited:
+            result = run_cura_offline(self.binary, self.scratch, self.resources,
+                                      _runtime_lease_fd=inherited.fileno(), **self.options)
+            self.assertEqual(popen.call_args.kwargs["pass_fds"], (inherited.fileno(),))
         self.assertEqual(result["status"], "completed")
         self.assertEqual(result["bytes"], len(b";CuraEngine\nG1 X10 Y20 E1\n"))
         self.assertEqual(popen.call_args.kwargs["env"]["CURA_ENGINE_SEARCH_PATH"],

@@ -299,7 +299,8 @@ def run_cura_offline(binary, workdir, resource_root, *,
                      parent_hashes=None, extruder_settings=None,
                      loader_mode=None, library_hashes=None,
                      mesh_settings=None, _preserve_placement=False, _first_tool=0,
-                     _infill_region_density=None, timeout_seconds=DEFAULT_TIMEOUT_SECONDS):
+                     _infill_region_density=None, timeout_seconds=DEFAULT_TIMEOUT_SECONDS,
+                     _runtime_lease_fd=None):
     """Run only a manually provisioned, pinned CuraEngine offline fixture.
 
     The normal MakerVault authenticated service deliberately does not expose
@@ -344,6 +345,7 @@ def run_cura_offline(binary, workdir, resource_root, *,
             },
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True,
+            pass_fds=() if _runtime_lease_fd is None else (_runtime_lease_fd,),
         )
         try:
             proc.communicate(timeout=timeout_seconds)

@@ -11,7 +11,7 @@ from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.test import TestCase
 
-from core.models import FileAsset, Printer, PrinterGcodeSubmission, SliceJob
+from core.models import CuraRuntimeGate, FileAsset, Printer, PrinterGcodeSubmission, SliceJob
 from core.printer_gcode_submission import GcodeSubmissionError, submit
 from core.slicer_execution import process_queued_job
 
@@ -94,7 +94,11 @@ class CuraJobTests(TestCase):
         self.assertTrue(worker.call_args.kwargs["_return_gcode"])
         warm.assert_called_once()
         self.assertEqual(process_queued_job(job_id)["status"], "skipped")
+        # Library reopens even when the originating installer runtime is gone.
+        plate.side_effect = ValueError("Removed")
+        plate.reset_mock()
         asset = self.assert_library_roundtrip(job_id)
+        plate.assert_not_called()
         for metadata in (asset.metadata, {"extension": ".gcode"}):
             FileAsset.objects.filter(pk=asset.pk).update(metadata=metadata)
             for action in ("upload", "print"):
@@ -126,6 +130,33 @@ class CuraJobTests(TestCase):
         self.assertEqual(process_queued_job(job_id)["status"], "failed")
         self.assertIsNone(SliceJob.objects.get(pk=job_id).output_asset_id)
         worker.assert_not_called()
+
+    @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, BED))
+    def test_draft_never_queues_against_a_removed_changed_or_fenced_runtime(self, plate):
+        result = self.client.post(JOBS, self.payload(), content_type="application/json")
+        self.assertEqual(result.status_code, 201, result.content)
+        job_id = result.json()["job"]["id"]
+        gate = CuraRuntimeGate.objects.create(version=SELECTION["version"], removal_token=uuid.uuid4())
+        with patch("core.tasks.execute_slice_job_task.apply_async") as enqueue:
+            start = JOBS + job_id + "/start/"
+            response = self.client.post(start, {}, content_type="application/json")
+            self.assertEqual(response.status_code, 409)
+            self.assertIn("removal", response.content.decode().lower())
+            gate.removal_token = None
+            gate.save()
+            plate.return_value = ("b" * 64, BED)
+            response = self.client.post(start, {}, content_type="application/json")
+            self.assertEqual(response.status_code, 409)
+            self.assertIn("qualification changed", response.content.decode())
+            plate.side_effect = ValueError("Removed")
+            response = self.client.post(start, {}, content_type="application/json")
+            self.assertEqual(response.status_code, 409)
+            self.assertIn("Reinstall", response.content.decode())
+            enqueue.assert_not_called()
+        row = SliceJob.objects.get(pk=job_id)
+        self.assertEqual(row.status, "draft")
+        self.assertEqual(row.settings["cura_offline"]["receipt"], RECEIPT)
+        self.assertEqual(self.client.get(JOBS + job_id + "/").status_code, 200)
 
     @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, dict(BED, tools=2)))
     def test_dual_job_does_not_guess_tools_or_materials(self, plate):

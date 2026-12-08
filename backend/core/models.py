@@ -1216,6 +1216,13 @@ class SlicerMaterialProfilePreference(TimeStampedModel):
         ]
 
 
+class CuraRuntimeGate(models.Model):
+    """One database gate per exact Cura version; a non-null token fences admission."""
+
+    version = models.CharField(max_length=11, primary_key=True)
+    removal_token = models.UUIDField(null=True, editable=False)
+
+
 class SliceJob(TimeStampedModel):
     """Private slicer job specification; this model never executes anything.
 

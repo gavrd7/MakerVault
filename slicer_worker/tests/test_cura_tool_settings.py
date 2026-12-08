@@ -1,6 +1,7 @@
 """Bounded logical tool controls for the Cura candidate offline adapter."""
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from slicer_worker import cura_acceptance as acceptance
@@ -11,6 +12,10 @@ from slicer_worker.runner import WorkerError
 
 class CuraToolSettingsTests(unittest.TestCase):
     def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.store = Path(temp.name) / "store"
+        (self.store / "5.14.0").mkdir(parents=True)
         self.runtime = CuraStagingRuntime(
             version="5.14.0", binary=Path("/staging/CuraEngine"),
             binary_sha256="a" * 64, resources=Path("/staging/resources"),
@@ -71,11 +76,11 @@ class CuraToolSettingsTests(unittest.TestCase):
     def test_installed_runner_passes_slot_controls_to_cura(self, read, run):
         receipt = {"status": "baseline_qualified", "candidate_only": True,
                    "source_receipt_sha256": "a" * 64}
-        read.return_value = (Path("/store/5.14.0/5.14.0"), receipt)
+        read.return_value = (self.store / "5.14.0/5.14.0", receipt)
         run.return_value = {"version": "5.14.0", "status": "completed",
                             "candidate_only": True}
         result = qualified.run_qualified_cura_offline(
-            Path("/store"), "5.14.0", Path("/scratch"),
+            self.store, "5.14.0", Path("/scratch"),
             extruder_count=2, tool_temperatures={0: 200, 1: 215},
         )
         self.assertEqual(run.call_args.kwargs["tool_temperatures"], {0: 200, 1: 215})
@@ -88,7 +93,7 @@ class CuraToolSettingsTests(unittest.TestCase):
     def test_rejected_release_is_never_executed(self, read, run):
         with self.assertRaises(WorkerError):
             qualified.run_qualified_cura_offline(
-                Path("/store"), "5.14.0", Path("/scratch"),
+                self.store, "5.14.0", Path("/scratch"),
                 tool_temperatures={0: 200},
             )
         run.assert_not_called()

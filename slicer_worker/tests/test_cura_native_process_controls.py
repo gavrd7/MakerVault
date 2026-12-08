@@ -4,6 +4,7 @@ These are genuine upstream Cura setting names. A working command mapping is
 not proof of G-code semantics, painting, or physical printer compatibility.
 """
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -14,6 +15,10 @@ from slicer_worker.cura_runtime_manifest import CuraStagingRuntime
 
 class CuraNativeProcessControlTests(unittest.TestCase):
     def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.store = Path(temp.name) / "store"
+        (self.store / "5.14.0").mkdir(parents=True)
         self.runtime = CuraStagingRuntime(
             version="5.14.0", binary=Path("/stage/CuraEngine"),
             binary_sha256="a" * 64, resources=Path("/stage/resources"),
@@ -71,7 +76,7 @@ class CuraNativeProcessControlTests(unittest.TestCase):
     @patch.object(qualified, "read_qualified_cura_version")
     @patch.object(qualified, "run_staged_acceptance")
     def test_qualified_installed_runner_forwards_native_controls(self, run, read):
-        read.return_value = (Path("/store/5.14.0/5.14.0"), {
+        read.return_value = (self.store / "5.14.0/5.14.0", {
             "candidate_only": True,
             "status": "baseline_qualified",
             "source_receipt_sha256": "a"*64,
@@ -80,7 +85,7 @@ class CuraNativeProcessControlTests(unittest.TestCase):
             "status": "completed", "version": "5.14.0", "candidate_only": True,
         }
         report = qualified.run_qualified_cura_offline(
-            "/store", "5.14.0", "/scratch", extruder_count=2,
+            self.store, "5.14.0", "/scratch", extruder_count=2,
             fuzzy_skin=True, adaptive_layers=True,
             adaptive_variation=0.1, adhesion="skirt",
             prime_tower=True, prime_tower_xy=(90, 100),

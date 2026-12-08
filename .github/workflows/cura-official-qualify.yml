@@ -258,6 +258,13 @@ jobs:
           timeout 120s /tmp/mv-cura/profile-binding-venv/bin/python \
             scripts/check_cura_firmware_evidence.py --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-firmware-evidence.json
+      - name: Verify runtime leases before the signed queue round-trip
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        run: |
+          /tmp/mv-cura/profile-binding-venv/bin/python -m unittest -v \
+            slicer_worker.tests.test_cura_runtime_lock slicer_worker.tests.test_cura_qualified_runner
       - name: Verify queued Cura output and Library reopen using the signed native worker
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
