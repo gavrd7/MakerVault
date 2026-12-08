@@ -1,10 +1,13 @@
 /**
- * Loopback-only browser contract smoke. The real React Workbench and Library
- * run in Chromium, while a strict fixture supplies API replies. No printer,
- * deployed website, installer or native executable is accessed.
+ * Loopback-only Workbench and G-code Library smoke in Chromium. Standalone
+ * mode uses strict fixtures; --live proxies to the isolated Django test server.
+ * Neither mode accesses a deployment or a printer.
  */
 import assert from "node:assert/strict";
-import {readFile} from "node:fs/promises";
+import {readFileSync} from "node:fs";
+import {mkdtemp, readFile, rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {createServer} from "vite";
 
@@ -43,6 +46,46 @@ const gcodeReport = {cura_offline: true, preview: sample, analysis: {slicer_prev
 }}};
 const engine = {key: "cura", label: "UltiMaker Cura", available: false};
 const approved = {version, status: "baseline_qualified", candidate_only: true, source_receipt_sha256: receipt};
+
+async function workbenchFlow(page, origin, live = false) {
+  await page.goto(origin + "/tests/browser/cura-workbench.html");
+  await page.getByText(/Cura plate loaded/).waitFor();
+  assert.equal(await page.getByRole("button", {name: "Slice", exact: true}).isDisabled(), true);
+  await page.getByRole("button", {name: "Change profiles", exact: true}).click();
+  await page.getByRole("button", {name: "Browse official Cura candidate profiles"}).click();
+  await page.getByLabel("Qualified candidate version").selectOption(version);
+  const search = async (query) => {
+    if (live) await page.getByLabel("Search official resources").fill(query);
+    await page.getByRole("button", {name: "Search candidates"}).click();
+  };
+  await search(machine);
+  await page.getByRole("button", {name: live ? "Creality Ender-3 / Ender-3 v2 · Creality3D" : "Ender-3 · Creality"}).click();
+  await page.getByLabel("Profile category").selectOption("instances");
+  await search(quality);
+  const pick = (resource, name) => (live
+    ? page.locator("li").filter({has: page.getByText(resource, {exact: true})})
+    : page).getByRole("button", {name}).click();
+  await pick(quality, "Use as preview quality");
+  await page.getByLabel("Profile category").selectOption("materials");
+  await search(material);
+  await pick(material, "Use as preview material");
+  await page.getByRole("button", {name: "Use Cura for prepared plate"}).click();
+  await page.getByRole("button", {name: "Slice", exact: true}).click();
+  await page.getByRole("heading", {name: "Sliced G-code preview"}).waitFor();
+  await page.getByText(/Saved Cura slice for inspection/).waitFor();
+  const fileActions = page.getByRole("button", {name: /^File actions/});
+  await fileActions.click();
+  assert.equal(await page.getByRole("button", {name: /Upload to printer|Upload and start print/}).count(), 0);
+  await page.getByRole("link", {name: "Download G-code"}).waitFor();
+  await page.getByRole("button", {name: "← Back to slicing jobs"}).click();
+  await page.getByRole("heading", {name: "Saved slicing drafts", exact: true}).waitFor();
+  assert.equal(await page.getByRole("button", {name: "Print from slicer", exact: true}).count(), 0);
+  await page.getByRole("button", {name: "Open G-code library"}).click();
+  await page.getByRole("heading", {name: "G-code library"}).waitFor();
+  await page.getByRole("button", {name: "Inspect", exact: true}).click();
+  await page.getByText(/Saved Cura slice for inspection/).waitFor();
+  assert.equal(await page.getByText("Send to printer", {exact: true}).count(), 0);
+}
 
 async function exercise(browser, origin, viewport, mobile) {
   const context = await browser.newContext({viewport, isMobile: mobile, hasTouch: mobile});
@@ -111,37 +154,7 @@ async function exercise(browser, origin, viewport, mobile) {
       return route.fulfill({status: 404, json: {error: "Unexpected smoke request"}});
     });
 
-    await page.goto(origin + "/tests/browser/cura-workbench.html");
-    await page.getByText(/Cura plate loaded/).waitFor();
-    assert.equal(await page.getByRole("button", {name: "Slice", exact: true}).isDisabled(), true);
-    await page.getByRole("button", {name: "Change profiles", exact: true}).click();
-    await page.getByRole("button", {name: "Browse official Cura candidate profiles"}).click();
-    await page.getByLabel("Qualified candidate version").getByRole("option", {name: version}).waitFor({state: "attached"});
-    const search = () => page.getByRole("button", {name: "Search candidates"}).click();
-    await search();
-    await page.getByRole("button", {name: "Ender-3 · Creality"}).click();
-    await page.getByLabel("Profile category").selectOption("instances");
-    await search();
-    await page.getByRole("button", {name: "Use as preview quality"}).click();
-    await page.getByLabel("Profile category").selectOption("materials");
-    await search();
-    await page.getByRole("button", {name: "Use as preview material"}).click();
-    await page.getByRole("button", {name: "Use Cura for prepared plate"}).click();
-    await page.getByRole("button", {name: "Slice", exact: true}).click();
-    await page.getByRole("heading", {name: "Sliced G-code preview"}).waitFor();
-    await page.getByText(/Saved Cura slice for inspection/).waitFor();
-    const fileActions = page.getByRole("button", {name: /^File actions/});
-    await fileActions.click();
-    assert.equal(await page.getByRole("button", {name: /Upload to printer|Upload and start print/}).count(), 0);
-    await page.getByRole("link", {name: "Download G-code"}).waitFor();
-    await page.getByRole("button", {name: "← Back to slicing jobs"}).click();
-    await page.getByRole("heading", {name: "Saved slicing drafts", exact: true}).waitFor();
-    assert.equal(await page.getByRole("button", {name: "Print from slicer", exact: true}).count(), 0);
-    await page.getByRole("button", {name: "Open G-code library"}).click();
-    await page.getByRole("heading", {name: "G-code library"}).waitFor();
-    await page.getByRole("button", {name: "Inspect", exact: true}).click();
-    await page.getByText(/Saved Cura slice for inspection/).waitFor();
-    assert.equal(await page.getByText("Send to printer", {exact: true}).count(), 0);
+    await workbenchFlow(page, origin);
     assert.equal(seen.has("/api/files/gcode/gcode/inspect/"), true);
     assert.deepEqual(posts.map(([path]) => path), [
       "/api/printing/slicer/cura-preview/placement/", "/api/printing/slicer/jobs/", "/api/printing/slicer/jobs/slice/start/",
@@ -157,18 +170,88 @@ async function exercise(browser, origin, viewport, mobile) {
   }
 }
 
-const server = await createServer({root, server: {host: "127.0.0.1", port: 0}});
-let browser;
+// In live mode Django starts this script with one isolated test session over
+// stdin. The browser uses real API responses; fixture mode remains standalone.
+const live = process.argv.includes("--live") ? JSON.parse(readFileSync(0, "utf8")) : null;
+if (live) assert.match(live.origin, /^http:\/\/127\.0\.0\.1:[1-9]\d*$/);
+// Preserve the browser Host header so Django's real CSRF Origin check remains
+// active even though Vite forwards requests to a separate loopback port.
+const upstream = live ? {target: live.origin, changeOrigin: false} : null;
+const proxy = upstream ? {"/api/": upstream, "/media/": upstream} : undefined;
+const cacheDir = await mkdtemp(join(tmpdir(), "mv-cura-vite-"));
+
+async function exerciseLive(browser, origin, mobile) {
+  const viewport = mobile ? {width: 390, height: 844} : {width: 1440, height: 900};
+  const context = await browser.newContext({viewport, isMobile: mobile, hasTouch: mobile, serviceWorkers: "block"});
+  try {
+    await context.addCookies(Object.entries(live.cookies).map(([name, value]) => ({name, value, url: origin, httpOnly: name === live.sessionCookie})));
+    await context.addInitScript(draftId => { window.curaLiveFixture = {draftId}; }, live.draftId);
+    const page = await context.newPage();
+    page.setDefaultTimeout(30_000);
+    const errors = [];
+    const attemptedPrinterRoutes = [];
+    const jobStarts = [];
+    const inspections = [];
+    const mediaResponses = [];
+    const rejected = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("response", response => {
+      const path = new URL(response.url()).pathname;
+      if ((path.startsWith("/api/") || path.startsWith("/media/")) && response.status() >= 400) rejected.push([response.status(), path]);
+      if (path.startsWith("/media/")) mediaResponses.push(response);
+      if (response.status() === 202 && /\/slicer\/jobs\/[^/]+\/start\/$/.test(path)) jobStarts.push(path);
+      if (response.ok() && /\/gcode\/inspect\/$/.test(path)) inspections.push(path);
+    });
+    await page.route("**/*", async route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (route.request().method() === "POST" && /^\/api\/printing\//.test(url.pathname)
+          && !/^\/api\/printing\/slicer\/(cura-preview\/placement\/|jobs\/(?:[^/]+\/start\/)?)$/.test(url.pathname)) {
+        attemptedPrinterRoutes.push(url.pathname);
+        return route.abort();
+      }
+      return route.continue();
+    });
+    try {
+      await workbenchFlow(page, origin, true);
+    } catch (error) {
+      console.error("Live Workbench alerts:", await page.getByRole("alert").allTextContents());
+      console.error("Rejected API requests:", rejected);
+      console.error("Visible Workbench:", (await page.locator("body").innerText()).slice(0, 5000));
+      throw error;
+    }
+    assert.equal(jobStarts.length, 1, "one real queued response");
+    assert.ok(mediaResponses.some(response => response.ok()), "the Workbench loads the owner’s STL over HTTP");
+    for (const response of mediaResponses.filter(response => response.ok())) {
+      assert.deepEqual(await response.body(), stl, "the Workbench receives decrypted STL bytes");
+    }
+    assert.ok(inspections.length >= 2, "inspect the native preview and independently reopen it in the Library");
+    assert.equal(new Set(inspections).size, 1, "both inspections reference the same file");
+    assert.deepEqual(attemptedPrinterRoutes, []);
+    assert.deepEqual(errors, []);
+    console.log(`Passed ${mobile ? "mobile" : "desktop"} Cura Workbench to signed worker and private Library`);
+  } finally {
+    await context.close();
+  }
+}
+
+let browser, server;
 try {
+  server = await createServer({root, cacheDir, server: {host: "127.0.0.1", port: 0, proxy}});
   await server.listen();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   browser = await chromium.launch({
     executablePath: process.env.MAKERVAULT_CHROMIUM,
     args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
   });
-  await exercise(browser, origin, {width: 1440, height: 900}, false);
-  await exercise(browser, origin, {width: 390, height: 844}, true);
+  if (live) {
+    await exerciseLive(browser, origin, live.mobile);
+  } else {
+    await exercise(browser, origin, {width: 1440, height: 900}, false);
+    await exercise(browser, origin, {width: 390, height: 844}, true);
+  }
 } finally {
   await browser?.close();
-  await server.close();
+  await server?.close();
+  await rm(cacheDir, {recursive: true, force: true});
 }

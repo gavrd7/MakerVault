@@ -750,7 +750,42 @@ If Chromium is already installed, skip the browser download and run with
 Vite server bound to loopback, does not sign in to a MakerVault installation,
 and never invokes the installer, native worker or physical printer.
 
-This is UI contract evidence, not a substitute for approved attached staging.
+For signed software evidence, run the same desktop and mobile flow against
+Django's isolated live test server, a read-only installer profile handler and
+the authenticated native worker. The browser fixture mounts the production
+Workbench and Library components and reads both the models and G-code list
+from Django. For the signed Ender-3 fixture, the downloaded file preserves the
+worker’s complete output after optional MakerVault thumbnail comments. Use a
+**test-only** settings module and a pre-qualified, officially
+signed Cura 5.14.0 store. From the repository root, with the test dependencies
+and browser above installed:
+
+```bash
+test_dir="$(mktemp -d)"
+cat > "$test_dir/cura_browser_settings.py" <<'PYTEST'
+from pathlib import Path
+from makervault.settings import *
+# Keep HTTP requests on separate connections, rather than sharing one
+# in-memory SQLite connection between the test and live-server threads.
+DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:",
+                         "TEST": {"NAME": str(Path(__file__).with_name("test.sqlite3"))}}}
+CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+PYTEST
+DJANGO_DEBUG=1 DJANGO_SETTINGS_MODULE=cura_browser_settings \
+  PYTHONPATH=".:backend:$test_dir" \
+  MAKERVAULT_STORAGE_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')" \
+  MAKERVAULT_CURA_TEST_BROWSER=1 \
+  MAKERVAULT_CURA_TEST_STORE=/absolute/path/to/cura-versions \
+  MAKERVAULT_PLAYWRIGHT_MODULE="$tools_dir/node_modules/playwright-core/index.mjs" \
+  python backend/manage.py test core.tests.test_slicer_cura_browser --noinput
+```
+
+This signed live smoke uses ephemeral accounts, an isolated database and
+private media, and calls the real queue consumer in place of a broker. It is
+not evidence for independently deployed containers, real mobile hardware,
+broker delivery, or printer firmware.
+
 For staging, record the exact app, installer and worker builds and signed
 receipt. Repeat on a desktop browser and a real mobile browser using an owned
 STL and printer record. Confirm **Slice**, queued/running/completed transition,
