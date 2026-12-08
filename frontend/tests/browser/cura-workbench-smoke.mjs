@@ -311,13 +311,19 @@ async function exerciseLive(browser, origin, mobile) {
     page.on("response", response => {
       const path = new URL(response.url()).pathname;
       if ((path.startsWith("/api/") || path.startsWith("/media/")) && response.status() >= 400) rejected.push([response.status(), path]);
-      if (path.startsWith("/media/")) mediaResponses.push(response);
       if (response.status() === 202 && /\/slicer\/jobs\/[^/]+\/start\/$/.test(path)) jobStarts.push(path);
       if (response.ok() && /\/gcode\/inspect\/$/.test(path)) inspections.push(path);
     });
     await page.route("**/*", async route => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
+      if (url.pathname.startsWith("/media/")) {
+        // Capture the real authenticated response before the browser can
+        // navigate or reload. DevTools may discard its body on navigation.
+        const response = await route.fetch({maxRedirects: 0});
+        if (response.ok()) mediaResponses.push(await response.body());
+        return route.fulfill({response});
+      }
       if (route.request().method() === "POST" && /^\/api\/printing\//.test(url.pathname)
           && !/^\/api\/printing\/slicer\/(projects\/(?:export-cura|import)\/|paint-assets\/|cura-preview\/placement\/|jobs\/(?:[^/]+\/start\/)?)$/.test(url.pathname)) {
         attemptedPrinterRoutes.push(url.pathname);
@@ -334,9 +340,9 @@ async function exerciseLive(browser, origin, mobile) {
       throw error;
     }
     assert.equal(jobStarts.length, live.batch ? 0 : 1, "batch uses one separate API request for all queued work");
-    assert.ok(mediaResponses.some(response => response.ok()), "the Workbench loads the owner’s STL over HTTP");
-    for (const response of mediaResponses.filter(response => response.ok())) {
-      assert.deepEqual(await response.body(), Buffer.from(live.expectedStl, "base64"), "the Workbench receives decrypted STL bytes");
+    assert.ok(mediaResponses.length > 0, "the Workbench loads the owner’s STL over HTTP");
+    for (const body of mediaResponses) {
+      assert.deepEqual(body, Buffer.from(live.expectedStl, "base64"), "the Workbench receives decrypted STL bytes");
     }
     if (!live.batch) {
       assert.ok(inspections.length >= 2, "inspect the native preview and independently reopen it in the Library");
