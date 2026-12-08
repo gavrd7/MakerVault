@@ -26,6 +26,7 @@ from slicer_worker.cura_profile_binding import _effective_properties, _lineage, 
 from slicer_worker.cura_resource_manifest import read_cura_resource_manifest
 from slicer_worker.cura_version_store import read_qualified_cura_version
 from slicer_worker.runner import WorkerError
+from scripts.check_cura_firmware_evidence import firmware_facts
 
 VERSION = "5.14.0"
 POSE = {"x_mm": -13, "y_mm": 9, "rotation_deg": 17, "scale_percent": 100}
@@ -123,6 +124,7 @@ def _verify_case(runtime, receipt, index, fixture, case):
     _check(len(layers) >= 3 and math.isclose(layers[0], case.first_layer, abs_tol=.001)
            and all(math.isclose(layers[i] - layers[i - 1], case.regular_layer, abs_tol=.001) for i in (1, 2)),
            case, f"Quality did not produce its first and regular layer heights: {layers[:3]}")
+    firmware = firmware_facts(text.encode("utf-8"))
     targets = _startup_targets(text)
     _check(case.nozzle_wait in targets["M109"], case, "Signed material's hotend wait is missing")
     _check(case.bed_wait is None or case.bed_wait in targets["M190"],
@@ -149,6 +151,7 @@ def _verify_case(runtime, receipt, index, fixture, case):
         "layers": preview["layer_count"], "hotend_wait_c": sorted(targets["M109"]),
         "bed_wait_c": sorted(targets["M190"]), "placed_model_wall_segments": len(located),
         "placed_model_wall_bounds_mm": bounds, "gcode_sha256": gcode_sha256,
+        "firmware_evidence": firmware, "printer_submission_verified": False,
     }
 
 
