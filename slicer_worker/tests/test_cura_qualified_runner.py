@@ -83,3 +83,23 @@ class CuraQualifiedRunnerTests(unittest.TestCase):
                 self.root, "5.14.0", self.scratch, _preview_receipt="b" * 64,
             )
         run.assert_not_called()
+
+    @patch("slicer_worker.cura_placed_plate.signed_cura_plate")
+    @patch("slicer_worker.cura_placed_plate.native_placed_stl", side_effect=[(b"model-0", 12), (b"model-1", 16)])
+    @patch.object(tested, "run_staged_acceptance")
+    @patch.object(tested, "read_worker_cura_version")
+    def test_prepared_transport_keeps_distinct_models_and_rechecks_receipt(self, read, run, convert, bed):
+        self.scratch.mkdir()
+        read.return_value = (self.runtime, self.record)
+        run.return_value = {"status": "completed", "version": "5.14.0", "candidate_only": True}
+        result = tested.run_qualified_cura_offline(
+            self.root, "5.14.0", self.scratch, machine_id="test",
+            _preview_receipt=self.record["source_receipt_sha256"], _placed_models=(b"src1", b"src2"),
+        )
+        self.assertTrue(result["candidate_only"])
+        self.assertEqual(read.call_count, 2)
+        self.assertEqual((self.scratch / "input.stl").read_bytes(), b"model-0")
+        self.assertEqual((self.scratch / "model_1.stl").read_bytes(), b"model-1")
+        self.assertEqual(run.call_args.kwargs["extra_models"], (("model_1.stl", 0),))
+        self.assertTrue(run.call_args.kwargs["_preserve_placement"])
+        self.assertEqual(convert.call_args.kwargs["remaining_faces"], 99_988)

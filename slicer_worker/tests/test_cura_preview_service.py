@@ -97,3 +97,15 @@ class CuraPreviewTransportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             preview._slice(SELECTION, "a" * 64, invalid)
         native.assert_not_called()
+
+    def test_prepared_scope_is_distinct_and_bounds_all_model_bytes_together(self):
+        from backend.core.slicer_cura_preview_contract import PLACED_SCOPE, MAX_PLATE_MODELS
+        wire = {key:value for key,value in WIRE.items() if key != "model"}
+        wire["scope"] = PLACED_SCOPE
+        wire["models"] = [WIRE["model"], WIRE["model"]]
+        self.assertEqual(preview._decode(json.dumps(wire).encode(), 2 * len(STL))[2], (STL, STL))
+        with self.assertRaises(ValueError):
+            preview._decode(json.dumps(wire).encode(), 2 * len(STL) - 1)
+        wire["models"] = [WIRE["model"]] * (MAX_PLATE_MODELS + 1)
+        with self.assertRaises(ValueError):
+            preview._decode(json.dumps(wire).encode(), (MAX_PLATE_MODELS + 1) * len(STL))

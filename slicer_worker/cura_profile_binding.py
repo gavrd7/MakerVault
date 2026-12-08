@@ -85,8 +85,8 @@ _HOTEND_KEYS = ("material_print_temperature_layer_0", "material_initial_print_te
 _MINUS = re.compile(r"max\(-273\.15, material_print_temperature - ([0-9]{1,2})\)")
 
 
-def _temperature_properties(machine_defs, train_defs, wanted):
-    """Collect upstream temperature declarations with inheritance, never eval."""
+def _effective_properties(machine_defs, train_defs, wanted):
+    """Collect signed upstream setting declarations with inheritance, never eval."""
     result, overrides = {}, {}
     for definitions in (machine_defs, train_defs):
         for raw in reversed(tuple(definitions.values())):
@@ -103,7 +103,7 @@ def _temperature_properties(machine_defs, train_defs, wanted):
 
 
 def _hotend_targets(machine_defs, train_defs, nominal):
-    raw = _temperature_properties(machine_defs, train_defs, _HOTEND_KEYS)
+    raw = _effective_properties(machine_defs, train_defs, _HOTEND_KEYS)
     result = {"material_print_temperature": nominal}
     for key in _HOTEND_KEYS:
         value = raw.get(key)
@@ -192,7 +192,7 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
         raise WorkerError("Selected Cura materials disagree on the one shared bed temperature.")
     if beds:
         settings["material_bed_temperature"] = beds.pop()
-        first_bed = _temperature_properties(definitions, {}, ("material_bed_temperature_layer_0",))
+        first_bed = _effective_properties(definitions, {}, ("material_bed_temperature_layer_0",))
         source_value = first_bed.get("material_bed_temperature_layer_0")
         if source_value == "resolveOrValue('material_bed_temperature')":
             resolved = settings["material_bed_temperature"]

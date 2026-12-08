@@ -179,6 +179,37 @@ jobs:
                   "head_c": 195, "bed_c": 60,
               }
           assert results["super"]["layers"] > results["draft"]["layers"] > 0
+
+          from unittest.mock import patch
+          from backend.core.slicer_placed_stl import build_placed_stl
+          from slicer_worker import combined_service
+          from slicer_worker.cura_placed_plate import signed_cura_plate
+          from slicer_worker.cura_version_store import read_qualified_cura_version
+          runtime, release = read_qualified_cura_version(store, version)
+          plate = signed_cura_plate(runtime, version, "creality_ender3")
+          source = Path("slicer_worker/fixtures/tetrahedron.stl").read_bytes()
+          models = tuple(build_placed_stl([(dict(x_mm=x, y_mm=y, rotation_deg=angle,
+                                                  scale_percent=scale), source)],
+                                           bed_width=plate.width, bed_depth=plate.depth)
+                         for x, y, angle, scale in [(-50, -33, 0, 100), (48, 37, 37, 70)])
+          scratch = base / "profile-placed"
+          scratch.mkdir(mode=0o700)
+          # This fixture runs under the Actions UID unlike the split-UID
+          # Compose deployment. All sealed resource checks still execute.
+          with patch.object(combined_service, "INSTALLER_UID", os.geteuid()):
+              placed = run_qualified_cura_offline(
+                  store, version, scratch, machine_id="creality_ender3",
+                  quality_path="quality/creality/base/base_global_super.inst.cfg",
+                  material_paths={0: "materials/eryone_pla.xml.fdm_material"},
+                  _preview_receipt=release["source_receipt_sha256"], _placed_models=models,
+              )
+          assert placed["models"] == 2
+          walls = [row for row in generated_preview((scratch / "output.gcode").read_text())["segments"]
+                   if row[5] == "WALL-OUTER"]
+          deposited = [sum(abs(row[2]-x) < 15 and abs(row[3]-y) < 15 for row in walls)
+                       for x, y in [(67.5, 84.5), (165.5, 154.5)]]
+          assert all(count > 50 for count in deposited), deposited
+          results["placed"] = {"models": 2, "outer_wall_moves_by_requested_location": deposited}
           print(json.dumps(results, sort_keys=True))
           PY
       - name: Diagnose failed minimal native runtime

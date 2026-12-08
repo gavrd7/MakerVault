@@ -100,6 +100,16 @@ def read_installed_cura_profiles(engine_store, payload):
         else:
             versions = list_qualified_cura_versions(root)
         return {"engine": "cura", "status": "preview_only", "versions": versions}
+    if payload.get("action") == "placement":
+        from backend.core.slicer_cura_preview_contract import preview_machine
+        from .cura_placed_plate import signed_cura_plate
+        if set(payload) != {"engine", "action", "version", "machine"}:
+            raise WorkerError("Invalid Cura placement selector.")
+        identity = preview_machine(payload["version"], payload["machine"])
+        runtime, report = read_qualified_cura_version(root, identity["version"])
+        plate = signed_cura_plate(runtime, **identity)
+        return {"engine": "cura", "status": "preview_only", **identity,
+                "source_receipt_sha256": report["source_receipt_sha256"], "bed": plate.public()}
     if (payload.get("action") != "search"
             or set(payload) != {"engine", "action", "version",
                                 "kind", "query", "offset", "limit"}):

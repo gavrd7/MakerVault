@@ -132,7 +132,7 @@ def cura_offline_command(binary, workdir, resource_root, *,
                          settings=None, extra_models=(), extruder_count=1,
                          parent_hashes=None, extruder_settings=None,
                          loader_mode=None, library_hashes=None,
-                         mesh_settings=None):
+                         mesh_settings=None, _preserve_placement=False):
     """Prepare a single-model fixture command; does not execute anything.
 
     The expected hashes must originate from the installed, reviewed worker
@@ -200,6 +200,12 @@ def cura_offline_command(binary, workdir, resource_root, *,
     # overrides are strictly literal and are not Cura/Uranium expressions.
     for key in sorted(settings):
         command.extend(("-s", _checked_literal(key, settings[key])))
+    if _preserve_placement:
+        # Transforms are already baked from the editor. Do not apply native
+        # shrinkage a second time or switch into sequential print planning.
+        command.extend(("-s", "print_sequence=all_at_once",
+                        "-s", "material_shrinkage_percentage_xy=100",
+                        "-s", "material_shrinkage_percentage_z=100"))
     # CuraEngine's -s target is context-sensitive. Extruder settings belong
     # after -eN and before selecting a mesh with -l.
     if extruder_settings is None:
@@ -235,6 +241,10 @@ def cura_offline_command(binary, workdir, resource_root, *,
         if sum(bool(overrides.get(key)) for key in ("cutting_mesh", "infill_mesh", "anti_overhang_mesh")) > 1:
             raise WorkerError("Conflicting Cura native nonprinting mesh roles.")
     def append_mesh_scope(filename):
+        if _preserve_placement:
+            command.extend(("-s", "center_object=false",
+                            "-s", "mesh_position_x=0", "-s", "mesh_position_y=0",
+                            "-s", "mesh_position_z=0"))
         for key, value in sorted(mesh_settings.get(filename, {}).items()):
             command.extend(("-s", key + "=" + ("true" if value else "false")))
     if extruder_count == 1:
@@ -254,7 +264,7 @@ def run_cura_offline(binary, workdir, resource_root, *,
                      settings=None, extra_models=(), extruder_count=1,
                      parent_hashes=None, extruder_settings=None,
                      loader_mode=None, library_hashes=None,
-                     mesh_settings=None,
+                     mesh_settings=None, _preserve_placement=False,
                      timeout_seconds=DEFAULT_TIMEOUT_SECONDS):
     """Run only a manually provisioned, pinned CuraEngine offline fixture.
 
@@ -269,7 +279,7 @@ def run_cura_offline(binary, workdir, resource_root, *,
         settings=settings, extra_models=extra_models, extruder_count=extruder_count,
         parent_hashes=parent_hashes, extruder_settings=extruder_settings,
         loader_mode=loader_mode, library_hashes=library_hashes,
-        mesh_settings=mesh_settings,
+        mesh_settings=mesh_settings, _preserve_placement=_preserve_placement,
     )
     scratch = Path(workdir)
     # Cura's native machine definitions inherit from definitions/, while

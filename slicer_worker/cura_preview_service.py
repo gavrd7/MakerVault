@@ -9,11 +9,12 @@ from pathlib import Path
 import tempfile
 
 from backend.core.slicer_cura_preview_contract import (
-    MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_REQUEST_BYTES,
-    PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, preview_selection,
+    MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_REQUEST_BYTES,
+    PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, preview_selection,
 )
 
 from .combined_service import WORKER_UID
+from .cura_placed_plate import CuraPlacementError
 from .cura_qualified_runner import run_qualified_cura_offline
 from .engine_registry import ENGINE_STORE
 from .resource_budget import gcode_output_budget, model_input_budget
@@ -32,38 +33,52 @@ def _json_object(pairs):
 
 def _decode(raw, model_limit):
     request = json.loads(raw, object_pairs_hook=_json_object)
-    if (not isinstance(request, dict) or set(request) != {
-            "scope", "version", "machine", "quality", "material", "receipt", "model",
-        } or request["scope"] != PREVIEW_SCOPE):
+    common = {"scope", "version", "machine", "quality", "material", "receipt"}
+    if not isinstance(request, dict):
+        raise ValueError("Invalid Cura preview request.")
+    scope = request.get("scope")
+    if not ((scope == PREVIEW_SCOPE and set(request) == common | {"model"})
+            or (scope == PLACED_SCOPE and set(request) == common | {"models"})):
         raise ValueError("Invalid Cura preview request scope.")
     selection = preview_selection(*(request[key] for key in ("version", "machine", "quality", "material")))
     receipt = request["receipt"]
     if not isinstance(receipt, str) or not SHA256.fullmatch(receipt):
         raise ValueError("Invalid Cura preview receipt.")
-    model = request["model"]
-    if not isinstance(model, str) or not 0 < len(model) <= 4 * ((model_limit + 2) // 3):
-        raise ValueError("Invalid or oversized Cura preview model.")
-    try:
-        stl = base64.b64decode(model, validate=True)
-    except binascii.Error:
-        raise ValueError("Invalid Cura preview model encoding.") from None
-    if not 0 < len(stl) <= model_limit:
-        raise ValueError("Invalid or oversized Cura preview model.")
-    return selection, receipt, stl
+    models = request["models"] if scope == PLACED_SCOPE else [request["model"]]
+    if not isinstance(models, list) or not 1 <= len(models) <= MAX_PLATE_MODELS:
+        raise ValueError("Invalid Cura preview model count.")
+    decoded = []
+    remaining = model_limit
+    for model in models:
+        if not isinstance(model, str) or not 0 < len(model) <= 4 * ((remaining + 2) // 3):
+            raise ValueError("Invalid or oversized Cura preview model.")
+        try:
+            stl = base64.b64decode(model, validate=True)
+        except binascii.Error:
+            raise ValueError("Invalid Cura preview model encoding.") from None
+        if not 0 < len(stl) <= remaining:
+            raise ValueError("Invalid or oversized Cura preview model.")
+        remaining -= len(stl)
+        decoded.append(stl)
+    return selection, receipt, tuple(decoded) if scope == PLACED_SCOPE else decoded[0]
 
 
 def _slice(selection, receipt, stl):
     # This is a staging-only preview, not an admission path for massive or
     # remote-world CAD coordinates. Refuse them before launching the engine.
-    validate_stl(stl, max_triangles=100_000, max_coordinate_mm=1000)
+    placed = isinstance(stl, tuple)
+    if not placed:
+        validate_stl(stl, max_triangles=100_000, max_coordinate_mm=1000)
     with tempfile.TemporaryDirectory(prefix="makervault-cura-preview-") as tmp:
         workdir = Path(tmp)
-        (workdir / "input.stl").write_bytes(stl)
+        if not placed:
+            (workdir / "input.stl").write_bytes(stl)
         report = run_qualified_cura_offline(
             ENGINE_STORE / "cura-versions", selection["version"], workdir,
             machine_id=selection["machine"], quality_path=selection["quality"],
             material_paths={0: selection["material"]}, timeout_seconds=45,
             _preview_receipt=receipt,
+            **({"_placed_models": stl} if placed else {}),
         )
         path = workdir / "output.gcode"
         if path.is_symlink() or not path.is_file():
@@ -75,7 +90,8 @@ def _slice(selection, receipt, stl):
                 or report["source_receipt_sha256"] != receipt or report["candidate_only"] is not True):
             raise WorkerError("Cura preview output exceeded its budget or lost source provenance.")
         return {
-            "scope": PREVIEW_SCOPE, "preview_only": True, "engine": "cura",
+            "scope": PLACED_SCOPE if placed else PREVIEW_SCOPE,
+            "preview_only": True, "engine": "cura",
             **selection, "receipt": receipt,
             "gcode_sha256": hashlib.sha256(gcode).hexdigest(),
             "gcode": base64.b64encode(gcode).decode("ascii"),
@@ -111,6 +127,8 @@ def serve_cura_preview(handler, slot):
             raise ValueError("Incomplete Cura preview request.")
         selection, receipt, stl = _decode(raw, model_limit)
         return handler._json(200, _slice(selection, receipt, stl))
+    except CuraPlacementError:
+        return handler._json(422, {"reason": "cura-plate-placement"})
     except (ValueError, OSError, KeyError, RecursionError):
         return handler._json(422, {"error": "Cura preview could not qualify the selected model and profiles."})
     finally:
