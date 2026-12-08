@@ -5,10 +5,11 @@ The response is read-only candidate metadata; it cannot install user profiles,
 set temperatures, activate Cura, slice models or submit G-code.
 """
 import json
+import hashlib
 from pathlib import Path
 import re
 
-from .cura_manifest_builder import _sha_file, _unique_object, _no_nonfinite
+from .cura_manifest_builder import _unique_object, _no_nonfinite
 from .cura_resource_manifest import read_cura_resource_manifest
 from .cura_version_store import (
     list_qualified_cura_versions, read_qualified_cura_version,
@@ -37,11 +38,14 @@ def _index_machine(runtime, manifest, machine_id, parsed, resolved):
             path = runtime / "resources" / "definitions" / (current + ".def.json")
             expected = manifest.get("definitions/" + current + ".def.json")
             if (not isinstance(expected, str) or path.is_symlink()
-                    or not path.is_file()
-                    or _sha_file(path, 1024 * 1024) != expected):
+                    or not path.is_file()):
                 raise WorkerError("Cura printer definition is not source-bound.")
             try:
-                item = json.loads(path.read_text(encoding="utf-8-sig"),
+                with path.open("rb") as stream:
+                    raw = stream.read(1024 * 1024 + 1)
+                if len(raw) > 1024 * 1024 or hashlib.sha256(raw).hexdigest() != expected:
+                    raise WorkerError("Cura printer definition is not source-bound.")
+                item = json.loads(raw.decode("utf-8-sig"),
                                   object_pairs_hook=_unique_object,
                                   parse_constant=_no_nonfinite)
             except (OSError, UnicodeError, ValueError):
