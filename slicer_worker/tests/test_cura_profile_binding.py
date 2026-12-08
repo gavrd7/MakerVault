@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from slicer_worker.cura_profile_binding import _hotend_targets, bind_signed_cura_profiles
+from slicer_worker.cura_runner import _checked_literal
 from slicer_worker.cura_resource_manifest import create_cura_resource_manifest
 from slicer_worker import cura_qualified_runner, cura_acceptance
 from slicer_worker.runner import WorkerError
@@ -91,6 +92,47 @@ top_bottom_thickness = =layer_height*5
         self.assertTrue(result.sources["materials"][0]["exact_machine_match"])
         self.assertEqual(result.sources["quality"]["sha256"],
                          hashlib.sha256((self.root/"resources"/QUALITY).read_bytes()).hexdigest())
+
+    def test_only_known_shell_aliases_bind_per_tool_widths(self):
+        widths = {
+            "machine_nozzle_size": {"default_value": .4},
+            "line_width": {"value": "machine_nozzle_size", "default_value": .4},
+            "wall_line_width": {"value": "line_width", "default_value": .4},
+            "wall_line_width_0": {"value": "wall_line_width", "default_value": .4},
+            "wall_line_width_x": {"value": "wall_line_width", "default_value": .4},
+        }
+        self.write("definitions/fdmprinter.def.json", {
+            "version": 2, "name": "Base", "settings": {**NATIVE, **widths},
+        })
+        for nozzle, outer_value, wanted in (
+            (.4, "wall_line_width", {}),
+            (.5, "wall_line_width", {"wall_line_width_0": .5, "wall_line_width_x": .5}),
+            (.5, .42, {"wall_line_width_x": .5}),
+            (.5, "wall_line_width * 1.1", {"wall_line_width_x": .5}),
+            (3, "wall_line_width", {}),
+        ):
+            with self.subTest(nozzle=nozzle, outer=outer_value):
+                self.write("extruders/train.def.json", {
+                    "version": 2, "name": "Tool",
+                    "overrides": {"machine_nozzle_size": {"default_value": nozzle},
+                                  "wall_line_width_0": {"value": outer_value}},
+                })
+                self.seal()
+                tools = self.bind().tools[0]
+                self.assertEqual({key: val for key, val in tools.items() if key.startswith("wall_line_width")},
+                                 wanted)
+                self.assertEqual(tools["material_print_temperature"], 201)
+        self.write("extruders/train.def.json", {
+            "version": 2, "name": "Tool", "overrides": {"machine_nozzle_size": {"default_value": .5}},
+        })
+        quality = self.root / "resources" / QUALITY
+        quality.write_text(quality.read_text() + "wall_line_width = 0.52\n")
+        self.seal()
+        self.assertNotIn("wall_line_width_x", self.bind().tools[0])
+        self.assertEqual(_checked_literal("wall_line_width_0", .5), "wall_line_width_0=0.5")
+        for value in (True, "0.5", "machine_nozzle_size", .01, 2.1, float("inf")):
+            with self.subTest(value=value), self.assertRaises(WorkerError):
+                _checked_literal("wall_line_width_0", value)
 
     def test_rejects_tampering_and_wrong_asset_path(self):
         with self.assertRaises(WorkerError):

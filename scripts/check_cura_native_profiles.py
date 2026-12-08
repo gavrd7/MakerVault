@@ -182,11 +182,13 @@ def _nozzle_witness(runtime, receipt, case):
     # This is geometric inference about outer-wall placement, not a physical
     # bead measurement nor native support for selecting a particular variant.
     widths = [round(20 - span, 3) for span in spans]
+    matches = all(math.isclose(v, case.nozzle, abs_tol=.02) for v in widths)
+    _check(matches, case, f"Stock {case.nozzle:.2f} mm nozzle shell produced {widths} mm wall geometry")
     return {
         "machine": case.machine, "quality_resource": quality, "material_resource": material,
         "signed_default_nozzle_mm": case.nozzle, "witness_layer_mm": z,
         "outer_wall_centerline_spans_mm": spans, "inferred_outer_wall_width_mm": widths,
-        "matches_stock_nozzle": all(math.isclose(v, case.nozzle, abs_tol=.02) for v in widths),
+        "matches_stock_nozzle": matches,
         "gcode_sha256": gcode_sha256,
     }
 

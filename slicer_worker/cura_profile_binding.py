@@ -109,6 +109,44 @@ def _effective_properties(machine_defs, train_defs, wanted):
     return {key: row.get("value", row.get("default_value")) for key, row in result.items()}
 
 
+# Exact, acyclic shell-width aliases used by the signed Cura profiles.
+# CuraEngine's standalone CLI uses literal defaults rather than evaluating
+# Uranium expressions. Leave all other expressions to a future reviewed path.
+_SHELL_WIDTH_ALIASES = {
+    "line_width": "machine_nozzle_size",
+    "wall_line_width": "line_width",
+    "wall_line_width_0": "wall_line_width",
+    "wall_line_width_x": "wall_line_width",
+}
+_SHELL_WIDTH_LEAVES = ("wall_line_width_0", "wall_line_width_x")
+
+
+def _native_shell_widths(machine_defs, train_defs):
+    base = machine_defs.get("fdmprinter")
+    if base is None:
+        return {}
+    defaults = _flatten_settings(parse_machine_definition(base).get("settings", {}))
+    source = _effective_properties(machine_defs, train_defs, (*_SHELL_WIDTH_ALIASES, "machine_nozzle_size"))
+    resolved = {}
+    for key in ("machine_nozzle_size", *_SHELL_WIDTH_ALIASES):
+        value = source.get(key)
+        if key in _SHELL_WIDTH_ALIASES and value == _SHELL_WIDTH_ALIASES[key]:
+            value = resolved.get(value)
+        if type(value) in (float, int) and math.isfinite(value) and .1 <= value <= 2:
+            resolved[key] = value
+    result = {}
+    for key in _SHELL_WIDTH_LEAVES:
+        fallback = defaults.get(key, {}).get("default_value")
+        # Only compensate a proven alias whose resolved value differs from
+        # the signed CLI fallback. Literal or unfamiliar profile overrides
+        # are not replaced, and standard .40 mm shell paths stay untouched.
+        if (source.get(key) == _SHELL_WIDTH_ALIASES[key] and key in resolved
+                and type(fallback) in (int, float) and math.isfinite(fallback)
+                and not math.isclose(resolved[key], fallback, rel_tol=0, abs_tol=.0001)):
+            result[key] = resolved[key]
+    return result
+
+
 def _hotend_targets(machine_defs, train_defs, nominal):
     raw = _effective_properties(machine_defs, train_defs, _HOTEND_KEYS)
     result = {"material_print_temperature": nominal}
@@ -156,6 +194,7 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
             or set(trains) != {str(i) for i in range(extruder_count)}):
         raise WorkerError("Profile-bound Cura fixture requires the exact native tool topology.")
     settings, tools, sources = {}, {}, {"machine": machine_id, "quality": None, "materials": {}}
+    quality_has_width_override = False
     if quality_path is not None:
         if not isinstance(quality_path, str) or not quality_path.startswith("quality/"):
             raise WorkerError("Select an official Cura quality for this printer.")
@@ -180,6 +219,11 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
             settings[key] = literal
         if not settings:
             raise WorkerError("Selected Cura quality has no supported literal settings.")
+        # The bridge does not yet resolve a quality-specific width stack.
+        # Don't bind the stock shell aliases over an explicit quality override.
+        quality_has_width_override = not quality["values"].keys().isdisjoint(
+            (*_SHELL_WIDTH_ALIASES, "machine_nozzle_size")
+        )
         sources["quality"] = {"resource": quality_path, "sha256": index[quality_path],
                               "not_mapped": sorted(quality["values"].keys() - _PROCESS.keys())}
     if material_paths is None:
@@ -211,7 +255,10 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
                 or not math.isclose(physical_diameter, diameter, rel_tol=0, abs_tol=0.05)):
             raise WorkerError("Cura material diameter does not match the verified printer.")
         print_temp = _profile_number(values.get("material_print_temperature"), 100, 350)
-        tools[tool] = _hotend_targets(definitions, train_definitions, print_temp)
+        tools[tool] = {
+            **_hotend_targets(definitions, train_definitions, print_temp),
+            **({} if quality_has_width_override else _native_shell_widths(definitions, train_definitions)),
+        }
         if "material_bed_temperature" in values:
             beds.add(_profile_number(values["material_bed_temperature"], 0, 150))
         sources["materials"][tool] = {"resource": material_path, "sha256": index[material_path],
