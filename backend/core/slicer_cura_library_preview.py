@@ -5,7 +5,7 @@ import math
 def _vectors(value, rows, lower, upper):
     return (isinstance(value, list) and len(value) == rows
             and all(isinstance(vector, list) and len(vector) == 2
-                    and all(type(n) in (int, float) and math.isfinite(n) and lower <= n <= upper
+                    and all(type(n) in (int, float) and lower <= n <= upper and math.isfinite(n)
                             for n in vector) for vector in value))
 
 
