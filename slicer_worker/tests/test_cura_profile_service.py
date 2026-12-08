@@ -158,3 +158,17 @@ class CuraProfileServiceTests(unittest.TestCase):
         self.assertEqual(self.search(kind="instances", query="prusa_fixture")["total"], 1)
         self.assertEqual(self.search(kind="materials", query="ABS")["total"], 1)
         self.assertEqual(self.search(kind="materials", query="creality_fixture")["total"], 0)
+
+    def test_oversized_definition_rejected_even_with_matching_digest(self):
+        path = self.definitions / "oversized.def.json"
+        raw = b'{"version":2,"name":"Oversized"}' + b" " * (1024 * 1024)
+        path.write_bytes(raw)
+        self.index["definitions/oversized.def.json"] = sha256(raw).hexdigest()
+        with self.assertRaisesRegex(WorkerError, "not source-bound"):
+            self.search()
+
+    def test_definition_is_parsed_from_single_verified_read(self):
+        with patch.object(Path, "read_text", side_effect=AssertionError("Unexpected second read")):
+            result = self.search(query="Original")
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["items"][0]["name"], "Original printer")
