@@ -118,7 +118,7 @@ class EngineManagementAPITests(TestCase):
             if path == "/catalog":
                 return {"releases": []}
             return {"operations": [{
-                "id": str(record.pk), "engine": "crealityprint",
+                "id": str(record.pk), "engine": "crealityprint", "version": "7.3.1",
                 "status": "completed", "progress": 100,
                 "message": "Installed and activated",
             }]}
@@ -351,3 +351,24 @@ class EngineManagementAPITests(TestCase):
         installer.assert_called_once_with("GET", "/cura-preview-releases")
         installer.return_value = {"versions": ["5.14.0-test"]}
         self.assertEqual(self.client.get(endpoint).status_code, 503)
+
+    def test_installer_progress_rejects_mismatched_identity_and_regression(self):
+        from core.models import SlicerEngineOperation
+        from core.slicer_engine_management_api import _sync_operations
+        record = SlicerEngineOperation.objects.create(
+            requested_by=self.user, engine="crealityprint", version="7.3.1",
+            action="install", release_sha256="a" * 64, progress=50,
+            status="downloading")
+        row = {"id": str(record.pk), "engine": record.engine,
+               "version": record.version, "status": "completed", "progress": 100}
+        for change in ({"engine": "cura"}, {"version": "7.3.2"}):
+            _sync_operations([{**row, **change}])
+            record.refresh_from_db()
+            self.assertEqual(record.status, "downloading")
+        _sync_operations([{**row, "status": "verifying", "progress": 20}])
+        record.refresh_from_db()
+        self.assertEqual(record.progress, 50)
+        _sync_operations([row])
+        record.refresh_from_db()
+        self.assertEqual(record.status, "completed")
+        self.assertEqual(record.progress, 100)
