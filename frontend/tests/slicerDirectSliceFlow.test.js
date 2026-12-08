@@ -205,7 +205,7 @@ test("the Cura workspace shows the signed quality and routes profile changes to 
   assert.match(prepare, /aria-label="Signed Cura profiles"/);
   assert.match(prepare, /curaPreviewMode.qualityLabel/);
   assert.match(browser, /qualityLabel: quality.name \|\| quality.resource_path/);
-  assert.match(source, /onChangeProfiles=\{\(\) => setProfileModal\(curaRecipe \? "engines" : "change"\)/);
+  assert.match(source, /onChangeProfiles=\{\(\) => setProfileModal\(curaRecipe \|\| form.engine === "cura" \? "engines" : "change"\)/);
   assert.match(source, /if \(!unchangedPrinter\) \{\s*setCuraModelTools\(\{\}\);/);
 });
 

@@ -24,6 +24,8 @@ import { spoolMaterial, chooseSuggestedProfile, defaultOfficialSearch, suggestOf
 import { availableSlicerPrintConnections, preferredSlicerPrintConnection } from "./slicerPrintRouting";
 import { profilesForEngineVersion, isInternalNativeProfile, readableNativeProfile } from "./slicerSavedProfileFilter";
 
+const isOfflineCuraJob = job => job.engine === "cura" || !!job.settings?.cura_offline;
+
 function SlicerJobThumbnail({ job }) {
   const [unavailable, setUnavailable] = useState(false);
   const objects = job.settings?.plate_objects;
@@ -1090,7 +1092,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
 
   function requestPrint(job, action = "print") {
     if (job.status !== "completed" || !job.output_asset?.id) return;
-    if (job.engine === "cura") {
+    if (isOfflineCuraJob(job)) {
       setError("This Cura Library file is not qualified for printer upload or start.");
       return;
     }
@@ -2163,7 +2165,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       onResetProcessSettings={() => setProcessOverrides({})}
       selectedProfiles={{ printer: form.printer_preset, process: form.process_preset, filament: form.filament_preset,
         printer_id: form.printer_profile_id, process_id: form.process_profile_id, filament_id: form.filament_profile_id }}
-      onChangeProfiles={() => setProfileModal(curaRecipe ? "engines" : "change")}
+      onChangeProfiles={() => setProfileModal(curaRecipe || form.engine === "cura" ? "engines" : "change")}
       selectedPlateType={ORCA_PLATE_TYPES.find(([id]) => id === form.plate)?.[1] || "Native / profile default"}
       workerConfigured={workerConfigured && engines.some(engine => engine.key === form.engine && engine.available)}
       engineCapabilities={curaRecipe
@@ -2953,7 +2955,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       {previewJob ? <>
         <div className="slicerMobileJobActions">
           <button type="button" className="slicerMobileActionsToggle" aria-expanded={mobileActionsOpen}
-            onClick={() => setMobileActionsOpen(value => !value)}>File &amp; printer actions</button>
+            onClick={() => setMobileActionsOpen(value => !value)}>
+              {isOfflineCuraJob(previewJob) ? "File actions" : <>File &amp; printer actions</>}
+            </button>
         <div className={"formActions slicerMobileActionContents" + (mobileActionsOpen ? " mobileOpen" : "")}
           style={{ justifyContent: "flex-start" }}>
           <button type="button" onClick={() => setPreviewJobId(null)}>← Back to slicing jobs</button>
@@ -2961,7 +2965,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           {previewJob.settings?.workflow !== "quick" && !previewJob.gcode_in_library && <button type="button" disabled={busy}
             onClick={() => saveOutputToLibrary(previewJob)}>Add G-code to library</button>}
           {previewJob.settings?.workflow !== "quick" && previewJob.gcode_in_library && <button type="button" onClick={onOpenGcode}>Open G-code library</button>}
-          {canPrint && previewJob.settings?.workflow !== "quick" && <>
+          {canPrint && !isOfflineCuraJob(previewJob) && previewJob.settings?.workflow !== "quick" && <>
             <button type="button"
               onClick={() => requestPrint(previewJob, "upload")}>Upload to printer</button>
             <button type="button" className="primary"
@@ -3038,7 +3042,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
               {job.settings.plate_label || "Plate 1"}: {job.settings.plate_objects.length} model instance{job.settings.plate_objects.length === 1 ? "" : "s"} · preparation-only
             </small>}
             <small>{job.spool?.name ? "Spool " + job.spool.name + " · " : ""}
-              {job.status === "completed" ? "G-code saved privately; inspect before printing" :
+              {job.status === "completed" ? (isOfflineCuraJob(job)
+                ? "G-code saved privately for inspection. Printer upload and start are not qualified."
+                : "G-code saved privately; inspect before printing") :
                 job.status === "draft" ? "Configuration saved; not sliced" :
                 job.message || "Waiting for job update"}</small>
             {job.status === "failed" && <details className="slicerSlicingHelp">
@@ -3104,7 +3110,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             {mayCancel && (job.status === "draft" || job.status === "queued") && <button type="button" disabled={busy} onClick={() => cancelPending(job)}>Cancel {job.status === "queued" ? "queued slice" : "draft"}</button>}
             {job.status === "completed" && job.output_asset?.id &&
               <button type="button" onClick={() => setPreviewJobId(job.id)}>Preview G-code</button>}
-            {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset?.id && canPrint && <button type="button" className="primary" disabled={busy} onClick={() => requestPrint(job)}>Print from slicer</button>}
+            {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset?.id && canPrint && !isOfflineCuraJob(job) && <button type="button" className="primary" disabled={busy} onClick={() => requestPrint(job)}>Print from slicer</button>}
             {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset_id && !job.gcode_in_library &&
               <button type="button" disabled={busy} onClick={() => saveOutputToLibrary(job)}>Add G-code to library</button>}
             {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset_id && job.gcode_in_library &&

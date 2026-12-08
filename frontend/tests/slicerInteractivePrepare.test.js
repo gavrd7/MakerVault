@@ -180,7 +180,7 @@ test("model gizmos and profile switch are accessible without leaving Prepare", (
   assert.match(plate, /transform\.setRotationSnap/);
   assert.match(plate, /validPlacement\(candidate, current\)/);
   assert.match(workbench, /profileModal === "change"/);
-  assert.match(workbench, /onChangeProfiles=\{\(\) => setProfileModal\(curaRecipe \? "engines" : "change"\)\}/);
+  assert.match(workbench, /onChangeProfiles=\{\(\) => setProfileModal\(curaRecipe \|\| form.engine === "cura" \? "engines" : "change"\)\}/);
   assert.match(scene, /SlicerUiIcon name=\{tool\.icon/);
 });
 
