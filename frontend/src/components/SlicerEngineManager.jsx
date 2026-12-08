@@ -131,6 +131,8 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
   const [notice,setNotice] = useState("");
   const lastInstalledSnapshot = useRef(null);
   const refreshing = useRef(null);
+  const onChangedRef = useRef(onChanged);
+  useEffect(()=>{onChangedRef.current = onChanged;},[onChanged]);
 
   const refresh=useCallback(async(force=false)=>{
     if (refreshing.current) {
@@ -163,7 +165,7 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
           selected: result.cura_preview_selected_version || null,
         });
         if (lastInstalledSnapshot.current !== null && current !== lastInstalledSnapshot.current)
-          onChanged?.();
+          onChangedRef.current?.();
         lastInstalledSnapshot.current = current;
       }
       // Avoid overlapping requests and slow idle polling.
@@ -172,12 +174,12 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
     };
     poll();
     return ()=>{stopped=true; window.clearTimeout(timer);};
-  },[refresh,onChanged]);
+  },[refresh]);
 
   const operation=(state?.operations||[]).find(row=>!TERMINAL.has(row.status));
   const lastOperation=(state?.operations||[])[0];
   const releases=state?.approved_releases||[];
-  const canManage=state?.can_manage !== false;
+  const canManage=state?.can_manage === true;
   const canOperate=!!state?.host_updater_connected && !refreshError && !busy && !operation && canManage;
 
   const request=async(engine,version,action,digest,source)=>{
