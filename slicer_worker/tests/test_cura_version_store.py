@@ -123,3 +123,38 @@ class CuraVersionInventoryTests(CuraVersionStoreTests):
             with self.assertRaises(WorkerError):
                 store.read_worker_cura_version(self.root, "5.14.0")
         self.assertFalse((self.root.parent / "active.json").exists())
+
+
+class CuraPreviewSelectionTests(CuraVersionStoreTests):
+    @patch.object(store, "verify_cura_source_receipt")
+    def test_explicit_selection_and_rollback_keep_both_versions(self, verify):
+        self.assertIsNone(store.read_cura_preview_selection(self.root))
+        with (patch.object(store, "_stage_official_cura_candidate", side_effect=self.stage),
+              patch.object(store, "qualify_cura_runtime", side_effect=self.qualify)):
+            for version in ("5.14.0", "5.15.0"):
+                store.publish_cura_version(self.root, version)
+        self.assertIsNone(store.read_cura_preview_selection(self.root))
+        for version in ("5.15.0", "5.14.0"):
+            selected = store.select_cura_preview_version(self.root, version)
+            self.assertEqual(selected["version"], version)
+            self.assertTrue(selected["candidate_only"])
+            self.assertEqual(store.read_cura_preview_selection(self.root), selected)
+        with self.assertRaises(WorkerError):
+            store.select_cura_preview_version(self.root, "5.16.0")
+        self.assertEqual(store.read_cura_preview_selection(self.root), selected)
+        self.assertEqual(len(store.list_qualified_cura_versions(self.root)), 2)
+        self.assertFalse((self.root / "active.json").exists())
+
+    @patch.object(store, "verify_cura_source_receipt")
+    def test_tampered_selection_fails_closed(self, verify):
+        import json
+        with (patch.object(store, "_stage_official_cura_candidate", side_effect=self.stage),
+              patch.object(store, "qualify_cura_runtime", side_effect=self.qualify)):
+            store.publish_cura_version(self.root, "5.14.0")
+        selected = store.select_cura_preview_version(self.root, "5.14.0")
+        path = self.root / "preview-selection.json"
+        for change in ({"candidate_only": False}, {"source_receipt_sha256": "0" * 64},
+                       {"version": "../5.14.0"}):
+            path.write_text(json.dumps({**selected, **change}))
+            with self.assertRaises(WorkerError):
+                store.read_cura_preview_selection(self.root)
