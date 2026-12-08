@@ -211,6 +211,43 @@ async function exercise(browser, origin, viewport, mobile) {
       return route.fulfill({status: 404, json: {error: "Unexpected smoke request"}});
     });
 
+    // Exercise cancellation against the real candidate browser before the
+    // normal draft/slice flow. Hold a catalogue response until the picker
+    // closes, then verify the browser actually aborts the HTTP request.
+    await page.goto(origin + "/tests/browser/cura-workbench.html");
+    await page.getByText(/Cura plate loaded/).waitFor();
+    const signed = page.getByRole("button", {name: "Choose signed Cura profiles", exact: true});
+    await (await signed.isVisible() ? signed : page.getByRole("button", {name: "Change profiles", exact: true})).click();
+    await page.getByText("1 qualified preview version installed", {exact: true}).waitFor();
+    await page.getByRole("button", {name: "Browse official Cura candidate profiles"}).click();
+    await page.getByLabel("Qualified candidate version").selectOption(version);
+    const heldPattern = "**/official-cura-profiles/?*q=cancel-witness*";
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const hold = async route => {
+      await gate;
+      await route.fulfill({status: 503, json: {error: "Obsolete catalogue response"}}).catch(() => {});
+    };
+    await page.route(heldPattern, hold);
+    try {
+      await page.getByLabel("Search official resources").fill("cancel-witness");
+      const started = page.waitForRequest(request => new URL(request.url()).searchParams.get("q") === "cancel-witness");
+      await page.getByRole("button", {name: "Search candidates"}).click();
+      const request = await started;
+      const cancelled = page.waitForEvent("requestfailed", {predicate: failed => failed === request});
+      await page.getByRole("button", {name: "Hide Cura candidate profiles"}).click();
+      await cancelled;
+      release();
+      await page.getByRole("button", {name: "Browse official Cura candidate profiles"}).click();
+      await page.getByLabel("Search official resources").fill("");
+      await page.getByRole("button", {name: "Search candidates"}).click();
+      await page.getByRole("button", {name: "Ender-3 · Creality"}).waitFor();
+      assert.equal(await page.getByText("Official Cura profile candidates could not be inspected.").count(), 0);
+    } finally {
+      release();
+      await page.unroute(heldPattern, hold);
+    }
+
     await workbenchFlow(page, origin);
     assert.equal(seen.has("/api/files/gcode/gcode/inspect/"), true);
     assert.deepEqual(posts.map(([path]) => path), [
