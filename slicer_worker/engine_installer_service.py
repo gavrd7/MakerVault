@@ -1795,8 +1795,23 @@ class Handler(BaseHTTPRequestHandler):
                                           "rollback_available": (STORE / "previous.json").is_file()})
         return self.respond(404, {"error": "Not found"})
     def do_POST(self):
-        if self.path not in {"/install", "/rollback", "/activate", "/uninstall", "/github-token", "/profile-metadata", "/native-profiles", "/cura-profiles", "/cura-preview-install"} or not self.authenticated():
+        if self.path not in {"/install", "/rollback", "/activate", "/uninstall", "/github-token", "/profile-metadata", "/native-profiles", "/cura-profiles", "/cura-preview-install", "/cura-preview-select"} or not self.authenticated():
             return self.respond(403, {"error": "Unauthorized"})
+        if self.path == "/cura-preview-select":
+            from .cura_version_store import select_cura_preview_version
+            from .runner import WorkerError
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 2048:
+                    raise ValueError("Invalid Cura preview selection size.")
+                data = json.loads(self.rfile.read(length))
+                if not isinstance(data, dict) or set(data) != {"version"}:
+                    raise ValueError("Invalid Cura preview selection.")
+                selection = select_cura_preview_version(STORE / "cura-versions", data["version"])
+                return self.respond(200, {"engine": "cura", "status": "preview_only",
+                                          "selection": selection})
+            except (WorkerError, ValueError, TypeError, OSError, UnicodeError):
+                return self.respond(422, {"error": "Cura preview version unavailable."})
         if self.path == "/cura-profiles":
             from .runner import WorkerError
             # Independently authenticated, installer-owned, preview-only Cura
