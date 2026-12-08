@@ -25,7 +25,8 @@ _ART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_. +()\-]{0,119}$")
 @login_required
 @require_GET
 def installed_cura_artwork(request):
-    if set(request.GET) != {"version", "machine"}:
+    if (set(request.GET) != {"version", "machine"}
+            or any(len(request.GET.getlist(key)) != 1 for key in ("version", "machine"))):
         return JsonResponse({"error": "Invalid Cura artwork selection."}, status=400)
     version = request.GET.get("version", "")
     machine = request.GET.get("machine", "")
