@@ -24,6 +24,15 @@ class CuraFirmwareFactsTests(unittest.TestCase):
         self.assertEqual(report["firmware_cancellation_commands"], {"M486": 1, "EXCLUDE_OBJECT_START": 1})
         self.assertEqual(report["griffin_tool_headers"], {"1": {"NOZZLE.NAME": "unknown"}})
 
+    def test_compact_numbered_and_checksummed_cancellation_commands(self):
+        report = firmware_facts(
+            self.header + b"M486S0\nN42 M486 S1*23\nN43M486S2*17\n"
+            b"n44 exclude_object_end NAME=model*10\nM4860 S1\n;N45 M486S3\n"
+        )
+        self.assertEqual(report["firmware_cancellation_commands"], {
+            "M486": 3, "EXCLUDE_OBJECT_END": 1,
+        })
+
     def test_fails_on_unresolved_executable_placeholders_and_ambiguous_headers(self):
         for command in (b"M109 S{material_print_temperature}", b"M190 S[bed_temperature]"):
             with self.subTest(command=command), self.assertRaisesRegex(ValueError, "placeholder"):
