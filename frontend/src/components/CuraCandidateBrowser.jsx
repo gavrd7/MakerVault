@@ -55,11 +55,8 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
     setBusy(false);
     setInventoryBusy(true);
     previewRequest.current?.abort();
-    setSelected(null);
-    setQuality(null);
-    setMaterial(null);
-    setMaterial2(null);
-    setMissingTexture(false);
+    // Keep profile choices until inventory resolution changes the qualified version.
+    // The version effect below clears them on removal, failure or version switch.
     setItems([]);
     setResultContext(null);
     setTotal(0);
