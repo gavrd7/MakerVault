@@ -385,8 +385,9 @@ UltiMaker S3, S5, S7, S8, 3 or 3 Extended. For the S8, the worker resolves
 the exact signed layer-height formula at 100% Z scaling, consistent with
 preserving the prepared plate. It does not execute arbitrary formulas or
 apply a second material shrinkage adjustment.
-Choose a global quality and distinct T0/T1 materials in the Engine Manager.
-Assign each model to T0 or T1 in Prepare, use both tools at least once,
+Choose a global quality and a material profile for each tool in the Engine
+Manager. Both tools can use the same profile, for example for two colours
+of PLA. Assign each model to T0 or T1 in Prepare, use both tools at least once,
 and select **Slice Cura preview**.
 These tool choices do not change printer bay assignments.
 

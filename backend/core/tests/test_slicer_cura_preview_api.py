@@ -148,6 +148,11 @@ class CuraPreviewApiTests(TestCase):
         self.assertEqual(good.json()["preview"]["cura_prime_tower_evidence"], [51, 53])
         self.assertFalse(SliceJob.objects.exists())
         self.assertEqual(FileAsset.objects.count(), 2)
+        same = self.client.post(self.endpoint, dict(payload, material_2=payload["material"]),
+                                content_type="application/json")
+        self.assertEqual(same.status_code, 200, same.content)
+        self.assertEqual(worker.call_args.args[0]["material_2"], payload["material"])
+        self.assertEqual(worker.call_args.args[0]["tools"], [0, 1])
         worker.reset_mock()
         for invalid in (None, {"x": 140, "y": False}):
             bad = self.client.post(self.endpoint, dict(payload, prime_tower=invalid),

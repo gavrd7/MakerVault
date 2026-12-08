@@ -33,7 +33,7 @@ export default function CuraCandidateBrowser({refreshKey, previewAllowed, previe
   const dual = selected?.native_extruder_trains === 2;
   const profilesChosen = previewAllowed && (selected?.native_extruder_trains === 1 || dual)
     && selected?.version === version && quality?.version === version && material?.version === version
-    && (!dual || (material2?.version === version && material2.resource_path !== material.resource_path));
+    && (!dual || material2?.version === version);
   const canPreview = profilesChosen && !dual && onPreview && previewSource?.id;
 
 
@@ -224,7 +224,12 @@ export default function CuraCandidateBrowser({refreshKey, previewAllowed, previe
         <small>Printer: {selected?.name || "Choose an official printer above."}</small>
         <small>Quality: {quality?.resource_path || "Choose a global quality under Qualities and variants."}</small>
         <small>{dual ? "T0 material:" : "Material:"} {material?.resource_path || "Choose a material under Filaments and materials."}</small>
-        {dual && <small>T1 material: {material2?.resource_path || "Choose a different signed material for T1."}</small>}
+        {dual && <div style={{display:"flex",alignItems:"center",gap:"0.5rem",flexWrap:"wrap"}}>
+          <small>T1 material: {material2?.resource_path || "Choose a signed material for T1."}</small>
+          {material?.version === version && <button type="button" className="secondary"
+            disabled={busy || previewBusy || material2?.resource_path === material.resource_path}
+            onClick={() => setMaterial2(material)}>Use T0 material profile for T1</button>}
+        </div>}
         {onConfigurePlate && <button type="button" disabled={!profilesChosen || busy || previewBusy}
           onClick={() => showPreview(true)}>Use Cura for prepared plate</button>}
         {!dual && <button type="button" className="secondary" disabled={!canPreview || busy || previewBusy}

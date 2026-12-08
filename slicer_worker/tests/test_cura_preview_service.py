@@ -125,7 +125,12 @@ class CuraPreviewTransportTests(unittest.TestCase):
             result = preview._decode(json.dumps(many).encode(), size * len(STL))
             self.assertEqual(result[0]["tools"], many_tools)
             self.assertEqual(len(result[2]), size)
-        for updates in ({"tools": [0, 0]}, {"tools": [True, 0]}, {"material_2": request["material"]},
+        shared = dict(request, material_2=request["material"])
+        same, _, _ = preview._decode(json.dumps(shared).encode(), 2 * len(STL))
+        self.assertEqual(same["material"], same["material_2"])
+        self.assertEqual(same["tools"], [1, 0])
+        for updates in ({"tools": [0, 0]}, {"tools": [True, 0]},
+                        {"material_2": "materials/../bad.xml.fdm_material"},
                         {"material_2": None}, {"models": [WIRE["model"]]}, {"scope": PLACED_SCOPE}):
             with self.subTest(updates=updates), self.assertRaises(ValueError):
                 preview._decode(json.dumps(dict(request, **updates)).encode(), 2 * len(STL))

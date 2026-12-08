@@ -29,11 +29,13 @@ def verify_printer(runtime, receipt, source, machine, quality, offset):
     if machine == "ultimaker_s5":
         layout = [(x, y, (i * 17) % 90, 100 - i * 2)
                   for i, (x, y) in enumerate((x, y) for y in (-55, 0, 55) for x in (-90, -30, 30, 90))]
-        cases = [([1, 0, 1], None), ([0, 1] * 6, None),
-                 ([0, 1, 0], {"x": 140, "y": 90}), ([1, 0, 1], {"x": 180, "y": 150})]
+        cases = [([1, 0, 1], None, False), ([0, 1] * 6, None, False),
+                 ([0, 1, 0], {"x": 140, "y": 90}, False),
+                 ([1, 0, 1], {"x": 180, "y": 150}, False),
+                 ([1, 0, 1], {"x": 180, "y": 150}, True)]
     else:
         layout = [(-58, -40, 0, 90), (0, -26, 19, 80), (61, -35, 43, 70)]
-        cases = [([0, 1, 0], None), ([1, 0, 1], {"x": 75, "y": 115})]
+        cases = [([0, 1, 0], None, False), ([1, 0, 1], {"x": 75, "y": 115}, False)]
     models = [
         base64.b64encode(build_placed_stl([
             (dict(x_mm=x, y_mm=y, rotation_deg=angle, scale_percent=scale), source),
@@ -41,16 +43,17 @@ def verify_printer(runtime, receipt, source, machine, quality, offset):
         for x, y, angle, scale in layout
     ]
     evidence = {}
-    for index, (tools, tower) in enumerate(cases):
+    for index, (tools, tower, same_material) in enumerate(cases):
         selected_quality = quality
         if machine == "ultimaker_s8" and index == 1:
             selected_quality = "quality/ultimaker_s8/um_s8_global_Draft_Quality.inst.cfg"
+        material = "materials/generic_pla.xml.fdm_material"
         request = {
             "scope": cura_preview_service.DUAL_PLACED_SCOPE,
             "version": VERSION, "machine": machine, "receipt": receipt,
             "quality": selected_quality,
-            "material": "materials/generic_pla.xml.fdm_material",
-            "material_2": "materials/generic_tough_pla.xml.fdm_material",
+            "material": material,
+            "material_2": material if same_material else "materials/generic_tough_pla.xml.fdm_material",
             "models": models[:len(tools)], "tools": tools,
         }
         if tower is not None:
@@ -79,7 +82,8 @@ def verify_printer(runtime, receipt, source, machine, quality, offset):
         else:
             counts = output["prime_tower_evidence"]
             assert output["prime_tower"] == tower and min(counts) > 50
-            evidence[f"tower-at-{tower['x']}-{tower['y']}"] = {"tower": counts, "models": walls}
+            case = f"tower-at-{tower['x']}-{tower['y']}"
+            evidence[case + ("-same-material" if same_material else "")] = {"tower": counts, "models": walls}
     if machine in ("ultimaker3", "ultimaker3_extended"):
         # The front-right clip from the signed machine definition is inside
         # the rectangular bed. This position must fail despite fitting the rectangle.

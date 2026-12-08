@@ -202,3 +202,10 @@ test("the Cura workspace shows the signed quality and routes profile changes to 
   assert.match(source, /onChangeProfiles=\{\(\) => setProfileModal\(curaRecipe \? "engines" : "change"\)/);
   assert.match(source, /if \(!unchangedPrinter\) \{\s*setCuraModelTools\(\{\}\);/);
 });
+
+test("Cura can reuse the signed T0 material profile without losing T1", () => {
+  const browser = fs.readFileSync(path.join(root, "src/components/CuraCandidateBrowser.jsx"), "utf8");
+  assert.match(browser, /!dual \|\| material2\?\.version === version/);
+  assert.match(browser, /setMaterial2\(material\)\}>Use T0 material profile for T1/);
+  assert.match(browser, /material_2: material2.resource_path/);
+});

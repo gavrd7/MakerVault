@@ -36,9 +36,11 @@ def preview_selection(version, machine, quality, material, *, material_2=None):
     second = {}
     if material_2 is not None:
         if (not isinstance(material_2, str) or len(material_2) > 240
-                or not _MATERIAL.fullmatch(material_2) or material_2 == material
+                or not _MATERIAL.fullmatch(material_2)
                 or any(part in (".", "..") for part in material_2.split("/"))):
-            raise ValueError("Choose two distinct signed Cura materials.")
+            raise ValueError("Choose a signed Cura material for T1.")
+        # The same profile may describe both tools (e.g. two colours of PLA).
+        # Native tool assignments, not profile paths, determine routing.
         second["material_2"] = material_2
     return {**identity, "quality": quality, "material": material, **second}
 
