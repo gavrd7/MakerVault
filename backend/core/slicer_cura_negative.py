@@ -40,6 +40,8 @@ def cura_infill_region(volumes, bed):
         raise ValueError("Cura preview supports one box infill modifier.")
     volume, = volumes
     settings = volume.get("settings", {})
+    if "wall_loops" in settings:
+        raise ValueError("Cura does not support regional wall loops. Its volume roles add interior walls instead.")
     if (volume.get("kind") != "modifier" or volume.get("shape") != "box"
             or volume.get("coordinate_space") != "world" or set(settings) != {"sparse_infill_density"}):
         raise ValueError("Cura preview supports only sparse infill density on a box modifier.")

@@ -452,7 +452,12 @@ printable STL with no other volume. The preview admits zero or 1–100 percent.
 CuraEngine CLI needs explicit line spacing; the worker uses the signed
 0.4 mm line width with two line families for grid and a single full-width
 raster at 100%. The infill region does not introduce model walls or skin.
-Wall-count modifiers and mixes with cutters or painting remain gated.
+Mixes with cutters or painting remain unqualified. Regional wall loops
+are disabled: the signed 5.14.0 wall-count probe changes the whole shell
+when applied to the model, while the infill and cutting mesh roles both
+add an unintended internal outer wall through the selected region. None
+reproduces MakerVault's regional wall-loop control. The preview won't
+silently substitute a different effect.
 
 `scripts/check_cura_positive_modifier.py` verifies the signed worker preview
 at 0, 10, 60 and 100 percent on both profiles. It compares the whole outer

@@ -268,6 +268,16 @@ jobs:
           timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
             scripts/check_cura_positive_modifier.py --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-infill-preview.json
+      - name: Check native limits of regional wall-loop modifiers
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 90s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_wall_modifier.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-wall-modifier-limit.json
       - name: Verify Cura CLI colour, seam and support painting
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
@@ -723,6 +733,7 @@ jobs:
             /tmp/mv-cura/native-cura-colour-worker.json
             /tmp/mv-cura/native-cura-fuzzy-limit.json
             /tmp/mv-cura/native-cura-infill-preview.json
+            /tmp/mv-cura/native-cura-wall-modifier-limit.json
             /tmp/mv-cura/minimal-loader-dependencies.txt
             /tmp/mv-cura/minimal-engine-diagnostics.txt
             /tmp/mv-cura/image-sha256.txt

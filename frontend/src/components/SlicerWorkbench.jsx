@@ -1113,6 +1113,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     const volumes = activePlate?.volumes || [];
     const negativeVolumes = volumes.filter(volume => volume.kind === "negative");
     const infillVolume = volumes.length === 1 && volumes[0].kind === "modifier" ? volumes[0] : null;
+    if (volumes.some(volume => Object.hasOwn(volume.settings || {}, "wall_loops"))) {
+      setError("Cura does not support regional wall loops. Its volume roles add interior walls instead. Remove the wall override to preview this plate in Cura.");
+      return;
+    }
     const validCutters = curaRecipe.bed.negative_cutter_limit &&
       negativeVolumes.length === volumes.length && negativeVolumes.length <= curaRecipe.bed.negative_cutter_limit &&
       negativeVolumes.every(volume => ["box", "cylinder"].includes(volume.shape));
@@ -2079,6 +2083,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             ...Object.fromEntries((curaRecipe.bed.brush_modes || []).map(mode =>
               [mode + "_paint", {status: "test_only", reason: "Qualified Cura toolpath preview only."}])),
             ...(curaRecipe.bed.colour_brush ? {colour_paint: {status: "test_only", reason: "Qualified Cura T0/T1 brush preview."}} : {}),
+            fuzzy_skin_paint: {status: "unsupported", reason: "Cura cannot texture only the painted surface without changing other walls."},
             variable_layer_profile: {status: "unsupported", reason: "Cura uses one layer schedule for the plate and cannot follow per-model layer bands."},
           }
         : (engines.find(item => item.key === form.engine)?.feature_capabilities?.[form.engine_version] ||

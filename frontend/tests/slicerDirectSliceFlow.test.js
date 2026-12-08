@@ -226,3 +226,10 @@ test("qualified Cura brush preview stores masks and keeps automatic supports loc
   assert.match(prepare, /Generate automatic supports as well/);
   assert.doesNotMatch(scoped, /slicer\/jobs|output_asset/);
 });
+
+
+test("Cura explains unsupported regional wall loops and selective fuzzy painting", () => {
+  const scoped = source.slice(source.indexOf("async function slicePreparedCura"), source.indexOf("async function saveDraft"));
+  assert.match(scoped, /Cura does not support regional wall loops.*Remove the wall override/);
+  assert.match(source, /fuzzy_skin_paint: \{status: "unsupported", reason: "Cura cannot texture only the painted surface/);
+});

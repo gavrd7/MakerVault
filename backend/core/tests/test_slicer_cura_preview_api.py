@@ -174,7 +174,10 @@ class CuraPreviewApiTests(TestCase):
         worker.reset_mock()
         for settings in ({"wall_loops": 3}, {"sparse_infill_density": 0.02}, {"sparse_infill_density": 60, "wall_loops": 3}):
             bad = dict(infill, infill_volume=dict(density, settings=settings))
-            self.assertEqual(self.client.post(self.endpoint, bad, content_type="application/json").status_code, 422)
+            denied = self.client.post(self.endpoint, bad, content_type="application/json")
+            self.assertEqual(denied.status_code, 422)
+            if "wall_loops" in settings:
+                self.assertIn("Cura does not support regional wall loops", denied.json()["error"])
         bad = dict(infill, negative_volumes=[volume])
         self.assertEqual(self.client.post(self.endpoint, bad, content_type="application/json").status_code, 400)
         worker.assert_not_called()
