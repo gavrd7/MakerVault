@@ -19,7 +19,10 @@ mkdir -m 0777 "$exchange/requests"
 
 cleanup() {
   for name in "$browser" "$app" "$slicer" "$pg" "$redis"; do
-    docker logs --tail 60 "$name" 2>/dev/null >&2 || true
+    if docker container inspect "$name" >/dev/null 2>&1; then
+      printf '\n--- %s ---\n' "$name" >&2
+      docker logs --tail 100 "$name" >&2 || true
+    fi
     docker rm -f -v "$name" >/dev/null 2>&1 || true
   done
   docker volume rm "$store" >/dev/null 2>&1 || true
@@ -113,8 +116,13 @@ for viewport in desktop mobile; do
   request="$exchange/requests/$viewport.json"
   deadline=$((SECONDS + 480))
   while [[ ! -f $request ]]; do
-    if [[ $(docker inspect --format '{{.State.Running}}' "$app") != true ]] || (( SECONDS >= deadline )); then
-      echo "The application did not request the $viewport Chromium test." >&2
+    if [[ $(docker inspect --format '{{.State.Running}}' "$app") != true ]]; then
+      status=$(docker wait "$app")
+      echo "The application exited with code $status before requesting the $viewport Chromium test." >&2
+      exit 1
+    fi
+    if (( SECONDS >= deadline )); then
+      echo "Timed out waiting for the application to request the $viewport Chromium test." >&2
       exit 1
     fi
     sleep 1
