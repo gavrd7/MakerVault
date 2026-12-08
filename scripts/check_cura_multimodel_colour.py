@@ -83,7 +83,7 @@ def colour_wall_witness(path, plate, positions, sides, *, height_scale=1):
     return report
 
 
-def check(store, *, with_tower=False, model_count=2):
+def check(store, *, with_tower=False, model_count=2, with_plain=False):
     positions = PAIR if model_count == 2 else GRID[:model_count]
     # The crowded fixture stays within the authenticated preview's 4 MiB
     # output envelope without weakening the per-model spatial witnesses.
@@ -147,6 +147,10 @@ def check(store, *, with_tower=False, model_count=2):
         y = 60 if model_count == 2 else 10
         cases += [("paint-forward-tower", a, {"x": 55, "y": y}),
                   ("paint-reversed-moved-tower", b, {"x": 215, "y": y})]
+    if with_plain:
+        cases += [("plain-first", (None, *a[1:]), None),
+                  ("plain-last", (*b[:-1], None), {"x": 215, "y": 60 if model_count == 2 else 10}
+                   if with_tower else None)]
     for label, sides, tower in cases:
         reports[label] = slice_plate(sides, tower)
     return {"version": VERSION, "machine": MACHINE, "receipt": receipt, "offsets": plate.tool_offsets,
@@ -158,6 +162,7 @@ if __name__ == "__main__":
     parser.add_argument("--store", required=True, type=Path, help="Installer cura-versions directory")
     parser.add_argument("--with-tower", action="store_true", help="Also audit the movable tower with opposite paint masks")
     parser.add_argument("--model-count", type=int, choices=range(2, 13), default=2)
+    parser.add_argument("--with-plain", action="store_true", help="Also audit plain T0 companions")
     arguments = parser.parse_args()
     block_worker_outbound_connections()
-    print(json.dumps(check(arguments.store, with_tower=arguments.with_tower, model_count=arguments.model_count), sort_keys=True))
+    print(json.dumps(check(arguments.store, with_tower=arguments.with_tower, model_count=arguments.model_count, with_plain=arguments.with_plain), sort_keys=True))

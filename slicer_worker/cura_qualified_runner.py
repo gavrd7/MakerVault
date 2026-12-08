@@ -201,7 +201,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 raise WorkerError("Multiple colour-painted Cura models require the same signed material.")
             modes, atlas_modes = set(), set()
             for model, pair in zip(_placed_models, brush_pairs, strict=True):
-                if pair is None and _expanded_model_brushes:
+                if pair is None and (_expanded_model_brushes or (
+                        colour_pair and plate.colour_plain_companions_qualified)):
                     continue
                 if not isinstance(pair, tuple) or len(pair) != 2:
                     raise WorkerError("Cura needs a qualified brush atlas per painted model.")
@@ -321,6 +322,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         by_model = audit_cura_multi_model_colour_walls(
             Path(scratch_root) / "output.gcode", regions, offsets=plate.tool_offsets,
             support_tool=0 if brush_mode == "extruder+support" else None,
+            painted=tuple(pair is not None for pair in brush_pairs),
         )
         evidence["painted_model_tool_wall_moves"] = by_model
         evidence["painted_model_wall_moves"] = [sum(pair) for pair in by_model]

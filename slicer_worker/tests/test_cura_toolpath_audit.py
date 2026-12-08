@@ -135,6 +135,30 @@ class CuraPlacedWallAuditTests(unittest.TestCase):
                 with self.assertRaises(WorkerError):
                     audit_cura_colour_walls(path, bounds, offsets=offsets)
 
+    def test_plain_companion_rejects_even_nonwall_t1_deposition_crossing_its_reserve(self):
+        from slicer_worker.cura_toolpath_audit import audit_cura_multi_model_colour_walls
+
+        regions = ((100, 80, 110, 90), (200, 80, 210, 90))
+        offsets = ((0, 0), (22, 0))
+        def walls(tool, x):
+            return (f"T{tool}\nG0 X{x} Y80\n;TYPE:WALL-OUTER\n"
+                    f"G1 X{x+2} E1\nG1 Y85 E1\nG1 X{x+5} E1\n")
+
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "output.gcode"
+            painted = "M83\n" + walls(0, 100) + walls(1, 78)
+            valid = painted + walls(0, 200)
+            path.write_text(valid)
+            self.assertEqual(audit_cura_multi_model_colour_walls(
+                path, regions, offsets=offsets, painted=(True, False)), [[3, 3], [3, 0]])
+            # In nozzle coordinates this crosses 190 to 220 past the plain model.
+            path.write_text(valid + "T1\nG0 X168 Y85\n;TYPE:FILL\nG1 X198 E1\n")
+            with self.assertRaisesRegex(WorkerError, "T1 inside a plain model"):
+                audit_cura_multi_model_colour_walls(path, regions, offsets=offsets, painted=(True, False))
+            path.write_text(painted)
+            with self.assertRaisesRegex(WorkerError, "expected tools"):
+                audit_cura_multi_model_colour_walls(path, regions, offsets=offsets, painted=(True, False))
+
     def test_tower_requires_two_tools_and_verified_native_footprint(self):
         from slicer_worker.cura_toolpath_audit import audit_cura_prime_tower
 

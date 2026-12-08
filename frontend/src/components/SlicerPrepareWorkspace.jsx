@@ -1672,7 +1672,7 @@ export default function SlicerPrepareWorkspace({
             <input type="checkbox" checked={curaPreviewMode.autoSupports} disabled={busy || !canEdit}
               onChange={event => onCuraAutoSupports?.(event.target.checked)} />
             {curaColourActive && curaPreviewMode.mixedModelColourSupport
-              ? "Generate automatic supports as well (including colour-only models; blockers apply)"
+              ? "Generate automatic supports as well (including models with no support mask; blockers apply)"
               : "Generate automatic supports as well (support blockers apply)"}
           </label>}
         <button type="button" onClick={onChangeProfiles} disabled={busy}>Choose signed Cura profiles</button>
@@ -3069,8 +3069,8 @@ export default function SlicerPrepareWorkspace({
         </label>}
         {curaColourActive && <fieldset className="slicerActionStatus">
           <legend>Assign painted Cura swatches</legend>
-          <p>T0 prints the unpainted base. Assign at least one painted region on each model to T1. These are Cura tools, not printer bays.</p>
-          {objects.length >= 2 && objects.length <= curaPreviewMode.multiModelColourLimit && <p>Use the same signed material on both tools for a multi-model colour-painted plate. Leave modifiers off. {curaPreviewMode.multiModelColourTower
+          <p>T0 prints the unpainted base. Assign at least one region on each painted model to T1. These are Cura tools, not printer bays.</p>
+          {objects.length >= 2 && objects.length <= curaPreviewMode.multiModelColourLimit && <p>Use the same signed material on both tools for a multi-model colour-painted plate. Leave modifiers off. {curaPreviewMode.colourPlainCompanions && "Unpainted models use T0. "}{curaPreviewMode.multiModelColourTower
             ? "You can add a prime tower clear of all models." : "Leave the prime tower off."}
             {objects.length <= curaPreviewMode.multiModelColourSupportLimit
               ? (curaPreviewMode.mixedModelColourSupport ? " Support paint is optional on each model."

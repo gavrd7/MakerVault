@@ -1229,7 +1229,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         (!curaTower?.enabled || curaRecipe.bed.colour_pair_support_tower) &&
         plateObjects.every(item => item.support_paint?.regions?.length ||
           (curaRecipe.bed.mixed_model_colour_support && !hasCuraAnnotation(item, "support_paint"))))) &&
-      plateObjects.every(item => item.colour_paint?.regions?.length &&
+      plateObjects.some(item => item.colour_paint?.regions?.length) &&
+      plateObjects.every(item => (item.colour_paint?.regions?.length ||
+        (curaRecipe.bed.colour_plain_companions && !item.paint_asset_id &&
+          !["colour_paint", "support_paint"].some(key => hasCuraAnnotation(item, key)))) &&
         !["seam_paint", "fuzzy_skin_paint", "variable_layer_profile"]
           .some(key => hasCuraAnnotation(item, key))));
     const curaQueuedColour = curaMultiModelColour || !!(curaRecipe?.bed.tools === 2 && curaRecipe.bed.colour_brush &&
@@ -1293,8 +1296,12 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     const swatchRows = colourBrush ? plateObjects.map(model => ({
       instance_id: model.instance_id, swatches: curaPaintedSwatches(model, curaSwatchAssignments),
     })) : [];
-    if (swatchRows.some(({swatches}) => swatches.some(entry => entry.tool !== 0 && entry.tool !== 1) ||
-                                        !swatches.some(entry => entry.tool === 1))) {
+    if (swatchRows.some(({swatches}, i) => {
+      if (curaMultiModelColour && curaRecipe.bed.colour_plain_companions &&
+          !hasCuraAnnotation(plateObjects[i], "colour_paint")) return swatches.length !== 0;
+      return swatches.some(entry => entry.tool !== 0 && entry.tool !== 1) ||
+        !swatches.some(entry => entry.tool === 1);
+    })) {
       throw new Error("Assign each painted swatch to T0 or T1, with a T1 region on each painted model. T0 prints the base.");
     }
     const swatches = curaMultiModelColour ? swatchRows : swatchRows[0]?.swatches || [];
@@ -2433,6 +2440,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         colourTower: !!curaRecipe.bed.colour_tower, multiModelColourLimit: curaRecipe.bed.multi_model_colour_limit || (curaRecipe.bed.colour_pair ? 2 : 0),
         multiModelColourTower: !!curaRecipe.bed.colour_pair_tower,
         mixedModelColourSupport: !!curaRecipe.bed.mixed_model_colour_support,
+        colourPlainCompanions: !!curaRecipe.bed.colour_plain_companions,
         multiModelColourSupportLimit: curaRecipe.bed.multi_model_colour_support_limit || (curaRecipe.bed.colour_pair_support ? 2 : 0),
         colourSupportTower: !!curaRecipe.bed.colour_support_tower,
         colourPairSupportTower: !!curaRecipe.bed.colour_pair_support_tower,

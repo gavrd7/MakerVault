@@ -64,7 +64,7 @@ def _approved_plate(identity):
                 {"tools", "tower_width_mm", "colour_brush", "colour_tower", "colour_support", "colour_pair", "colour_pair_tower",
                  "multi_model_colour_limit", "colour_pair_support", "colour_support_tower",
                  "colour_pair_support_tower", "multi_model_colour_support_limit",
-                 "mixed_model_colour_support"} if "tools" in bed
+                 "mixed_model_colour_support", "colour_plain_companions"} if "tools" in bed
                 else {"negative_cutter_limit", "infill_modifier", "brush_modes", "seam_infill", "support_infill", "seam_support_infill", "seam_cutters", "seam_cutters_infill", "two_model_brush", "multi_model_brush_limit"}
             )
             or ("multi_model_brush_limit" in bed and (
@@ -105,6 +105,8 @@ def _approved_plate(identity):
                     or bed.get("colour_pair_support") is not True))
             or ("mixed_model_colour_support" in bed and (bed["mixed_model_colour_support"] is not True
                     or bed.get("colour_pair_support") is not True or "multi_model_colour_support_limit" not in bed))
+            or ("colour_plain_companions" in bed and (bed["colour_plain_companions"] is not True
+                    or bed.get("mixed_model_colour_support") is not True))
             or ("colour_support_tower" in bed and (bed["colour_support_tower"] is not True
                     or bed.get("colour_support") is not True or bed.get("colour_tower") is not True))
             or ("colour_pair_support_tower" in bed and (bed["colour_pair_support_tower"] is not True
@@ -230,19 +232,27 @@ def _prepared_brush(user, items, bed, intent, *, colour=False, _allow_colour_onl
         allow_colour_only = intent["mode"] == "colour+support" and bed.get("mixed_model_colour_support") is True
         remaining_bytes, remaining_faces = MAX_MODEL_BYTES, 100_000
         for item, ident in zip(items, ids, strict=True):
-            models, brush = _prepared_brush(user, [item], bed, {
-                "mode": intent["mode"], "auto_supports": intent["auto_supports"], "swatches": routes[ident],
-            }, colour=True, _allow_colour_only=allow_colour_only)
-            remaining_bytes -= len(models[0]) + len(brush[0]) + len(brush[1])
-            remaining_faces -= (len(models[0]) - 84) // 50  # Canonical baked binary STL.
+            if routes[ident] == [] and bed.get("colour_plain_companions") is True:
+                # An explicitly empty route marks an entirely plain T0 model.
+                # The owned-geometry path rejects paint and overrides instead of dropping them.
+                mesh, = _prepared_models(user, [item], bed, dual=True)
+                uv, png, mode = None, None, None
+            else:
+                (mesh,), (uv, png, mode, _) = _prepared_brush(user, [item], bed, {
+                    "mode": intent["mode"], "auto_supports": intent["auto_supports"], "swatches": routes[ident],
+                }, colour=True, _allow_colour_only=allow_colour_only)
+            remaining_bytes -= len(mesh) + len(uv or b"") + len(png or b"")
+            remaining_faces -= (len(mesh) - 84) // 50  # Canonical baked binary STL.
             if remaining_bytes < 0 or remaining_faces < 0:
                 raise ValueError("The prepared Cura colour plate exceeds its shared geometry budget.")
-            prepared.append((models, brush))
+            prepared.append((mesh, uv, png, mode))
+        if not any(mode for _, _, _, mode in prepared):
+            raise ValueError("Choose at least one model with a Cura colour paint mask.")
         if intent["mode"] == "colour+support" and not any(
-                brush[2] == "extruder+support" for _, brush in prepared):
+                mode == "extruder+support" for _, _, _, mode in prepared):
             raise ValueError("Choose at least one model with a support paint mask.")
-        return (tuple(models[0] for models, _ in prepared),
-                (tuple(brush[0] for _, brush in prepared), tuple(brush[1] for _, brush in prepared),
+        return (tuple(mesh for mesh, _, _, _ in prepared),
+                (tuple(uv for _, uv, _, _ in prepared), tuple(png for _, _, png, _ in prepared),
                  intent["mode"].replace("colour", "extruder"), intent["auto_supports"]))
 
     if not colour and isinstance(items, list) and len(items) > 1:
@@ -560,12 +570,14 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     if colour_pair:
         per_model = data.get("painted_model_tool_wall_moves")
         if (not isinstance(per_model, list) or len(per_model) != len(raw)
-                or any(not isinstance(row, list) or len(row) != 2 or any(
-                    type(value) is not int or value < 3 or value > MAX_GCODE_BYTES for value in row)
-                    for row in per_model)
+                or any(not isinstance(row, list) or len(row) != 2
+                       or type(row[0]) is not int or not 3 <= row[0] <= MAX_GCODE_BYTES
+                       or type(row[1]) is not int
+                       or not (row[1] == 0 if uv is None else 3 <= row[1] <= MAX_GCODE_BYTES)
+                       for row, (uv, _) in zip(per_model, pairs, strict=True))
                 or [sum(row) for row in per_model] != counts
                 or [sum(row[t] for row in per_model) for t in (0, 1)] != data.get("painted_tool_wall_moves")):
-            raise ValueError("Cura did not verify both colour tools on every model.")
+            raise ValueError("Cura did not verify the expected colour tools on every model.")
         preview["cura_painted_model_tool_wall_moves"] = per_model
     if colour:
         counts = data.get("painted_tool_wall_moves")

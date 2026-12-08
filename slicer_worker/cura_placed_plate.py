@@ -60,6 +60,7 @@ class CuraPlate:
     colour_pair_support_tower_qualified: bool = False
     multi_model_colour_support_limit: int = 0
     mixed_model_colour_support_qualified: bool = False
+    colour_plain_companions_qualified: bool = False
     multi_model_colour_limit: int = 0
 
     def public(self):
@@ -96,6 +97,7 @@ class CuraPlate:
                 **({"multi_model_colour_support_limit": self.multi_model_colour_support_limit}
                    if self.multi_model_colour_support_limit else {}),
                 **({"mixed_model_colour_support": True} if self.mixed_model_colour_support_qualified else {}),
+                **({"colour_plain_companions": True} if self.colour_plain_companions_qualified else {}),
                 **({"multi_model_colour_limit": self.multi_model_colour_limit} if self.multi_model_colour_limit else {})}
 
 
@@ -259,6 +261,7 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
                      colour_pair_support_tower_qualified=colour_pair and colour_tower,
                      multi_model_colour_support_limit=MAX_PLATE_MODELS if colour_pair else 0,
                      mixed_model_colour_support_qualified=colour_pair,
+                     colour_plain_companions_qualified=colour_pair,
                      multi_model_colour_limit=MAX_PLATE_MODELS if colour_pair else 0)
 
 

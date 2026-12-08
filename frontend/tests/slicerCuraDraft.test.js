@@ -118,3 +118,17 @@ test("larger combined colour/support drafts require a signed support count, not 
   assert.equal(result.autoSupports, true);
   assert.deepEqual(result.tower, saved.prime_tower);
 });
+
+test("S5 painted drafts with a plain companion need the signed companion capability", () => {
+  const painted = {...model("left"), colour_paint: {palette: [{color: "#ff6600"}]}};
+  const plain = model("right");
+  const draft = {...saved, tools: [], brush: {mode: "colour+support", auto_supports: true, swatches: [
+    {instance_id: "left", swatches: [{slot: 0, tool: 1}]}, {instance_id: "right", swatches: []},
+  ]}};
+  const bed = {...recipe.bed, colour_pair: true, colour_pair_support: true, colour_pair_support_tower: true};
+  const objects = [plain, painted];
+  assert.deepEqual(restoreCuraDraftOptions(draft, {...recipe, bed}, objects),
+    {tools: {}, autoSupports: false, swatches: {}, tower: null});
+  assert.deepEqual(restoreCuraDraftOptions(draft, {...recipe, bed: {...bed, colour_plain_companions: true}}, objects),
+    {tools: {}, autoSupports: true, swatches: {[curaSwatchKey(painted, 0)]: 1}, tower: saved.prime_tower});
+});

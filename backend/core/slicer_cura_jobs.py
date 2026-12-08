@@ -83,7 +83,7 @@ def _brush_intent(value, rows, *, colour=False):
             or any(not isinstance(row, dict) or ("paint_asset_id" in row and (
                 not isinstance(row["paint_asset_id"], str) or not row["paint_asset_id"])) for row in rows)
             or not any(row.get("paint_asset_id") for row in rows)
-            or (colour and not all(row.get("paint_asset_id") for row in rows))):
+            or (colour and any(row.get("colour_paint") and not row.get("paint_asset_id") for row in rows))):
         raise ValueError("Cura painted SliceJobs need owned STLs with qualified saved brushes.")
     return value
 

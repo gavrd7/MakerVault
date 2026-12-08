@@ -563,8 +563,13 @@ qualify physical print submission or the colour-plus-seam combination below.
 
 ### S5 plates with colour and support paint and an optional prime tower
 
-The same signed Cura 5.14 S5 profile accepts up to twelve separated models,
-each with an independent colour mask and an optional support brush mask.
+The same signed Cura 5.14 S5 profile accepts up to twelve separated models.
+Each painted model has its own colour mask and an optional support brush
+mask. Completely unpainted models may share either kind of painted plate
+as T0 companions. They carry an explicit empty swatch route, with no
+native atlas. Both tools must produce real outer walls on each painted
+model; the worker rejects T1 model deposition inside a plain model's
+reserved region (shared bed-adhesion skirts are separate).
 At least one model must have support paint to use the support controls. Use
 the same signed material on both tools and keep modifiers off. A movable
 prime tower is optional on the qualified signed S5. T0 generates support;
@@ -575,7 +580,7 @@ models without moving T1 off their painted walls. The signed tests covered
 three and twelve models using native output from preview and queued jobs,
 within the existing transport budgets. On mixed plates, manual supports
 appear only where enforced. Enabling automatic supports also allows them
-on colour-only models; painted blockers still suppress them.
+on colour-only and plain models; painted blockers still suppress them.
 Colour+seam and firmware submission remain outside this qualification.
 
 ### S5 colour and seam: tested limitation

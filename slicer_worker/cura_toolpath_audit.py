@@ -27,7 +27,8 @@ _MAX_TOOLS = 16
 
 
 def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _support_tool=None,
-                             _observe_object_wall=None, _observe_deposition_line=None, _observe_support=None):
+                             _observe_object_wall=None, _observe_deposition_line=None, _observe_support=None,
+                             _observe_deposition=None):
     """Report bounded per-tool deposition evidence, without running commands."""
     source = Path(path)
     if (source.is_symlink() or not source.is_file() or
@@ -44,7 +45,7 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _
     feature = b""
     mesh = None
     track_comments = any(value is not None for value in (
-        _observe_wall, _observe_tower, _support_tool, _observe_object_wall, _observe_support,
+        _observe_wall, _observe_tower, _support_tool, _observe_object_wall, _observe_support, _observe_deposition,
     ))
     with source.open("rb") as stream:
         for line_number, line in enumerate(stream, 1):
@@ -115,6 +116,8 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _
             last_e[active] = value if e_absolute else previous + value
             if delta <= 1e-8 or not any(abs(pos[axis] - old[axis]) > 1e-8 for axis in pos):
                 continue
+            if _observe_deposition is not None:
+                _observe_deposition(active, old, pos, feature)
             if _observe_deposition_line is not None:
                 _observe_deposition_line(line_number)
             if feature == b"SUPPORT" or feature.startswith(b"SUPPORT-"):
@@ -212,13 +215,28 @@ def audit_cura_colour_walls(path, bounds, *, offsets, support_tool=None):
     return counts
 
 
-def audit_cura_multi_model_colour_walls(path, regions, *, offsets, support_tool=None):
-    """Require both tools to deposit in each separate colour-painted model."""
+def audit_cura_multi_model_colour_walls(path, regions, *, offsets, support_tool=None, painted=None):
+    """Require both tools on painted models and T0 only on plain companions."""
     from backend.core.slicer_cura_preview_contract import MAX_PLATE_MODELS
 
     if not 2 <= len(regions) <= MAX_PLATE_MODELS or len(offsets) != 2:
         raise WorkerError("Cura multi-model colour evidence requires separate regions and two signed offsets.")
+    if painted is None:
+        painted = (True,) * len(regions)
+    if len(painted) != len(regions) or not any(painted):
+        raise WorkerError("Cura colour evidence needs an ordered model and atlas match.")
     counts = [[0, 0] for _ in regions]
+    plain_regions = [box for box, colour in zip(regions, painted, strict=True) if not colour]
+    dx_t1, dy_t1 = offsets[1]
+
+    def guard_plain(tool, start, end, feature):
+        # The signed profile can emit T1 skirt paths for the whole plate. These
+        # are not part walls, and can touch the padded outline of a T0 model.
+        if tool != 1 or feature == b"SKIRT":
+            return
+        points = [(p[b"X"] + dx_t1, p[b"Y"] + dy_t1) for p in (start, end)]
+        if any(_segment_intersects_rect(*points, box) for box in plain_regions):
+            raise WorkerError("Cura deposited T1 inside a plain model's reserved region.")
 
     def observe(tool, start, end):
         if tool not in (0, 1):
@@ -230,9 +248,12 @@ def audit_cura_multi_model_colour_walls(path, regions, *, offsets, support_tool=
             raise WorkerError("Cura colour brush wall did not belong to one prepared model.")
         counts[matches[0]][tool] += 1
 
-    report = inspect_cura_gcode_tools(path, _observe_wall=observe, _support_tool=support_tool)
-    if set(report["deposition_moves"]) != {0, 1} or any(min(row) < 3 for row in counts):
-        raise WorkerError("Cura colour brush did not deposit with both tools on each model.")
+    report = inspect_cura_gcode_tools(path, _observe_wall=observe, _support_tool=support_tool,
+                                    _observe_deposition=guard_plain if plain_regions else None)
+    if set(report["deposition_moves"]) != {0, 1} or any(
+            t0 < 3 or (t1 < 3 if colour else t1 != 0)
+            for (t0, t1), colour in zip(counts, painted, strict=True)):
+        raise WorkerError("Cura colour brush did not verify the expected tools on each model.")
     return counts
 
 

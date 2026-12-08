@@ -1554,6 +1554,37 @@ class CuraJobTests(TestCase):
         self.assertIn("at least one model", absent.json()["error"])
         worker.assert_not_called()
 
+    @patch("core.slicer_cura_preview_api._approved_plate")
+    @patch("core.slicer_cura_preview_api._preview_on_worker")
+    def test_plain_companion_must_be_signed_owned_and_genuinely_unpainted(self, worker, signed):
+        painted, intent, _ = self.colour_pair_fixture()
+        first, second = painted
+        plain = {key: value for key, value in second.items() if key != "paint_asset_id"}
+        routes = [dict(route, swatches=[]) if route["instance_id"] == second["instance_id"]
+                  else route for route in intent["swatches"]]
+        bed = dict(BED, tools=2, colour_brush=True, colour_pair=True)
+        worker.return_value = {"segment_count": 1}
+
+        def preview(rows, swatches=routes):
+            return self.client.post("/api/printing/slicer/cura-preview/", {
+                **self.colour_selection(), "plate_objects": rows,
+                "brush": dict(intent, swatches=swatches),
+            }, content_type="application/json")
+
+        signed.return_value = (RECEIPT, bed)
+        self.assertEqual(preview([first, plain]).status_code, 422)
+        signed.return_value = (RECEIPT, dict(bed, colour_plain_companions=True))
+        self.assertEqual(preview([first, second]).status_code, 422)
+        self.assertEqual(preview([first, dict(plain, asset_id=str(self.other_asset.pk))]).status_code, 422)
+        self.assertEqual(preview([{key: value for key, value in first.items() if key != "paint_asset_id"}, plain],
+                                 [dict(route, swatches=[]) for route in routes]).status_code, 422)
+        worker.assert_not_called()
+        response = preview([first, plain])
+        self.assertEqual(response.status_code, 200, response.content)
+        uv, png, mode, automatic = worker.call_args.kwargs["brush"]
+        self.assertTrue(uv[0] and png[0])
+        self.assertEqual((uv[1], png[1], mode, automatic), (None, None, "extruder", False))
+
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_s5_two_colour_and_support_masks_stay_model_local(self):
         from core.slicer_cura_preview_api import _normalize_cura_tool_offsets
@@ -1647,7 +1678,11 @@ class CuraJobTests(TestCase):
     def test_real_signed_s5_colour_only_models_can_share_support_painted_plates(self):
         self._assert_larger_s5_colour_support_plates(mixed=True)
 
-    def _assert_larger_s5_colour_support_plates(self, *, mixed):
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_s5_plain_companions_keep_t0_and_private_output(self):
+        self._assert_larger_s5_colour_support_plates(mixed=True, plain=True)
+
+    def _assert_larger_s5_colour_support_plates(self, *, mixed, plain=False):
         from core.slicer_cura_preview_api import _normalize_cura_tool_offsets
         from core.slicer_paint_assets import store_paint
         from core.slicer_preview import generated_preview
@@ -1678,9 +1713,13 @@ class CuraJobTests(TestCase):
                 ))
             self.assertEqual(sum(colour_counts), len(t1))
             self.assertEqual(sum(support_counts), len(supports))
-            self.assertGreater(min(colour_counts), 30)
+            for slot, moves in zip(slots, colour_counts, strict=True):
+                if slot == -1:
+                    self.assertEqual(moves, 0)
+                else:
+                    self.assertGreater(moves, 30)
             for slot, moves in zip(slots, support_counts, strict=True):
-                if slot == 0 or (slot is None and automatic):
+                if slot == 0 or (slot in (None, -1) and automatic):
                     self.assertGreater(moves, 50)
                 else:
                     self.assertEqual(moves, 0)
@@ -1691,16 +1730,24 @@ class CuraJobTests(TestCase):
             self.assertEqual(plate.multi_model_colour_support_limit, 12)
             if mixed:
                 self.assertTrue(plate.mixed_model_colour_support_qualified)
-            for count, automatic, tower in ((3, False, None), (12, True, {"x": 55, "y": 10})):
+            cases = [(3, False, None), (12, True, {"x": 55, "y": 10})]
+            if plain:
+                self.assertTrue(plate.colour_plain_companions_qualified)
+                cases.insert(0, (2, False, {"x": 55, "y": 120}))
+            for count, automatic, tower in cases:
                 height_scale = .45 if count == 12 else 1
                 positions = GRID[:count]
-                pattern = (0, None, 1) if mixed else (0, 1)
+                pattern = (-1, None) if count == 2 else (-1, 0, None, 1) if plain else (0, None, 1) if mixed else (0, 1)
+                has_support = count != 2
                 slots = [pattern[(i + int(automatic)) % len(pattern)] for i in range(count)]
                 triangles = scale_z(_cantilever(), height_scale)
                 self.raw = _stl(triangles)
                 source = self.make_asset(self.owner, f"s5-colour-support-{count}.stl")
                 models = []
                 for (x, y), slot in zip(positions, slots, strict=True):
+                    if slot == -1:
+                        models.append(dict(self.item(source, x), y_mm=y))
+                        continue
                     colour = _brush(triangles, {0: (14, 15)})
                     colour["palette"] = [{"color": "#ef5000", "label": "T1"}]
                     annotations = {"colour_paint": colour}
@@ -1708,8 +1755,10 @@ class CuraJobTests(TestCase):
                         annotations["support_paint"] = _brush(triangles, {slot: (12, 13)})
                     paint = store_paint(self.owner, source.pk, annotations)
                     models.append(dict(self.item(source, x), y_mm=y, paint_asset_id=str(paint.pk)))
-                brush = {"mode": "colour+support", "auto_supports": automatic, "swatches": [
-                    {"instance_id": row["instance_id"], "swatches": [{"slot": 0, "tool": 1}]}
+                brush = {"mode": "colour+support" if has_support else "colour",
+                         "auto_supports": automatic, "swatches": [
+                    {"instance_id": row["instance_id"],
+                     "swatches": [{"slot": 0, "tool": 1}] if "paint_asset_id" in row else []}
                     for row in models[::-1]
                 ]}
                 options = {"prime_tower": tower} if tower else {}
@@ -1718,8 +1767,10 @@ class CuraJobTests(TestCase):
                 }, content_type="application/json")
                 self.assertEqual(result.status_code, 200, result.content[:500])
                 preview = result.json()["preview"]
-                self.assertEqual(preview["cura_brush_modes"], ["extruder", "support"])
-                self.assertEqual(len(preview["cura_painted_model_tool_wall_moves"]), count)
+                self.assertEqual(preview["cura_brush_modes"], ["extruder", "support"] if has_support else ["extruder"])
+                rows = preview["cura_painted_model_tool_wall_moves"]
+                self.assertEqual(len(rows), count)
+                self.assertEqual([row[1] == 0 for row in rows], [slot == -1 for slot in slots])
                 if tower:
                     self.assertTrue(all(n > 100 for n in preview["cura_prime_tower_evidence"]))
                 else:
@@ -1734,7 +1785,7 @@ class CuraJobTests(TestCase):
                 with output.file.storage.open(output.file.name, "rb") as archived:
                     self.assertEqual(archived.read(), native[-1])
                 witness(native[-1], plate, positions, slots, height_scale, automatic)
-                print(f"Signed S5 {count} colour and support masks, mixed={mixed}, tower={tower}: {checked}")
+                print(f"Signed S5 {count} colour and support masks, mixed={mixed}, plain={plain}, tower={tower}: {checked}")
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_s5_larger_colour_plates_stay_model_local_and_private(self):

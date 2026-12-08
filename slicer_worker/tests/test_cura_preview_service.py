@@ -362,6 +362,8 @@ class CuraPreviewTransportTests(unittest.TestCase):
         self.assertEqual(selection["prime_tower"], tower)
         selection, _, _ = preview._decode(json.dumps(wire | {"auto_supports": True, "prime_tower": tower}).encode(), maximum)
         self.assertTrue(selection["_colour_pair"][1])  # Runner verifies both atlas channels.
+        selection, _, _ = preview._decode(json.dumps(wire | {"model_brushes": [None, pair]}).encode(), maximum)
+        self.assertEqual(selection["_colour_pair"], ((None, (b"a", b"b")), False))
         for count in (3, 12):
             enlarged = wire | {"models": [WIRE["model"]] * count, "model_brushes": [pair] * count,
                                "auto_supports": True, "prime_tower": tower}
@@ -375,7 +377,7 @@ class CuraPreviewTransportTests(unittest.TestCase):
             }).encode(), 13 * (len(STL) + 2))
         for change in (
                 {"material_2": "materials/another.xml.fdm_material"}, {"auto_supports": "yes"},
-                {"model_brushes": [None, pair]}, {"model_brushes": [pair]},
+                {"model_brushes": [None, None]}, {"model_brushes": [pair]},
                 {"tools": [0, 1]}, {"prime_tower": {"x": -1, "y": 60}}, {"cutters": []}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 preview._decode(json.dumps(wire | change).encode(), maximum)
