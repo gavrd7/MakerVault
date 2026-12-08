@@ -67,3 +67,15 @@ class CuraRemovalAdminTests(SimpleTestCase):
             self.assertEqual(self.request().status_code, 403)
         remove.assert_not_called()
         installer.assert_called_once_with("GET", "/status")
+
+    @patch("core.slicer_engine_management_api.installer_request")
+    def test_duplicate_json_fields_rejected_before_installer(self, installer):
+        for field, value in (("engine", "cura"), ("version", "5.14.0"),
+                             ("action", "remove"), ("release_sha256", "0" * 64)):
+            payload = json.dumps({"engine": "cura", "version": "5.14.0",
+                                  "action": "remove", "release_sha256": "0" * 64})
+            payload = payload[:-1] + ", " + json.dumps(field) + ": " + json.dumps(value) + "}"
+            request = self.factory.post("/operations/", payload, content_type="application/json")
+            request.user = SimpleNamespace(is_authenticated=True, is_superuser=True)
+            self.assertEqual(engine_operations(request).status_code, 400)
+        installer.assert_not_called()
