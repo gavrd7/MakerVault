@@ -723,7 +723,12 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const bedTypes = currentNativePlate?.bed_types;
   const printerBedX = Number(selectedPrinter?.build_volume?.x);
   const printerBedY = Number(selectedPrinter?.build_volume?.y);
-  const displayedPlate = curaRecipe ? curaRecipe.bed
+  const displayedPlate = curaRecipe ? {
+    ...curaRecipe.bed,
+    artwork_url: "/api/printing/slicer/official-cura-artwork/?version=" +
+      encodeURIComponent(curaRecipe.version) + "&machine=" + encodeURIComponent(curaRecipe.machine),
+    artwork_source: "Official signed Cura " + curaRecipe.version,
+  }
     : customBed.enabled ? {size_mm: [Number(customBed.x), Number(customBed.y)]}
     : ["available", "partial"].includes(currentNativePlate?.status) ? currentNativePlate
     : printerBedX > 0 && printerBedY > 0 ? {...currentNativePlate, size_mm: [printerBedX, printerBedY]}
