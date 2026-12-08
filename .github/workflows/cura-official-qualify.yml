@@ -9,6 +9,7 @@ on:
       - '.github/workflows/cura-official-qualify.yml'
       - 'backend/core/tests/test_slicer_cura_native_artwork.py'
       - 'backend/core/tests/test_slicer_cura_jobs.py'
+      - 'scripts/check_cura_colour_infill.py'
   workflow_dispatch:
     inputs:
       version:
@@ -271,6 +272,16 @@ jobs:
           timeout 120s /tmp/mv-cura/profile-binding-venv/bin/python \
             scripts/check_cura_firmware_evidence.py --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-firmware-evidence.json
+      - name: Measure the signed S5 colour and regional-infill limitation
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_colour_infill.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-colour-infill-limit.json
       - name: Verify runtime leases before the signed queue round-trip
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
@@ -817,6 +828,7 @@ jobs:
             /tmp/mv-cura/native-cura-infill-preview.json
             /tmp/mv-cura/native-cura-mixed-volumes.json
             /tmp/mv-cura/native-cura-colour-support.json
+            /tmp/mv-cura/native-cura-colour-infill-limit.json
             /tmp/mv-cura/native-cura-wall-modifier-limit.json
             /tmp/mv-cura/minimal-loader-dependencies.txt
             /tmp/mv-cura/minimal-engine-diagnostics.txt

@@ -1263,6 +1263,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     if (!plateObjects.length || plateObjects.length > 12) {
       throw new Error("Cura preview supports one to twelve saved STL models on the active plate.");
     }
+    if (curaRecipe.bed.tools === 2 && infillVolume &&
+        plateObjects.some(item => hasCuraAnnotation(item, "colour_paint"))) {
+      throw new Error("Regional infill is not qualified with Cura colour paint. Remove the infill modifier or use another slicer.");
+    }
     if (queueRequired && !curaQueuedSlice) {
       throw new Error("This Cura plate is not qualified for a private draft.");
     }

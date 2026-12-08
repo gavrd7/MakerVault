@@ -40,6 +40,9 @@ INFILL_BRUSH_SCOPES = {
 # The receipt-bound colour plate keeps its v1 wire ID for existing two-model clients.
 COLOUR_PAIR_PLACED_SCOPE = "cura-colour-pair-placed-preview-v1"
 COLOUR_PLACED_SCOPE = "cura-colour-placed-preview-v1"
+COLOUR_INFILL_UNQUALIFIED = (
+    "Regional infill is not qualified with Cura colour paint. Remove the infill modifier or use another slicer."
+)
 DUAL_PLACED_SCOPE = "cura-dual-placed-preview-v1"
 PREVIEW_OPT_IN = "MAKERVAULT_CURA_PREVIEW_SLICING"
 SHA256 = re.compile(r"[0-9a-f]{64}")

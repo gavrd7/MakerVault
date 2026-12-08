@@ -777,6 +777,22 @@ manual paint but produced extra automatic support at the new cavity.
 These are measured interactions in the tested build, not a claim
 that all non-overlapping support/cutter configurations are impossible.
 
+### S5 colour painting with a regional infill box: tested limitation
+
+The [signed Cura 5.14 S5 probe](../../scripts/check_cura_colour_infill.py)
+compares identical colour-painted cubes using the same signed PLA on
+both tools and a single native T0 infill modifier. A box fully inside
+the T0 region changed infill as expected at 0%, 60% and 100%. A box
+crossing the T1-painted wall behaved differently: at 0% it retained
+the original T1 infill inside the selected region, and the T1 exterior
+shifted by about 0.42 mm, beyond the no-modifier repeat. Infill away
+from the box or above it remained effectively unchanged.
+Workbench preview and the queue therefore report the combination as
+unqualified instead of silently dropping the edit. This evidence
+does not rule out wholly T0 interior regions or other Cura versions.
+Standard colour printing and the existing single-tool infill
+combinations are unaffected.
+
 ## Dual-tool private Cura jobs on S5
 
 The signed Cura 5.14.0 UltiMaker S5 is also qualified for the opt-in

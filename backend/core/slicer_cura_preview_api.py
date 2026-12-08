@@ -14,7 +14,7 @@ from django.views.decorators.http import require_POST
 from .models import FileAsset
 from .slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_RESPONSE_BYTES,
-    BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
+    BRUSH_PLACED_SCOPE, COLOUR_INFILL_UNQUALIFIED, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, PLACED_SCOPE,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
     PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
@@ -666,6 +666,8 @@ def cura_slice_preview(request):
                 fields | {"plate_objects", "brush", "negative_volumes", "infill_volume"},
                 fields | {"plate_objects", "brush", "material_2"},
                 fields | {"plate_objects", "brush", "material_2", "prime_tower"},
+                fields | {"plate_objects", "brush", "material_2", "infill_volume"},
+                fields | {"plate_objects", "brush", "material_2", "prime_tower", "infill_volume"},
                 fields | {"plate_objects", "material_2", "tool_assignments"},
                 fields | {"plate_objects", "material_2", "tool_assignments", "prime_tower"}):
             raise ValueError("Invalid Cura preview input.")
@@ -694,6 +696,8 @@ def cura_slice_preview(request):
                         raise ValueError("This Cura printer or brush combination does not qualify for a prime tower.")
                     selection["prime_tower"] = preview_tower_position(values["prime_tower"])
                 if "brush" in values:
+                    if colour and "infill_volume" in values:
+                        raise ValueError(COLOUR_INFILL_UNQUALIFIED)
                     if "negative_volumes" in values and (
                             bed.get("seam_cutters_infill" if "infill_volume" in values else "seam_cutters") is not True
                             or not isinstance(values["brush"], dict)

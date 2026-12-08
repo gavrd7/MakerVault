@@ -13,7 +13,7 @@ from django.db import transaction
 
 from .models import FileAsset, Printer, SliceJob
 from .slicer_cura_preview_contract import (
-    CURA_TOWER_FOOTPRINT_MM, MAX_CURA_CUTTERS, MAX_PLATE_MODELS, PREVIEW_OPT_IN, SHA256,
+    COLOUR_INFILL_UNQUALIFIED, CURA_TOWER_FOOTPRINT_MM, MAX_CURA_CUTTERS, MAX_PLATE_MODELS, PREVIEW_OPT_IN, SHA256,
     dual_model_tools, infill_brush_qualified, preview_selection, preview_tower_position,
 )
 
@@ -135,6 +135,7 @@ def create_cura_draft(user, data):
     if (not isinstance(data, dict)
             or set(data) - optional not in (fields, fields | {"plate_volumes"}, fields | {"brush"},
                                  fields | {"brush", "plate_volumes"},
+                                 fields | {"brush", "plate_volumes", "prime_tower"},
                                  fields | {"brush", "prime_tower"}, fields | {"tool_assignments"},
                                  fields | {"tool_assignments", "prime_tower"})
             or data["engine"] != "cura"
@@ -164,6 +165,10 @@ def create_cura_draft(user, data):
     colour = painted and dual
     assign_tools = dual and not colour
     if edited and dual:
+        volumes = data["plate_volumes"]
+        if colour and isinstance(volumes, list) and any(
+                isinstance(volume, dict) and volume.get("kind") == "modifier" for volume in volumes):
+            raise ValueError(COLOUR_INFILL_UNQUALIFIED)
         raise ValueError("Cura modifier SliceJobs require a qualified single-tool profile.")
     if bed.get("tools", 1) != (2 if dual else 1) or assign_tools != ("tool_assignments" in data):
         raise ValueError("Give each model an explicit tool for a qualified dual-tool Cura Library slice.")

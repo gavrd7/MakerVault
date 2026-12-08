@@ -1463,6 +1463,31 @@ class CuraJobTests(TestCase):
                     quality="quality/ultimaker_s5/um_s5_global_Normal_Quality.inst.cfg",
                     material=material, material_2=material)
 
+    @patch("core.slicer_cura_preview_api._approved_plate")
+    @patch("core.slicer_cura_preview_api._preview_on_worker")
+    def test_colour_region_infill_is_not_silently_ignored_by_preview_or_queue(self, worker, approved):
+        from core.slicer_cura_preview_contract import COLOUR_INFILL_UNQUALIFIED
+
+        model = self.colour_fixture()
+        selection = self.colour_selection()
+        brush = {"mode": "colour", "auto_supports": False, "swatches": [{"slot": 0, "tool": 1}]}
+        infill = self.volume("modifier", model["x_mm"] + 8, model["y_mm"], width=12,
+                             settings={"sparse_infill_density": 0})
+        approved.return_value = (RECEIPT, dict(BED, tools=2, colour_brush=True, tower_width_mm=40))
+        for options in ({}, {"prime_tower": {"x": 55, "y": 60}}):
+            preview = self.client.post("/api/printing/slicer/cura-preview/", {
+                **selection, "plate_objects": [model], "brush": brush, "infill_volume": infill, **options,
+            }, content_type="application/json")
+            self.assertEqual(preview.status_code, 422, preview.content)
+            self.assertEqual(preview.json()["error"], COLOUR_INFILL_UNQUALIFIED)
+            job = self.client.post(JOBS, self.payload(
+                cura_selection=selection, plate_objects=[model], brush=brush, plate_volumes=[infill], **options,
+            ), content_type="application/json")
+            self.assertEqual(job.status_code, 400, job.content)
+            self.assertEqual(job.json()["error"], COLOUR_INFILL_UNQUALIFIED)
+        worker.assert_not_called()
+        self.assertFalse(SliceJob.objects.exists())
+
     def colour_pair_fixture(self, reverse=False, positions=None, *, height_scale=1):
         from core.slicer_paint_assets import store_paint
         from scripts.check_cura_brush_preview import _cube, _stl

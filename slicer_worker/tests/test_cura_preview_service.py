@@ -348,6 +348,16 @@ class CuraPreviewTransportTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 preview._decode(json.dumps(dict(wire, **change)).encode(), len(STL) + 2)
 
+    def test_colour_scope_does_not_accept_infill_or_an_infill_scope_with_two_tools(self):
+        wire = {key: value for key, value in WIRE.items() if key != "model"}
+        wire.update(scope=preview.COLOUR_PLACED_SCOPE, models=[WIRE["model"]],
+                    material_2=SELECTION["material"], brush={"uv": "YQ==", "png": "Yg=="},
+                    infill={"model": WIRE["model"], "density": 0})
+        for scope in (preview.COLOUR_PLACED_SCOPE, preview.INFILL_BRUSH_SCOPES["support"],
+                      preview.INFILL_PLACED_SCOPE):
+            with self.subTest(scope=scope), self.assertRaisesRegex(ValueError, "scope"):
+                preview._decode(json.dumps(dict(wire, scope=scope)).encode(), 2 * len(STL) + 2)
+
     def test_colour_pair_wire_has_two_colour_atlases_and_optional_tower(self):
         wire = {key: value for key, value in WIRE.items() if key != "model"}
         pair = {"uv": "YQ==", "png": "Yg=="}
