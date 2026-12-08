@@ -205,6 +205,18 @@ def _prepared_brush(user, items, bed, intent, *, colour=False):
     return (prepared.stl,), (prepared.uv, prepared.png, mode.replace("colour", "extruder") if colour else mode, intent["auto_supports"])
 
 
+def _check_cura_colour_brush_options(selection, bed, mode):
+    if "prime_tower" in selection and (
+            bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM or bed.get("colour_tower") is not True):
+        raise ValueError("This Cura colour brush configuration does not qualify for a prime tower.")
+    if mode == "colour+support" and ("prime_tower" in selection
+            or selection["material"] != selection["material_2"]):
+        raise ValueError(
+            "To combine Cura colour and support paint, choose the same material profile for both tools "
+            "and turn off the prime tower."
+        )
+
+
 def _ordered_tool_assignments(items, assignments, *, require_both=False):
     if (not isinstance(items, list) or not 1 <= len(items) <= MAX_PLATE_MODELS or not isinstance(assignments, list)
             or len(assignments) != len(items) or any(not isinstance(row, dict)
@@ -361,7 +373,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     if _return_gcode:
         if not preview["segment_count"]:
             raise ValueError("Cura returned no printable paths.")
-        return (gcode, data["placed_tool_offsets"]) if dual else gcode
+        return (gcode, data["placed_tool_offsets"]) if dual or colour else gcode
     return preview
 
 
@@ -434,17 +446,15 @@ def cura_slice_preview(request):
                         values["plate_objects"], values["tool_assignments"], require_both="prime_tower" in values,
                     )
                 if "prime_tower" in values:
-                    if bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM or (
-                            colour and bed.get("colour_tower") is not True):
+                    if bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM:
                         raise ValueError("This Cura printer or brush combination does not qualify for a prime tower.")
                     selection["prime_tower"] = preview_tower_position(values["prime_tower"])
                 if "brush" in values:
                     raw, brush = _prepared_brush(
                         request.user, values["plate_objects"], bed, values["brush"], colour=colour,
                     )
-                    if brush[2] == "extruder+support" and ("prime_tower" in selection
-                            or selection["material"] != selection["material_2"]):
-                        raise ValueError("To combine Cura colour and support paint, choose the same material profile for both tools and turn off the prime tower.")
+                    if colour:
+                        _check_cura_colour_brush_options(selection, bed, values["brush"]["mode"])
                 else:
                     raw = _prepared_models(request.user, values["plate_objects"], bed, dual=dual)
                 if "negative_volumes" in values or "infill_volume" in values:

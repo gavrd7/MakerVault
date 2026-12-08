@@ -372,6 +372,117 @@ class CuraJobTests(TestCase):
                 self.assertEqual(sorted(support_paths["left"]), sorted(support_paths["right"]))
                 self.assertEqual(support_paths["blocked"], [])
 
+    def colour_fixture(self, *, variant=None):
+        from core.slicer_paint_assets import store_paint
+        from scripts.check_cura_brush_preview import _brush, _cantilever, _cube, _stl
+        from scripts.check_cura_colour_preview import PLACEMENT
+
+        mesh = _cube() if variant is None else _cantilever()
+        self.raw = _stl(mesh)
+        asset = self.make_asset(self.owner, "colour-test.stl")
+        mask = {"colour_paint": {
+            **_brush(mesh, {0: (6, 7) if variant is None else (14, 15)}),
+            "palette": [{"color": "#ef5000", "label": "T1"}],
+        }}
+        if variant is not None:
+            mask["support_paint"] = _brush(mesh, {1 if variant == "blocker" else 0: (12, 13)})
+        paint = store_paint(self.owner, asset.pk, mask)
+        return {**self.item(asset, PLACEMENT["x_mm"]), **PLACEMENT, "paint_asset_id": str(paint.pk)}
+
+    @staticmethod
+    def colour_selection():
+        material = "materials/generic_pla.xml.fdm_material"
+        return dict(SELECTION, machine="ultimaker_s5",
+                    quality="quality/ultimaker_s5/um_s5_global_Normal_Quality.inst.cfg",
+                    material=material, material_2=material)
+
+    @patch("core.slicer_cura_preview_api._approved_plate", return_value=(
+        RECEIPT, dict(BED, tools=2, colour_brush=True, colour_tower=True, colour_support=True, tower_width_mm=40)))
+    @patch("core.slicer_cura_preview_api._preview_on_worker")
+    def test_colour_scope_rejects_unmapped_swatches_mixed_modes_and_changed_tower(self, worker, plate):
+        recipe = self.colour_selection()
+        model = self.colour_fixture()
+        colour = {"mode": "colour", "auto_supports": False, "swatches": [{"slot": 0, "tool": 1}]}
+        colour_support = dict(colour, mode="colour+support")
+        supported = self.colour_fixture(variant="enforcer")
+        position = {"x": 55, "y": 60}
+        cases = [
+            {"brush": dict(colour, swatches=[{"slot": 0, "tool": 0}])},
+            {"brush": dict(colour, mode="colour+seam")},
+            {"plate_objects": [supported], "brush": colour_support, "prime_tower": position},
+            {"plate_objects": [supported], "brush": colour_support,
+             "cura_selection": dict(recipe, material_2="materials/eryone_pla.xml.fdm_material")},
+            {"tool_assignments": [{"instance_id": model["instance_id"], "tool": 1}]},
+        ]
+        for changed in cases:
+            with self.subTest(changed=changed):
+                response = self.client.post(JOBS, self.payload(**{
+                    "plate_objects": [model], "brush": colour, "cura_selection": recipe, **changed,
+                }), content_type="application/json")
+                self.assertEqual(response.status_code, 400, response.content)
+        self.assertFalse(SliceJob.objects.exists())
+        job_id = self.create_and_start(plate_objects=[model], cura_selection=recipe,
+                                       brush=colour, prime_tower=position)
+        row = SliceJob.objects.get(pk=job_id)
+        row.settings["cura_offline"]["prime_tower"]["y"] = 75
+        row.save(update_fields=["settings"])
+        self.assertEqual(process_queued_job(job_id)["status"], "failed")
+        row.refresh_from_db()
+        self.assertIsNone(row.output_asset_id)
+        worker.assert_not_called()
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_s5_colour_tower_and_support_jobs_reopen_in_nozzle_coordinates(self):
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_colour_preview import PLACEMENT
+
+        recipe = self.colour_selection()
+        with self.native_transport(recipe) as (receipt, plate, native_output):
+            cx = plate.width / 2 + PLACEMENT["x_mm"]
+            cy = plate.depth / 2 + PLACEMENT["y_mm"]
+            for variant, extra in ((None, {"prime_tower": {"x": 55, "y": 60}}),
+                                   ("enforcer", {}), ("blocker", {})):
+                with self.subTest(variant=variant):
+                    intent = {"mode": "colour" if variant is None else "colour+support",
+                              "auto_supports": variant == "blocker",
+                              "swatches": [{"slot": 0, "tool": 1}]}
+                    job_id = self.create_and_start(plate_objects=[self.colour_fixture(variant=variant)],
+                                                   brush=intent, cura_selection=recipe, **extra)
+                    self.assertEqual(process_queued_job(job_id)["status"], "completed")
+                    asset = self.assert_library_roundtrip(job_id)
+                    self.assertEqual(asset.metadata["cura_source_receipt"], receipt)
+                    self.assertEqual(asset.metadata["cura_brush_recipe"], intent)
+                    self.assertIs(asset.metadata["printer_submission_verified"], False)
+                    self.assertEqual(asset.metadata["cura_visualisation"]["tool_offsets"], [[0, 0], [22, 0]])
+                    with asset.file.storage.open(asset.file.name, "rb") as saved:
+                        self.assertEqual(saved.read(), native_output[-1])
+                    raw = generated_preview(native_output[-1].decode())
+                    self.assertTrue(raw["complete"])
+                    self.assertFalse(raw["sampled"])
+                    support = [row for row in raw["segments"] if row[5].startswith("SUPPORT")]
+                    if variant == "enforcer":
+                        self.assertGreater(len(support), 100)
+                        self.assertTrue(all(row[7] == 0 and 0 < row[4] <= 8.2 for row in support))
+                    else:
+                        self.assertEqual(support, [])
+                    self.assertEqual(b";TYPE:PRIME-TOWER" in native_output[-1], bool(extra))
+
+                    url = f"/api/files/{asset.pk}/gcode/"
+                    analysis = self.client.get(url + "inspect/").json()["analysis"]
+                    overview = analysis["slicer_preview"]
+                    walls = [row for row in overview["segments"] if row[5] == "WALL-OUTER" and row[7] == 1]
+                    self.assertGreater(len(walls), 50)
+                    z = walls[len(walls) // 2][4]
+                    exact = self.client.get(url + "layer/", {"z": z}).json()
+                    params = {"zs": z, "overview": "1", "direct": "1"}
+                    batch = self.client.get(url + "layers/", params).json()["layers"][0]
+                    self.assertEqual(self.client.get(url + "layers/", params).json()["layers"][0], batch)
+                    for view in (overview, exact, batch):
+                        walls = [row for row in view["segments"] if row[5] == "WALL-OUTER" and row[7] == 1]
+                        self.assertTrue(walls)
+                        self.assertTrue(all(cx + 5 <= row[i] <= cx + 11 for row in walls for i in (0, 2)))
+                        self.assertTrue(all(abs(row[i] - cy) <= 11 for row in walls for i in (1, 3)))
+
     @contextmanager
     def native_transport(self, recipe):
         from slicer_worker import combined_service, cura_preview_service as worker

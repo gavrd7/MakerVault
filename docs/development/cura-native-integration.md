@@ -595,8 +595,11 @@ combination on one saved STL, use the same opt-in queue on these two single-tool
 profiles. The job carries a private paint asset reference and binds the
 regenerated brush geometry, sidecars and automatic-support choice. It never
 stores or accepts client-supplied native brush atlas bytes. The private Library keeps
-the brush configuration alongside the audited G-code. Colour painting and
-unqualified combinations still use their existing preview restrictions. Cura job output is marked offline-only; the
+the brush configuration alongside the audited G-code. The signed S5 can also queue qualified colour paint. It supports a moved
+prime tower with colour alone, or colour with support paint using the same
+signed material on both tools and no tower. The app stores the native bytes
+unchanged and applies signed nozzle offsets only when rendering. Unqualified
+combinations remain unavailable. Cura job output is marked offline-only; the
 shared printer transfer/start endpoint denies it even if job-linked metadata
 was lost. No printer command is fired by generating or reopening a result.
 
@@ -626,7 +629,7 @@ plain-plate SliceJob path. Choose two signed material profiles (the same
 profile may be used twice) and explicitly assign each saved STL to T0 or
 T1. A movable prime tower is also available on the signed S5 when both
 tools are used; the native worker independently verifies tower deposition.
-The qualified painting and modifier queues are single-tool; S5 colour painting remains preview-only.
+Only the signed S5 has queued dual-tool painting; seam paint and modifiers remain single-tool in the queue.
 
 The Library stores the exact audited native G-code and separately retains
 the signed bed dimensions and nozzle offsets. Model positions are restored

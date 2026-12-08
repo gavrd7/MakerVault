@@ -21,7 +21,8 @@ _DUAL = {("5.14.0", "ultimaker_s5")}
 _SCOPE = "cura-offline-job-v1"
 _VOLUME_SCOPE = "cura-offline-volume-job-v1"
 _BRUSH_SCOPE = "cura-offline-brush-job-v1"
-_BRUSH_MODES = ("seam", "support", "seam+support")
+_SINGLE_BRUSH_MODES = ("seam", "support", "seam+support")
+_COLOUR_BRUSH_MODES = ("colour", "colour+support")
 
 
 def cura_jobs_enabled():
@@ -52,21 +53,24 @@ def _prepare_job_volumes(volumes, rows, bed):
     return prepare_cura_volumes(volumes, [str(uuid.UUID(row["instance_id"])) for row in rows], bed)
 
 
-def _brush_intent(value, rows):
-    if (not isinstance(value, dict) or set(value) != {"mode", "auto_supports"}
-            or value["mode"] not in _BRUSH_MODES or type(value["auto_supports"]) is not bool
-            or (value["mode"] == "seam" and value["auto_supports"])
+def _brush_intent(value, rows, *, colour=False):
+    fields = {"mode", "auto_supports", "swatches"} if colour else {"mode", "auto_supports"}
+    modes = _COLOUR_BRUSH_MODES if colour else _SINGLE_BRUSH_MODES
+    if (not isinstance(value, dict) or set(value) != fields
+            or value["mode"] not in modes or type(value["auto_supports"]) is not bool
+            or (value["mode"] in ("seam", "colour") and value["auto_supports"])
             or not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict)
             or not isinstance(rows[0].get("paint_asset_id"), str) or not rows[0]["paint_asset_id"]):
-        raise ValueError("Cura SliceJobs need one owned STL with saved seam and/or support paint.")
+        raise ValueError("Cura painted SliceJobs need one owned STL with a qualified saved brush.")
     return value
 
 
-def _brush_digest(prepared):
+def _brush_digest(prepared, tower=None):
     uv, png, mode, automatic = prepared
-    return hashlib.sha256(json.dumps(
-        [*_model_digests((uv, png)), mode, automatic], ensure_ascii=True,
-    ).encode("ascii")).hexdigest()
+    signature = [*_model_digests((uv, png)), mode, automatic]
+    if tower is not None:
+        signature.append(tower)
+    return hashlib.sha256(json.dumps(signature, ensure_ascii=True, sort_keys=True).encode("ascii")).hexdigest()
 
 
 def _load_selection(value):
@@ -83,13 +87,17 @@ def _load_selection(value):
 
 
 def create_cura_draft(user, data):
-    from .slicer_cura_preview_api import _approved_plate, _ordered_tool_assignments, _prepared_brush, _prepared_models
+    from .slicer_cura_preview_api import (
+        _approved_plate, _check_cura_colour_brush_options, _ordered_tool_assignments,
+        _prepared_brush, _prepared_models,
+    )
 
     if not user.is_superuser or not cura_jobs_enabled():
         raise ValueError("Private Cura SliceJobs are not enabled for this account.")
     fields = {"engine", "printer_id", "cura_selection", "plate_objects"}
     if (not isinstance(data, dict)
-            or set(data) not in (fields, fields | {"plate_volumes"}, fields | {"brush"}, fields | {"tool_assignments"},
+            or set(data) not in (fields, fields | {"plate_volumes"}, fields | {"brush"},
+                                 fields | {"brush", "prime_tower"}, fields | {"tool_assignments"},
                                  fields | {"tool_assignments", "prime_tower"})
             or data["engine"] != "cura"
             or len(json.dumps(data, ensure_ascii=True)) > 16 * 1024):
@@ -108,22 +116,27 @@ def create_cura_draft(user, data):
     dual = "material_2" in selection
     edited = "plate_volumes" in data
     painted = "brush" in data
-    if (edited or painted) and dual:
-        raise ValueError("Cura modifier and brush SliceJobs require a qualified single-tool profile.")
-    if bed.get("tools", 1) != (2 if dual else 1) or dual != ("tool_assignments" in data):
+    colour = painted and dual
+    assign_tools = dual and not colour
+    if edited and dual:
+        raise ValueError("Cura modifier SliceJobs require a qualified single-tool profile.")
+    if bed.get("tools", 1) != (2 if dual else 1) or assign_tools != ("tool_assignments" in data):
         raise ValueError("Give each model an explicit tool for a qualified dual-tool Cura Library slice.")
     tower = None
     if "prime_tower" in data:
         if not dual or bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM:
             raise ValueError("The signed Cura profile does not qualify for a Library prime tower.")
         tower = preview_tower_position(data["prime_tower"])
-    tools = _ordered_tool_assignments(rows, data["tool_assignments"], require_both=tower is not None) if dual else None
+    tools = _ordered_tool_assignments(rows, data["tool_assignments"], require_both=tower is not None) if assign_tools else None
     # The same owner-scoped preparation used by the signed Workbench preview
     # rejects unsupported edits. Bind the exact prepared bytes so a changed
     # source between enqueue and execution cannot silently change the result.
-    intent = _brush_intent(data["brush"], rows) if painted else None
+    intent = _brush_intent(data["brush"], rows, colour=colour) if painted else None
+    if colour:
+        options = dict(selection, **({"prime_tower": tower} if tower is not None else {}))
+        _check_cura_colour_brush_options(options, bed, intent["mode"])
     if painted:
-        models, brush = _prepared_brush(user, rows, bed, intent)
+        models, brush = _prepared_brush(user, rows, bed, intent, colour=colour)
     else:
         models = _prepared_models(user, rows, bed, dual=dual)
     volumes, modifiers = _prepare_job_volumes(data["plate_volumes"], rows, bed) if edited else (None, {})
@@ -143,8 +156,8 @@ def create_cura_draft(user, data):
                              "selection": selection, "receipt": receipt,
                              "prepared_sha256": _model_digests(models),
                              **({"volume_sha256": _volume_digest(modifiers)} if edited else {}),
-                             **({"brush": intent, "brush_sha256": _brush_digest(brush)} if painted else {}),
-                             **({"tools": tools} if dual else {}),
+                             **({"brush": intent, "brush_sha256": _brush_digest(brush, tower)} if painted else {}),
+                             **({"tools": tools} if assign_tools else {}),
                              **({"prime_tower": tower} if tower is not None else {})},
         },
     )
@@ -167,7 +180,8 @@ def validate_cura_job(job):
     painted = isinstance(private, dict) and private.get("scope") == _BRUSH_SCOPE
     if edited and painted:
         raise ValueError("Cura SliceJobs do not combine painting and modifier volumes.")
-    valid_private = ((identity | {"brush", "brush_sha256"},) if painted else
+    brush_fields = identity | {"brush", "brush_sha256"}
+    valid_private = ((brush_fields, brush_fields | {"prime_tower"}) if painted else
                      (identity | {"volume_sha256"},) if edited else
                      (identity, identity | {"tools"}, identity | {"tools", "prime_tower"}))
     if (set(settings) != (base | {"plate_volumes"} if edited else base)
@@ -190,11 +204,11 @@ def validate_cura_job(job):
                    or not SHA256.fullmatch(private["volume_sha256"])):
         raise ValueError("Invalid saved Cura modifier plate.")
     if painted:
-        _brush_intent(private["brush"], rows)
-        if ("material_2" in selection or not isinstance(private["brush_sha256"], str)
-                or not SHA256.fullmatch(private["brush_sha256"])):
+        _brush_intent(private["brush"], rows, colour="material_2" in selection)
+        if (not isinstance(private["brush_sha256"], str) or not SHA256.fullmatch(private["brush_sha256"])
+                or ("prime_tower" in private and "material_2" not in selection)):
             raise ValueError("Invalid saved Cura painted plate.")
-    if ("material_2" in selection) != ("tools" in private):
+    if ("material_2" in selection and not painted) != ("tools" in private):
         raise ValueError("Saved Cura tool assignments are missing or invalid.")
     if "tools" in private:
         selection["tools"] = dual_model_tools(private["tools"], model_count=len(rows),
@@ -209,22 +223,25 @@ def validate_cura_job(job):
 
 def execute_cura_job(job):
     from .slicer_cura_preview_api import (
-        CuraPlateRejected, _approved_plate, _prepared_brush, _prepared_models, _preview_on_worker,
+        CuraPlateRejected, _approved_plate, _check_cura_colour_brush_options,
+        _prepared_brush, _prepared_models, _preview_on_worker,
     )
     from .slicer_output import store_generated_gcode
     from .slicer_worker_client import SlicerWorkerError
 
     selection, private = validate_cura_job(job)
     receipt, bed = _approved_plate({key: selection[key] for key in ("version", "machine")})
-    dual = "tools" in selection
+    dual = "material_2" in selection
     if (receipt != private["receipt"] or bed.get("tools", 1) != (2 if dual else 1)
             or ("prime_tower" in selection and bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM)):
         raise ValueError("The installed Cura qualification changed; create a new slice.")
     rows = job.settings["plate_objects"]
     modifiers = {}
     if private["scope"] == _BRUSH_SCOPE:
-        models, brush = _prepared_brush(job.owner, rows, bed, private["brush"])
-        if _brush_digest(brush) != private["brush_sha256"]:
+        if dual:
+            _check_cura_colour_brush_options(selection, bed, private["brush"]["mode"])
+        models, brush = _prepared_brush(job.owner, rows, bed, private["brush"], colour=dual)
+        if _brush_digest(brush, selection.get("prime_tower")) != private["brush_sha256"]:
             raise ValueError("Cura painting changed; create a new slice.")
         modifiers["brush"] = brush
     else:

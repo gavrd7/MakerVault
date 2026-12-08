@@ -31,6 +31,7 @@ function SlicerJobThumbnail({ job }) {
   const painted = singleModel && (
     (objects[0]?.colour_paint?.regions?.length || 0) > 0 ||
     (objects[0]?.support_paint?.regions?.length || 0) > 0 ||
+    !!job.settings?.cura_offline?.brush ||
     job.settings?.multi_material_test === true
   );
   // The source STL renderer creates a shaded 3D preview, unlike the printer's
@@ -889,7 +890,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setCuraAutoSupports({});
     const savedCura = job.settings?.cura_offline;
     openedCuraBrushDraft.current = job.engine === "cura" && savedCura?.brush && savedObjects.length === 1
-      ? { selection: savedCura.selection, brush: savedCura.brush, instanceId: savedObjects[0].instance_id }
+      ? { selection: savedCura.selection, brush: savedCura.brush, tower: savedCura.prime_tower,
+        instanceId: savedObjects[0].instance_id }
       : null;
     setNotice(job.engine === "cura"
       ? "Cura plate loaded. To slice your edits, explicitly choose the signed Cura version and profiles again. The original draft is unchanged."
@@ -1151,9 +1153,18 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     activeCuraSingleBrushes.every(mode => curaRecipe?.bed.brush_modes?.includes(mode) &&
       plateObjects[0][mode + "_paint"]?.regions?.length);
 
+  const colourBrushObject = plateObjects.length === 1 ? plateObjects[0] : null;
+  const colourWithSupport = colourBrushObject && hasCuraAnnotation(colourBrushObject, "support_paint");
+  const curaQueuedColour = !!(curaRecipe?.bed.tools === 2 && curaRecipe.bed.colour_brush &&
+    colourBrushObject?.colour_paint?.regions?.length && !curaVolumes.length &&
+    !["seam_paint", "fuzzy_skin_paint", "variable_layer_profile"].some(key => hasCuraAnnotation(colourBrushObject, key)) &&
+    (!curaTower?.enabled || curaRecipe.bed.colour_tower) &&
+    (!colourWithSupport || (colourBrushObject.support_paint?.regions?.length && curaRecipe.bed.colour_support &&
+      curaRecipe.material === curaRecipe.material_2 && !curaTower?.enabled)));
+
   const curaQueuedSlice = !!curaRecipe?.bed.offline_queue_available &&
     curaVolumesFitScope && (!curaTower?.enabled || curaRecipe.bed.tools === 2) &&
-    (curaQueuedBrush || plateObjects.every(item => !item.paint_asset_id &&
+    (curaQueuedBrush || curaQueuedColour || plateObjects.every(item => !item.paint_asset_id &&
       ![...otherCuraAnnotations, "support_paint", "seam_paint"].some(key => hasCuraAnnotation(item, key))));
 
   async function slicePreparedCura() {
@@ -1249,7 +1260,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             cura_selection: {version, machine, quality, material, ...(dual ? {material_2} : {})},
             plate_objects: printableModels, ...(volumes.length ? {plate_volumes: volumes} : {}),
             ...(brush ? {brush} : {}),
-            ...(dual ? {tool_assignments: assignments} : {}),
+            ...(dual && !colourBrush ? {tool_assignments: assignments} : {}),
             ...(curaTower?.enabled ? {prime_tower: curaTower.position} : {})},
         });
         setJobs(current => [job, ...current]);
@@ -2584,13 +2595,19 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           setCuraRecipe(recipe);
           if (!unchangedPrinter) {
             setCuraModelTools({});
-            setCuraTowers({});
             const savedBrush = openedCuraBrushDraft.current;
             const restoresBrush = savedBrush?.selection && plateObjects.length === 1 &&
               plateObjects[0].instance_id === savedBrush.instanceId &&
-              ["version", "machine", "quality", "material"].every(key => recipe[key] === savedBrush.selection[key]);
+              ["version", "machine", "quality", "material", "material_2"]
+                .every(key => recipe[key] === savedBrush.selection[key]);
             setCuraAutoSupports(restoresBrush ? {[activePlateId]: savedBrush.brush.auto_supports === true} : {});
-            setCuraSwatchAssignments({});
+            const swatches = restoresBrush && Array.isArray(savedBrush.brush.swatches) ? savedBrush.brush.swatches : [];
+            setCuraSwatchAssignments(Object.fromEntries(swatches.flatMap(({slot, tool}) => {
+              const key = curaSwatchKey(plateObjects[0], slot);
+              return key && (tool === 0 || tool === 1) ? [[key, tool]] : [];
+            })));
+            setCuraTowers(restoresBrush && savedBrush.tower && recipe.bed.colour_tower
+              ? {[activePlateId]: {enabled: true, position: savedBrush.tower}} : {});
           }
           openedCuraBrushDraft.current = null;
           setError("");

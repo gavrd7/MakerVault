@@ -119,7 +119,7 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                 from .slicer_cura_jobs import validate_cura_job
                 from .slicer_cura_library_preview import validate_visualisation
                 selection, provenance = validate_cura_job(job)
-                dual = "tools" in selection
+                dual = "material_2" in selection
                 if dual != (cura_visualisation is not None):
                     raise SlicerOutputError("Cura dual-tool output lacks its signed visualisation data.")
                 if dual:
@@ -156,7 +156,8 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                 # derive flags from the validated job, not mutable paint metadata.
                 modes = provenance.get("brush", {}).get("mode", "").split("+")
                 support_test, seam_test = "support" in modes, "seam" in modes
-                variable_test = fuzzy_test = colour_test = False
+                colour_test = "colour" in modes
+                variable_test = fuzzy_test = False
             else:
                 variable_test = settings_use_paint_field(
                     job.owner, job.settings or {}, "variable_layer_profile")
