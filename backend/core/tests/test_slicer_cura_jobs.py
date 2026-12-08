@@ -36,6 +36,22 @@ GCODE = b";FLAVOR:Marlin\n;LAYER:0\nG0 X10 Y10 Z0.2\n;TYPE:WALL-OUTER\nG1 X18 Y1
 
 @patch.dict(os.environ, ENABLE)
 class CuraJobTests(TestCase):
+    def test_library_visualisation_rejects_oversized_and_nonfinite_coordinates(self):
+        from core.slicer_cura_library_preview import validate_visualisation
+
+        for invalid in (10 ** 400, -(10 ** 400), float("inf"), float("nan"), True):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ValueError):
+                    validate_visualisation({
+                        "bed_size_mm": [220, 220],
+                        "tool_offsets": [[0, 0], [invalid, 0]],
+                    })
+                with self.assertRaises(ValueError):
+                    validate_visualisation({
+                        "bed_size_mm": [invalid, 220],
+                        "tool_offsets": [[0, 0], [22, 0]],
+                    })
+
     def setUp(self):
         User = get_user_model()
         self.owner = User.objects.create_superuser(username="cura-owner")
