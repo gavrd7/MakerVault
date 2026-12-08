@@ -1,6 +1,11 @@
 # Cura native integration — design and merge gates
 
-**Status:** development foundation only. The existing `cura` engine entry remains unverified and disabled; no Cura binary is installed or approved by this change. Do not merge as a claim of feature parity.
+**Current status:** draft and opt-in. Isolated tests exercise officially signed
+Cura runtimes, Engine Manager lifecycle and owner-bound offline slices with
+private Library reopen. This does not complete feature parity, matched
+container staging or firmware qualification. Cura printer upload and start
+remain blocked. The dated sections below describe earlier design passes;
+their initial blockers are not the current status.
 
 ## Upstream architecture and comparison
 
@@ -1007,8 +1012,9 @@ For staging, record the exact app, installer and worker builds and signed
 receipt. Repeat on a desktop browser and a real mobile browser using an owned
 STL and printer record. Confirm **Slice**, queued/running/completed transition,
 read-only Library reopen, exact-layer preview and download. Use a qualified
-Ender modifier plate and a signed S5 colour plate (with tower or support, not
-both); on S5 confirm nozzle-correct preview without rewriting stored G-code.
+Ender modifier plate and a signed S5 colour/support plate with a prime tower
+and the same signed material on both tools. On S5 confirm nozzle-correct
+preview without rewriting stored G-code.
 No upload or printer start is part of this check.
 
 
@@ -1047,14 +1053,21 @@ The targeted Cura workflow starts an ephemeral PostgreSQL service and
 downloads exact official Cura 5.13.0 and 5.14.0 asset pairs and release
 metadata. It exports the independently pinned OpenPGP signer to a test
 keyring. Run the same Django test against a disposable loopback PostgreSQL
-database with `MAKERVAULT_CURA_LIFECYCLE_FIXTURE` pointed at that offline
-mirror (release JSON named by version, both official AppImages and signatures,
-and `trusted.gpg`). The fixture substitutes the host's trusted-keyring
+database and a fresh loopback Redis database with
+`MAKERVAULT_CURA_LIFECYCLE_FIXTURE` pointed at that offline mirror (release
+JSON named by version, both official AppImages and signatures, and
+`trusted.gpg`). Set `REDIS_URL` to the disposable broker. The test refuses
+an already populated broker database or eager Celery execution. The fixture substitutes the host's trusted-keyring
 provisioning and external download transport, not the size/hash/signature
 checks, extraction, native baseline, authenticated installer routes or
-PostgreSQL admission. It uses fixture service identities and a local slice
-consumer in place of a deployed broker. It does not qualify the split-UID
-container arrangement, live release downloading, or physical firmware.
+PostgreSQL admission. The normal authenticated start request publishes to
+Redis. A Celery consumer starts after the queued removal check, and the
+test verifies running removal exclusion while the signed worker holds its
+shared lease. The same test compares the private G-code, thumbnail and
+exact-layer preview before and after removal. This is real broker delivery
+with an embedded consumer and loopback service identities, not the
+split-UID container arrangement, live release downloading, or physical
+firmware.
 
 Both versions use the common allow-listed Cura libraries. The installer
 binds the separately bundled formulae engine when the official package

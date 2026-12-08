@@ -9,6 +9,7 @@ on:
       - '.github/workflows/cura-official-qualify.yml'
       - 'backend/core/tests/test_slicer_cura_native_artwork.py'
       - 'backend/core/tests/test_slicer_cura_jobs.py'
+      - 'backend/core/tests/test_cura_signed_lifecycle.py'
       - 'scripts/check_cura_colour_infill.py'
   workflow_dispatch:
     inputs:
@@ -873,7 +874,16 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     env:
+      REDIS_URL: redis://127.0.0.1:6379/14
       DJANGO_DEBUG: '1'
       DJANGO_SETTINGS_MODULE: makervault.settings
       PYTHONPATH: .:backend
@@ -911,7 +921,7 @@ jobs:
           done
           python3 -m venv /tmp/mv-cura-lifecycle-venv
           /tmp/mv-cura-lifecycle-venv/bin/python -m pip install -q -r requirements.txt
-      - name: Execute authenticated signed lifecycle and PostgreSQL concurrency checks
+      - name: Execute authenticated signed lifecycle with Redis and PostgreSQL
         shell: bash
         run: |
           set -euo pipefail

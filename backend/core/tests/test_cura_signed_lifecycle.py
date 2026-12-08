@@ -1,5 +1,4 @@
 """Opt-in signed Cura lifecycle acceptance on a disposable PostgreSQL database."""
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import hashlib
 import json
@@ -16,13 +15,14 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import requests
+from celery.contrib.testing.worker import start_worker
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.db import connection, connections
 from django.test import Client, TransactionTestCase, override_settings
 
 from core.models import CuraRuntimeGate, FileAsset, Printer, PrinterGcodeSubmission, SliceJob, SlicerEngineOperation
-from core.slicer_execution import process_queued_job
+from makervault.celery import app as celery_app
 
 from .cura_test_transport import loopback
 from .test_slicer_cura_jobs import ENABLE, JOBS, SELECTION
@@ -45,6 +45,14 @@ class SignedCuraLifecycleTests(TransactionTestCase):
 
         self.assertEqual(connection.vendor, "postgresql", "use a disposable real PostgreSQL database")
         self.assertIn(connection.settings_dict["HOST"], ("127.0.0.1", "localhost", "::1"))
+        broker = urlsplit(celery_app.conf.broker_url)
+        self.assertEqual(broker.scheme, "redis", "use a disposable real Redis broker")
+        self.assertIn(broker.hostname, ("127.0.0.1", "localhost", "::1"))
+        self.assertFalse(celery_app.conf.task_always_eager)
+        with celery_app.connection_for_write() as conn:
+            conn.ensure_connection(max_retries=0)
+            with conn.channel() as channel:
+                self.assertEqual(channel.client.dbsize(), 0, "use a fresh Redis test database")
         fixture = Path(os.environ["MAKERVAULT_CURA_LIFECYCLE_FIXTURE"]).resolve()
         keyring = fixture / "trusted.gpg"
         releases = {version: json.loads((fixture / f"{version}.json").read_bytes())
@@ -198,23 +206,21 @@ class SignedCuraLifecycleTests(TransactionTestCase):
                 self.assertEqual(self.operation("remove", CURRENT, 200)["status"], "busy")
             self.assertEqual(self.status()["cura_preview_selected_version"], CURRENT)
             self.assertFalse(self.status()["cura_pending_removals"])
-            with patch("core.tasks.execute_slice_job_task.apply_async"):
-                start = self.client.post(JOBS + job["id"] + "/start/", {}, content_type="application/json")
+            # Publish via the unmodified API and real Redis transport.
+            # Do not start the consumer until the queued removal check runs.
+            start = self.client.post(JOBS + job["id"] + "/start/", {}, content_type="application/json")
             self.assertEqual(start.status_code, 202, start.content)
+            self.assertEqual(SliceJob.objects.get(pk=job["id"]).status, "queued")
             mutations = len(removal_paths)
             self.operation("remove", CURRENT, 409)
             self.assertEqual(len(removal_paths), mutations, "queued job never reaches installer removal")
 
-            def execute():
+            # Embedded Celery runs the actual registered task in an independent
+            # consumer thread with a separate DB connection. Nothing calls the
+            # slice consumer directly or substitutes the broker.
+            with start_worker(celery_app, pool="solo", perform_ping_check=False, shutdown_timeout=100):
                 try:
-                    return process_queued_job(job["id"])
-                finally:
-                    connections.close_all()
-
-            with ThreadPoolExecutor(1) as executor:
-                result = executor.submit(execute)
-                try:
-                    self.assertTrue(active.wait(25))
+                    self.assertTrue(active.wait(25), "Redis consumer did not reach the leased native worker")
                     self.assertEqual(SliceJob.objects.get(pk=job["id"]).status, "running")
                     with self.assertRaises(CuraRuntimeBusy), cura_runtime_lease(candidates, CURRENT, exclusive=True):
                         self.fail("the running worker must hold its shared runtime lease")
@@ -222,7 +228,13 @@ class SignedCuraLifecycleTests(TransactionTestCase):
                     self.assertEqual(len(removal_paths), mutations)
                 finally:
                     proceed.set()
-                self.assertEqual(result.result(95)["status"], "completed")
+                deadline = monotonic() + 95
+                while monotonic() < deadline:
+                    consumed = SliceJob.objects.get(pk=job["id"])
+                    if consumed.status not in ("queued", "running"):
+                        break
+                    sleep(.2)
+                self.assertEqual(consumed.status, "completed")
 
             asset = SliceJob.objects.get(pk=job["id"]).output_asset
             self.assertEqual((asset.owner_id, asset.category), (owner.pk, "gcode"))
@@ -234,6 +246,10 @@ class SignedCuraLifecycleTests(TransactionTestCase):
                       self.client.get(source + "inspect/").json()["analysis"]["slicer_preview"])
             self.assertIn(b";FLAVOR:Marlin", before[0])
             self.assertGreater(before[2]["segment_count"], 0)
+            layer_args = {"z": before[2]["layers"][1]}
+            layer = self.client.get(source + "layer/", layer_args)
+            self.assertEqual(layer.status_code, 200, layer.content)
+            self.assertTrue(layer.json()["segments"])
             self.assertEqual(hashlib.sha256(before[0]).hexdigest(), asset.sha256)
 
             lose_ack.set()
@@ -253,10 +269,12 @@ class SignedCuraLifecycleTests(TransactionTestCase):
             self.assertEqual(refused.status_code, 409, refused.content)
             self.assertEqual(before, (self.read_bytes(source + "source/"), self.read_bytes(thumbnail),
                                       self.client.get(source + "inspect/").json()["analysis"]["slicer_preview"]))
+            self.assertEqual(self.client.get(source + "layer/", layer_args).json(), layer.json())
             foreign = Client()
             foreign.force_login(other)
             self.assertEqual(foreign.get(source + "source/").status_code, 404)
             self.assertEqual(foreign.get(thumbnail).status_code, 404)
+            self.assertEqual(foreign.get(source + "layer/", layer_args).status_code, 404)
             self.install(CURRENT)
             self.assertIsNone(self.status()["cura_preview_selected_version"])
             self.assertEqual(self.operation("activate", CURRENT, 200)["selection"]["source_receipt_sha256"], receipt)
@@ -280,7 +298,7 @@ class SignedCuraLifecycleTests(TransactionTestCase):
             self.assertFalse(self.status()["cura_pending_removals"])
             self.assertEqual(self.operation("rollback", OLDER, 200)["selection"]["source_receipt_sha256"], old_receipt)
             self.assertFalse(PrinterGcodeSubmission.objects.exists())
-            print(f"Cura signed lifecycle: repository fixture {OLDER}, {CURRENT}; "
+            print(f"Cura signed lifecycle via Redis/Celery and PostgreSQL: official release fixture {OLDER}, {CURRENT}; "
                   f"receipts {old_receipt}, {receipt}; private G-code SHA256 {asset.sha256}; "
                   f"thumbnail SHA256 {hashlib.sha256(before[1]).hexdigest()}")
 
