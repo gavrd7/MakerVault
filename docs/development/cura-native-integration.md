@@ -512,6 +512,40 @@ Colour and support paint can also be combined on the signed UltiMaker S5
 under the conditions below. Colour with seam paint is not yet qualified.
 Selective fuzzy painting remains unavailable for the native reasons below.
 
+### Two separately painted models
+
+Signed Cura 5.14.0 for the Creality Ender-3 and Ender-3 V2 Neo can preview,
+save and queue a single-tool plate containing two separated models, each
+with one seam or support brush. The models can both use the same brush
+type, or one may have seam paint and the other support paint. Automatic
+supports remain an explicit plate option. This does not expand qualification
+to two brush types on the same model in a two-model plate, colour, fuzzy
+paint, layer bands, or regional modifiers.
+
+Each instance keeps its own mesh-bound mask even when both use the same
+source STL. The worker validates both canonical atlases, hands CuraEngine
+one UV/PNG pair next to each mesh, and requires native walls in both
+separated footprints before returning output. The queued job binds the
+ordered mesh and atlas digests to the signed runtime; the installed version
+and masks are checked again before slicing. Private Library output remains
+offline-only. The [seam](../../scripts/check_cura_multimodel_seam.py) and
+[support/mixed](../../scripts/check_cura_multimodel_support.py) operator
+probes show that swapping the masks swaps the effects without changing
+wall or skin counts on the two native profiles.
+
+### S5 colour and seam: tested limitation
+
+The [signed S5 probe](../../scripts/check_cura_colour_seam.py) paints T1
+across both target walls, with no supports or tower, using the same
+official PLA on both tools. Reversing the seam mask moved T0's wall starts
+(94/98 front with the front mask, 98/98 back with the back mask). T1 kept
+92/95 back starts in the colour-only control and with either mask, even
+though it deposited on both target walls. The mode remains unavailable
+on this tested profile: applying a seam to only one tool silently would
+not preserve the edit. This is not an exclusion for every future Cura
+release or profile. Colour-only, qualified colour-and-support and
+colour with a prime tower remain available in their proven scopes.
+
 ### Why per-object layer bands remain unavailable in Cura
 
 [CuraEngine 5.14.0 builds a shared layer schedule for a mesh group](https://github.com/Ultimaker/CuraEngine/blob/5.14.0/src/FffPolygonGenerator.cpp#L108-L143),

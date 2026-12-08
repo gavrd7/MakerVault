@@ -13,7 +13,7 @@ from backend.core.slicer_cura_preview_contract import (
     BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
-    PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256,
+    PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, TWO_MODEL_BRUSH_SCOPE,
     dual_model_tools, preview_infill_density, preview_selection, preview_tower_position,
 )
 
@@ -44,13 +44,14 @@ def _decode(raw, model_limit):
         raise ValueError("Invalid Cura preview request.")
     scope = request.get("scope")
     dual = scope == DUAL_PLACED_SCOPE
+    two_brushes = scope == TWO_MODEL_BRUSH_SCOPE
     seam_cutters = scope in (SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE)
     negative = seam_cutters or scope in (CUTTER_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE)
     infill_brush = scope in _INFILL_SCOPES
     infill = infill_brush or scope in (INFILL_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE)
     colour = scope == COLOUR_PLACED_SCOPE
     brush = infill_brush or seam_cutters or colour or scope == BRUSH_PLACED_SCOPE
-    placed = infill_brush or seam_cutters or scope in (
+    placed = two_brushes or infill_brush or seam_cutters or scope in (
         PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE, INFILL_PLACED_SCOPE,
         BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE,
     )
@@ -61,6 +62,8 @@ def _decode(raw, model_limit):
         fields.add("infill")
     if brush:
         fields.add("brush")
+    if two_brushes:
+        fields.update(("model_brushes", "auto_supports"))
     if colour:
         fields.add("material_2")
     if (dual or colour) and "prime_tower" in request:
@@ -119,24 +122,40 @@ def _decode(raw, model_limit):
                 or (colour and "auto_supports" in paint
                     and ("prime_tower" in request or selection["material"] != selection["material_2"]))):
             raise ValueError("Cura brush preview needs one model with a UV and PNG pair.")
-        pair = []
-        for name, maximum in (("uv", MAX_CURA_BRUSH_UV), ("png", MAX_CURA_BRUSH_PNG)):
-            limit = min(remaining, maximum)
-            value = paint[name]
-            if not isinstance(value, str) or not 0 < len(value) <= 4 * ((limit + 2) // 3):
-                raise ValueError("Cura brush sidecar exceeds its byte budget.")
-            try:
-                payload = base64.b64decode(value, validate=True)
-            except binascii.Error:
-                raise ValueError("Invalid Cura brush sidecar encoding.") from None
-            if not 0 < len(payload) <= limit:
-                raise ValueError("Cura brush sidecar exceeds its byte budget.")
-            pair.append(payload)
-            remaining -= len(payload)
+        pair, remaining = _decode_brush_pair(paint, remaining)
         selection["_brush"] = (*pair, paint.get("auto_supports", False))
         if infill_brush:
             selection["_infill_brush"] = _INFILL_SCOPES[scope]
+    if two_brushes:
+        pairs = request["model_brushes"]
+        if (len(models) != 2 or not isinstance(pairs, list) or len(pairs) != 2
+                or type(request["auto_supports"]) is not bool
+                or any(not isinstance(pair, dict) or set(pair) != {"uv", "png"} for pair in pairs)):
+            raise ValueError("Cura requires one brush atlas for each of two prepared models.")
+        decoded_pairs = []
+        for pair in pairs:
+            result, remaining = _decode_brush_pair(pair, remaining)
+            decoded_pairs.append(result)
+        selection["_two_brushes"] = (tuple(decoded_pairs), request["auto_supports"])
     return selection, receipt, tuple(decoded[:len(models)]) if placed else decoded[0]
+
+
+def _decode_brush_pair(paint, remaining):
+    pair = []
+    for name, maximum in (("uv", MAX_CURA_BRUSH_UV), ("png", MAX_CURA_BRUSH_PNG)):
+        limit = min(remaining, maximum)
+        value = paint[name]
+        if not isinstance(value, str) or not 0 < len(value) <= 4 * ((limit + 2) // 3):
+            raise ValueError("Cura brush sidecar exceeds its byte budget.")
+        try:
+            payload = base64.b64decode(value, validate=True)
+        except binascii.Error:
+            raise ValueError("Invalid Cura brush sidecar encoding.") from None
+        if not 0 < len(payload) <= limit:
+            raise ValueError("Cura brush sidecar exceeds its byte budget.")
+        pair.append(payload)
+        remaining -= len(payload)
+    return tuple(pair), remaining
 
 
 def _slice(selection, receipt, stl):
@@ -147,9 +166,10 @@ def _slice(selection, receipt, stl):
     cutters = selection.get("_cutters", ())
     infill = selection.get("_infill")
     brush = selection.get("_brush")
+    two_brushes = selection.get("_two_brushes")
     infill_brush = selection.get("_infill_brush")
     colour = brush is not None and "material_2" in selection
-    selection = {key: value for key, value in selection.items() if key not in ("_cutters", "_infill", "_brush", "_infill_brush")}
+    selection = {key: value for key, value in selection.items() if key not in ("_cutters", "_infill", "_brush", "_infill_brush", "_two_brushes")}
     if dual and not placed:
         raise WorkerError("Dual-tool Cura preview requires a prepared plate.")
     materials = {0: selection["material"]}
@@ -175,6 +195,7 @@ def _slice(selection, receipt, stl):
             **({"_placed_models": stl} if placed else {}),
             **({"_placed_cutters": cutters} if cutters else {}),
             **({"_placed_infill": infill} if infill is not None else {}),
+            **({"_placed_model_brushes": two_brushes} if two_brushes is not None else {}),
             **({"_placed_brush": brush} if brush is not None else {}),
             **({"_expected_infill_brush": infill_brush} if infill_brush else {}),
             **({"extruder_count": 2, "_placed_colour": True} if colour else {}),
@@ -189,7 +210,8 @@ def _slice(selection, receipt, stl):
                 or report["source_receipt_sha256"] != receipt or report["candidate_only"] is not True):
             raise WorkerError("Cura preview output exceeded its budget or lost source provenance.")
         return {
-            "scope": (SEAM_MIXED_PLACED_SCOPE if cutters and brush is not None and infill is not None
+            "scope": (TWO_MODEL_BRUSH_SCOPE if two_brushes is not None
+                      else SEAM_MIXED_PLACED_SCOPE if cutters and brush is not None and infill is not None
                       else SEAM_CUTTER_PLACED_SCOPE if cutters and brush is not None
                       else INFILL_BRUSH_SCOPES[infill_brush] if infill_brush
                       else COLOUR_PLACED_SCOPE if colour else BRUSH_PLACED_SCOPE if brush is not None
@@ -199,7 +221,8 @@ def _slice(selection, receipt, stl):
                       else DUAL_PLACED_SCOPE if dual else PLACED_SCOPE if placed else PREVIEW_SCOPE),
             **({"negative_cutter_count": report["negative_cutter_count"]} if cutters else {}),
             **({"infill_modifier_density": report["infill_modifier_density"]} if infill is not None else {}),
-            **({"brush_modes": report["brush_modes"]} if brush is not None else {}),
+            **({"brush_modes": report["brush_modes"]} if brush is not None or two_brushes is not None else {}),
+            **({"painted_model_wall_moves": report["painted_model_wall_moves"]} if two_brushes is not None else {}),
             **({key: report[key] for key in ("placed_tool_evidence", "placed_tool_offsets")} if dual else {}),
             **({key: report[key] for key in ("painted_tool_wall_moves", "placed_tool_offsets")} if colour else {}),
             **({"prime_tower_evidence": report["prime_tower_evidence"]} if "prime_tower" in selection else {}),

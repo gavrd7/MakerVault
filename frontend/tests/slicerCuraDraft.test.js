@@ -37,3 +37,12 @@ test("Cura draft only restores brush choices for the matching painted model", ()
   assert.equal(restoreCuraDraftOptions(draft, recipe, [{...painted, instance_id: "replacement"}]).autoSupports, false);
   assert.deepEqual(restoreCuraDraftOptions(draft, recipe, [painted, model("new")]).swatches, {});
 });
+
+test("paired support options restore only to the same model instances and qualified signed recipe", () => {
+  const selected = {...recipe, bed: {...recipe.bed, two_model_brush: true}};
+  const pair = {...saved, instances: ["left", "right"], tools: [],
+    brush: {mode: "seam+support", auto_supports: true}, prime_tower: null};
+  assert.equal(restoreCuraDraftOptions(pair, selected, [model("right"), model("left")]).autoSupports, true);
+  assert.equal(restoreCuraDraftOptions(pair, selected, [model("left"), model("replacement")]).autoSupports, false);
+  assert.equal(restoreCuraDraftOptions(pair, recipe, [model("left"), model("right")]).autoSupports, false);
+});

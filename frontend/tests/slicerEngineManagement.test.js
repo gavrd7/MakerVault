@@ -15,7 +15,7 @@ test("engine installer shows actual approved releases and worker status",()=>{
   assert.match(manager,/installed_version/);
   assert.match(manager,/Recent engine operations/);
   assert.match(manager,/Installation package not yet available/);
-  assert.match(manager,/state\?\.can_manage !== false/);
+  assert.match(manager,/state\?\.can_manage === true/);
 });
 
 test("user-initiated engine installation uses a pinned release and confirmation",()=>{

@@ -797,6 +797,145 @@ class CuraJobTests(TestCase):
         )
         return dict(volume, z_mm=5)
 
+    def two_seam_models(self, sides):
+        from core.slicer_paint_assets import store_paint
+        from scripts.check_cura_brush_preview import POSITION, _brush, _cube, _stl
+
+        triangles = _cube()
+        self.raw = _stl(triangles)
+        asset = self.make_asset(self.owner, "same-cube-two-instances.stl")
+        masks = [{0: (4, 5, 10, 11), 1: (6, 7, 8, 9)},
+                 {0: (6, 7, 8, 9), 1: (4, 5, 10, 11)}]
+        models = []
+        for x, side in zip((-38, 38), sides, strict=True):
+            paint = store_paint(self.owner, asset.pk, {"seam_paint": _brush(triangles, masks[side])})
+            models.append({**POSITION, **self.item(asset, x), "y_mm": POSITION["y_mm"],
+                           "paint_asset_id": str(paint.pk)})
+        return models
+
+    @patch("core.slicer_cura_preview_api._approved_plate")
+    @patch("core.tasks.execute_slice_job_task.apply_async")
+    def test_two_model_brush_rejects_unqualified_ambiguous_or_unowned_inputs(self, dispatch, approved):
+        rows = self.two_seam_models((0, 1))
+        intent = {"mode": "seam", "auto_supports": False}
+        bed = dict(BED, brush_modes=["seam", "support"])
+        approved.return_value = (RECEIPT, bed)
+        result = self.client.post(JOBS, self.payload(plate_objects=rows, brush=intent),
+                                  content_type="application/json")
+        self.assertEqual(result.status_code, 400, result.content)
+        approved.return_value = (RECEIPT, dict(bed, two_model_brush=True))
+        for changes in (
+            {"plate_objects": [rows[0], dict(rows[1], instance_id=rows[0]["instance_id"])]},
+            {"plate_objects": [rows[0], dict(rows[1], asset_id=str(self.other_asset.pk))]},
+            {"brush": dict(intent, auto_supports=True)},
+            {"brush": dict(intent, mode="support")},
+            {"plate_volumes": [self.seam_infill_volume(80)]},
+        ):
+            response = self.client.post(JOBS, self.payload(**({"plate_objects": rows, "brush": intent} | changes)),
+                                        content_type="application/json")
+            self.assertEqual(response.status_code, 400, response.content)
+        self.assertFalse(SliceJob.objects.exists())
+        dispatch.assert_not_called()
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_two_seam_models_keep_independent_masks_in_preview_and_library(self):
+        from collections import Counter
+        from scripts.check_cura_brush_preview import MACHINES, POSITION, _seam_starts
+
+        intent = {"mode": "seam", "auto_supports": False}
+        fixtures = [self.two_seam_models((0, 1)), self.two_seam_models((1, 0))]
+        # Compare model-local samples on disjoint windows. Merely having
+        # wall deposition on each mesh does not verify seam direction.
+        for machine in MACHINES:
+            selection = dict(SELECTION, machine=machine)
+            with self.subTest(machine=machine), native_transport(selection) as (receipt, plate, native):
+                for index, rows in enumerate(fixtures):
+                    plain = self.client.post("/api/printing/slicer/cura-preview/", {
+                        **selection, "plate_objects": rows, "brush": intent,
+                    }, content_type="application/json")
+                    self.assertEqual(plain.status_code, 200, plain.content[:900])
+                    preview = plain.json()["preview"]
+                    self.assertEqual(preview["cura_brush_modes"], ["seam"])
+                    self.assertTrue(all(value > 100 for value in preview["cura_painted_model_wall_moves"]))
+                    self.assertTrue(preview["complete"])
+                    self.assertFalse(preview["sampled"])
+                    report = []
+                    for x, direction in zip((-38, 38), ("left", "right") if not index else ("right", "left")):
+                        centre = (plate.width / 2 + x, plate.depth / 2 + POSITION["y_mm"])
+                        segments = [row for row in preview["segments"]
+                                    if all(abs(row[i] - centre[0]) < 11 for i in (0, 2))
+                                    and all(abs(row[i] - centre[1]) < 11 for i in (1, 3))]
+                        counts = _seam_starts({"segments": segments}, centre)
+                        self.assertGreater(counts[direction], .85 * counts.total())
+                        report.append(Counter(counts))
+                    job_id = self.create_and_start(plate_objects=rows, brush=intent,
+                                                   cura_selection=selection, source_receipt=receipt)
+                    self.assertEqual(process_queued_job(job_id)["status"], "completed")
+                    asset = self.assert_library_roundtrip(job_id)
+                    self.assertEqual(asset.metadata["cura_brush_recipe"], intent)
+                    self.assertEqual(asset.metadata["cura_source_receipt"], receipt)
+                    self.assertEqual(native[-1], native[-2])
+                    print(f"Signed {machine} two-model Cura seam witnesses: {[dict(row) for row in report]}")
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_two_support_or_mixed_models_keep_local_effects_in_private_library(self):
+        from core.slicer_paint_assets import store_paint
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_brush_preview import MACHINES, POSITION, _brush, _cantilever, _seam_starts, _stl
+
+        triangles = _cantilever()
+        self.raw = _stl(triangles)
+        source = self.make_asset(self.owner, "two-cantilevers.stl")
+        masks = [store_paint(self.owner, source.pk, {
+            "support_paint": _brush(triangles, {slot: (12, 13)}),
+        }) for slot in (0, 1)]
+
+        def part(x, slot):
+            return dict(self.item(source, x), y_mm=POSITION["y_mm"], paint_asset_id=str(masks[slot].pk))
+
+        left, right = -38, 38
+        seams_left, seams_right = self.two_seam_models((0, 1)), self.two_seam_models((1, 0))
+        cases = (
+            ("support", False, [part(left, 0), part(right, 1)], (True, False), None),
+            ("support", True, [part(left, 1), part(right, 0)], (False, True), None),
+            ("support", True, [part(left, 1), part(right, 1)], (False, False), None),
+            ("seam+support", False, [seams_left[0], part(right, 0)], (False, True), "left"),
+            ("seam+support", True, [seams_right[0], part(right, 1)], (False, False), "right"),
+        )
+        for machine in MACHINES:
+            selection = dict(SELECTION, machine=machine)
+            with self.subTest(machine=machine), native_transport(selection) as (receipt, plate, native):
+                counts_by_geometry = {}
+                for mode, automatic, rows, supports, direction in cases:
+                    intent = {"mode": mode, "auto_supports": automatic}
+                    job_id = self.create_and_start(plate_objects=rows, brush=intent,
+                                                   cura_selection=selection, source_receipt=receipt)
+                    self.assertEqual(process_queued_job(job_id)["status"], "completed")
+                    asset = self.assert_library_roundtrip(job_id)
+                    self.assertEqual(asset.metadata["cura_brush_recipe"], intent)
+                    self.assertEqual(asset.metadata["cura_source_receipt"], receipt)
+                    preview = generated_preview(native[-1].decode())
+                    self.assertTrue(preview["complete"])
+                    self.assertFalse(preview["sampled"])
+                    observed = []
+                    for dx, expected in zip((left, right), supports, strict=True):
+                        cx, cy = plate.width / 2 + dx, plate.depth / 2 + POSITION["y_mm"]
+                        segments = [row for row in preview["segments"]
+                                    if all(abs(row[i] - cx) < 16 for i in (0, 2))
+                                    and all(abs(row[i] - cy) < 16 for i in (1, 3))]
+                        support = sum(row[5] == "SUPPORT" for row in segments)
+                        if expected:
+                            self.assertGreater(support, 100)
+                        else:
+                            self.assertEqual(support, 0)
+                        observed.append(support)
+                        if dx == left and direction:
+                            starts = _seam_starts({"segments": segments}, (cx, cy))
+                            self.assertGreater(starts[direction], .85 * starts.total())
+                    counts = [preview["feature_counts"][key] for key in ("WALL-OUTER", "WALL-INNER", "SKIN")]
+                    self.assertEqual(counts, counts_by_geometry.setdefault(mode, counts))
+                    print(f"Signed {machine} two-model {mode}, automatic={automatic}: supports {observed}")
+
     @patch("core.slicer_cura_preview_api._approved_plate", return_value=(
         RECEIPT, dict(BED, brush_modes=["seam", "support"], infill_modifier=True,
                       seam_infill=True, negative_cutter_limit=2)))

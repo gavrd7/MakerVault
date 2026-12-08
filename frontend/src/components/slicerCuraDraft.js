@@ -14,8 +14,11 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
   const assigned = Array.isArray(saved.tools) ? saved.tools : [];
   const tools = Object.fromEntries(assigned.flatMap((tool, index) =>
     current.has(instances[index]) && (tool === 0 || tool === 1) ? [[instances[index], tool]] : []));
-  const brush = saved.brush && objects.length === 1 && objects[0].instance_id === instances[0]
-    ? saved.brush : null;
+  const sameBrushModels = objects.length === 1 && objects[0].instance_id === instances[0];
+  const samePair = recipe.bed.two_model_brush === true && objects.length === 2 && instances.length === 2 &&
+    new Set(instances).size === 2 && instances.every(id => current.has(id));
+  const brush = saved.brush && (sameBrushModels ||
+    (samePair && ["support", "seam", "seam+support"].includes(saved.brush.mode))) ? saved.brush : null;
   const swatches = Object.fromEntries((Array.isArray(brush?.swatches) ? brush.swatches : []).flatMap(({slot, tool}) => {
     const key = curaSwatchKey(objects[0], slot);
     return key && (tool === 0 || tool === 1) ? [[key, tool]] : [];

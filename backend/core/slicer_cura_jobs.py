@@ -24,6 +24,7 @@ _DUAL = {("5.14.0", "ultimaker_s5")}
 _SCOPE = "cura-offline-job-v1"
 _VOLUME_SCOPE = "cura-offline-volume-job-v1"
 _BRUSH_SCOPE = "cura-offline-brush-job-v1"
+_TWO_MODEL_BRUSH_JOB_SCOPE = "cura-offline-two-model-brush-job-v1"
 _SEAM_INFILL_SCOPE = "cura-offline-seam-infill-job-v1"
 _SUPPORT_INFILL_SCOPE = "cura-offline-support-infill-job-v1"
 _SEAM_SUPPORT_INFILL_SCOPE = "cura-offline-seam-support-infill-job-v1"
@@ -73,15 +74,19 @@ def _brush_intent(value, rows, *, colour=False):
     if (not isinstance(value, dict) or set(value) != fields
             or value["mode"] not in modes or type(value["auto_supports"]) is not bool
             or (value["mode"] in ("seam", "colour") and value["auto_supports"])
-            or not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict)
-            or not isinstance(rows[0].get("paint_asset_id"), str) or not rows[0]["paint_asset_id"]):
+            or not isinstance(rows, list)
+            or len(rows) not in ((1,) if colour else (1, 2))
+            or any(not isinstance(row, dict) or not isinstance(row.get("paint_asset_id"), str)
+                   or not row["paint_asset_id"] for row in rows)):
         raise ValueError("Cura painted SliceJobs need one owned STL with a qualified saved brush.")
     return value
 
 
 def _brush_digest(prepared, tower=None):
     uv, png, mode, automatic = prepared
-    signature = [*_model_digests((uv, png)), mode, automatic]
+    hashes = ([list(_model_digests(pair)) for pair in zip(uv, png, strict=True)]
+              if isinstance(uv, tuple) else _model_digests((uv, png)))
+    signature = [*hashes, mode, automatic]
     if tower is not None:
         signature.append(tower)
     return hashlib.sha256(json.dumps(signature, ensure_ascii=True, sort_keys=True).encode("ascii")).hexdigest()
@@ -170,7 +175,11 @@ def create_cura_draft(user, data):
     else:
         models = _prepared_models(user, rows, bed, dual=dual)
     volumes, modifiers = _prepare_job_volumes(data["plate_volumes"], rows, bed) if edited else (None, {})
-    if edited and painted:
+    if painted and len(rows) == 2:
+        if edited or tower is not None or dual:
+            raise ValueError("Two Cura painted models do not qualify with other edits.")
+        scope = _TWO_MODEL_BRUSH_JOB_SCOPE
+    elif edited and painted:
         mode = intent["mode"]
         if set(modifiers) == {"cutters"} and mode == "seam" and bed.get("seam_cutters") is True:
             scope = _SEAM_CUTTER_SCOPE
@@ -274,8 +283,9 @@ def validate_cura_job(job):
     base = {"workflow", "plate_objects", "save_gcode_to_library", "cura_offline"}
     identity = {"scope", "selection", "receipt", "prepared_sha256"}
     edited = "plate_volumes" in settings
-    painted = isinstance(private, dict) and private.get("scope") in (_BRUSH_SCOPE, *_BRUSH_VOLUME_SCOPES)
+    painted = isinstance(private, dict) and private.get("scope") in (_BRUSH_SCOPE, _TWO_MODEL_BRUSH_JOB_SCOPE, *_BRUSH_VOLUME_SCOPES)
     mixed = edited and painted
+    two_brushes = painted and private["scope"] == _TWO_MODEL_BRUSH_JOB_SCOPE
     brush_fields = identity | {"brush", "brush_sha256"}
     valid_private = ((brush_fields | {"volume_sha256"},) if mixed else
                      (brush_fields, brush_fields | {"prime_tower"}) if painted else
@@ -286,7 +296,8 @@ def validate_cura_job(job):
             or settings["workflow"] != "interactive" or settings["save_gcode_to_library"] is not True
             or not isinstance(private, dict) or set(private) not in valid_private
             or (private["scope"] not in _BRUSH_VOLUME_SCOPES if mixed
-                else private["scope"] != (_BRUSH_SCOPE if painted else _VOLUME_SCOPE if edited else _SCOPE))
+                else private["scope"] != (_TWO_MODEL_BRUSH_JOB_SCOPE if two_brushes else
+                                          _BRUSH_SCOPE if painted else _VOLUME_SCOPE if edited else _SCOPE))
             or not isinstance(private["receipt"], str)
             or not SHA256.fullmatch(private["receipt"])
             or not isinstance(rows, list) or not 1 <= len(rows) <= 12
@@ -304,6 +315,9 @@ def validate_cura_job(job):
         raise ValueError("Invalid saved Cura modifier plate.")
     if painted:
         _brush_intent(private["brush"], rows, colour="material_2" in selection)
+        if ((len(rows) == 2) != two_brushes or (two_brushes and (
+                edited or "material_2" in selection or "prime_tower" in private))):
+            raise ValueError("Invalid saved Cura two-model painted plate.")
         if mixed:
             volumes = settings["plate_volumes"]
             mode = private["brush"]["mode"]
@@ -351,7 +365,7 @@ def execute_cura_job(job):
     rows = job.settings["plate_objects"]
     modifiers = {}
     mixed = private["scope"] in _BRUSH_VOLUME_SCOPES
-    if mixed or private["scope"] == _BRUSH_SCOPE:
+    if mixed or private["scope"] in (_BRUSH_SCOPE, _TWO_MODEL_BRUSH_JOB_SCOPE):
         if private["scope"] in _SEAM_CUTTER_SCOPES:
             capability = "seam_cutters_infill" if private["scope"] == _SEAM_MIXED_SCOPE else "seam_cutters"
             if bed.get(capability) is not True:

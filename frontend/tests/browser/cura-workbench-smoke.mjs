@@ -55,6 +55,9 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     const signed = page.getByRole("button", {name: "Choose signed Cura profiles", exact: true});
     const change = await signed.isVisible() ? signed : page.getByRole("button", {name: "Change profiles", exact: true});
     await change.click();
+    // Wait for the connected install inventory before opening the picker:
+    // its first arrival deliberately resets stale search/profile selections.
+    await page.getByText("1 qualified preview version installed", {exact: true}).waitFor();
     await page.getByRole("button", {name: "Browse official Cura candidate profiles"}).click();
     await page.getByLabel("Qualified candidate version").selectOption(version);
     const search = async (query) => {
@@ -264,7 +267,7 @@ async function exerciseLive(browser, origin, mobile) {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
       if (route.request().method() === "POST" && /^\/api\/printing\//.test(url.pathname)
-          && !/^\/api\/printing\/slicer\/(projects\/(?:export-cura|import)\/|cura-preview\/placement\/|jobs\/(?:[^/]+\/start\/)?)$/.test(url.pathname)) {
+          && !/^\/api\/printing\/slicer\/(projects\/(?:export-cura|import)\/|paint-assets\/|cura-preview\/placement\/|jobs\/(?:[^/]+\/start\/)?)$/.test(url.pathname)) {
         attemptedPrinterRoutes.push(url.pathname);
         return route.abort();
       }
@@ -281,7 +284,7 @@ async function exerciseLive(browser, origin, mobile) {
     assert.equal(jobStarts.length, live.batch ? 0 : 1, "batch uses one separate API request for all queued work");
     assert.ok(mediaResponses.some(response => response.ok()), "the Workbench loads the owner’s STL over HTTP");
     for (const response of mediaResponses.filter(response => response.ok())) {
-      assert.deepEqual(await response.body(), stl, "the Workbench receives decrypted STL bytes");
+      assert.deepEqual(await response.body(), Buffer.from(live.expectedStl, "base64"), "the Workbench receives decrypted STL bytes");
     }
     if (!live.batch) {
       assert.ok(inspections.length >= 2, "inspect the native preview and independently reopen it in the Library");

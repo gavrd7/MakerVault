@@ -51,6 +51,7 @@ class CuraPlate:
     seam_support_infill_qualified: bool = False
     seam_cutters_qualified: bool = False
     seam_cutters_infill_qualified: bool = False
+    two_model_brush_qualified: bool = False
 
     def public(self):
         # Use the same conservative bounds as placement admission. Only the
@@ -73,6 +74,7 @@ class CuraPlate:
                 **({"seam_support_infill": True} if self.seam_support_infill_qualified else {}),
                 **({"seam_cutters": True} if self.seam_cutters_qualified else {}),
                 **({"seam_cutters_infill": True} if self.seam_cutters_infill_qualified else {}),
+                **({"two_model_brush": True} if self.two_model_brush_qualified else {}),
                 **({"colour_brush": True} if self.colour_qualified else {}),
                 **({"colour_tower": True} if self.colour_tower_qualified else {}),
                 **({"colour_support": True} if self.colour_support_qualified else {})}
@@ -227,7 +229,8 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
                      seam_support_infill_qualified=qualified_brush_infill,
                      seam_cutters_qualified=(brush_qualified and cutters_qualified and version == "5.14.0"
                                              and machine in ("creality_ender3", "creality_ender3v2neo")),
-                     seam_cutters_infill_qualified=qualified_brush_infill and cutters_qualified)
+                     seam_cutters_infill_qualified=qualified_brush_infill and cutters_qualified,
+                     two_model_brush_qualified=qualified_brush_infill)
 
 
 def native_placed_stl(plate, raw, *, remaining_faces=_MAX_FACES, xy_bounds=None,

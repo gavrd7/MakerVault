@@ -1,4 +1,5 @@
 """Opt-in Chromium + real Django + signed Cura round-trip on loopback."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -44,32 +45,52 @@ class CuraLiveBrowserTests(LiveServerTestCase):
     def test_desktop_project_archive(self):
         self.round_trip(mobile=False, batch=True, archive=True)
 
+    def test_desktop_two_painted_models(self):
+        self.round_trip(mobile=False, painted=True)
+
     @patch.dict(os.environ, ENABLE)
-    def round_trip(self, *, mobile, batch=False, archive=False):
+    def round_trip(self, *, mobile, batch=False, archive=False, painted=False):
         with TemporaryDirectory(prefix="mv-cura-browser-media-") as media, override_settings(MEDIA_ROOT=media, MEDIA_URL="/media/"):
             User = get_user_model()
             owner = User.objects.create_superuser(username="live-cura-owner")
             other = User.objects.create_superuser(username="other-live-cura-owner")
             printer = Printer.objects.create(owner=owner, name="Live test printer", model="Ender-3")
-            asset = FileAsset(owner=owner, name="tetrahedron.stl", category="mesh", metadata={"extension": ".stl", "original_name": "tetrahedron.stl"})
-            asset.file.save(asset.name, ContentFile((ROOT / "slicer_worker/fixtures/tetrahedron.stl").read_bytes()))
+            raw = (ROOT / "slicer_worker/fixtures/tetrahedron.stl").read_bytes()
+            name = "tetrahedron.stl"
+            if painted:
+                from core.slicer_paint_assets import store_paint
+                from scripts.check_cura_brush_preview import _brush, _cube, _stl
+
+                triangles = _cube()
+                raw, name = _stl(triangles), "painted-cube.stl"
+            asset = FileAsset(owner=owner, name=name, category="mesh", metadata={"extension": ".stl", "original_name": name})
+            asset.file.save(asset.name, ContentFile(raw))
             parts = [
                 {"asset_id": str(asset.pk), "instance_id": str(uuid.uuid4()), "x_mm": x, "y_mm": -12,
                  "rotation_deg": 17, "scale_percent": 100, "color": "#77aa99"}
                 for x in (-45, 45)
             ]
+            intent = {}
+            if painted:
+                left = {0: (4, 5, 10, 11), 1: (6, 7, 8, 9)}
+                for index, row in enumerate(parts):
+                    mask = left if index == 0 else {slot ^ 1: faces for slot, faces in left.items()}
+                    row["rotation_deg"] = 0
+                    row["paint_asset_id"] = str(store_paint(owner, asset.pk, {
+                        "seam_paint": _brush(triangles, mask),
+                    }).pk)
+                intent = {"brush": {"mode": "seam", "auto_supports": False}}
             self.client.force_login(owner)
             model_files = self.client.get("/api/printing/?include_filaments=0").json()["model_files"]
             [model] = [row for row in model_files if row["id"] == str(asset.pk)]
-            self.assertEqual(model["filename"], "tetrahedron.stl")
+            self.assertEqual(model["filename"], name)
             media_path = self.client.get(model["url"])
             self.assertEqual(media_path.status_code, 200)
-            self.assertEqual(b"".join(media_path.streaming_content),
-                             (ROOT / "slicer_worker/fixtures/tetrahedron.stl").read_bytes())
+            self.assertEqual(b"".join(media_path.streaming_content), raw)
             with native_transport(SELECTION, manager_status=True) as (receipt, _bed, native_output):
                 created = self.client.post(JOBS, {
                     "engine": "cura", "printer_id": str(printer.pk), "cura_selection": SELECTION,
-                    "plate_objects": parts, "plate_label": "Workbench plate",
+                    "plate_objects": parts, "plate_label": "Workbench plate", **intent,
                 }, content_type="application/json")
                 self.assertEqual(created.status_code, 201, created.content)
                 draft = created.json()["job"]["id"]
@@ -87,6 +108,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         input=json.dumps({
                             "origin": self.live_server_url, "draftId": draft, "mobile": mobile, "batch": batch,
                             "archive": archive,
+                            "expectedStl": base64.b64encode(raw).decode("ascii"),
                             "sessionCookie": settings.SESSION_COOKIE_NAME,
                             "cookies": {
                                 settings.SESSION_COOKIE_NAME: self.client.cookies[settings.SESSION_COOKIE_NAME].value,
@@ -131,6 +153,10 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 submitted = job.settings["plate_objects"]
                 self.assertEqual([{key: row.get(key) for key in parts[0]} for row in submitted], parts)
                 self.assertEqual(job.output_asset.metadata["cura_source_receipt"], receipt)
+                if painted:
+                    self.assertEqual(job.output_asset.metadata["cura_brush_recipe"], intent["brush"])
+                    self.assertEqual(job.settings["cura_offline"]["scope"], "cura-offline-two-model-brush-job-v1")
+                    self.assertNotEqual(submitted[0]["paint_asset_id"], submitted[1]["paint_asset_id"])
                 self.assertEqual(len(native_output), 1)
                 self.assertIn(b";MESH:input", native_output[0])
                 self.assertIn(b";MESH:model_1", native_output[0])
