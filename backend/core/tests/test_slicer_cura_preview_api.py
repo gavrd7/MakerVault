@@ -154,6 +154,16 @@ class CuraPreviewApiTests(TestCase):
         self.assertEqual(worker.call_args.args[0]["material_2"], payload["material"])
         self.assertEqual(worker.call_args.args[0]["tools"], [0, 1])
         worker.reset_mock()
+        one_tool = dict(payload, tool_assignments=[
+            {"instance_id": row["instance_id"], "tool": 1} for row in items])
+        denied = self.client.post(self.endpoint, one_tool, content_type="application/json")
+        self.assertEqual(denied.status_code, 422, denied.content)
+        worker.assert_not_called()
+        del one_tool["prime_tower"]
+        allowed = self.client.post(self.endpoint, one_tool, content_type="application/json")
+        self.assertEqual(allowed.status_code, 200, allowed.content)
+        self.assertEqual(worker.call_args.args[0]["tools"], [1, 1])
+        worker.reset_mock()
         for invalid in (None, {"x": 140, "y": False}):
             bad = self.client.post(self.endpoint, dict(payload, prime_tower=invalid),
                                    content_type="application/json")
@@ -207,8 +217,12 @@ class CuraDualEvidenceTests(SimpleTestCase):
         items = [{"instance_id": a}, {"instance_id": b}]
         self.assertEqual(_ordered_tool_assignments(items, [{"instance_id": b, "tool": 0},
                                                                {"instance_id": a, "tool": 1}]), [1, 0])
+        self.assertEqual(_ordered_tool_assignments(items[:1], [{"instance_id": a, "tool": 1}]), [1])
+        one_tool = [{"instance_id": a, "tool": 0}, {"instance_id": b, "tool": 0}]
+        self.assertEqual(_ordered_tool_assignments(items, one_tool), [0, 0])
+        with self.assertRaisesRegex(ValueError, "both"):
+            _ordered_tool_assignments(items, one_tool, require_both=True)
         for assignments in ([{"instance_id": a, "tool": 0}, {"instance_id": a, "tool": 1}],
-                            [{"instance_id": a, "tool": 0}, {"instance_id": b, "tool": 0}],
                             [{"instance_id": a, "tool": 0}, {"instance_id": b, "tool": True}]):
             with self.assertRaises(ValueError):
                 _ordered_tool_assignments(items, assignments)

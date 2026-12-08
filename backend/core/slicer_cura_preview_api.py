@@ -115,17 +115,17 @@ def _prepared_models(user, items, bed, *, dual=False):
     return tuple(build_placed_stl([source], bed_width=width, bed_depth=depth) for source in sources)
 
 
-def _ordered_tool_assignments(items, assignments):
-    if (not isinstance(items, list) or not 2 <= len(items) <= MAX_PLATE_MODELS or not isinstance(assignments, list)
+def _ordered_tool_assignments(items, assignments, *, require_both=False):
+    if (not isinstance(items, list) or not 1 <= len(items) <= MAX_PLATE_MODELS or not isinstance(assignments, list)
             or len(assignments) != len(items) or any(not isinstance(row, dict)
                                            or set(row) != {"instance_id", "tool"} for row in assignments)):
-        raise ValueError("Choose 2–12 models and give each a Cura tool assignment.")
+        raise ValueError("Choose 1–12 models and give each a Cura tool assignment.")
     try:
         ids = [str(uuid.UUID(row["instance_id"])) for row in items]
         mapped = {str(uuid.UUID(row["instance_id"])): row["tool"] for row in assignments}
         if len(set(ids)) != len(items) or set(ids) != set(mapped):
             raise ValueError("Tool assignments no longer match the active Cura plate.")
-        return dual_model_tools([mapped[model] for model in ids])
+        return dual_model_tools([mapped[model] for model in ids], require_both=require_both)
     except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError("Invalid Cura model tool assignment.") from exc
 
@@ -278,7 +278,9 @@ def cura_slice_preview(request):
                 if bed.get("tools", 1) != (2 if dual else 1):
                     raise ValueError("Choose the material count supported by the signed Cura configuration.")
                 if dual:
-                    selection["tools"] = _ordered_tool_assignments(values["plate_objects"], values["tool_assignments"])
+                    selection["tools"] = _ordered_tool_assignments(
+                        values["plate_objects"], values["tool_assignments"], require_both="prime_tower" in values,
+                    )
                     if "prime_tower" in values:
                         if bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM:
                             raise ValueError("Prime towers are not qualified for this Cura printer.")

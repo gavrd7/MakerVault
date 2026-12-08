@@ -379,16 +379,17 @@ for the native centre-to-corner convention.
 
 ### Two-tool prepared plate
 
-The opted-in staging Workbench can preview 2–12 separate STL instances
-with two signed materials on the reviewed Cura 5.14.0 runtime for the
+The opted-in staging Workbench can preview 1–12 separate STL instances
+on one or both tools in the reviewed Cura 5.14.0 runtime for the
 UltiMaker S3, S5, S7, S8, 3 or 3 Extended. For the S8, the worker resolves
 the exact signed layer-height formula at 100% Z scaling, consistent with
 preserving the prepared plate. It does not execute arbitrary formulas or
 apply a second material shrinkage adjustment.
 Choose a global quality and a material profile for each tool in the Engine
 Manager. Both tools can use the same profile, for example for two colours
-of PLA. Assign each model to T0 or T1 in Prepare, use both tools at least once,
-and select **Slice Cura preview**.
+of PLA. Assign each model to T0 or T1 in Prepare and select **Slice Cura
+preview**. Only the profiles for tools used by the plate reach CuraEngine.
+A prime tower requires at least one model on each tool.
 These tool choices do not change printer bay assignments.
 
 The worker verifies the exact signed release and checks native outer-wall
@@ -397,8 +398,8 @@ envelopes are rejected before slicing. The audit and
 viewer restore the signed nozzle offset (22 mm on the S series, 18 mm on the
 UltiMaker 3 family) for model-space
 coordinates without rewriting G-code. The native qualification workflow
-checks prepared plates with both tools, tower on and off, on all six
-printers, measures native 0.10 mm and 0.20 mm deposition layers on the S8,
+checks each tool in isolation as well as mixed assignments with and without
+a tower on all six printers, measures native 0.10 mm and 0.20 mm deposition layers on the S8,
 and checks a twelve-model plate on the S5.
 The two-tool path does not qualify supports, painting,
 CFS/AMS/MMU routing or physical printing. No printable G-code leaves the

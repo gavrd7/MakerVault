@@ -107,6 +107,19 @@ class CuraPlacedWallAuditTests(unittest.TestCase):
         with self.assertRaises(WorkerError):
             separated_cura_wall_regions([(0, 0, 10, 10), (30, 0, 40, 10), (9, 0, 19, 10)])
 
+    def test_single_assigned_tool_cannot_deposit_on_the_unused_tool(self):
+        from slicer_worker.cura_toolpath_audit import audit_cura_placed_tool_walls, separated_cura_wall_regions
+        regions = separated_cura_wall_regions([(100, 80, 110, 90)])
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "output.gcode"
+            valid = "M83\nT1\nG0 X78 Y80\n;TYPE:WALL-OUTER\nG1 X80 E1\nG1 Y85 E1\nG1 X83 E1\n"
+            path.write_text(valid)
+            self.assertEqual(audit_cura_placed_tool_walls(path, regions, [1], offsets=((0, 0), (22, 0))),
+                             [{"tool": 1, "outer_wall_moves": 3}])
+            path.write_text(valid + "T0\n;TYPE:SKIRT\nG1 X95 Y95 E1\n")
+            with self.assertRaises(WorkerError):
+                audit_cura_placed_tool_walls(path, regions, [1], offsets=((0, 0), (22, 0)))
+
     def test_tower_requires_two_tools_and_verified_native_footprint(self):
         from slicer_worker.cura_toolpath_audit import audit_cura_prime_tower
 

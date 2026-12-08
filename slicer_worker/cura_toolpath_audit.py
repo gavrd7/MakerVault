@@ -135,8 +135,8 @@ def separated_cura_wall_regions(model_bounds):
     regions = tuple((x0 - margin, y0 - margin, x1 + margin, y1 + margin)
                     for x0, y0, x1, y1 in model_bounds)
     from backend.core.slicer_cura_preview_contract import MAX_PLATE_MODELS
-    if not 2 <= len(regions) <= MAX_PLATE_MODELS:
-        raise WorkerError("Cura dual-tool preview requires 2–12 distinct model envelopes.")
+    if not 1 <= len(regions) <= MAX_PLATE_MODELS:
+        raise WorkerError("Cura tool-assignable preview requires 1–12 distinct model envelopes.")
     for index, a in enumerate(regions):
         for b in regions[:index]:
             if a[0] <= b[2] and a[2] >= b[0] and a[1] <= b[3] and a[3] >= b[1]:
@@ -169,7 +169,7 @@ def audit_cura_placed_tool_walls(path, regions, tools, *, offsets=((0, 0), (0, 0
         counts[matches[0]] += 1
 
     report = inspect_cura_gcode_tools(path, _observe_wall=observe)
-    if set(report["deposition_moves"]) != {0, 1} or any(count < 3 for count in counts):
+    if set(report["deposition_moves"]) != set(tools) or any(count < 3 for count in counts):
         raise WorkerError("Native Cura output lacks verified deposition for every assigned model.")
     return [{"tool": tool, "outer_wall_moves": count} for tool, count in zip(tools, counts)]
 

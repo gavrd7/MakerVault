@@ -43,7 +43,8 @@ def verify_printer(runtime, receipt, source, machine, quality, offset):
         for x, y, angle, scale in layout
     ]
     evidence = {}
-    for index, (tools, tower, same_material) in enumerate(cases):
+    tower_request = None
+    for index, (tools, tower, same_material) in enumerate([*cases, ([0], None, False), ([1], None, False)]):
         selected_quality = quality
         if machine == "ultimaker_s8" and index == 1:
             selected_quality = "quality/ultimaker_s8/um_s8_global_Draft_Quality.inst.cfg"
@@ -58,6 +59,7 @@ def verify_printer(runtime, receipt, source, machine, quality, offset):
         }
         if tower is not None:
             request["prime_tower"] = tower
+            tower_request = request
         request_selection, digest, stream = cura_preview_service._decode(
             json.dumps(request).encode("utf-8"), cura_preview_service.MAX_MODEL_BYTES)
         output = cura_preview_service._slice(request_selection, digest, stream)
@@ -66,7 +68,7 @@ def verify_printer(runtime, receipt, source, machine, quality, offset):
         assert output["placed_tool_offsets"] == ((0, 0), (offset, 0))
         assert [row["tool"] for row in walls] == tools
         assert all(row["outer_wall_moves"] > 50 for row in walls)
-        if machine == "ultimaker_s8":
+        if machine == "ultimaker_s8" and index < 2:
             # Validate two different signed formulas against native deposited
             # layer heights, not just settings parsed on the Python side.
             height = 0.1 if index == 0 else 0.2
@@ -78,7 +80,8 @@ def verify_printer(runtime, receipt, source, machine, quality, offset):
         if tower is None:
             assert "prime_tower_evidence" not in output
             assert b";TYPE:PRIME-TOWER" not in base64.b64decode(output["gcode"])
-            evidence[f"{len(tools)}-models"] = walls
+            case = f"{len(tools)}-models" if len(tools) > 1 else f"one-model-on-t{tools[0]}"
+            evidence[case] = walls
         else:
             counts = output["prime_tower_evidence"]
             assert output["prime_tower"] == tower and min(counts) > 50
@@ -87,7 +90,7 @@ def verify_printer(runtime, receipt, source, machine, quality, offset):
     if machine in ("ultimaker3", "ultimaker3_extended"):
         # The front-right clip from the signed machine definition is inside
         # the rectangular bed. This position must fail despite fitting the rectangle.
-        request["prime_tower"] = {"x": 185, "y": 20}
+        request = dict(tower_request, prime_tower={"x": 185, "y": 20})
         selection, digest, stream = cura_preview_service._decode(
             json.dumps(request).encode("utf-8"), cura_preview_service.MAX_MODEL_BYTES)
         try:

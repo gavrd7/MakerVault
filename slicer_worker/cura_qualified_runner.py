@@ -70,11 +70,13 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 raise WorkerError("Use only verified prepared Cura settings for supports and prime towers.")
             supports, prime_tower = False, False
             try:
-                dual_model_tools(_placed_tools, model_count=len(_placed_models))
+                tools = dual_model_tools(
+                    _placed_tools, model_count=len(_placed_models), require_both=_placed_tower is not None,
+                )
             except ValueError as exc:
                 raise WorkerError(str(exc)) from None
-            if not isinstance(material_paths, dict) or set(material_paths) != {0, 1}:
-                raise WorkerError("Choose a signed Cura material for each native tool.")
+            if not isinstance(material_paths, dict) or set(material_paths) != set(tools):
+                raise WorkerError("Choose a signed Cura material for each assigned native tool.")
             plate = signed_cura_plate(runtime, version, machine_id, receipt=_preview_receipt)
             if plate.tools != 2:
                 raise WorkerError("This Cura printer does not qualify for dual-tool preview.")

@@ -45,12 +45,13 @@ def preview_selection(version, machine, quality, material, *, material_2=None):
     return {**identity, "quality": quality, "material": material, **second}
 
 
-def dual_model_tools(value, *, model_count=None):
-    if (not isinstance(value, (tuple, list)) or not 2 <= len(value) <= MAX_PLATE_MODELS
+def dual_model_tools(value, *, model_count=None, require_both=False):
+    if (not isinstance(value, (tuple, list)) or not 1 <= len(value) <= MAX_PLATE_MODELS
             or (model_count is not None and len(value) != model_count)
-            or any(type(tool) is not int for tool in value)
-            or set(value) != {0, 1}):
-        raise ValueError("Assign every prepared Cura model and use both native tools.")
+            or any(type(tool) is not int or tool not in (0, 1) for tool in value)):
+        raise ValueError("Assign every prepared Cura model to T0 or T1.")
+    if require_both and set(value) != {0, 1}:
+        raise ValueError("The Cura prime tower requires models assigned to both T0 and T1.")
     return list(value)
 
 

@@ -55,7 +55,9 @@ def _decode(raw, model_limit):
     if not isinstance(models, list) or not 1 <= len(models) <= MAX_PLATE_MODELS:
         raise ValueError("Invalid Cura preview model count.")
     if dual:
-        selection["tools"] = dual_model_tools(request["tools"], model_count=len(models))
+        selection["tools"] = dual_model_tools(
+            request["tools"], model_count=len(models), require_both="prime_tower" in request,
+        )
         if "prime_tower" in request:
             selection["prime_tower"] = preview_tower_position(request["prime_tower"])
     decoded = []
@@ -83,7 +85,8 @@ def _slice(selection, receipt, stl):
         raise WorkerError("Dual-tool Cura preview requires a prepared plate.")
     materials = {0: selection["material"]}
     if dual:
-        materials[1] = selection["material_2"]
+        choices = {0: selection["material"], 1: selection["material_2"]}
+        materials = {tool: choices[tool] for tool in set(selection["tools"])}
     if not placed:
         validate_stl(stl, max_triangles=100_000, max_coordinate_mm=1000)
     with tempfile.TemporaryDirectory(prefix="makervault-cura-preview-") as tmp:

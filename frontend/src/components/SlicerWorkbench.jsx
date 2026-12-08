@@ -1118,9 +1118,12 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     }
     const dual = curaRecipe.bed.tools === 2;
     const assignments = plateObjects.map(item => ({instance_id: item.instance_id, tool: curaModelTools[item.instance_id]}));
-    if (dual && (assignments.length < 2 || assignments.some(row => row.tool !== 0 && row.tool !== 1)
-                || !assignments.some(row => row.tool === 0) || !assignments.some(row => row.tool === 1))) {
-      setError("Assign every Cura model and use both tools, T0 and T1.");
+    if (dual && assignments.some(row => row.tool !== 0 && row.tool !== 1)) {
+      setError("Assign every Cura model to T0 or T1.");
+      return;
+    }
+    if (curaTower?.enabled && !(assignments.some(row => row.tool === 0) && assignments.some(row => row.tool === 1))) {
+      setError("Use both Cura tools or turn off the prime tower.");
       return;
     }
     if (curaTower?.enabled && (!dual || !curaTowerWidth || !curaTower.position)) {

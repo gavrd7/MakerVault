@@ -110,7 +110,7 @@ class CuraPreviewTransportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             preview._decode(json.dumps(wire).encode(), (MAX_PLATE_MODELS + 1) * len(STL))
 
-    def test_only_dual_scope_admits_complete_assignments_to_both_tools(self):
+    def test_only_tool_assignable_scope_admits_explicit_assignments(self):
         from backend.core.slicer_cura_preview_contract import DUAL_PLACED_SCOPE, PLACED_SCOPE
         request = {key: value for key, value in WIRE.items() if key != "model"}
         request.update(scope=DUAL_PLACED_SCOPE, models=[WIRE["model"]] * 2,
@@ -129,11 +129,33 @@ class CuraPreviewTransportTests(unittest.TestCase):
         same, _, _ = preview._decode(json.dumps(shared).encode(), 2 * len(STL))
         self.assertEqual(same["material"], same["material_2"])
         self.assertEqual(same["tools"], [1, 0])
-        for updates in ({"tools": [0, 0]}, {"tools": [True, 0]},
+        for tools in ([0], [1], [0, 0], [1, 1]):
+            single = dict(request, models=[WIRE["model"]] * len(tools), tools=tools)
+            result = preview._decode(json.dumps(single).encode(), 2 * len(STL))
+            self.assertEqual(result[0]["tools"], tools)
+        for updates in ({"tools": [0, 2]}, {"tools": [True, 0]},
                         {"material_2": "materials/../bad.xml.fdm_material"},
                         {"material_2": None}, {"models": [WIRE["model"]]}, {"scope": PLACED_SCOPE}):
             with self.subTest(updates=updates), self.assertRaises(ValueError):
                 preview._decode(json.dumps(dict(request, **updates)).encode(), 2 * len(STL))
+
+    @patch.object(preview, "run_qualified_cura_offline")
+    def test_unassigned_tool_profile_is_not_bound_to_the_shared_bed(self, native):
+        second = "materials/second.xml.fdm_material"
+        selection = dict(SELECTION, material_2=second, tools=[1])
+
+        def run(root, version, scratch, **kwargs):
+            self.assertEqual(kwargs["material_paths"], {1: second})
+            self.assertEqual(kwargs["_placed_tools"], (1,))
+            gcode = b"T1\n;TYPE:WALL-OUTER\nG1 X10 Y10 E2\n"
+            (scratch / "output.gcode").write_bytes(gcode)
+            return {"bytes": len(gcode), "candidate_only": True, "source_receipt_sha256": "a" * 64,
+                    "placed_tool_evidence": [{"tool": 1, "outer_wall_moves": 3}],
+                    "placed_tool_offsets": ((0, 0), (22, 0))}
+
+        native.side_effect = run
+        result = preview._slice(selection, "a" * 64, (STL,))
+        self.assertEqual(result["placed_tool_evidence"][0]["tool"], 1)
 
     def test_tower_is_admitted_only_for_valid_prepared_dual_envelope(self):
         wire = {key: value for key, value in WIRE.items() if key != "model"}
@@ -141,6 +163,8 @@ class CuraPreviewTransportTests(unittest.TestCase):
                     material_2="materials/second.xml.fdm_material", prime_tower={"x": 100.1234, "y": 90})
         selection = preview._decode(json.dumps(wire).encode(), 2 * len(STL))[0]
         self.assertEqual(selection["prime_tower"], {"x": 100.123, "y": 90.0})
+        with self.assertRaisesRegex(ValueError, "both"):
+            preview._decode(json.dumps(dict(wire, tools=[1, 1])).encode(), 2 * len(STL))
         for bad in ({"x": True, "y": 50}, {"x": -1, "y": 50}, {"x": 1001, "y": 50},
                     {"x": 20, "y": float("inf")}, {"x": 20}, None):
             wire["prime_tower"] = bad

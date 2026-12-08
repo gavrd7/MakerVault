@@ -1020,10 +1020,11 @@ export default function SlicerPrepareWorkspace({
   const projectHasModels=plates.length?plates.some(item=>item.objects.length>0):objects.length>0;
   const plateReady = canEdit && projectHasModels && !busy;
   const curaDual = curaPreviewMode?.tools === 2;
-  const curaToolsReady = !curaDual || (objects.length >= 2 && objects.length <= 12 &&
+  const curaBothToolsUsed = objects.some(item => curaModelTools[item.instance_id] === 0) &&
+    objects.some(item => curaModelTools[item.instance_id] === 1);
+  const curaToolsReady = !curaDual || (objects.length >= 1 && objects.length <= 12 &&
     objects.every(item => [0, 1].includes(curaModelTools[item.instance_id])) &&
-    objects.some(item => curaModelTools[item.instance_id] === 0) &&
-    objects.some(item => curaModelTools[item.instance_id] === 1));
+    (!curaPreviewMode.towerEnabled || curaBothToolsUsed));
   const activePlateReady = canEdit && !!objects.length && !busy;
   const conflictsBlockSlice = !plateIssues || plateIssues.signature !== JSON.stringify(objects) ||
     plateIssues.issues.length > 0;
@@ -3039,11 +3040,11 @@ export default function SlicerPrepareWorkspace({
         {curaDual && curaPreviewMode.towerWidth && <label className="slicerActionStatus">
           <input type="checkbox" checked={curaPreviewMode.towerEnabled} disabled={busy || !canEdit}
             onChange={event => onCuraTowerToggle?.(event.target.checked)} />
-          Prime tower (Cura preview)
+          Prime tower (Cura preview){!curaBothToolsUsed && " · requires both tools"}
         </label>}
         {curaDual && <fieldset className="slicerActionStatus">
           <legend>Assign Cura model tools</legend>
-          <p>Assign 2–12 models and use both tools. These assignments do not change printer bays.</p>
+          <p>Assign each model to T0 or T1. A prime tower requires both tools. These assignments do not change printer bays.</p>
           {objects.map((item, index) => <label key={item.instance_id}>
             {index + 1}. {files.find(file => String(file.id) === String(item.asset_id))?.name || "Model"}
             <select aria-label={"Cura tool for model " + (index + 1)}
