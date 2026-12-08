@@ -116,7 +116,7 @@ class CuraArtworkBrowserTests(SimpleTestCase):
             "engine": "cura", "action": "artwork",
             "version": "5.13.0", "machine_id": "ultimaker_s5",
         })
-        self.assertEqual(response["Cache-Control"], "private, max-age=3600")
+        self.assertEqual(response["Cache-Control"], "private, no-store")
         self.assertEqual(response["X-Content-Type-Options"], "nosniff")
 
     @patch.object(tested, "installer_request")
