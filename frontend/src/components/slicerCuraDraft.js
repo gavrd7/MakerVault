@@ -51,3 +51,24 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
   return {tools, autoSupports: (colourSupportPlate && sameColourPlate ? saved.brush : brush)?.auto_supports === true, swatches,
     tower: hasTower && saved.prime_tower ? saved.prime_tower : null};
 }
+
+// An installed version number alone does not identify a saved runtime.
+// Reuse only the original receipt; another build needs explicit selection.
+export function resumeCuraDraftRecipe(saved, result) {
+  const selection = saved?.selection;
+  const {bed} = result || {};
+  if (!selection || !/^[a-f0-9]{64}$/.test(saved.receipt || "") ||
+      result?.engine !== "cura" || result.preview_only !== true ||
+      result.version !== selection.version || result.machine !== selection.machine ||
+      result.source_receipt !== saved.receipt || bed?.offline_queue_available !== true ||
+      (bed.tools ?? 1) !== (selection.material_2 ? 2 : 1) ||
+      !Array.isArray(bed.size_mm) || bed.size_mm.length !== 2 ||
+      bed.size_mm.some(size => !Number.isFinite(size) || size <= 0)) {
+    throw new Error("The exact signed Cura profiles for this draft are not available. Your edits are intact. Choose signed Cura profiles to continue.");
+  }
+  return {
+    ...selection, bed, sourceReceipt: saved.receipt, printerLabel: selection.machine,
+    qualityLabel: selection.quality, materialLabel: selection.material,
+    material2Label: selection.material_2 || null,
+  };
+}

@@ -1140,3 +1140,14 @@ A scenario counts only after its browser flow and Django ownership and
 result assertions complete. This is a narrow software regression, not
 physical-device, printer-submission, or additional brush compatibility
 approval.
+
+#### Resuming an existing private Cura draft
+
+After reopening a saved Cura draft, **Reuse saved Cura profiles** rechecks
+the original version and machine against the installer. It restores the
+stored process and material selectors only if the signed source receipt,
+tool count and private queue admission still match. It does not install,
+activate, switch or start an engine job. If the runtime was removed or
+its receipt changed, the button leaves the models, volumes and paint
+intact and directs the user to explicitly choose compatible profiles.
+Normal queue admission rechecks the receipt when a slice is requested.

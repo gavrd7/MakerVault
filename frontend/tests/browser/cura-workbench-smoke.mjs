@@ -127,7 +127,20 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
   await saved.getByText("Configuration saved; not sliced", {exact: true}).waitFor();
   await saved.getByRole("button", {name: "Edit draft", exact: true}).click();
   await page.getByText(/Cura plate loaded/).first().waitFor();
-  await configure();
+  const resume = page.getByRole("button", {name: "Reuse saved Cura profiles", exact: true});
+  if (!live) {
+    // A reinstall under the same version must not replace the draft receipt.
+    await page.route("**/cura-preview/placement/", route => route.fulfill({json: {
+      engine: "cura", version, machine, preview_only: true, source_receipt: "b".repeat(64),
+      bed: {size_mm: [235, 235], offline_queue_available: true},
+    }}), {times: 1});
+    await resume.click();
+    await page.getByText(/The exact signed Cura profiles for this draft are not available/).first().waitFor();
+    assert.equal(await page.getByRole("button", {name: "Slice", exact: true}).isDisabled(), true);
+    await page.getByRole("button", {name: "Choose signed Cura profiles", exact: true}).waitFor();
+  }
+  await resume.click();
+  await page.getByText("Saved signed Cura profiles restored. Review the plate before slicing.", {exact: true}).first().waitFor();
   await page.getByRole("button", {name: "Slice", exact: true}).click();
   await page.getByRole("heading", {name: "Sliced G-code preview"}).waitFor({timeout: live ? 90_000 : 18_000});
   await page.getByText(/Saved Cura slice for inspection/).waitFor();

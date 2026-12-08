@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {restoreCuraDraftOptions} from "../src/components/slicerCuraDraft.js";
+import {restoreCuraDraftOptions, resumeCuraDraftRecipe} from "../src/components/slicerCuraDraft.js";
 import {curaSwatchKey} from "../src/components/slicerCuraColour.js";
 
 const selection = {version: "5.14.0", machine: "ultimaker_s5", quality: "normal",
@@ -145,4 +145,27 @@ test("S5 drafts only reopen support-only companions with the distinct capability
   const qualified = {...recipe, bed: {...bed, colour_support_companions: true}};
   assert.deepEqual(restoreCuraDraftOptions(draft, qualified, [support, painted]),
     {tools: {}, autoSupports: true, swatches: {[curaSwatchKey(painted, 0)]: 1}, tower: saved.prime_tower});
+});
+
+test("one-click Cura resume preserves the saved version and exact profile identifiers", () => {
+  const bed = {size_mm: [330, 240], tools: 2, offline_queue_available: true};
+  const result = {engine: "cura", preview_only: true, version: selection.version,
+    machine: selection.machine, source_receipt: receipt, bed};
+  assert.deepEqual(resumeCuraDraftRecipe(saved, result), {
+    ...selection, sourceReceipt: receipt, bed, printerLabel: selection.machine,
+    qualityLabel: selection.quality, materialLabel: selection.material, material2Label: selection.material_2,
+  });
+  const single = {...selection, material_2: undefined};
+  assert.equal(resumeCuraDraftRecipe({...saved, selection: single}, {...result, bed: {...bed, tools: 1}}).material2Label, null);
+});
+
+test("Cura draft resume fails closed after removal, receipt change, or admission loss", () => {
+  const bed = {size_mm: [330, 240], tools: 2, offline_queue_available: true};
+  const result = {engine: "cura", preview_only: true, version: selection.version,
+    machine: selection.machine, source_receipt: receipt, bed};
+  for (const candidate of [null, {...result, version: "5.13.0"}, {...result, machine: "other"},
+    {...result, source_receipt: "b".repeat(64)}, {...result, bed: {...bed, offline_queue_available: false}},
+    {...result, bed: {...bed, tools: 1}}, {...result, bed: {...bed, size_mm: [0, 240]}}]) {
+    assert.throws(() => resumeCuraDraftRecipe(saved, candidate), /Your edits are intact/);
+  }
 });

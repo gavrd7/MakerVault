@@ -78,7 +78,7 @@ export default function SlicerPrepareWorkspace({
   processProfiles = [], onSelectProcessProfile, onResetProcessSettings,
   printerDetails, nozzleMm, selectedPlateType = "Native / profile default",
   localAssets = [], onLocalAssetsChange, onPlateIssuesChange, plateIssues = null,
-  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports, curaSwatchAssignments = {}, onCuraSwatchAssignment,
+  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports, curaSwatchAssignments = {}, onCuraSwatchAssignment,
 }) {
   const editorRef = useRef(null);
   const [sceneHeight, setSceneHeight] = useState(0);
@@ -3110,6 +3110,8 @@ export default function SlicerPrepareWorkspace({
         </p>}
         {!curaPreviewMode && !curaProjectPending &&
           <button type="button" disabled={!plateReady || !profilesReady} onClick={onSaveDraft}>Save draft</button>}
+        {curaProjectPending && onResumeCuraDraft &&
+          <button type="button" disabled={busy || !canEdit} onClick={onResumeCuraDraft}>Reuse saved Cura profiles</button>}
         {curaProjectPending && <button type="button" disabled={busy} onClick={onChangeProfiles}>Choose signed Cura profiles</button>}
           <button type="button" disabled={busy || ((curaPreviewMode || curaProjectPending)
             ? !projectHasModels || !canEdit : !plateReady || !profilesReady)}
