@@ -248,6 +248,16 @@ jobs:
           timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
             scripts/check_cura_multimodel_preview.py --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-multimodel-preview.json
+      - name: Measure signed cross-vendor profile output and stock nozzle geometry
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_native_profiles.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-profile-matrix.json
       - name: Audit signed Cura firmware startup, toolpaths and shutdown (no printer traffic)
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
@@ -286,7 +296,9 @@ jobs:
           PY
           # Assert that the real native tests cannot silently skip.
           test -s "$MAKERVAULT_CURA_TEST_STORE/$CURA_VERSION/qualification.json"
-          timeout 420s "$py" backend/manage.py test core.tests.test_slicer_cura_jobs --verbosity 2 \
+          timeout 420s "$py" backend/manage.py test \
+            core.tests.test_slicer_cura_jobs core.tests.test_slicer_cura_native_artwork.SignedCuraArtworkTests \
+            --verbosity 2 \
             2>&1 | tee /tmp/mv-cura/native-cura-library-tests.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-library-tests.txt
       - name: Verify native negative-volume subtraction in the Workbench preview
@@ -788,6 +800,7 @@ jobs:
             /tmp/mv-cura/native-signed-profile-preview.json
             /tmp/mv-cura/native-cura-multimodel-preview.json
             /tmp/mv-cura/native-cura-firmware-evidence.json
+            /tmp/mv-cura/native-cura-profile-matrix.json
             /tmp/mv-cura/native-cura-library-tests.txt
             /tmp/mv-cura/native-cura-negative-preview.json
             /tmp/mv-cura/native-cura-brush-preview.txt

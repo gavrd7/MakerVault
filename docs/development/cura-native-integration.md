@@ -638,9 +638,12 @@ sidecar and infill mesh only for the qualified combination.
 The native queue regression flips the seam, compares inherited infill to
 0%, 80% and 100% overrides, checks an untouched interior region, and
 reopens the private G-code. The verified case leaves shell/skin counts
-unchanged and generates no support. Support or colour paint, automatic
-supports, negative cutters and other regional overrides are not part of
-this qualification. Printer submission remains blocked.
+unchanged and generates no support. A separate signed scope on the same
+two profiles combines support paint with one regional infill box. It
+preserves the exact support paths for a manual enforcer and an automatic
+support control; a painted blocker still suppresses support. Other mixes,
+including seam+support+infill, colour+infill and paint+negative cutters,
+remain unqualified. Printer submission remains blocked.
 
 ## Dual-tool private Cura jobs on S5
 
@@ -810,7 +813,7 @@ both); on S5 confirm nozzle-correct preview without rewriting stored G-code.
 No upload or printer start is part of this check.
 
 
-### Signed runtime lifecycle acceptance (remaining gate)
+### Signed runtime lifecycle acceptance
 
 Use a disposable installer-owned store and isolated PostgreSQL test database,
 never a production store. Record the exact branch SHA, signed source receipt,
@@ -837,3 +840,41 @@ installer IPC rather than calling retirement directly.
 
 Keep printer submission blocked. Report failures and skipped cases separately.
 Do not enable removal in deployment or merge based on synthetic fixtures alone.
+
+
+#### Reproducing the isolated lifecycle test
+
+The targeted Cura workflow starts an ephemeral PostgreSQL service and
+downloads exact official Cura 5.13.0 and 5.14.0 asset pairs and release
+metadata. It exports the independently pinned OpenPGP signer to a test
+keyring. Run the same Django test against a disposable loopback PostgreSQL
+database with `MAKERVAULT_CURA_LIFECYCLE_FIXTURE` pointed at that offline
+mirror (release JSON named by version, both official AppImages and signatures,
+and `trusted.gpg`). The fixture substitutes the host's trusted-keyring
+provisioning and external download transport, not the size/hash/signature
+checks, extraction, native baseline, authenticated installer routes or
+PostgreSQL admission. It uses fixture service identities and a local slice
+consumer in place of a deployed broker. It does not qualify the split-UID
+container arrangement, live release downloading, or physical firmware.
+
+Both versions use the common allow-listed Cura libraries. The installer
+binds the separately bundled formulae engine when the official package
+contains it (5.14 does; 5.13 does not). Neither version can activate any
+production engine or submit G-code based on this test.
+
+#### Cross-vendor software observations
+
+`scripts/check_cura_native_profiles.py` verifies signed prepared-plate toolpaths
+for Anycubic Kobra, Snapmaker 2.0 A250 and gCreate gMax 1.5+ across specific
+PLA/ABS/PETG and layer-height pairs. Compare the stock-nozzle cube result
+separately from profile binding: the gMax reports 0.50 mm in the signed
+train. Resolving its source-bound shell-width aliases now produces a
+matching 0.50 mm witness, without changing the 0.40 mm Kobra/A250 cases.
+A stock witness is not qualification of selectable variants, materials
+outside the tested pairs, or printer submission.
+
+The signed artwork gate verifies authenticated native image bytes, bounded
+PNG conversion and genuine procedural fallback on printers with no indexed
+texture. A newly staged receipt is required to include artwork rejected by
+the former source-size limit; existing signed stores are not re-indexed.
+Renderer fallback evidence does not establish physical bed alignment.
