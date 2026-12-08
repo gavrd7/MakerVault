@@ -2057,8 +2057,11 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       selectedPlateType={ORCA_PLATE_TYPES.find(([id]) => id === form.plate)?.[1] || "Native / profile default"}
       workerConfigured={workerConfigured && engines.some(engine => engine.key === form.engine && engine.available)}
       engineCapabilities={curaRecipe
-        ? Object.fromEntries((curaRecipe.bed.brush_modes || []).map(mode =>
-            [mode + "_paint", {status: "test_only", reason: "Qualified Cura toolpath preview only."}]))
+        ? {
+            ...Object.fromEntries((curaRecipe.bed.brush_modes || []).map(mode =>
+              [mode + "_paint", {status: "test_only", reason: "Qualified Cura toolpath preview only."}])),
+            variable_layer_profile: {status: "unsupported", reason: "Cura uses one layer schedule for the plate and cannot follow per-model layer bands."},
+          }
         : (engines.find(item => item.key === form.engine)?.feature_capabilities?.[form.engine_version] ||
            engines.find(item => item.key === form.engine)?.feature_capabilities?.default || {})}
       anycubicTowerFlushQualified={engines.some(item =>

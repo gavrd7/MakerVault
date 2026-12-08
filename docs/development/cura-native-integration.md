@@ -497,3 +497,16 @@ The native regression moves seam starts to either side of the same
 model and uses the same overhang to compare enforced, automatic and
 blocked supports. Colour brush selection, fuzzy-skin painting and mixed
 brush modes are still not enabled.
+
+### Why per-object layer bands remain unavailable in Cura
+
+[CuraEngine 5.14.0 builds a shared layer schedule for a mesh group](https://github.com/Ultimaker/CuraEngine/blob/5.14.0/src/FffPolygonGenerator.cpp#L108-L143),
+including its separate geometry-driven automatic adaptive mode. It does
+not follow per-object layer bands on a simultaneously printed plate.
+Do not translate MakerVault's band editor into the global adaptive switch.
+
+The signed native probe `scripts/check_cura_layer_schedule.py` checks two
+disjoint footprints. Conflicting mesh-local 0.12 mm and 0.28 mm settings
+still produce the same 0.20 mm intervals on both objects. Switching on
+Cura's automatic adaptive algorithm changes both schedules together,
+including thinner layers on a straight model beside a sloped neighbour.
