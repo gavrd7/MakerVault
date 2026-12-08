@@ -79,7 +79,7 @@ function EngineReleasePicker({engine, releases, installedVersions, installed, di
   </div>;
 }
 
-function CuraPreviewDownload({available, disabled, onRequest}) {
+function CuraPreviewDownload({available, disabled, onRequest, installedVersions = []}) {
   const [version, setVersion] = useState("");
   const [releases, setReleases] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -101,7 +101,7 @@ function CuraPreviewDownload({available, disabled, onRequest}) {
   }
   if (!available) return <small>Production Cura is not available yet.</small>;
   return <form className="slicerEngineManagerControls"
-    onSubmit={event=>{event.preventDefault(); if (valid && !disabled) onRequest("cura",version,"install","0".repeat(64));}}>
+    onSubmit={event=>{event.preventDefault(); if (valid && !disabled) onRequest("cura",version,installedVersions.length ? "update" : "install","0".repeat(64));}}>
     <button type="button" className="secondary" disabled={disabled || loading} onClick={loadReleases}>
       {loading ? "Checking official Cura releases…" : "Find official Cura releases"}
     </button>
@@ -168,11 +168,14 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
   const canOperate=!!state?.host_updater_connected && !busy && !operation && canManage;
 
   const request=async(engine,version,action,digest,source)=>{
-    const curaPreview = engine === "cura" && action === "install";
-    if(!canOperate || (curaPreview ? !state?.cura_preview_install_available : (action!=="activate" && action!=="uninstall" && !state?.installation_available)))return;
+    const curaPreview = engine === "cura" && ["install", "update"].includes(action);
+    const curaSelect = engine === "cura" && ["activate", "rollback"].includes(action);
+    if(!canOperate || (curaPreview ? !state?.cura_preview_install_available : curaSelect ? !state?.cura_preview_can_select : (action!=="activate" && action!=="uninstall" && !state?.installation_available)))return;
     const label=engines.find(row=>row.key===engine)?.label||engine;
     const question=curaPreview
       ? "Download and check the signed Cura "+version+" preview? This will not enable production slicing or change other engines."
+      : curaSelect
+      ? "Select signed Cura "+version+" for preview? This does not enable production slicing."
       : action==="uninstall"
       ? "Uninstall "+label+" and all its stored engine versions? Existing G-code and MakerVault data will remain. This cannot be undone without reinstalling."
       : action==="activate"
@@ -189,10 +192,10 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
       const result=await apiFetch("/api/printing/slicer/engines/operations/",{
         method:"POST",body:{
           engine,version,action,
-          release_sha256:action==="uninstall"||action==="activate"?"0".repeat(64):digest,
+          release_sha256:curaSelect||action==="uninstall"||action==="activate"?"0".repeat(64):digest,
         },
       });
-      setNotice(label+" "+action+" requested.");
+      setNotice(curaSelect ? "Cura preview "+result.selection.version+" selected." : label+" "+action+" requested.");
       await refresh();
       onChanged?.();
     } catch(e){setError(e.message);}
@@ -237,7 +240,18 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
           </div>}
           {engine.key === "cura" ? <>
             <CuraPreviewDownload available={state?.cura_preview_install_available}
-              disabled={!canOperate} onRequest={request}/>
+              disabled={!canOperate} onRequest={request} installedVersions={state?.cura_preview_versions || []}/>
+            {state?.cura_preview_can_select && <div className="slicerEngineManagerControls">
+              <small>Selected preview: {state.cura_preview_selected_version || "None"}</small>
+              {(state.cura_preview_versions || []).map(row => <div key={row.version}>
+                <span>{row.version} · {row.status === "baseline_qualified" ? "Qualified preview" : "Invalid"}</span>
+                <button type="button" disabled={!canOperate || row.status !== "baseline_qualified" || row.version === state.cura_preview_selected_version}
+                  onClick={()=>request("cura",row.version,"activate","0".repeat(64))}>
+                  {row.version === state.cura_preview_selected_version ? "Selected" : "Select preview"}
+                </button>
+              </div>)}
+              <small>Select an older installed version to roll back the preview selection. Existing explicit plate recipes are unchanged.</small>
+            </div>}
             <CuraCandidateBrowser previewAllowed={state?.cura_preview_slice_allowed === true}
               previewSource={curaPreviewSource} onPreview={onCuraPreview} onConfigurePlate={onConfigureCuraPlate}
               refreshKey={lastOperation?.engine === "cura" &&
