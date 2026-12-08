@@ -27,7 +27,8 @@ def installer_request(method, endpoint, payload=None):
     if (method, endpoint) not in {
         ("GET", "/catalog"), ("GET", "/status"), ("GET", "/cura-preview-releases"), ("POST", "/install"),
         ("POST", "/github-token"), ("POST", "/profile-metadata"), ("POST", "/rollback"), ("POST", "/activate"), ("POST", "/uninstall"),
-        ("POST", "/native-profiles"), ("POST", "/cura-profiles"), ("POST", "/cura-preview-install"), ("POST", "/cura-preview-select")
+        ("POST", "/native-profiles"), ("POST", "/cura-profiles"), ("POST", "/cura-preview-install"), ("POST", "/cura-preview-select"),
+        ("POST", "/cura-remove"), ("POST", "/cura-removal-status")
     }:
         raise EngineInstallerUnavailable("Unsupported installer operation.")
     url, token = _connection()
