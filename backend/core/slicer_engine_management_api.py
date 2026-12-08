@@ -33,6 +33,15 @@ def _catalogue_available(engine, version):
     cache.set(key, result, timeout=21600 if result else 900)
     return result
 
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate engine request field.")
+        result[key] = value
+    return result
+
+
 ACTIVE = ("queued", "downloading", "verifying", "staged", "activating")
 
 
@@ -187,7 +196,7 @@ def engine_operations(request):
     if len(request.body) > 2048:
         return JsonResponse({"error": "Operation request is too large."}, status=413)
     try:
-        data = json.loads(request.body)
+        data = json.loads(request.body, object_pairs_hook=_unique_json_object)
     except (ValueError, UnicodeError):
         return JsonResponse({"error": "Invalid engine request."}, status=400)
     if isinstance(data, dict) and set(data) == {"github_token"}:
