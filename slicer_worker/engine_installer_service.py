@@ -1795,8 +1795,27 @@ class Handler(BaseHTTPRequestHandler):
                                           "rollback_available": (STORE / "previous.json").is_file()})
         return self.respond(404, {"error": "Not found"})
     def do_POST(self):
-        if self.path not in {"/install", "/rollback", "/activate", "/uninstall", "/github-token", "/profile-metadata", "/native-profiles", "/cura-profiles", "/cura-preview-install", "/cura-preview-select"} or not self.authenticated():
+        if self.path not in {"/install", "/rollback", "/activate", "/uninstall", "/github-token", "/profile-metadata", "/native-profiles", "/cura-profiles", "/cura-preview-install", "/cura-preview-select", "/cura-removal-status", "/cura-remove"} or not self.authenticated():
             return self.respond(403, {"error": "Unauthorized"})
+        if self.path in {"/cura-removal-status", "/cura-remove"}:
+            from .cura_removal_journal import removal_status, request_removal
+            from .runner import WorkerError
+            # Keep mutation disabled until matched app/worker qualification.
+            if self.path == "/cura-remove" and os.environ.get("MAKERVAULT_CURA_REMOVAL_ENABLED") != "1":
+                return self.respond(403, {"error": "Cura removal is disabled."})
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 2048:
+                    raise ValueError("Invalid removal request size.")
+                data = json.loads(self.rfile.read(length))
+                if not isinstance(data, dict) or set(data) != {"version", "receipt", "token"}:
+                    raise ValueError("Invalid removal identity.")
+                operation = request_removal if self.path == "/cura-remove" else removal_status
+                result = operation(STORE / "cura-versions", **data)
+                return self.respond(200, result)
+            except (WorkerError, ValueError, TypeError, OSError, UnicodeError):
+                # Never imply a terminal rejection after a possible mutation.
+                return self.respond(503, {"error": "Cura removal outcome unavailable."})
         if self.path == "/cura-preview-select":
             from .cura_version_store import select_cura_preview_version
             from .runner import WorkerError
