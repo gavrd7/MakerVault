@@ -258,6 +258,47 @@ def read_cura_preview_selection(root):
         raise WorkerError("Invalid Cura preview selection.") from exc
 
 
+def retire_cura_version(root, version, expected_receipt):
+    """Unpublish an exact runtime under the publication lock and exclusive lease.
+
+    Internal primitive only. Caller must hold the durable application removal
+    fence and journal the outcome before exposing removal to clients.
+    Retired bytes remain quarantined until separately reconciled.
+    """
+    from .cura_runtime_lock import cura_runtime_lease
+
+    root = _store(root, version)
+    if not isinstance(expected_receipt, str) or not _SHA.fullmatch(expected_receipt):
+        raise WorkerError("Invalid Cura removal receipt.")
+    fd = os.open(root / ".publish.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "rb+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with cura_runtime_lease(root, version, exclusive=True):
+            _, report = read_qualified_cura_version(root, version)
+            if report["source_receipt_sha256"] != expected_receipt:
+                raise WorkerError("Cura removal receipt changed.")
+            selection = read_cura_preview_selection(root)
+            quarantine = Path(tempfile.mkdtemp(prefix=".cura-retired-", dir=root))
+            # Clear selection first so a crash cannot leave a selected missing
+            # runtime. A failed rename restores the original selection.
+            selected = selection is not None and selection["version"] == version
+            selection_path = root / "preview-selection.json"
+            try:
+                if selected:
+                    os.rename(selection_path, quarantine / "selection.json")
+                try:
+                    os.rename(root / version, quarantine / version)
+                except OSError:
+                    if selected:
+                        os.rename(quarantine / "selection.json", selection_path)
+                    raise
+            except OSError:
+                if not any(quarantine.iterdir()):
+                    quarantine.rmdir()
+                raise
+            return quarantine
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--store", required=True, type=Path)
