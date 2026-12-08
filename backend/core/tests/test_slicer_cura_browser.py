@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[3]
 STAGING_HANDOFF = os.getenv("MAKERVAULT_CURA_BROWSER_HANDOFF")
 
 
-def run_browser(fixture):
+def run_browser(fixture, scenario):
     if not STAGING_HANDOFF:
         result = subprocess.run(
             ["node", "tests/browser/cura-workbench-smoke.mjs", "--live"],
@@ -42,8 +42,7 @@ def run_browser(fixture):
     # The outer test runner launches Chromium in a disposable container
     # sharing this test server's loopback. No ports or app secrets are exported.
     handoff = Path(STAGING_HANDOFF)
-    viewport = "mobile" if fixture["mobile"] else "desktop"
-    ready = handoff / f"{viewport}.json"
+    ready = handoff / f"{scenario}.json"
     pending = ready.with_suffix(".pending")
     done = ready.with_suffix(".done")
     if ready.exists() or done.exists():
@@ -54,9 +53,9 @@ def run_browser(fixture):
     while monotonic() < deadline:
         if done.is_file():
             status = done.read_text(encoding="ascii").strip()
-            return int(status), f"See the isolated {viewport} Chromium output above."
+            return int(status), f"See the isolated {scenario} Chromium output above."
         sleep(.2)
-    raise TimeoutError(f"The isolated {viewport} Chromium test did not report back.")
+    raise TimeoutError(f"The isolated {scenario} Chromium test did not report back.")
 
 
 @skipUnless((os.environ.get("MAKERVAULT_CURA_TEST_STORE") or STAGING_HANDOFF) and
@@ -79,6 +78,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
 
     def test_desktop_project_archive(self):
         self.round_trip(mobile=False, batch=True, archive=True)
+
+    def test_mobile_mixed_painted_and_plain_plate(self):
+        self.round_trip(mobile=True, painted=3)
 
     def test_desktop_two_painted_models(self):
         self.round_trip(mobile=False, painted=2)
@@ -127,8 +129,14 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             media_path = self.client.get(model["url"])
             self.assertEqual(media_path.status_code, 200)
             self.assertEqual(b"".join(media_path.streaming_content), raw)
+            scenario = "mobile" if mobile else "desktop"
+            if archive:
+                scenario += "-archive"
+            elif painted:
+                scenario += "-mixed-seam" if painted == 3 else "-two-seam"
+            elif batch:
+                scenario += "-batch"
             if STAGING_HANDOFF:
-                self.assertFalse(batch or archive or painted, "the staging runner schedules only desktop/mobile")
                 self.assertEqual(celery_app.conf.broker_url, "redis://redis:6379/14")
                 self.assertFalse(celery_app.conf.task_always_eager)
                 receipt = os.environ["MAKERVAULT_CURA_CONTAINER_RECEIPT"]
@@ -163,7 +171,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                             settings.SESSION_COOKIE_NAME: self.client.cookies[settings.SESSION_COOKIE_NAME].value,
                             settings.CSRF_COOKIE_NAME: _get_new_csrf_string(),
                         },
-                    })
+                    }, scenario)
                 self.assertEqual(status, 0, log)
                 if STAGING_HANDOFF:
                     completed = [(str(job.pk), {"status": job.status})
@@ -174,18 +182,32 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                     self.assertCountEqual([row.settings["plate_label"] for row in drafts],
                                           [] if archive else ["Workbench plate", "Plate 2"])
                     self.assertTrue(all(not row.output_asset_id for row in drafts))
-                    for index, (job_id, outcome) in enumerate(completed):
+                    expected_instances = {part["instance_id"]: part for part in parts}
+                    seen_instances = []
+                    output_ids = set()
+                    foreign = Client()
+                    foreign.force_login(other)
+                    for job_id, outcome in completed:
                         self.assertEqual(outcome["status"], "completed", outcome)
                         job = SliceJob.objects.get(pk=job_id, owner=owner)
-                        self.assertEqual(job.settings["plate_objects"][0]["instance_id"],
-                                         parts[index]["instance_id"])
+                        [restored] = job.settings["plate_objects"]
+                        instance = restored["instance_id"]
+                        seen_instances.append(instance)
+                        self.assertIn(instance, expected_instances)
+                        for key in ("x_mm", "y_mm", "rotation_deg", "scale_percent"):
+                            self.assertEqual(restored[key], expected_instances[instance][key], key)
                         if archive:
-                            self.assertNotEqual(job.settings["plate_objects"][0]["asset_id"], str(asset.pk))
+                            self.assertNotEqual(restored["asset_id"], str(asset.pk))
                             self.assertEqual(job.input_asset.owner_id, owner.pk)
                         self.assertEqual(job.output_asset.metadata["cura_source_receipt"], receipt)
-                        self.assertEqual(len(job.settings["plate_objects"]), 1)
-                        self.assertEqual(self.client.get(f"/api/files/{job.output_asset_id}/gcode/inspect/").status_code, 200)
+                        output_ids.add(job.output_asset_id)
+                        path = f"/api/files/{job.output_asset_id}/gcode/"
+                        self.assertEqual(self.client.get(path + "inspect/").status_code, 200)
+                        self.assertEqual(foreign.get(path + "source/").status_code, 404)
+                    self.assertCountEqual(seen_instances, expected_instances.keys())
+                    self.assertEqual(len(output_ids), 2)
                     self.assertFalse(PrinterGcodeSubmission.objects.exists())
+                    print(f"\nVerified signed Cura browser scenario: {scenario}", flush=True)
                     return
                 self.assertEqual(len(completed), 1)
                 job_id, outcome = completed[0]
@@ -241,3 +263,4 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 self.assertEqual(foreign.get(path + "inspect/").status_code, 404)
                 self.assertEqual(foreign.get(model["url"]).status_code, 404)
                 self.assertFalse(PrinterGcodeSubmission.objects.exists())
+                print(f"\nVerified signed Cura browser scenario: {scenario}", flush=True)

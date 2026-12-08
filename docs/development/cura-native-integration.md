@@ -1119,3 +1119,24 @@ PNG conversion and genuine procedural fallback on printers with no indexed
 texture. A newly staged receipt is required to include artwork rejected by
 the former source-size limit; existing signed stores are not re-indexed.
 Renderer fallback evidence does not establish physical bed alignment.
+
+#### Edited Workbench plates in the signed container regression
+
+The matched-container gate preserves the basic desktop and mobile cases and
+also runs two edited Workbench recipes using the normal APIs and real
+Redis/Celery delivery:
+
+- Desktop: split two models into separate plates, export and reimport the
+  MakerVault 3MF project, reselect signed Cura profiles and slice all plates.
+  Both jobs must complete against the same receipt with distinct private
+  Library files and the original model instances, independent of which job
+  finishes first.
+- Mobile: save, reopen and slice one plate containing a plain model next to
+  two separately seam-painted instances of the same STL. Keep per-instance
+  brush references and the original source unmodified. Check the private
+  native G-code download, thumbnail and Library preview.
+
+A scenario counts only after its browser flow and Django ownership and
+result assertions complete. This is a narrow software regression, not
+physical-device, printer-submission, or additional brush compatibility
+approval.

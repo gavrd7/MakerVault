@@ -115,7 +115,9 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     await page.getByRole("button", {name: "More slicing options"}).click();
     await page.getByRole("menuitem", {name: "Slice all plates (2)"}).click();
     await dialog.getByText("2 Cura plates queued to the private G-code Library.").waitFor();
-    await dialog.getByRole("button", {name: "Preview G-code", exact: true}).first().waitFor();
+    // Both plates must finish; the real broker is asynchronous and the
+    // first completed plate does not imply the second one reached the Library.
+    await dialog.getByRole("button", {name: "Preview G-code", exact: true}).nth(1).waitFor({timeout: 90_000});
     return;
   }
   await page.getByRole("button", {name: "Save active Cura draft", exact: true}).click();

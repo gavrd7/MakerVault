@@ -109,13 +109,15 @@ docker run -d --name "$app" --network "$network" --user 911:911 --entrypoint pyt
   -e MAKERVAULT_CURA_CONTAINER_ACCEPTANCE=1 -e MAKERVAULT_CURA_CONTAINER_RECEIPT="$receipt" \
   "$prefix-app:ci" /app/backend/manage.py test core.tests.test_cura_container_staging \
     core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_desktop \
-    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile --noinput -v 2 >/dev/null
+    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile \
+    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_desktop_project_archive \
+    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_mixed_painted_and_plain_plate --noinput -v 2 >/dev/null
 
 # Browser joins only the app's network namespace, so Vite and the Django
 # test server use their normal loopback-only setup. The runner passes exactly
-# the two known test payloads over stdin; there are no public listeners,
+# the four known test payloads over stdin; there are no public listeners,
 # Docker sockets mounted into test containers, or production credentials.
-for viewport in desktop mobile; do
+for viewport in desktop mobile desktop-archive mobile-mixed-seam; do
   request="$exchange/requests/$viewport.json"
   deadline=$((SECONDS + 480))
   while [[ ! -f $request ]]; do
