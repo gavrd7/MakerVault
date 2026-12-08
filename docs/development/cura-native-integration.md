@@ -1160,3 +1160,23 @@ Vite's dependency cache is still disposable. Native queue/Library and
 signed artwork/fallback have separate bounded steps and logs: a slow
 queue cannot silently skip artwork, and neither step relaxes the native
 per-request deadlines or permits skipped signed tests.
+
+#### Cross-manufacturer firmware-facing witnesses
+
+The signed Cura 5.14.0 firmware report now includes two placed models in
+each of four exact additional fixtures: Anycubic Kobra PLA and ABS,
+Snapmaker A250 PETG, and gCreate gMax 1.5 Plus PLA. It binds the quality
+and material resource paths and hashes to the report. All four emit
+Marlin with `G28`, retain both native mesh identifiers at the expected
+locations, and emit tool and bed shutdown commands after the relevant
+deposition. The Kobra fixtures report hotend/bed waits of 200/60 °C and
+230/80 °C; the A250 reports 215/70 °C and no final motor-release command.
+The tested gMax sequence has a 200 °C hotend wait but no positive blocking
+bed wait before deposition. These are fixture observations, not
+recommended settings or compatibility decisions for those printers.
+
+A tool's shutdown is compared with its own last XY deposition. The S5
+switches its second heater off after that tool finishes but before the
+first tool's final output. A previous zero target without a later shutdown
+does not count; comments and firmware cancellation labels remain distinct.
+Printer upload and print start are still blocked.

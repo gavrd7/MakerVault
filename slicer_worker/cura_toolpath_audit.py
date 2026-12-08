@@ -119,7 +119,7 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _
             if _observe_deposition is not None:
                 _observe_deposition(active, old, pos, feature)
             if _observe_deposition_line is not None:
-                _observe_deposition_line(line_number)
+                _observe_deposition_line(line_number, active)
             if feature == b"SUPPORT" or feature.startswith(b"SUPPORT-"):
                 if _support_tool is not None and active != _support_tool:
                     raise WorkerError("Cura colour and support preview must deposit supports with T0.")

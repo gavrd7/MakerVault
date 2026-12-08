@@ -14,6 +14,7 @@ from backend.core.slicer_placed_stl import build_placed_stl
 from scripts.check_cura_positive_modifier import _box_stl
 from slicer_worker import combined_service, cura_preview_service as worker
 from slicer_worker.cura_placed_plate import signed_cura_plate
+from slicer_worker.cura_resource_manifest import read_cura_resource_manifest
 from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
 from slicer_worker.cura_version_store import read_qualified_cura_version
 
@@ -29,6 +30,22 @@ CASES = {
                     "quality/ultimaker_s5/um_s5_global_Normal_Quality.inst.cfg",
                     "materials/generic_pla.xml.fdm_material"),
 }
+# Exact additional regression fixtures, not a printer or firmware allowlist.
+CROSS_VENDOR_CASES = (
+    ("anycubic_kobra", "Anycubic Kobra",
+     "quality/anycubic_kobra/anycubic_kobra_pla.inst.cfg",
+     "materials/generic_pla_175.xml.fdm_material", 200, 60, True),
+    ("anycubic_kobra", "Anycubic Kobra",
+     "quality/anycubic_kobra/anycubic_kobra_abs.inst.cfg",
+     "materials/generic_abs_175.xml.fdm_material", 230, 80, True),
+    ("snapmaker2_A250", "Snapmaker A250",
+     "quality/snapmaker2/snapmaker2_fast.inst.cfg",
+     "materials/generic_petg_175.xml.fdm_material", 215, 70, False),
+    ("gmax15plus", "gMax 1.5 Plus",
+     "quality/gmax15plus/gmax15plus_global_normal.inst.cfg",
+     "materials/generic_pla_175.xml.fdm_material", 200, None, True),
+)
+
 _CANCELLATION = re.compile(rb"(?:M486(?=\s|[A-Z]|$)|EXCLUDE_OBJECT_(?:DEFINE|START|END)(?=\s|$))", re.I)
 _UNRESOLVED = re.compile(rb"[{}]|\[[A-Za-z_][A-Za-z0-9_]*\]|%[A-Za-z_][A-Za-z0-9_]*%")
 _TOOL_IDENTITIES = re.compile(rb"^;EXTRUDER_TRAIN\.([01])\.(NOZZLE\.NAME|MATERIAL\.GUID):([^\r\n]+)$")
@@ -57,15 +74,16 @@ def _heater_target(parameters, command):
     return int(explicit) if explicit is not None else None, targets[0]
 
 
-def _firmware_lifecycle(lines, deposition_span):
-    if len(deposition_span) != 2:
+def _firmware_lifecycle(lines, deposition_by_tool):
+    if not deposition_by_tool or any(not 1 <= first <= last <= len(lines)
+                                     for first, last in deposition_by_tool.values()):
         raise ValueError("No observed Cura extrusion for firmware lifecycle evidence.")
-    first, last = deposition_span
-    if not 1 <= first <= last <= len(lines):
-        raise ValueError("No observed Cura extrusion for firmware lifecycle evidence.")
+    first = min(span[0] for span in deposition_by_tool.values())
+    last = max(span[1] for span in deposition_by_tool.values())
     active = 0
-    home_before_print, waits_by_tool = set(), set()
-    waits_for_bed = False
+    home_before_print = set()
+    waits_by_tool, waits_for_bed = {}, set()
+    post_print_hotend_off = {}
     heat_by_tool, heat_for_bed = {}, None
     final_fan_off = False
     motor_release = False
@@ -86,10 +104,13 @@ def _firmware_lifecycle(lines, deposition_span):
                 tool = active if tool is None else tool
                 heat_by_tool[tool] = target
                 if before_print and command == b"M109":
-                    waits_by_tool.add(tool)
+                    waits_by_tool.setdefault(tool, set()).add(target)
+                if tool in deposition_by_tool and number > deposition_by_tool[tool][1] and target == 0:
+                    post_print_hotend_off.setdefault(tool, number)
             else:
                 heat_for_bed = target
-                waits_for_bed |= before_print and command == b"M190"
+                if before_print and command == b"M190":
+                    waits_for_bed.add(target)
                 post_print_bed_off |= number > last and target == 0
         if number > last:
             if command == b"M107":
@@ -99,9 +120,14 @@ def _firmware_lifecycle(lines, deposition_span):
             motor_release |= command in (b"M18", b"M84")
     return {
         "first_xy_deposition_line": first, "last_xy_deposition_line": last,
+        "xy_deposition_lines_by_tool": dict(sorted(deposition_by_tool.items())),
         "startup_before_deposition": sorted(home_before_print),
         "positive_hotend_wait_tools_before_deposition": sorted(waits_by_tool),
-        "positive_bed_wait_before_deposition": waits_for_bed,
+        "positive_bed_wait_before_deposition": bool(waits_for_bed),
+        "hotend_wait_targets_before_deposition_c": {tool: sorted(values) for tool, values in sorted(waits_by_tool.items())},
+        "bed_wait_targets_before_deposition_c": sorted(waits_for_bed),
+        "hotend_off_after_deposition_tools": sorted(post_print_hotend_off),
+        "first_hotend_off_after_deposition_lines_by_tool": dict(sorted(post_print_hotend_off.items())),
         "last_commanded_hotend_targets_c": dict(sorted(heat_by_tool.items())),
         "last_commanded_bed_target_c": heat_for_bed,
         "bed_off_after_deposition": post_print_bed_off,
@@ -110,7 +136,7 @@ def _firmware_lifecycle(lines, deposition_span):
     }
 
 
-def firmware_facts(raw, *, deposition_span=None):
+def firmware_facts(raw, *, deposition_by_tool=None):
     """Inventory the emitted dialect and cancellation evidence, not its safety."""
     flavours, targets, startup_codes = [], [], set()
     markers, identity = Counter(), {}
@@ -140,7 +166,7 @@ def firmware_facts(raw, *, deposition_span=None):
         raise ValueError("Missing or ambiguous Cura firmware flavour or target.")
     return {"flavour": flavours[0], "target": targets[0], "startup_codes": sorted(startup_codes),
             "firmware_cancellation_commands": dict(markers), "griffin_tool_headers": identity,
-            **({"lifecycle": _firmware_lifecycle(lines, deposition_span)} if deposition_span is not None else {})}
+            **({"lifecycle": _firmware_lifecycle(lines, deposition_by_tool)} if deposition_by_tool is not None else {})}
 
 
 def _slice(machine, plate, receipt, quality, material):
@@ -181,14 +207,11 @@ def _slice(machine, plate, receipt, quality, material):
             outside[name] += 1
         evidence[name] += 1
 
-    deposition_span = []
+    deposition_by_tool = {}
 
-    def observe_deposition(line_number):
-        if not deposition_span:
-            deposition_span.append(line_number)
-            deposition_span.append(line_number)
-        else:
-            deposition_span[1] = line_number
+    def observe_deposition(line_number, tool):
+        span = deposition_by_tool.setdefault(tool, [line_number, line_number])
+        span[1] = line_number
 
     with TemporaryDirectory(prefix="cura-firmware-fixture-") as tmp:
         path = Path(tmp) / "output.gcode"
@@ -196,39 +219,56 @@ def _slice(machine, plate, receipt, quality, material):
         inspect_cura_gcode_tools(path, _observe_object_wall=observe, _observe_deposition_line=observe_deposition)
     assert set(evidence) == {"input", "model_1"} and min(evidence.values()) > 60
     assert not outside, outside
-    return {**firmware_facts(gcode, deposition_span=deposition_span), "gcode_sha256": result["gcode_sha256"],
+    return {**firmware_facts(gcode, deposition_by_tool=deposition_by_tool), "gcode_sha256": result["gcode_sha256"],
             "outer_walls_by_native_mesh": dict(evidence),
             "includes_native_prime_tower": "prime_tower_evidence" in result}
+
+
+def _check_fixture(runtime, receipt, index, machine, flavour, target, start, quality, material, *, bed_wait=True):
+    plate = signed_cura_plate(runtime, VERSION, machine, receipt=receipt)
+    result = _slice(machine, plate, receipt, quality, material)
+    assert (result["flavour"], result["target"], result["startup_codes"]) == (flavour, target, [start])
+    assert not result["firmware_cancellation_commands"]
+    lifecycle = result["lifecycle"]
+    assert lifecycle["startup_before_deposition"] == [start], lifecycle
+    tools = list(range(plate.tools))
+    assert lifecycle["positive_hotend_wait_tools_before_deposition"] == tools, lifecycle
+    assert lifecycle["positive_bed_wait_before_deposition"] is bed_wait, lifecycle
+    assert lifecycle["last_commanded_hotend_targets_c"] == dict.fromkeys(tools, 0), lifecycle
+    assert lifecycle["hotend_off_after_deposition_tools"] == tools, lifecycle
+    assert lifecycle["last_commanded_bed_target_c"] == 0 and lifecycle["bed_off_after_deposition"], lifecycle
+    assert lifecycle["fan_off_after_deposition"], lifecycle
+    if flavour == "Griffin":
+        assert result["includes_native_prime_tower"]
+        assert set(result["griffin_tool_headers"]) == {"0", "1"}
+        result["incomplete_griffin_tool_metadata"] = [
+            tool for tool, row in result["griffin_tool_headers"].items()
+            if row.get("NOZZLE.NAME") in (None, "unknown") or not row.get("MATERIAL.GUID")
+        ]
+    return {**result, "machine": machine, "quality_resource": quality, "quality_sha256": index[quality],
+            "material_resource": material, "material_sha256": index[material]}
 
 
 def check(store):
     runtime, qualification = read_qualified_cura_version(store, VERSION)
     receipt = qualification["source_receipt_sha256"]
-    evidence = {}
+    index = read_cura_resource_manifest(runtime, VERSION)
+    additional = []
     with (patch.object(combined_service, "INSTALLER_UID", os.geteuid()),
           patch.object(worker, "ENGINE_STORE", store.parent)):
-        for machine, (flavour, target, start, quality, material) in CASES.items():
-            plate = signed_cura_plate(runtime, VERSION, machine, receipt=receipt)
-            result = _slice(machine, plate, receipt, quality, material)
-            assert (result["flavour"], result["target"], result["startup_codes"]) == (flavour, target, [start])
-            assert not result["firmware_cancellation_commands"]
+        evidence = {machine: _check_fixture(runtime, receipt, index, machine, *case)
+                    for machine, case in CASES.items()}
+        for machine, target, quality, material, nozzle, bed, motor_release in CROSS_VENDOR_CASES:
+            result = _check_fixture(runtime, receipt, index, machine, "Marlin", target, "G28",
+                                    quality, material, bed_wait=bed is not None)
             lifecycle = result["lifecycle"]
-            assert lifecycle["startup_before_deposition"] == [start], lifecycle
-            assert lifecycle["positive_hotend_wait_tools_before_deposition"] == list(range(plate.tools)), lifecycle
-            assert lifecycle["positive_bed_wait_before_deposition"], lifecycle
-            assert lifecycle["last_commanded_hotend_targets_c"] == dict.fromkeys(range(plate.tools), 0), lifecycle
-            assert lifecycle["last_commanded_bed_target_c"] == 0 and lifecycle["bed_off_after_deposition"], lifecycle
-            assert lifecycle["fan_off_after_deposition"], lifecycle
-            if flavour == "Griffin":
-                assert result["includes_native_prime_tower"]
-                assert set(result["griffin_tool_headers"]) == {"0", "1"}
-                result["incomplete_griffin_tool_metadata"] = [
-                    tool for tool, row in result["griffin_tool_headers"].items()
-                    if row.get("NOZZLE.NAME") in (None, "unknown") or not row.get("MATERIAL.GUID")
-                ]
-            evidence[machine] = result
+            assert nozzle in lifecycle["hotend_wait_targets_before_deposition_c"][0], lifecycle
+            assert lifecycle["bed_wait_targets_before_deposition_c"] == ([] if bed is None else [bed]), lifecycle
+            assert lifecycle["motor_release_after_deposition"] is motor_release, lifecycle
+            additional.append(result)
     return {"engine_version": VERSION, "source_receipt_sha256": receipt,
-            "scope": "signed-software-fixture-only", "printer_submission_verified": False, "profiles": evidence}
+            "scope": "signed-software-fixture-only", "printer_submission_verified": False,
+            "profiles": evidence, "cross_vendor_fixtures": additional}
 
 
 if __name__ == "__main__":

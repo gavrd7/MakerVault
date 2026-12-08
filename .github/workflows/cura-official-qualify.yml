@@ -11,6 +11,8 @@ on:
       - 'backend/core/tests/test_slicer_cura_jobs.py'
       - 'backend/core/tests/test_cura_signed_lifecycle.py'
       - 'scripts/check_cura_colour_infill.py'
+      - 'scripts/check_cura_firmware_evidence.py'
+      - 'slicer_worker/tests/test_cura_firmware_evidence.py'
       - 'scripts/check_cura_container_staging.sh'
       - 'backend/core/tests/test_cura_container_staging.py'
       - 'backend/core/tests/test_slicer_cura_browser.py'
@@ -275,6 +277,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          /tmp/mv-cura/profile-binding-venv/bin/python -m unittest -v slicer_worker.tests.test_cura_firmware_evidence
           timeout 120s /tmp/mv-cura/profile-binding-venv/bin/python \
             scripts/check_cura_firmware_evidence.py --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-firmware-evidence.json

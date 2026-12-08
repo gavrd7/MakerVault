@@ -45,9 +45,13 @@ class CuraFirmwareFactsTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "witness.gcode"
             path.write_bytes(raw)
-            deposition = []
-            inspect_cura_gcode_tools(path, _observe_deposition_line=deposition.append)
-        return firmware_facts(raw, deposition_span=[deposition[0], deposition[-1]] if deposition else [])["lifecycle"]
+            deposition = {}
+
+            def observe(line, tool):
+                deposition.setdefault(tool, [line, line])[1] = line
+
+            inspect_cura_gcode_tools(path, _observe_deposition_line=observe)
+        return firmware_facts(raw, deposition_by_tool=deposition)["lifecycle"]
 
     def test_tracks_explicit_tool_heat_and_real_deposition_window(self):
         result = self.lifecycle(
@@ -61,7 +65,10 @@ class CuraFirmwareFactsTests(unittest.TestCase):
         self.assertEqual(result["startup_before_deposition"], ["G28"])
         self.assertEqual(result["positive_hotend_wait_tools_before_deposition"], [0, 1])
         self.assertTrue(result["positive_bed_wait_before_deposition"])
+        self.assertEqual(result["hotend_wait_targets_before_deposition_c"], {0: [200.0], 1: [150.0]})
+        self.assertEqual(result["bed_wait_targets_before_deposition_c"], [60.0])
         self.assertEqual(result["last_commanded_hotend_targets_c"], {0: 0.0, 1: 0.0})
+        self.assertEqual(result["hotend_off_after_deposition_tools"], [0])
         self.assertEqual(result["last_commanded_bed_target_c"], 0.0)
         self.assertTrue(result["bed_off_after_deposition"])
         self.assertTrue(result["fan_off_after_deposition"])
@@ -79,6 +86,24 @@ class CuraFirmwareFactsTests(unittest.TestCase):
         self.assertFalse(result["bed_off_after_deposition"])
         self.assertFalse(result["fan_off_after_deposition"])
         self.assertFalse(result["motor_release_after_deposition"])
+
+    def test_zero_targets_without_post_deposition_shutdown_are_not_a_shutdown_witness(self):
+        result = self.lifecycle(b"G28\nM109 R195\nM190 R55\nM104 S0\nM140 S0\nG1 X1 Y1 E1\nM107\n")
+        self.assertEqual(result["hotend_wait_targets_before_deposition_c"], {0: [195.0]})
+        self.assertEqual(result["bed_wait_targets_before_deposition_c"], [55.0])
+        self.assertEqual(result["last_commanded_hotend_targets_c"], {0: 0.0})
+        self.assertEqual(result["hotend_off_after_deposition_tools"], [])
+        self.assertFalse(result["bed_off_after_deposition"])
+
+    def test_a_tool_can_finish_and_shut_down_while_another_keeps_depositing(self):
+        result = self.lifecycle(
+            b"G28\nM109 S200\nM109 T1 S150\nT1\nG1 X1 Y1 E1\n"
+            b"M104 T1 S0\nT0\nG1 X2 Y1 E1\nM104 S0\nM140 S0\n"
+        )
+        self.assertEqual(result["hotend_off_after_deposition_tools"], [0, 1])
+        off_t1 = result["first_hotend_off_after_deposition_lines_by_tool"][1]
+        self.assertLess(result["xy_deposition_lines_by_tool"][1][1], off_t1)
+        self.assertLess(off_t1, result["last_xy_deposition_line"])
 
     def test_later_heat_command_is_not_masked_by_earlier_shutdown(self):
         result = self.lifecycle(b"G1 X1 Y1 E1\nM104 S0\nM140 S0\nM107\nM104 S185\nM106 S100\n")
