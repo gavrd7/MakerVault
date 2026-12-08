@@ -28,6 +28,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
   const [material2, setMaterial2] = useState(null);
   const [previewBusy, setPreviewBusy] = useState(false);
   const previewRequest = useRef(null);
+  const searchGeneration = useRef(0);
   useEffect(() => () => previewRequest.current?.abort(), []);
 
   const dual = selected?.native_extruder_trains === 2;
@@ -50,7 +51,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
         setVersions(candidates);
         setVersion(previous => candidates.some(item => item.version === preferredVersion)
           ? preferredVersion : candidates.some(item => item.version === previous)
-            ? previous : (candidates[0]?.version || ""));
+            ? previous : "");
         setError("");
       })
       .catch(() => {
@@ -62,6 +63,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
 
   const search = useCallback(async (requestedPage = 1, value = query) => {
     if (!version || !KINDS.includes(kind)) return;
+    const generation = ++searchGeneration.current;
     setBusy(true);
     setError("");
     try {
@@ -69,6 +71,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
         version, kind, q: value, page: String(requestedPage),
       });
       const result = await apiFetch(BASE + "?" + params);
+      if (generation !== searchGeneration.current) return;
       if (result.engine !== "cura" || result.engine_version !== version
           || result.kind !== kind || result.status !== "preview_only"
           || result.execution_available !== false || !Array.isArray(result.items)) {
@@ -80,16 +83,18 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
       setPage(requestedPage);
       setNextPage(result.next_page);
     } catch {
+      if (generation !== searchGeneration.current) return;
       setItems([]);
       setTotal(0);
       setNextPage(null);
       setError("Official Cura profile candidates could not be inspected.");
     } finally {
-      setBusy(false);
+      if (generation === searchGeneration.current) setBusy(false);
     }
   }, [kind, query, version]);
 
   useEffect(() => {
+    searchGeneration.current += 1;
     setItems([]);
     setTotal(0);
     setNextPage(null);
@@ -173,6 +178,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
         style={{display:"grid",gap:"0.5rem"}}>
         <label>Qualified candidate version
           <select value={version} disabled={busy || previewBusy} onChange={e => setVersion(e.target.value)}>
+            <option value="">Choose an installed version</option>
             {versions.map(item => <option key={item.version} value={item.version}>{item.version}</option>)}
           </select>
         </label>
@@ -187,7 +193,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
           <input maxLength={100} value={query} onChange={e => setQuery(e.target.value)}
             placeholder="Manufacturer, model or native resource"/>
         </label>
-        <button disabled={busy || previewBusy} type="submit">{busy ? "Searching…" : "Search candidates"}</button>
+        <button disabled={!version || busy || previewBusy} type="submit">{busy ? "Searching…" : "Search candidates"}</button>
       </form>}
       {resultContext?.version === version && resultContext?.kind === kind && !!items.length && <div>
         <small role="status">{total} matching official candidate{total===1?"":"s"} · page {page}</small>
