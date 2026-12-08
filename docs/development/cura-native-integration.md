@@ -604,9 +604,14 @@ shared printer transfer/start endpoint denies it even if job-linked metadata
 was lost. No printer command is fired by generating or reopening a result.
 
 The opted-in Django integration test can use
-`MAKERVAULT_CURA_TEST_STORE` to run the signed binary through the worker
-decoder and slice handler in process. This validates normal job and Library
-behaviour, but is not split-container or physical-printer qualification.
+`MAKERVAULT_CURA_TEST_STORE` to run the signed binary through the
+worker's real authenticated preview endpoint over loopback HTTP. The app also
+gets the signed receipt and bed contract from the real installer profile handler
+over a separate loopback listener with its own token. The fixtures open only the
+read-only profile route and preview route, substitute the test addresses and
+local UID/image approval, and check that the tokens are not interchangeable.
+This verifies the normal job and Library path without claiming split-container
+isolation, live staging, or physical-printer qualification.
 
 ## Combined negative cutters and infill
 
@@ -638,7 +643,7 @@ progressive batches; the original source and its digest are unchanged.
 These files remain owner-private and read-only, with printer upload and
 print start blocked. The opted-in test covers signed Ender-3 and S5
 two-model jobs, native routing, Library reopen and exact/cached layer paths
-in process; it does not establish physical printer or staged deployment
+over loopback HTTP; it does not establish physical printer or staged deployment
 qualification.
 
 ## Firmware-facing evidence and submission gate
@@ -679,8 +684,8 @@ Marlin and Griffin files, strip native commands or claim firmware safety
 based only on this report. Printer submission remains blocked.
 
 The same targeted workflow runs the application queue and private Library
-tests with the signed native worker in process. This verifies the Cura
-path automatically without deploying or requiring hardware. The split
+tests with the signed native worker over authenticated loopback HTTP. This
+verifies the Cura path automatically without deploying or requiring hardware. The split
 container, interactive desktop/mobile staging and physical firmware
 checks remain separate.
 

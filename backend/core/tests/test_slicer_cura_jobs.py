@@ -1,12 +1,17 @@
 """Standard Cura SliceJob, private Library and printer admission regressions."""
 import base64
 from contextlib import contextmanager
+from http.server import ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import secrets
+from threading import Thread
 from unittest import skipUnless
 from unittest.mock import MagicMock, patch
 import uuid
+
+import requests
 
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
@@ -187,7 +192,7 @@ class CuraJobTests(TestCase):
         self.native_roundtrip(selection, dual=True, tower={"x": 55, "y": 60})
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
-    def test_real_signed_queue_and_library_with_in_process_worker_transport(self):
+    def test_real_signed_queue_and_library_over_authenticated_loopback_http(self):
         self.native_roundtrip(SELECTION)
 
     @staticmethod
@@ -483,9 +488,26 @@ class CuraJobTests(TestCase):
                         self.assertTrue(all(cx + 5 <= row[i] <= cx + 11 for row in walls for i in (0, 2)))
                         self.assertTrue(all(abs(row[i] - cy) <= 11 for row in walls for i in (1, 3)))
 
+    @staticmethod
+    @contextmanager
+    def loopback(handler):
+        # These test-only listeners cannot reach a deployment or expose
+        # worker/installer operations beyond the handler's explicit surface.
+        with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+            thread.start()
+            try:
+                yield f"http://127.0.0.1:{server.server_address[1]}"
+            finally:
+                server.shutdown()
+                thread.join(timeout=5)
+
     @contextmanager
     def native_transport(self, recipe):
+        from core import slicer_engine_installer_client as installer
+        from core.slicer_cura_preview_contract import PREVIEW_PATH
         from slicer_worker import combined_service, cura_preview_service as worker
+        from slicer_worker import engine_installer_service, service
         from slicer_worker.cura_placed_plate import signed_cura_plate
         from slicer_worker.cura_version_store import read_qualified_cura_version
 
@@ -495,26 +517,85 @@ class CuraJobTests(TestCase):
         plate = signed_cura_plate(runtime, recipe["version"], recipe["machine"], receipt=receipt)
         native_output = []
 
-        def native_post(_url, **kwargs):
-            selection, digest, models = worker._decode(json.dumps(kwargs["json"]).encode(), worker.MAX_MODEL_BYTES)
-            reply = worker._slice(selection, digest, models)
-            native_output.append(base64.b64decode(reply["gcode"], validate=True))
-            response = MagicMock(status_code=200)
-            response.__enter__.return_value = response
-            response.iter_content.return_value = [json.dumps(reply).encode()]
-            return response
+        class PreviewOnlyHandler(service.Handler):
+            def do_GET(self):
+                if self.path == "/health":
+                    return self._json(200, {"ready": False, "engines": {}})
+                return self._json(404, {"error": "Not found."})
 
-        session = MagicMock()
-        session.__enter__.return_value.post.side_effect = native_post
+            def do_POST(self):
+                if self.path == PREVIEW_PATH:
+                    return super().do_POST()
+                return self._json(404, {"error": "Not found."})
+
+            def _json(self, status, data):
+                if status == 200 and self.path == PREVIEW_PATH:
+                    native_output.append(base64.b64decode(data["gcode"], validate=True))
+                return super()._json(status, data)
+
+        class ProfileOnlyHandler(engine_installer_service.Handler):
+            def do_GET(self):
+                return self.respond(404, {"error": "Not found."})
+
+            def do_POST(self):
+                if self.path == "/cura-profiles":
+                    return super().do_POST()
+                return self.respond(404, {"error": "Not found."})
+
+        worker_token, installer_token = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         digest = "sha256:" + "c" * 64
-        with (patch("core.slicer_cura_preview_api._approved_plate", return_value=(receipt, plate.public())),
-              patch("core.slicer_cura_preview_api.approved_worker_image", return_value=(digest, digest)),
-              patch("core.slicer_cura_preview_api.worker_settings", return_value=("http://local-worker", "test-only")),
-              patch("core.slicer_cura_preview_api._session", return_value=session),
-              patch.object(combined_service, "INSTALLER_UID", os.geteuid()),
+        with (patch.object(combined_service, "INSTALLER_UID", os.geteuid()),
               patch.object(worker, "ENGINE_STORE", store.parent),
-              patch("core.tasks.warm_gcode_preview_task.delay")):
+              patch.object(worker, "WORKER_UID", os.geteuid()),
+              patch.object(service, "CURA_PREVIEW_SANDBOXED", True),
+              patch.object(engine_installer_service, "STORE", store.parent),
+              patch.object(engine_installer_service, "TOKEN", installer_token),
+              patch("core.tasks.warm_gcode_preview_task.delay"),
+              self.loopback(ProfileOnlyHandler) as installer_origin,
+              self.loopback(PreviewOnlyHandler) as worker_origin,
+              patch.object(installer, "_connection", return_value=(installer_origin, installer_token)),
+              patch.dict(os.environ, {
+                  "MAKERVAULT_SLICER_WORKER_URL": worker_origin,
+                  "MAKERVAULT_SLICER_WORKER_TOKEN": worker_token,
+                  "SLICER_WORKER_TOKEN": worker_token,
+                  "MAKERVAULT_SLICER_WORKER_IMAGE": digest,
+                  "MAKERVAULT_SLICER_ENGINE_IMAGE_DIGEST": digest,
+                  "MAKERVAULT_SLICER_INSTALLER_URL": "",
+                  "MAKERVAULT_SLICER_ENGINES_JSON": "",
+              })):
             yield receipt, plate, native_output
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_loopback_checks_distinct_tokens_and_current_receipt(self):
+        from core import slicer_engine_installer_client as installer
+        from core.slicer_cura_preview_contract import PREVIEW_PATH, PREVIEW_SCOPE
+
+        with self.native_transport(SELECTION) as (receipt, _plate, output), requests.Session() as session:
+            session.trust_env = False
+            installer_origin, installer_token = installer._connection()
+            worker_origin = os.environ["MAKERVAULT_SLICER_WORKER_URL"]
+            worker_token = os.environ["MAKERVAULT_SLICER_WORKER_TOKEN"]
+            placement = {"engine": "cura", "action": "placement",
+                         "version": SELECTION["version"], "machine": SELECTION["machine"]}
+            result = session.post(installer_origin + "/cura-profiles", json=placement,
+                                  headers={"Authorization": f"Bearer {worker_token}"}, timeout=5)
+            self.assertEqual(result.status_code, 403)
+            result = session.post(installer_origin + "/cura-profiles", json=placement,
+                                  headers={"Authorization": f"Bearer {installer_token}"}, timeout=5)
+            self.assertEqual(result.status_code, 200, result.content)
+            self.assertEqual(result.json()["source_receipt_sha256"], receipt)
+            result = session.post(worker_origin + PREVIEW_PATH, json={},
+                                  headers={"Authorization": f"Bearer {installer_token}"}, timeout=5)
+            self.assertEqual(result.status_code, 403)
+            self.assertNotIn("gcode", result.json())
+            stale_receipt = "0" * 64 if receipt != "0" * 64 else "1" * 64
+            stale = {**SELECTION, "scope": PREVIEW_SCOPE, "receipt": stale_receipt,
+                     "model": base64.b64encode(self.raw).decode("ascii")}
+            result = session.post(worker_origin + PREVIEW_PATH, json=stale,
+                                  headers={"Authorization": f"Bearer {worker_token}"}, timeout=10)
+            self.assertEqual(result.status_code, 422, result.content)
+            self.assertNotIn("gcode", result.json())
+            self.assertEqual(output, [])
 
     def native_roundtrip(self, recipe, dual=False, tower=None):
         with self.native_transport(recipe) as (receipt, plate, native_output):

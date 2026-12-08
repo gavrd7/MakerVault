@@ -265,7 +265,7 @@ jobs:
         run: |
           /tmp/mv-cura/profile-binding-venv/bin/python -m unittest -v \
             slicer_worker.tests.test_cura_runtime_lock slicer_worker.tests.test_cura_qualified_runner
-      - name: Verify queued Cura output, native edits and Library reopen
+      - name: Verify queued Cura output and Library reopen over authenticated loopback HTTP
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
           DJANGO_DEBUG: '1'
