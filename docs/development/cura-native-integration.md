@@ -526,3 +526,14 @@ MakerVault restores the signed nozzle offsets before rendering the tool
 paths. The signed regression moves T1 paint between opposite halves of a
 translated wall and verifies that deposition moves with it. Mixed brush
 modes, modifiers and printable output remain outside this preview.
+
+### Why selective fuzzy-skin paint remains unavailable
+
+[CuraEngine 5.14.0 applies fuzzy displacement to a mesh's outer paths](https://github.com/Ultimaker/CuraEngine/blob/5.14.0/src/FffPolygonGenerator.cpp#L1090-L1209)
+without sampling paint regions. The signed native probe
+`scripts/check_cura_fuzzy_modifier.py` compares the intended region with
+unpainted walls and a nearby control model. Whole-object fuzzy roughens
+unpainted walls. Infill-only modifiers leave the exterior smooth. An
+extruder-tagged cutting mesh can roughen the targeted wall, but it adds a new
+internal wall partition and is not equivalent to a surface-only brush.
+Do not substitute any of these for a saved selective fuzzy mask.
