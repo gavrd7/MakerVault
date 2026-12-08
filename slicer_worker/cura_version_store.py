@@ -303,11 +303,14 @@ def retire_cura_version(root, version, expected_receipt, *, token=None):
                 if not any(quarantine.iterdir()):
                     quarantine.rmdir()
                 raise
-            directory_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(directory_fd)
-            finally:
-                os.close(directory_fd)
+            # Both directory entries must survive a power loss before the
+            # caller can persist a terminal removal receipt.
+            for directory in (quarantine, root):
+                directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
             return quarantine
 
 
