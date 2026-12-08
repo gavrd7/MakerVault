@@ -120,6 +120,21 @@ class CuraPlacedWallAuditTests(unittest.TestCase):
             with self.assertRaises(WorkerError):
                 audit_cura_placed_tool_walls(path, regions, [1], offsets=((0, 0), (22, 0)))
 
+    def test_colour_requires_both_model_walls_not_just_a_tool_change_or_purge(self):
+        from slicer_worker.cura_toolpath_audit import audit_cura_colour_walls
+        bounds = (100, 80, 120, 100)
+        offsets = ((0, 0), (22, 0))
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "output.gcode"
+            prefix = "M83\nT0\nG0 X100 Y80\n;TYPE:WALL-OUTER\nG1 X103 E1\nG1 Y83 E1\nG1 X105 E1\n"
+            native = "T1\nG0 X78 Y80\n;TYPE:WALL-OUTER\nG1 X81 E1\nG1 Y83 E1\nG1 X83 E1\n"
+            path.write_text(prefix + native)
+            self.assertEqual(audit_cura_colour_walls(path, bounds, offsets=offsets), [3, 3])
+            for invalid in (native.replace("WALL-OUTER", "PRIME-TOWER"), native.replace("X78", "X55")):
+                path.write_text(prefix + invalid)
+                with self.assertRaises(WorkerError):
+                    audit_cura_colour_walls(path, bounds, offsets=offsets)
+
     def test_tower_requires_two_tools_and_verified_native_footprint(self):
         from slicer_worker.cura_toolpath_audit import audit_cura_prime_tower
 

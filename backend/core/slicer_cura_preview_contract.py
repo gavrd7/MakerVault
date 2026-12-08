@@ -17,6 +17,7 @@ PLACED_SCOPE = "cura-placed-preview-v1"
 CUTTER_PLACED_SCOPE = "cura-negative-placed-preview-v1"
 INFILL_PLACED_SCOPE = "cura-infill-placed-preview-v1"
 BRUSH_PLACED_SCOPE = "cura-brush-placed-preview-v1"
+COLOUR_PLACED_SCOPE = "cura-colour-placed-preview-v1"
 DUAL_PLACED_SCOPE = "cura-dual-placed-preview-v1"
 PREVIEW_OPT_IN = "MAKERVAULT_CURA_PREVIEW_SLICING"
 SHA256 = re.compile(r"[0-9a-f]{64}")

@@ -223,6 +223,47 @@ class CuraPreviewApiTests(TestCase):
     @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1"})
     @patch("core.slicer_cura_preview_api._preview_on_worker")
     @patch("core.slicer_cura_preview_api._approved_plate")
+    def test_colour_brush_uses_explicit_native_tools_not_swatch_colour_or_printer_bay(self, plate, worker):
+        from core.tests.test_slicer_cura_brush_regions import CuraBrushRegionsTests
+        from slicer_worker.cura_brush_sidecars import validate_cura_brush_pair
+
+        probe = CuraBrushRegionsTests()
+        probe.setUp()
+        bed = {"size_mm": [330, 240], "height_mm": 300, "center_origin": False,
+               "tools": 2, "colour_brush": True}
+        plate.return_value = ("a" * 64, bed)
+        self.asset.file.save("cura-colour.stl", ContentFile(probe.source), save=True)
+        self.client.force_login(self.admin)
+        paint = {**probe.paint(), "palette": [{"color": "#58b5e4", "label": "Imported preview colour",
+                                             "printer_id": str(uuid.uuid4()), "slot_id": "untrusted", "slot_index": 0}]}
+        model = self.model(-20, -24, colour_paint=paint)
+        payload = dict(self.plate_payload(model), machine="ultimaker_s5", material_2=SELECTION["material"],
+                       brush={"mode": "colour", "auto_supports": False, "swatches": [{"slot": 0, "tool": 1}]})
+        worker.return_value = {"segment_count": 8, "cura_brush_modes": ["extruder"],
+                               "cura_painted_tool_walls": [4, 4]}
+        result = self.client.post(self.endpoint, payload, content_type="application/json")
+        self.assertEqual(result.status_code, 200, result.content)
+        stl, = worker.call_args.args[2]
+        uv, png, mode, automatic = worker.call_args.kwargs["brush"]
+        self.assertEqual((mode, automatic), ("extruder", False))
+        self.assertEqual(validate_cura_brush_pair(stl, uv, png, colour=True), "extruder")
+        self.assertEqual(result.json()["preview"]["cura_painted_tool_walls"], [4, 4])
+        self.assertFalse(SliceJob.objects.exists())
+
+        worker.reset_mock()
+        for swatches in ([], [{"slot": 0, "tool": 0}], [{"slot": 0, "tool": True}],
+                         [{"slot": 0, "tool": 2}], [{"slot": 1, "tool": 1}]):
+            denied = self.client.post(self.endpoint, dict(payload, brush=dict(payload["brush"], swatches=swatches)),
+                                      content_type="application/json")
+            self.assertEqual(denied.status_code, 422, denied.content)
+        mixed = self.client.post(self.endpoint, dict(payload, prime_tower={"x": 60, "y": 60}),
+                                 content_type="application/json")
+        self.assertEqual(mixed.status_code, 400, mixed.content)
+        worker.assert_not_called()
+
+    @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1"})
+    @patch("core.slicer_cura_preview_api._preview_on_worker")
+    @patch("core.slicer_cura_preview_api._approved_plate")
     def test_tower_intent_goes_only_to_the_qualified_preview_worker(self, plate, worker):
         bed = {"size_mm": [330, 240], "height_mm": 300, "center_origin": False,
                "tools": 2, "tower_width_mm": 40}

@@ -21,7 +21,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                prime_tower=None, prime_tower_xy=None,
                                timeout_seconds=300, quality_path=None,
                                material_paths=None, _preview_receipt=None, _placed_models=None, _placed_tools=None,
-                               _placed_tower=None, _placed_cutters=(), _placed_infill=None, _placed_brush=None):
+                               _placed_tower=None, _placed_cutters=(), _placed_infill=None, _placed_brush=None, _placed_colour=False):
     """Slice a candidate fixture only when the store passes source admission.
 
     The version is selected by exact installed identity, not a binary path,
@@ -62,8 +62,10 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             or mesh_settings or _placed_tower is not None or prime_tower or supports or fuzzy_skin
             or adaptive_layers or (profile_binding and profile_binding.settings.get("support_enable"))):
         raise WorkerError("Cura modifiers require a qualified single-tool preview without mixed mesh effects.")
+    if _placed_colour and _placed_brush is None:
+        raise WorkerError("Cura colour preview needs a generated brush atlas.")
     if _placed_brush is not None and (
-            _placed_models is None or has_volumes or extruder_count != 1 or mesh_settings
+            _placed_models is None or has_volumes or extruder_count != (2 if _placed_colour else 1) or mesh_settings
             or _placed_tower is not None or prime_tower or supports is not None
             or fuzzy_skin or adaptive_layers):
         raise WorkerError("Cura brush preview needs one model without other mesh effects.")
@@ -88,12 +90,17 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                     or (profile_binding and profile_binding.settings.get("support_enable") is True)):
                 raise WorkerError("Use only verified prepared Cura settings for supports and prime towers.")
             supports, prime_tower = False, False
-            try:
-                tools = dual_model_tools(
-                    _placed_tools, model_count=len(_placed_models), require_both=_placed_tower is not None,
-                )
-            except ValueError as exc:
-                raise WorkerError(str(exc)) from None
+            if _placed_colour:
+                if _placed_tools is not None or len(_placed_models) != 1:
+                    raise WorkerError("Cura colour preview uses one model with a T0 base.")
+                tools = (0, 1)
+            else:
+                try:
+                    tools = dual_model_tools(
+                        _placed_tools, model_count=len(_placed_models), require_both=_placed_tower is not None,
+                    )
+                except ValueError as exc:
+                    raise WorkerError(str(exc)) from None
             if not isinstance(material_paths, dict) or set(material_paths) != set(tools):
                 raise WorkerError("Choose a signed Cura material for each assigned native tool.")
             plate = signed_cura_plate(runtime, version, machine_id, receipt=_preview_receipt)
@@ -113,15 +120,16 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             raise WorkerError("Cura infill modifiers require one model on a qualified single-tool printer.")
         if _placed_brush is not None:
             from .cura_brush_sidecars import validate_cura_brush_pair
-            if (not plate.brush_qualified or len(_placed_models) != 1
+            qualified = plate.colour_qualified if _placed_colour else plate.brush_qualified
+            if (not qualified or len(_placed_models) != 1
                     or not isinstance(_placed_brush, tuple) or len(_placed_brush) != 3
                     or type(_placed_brush[2]) is not bool):
                 raise WorkerError("Cura brush preview is not qualified for this signed configuration.")
             uv, png, auto_supports = _placed_brush
-            brush_mode = validate_cura_brush_pair(_placed_models[0], uv, png)
-            if brush_mode == "seam" and (auto_supports or
+            brush_mode = validate_cura_brush_pair(_placed_models[0], uv, png, colour=_placed_colour)
+            if brush_mode in ("seam", "extruder") and (auto_supports or
                     (profile_binding and profile_binding.settings.get("support_enable"))):
-                raise WorkerError("Combining Cura seam paint with supports has not been qualified.")
+                raise WorkerError("Combining Cura seam or colour paint with supports has not been qualified.")
             supports = auto_supports
         bounds, model_xyz = [], []
         scratch = Path(scratch_root)
@@ -138,7 +146,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 output.write(transformed)
             if index:
                 trailing.append((name, _placed_tools[index] if dual else 0))
-        if dual:
+        if dual and not _placed_colour:
             from .cura_toolpath_audit import separated_cura_wall_regions
             regions = separated_cura_wall_regions(bounds)
             bound_options["_first_tool"] = _placed_tools[0]
@@ -198,6 +206,12 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             or report.get("candidate_only") is not True):
         raise WorkerError("Installed Cura candidate did not complete normally.")
     evidence = {"brush_modes": [brush_mode]} if brush_mode else {}
+    if _placed_colour:
+        from .cura_toolpath_audit import audit_cura_colour_walls
+        evidence["painted_tool_wall_moves"] = audit_cura_colour_walls(
+            Path(scratch_root) / "output.gcode", bounds[0], offsets=plate.tool_offsets,
+        )
+        evidence["placed_tool_offsets"] = plate.tool_offsets
     if has_volumes:
         from .cura_toolpath_audit import inspect_cura_gcode_tools
         walls = 0

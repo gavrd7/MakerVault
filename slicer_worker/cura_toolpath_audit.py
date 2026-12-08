@@ -174,6 +174,27 @@ def audit_cura_placed_tool_walls(path, regions, tools, *, offsets=((0, 0), (0, 0
     return [{"tool": tool, "outer_wall_moves": count} for tool, count in zip(tools, counts)]
 
 
+def audit_cura_colour_walls(path, bounds, *, offsets):
+    """Require real in-model outer walls from both tools, not just purge moves."""
+    counts = [0, 0]
+    x0, y0, x1, y1 = bounds
+    margin = 0.8
+
+    def observe(tool, start, end):
+        if tool not in (0, 1):
+            raise WorkerError("Unexpected native tool in Cura colour brush preview.")
+        dx, dy = offsets[tool]
+        if not all(x0 - margin <= pt[b"X"] + dx <= x1 + margin
+                   and y0 - margin <= pt[b"Y"] + dy <= y1 + margin for pt in (start, end)):
+            raise WorkerError("Cura colour brush produced outer walls outside its model position.")
+        counts[tool] += 1
+
+    report = inspect_cura_gcode_tools(path, _observe_wall=observe)
+    if min(counts) < 3 or set(report["deposition_moves"]) != {0, 1}:
+        raise WorkerError("Cura colour brush did not deposit model walls with both T0 and T1.")
+    return counts
+
+
 def audit_cura_prime_tower(path, region, *, offsets):
     """Verify native tower deposition for both tools in the requested footprint."""
     from backend.core.slicer_cura_preview_contract import CURA_TOWER_DIAMETER_MM

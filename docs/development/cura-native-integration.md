@@ -510,3 +510,19 @@ disjoint footprints. Conflicting mesh-local 0.12 mm and 0.28 mm settings
 still produce the same 0.20 mm intervals on both objects. Switching on
 Cura's automatic adaptive algorithm changes both schedules together,
 including thinner layers on a straight model beside a sloped neighbour.
+
+### Two-colour brush in prepared previews
+
+Signed Cura 5.14.0 now previews colour paint on one saved, placed STL on
+the UltiMaker S3, S5, S7, S8, 3 and 3 Extended. Select signed profiles for
+both tools (the same PLA profile is valid for two colours), paint in the
+shared Workbench, and assign the used swatches to the logical Cura tools.
+T0 is the unpainted base and at least one painted region must use T1.
+A swatch's display colour and any saved printer bay are not tool identities.
+
+The signed worker checks the generated atlas, refuses out-of-range tool
+ids and requires genuine model outer-wall deposition using both tools.
+MakerVault restores the signed nozzle offsets before rendering the tool
+paths. The signed regression moves T1 paint between opposite halves of a
+translated wall and verifies that deposition moves with it. Mixed brush
+modes, modifiers and printable output remain outside this preview.

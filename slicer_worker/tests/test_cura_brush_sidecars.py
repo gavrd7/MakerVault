@@ -28,6 +28,18 @@ class CuraBrushSidecarTests(unittest.TestCase):
         self.assertEqual(validate_cura_brush_pair(self.raw, self.uv, _png()), "seam")
         self.assertEqual(validate_cura_brush_pair(self.raw, self.uv, _png(mapping=b'{"support":[5,6]}')), "support")
 
+    def test_colour_restricts_filtered_atlas_to_t0_and_t1(self):
+        header = b'{"extruder":[0,4]}'
+        # Sub filter: the first value is T1 and the later encoded zeros reuse it.
+        rows = (b"\1\0\0\1" + b"\0"*9)*4
+        self.assertEqual(validate_cura_brush_pair(self.raw, self.uv, _png(mapping=header, pixels=rows),
+                                                  colour=True), "extruder")
+        for invalid in (b"\0"*52, (b"\0" + b"\0\0\2"*4)*4, (b"\0" + b"\1\0\1"*4)*4):
+            with self.assertRaises(WorkerError):
+                validate_cura_brush_pair(self.raw, self.uv, _png(mapping=header, pixels=invalid), colour=True)
+        with self.assertRaises(WorkerError):
+            validate_cura_brush_pair(self.raw, self.uv, _png(), colour=True)
+
     def test_rejects_hidden_chunks_excess_expansion_and_invalid_channels(self):
         for png in (_png(width=4096), _png(extra=_chunk(b"eXIf", b"private")),
                     _png(pixels=bytes(1_000_000)), _png(mapping=b'{"extruder":[0,4]}'),

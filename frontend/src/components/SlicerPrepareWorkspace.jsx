@@ -1,3 +1,4 @@
+import {CURA_COLOUR_SWATCHES, curaPaintedSwatches} from "./slicerCuraColour.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import SlicerPlateEditor from "./SlicerPlateEditor";
@@ -77,7 +78,7 @@ export default function SlicerPrepareWorkspace({
   processProfiles = [], onSelectProcessProfile, onResetProcessSettings,
   printerDetails, nozzleMm, selectedPlateType = "Native / profile default",
   localAssets = [], onLocalAssetsChange, onPlateIssuesChange, plateIssues = null,
-  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports,
+  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports, curaSwatchAssignments = {}, onCuraSwatchAssignment,
 }) {
   const editorRef = useRef(null);
   const [sceneHeight, setSceneHeight] = useState(0);
@@ -1020,9 +1021,11 @@ export default function SlicerPrepareWorkspace({
   const projectHasModels=plates.length?plates.some(item=>item.objects.length>0):objects.length>0;
   const plateReady = canEdit && projectHasModels && !busy;
   const curaDual = curaPreviewMode?.tools === 2;
+  const curaColourActive = !!curaPreviewMode?.colourBrush &&
+    objects.some(model => model.colour_paint?.regions?.length);
   const curaBothToolsUsed = objects.some(item => curaModelTools[item.instance_id] === 0) &&
     objects.some(item => curaModelTools[item.instance_id] === 1);
-  const curaToolsReady = !curaDual || (objects.length >= 1 && objects.length <= 12 &&
+  const curaToolsReady = !curaDual || curaColourActive || (objects.length >= 1 && objects.length <= 12 &&
     objects.every(item => [0, 1].includes(curaModelTools[item.instance_id])) &&
     (!curaPreviewMode.towerEnabled || curaBothToolsUsed));
   const activePlateReady = canEdit && !!objects.length && !busy;
@@ -1897,6 +1900,7 @@ export default function SlicerPrepareWorkspace({
   const paintPalette = (() => {
     const saved = objects.find(item => item.instance_id === selectedId)?.colour_paint?.palette;
     if (Array.isArray(saved) && saved.length) return saved;
+    if (curaPreviewMode?.colourBrush) return CURA_COLOUR_SWATCHES;
     // Show every reported material. Native slicing capabilities are checked separately.
     const loaded = [...liveMaterials].sort((a, b) => Number(a.slot_index ?? 0) - Number(b.slot_index ?? 0));
     return loaded.length ? loaded.map(slot => ({
@@ -1965,7 +1969,7 @@ export default function SlicerPrepareWorkspace({
             color:materialTextColor(slot.color),fontWeight:700,fontSize:11}}>{index+1}</span>
         </button>)}
       </div>}
-      {!isSupportPainting&&!isSemanticPainting&&paintSelected?.colour_paint?.regions?.length>0&&
+      {!curaPreviewMode&&!isSupportPainting&&!isSemanticPainting&&paintSelected?.colour_paint?.regions?.length>0&&
         <label style={{display:"grid",gap:4,fontSize:12}}>
           Assigned printer filament for painted colour {paintSlot+1}
           <select value={paintPalette[paintSlot]?.slot_id || ""} disabled={!canEdit||!liveMaterials.length}
@@ -3048,9 +3052,25 @@ export default function SlicerPrepareWorkspace({
         {curaDual && curaPreviewMode.towerWidth && <label className="slicerActionStatus">
           <input type="checkbox" checked={curaPreviewMode.towerEnabled} disabled={busy || !canEdit}
             onChange={event => onCuraTowerToggle?.(event.target.checked)} />
-          Prime tower (Cura preview){!curaBothToolsUsed && " · requires both tools"}
+          Prime tower (Cura preview){curaColourActive ? " · turn off for colour paint"
+            : !curaBothToolsUsed && " · requires both tools"}
         </label>}
-        {curaDual && <fieldset className="slicerActionStatus">
+        {curaColourActive && <fieldset className="slicerActionStatus">
+          <legend>Assign painted Cura swatches</legend>
+          <p>T0 prints the unpainted base. Assign at least one painted region to T1. These are Cura tools, not printer bays.</p>
+          {objects.flatMap(model => curaPaintedSwatches(model, curaSwatchAssignments).map(({slot, tool}) =>
+            <label key={model.instance_id + ":" + slot}>
+              {model.colour_paint.palette?.[slot]?.label || "Swatch " + (slot + 1)}
+              <select value={tool ?? ""} disabled={busy || !canEdit}
+                onChange={event => onCuraSwatchAssignment?.(model, slot,
+                  event.target.value === "" ? undefined : Number(event.target.value))}>
+                <option value="">Choose a Cura tool</option>
+                <option value="0">T0 · {curaPreviewMode.materialLabel}</option>
+                <option value="1">T1 · {curaPreviewMode.material2Label}</option>
+              </select>
+            </label>))}
+        </fieldset>}
+        {curaDual && !curaColourActive && <fieldset className="slicerActionStatus">
           <legend>Assign Cura model tools</legend>
           <p>Assign each model to T0 or T1. A prime tower requires both tools. These assignments do not change printer bays.</p>
           {objects.map((item, index) => <label key={item.instance_id}>

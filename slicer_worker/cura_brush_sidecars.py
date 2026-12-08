@@ -9,11 +9,49 @@ from .runner import WorkerError
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _TILE = 4
 _FACE_UV = struct.Struct("<6f")
-_ALLOWED_BITS = {b'{"seam":[7,8]}': "seam", b'{"support":[5,6]}': "support"}
+_ALLOWED_BITS = {
+    b'{"seam":[7,8]}': "seam", b'{"support":[5,6]}': "support", b'{"extruder":[0,4]}': "extruder",
+}
 _TEXT_PREFIX = b"Description\0"
 
 
-def validate_cura_brush_pair(model, uv, png):
+def _two_tool_pixels(pixels, stride, width):
+    # Undo PNG filters for the blue channel, in which the two-tool encoder
+    # stores all tool bits. The other channels are zero even after filtering.
+    previous = [0] * width
+    used_t1 = False
+    for offset in range(0, len(pixels), stride):
+        filter_type = pixels[offset]
+        row = pixels[offset + 1:offset + stride]
+        if any(row[0::3]) or any(row[1::3]):
+            return False
+        current = []
+        for i, byte in enumerate(row[2::3]):
+            left = current[i - 1] if i else 0
+            up = previous[i]
+            upper_left = previous[i - 1] if i else 0
+            if filter_type == 0:
+                predictor = 0
+            elif filter_type == 1:
+                predictor = left
+            elif filter_type == 2:
+                predictor = up
+            elif filter_type == 3:
+                predictor = (left + up) // 2
+            else:
+                estimate = left + up - upper_left
+                dl, du, dc = abs(estimate - left), abs(estimate - up), abs(estimate - upper_left)
+                predictor = left if dl <= du and dl <= dc else up if du <= dc else upper_left
+            value = (byte + predictor) & 255
+            if value > 1:
+                return False
+            used_t1 |= bool(value)
+            current.append(value)
+        previous = current
+    return used_t1
+
+
+def validate_cura_brush_pair(model, uv, png, *, colour=False):
     """Accept only the fixed atlas format from MakerVault, never a supplied file path."""
     if (not isinstance(model, bytes) or len(model) < 84
             or not isinstance(uv, bytes) or not 4 < len(uv) <= MAX_CURA_BRUSH_UV
@@ -54,7 +92,7 @@ def validate_cura_brush_pair(model, uv, png):
             header = True
         elif tag == b"tEXt" and header and mode is None and not idat and data.startswith(_TEXT_PREFIX):
             mode = _ALLOWED_BITS.get(data[len(_TEXT_PREFIX):])
-            if mode is None:
+            if mode is None or (mode == "extruder") != colour:
                 break
         elif tag == b"IDAT" and mode and data:
             idat.append(data)
@@ -67,10 +105,11 @@ def validate_cura_brush_pair(model, uv, png):
             except zlib.error:
                 break
             if (len(pixels) == limit and codec.eof and not codec.unconsumed_tail
-                    and not codec.unused_data and all(v <= 4 for v in pixels[::stride])):
+                    and not codec.unused_data and all(v <= 4 for v in pixels[::stride])
+                    and (not colour or _two_tool_pixels(pixels, stride, width))):
                 return mode
             break
         else:
             break
         cursor = end
-    raise WorkerError("Cura brush PNG must be a bounded MakerVault seam or support atlas.")
+    raise WorkerError("Cura brush PNG is not a supported MakerVault atlas for this preview.")

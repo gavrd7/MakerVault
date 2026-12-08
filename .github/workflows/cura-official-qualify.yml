@@ -290,6 +290,16 @@ jobs:
           timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
             scripts/check_cura_brush_preview.py --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-brush-worker.json
+      - name: Verify native Cura colour brush routing on six signed printer profiles
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_colour_preview.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-colour-worker.json
       - name: Document the native shared adaptive layer schedule
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
@@ -700,6 +710,7 @@ jobs:
             /tmp/mv-cura/native-cura-brush-preview.txt
             /tmp/mv-cura/native-cura-brush-worker.json
             /tmp/mv-cura/native-cura-layer-schedule.json
+            /tmp/mv-cura/native-cura-colour-worker.json
             /tmp/mv-cura/native-cura-infill-preview.json
             /tmp/mv-cura/minimal-loader-dependencies.txt
             /tmp/mv-cura/minimal-engine-diagnostics.txt

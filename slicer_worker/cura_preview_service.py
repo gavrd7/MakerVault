@@ -10,7 +10,7 @@ import tempfile
 
 from backend.core.slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_REQUEST_BYTES,
-    BRUSH_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
+    BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES,
     PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256,
     dual_model_tools, preview_infill_density, preview_selection, preview_tower_position,
@@ -43,8 +43,10 @@ def _decode(raw, model_limit):
     dual = scope == DUAL_PLACED_SCOPE
     negative = scope == CUTTER_PLACED_SCOPE
     infill = scope == INFILL_PLACED_SCOPE
-    brush = scope == BRUSH_PLACED_SCOPE
-    placed = scope in (PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE, INFILL_PLACED_SCOPE, BRUSH_PLACED_SCOPE)
+    colour = scope == COLOUR_PLACED_SCOPE
+    brush = scope in (BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE)
+    placed = scope in (PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE, INFILL_PLACED_SCOPE,
+                       BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE)
     fields = {"models", "material_2", "tools"} if dual else {"models"} if placed else {"model"}
     if negative:
         fields.add("cutters")
@@ -52,11 +54,13 @@ def _decode(raw, model_limit):
         fields.add("infill")
     if brush:
         fields.add("brush")
+    if colour:
+        fields.add("material_2")
     if dual and "prime_tower" in request:
         fields.add("prime_tower")
     if (scope not in (PREVIEW_SCOPE, PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE,
-                      INFILL_PLACED_SCOPE, BRUSH_PLACED_SCOPE)
-            or set(request) != common | fields or (dual and request["material_2"] is None)):
+                      INFILL_PLACED_SCOPE, BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE)
+            or set(request) != common | fields or ((dual or colour) and request["material_2"] is None)):
         raise ValueError("Invalid Cura preview request scope.")
     selection = preview_selection(*(request[key] for key in ("version", "machine", "quality", "material")),
                                   material_2=request.get("material_2"))
@@ -104,7 +108,8 @@ def _decode(raw, model_limit):
         paint = request["brush"]
         if (len(models) != 1 or not isinstance(paint, dict)
                 or set(paint) not in ({"uv", "png"}, {"uv", "png", "auto_supports"})
-                or type(paint.get("auto_supports", False)) is not bool):
+                or type(paint.get("auto_supports", False)) is not bool
+                or (colour and "auto_supports" in paint)):
             raise ValueError("Cura brush preview needs one model with a UV and PNG pair.")
         pair = []
         for name, maximum in (("uv", MAX_CURA_BRUSH_UV), ("png", MAX_CURA_BRUSH_PNG)):
@@ -132,10 +137,13 @@ def _slice(selection, receipt, stl):
     cutters = selection.get("_cutters", ())
     infill = selection.get("_infill")
     brush = selection.get("_brush")
+    colour = brush is not None and "material_2" in selection
     selection = {key: value for key, value in selection.items() if key not in ("_cutters", "_infill", "_brush")}
     if dual and not placed:
         raise WorkerError("Dual-tool Cura preview requires a prepared plate.")
     materials = {0: selection["material"]}
+    if colour:
+        materials[1] = selection["material_2"]
     if dual:
         choices = {0: selection["material"], 1: selection["material_2"]}
         materials = {tool: choices[tool] for tool in set(selection["tools"])}
@@ -157,6 +165,7 @@ def _slice(selection, receipt, stl):
             **({"_placed_cutters": cutters} if cutters else {}),
             **({"_placed_infill": infill} if infill is not None else {}),
             **({"_placed_brush": brush} if brush is not None else {}),
+            **({"extruder_count": 2, "_placed_colour": True} if colour else {}),
         )
         path = workdir / "output.gcode"
         if path.is_symlink() or not path.is_file():
@@ -168,13 +177,15 @@ def _slice(selection, receipt, stl):
                 or report["source_receipt_sha256"] != receipt or report["candidate_only"] is not True):
             raise WorkerError("Cura preview output exceeded its budget or lost source provenance.")
         return {
-            "scope": (BRUSH_PLACED_SCOPE if brush is not None else CUTTER_PLACED_SCOPE if cutters
+            "scope": (COLOUR_PLACED_SCOPE if colour else BRUSH_PLACED_SCOPE if brush is not None
+                      else CUTTER_PLACED_SCOPE if cutters
                       else INFILL_PLACED_SCOPE if infill is not None
                       else DUAL_PLACED_SCOPE if dual else PLACED_SCOPE if placed else PREVIEW_SCOPE),
             **({"negative_cutter_count": report["negative_cutter_count"]} if cutters else {}),
             **({"infill_modifier_density": report["infill_modifier_density"]} if infill is not None else {}),
             **({"brush_modes": report["brush_modes"]} if brush is not None else {}),
             **({key: report[key] for key in ("placed_tool_evidence", "placed_tool_offsets")} if dual else {}),
+            **({key: report[key] for key in ("painted_tool_wall_moves", "placed_tool_offsets")} if colour else {}),
             **({"prime_tower_evidence": report["prime_tower_evidence"]} if "prime_tower" in selection else {}),
             "preview_only": True, "engine": "cura",
             **selection, "receipt": receipt,
