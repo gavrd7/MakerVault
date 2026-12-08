@@ -18,14 +18,6 @@ from .slicer_cura_preview_contract import (
 )
 
 CURA_JOBS_OPT_IN = "MAKERVAULT_CURA_OFFLINE_JOBS"
-# These are Workbench+Library qualification pairs, not the installer catalogue.
-_SINGLE = {("5.14.0", machine) for machine in ("creality_ender3", "creality_ender3v2neo")}
-# Native positioned dual-tool plates and tower geometry are already qualified
-# for this signed family. Individual brush capabilities remain worker-gated.
-_DUAL = {("5.14.0", machine) for machine in (
-    "ultimaker_s3", "ultimaker_s5", "ultimaker_s7", "ultimaker_s8",
-    "ultimaker3", "ultimaker3_extended",
-)}
 _SCOPE = "cura-offline-job-v1"
 _VOLUME_SCOPE = "cura-offline-volume-job-v1"
 _BRUSH_SCOPE = "cura-offline-brush-job-v1"
@@ -54,8 +46,9 @@ def cura_jobs_enabled():
 
 
 def cura_queue_available(user, identity):
-    return (cura_jobs_enabled() and user.is_superuser
-            and (identity["version"], identity["machine"]) in (_SINGLE | _DUAL))
+    # Called only after the installer has approved the signed placement.
+    # Draft creation and execution independently recheck that capability.
+    return cura_jobs_enabled() and user.is_superuser
 
 
 def _model_digests(models):
@@ -114,9 +107,8 @@ def _load_selection(value):
     selection = preview_selection(*(value[key] for key in ("version", "machine", "quality", "material")),
                                   material_2=value.get("material_2"))
     dual = "material_2" in selection
-    scope = _DUAL if dual else _SINGLE
-    if ("material_2" in value) != dual or (selection["version"], selection["machine"]) not in scope:
-        raise ValueError("This Cura printer/version is not yet qualified for private Library slices.")
+    if ("material_2" in value) != dual:
+        raise ValueError("Choose a signed Cura material for each configured tool.")
     return selection
 
 
