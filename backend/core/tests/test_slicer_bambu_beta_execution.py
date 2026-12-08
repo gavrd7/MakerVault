@@ -21,8 +21,9 @@ class BambuEngineExecutionTests(SimpleTestCase):
     @patch("core.slicer_execution.expand_painted_settings",
            side_effect=lambda owner, settings: settings)
     @patch("core.slicer_execution.trusted_plate_dimensions", return_value=(256, 256))
+    @patch("core.slicer_execution.independent_plate_geometry", return_value=(256, 256, (0, 0), ()))
     @patch("core.slicer_execution.single_material_slice_assignment")
-    def test_standard_plate_admission_without_opt_in_switch(self, _assign, _dims, _expand):
+    def test_standard_plate_admission_without_opt_in_switch(self, _assign, _independent, _dims, _expand):
         base = {"instance_id": "one", "asset_id": str(uuid.uuid4()),
                 "x_mm": 0, "y_mm": 0, "rotation_deg": 0, "z_mm": 0,
                 "rotation_xyz_deg": [0, 0], "scale_percent": 100,
