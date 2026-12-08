@@ -132,6 +132,24 @@ def engine_operations(request):
                     # GitHub may be offline without the local installer failing.
                     releases = []
                     catalogue_status = "unavailable"
+        cura_versions, cura_selection = [], None
+        if connected and request.user.is_superuser:
+            try:
+                from .slicer_cura_catalogue_api import _checked_versions
+                cura_versions = _checked_versions(installer_request("POST", "/cura-profiles", {
+                    "engine": "cura", "action": "versions",
+                }))
+                selected = installer_request("POST", "/cura-profiles", {
+                    "engine": "cura", "action": "preview-selection",
+                })
+                candidate = selected.get("selection")
+                if (selected.get("engine") == "cura" and selected.get("status") == "preview_only"
+                        and isinstance(candidate, dict) and candidate.get("candidate_only") is True
+                        and any(row["version"] == candidate.get("version") and row["status"] == "baseline_qualified"
+                                for row in cura_versions)):
+                    cura_selection = candidate["version"]
+            except (EngineInstallerUnavailable, ValueError, TypeError, KeyError, AttributeError):
+                pass
         releases = [row for row in releases if isinstance(row, dict)
                     and isinstance(row.get("engine"), str)
                     and isinstance(row.get("version"), str)
@@ -152,6 +170,9 @@ def engine_operations(request):
             "github_token_environment": github_token_environment if request.user.is_superuser else False,
             "installation_available": bool(connected and releases),
             "cura_preview_install_available": request.user.is_superuser and cura_preview_available,
+            "cura_preview_versions": cura_versions,
+            "cura_preview_selected_version": cura_selection,
+            "cura_preview_can_select": request.user.is_superuser and connected,
             "cura_preview_slice_allowed": bool(request.user.is_superuser and
                 os.environ.get("MAKERVAULT_CURA_PREVIEW_SLICING") == "1"),
             "rollback_available": bool(connected and rollback_available),
