@@ -42,8 +42,9 @@ class CuraRemovalAdminTests(SimpleTestCase):
         self.assertEqual(self.request(digest="a" * 64).status_code, 400)
         remove.assert_not_called()
 
+    @patch("core.slicer_engine_management_api.installer_request", return_value={"cura_removal_enabled": True})
     @patch("core.slicer_cura_removal.remove_version")
-    def test_conflict_and_uncertain_outcome(self, remove):
+    def test_conflict_and_uncertain_outcome(self, remove, installer):
         with patch.dict("os.environ", {"MAKERVAULT_CURA_REMOVAL_ENABLED": "1"}):
             remove.side_effect = CuraRuntimeConflict("Queued jobs")
             self.assertEqual(self.request().status_code, 409)
@@ -58,3 +59,11 @@ class CuraRemovalAdminTests(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(json.loads(response.content), {"version": "5.14.0", "status": "removed"})
         reconcile.assert_called_once_with("5.14.0")
+
+    @patch("core.slicer_engine_management_api.installer_request", return_value={})
+    @patch("core.slicer_cura_removal.remove_version")
+    def test_old_or_disabled_installer_never_creates_fence(self, remove, installer):
+        with patch.dict("os.environ", {"MAKERVAULT_CURA_REMOVAL_ENABLED": "1"}):
+            self.assertEqual(self.request().status_code, 403)
+        remove.assert_not_called()
+        installer.assert_called_once_with("GET", "/status")
