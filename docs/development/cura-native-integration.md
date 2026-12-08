@@ -800,8 +800,24 @@ Reopen the draft and explicitly choose its signed Cura profiles again.
 Tool assignments restore by model instance, and saved paint routing and
 tower placement restore only on the matching signed recipe and applicable
 plate. Old drafts remain unchanged. This action saves only the active plate;
-saving or exporting an entire Cura project and slicing all plates remain
+saving or exporting an entire Cura project as a single file remains
 separate work.
+
+### Save or slice all populated Cura plates
+
+An approved signed recipe can **Save all Cura plates as drafts** or use
+**Slice all plates**. Each populated plate keeps its own name, model
+transforms, supported volumes and brush choices, and native tool assignments.
+One authenticated request validates every plate before admitting any slice.
+The jobs use the same signed source and removal fence and write one private
+G-code result per plate. No printer action is granted.
+
+If a plate fails ownership, placement or recipe checks, no batch drafts or
+work are published. If the worker queue fails after accepting some jobs,
+the Workbench explicitly reports the partial dispatch and the unstarted
+entries remain drafts. Retry only from the saved entry after checking its
+status; do not submit the whole batch again. This is independent per-plate
+drafting/slicing, not whole-project archive or import support.
 
 ### Desktop and mobile Workbench browser smoke
 

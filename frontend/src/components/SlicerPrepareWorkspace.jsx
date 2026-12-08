@@ -68,7 +68,7 @@ export default function SlicerPrepareWorkspace({
   primeTower = null, onPrimeTowerChange,
   onPlateLabelChange, onPrimaryChange, onFilesUploaded,
   defaultColor, onManualColorChange, canEdit, busy, error, notice,
-  onChangeProfiles, onOpenDevice, onSaveDraft, onSaveProject, onExportProject, onImportProject, onSlice, onSliceAll, engine, printer,
+  onChangeProfiles, onOpenDevice, onSaveDraft, onSaveProject, onExportProject, onImportProject, onSlice, onSliceAll, onSaveCuraPlates, engine, printer,
   selectedProfiles, workerConfigured, engineCapabilities = {}, printerId, nativeToolTopology = null,
   anycubicTowerFlushQualified = false, anycubicNativeTowerQualified = false, anycubicNative3mfQualified = false, anycubicExpandedMaterialsQualified = false, anycubicFullMaterialsQualified = false, anycubicIndependentSupportQualified = false,
   processOverrides = {}, onProcessOverridesChange, onSaveCustomProcessProfile,
@@ -3104,21 +3104,27 @@ export default function SlicerPrepareWorkspace({
           disabled={busy || !activePlateReady || conflictsBlockSlice || objects.length > 12
             || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)}
           onClick={onSaveDraft} title="Save only this plate without starting Cura.">Save active Cura draft</button>}
+        {curaPreviewMode?.batchAvailable && plates.filter(plate => plate.objects.length).length > 1 && (
+          <button type="button" disabled={busy} onClick={onSaveCuraPlates}
+            title="Save separate drafts, one per plate. This does not export a project.">Save all Cura plates as drafts</button>
+        )}
         <div className="slicerSliceSplit">
           <button type="button" className="primary"
             disabled={curaPreviewMode ? !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
               : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
             onClick={onSlice}>{curaPreviewMode && !curaPreviewMode.queueAvailable ? "Slice Cura preview" : "Slice"}</button>
-          {!curaPreviewMode && <button type="button" aria-label="More slicing options"
+          {(!curaPreviewMode || curaPreviewMode.batchAvailable) && <button type="button" aria-label="More slicing options"
             aria-haspopup="menu" aria-expanded={sliceMenuOpen}
-            disabled={!plateReady || !profilesReady || !workerConfigured}
+            disabled={curaPreviewMode ? busy || !projectHasModels : !plateReady || !profilesReady || !workerConfigured}
             onClick={()=>setSliceMenuOpen(value=>!value)}>▾</button>}
-          {!curaPreviewMode && sliceMenuOpen && <div className="slicerSliceMenu" role="menu">
+          {(!curaPreviewMode || curaPreviewMode.batchAvailable) && sliceMenuOpen && <div className="slicerSliceMenu" role="menu">
             <button type="button" role="menuitem"
-              disabled={!activePlateReady || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
+              disabled={curaPreviewMode
+                ? busy || !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady
+                : !activePlateReady || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
               onClick={()=>{setSliceMenuOpen(false);onSlice?.();}}>Slice active plate</button>
             <button type="button" role="menuitem"
-              disabled={!projectHasModels || objectSettingsPending || projectRoutingPending}
+              disabled={curaPreviewMode ? busy || !projectHasModels : !projectHasModels || objectSettingsPending || projectRoutingPending}
               onClick={()=>{setSliceMenuOpen(false);onSliceAll?.();}}>
               Slice all plates ({plates.filter(plate=>plate.objects.length).length})
             </button>

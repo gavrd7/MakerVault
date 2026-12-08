@@ -131,6 +131,91 @@ class CuraJobTests(TestCase):
         self.assertIsNone(row.output_asset_id)
         dispatch.assert_not_called()
 
+    def batch_payload(self, *plates, start=True):
+        return dict(engine="cura", printer_id=str(self.printer.pk), cura_selection=SELECTION,
+                    source_receipt=RECEIPT, plates=list(plates), start=start)
+
+    @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, BED))
+    @patch("core.tasks.execute_slice_job_task.apply_async")
+    def test_cura_batch_validates_every_plate_before_writing_or_dispatching(self, dispatch, plate):
+        first = {"plate_label": "Left", "plate_objects": [self.item(self.asset, -25)]}
+        second = {"plate_label": "Right", "plate_objects": [self.item(self.asset, 25)]}
+        for invalid in (
+                dict(second, plate_objects=[self.item(self.other_asset, 25)]),
+                dict(second, plate_objects=[self.item(self.asset, 0), self.item(self.asset, 0)]),
+                dict(second, plate_objects=[]),
+                dict(second, printer_id=str(self.other_printer.pk))):
+            result = self.client.post(JOBS, self.batch_payload(first, invalid), content_type="application/json")
+            self.assertEqual(result.status_code, 400, result.content)
+            self.assertFalse(SliceJob.objects.exists())
+        payload = dict(self.batch_payload(first, second), source_receipt="b" * 64)
+        result = self.client.post(JOBS, payload, content_type="application/json")
+        self.assertEqual(result.status_code, 400, result.content)
+        self.assertFalse(SliceJob.objects.exists())
+        dispatch.assert_not_called()
+
+        with patch("core.slicer_cura_runtime.admit_cura_job", side_effect=ValueError("Removal pending")):
+            result = self.client.post(JOBS, self.batch_payload(first, second), content_type="application/json")
+        self.assertEqual(result.status_code, 400, result.content)
+        self.assertFalse(SliceJob.objects.exists())
+        dispatch.assert_not_called()
+
+        saved = self.client.post(JOBS, self.batch_payload(first, second, start=False), content_type="application/json")
+        self.assertEqual(saved.status_code, 201, saved.content)
+        self.assertEqual([job["status"] for job in saved.json()["jobs"]], ["draft", "draft"])
+        self.assertEqual([job["settings"]["plate_label"] for job in saved.json()["jobs"]], ["Left", "Right"])
+        dispatch.assert_not_called()
+
+    @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, BED))
+    @patch("core.tasks.execute_slice_job_task.apply_async")
+    def test_cura_batch_broker_fault_preserves_unpublished_plates_as_drafts(self, dispatch, plate):
+        plates = [{"plate_label": f"Plate {index}", "plate_objects": [self.item(self.asset, x)]}
+                  for index, x in enumerate((-35, 0, 35), 1)]
+        observed = []
+
+        def publish(*, args, **limits):
+            observed.append(args[0])
+            # Every sibling has passed admission before the first broker call.
+            self.assertEqual(SliceJob.objects.filter(status="queued").count(), 3)
+            if len(observed) == 2:
+                raise OSError("Test broker outage")
+
+        dispatch.side_effect = publish
+        result = self.client.post(JOBS, self.batch_payload(*plates), content_type="application/json")
+        self.assertEqual(result.status_code, 202, result.content)
+        data = result.json()
+        self.assertEqual(data["dispatched"], 1)
+        self.assertEqual([job["status"] for job in data["jobs"]], ["queued", "draft", "draft"])
+        self.assertEqual(observed, [row["id"] for row in data["jobs"][:2]])
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_cura_batch_slices_each_plate_to_its_own_private_output(self):
+        cube = self.seam_cube(self.owner)
+        infill = self.seam_infill_volume(80)
+        plates = [{"plate_label": "Plain component", "plate_objects": [self.item(self.asset, -32)]},
+                  {"plate_label": "Painted shell", "plate_objects": [cube], "plate_volumes": [infill],
+                   "brush": {"mode": "seam", "auto_supports": False}}]
+        with native_transport(SELECTION) as (receipt, _plate, native), patch(
+                "core.tasks.execute_slice_job_task.apply_async") as broker:
+            payload = dict(self.batch_payload(*plates), source_receipt=receipt)
+            response = self.client.post(JOBS, payload, content_type="application/json")
+            self.assertEqual(response.status_code, 202, response.content)
+            result = response.json()
+            self.assertEqual(result["dispatched"], 2)
+            self.assertEqual([row["settings"]["plate_label"] for row in result["jobs"]],
+                             ["Plain component", "Painted shell"])
+            jobs = [row["id"] for row in result["jobs"]]
+            self.assertEqual([call.kwargs["args"][0] for call in broker.call_args_list], jobs)
+            assets = []
+            for job_id in jobs:
+                self.assertEqual(process_queued_job(job_id)["status"], "completed")
+                assets.append(self.assert_library_roundtrip(job_id))
+            self.assertNotEqual(assets[0].pk, assets[1].pk)
+            self.assertNotEqual(native[0], native[1])
+            self.assertNotIn("cura_brush_recipe", assets[0].metadata)
+            self.assertEqual(assets[1].metadata["cura_brush_recipe"], plates[1]["brush"])
+            self.assertEqual(assets[1].metadata["cura_plate_volumes"][0]["id"], infill["id"])
+
     @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, BED))
     def test_wrong_owner_or_edits_cannot_create_job(self, plate):
         transformed = dict(self.item(self.asset, 0), process_overrides={"wall_loops": 3})

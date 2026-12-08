@@ -1437,7 +1437,13 @@ def jobs(request):
     try:
         data = _slicer_request_json(request)
         if isinstance(data, dict) and data.get("engine") == "cura":
-            from .slicer_cura_jobs import create_cura_draft
+            from .slicer_cura_jobs import create_cura_draft, save_cura_plate_batch
+            if "plates" in data:
+                jobs, dispatched = save_cura_plate_batch(request.user, data)
+                return JsonResponse({
+                    "jobs": [serialise(row) for row in jobs], "dispatched": dispatched,
+                    "slicing_requested": data["start"],
+                }, status=202 if dispatched else 201)
             job = create_cura_draft(request.user, data)
         else:
             job = _draft(request.user, data)

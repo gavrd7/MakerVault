@@ -47,7 +47,7 @@ const gcodeReport = {cura_offline: true, preview: sample, analysis: {slicer_prev
 const engine = {key: "cura", label: "UltiMaker Cura", available: false};
 const approved = {version, status: "baseline_qualified", candidate_only: true, source_receipt_sha256: receipt};
 
-async function workbenchFlow(page, origin, live = false) {
+async function workbenchFlow(page, origin, live = false, batch = false) {
   await page.goto(origin + "/tests/browser/cura-workbench.html");
   await page.getByText(/Cura plate loaded/).waitFor();
   assert.equal(await page.getByRole("button", {name: "Slice", exact: true}).isDisabled(), true);
@@ -73,6 +73,23 @@ async function workbenchFlow(page, origin, live = false) {
     await page.getByRole("button", {name: "Use Cura for prepared plate"}).click();
   };
   await configure();
+  if (batch) {
+    const project = page.getByRole("group", {name: "Project build plates"});
+    await project.getByRole("button", {name: "Add build plate"}).click();
+    await project.getByRole("button", {name: /^Workbench plate/}).click();
+    await page.getByRole("button", {name: /^2\. tetrahedron/}).click();
+    await page.getByLabel(/Move 1 selected to plate/).selectOption({label: "Plate 2"});
+    await page.getByRole("button", {name: "Move models", exact: true}).click();
+    await page.getByRole("button", {name: "Save all Cura plates as drafts"}).click();
+    const dialog = page.getByRole("dialog", {name: "Saved slicing drafts"});
+    await dialog.getByText("2 Cura plates saved as separate private drafts. Nothing was sliced.").waitFor();
+    await dialog.getByRole("button", {name: "Close"}).click();
+    await page.getByRole("button", {name: "More slicing options"}).click();
+    await page.getByRole("menuitem", {name: "Slice all plates (2)"}).click();
+    await dialog.getByText("2 Cura plates queued to the private G-code Library.").waitFor();
+    await dialog.getByRole("button", {name: "Preview G-code", exact: true}).first().waitFor();
+    return;
+  }
   await page.getByRole("button", {name: "Save active Cura draft", exact: true}).click();
   await page.getByRole("heading", {name: "Saved slicing drafts", exact: true}).waitFor();
   await page.getByRole("dialog", {name: "Saved slicing drafts"}).getByText(/Active Cura plate saved as a private draft/).waitFor();
@@ -229,20 +246,22 @@ async function exerciseLive(browser, origin, mobile) {
       return route.continue();
     });
     try {
-      await workbenchFlow(page, origin, true);
+      await workbenchFlow(page, origin, true, live.batch);
     } catch (error) {
       console.error("Live Workbench alerts:", await page.getByRole("alert").allTextContents());
       console.error("Rejected API requests:", rejected);
       console.error("Visible Workbench:", (await page.locator("body").innerText()).slice(0, 5000));
       throw error;
     }
-    assert.equal(jobStarts.length, 1, "one real queued response");
+    assert.equal(jobStarts.length, live.batch ? 0 : 1, "batch uses one separate API request for all queued work");
     assert.ok(mediaResponses.some(response => response.ok()), "the Workbench loads the owner’s STL over HTTP");
     for (const response of mediaResponses.filter(response => response.ok())) {
       assert.deepEqual(await response.body(), stl, "the Workbench receives decrypted STL bytes");
     }
-    assert.ok(inspections.length >= 2, "inspect the native preview and independently reopen it in the Library");
-    assert.equal(new Set(inspections).size, 1, "both inspections reference the same file");
+    if (!live.batch) {
+      assert.ok(inspections.length >= 2, "inspect the native preview and independently reopen it in the Library");
+      assert.equal(new Set(inspections).size, 1, "both inspections reference the same file");
+    }
     assert.deepEqual(attemptedPrinterRoutes, []);
     assert.deepEqual(errors, []);
     console.log(`Passed ${mobile ? "mobile" : "desktop"} Cura Workbench to signed worker and private Library`);

@@ -9,6 +9,8 @@ import json
 import os
 import uuid
 
+from django.db import transaction
+
 from .models import FileAsset, Printer, SliceJob
 from .slicer_cura_preview_contract import (
     CURA_TOWER_FOOTPRINT_MM, MAX_CURA_CUTTERS, PREVIEW_OPT_IN, SHA256,
@@ -203,6 +205,59 @@ def create_cura_draft(user, data):
                              **({"prime_tower": tower} if tower is not None else {})},
         },
     )
+
+
+def save_cura_plate_batch(user, data):
+    """Check every nonempty plate before writing any dispatchable work."""
+    from .slicer_cura_runtime import admit_cura_job
+    from .slicer_execution import (
+        publish_queued_slice, restore_unpublished_slice_drafts, validate_queue_plate_geometry,
+        validate_scheduling,
+    )
+
+    common_fields = {"engine", "printer_id", "cura_selection", "source_receipt"}
+    plate_fields = {"plate_label", "plate_objects", "plate_volumes", "brush", "tool_assignments", "prime_tower"}
+    if (not isinstance(data, dict) or set(data) != common_fields | {"plates", "start"}
+            or data["engine"] != "cura" or type(data["start"]) is not bool
+            or not isinstance(data["plates"], list) or not 1 <= len(data["plates"]) <= 8
+            or len(json.dumps(data, ensure_ascii=True)) > 128 * 1024):
+        raise ValueError("Choose up to eight nonempty Cura plates with one signed recipe.")
+    if not all(isinstance(plate, dict) and not set(plate) - plate_fields
+               and {"plate_label", "plate_objects"} <= set(plate) for plate in data["plates"]):
+        raise ValueError("Invalid Cura plate batch.")
+    common = {key: data[key] for key in common_fields}
+    jobs = []
+    with transaction.atomic():
+        for index, plate in enumerate(data["plates"], 1):
+            try:
+                job = create_cura_draft(user, {**common, **plate})
+                validate_scheduling(job)
+                validate_queue_plate_geometry(job)
+            except ValueError as exc:
+                raise ValueError(f"Cura plate {index}: {exc}") from None
+            jobs.append(job)
+        if data["start"]:
+            # The common recipe/receipt lets one fence guard all queued rows.
+            admit_cura_job(jobs[0])
+            SliceJob.objects.filter(pk__in=[job.pk for job in jobs]).update(
+                status="queued", progress=0, message="Queued for the isolated slicing worker.",
+            )
+    if not data["start"]:
+        return jobs, 0
+
+    for index, job in enumerate(jobs):
+        try:
+            publish_queued_slice(job, model_count=len(job.settings["plate_objects"]))
+        except Exception:
+            restore_unpublished_slice_drafts(jobs[index:])
+            break
+    else:
+        index = len(jobs)
+    # Includes completions from a fast worker and drafts retained after a
+    # partial broker outage. Never report redispatch as safe on an uncertain response.
+    for job in jobs:
+        job.refresh_from_db()
+    return jobs, index
 
 
 def validate_cura_job(job):
