@@ -1,6 +1,6 @@
 import React, {useCallback, useEffect, useRef, useState} from "react";
 import {apiFetch} from "../api";
-import {chooseCuraVersion} from "./curaVersionSelection";
+import {chooseCuraVersion, retainCuraMachineProfiles} from "./curaVersionSelection";
 
 const BASE = "/api/printing/slicer/official-cura-profiles/";
 const KINDS = ["printers", "instances", "materials"];
@@ -181,7 +181,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
 
   const view = item => {
     if (kind !== "printers") return;
-    if (selected?.definition_id !== item.definition_id) {
+    if (!retainCuraMachineProfiles(selected, item)) {
       // Quality and material compatibility must be reconsidered for the new machine.
       setQuality(null);
       setMaterial(null);
