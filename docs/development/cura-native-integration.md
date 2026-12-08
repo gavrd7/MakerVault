@@ -443,3 +443,21 @@ preview, comparing layer deposition in rotated box and cylinder voids
 against a baseline, both singly and together. It checks that deposition
 remains above, below and outside each intended cut and that detached
 volumes are rejected. This is staging-only evidence, not print admission.
+
+### Native brush-paint transport evidence
+
+The earlier Arcus research is not a prerequisite for preview integration.
+[CuraEngine 5.14.0's CLI mesh loader](https://github.com/Ultimaker/CuraEngine/blob/5.14.0/src/MeshGroup.cpp#L424-L570)
+accepts a bounded binary STL, a matching `.uv` file (one pair of float32 UV
+coordinates per triangle corner), and the adjacent packed RGB paint PNG.
+The candidate MakerVault adapter uses the existing fingerprint-checked brush
+splitter and the shared plate transform to regenerate those sidecars from
+saved brush annotations. Cura-specific tool indices are resolved explicitly,
+not inferred from display colour or printer bay.
+
+Signed software witnesses checked colour deposition on opposite halves of
+one placed S5 wall, support enforcement and blocking on an Ender-3
+cantilever, and seam preference and avoidance on an Ender-3 solid. This
+qualifies the native transport and candidate adapter only. The shared
+Workbench request, worker admission, mixed-feature qualification and
+fuzzy-skin paint remain unimplemented.

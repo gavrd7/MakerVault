@@ -258,6 +258,18 @@ jobs:
           timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
             scripts/check_cura_negative_preview.py --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-negative-preview.json
+      - name: Verify Cura CLI colour, seam and support painting
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .:backend
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          /tmp/mv-cura/profile-binding-venv/bin/python -m pip install -q 'Pillow>=13,<14'
+          timeout 240s /tmp/mv-cura/profile-binding-venv/bin/python -m unittest -v \
+            core.tests.test_slicer_cura_paint_native core.tests.test_slicer_cura_brush_regions \
+            2>&1 | tee /tmp/mv-cura/native-cura-brush-preview.txt
       - name: Diagnose failed minimal native runtime
         if: ${{ failure() && steps.minimal-runtime-baseline.outcome == 'failure' }}
         shell: bash
@@ -655,6 +667,7 @@ jobs:
             /tmp/mv-cura/native-signed-profile-preview.json
             /tmp/mv-cura/native-cura-multimodel-preview.json
             /tmp/mv-cura/native-cura-negative-preview.json
+            /tmp/mv-cura/native-cura-brush-preview.txt
             /tmp/mv-cura/minimal-loader-dependencies.txt
             /tmp/mv-cura/minimal-engine-diagnostics.txt
             /tmp/mv-cura/image-sha256.txt
