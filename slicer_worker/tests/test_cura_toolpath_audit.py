@@ -153,3 +153,14 @@ class CuraPlacedWallAuditTests(unittest.TestCase):
                 path.write_text(invalid)
                 with self.assertRaises(WorkerError):
                     audit_cura_prime_tower(path, (140, 90, 180, 130), offsets=((0, 0), (22, 0)))
+
+    def test_tower_rejects_support_crossing_its_reserve_even_with_both_endpoints_outside(self):
+        from slicer_worker.cura_placed_plate import CuraTowerPlacementError
+        from slicer_worker.cura_toolpath_audit import audit_cura_prime_tower
+
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "output.gcode"
+            # Cross the reserved rectangle with a deposited support interface.
+            path.write_text("M83\nT0\nG0 X130 Y110\n;TYPE:SUPPORT-INTERFACE\nG1 X190 E1\n")
+            with self.assertRaisesRegex(CuraTowerPlacementError, "generated supports"):
+                audit_cura_prime_tower(path, (140, 90, 180, 130), offsets=((0, 0), (22, 0)), clear_support=True)

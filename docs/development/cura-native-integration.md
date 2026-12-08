@@ -561,16 +561,17 @@ a three-model plate without a tower, and a twelve-model plate with a
 tower via authenticated preview, queue and private Library. It does not
 qualify physical print submission or the colour-plus-seam combination below.
 
-### Two S5 models with colour and support paint
+### Two S5 models with colour and support paint and an optional prime tower
 
 The same signed Cura 5.14 S5 profile accepts separated pairs when **each**
 model has both an independent colour mask and a support brush mask. Use
-the same signed material on both tools, and keep the tower and modifiers
-off. T0 generates support; the worker rejects support deposition on T1.
-Automatic supports are optional. With either setting, the tested enforcer
-and blocker swap moved support between the two objects without moving T1
-off their painted walls. This does not qualify other multi-model support
-counts, colour+seam, colour+support+tower or firmware submission.
+the same signed material on both tools and keep modifiers off. A movable
+prime tower is optional on the qualified signed S5. T0 generates support;
+the worker rejects support on T1 or in the tower reserve and independently
+checks that both tools deposit in the tower. With or without automatic
+supports, the tested enforcer/blocker swap moved support between the two
+objects without moving T1 off their painted walls. This does not qualify
+other multi-model support counts, colour+seam or firmware submission.
 
 ### S5 colour and seam: tested limitation
 
@@ -627,9 +628,9 @@ ordinary print, save and submission paths stay gated.
 
 One saved STL on the signed S5 preview profile can carry both colour and
 support paint. T0 prints the unpainted base and supports. For this
-combination, select the same signed material profile for both tools and
-turn off the prime tower. Other printers, distinct material profiles and
-a tower with both brushes are not qualified by this test.
+combination, select the same signed material profile for both tools. The
+optional prime tower must clear the model and its generated supports.
+This is qualified only on the reviewed signed S5 profile.
 The signed regression compares colour-only, manual enforcer, automatic
 support and painted blocker on the same ledge. It verifies T1 model
 deposition stays in the painted region in all four cases.
@@ -669,8 +670,8 @@ profiles. The job carries a private paint asset reference and binds the
 regenerated brush geometry, sidecars and automatic-support choice. It never
 stores or accepts client-supplied native brush atlas bytes. The private Library keeps
 the brush configuration alongside the audited G-code. The signed S5 can also queue qualified colour paint. It supports a moved
-prime tower with colour alone, or colour with support paint using the same
-signed material on both tools and no tower. The app stores the native bytes
+prime tower with colour alone, or with colour and support paint using the
+same signed material on both tools. The app stores the native bytes
 unchanged and applies signed nozzle offsets only when rendering. Unqualified
 combinations remain unavailable. Cura job output is marked offline-only; the
 shared printer transfer/start endpoint denies it even if job-linked metadata

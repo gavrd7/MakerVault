@@ -27,7 +27,7 @@ _MAX_TOOLS = 16
 
 
 def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _support_tool=None,
-                             _observe_object_wall=None, _observe_deposition_line=None):
+                             _observe_object_wall=None, _observe_deposition_line=None, _observe_support=None):
     """Report bounded per-tool deposition evidence, without running commands."""
     source = Path(path)
     if (source.is_symlink() or not source.is_file() or
@@ -44,7 +44,7 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _
     feature = b""
     mesh = None
     track_comments = any(value is not None for value in (
-        _observe_wall, _observe_tower, _support_tool, _observe_object_wall,
+        _observe_wall, _observe_tower, _support_tool, _observe_object_wall, _observe_support,
     ))
     with source.open("rb") as stream:
         for line_number, line in enumerate(stream, 1):
@@ -117,9 +117,11 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _
                 continue
             if _observe_deposition_line is not None:
                 _observe_deposition_line(line_number)
-            if _support_tool is not None and (feature == b"SUPPORT" or feature.startswith(b"SUPPORT-")):
-                if active != _support_tool:
+            if feature == b"SUPPORT" or feature.startswith(b"SUPPORT-"):
+                if _support_tool is not None and active != _support_tool:
                     raise WorkerError("Cura colour and support preview must deposit supports with T0.")
+                if _observe_support is not None:
+                    _observe_support(active, old, pos)
             if feature == b"WALL-OUTER":
                 if _observe_wall is not None:
                     _observe_wall(active, old, pos)
@@ -234,7 +236,22 @@ def audit_cura_multi_model_colour_walls(path, regions, *, offsets, support_tool=
     return counts
 
 
-def audit_cura_prime_tower(path, region, *, offsets):
+def _segment_intersects_rect(start, end, rect):
+    low, high = 0.0, 1.0
+    for i in range(2):
+        delta = end[i] - start[i]
+        if delta == 0:
+            if not rect[i] <= start[i] <= rect[i + 2]:
+                return False
+            continue
+        a, b = sorted(((rect[i] - start[i]) / delta, (rect[i + 2] - start[i]) / delta))
+        low, high = max(low, a), min(high, b)
+        if low > high:
+            return False
+    return True
+
+
+def audit_cura_prime_tower(path, region, *, offsets, clear_support=False):
     """Verify native tower deposition for both tools in the requested footprint."""
     from backend.core.slicer_cura_preview_contract import CURA_TOWER_DIAMETER_MM
     counts = [0, 0]
@@ -251,7 +268,18 @@ def audit_cura_prime_tower(path, region, *, offsets):
                 lo[axis] = min(lo[axis], value)
                 hi[axis] = max(hi[axis], value)
         counts[tool] += 1
-    inspect_cura_gcode_tools(path, _observe_tower=observe)
+    def support(tool, start, end):
+        from .cura_placed_plate import CuraTowerPlacementError
+
+        # The planner checks model bounds only. Independently reject bases or
+        # interfaces that grow out of those bounds into the tower reserve.
+        points = tuple((p[b"X"] + offsets[tool][0], p[b"Y"] + offsets[tool][1]) for p in (start, end))
+        if _segment_intersects_rect(*points, region):
+            raise CuraTowerPlacementError("Move the Cura prime tower clear of generated supports.")
+
+    inspect_cura_gcode_tools(path, _observe_tower=observe,
+                           _support_tool=0 if clear_support else None,
+                           _observe_support=support if clear_support else None)
     if min(counts) < 3:
         raise WorkerError("Requested Cura prime tower was not verified for both tools.")
     if any(hi[i] - lo[i] < CURA_TOWER_DIAMETER_MM - 2

@@ -344,7 +344,7 @@ class CuraPreviewTransportTests(unittest.TestCase):
         self.assertEqual(selection["prime_tower"], {"x": 55, "y": 60})
         self.assertEqual(selection["_brush"], (b"a", b"b", False))
         for change in ({"material_2": None}, {"prime_tower": {"x": -1, "y": 0}},
-                       {"brush": dict(wire["brush"], auto_supports=False)}, {"tools": [0]}):
+                       {"brush": dict(wire["brush"], auto_supports="no")}, {"tools": [0]}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 preview._decode(json.dumps(dict(wire, **change)).encode(), len(STL) + 2)
 
@@ -360,7 +360,7 @@ class CuraPreviewTransportTests(unittest.TestCase):
         tower = {"x": 55, "y": 60}
         selection, _, _ = preview._decode(json.dumps(wire | {"prime_tower": tower}).encode(), maximum)
         self.assertEqual(selection["prime_tower"], tower)
-        selection, _, _ = preview._decode(json.dumps(wire | {"auto_supports": True}).encode(), maximum)
+        selection, _, _ = preview._decode(json.dumps(wire | {"auto_supports": True, "prime_tower": tower}).encode(), maximum)
         self.assertTrue(selection["_colour_pair"][1])  # Runner verifies both atlas channels.
         for count in (3, 12):
             enlarged = wire | {"models": [WIRE["model"]] * count, "model_brushes": [pair] * count}
@@ -372,19 +372,21 @@ class CuraPreviewTransportTests(unittest.TestCase):
                 "models": [WIRE["model"]] * 13, "model_brushes": [pair] * 13,
             }).encode(), 13 * (len(STL) + 2))
         for change in (
-                {"material_2": "materials/another.xml.fdm_material"}, {"auto_supports": True, "prime_tower": tower},
+                {"material_2": "materials/another.xml.fdm_material"}, {"auto_supports": "yes"},
                 {"model_brushes": [None, pair]}, {"model_brushes": [pair]},
                 {"tools": [0, 1]}, {"prime_tower": {"x": -1, "y": 60}}, {"cutters": []}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 preview._decode(json.dumps(wire | change).encode(), maximum)
 
-    def test_colour_support_wire_requires_same_material_and_no_prime_tower(self):
+    def test_colour_support_wire_requires_same_material_and_checks_tower(self):
         wire = {key: value for key, value in WIRE.items() if key != "model"}
         wire.update(scope=preview.COLOUR_PLACED_SCOPE, models=[WIRE["model"]],
                     material_2=SELECTION["material"], brush={"uv": "YQ==", "png": "Yg==", "auto_supports": True})
-        selection, _, _ = preview._decode(json.dumps(wire).encode(), len(STL) + 2)
+        tower = {"x": 55, "y": 60}
+        selection, _, _ = preview._decode(json.dumps(wire | {"prime_tower": tower}).encode(), len(STL) + 2)
         self.assertEqual(selection["_brush"], (b"a", b"b", True))
-        for change in ({"material_2": "materials/other.xml.fdm_material"}, {"prime_tower": {"x": 55, "y": 60}}):
+        self.assertEqual(selection["prime_tower"], tower)
+        for change in ({"material_2": "materials/other.xml.fdm_material"}, {"prime_tower": {"x": -1, "y": 60}}):
             with self.assertRaises(ValueError):
                 preview._decode(json.dumps(dict(wire, **change)).encode(), len(STL) + 2)
 

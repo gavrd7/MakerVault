@@ -92,7 +92,7 @@ test("larger colour drafts reopen once all original instances and the signed lim
     multi_model_colour_limit: undefined}}, objects).swatches, {});
 });
 
-test("paired colour and support restores support intent but never restores a prime tower", () => {
+test("paired colour and support restores the prime tower only with the exact signed combination", () => {
   const selected = {...recipe, bed: {...recipe.bed,
     colour_pair: true, colour_pair_tower: true, colour_pair_support: true}};
   const objects = [model("left"), model("right")];
@@ -100,6 +100,8 @@ test("paired colour and support restores support intent but never restores a pri
   const restored = restoreCuraDraftOptions(draft, selected, objects);
   assert.equal(restored.autoSupports, true);
   assert.equal(restored.tower, null);
+  const signed = {...selected, bed: {...selected.bed, colour_pair_support_tower: true}};
+  assert.deepEqual(restoreCuraDraftOptions(draft, signed, objects).tower, saved.prime_tower);
   assert.equal(restoreCuraDraftOptions(draft, {...selected, bed: {...selected.bed, colour_pair_support: false}},
     objects).autoSupports, false);
 });

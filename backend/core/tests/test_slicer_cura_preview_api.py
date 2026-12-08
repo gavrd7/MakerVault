@@ -419,6 +419,25 @@ class CuraPreviewResultTests(SimpleTestCase):
 
 
 class CuraDualEvidenceTests(SimpleTestCase):
+    def test_colour_support_tower_uses_the_exact_single_or_pair_capability(self):
+        from core.slicer_cura_preview_api import _check_cura_colour_brush_options
+
+        selection = dict(SELECTION, material_2=SELECTION["material"], prime_tower={"x": 55, "y": 60})
+        bed = {"tower_width_mm": 40, "colour_tower": True, "colour_pair": True,
+               "colour_pair_tower": True, "colour_pair_support": True}
+        for count in (1, 2):
+            with self.assertRaisesRegex(ValueError, "prime tower"):
+                _check_cura_colour_brush_options(selection, bed, "colour+support", model_count=count)
+        single = dict(bed, colour_support_tower=True)
+        _check_cura_colour_brush_options(selection, single, "colour+support")
+        with self.assertRaisesRegex(ValueError, "prime tower"):
+            _check_cura_colour_brush_options(selection, single, "colour+support", model_count=2)
+        pair = dict(single, colour_pair_support_tower=True)
+        _check_cura_colour_brush_options(selection, pair, "colour+support", model_count=2)
+        with self.assertRaisesRegex(ValueError, "same signed material"):
+            _check_cura_colour_brush_options(dict(selection, material_2="different"), pair,
+                                             "colour+support", model_count=2)
+
     def test_preview_normalizes_verified_cura_offsets_and_keeps_model_order(self):
         from core.slicer_cura_preview_api import _apply_dual_preview_evidence
         model = {"segments": [[178, 150, 180, 154, .12, "WALL-OUTER", None, 1]]}

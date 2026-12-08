@@ -1545,8 +1545,10 @@ class CuraJobTests(TestCase):
         source = self.make_asset(self.owner, "s5-colour-and-support-cantilever.stl")
         recipe = self.colour_selection()
         with native_transport(recipe) as (receipt, plate, native):
-            self.assertTrue(plate.colour_pair_support_qualified)
-            for automatic, slots in ((False, (0, 1)), (True, (1, 0))):
+            self.assertTrue(plate.colour_pair_support_tower_qualified)
+            for automatic, slots, tower in ((False, (0, 1), None),
+                                            (False, (0, 1), {"x": 55, "y": 60}),
+                                            (True, (1, 0), {"x": 215, "y": 60})):
                 models = []
                 for x, slot in zip((-42, 42), slots, strict=True):
                     colour = _brush(triangles, {0: (14, 15)})
@@ -1560,24 +1562,39 @@ class CuraJobTests(TestCase):
                     for row in models[::-1]
                 ]}
                 data = {**recipe, "plate_objects": models, "brush": intent}
-                rejected = self.client.post("/api/printing/slicer/cura-preview/",
-                    data | {"prime_tower": {"x": 55, "y": 60}}, content_type="application/json")
-                self.assertEqual(rejected.status_code, 422, rejected.content)
+                options = {"prime_tower": tower} if tower else {}
+                if tower:
+                    rejected = self.client.post("/api/printing/slicer/cura-preview/",
+                        data | {"prime_tower": {"x": 105, "y": 110}}, content_type="application/json")
+                    self.assertEqual(rejected.status_code, 422, rejected.content)
+                    self.assertIn("Move the Cura prime tower", rejected.json()["error"])
+                data.update(options)
                 result = self.client.post("/api/printing/slicer/cura-preview/", data, content_type="application/json")
                 self.assertEqual(result.status_code, 200, result.content[:500])
                 self.assertEqual(result.json()["preview"]["cura_brush_modes"], ["extruder", "support"])
-                counts = witness(result.json()["preview"], plate, slots)
+                preview = result.json()["preview"]
+                if tower:
+                    self.assertTrue(all(moves > 100 for moves in preview["cura_prime_tower_evidence"]))
+                else:
+                    self.assertNotIn("cura_prime_tower_evidence", preview)
+                counts = witness(preview, plate, slots)
                 job_id = self.create_and_start(plate_objects=models, brush=intent, source_receipt=receipt,
-                                               cura_selection=recipe)
+                                               cura_selection=recipe, **options)
                 self.assertEqual(process_queued_job(job_id)["status"], "completed")
                 output = self.assert_library_roundtrip(job_id)
                 self.assertEqual(output.metadata["cura_brush_recipe"], intent)
+                self.assertEqual(output.metadata["cura_recipe"].get("prime_tower"), tower)
                 with output.file.storage.open(output.file.name, "rb") as archived:
                     self.assertEqual(archived.read(), native[-1])
                 queued = generated_preview(native[-1].decode())
                 _normalize_cura_tool_offsets(queued, [list(row) for row in plate.tool_offsets])
                 witness(queued, plate, slots)
-                print(f"Signed S5 colour and support masks, automatic={automatic}: {counts}")
+                if tower:
+                    tower_paths = [row for row in queued["segments"] if row[5] == "PRIME-TOWER"]
+                    self.assertEqual({row[7] for row in tower_paths}, {0, 1})
+                    self.assertTrue(all(tower["x"] - .3 <= row[i] <= tower["x"] + 40.3
+                                        for row in tower_paths for i in (0, 2)))
+                print(f"Signed S5 colour and support masks, automatic={automatic}, tower={tower}: {counts}")
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_s5_larger_colour_plates_stay_model_local_and_private(self):
@@ -1754,7 +1771,10 @@ class CuraJobTests(TestCase):
         with native_transport(recipe) as (receipt, plate, native_output):
             cx = plate.width / 2 + PLACEMENT["x_mm"]
             cy = plate.depth / 2 + PLACEMENT["y_mm"]
+            self.assertTrue(plate.colour_support_tower_qualified)
             for variant, extra in ((None, {"prime_tower": {"x": 55, "y": 60}}),
+                                   ("enforcer", {"prime_tower": {"x": 55, "y": 60}}),
+                                   ("blocker", {"prime_tower": {"x": 215, "y": 60}}),
                                    ("enforcer", {}), ("blocker", {})):
                 with self.subTest(variant=variant):
                     intent = {"mode": "colour" if variant is None else "colour+support",

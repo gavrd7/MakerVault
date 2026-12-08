@@ -128,7 +128,7 @@ def _decode(raw, model_limit):
                 or type(paint.get("auto_supports", False)) is not bool
                 or ((seam_cutters or scope == INFILL_BRUSH_SCOPES["seam"]) and paint.get("auto_supports"))
                 or (colour and "auto_supports" in paint
-                    and ("prime_tower" in request or selection["material"] != selection["material_2"]))):
+                    and selection["material"] != selection["material_2"])):
             raise ValueError("Cura brush preview needs one model with a UV and PNG pair.")
         pair, remaining = _decode_brush_pair(paint, remaining)
         selection["_brush"] = (*pair, paint.get("auto_supports", False))
@@ -139,7 +139,7 @@ def _decode(raw, model_limit):
         if (not 2 <= len(models) <= (MAX_PLATE_MODELS if (multi_brush or colour_pair) else 2)
                 or not isinstance(pairs, list) or len(pairs) != len(models)
                 or type(request["auto_supports"]) is not bool
-                or (colour_pair and request["auto_supports"] and (len(models) != 2 or "prime_tower" in request))
+                or (colour_pair and request["auto_supports"] and len(models) != 2)
                 or not any(pair is not None for pair in pairs)
                 or any((pair is not None or not multi_brush) and
                        (not isinstance(pair, dict) or set(pair) != {"uv", "png"}) for pair in pairs)):

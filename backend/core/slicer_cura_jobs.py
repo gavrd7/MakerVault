@@ -329,7 +329,7 @@ def validate_cura_job(job):
                 or (colour_pair and (len(rows) < 2 or private["brush"]["mode"] not in _COLOUR_BRUSH_MODES
                                      or selection["material"] != selection["material_2"]
                                      or (private["brush"]["mode"] == "colour+support"
-                                         and (len(rows) != 2 or "prime_tower" in private))))
+                                         and len(rows) != 2)))
                 or (private["scope"] == _TWO_MODEL_BRUSH_JOB_SCOPE and (
                     len(rows) != 2 or not all(row.get("paint_asset_id") for row in rows)))):
             raise ValueError("Invalid saved Cura multi-model painted plate.")

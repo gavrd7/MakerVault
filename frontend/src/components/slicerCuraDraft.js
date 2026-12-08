@@ -39,7 +39,9 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
   const completeDualPlate = objects.length === assigned.length && Object.keys(tools).length === objects.length &&
     new Set(Object.values(tools)).size === 2;
   const hasTower = recipe.bed.tower_width_mm && (sameColourPlate
-    ? !colourSupportPair && recipe.bed.colour_pair_tower === true : brush ? recipe.bed.colour_tower : completeDualPlate);
+    ? (colourSupportPair ? recipe.bed.colour_pair_support_tower === true : recipe.bed.colour_pair_tower === true)
+    : brush ? (brush.mode === "colour+support" ? recipe.bed.colour_support_tower === true : recipe.bed.colour_tower)
+      : completeDualPlate);
   return {tools, autoSupports: (colourSupportPair && sameColourPlate ? saved.brush : brush)?.auto_supports === true, swatches,
     tower: hasTower && saved.prime_tower ? saved.prime_tower : null};
 }

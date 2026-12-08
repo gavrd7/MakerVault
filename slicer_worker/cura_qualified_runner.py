@@ -179,9 +179,9 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                         _expected_infill_brush is not None and _expected_infill_brush != brush_mode):
                     raise WorkerError("This Cura brush is not qualified with an infill modifier.")
             if brush_mode == "extruder+support" and (
-                    not plate.colour_support_qualified or _placed_tower is not None
+                    not plate.colour_support_qualified
                     or material_paths[0] != material_paths[1]):
-                raise WorkerError("Cura colour and support paint require the same signed material and no prime tower.")
+                raise WorkerError("Cura colour and support paint require the same signed material.")
             if brush_mode in ("seam", "extruder") and (auto_supports or
                     (profile_binding and profile_binding.settings.get("support_enable"))):
                 raise WorkerError("Combining Cura seam or colour paint with supports has not been qualified.")
@@ -212,7 +212,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 atlas_modes.add(mode)
             if colour_pair and atlas_modes != {"extruder"} and not (
                     atlas_modes == {"extruder+support"} and len(_placed_models) == 2
-                    and plate.colour_pair_support_qualified and _placed_tower is None):
+                    and plate.colour_pair_support_qualified):
                 raise WorkerError("This Cura colour and support painting combination is not qualified.")
             if not modes:
                 raise WorkerError("Cura painted plate needs at least one brush atlas.")
@@ -248,8 +248,12 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             from .cura_toolpath_audit import separated_cura_wall_regions
             regions = separated_cura_wall_regions(bounds)
         if _placed_tower is not None:
-            if _placed_colour and not (plate.colour_pair_tower_qualified if colour_pair
-                                       else plate.colour_tower_qualified):
+            if brush_mode == "extruder+support":
+                tower_ok = (plate.colour_pair_support_tower_qualified if colour_pair
+                            else plate.colour_support_tower_qualified)
+            else:
+                tower_ok = plate.colour_pair_tower_qualified if colour_pair else plate.colour_tower_qualified
+            if _placed_colour and not tower_ok:
                 raise WorkerError("Colour paint and a prime tower are not qualified for this signed Cura profile.")
             prime_tower_xy, tower_region = native_prime_tower(plate, _placed_tower, bounds)
             prime_tower = True
@@ -358,6 +362,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         from .cura_toolpath_audit import audit_cura_prime_tower
         evidence["prime_tower_evidence"] = audit_cura_prime_tower(
             Path(scratch_root) / "output.gcode", tower_region, offsets=plate.tool_offsets,
+            clear_support=brush_mode == "extruder+support",
         )
     return {
         **report, **evidence,

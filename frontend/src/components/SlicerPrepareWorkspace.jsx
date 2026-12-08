@@ -1663,7 +1663,9 @@ export default function SlicerPrepareWorkspace({
         {curaDual && <><strong>T1 material</strong><span>{curaPreviewMode.material2Label}</span></>}
         <small>Edits for other slicer engines do not apply here.</small>
         {curaColourActive && curaPreviewMode.brushModes?.includes("support") && <small>
-          For colour and support together, use the same material profile on T0 and T1, and turn off the prime tower. Supports use T0.
+          For colour and support together, use the same material profile on T0 and T1. Supports use T0. {(objects.length === 2
+            ? curaPreviewMode.colourPairSupportTower : curaPreviewMode.colourSupportTower)
+            ? "An optional prime tower must clear the models and supports." : "Leave the prime tower off."}
         </small>}
         {curaPreviewMode.brushModes?.includes("support") &&
           objects.some(item => item.support_paint?.regions?.length) && <label>
@@ -3069,7 +3071,8 @@ export default function SlicerPrepareWorkspace({
           {objects.length >= 2 && objects.length <= curaPreviewMode.multiModelColourLimit && <p>Use the same signed material on both tools for a multi-model colour-painted plate. Leave modifiers off. {curaPreviewMode.multiModelColourTower
             ? "You can add a prime tower clear of all models." : "Leave the prime tower off."}
             {curaPreviewMode.colourPairSupport && objects.length === 2
-              ? " With the tower off, you can add support paint to both models." : " Leave other brushes off."}</p>}
+              ? (curaPreviewMode.colourPairSupportTower ? " You can also add support paint to both models."
+                : " With the tower off, you can add support paint to both models.") : " Leave other brushes off."}</p>}
           {objects.flatMap((model, index) => curaPaintedSwatches(model, curaSwatchAssignments).map(({slot, tool}) =>
             <label key={model.instance_id + ":" + slot}>
               {objects.length > 1 && "Model " + (index + 1) + " · "}
