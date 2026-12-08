@@ -127,6 +127,7 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
   const [state,setState] = useState(null);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
+  const [refreshError,setRefreshError] = useState("");
   const [notice,setNotice] = useState("");
   const lastInstalledSnapshot = useRef(null);
   const refreshing = useRef(null);
@@ -141,8 +142,9 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
       try {
         const result=await apiFetch("/api/printing/slicer/engines/operations/");
         setState(result);
+        setRefreshError("");
         return result;
-      } catch(e){setError(e.message); return null;}
+      } catch(e){setRefreshError(e.message); return null;}
     })();
     refreshing.current = pending;
     try { return await pending; }
@@ -176,7 +178,7 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
   const lastOperation=(state?.operations||[])[0];
   const releases=state?.approved_releases||[];
   const canManage=state?.can_manage !== false;
-  const canOperate=!!state?.host_updater_connected && !busy && !operation && canManage;
+  const canOperate=!!state?.host_updater_connected && !refreshError && !busy && !operation && canManage;
 
   const request=async(engine,version,action,digest,source)=>{
     const curaPreview = engine === "cura" && ["install", "update"].includes(action);
@@ -235,6 +237,7 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
     </div>
     {!canManage && <p role="status">Engine changes are restricted by this instance’s administrator.</p>}
     {error && <p role="alert" className="integrationError">{error}</p>}
+    {refreshError && <p role="alert" className="integrationError">Engine status unavailable: {refreshError}. Refresh before making changes.</p>}
     {notice && <p role="status">{notice}</p>}
     {!operation && lastOperation?.status==="failed" &&
       <p role="alert" className="integrationError">
