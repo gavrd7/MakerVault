@@ -188,9 +188,9 @@ def engine_operations(request):
     if cura_preview:
         if not request.user.is_superuser:
             return JsonResponse({"error": "Administrator access required."}, status=403)
-        if (action != "install" or digest != "0" * 64
+        if (action not in {"install", "update", "activate", "rollback"} or digest != "0" * 64
                 or not re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", version)):
-            return JsonResponse({"error": "Only exact official Cura preview downloads are available."}, status=400)
+            return JsonResponse({"error": "Only exact official Cura preview downloads and version selection are available."}, status=400)
     if action == "activate" and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,79}", version):
         return JsonResponse({"error": "Invalid installed-engine version."}, status=400)
     try:
@@ -214,6 +214,18 @@ def engine_operations(request):
             return JsonResponse({"error": "An engine update is already in progress."},
                                 status=409)
         try:
+            if cura_preview and action in {"activate", "rollback"}:
+                response = installer_request("POST", "/cura-preview-select", {"version": version})
+                selection = response["selection"]
+                if (response.get("engine") != "cura" or response.get("status") != "preview_only"
+                        or not isinstance(selection, dict)
+                        or selection.get("version") != version
+                        or selection.get("candidate_only") is not True
+                        or not isinstance(selection.get("source_receipt_sha256"), str)
+                        or not re.fullmatch(r"[a-f0-9]{64}", selection["source_receipt_sha256"])):
+                    raise ValueError("Unexpected Cura preview selection.")
+                return JsonResponse({"engine": "cura", "status": "preview_only",
+                                     "selection": selection})
             if cura_preview:
                 response = installer_request("POST", "/cura-preview-install", {"version": version})
             elif action == "rollback":
