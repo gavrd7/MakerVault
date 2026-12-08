@@ -41,6 +41,21 @@ def _locked_gate(version):
     return gate
 
 
+def cura_draft_runtime_available(job, cache):
+    """Best-effort display check; admission still rechecks under the gate."""
+    from .slicer_cura_preview_api import _approved_plate
+
+    key = (job.engine_version, job.printer_preset)
+    if key not in cache:
+        cache[key] = None
+        if not CuraRuntimeGate.objects.filter(version=key[0], removal_token__isnull=False).exists():
+            try:
+                cache[key], _ = _approved_plate(dict(version=key[0], machine=key[1]))
+            except (ValueError, OSError):
+                pass
+    return cache[key] == job.settings["cura_offline"]["receipt"]
+
+
 def admit_cura_job(job):
     """Call inside the same transaction that writes the job's queued state."""
     from .slicer_cura_preview_api import _approved_plate

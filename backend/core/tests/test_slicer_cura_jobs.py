@@ -162,6 +162,32 @@ class CuraJobTests(TestCase):
         self.assertEqual(row.settings["cura_offline"]["receipt"], RECEIPT)
         self.assertEqual(self.client.get(JOBS + job_id + "/").status_code, 200)
 
+    @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, BED))
+    def test_saved_draft_readiness_tracks_fence_and_exact_installed_receipt(self, plate):
+        for _ in range(2):
+            self.assertEqual(self.client.post(JOBS, self.payload(), content_type="application/json").status_code, 201)
+
+        def readiness():
+            return [job["can_slice"] for job in self.client.get(JOBS).json()["jobs"]]
+
+        plate.reset_mock()
+        self.assertEqual(readiness(), [True, True])
+        plate.assert_called_once()
+        gate = CuraRuntimeGate.objects.create(version=SELECTION["version"], removal_token=uuid.uuid4())
+        plate.reset_mock()
+        self.assertEqual(readiness(), [False, False])
+        plate.assert_not_called()
+        gate.delete()
+        plate.return_value = ("b" * 64, BED)
+        self.assertEqual(readiness(), [False, False])
+        draft = SliceJob.objects.first()
+        self.assertFalse(self.client.get(JOBS + str(draft.pk) + "/").json()["job"]["can_slice"])
+        plate.side_effect = ValueError("Removed")
+        self.assertEqual(readiness(), [False, False])
+        plate.side_effect = None
+        plate.return_value = (RECEIPT, BED)
+        self.assertEqual(readiness(), [True, True])
+
     @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, dict(BED, tools=2)))
     def test_dual_job_does_not_guess_tools_or_materials(self, plate):
         selection = dict(SELECTION, machine="ultimaker_s5", material_2=SELECTION["material"])

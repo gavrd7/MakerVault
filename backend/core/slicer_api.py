@@ -122,7 +122,7 @@ def _job_source_ids(job):
     return source_ids
 
 
-def serialise(job, installed=None, temp_assets=None, *, list_view=False):
+def serialise(job, installed=None, temp_assets=None, *, list_view=False, cura_availability=None):
     # The batch lookup is only used for the authenticated user's list view.
     # The single-job endpoint retains its owner-scoped database lookup.
     source_ids = _job_source_ids(job)
@@ -141,6 +141,9 @@ def serialise(job, installed=None, temp_assets=None, *, list_view=False):
     if job.status == "draft" and job.engine == "cura":
         try:
             can_slice = validate_scheduling(job, installed)
+            if can_slice and cura_availability is not None:
+                from .slicer_cura_runtime import cura_draft_runtime_available
+                can_slice = cura_draft_runtime_available(job, cura_availability)
         except (SlicerExecutionError, ValueError):
             pass
     elif (job.status == "draft" and installed
@@ -1419,9 +1422,12 @@ def jobs(request):
                 metadata__slicer_temporary=True
             )
         } if all_source_ids else {}
+        # Cache each receipt check only for this response, never across
+        # installation, removal or a later request.
+        cura_availability = {}
         return JsonResponse({
             "jobs": [serialise(job, installed, temp_assets=temporary_assets,
-                               list_view=True) for job in saved_jobs],
+                               list_view=True, cura_availability=cura_availability) for job in saved_jobs],
             "worker_configured": bool(installed),
             "can_cancel": request.user.has_perm("core.change_slicejob"),
             "can_delete": request.user.has_perm("core.delete_slicejob"),
@@ -1461,7 +1467,8 @@ def job_detail(request, job_id):
     if not job:
         return _error("Slice job not found.", 404)
     installed = verified_installation()
-    return JsonResponse({"job": serialise(job, installed), "execution_available": bool(installed)})
+    return JsonResponse({"job": serialise(job, installed, cura_availability={}),
+                         "execution_available": bool(installed)})
 
 
 def _profile_summary(profile):
