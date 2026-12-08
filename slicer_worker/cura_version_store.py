@@ -258,7 +258,7 @@ def read_cura_preview_selection(root):
         raise WorkerError("Invalid Cura preview selection.") from exc
 
 
-def retire_cura_version(root, version, expected_receipt):
+def retire_cura_version(root, version, expected_receipt, *, token=None):
     """Unpublish an exact runtime under the publication lock and exclusive lease.
 
     Internal primitive only. Caller must hold the durable application removal
@@ -278,7 +278,14 @@ def retire_cura_version(root, version, expected_receipt):
             if report["source_receipt_sha256"] != expected_receipt:
                 raise WorkerError("Cura removal receipt changed.")
             selection = read_cura_preview_selection(root)
-            quarantine = Path(tempfile.mkdtemp(prefix=".cura-retired-", dir=root))
+            if token is None:
+                quarantine = Path(tempfile.mkdtemp(prefix=".cura-retired-", dir=root))
+            else:
+                import uuid
+                if not isinstance(token, uuid.UUID):
+                    raise WorkerError("Invalid Cura removal token.")
+                quarantine = root / (".cura-retired-" + str(token))
+                quarantine.mkdir(mode=0o700)
             # Clear selection first so a crash cannot leave a selected missing
             # runtime. A failed rename restores the original selection.
             selected = selection is not None and selection["version"] == version
@@ -296,6 +303,11 @@ def retire_cura_version(root, version, expected_receipt):
                 if not any(quarantine.iterdir()):
                     quarantine.rmdir()
                 raise
+            directory_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
             return quarantine
 
 
