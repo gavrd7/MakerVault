@@ -643,17 +643,28 @@ qualification.
 
 ## Firmware-facing evidence and submission gate
 
-The signed native workflow checks two placed models on Ender-3 and S5
-(the S5 fixture includes a prime tower). It inspects actual outer-wall
+The signed native workflow checks two placed models on Ender-3, Ender-3 V2 Neo
+and S5 (the S5 fixture includes a prime tower). It inspects actual outer-wall
 deposition against the Cura mesh comments, expected model envelopes and
 tool identities. It also records the emitted flavour, target, native
 startup codes and Griffin tool identifiers, independent of the renderer.
 
-Ender-3 emits **Marlin** with `G28`; S5 emits **Griffin** with `G280`.
+The Ender fixtures emit **Marlin** with `G28`; S5 emits **Griffin** with `G280`.
 Each labels both meshes and deposits walls at their verified locations.
-Neither fixture emits firmware cancellation commands. The tested S5
+None of the fixtures emit firmware cancellation commands. The tested S5
 output declares both print-core names as `unknown` and omits material
-GUIDs. Treat these as findings for the exact signed profile/output, not
+GUIDs.
+
+The firmware report also separates executable startup and shutdown from
+the actual first and last positive-extrusion XY moves. Signed Cura 5.14.0
+Ender-3 and Ender-3 V2 Neo fixtures emit Marlin, home (`G28`) and positive
+heater waits before deposition. The S5 emits Griffin and its native `G280`,
+with waits for both tools and the bed. The last commanded bed and hot-end
+targets are zero on all three; the report tracks explicit tool addresses
+and tool changes, so a T0 command alone is not evidence that T1 was shut off.
+The Enders emit motor release after deposition; the S5 fixture does not.
+
+Treat these as findings for the exact signed profile/output, not
 a conclusion that the hardware, firmware or any adapter can (or cannot)
 run every Cura file. The native CuraEngine header uses
 [material GUID and print-core settings](https://github.com/Ultimaker/CuraEngine/blob/5.14.0/src/gcode_export/gcodeExport.cpp#L246-L255);

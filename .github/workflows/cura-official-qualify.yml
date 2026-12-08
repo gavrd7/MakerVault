@@ -248,7 +248,7 @@ jobs:
           timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
             scripts/check_cura_multimodel_preview.py --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-multimodel-preview.json
-      - name: Record firmware-facing evidence of signed Cura output (no printer traffic)
+      - name: Audit signed Cura firmware startup, toolpaths and shutdown (no printer traffic)
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
           PYTHONPATH: .

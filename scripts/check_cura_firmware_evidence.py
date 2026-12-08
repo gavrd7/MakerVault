@@ -22,6 +22,9 @@ CASES = {
     "creality_ender3": ("Marlin", "Creality Ender-3", "G28",
                         "quality/creality/base/base_global_super.inst.cfg",
                         "materials/eryone_pla.xml.fdm_material"),
+    "creality_ender3v2neo": ("Marlin", "Creality Ender-3 v2 Neo", "G28",
+                             "quality/creality/base/base_global_super.inst.cfg",
+                             "materials/eryone_pla.xml.fdm_material"),
     "ultimaker_s5": ("Griffin", "Ultimaker S5", "G280",
                     "quality/ultimaker_s5/um_s5_global_Normal_Quality.inst.cfg",
                     "materials/generic_pla.xml.fdm_material"),
@@ -31,18 +34,98 @@ _UNRESOLVED = re.compile(rb"[{}]|\[[A-Za-z_][A-Za-z0-9_]*\]|%[A-Za-z_][A-Za-z0-9
 _TOOL_IDENTITIES = re.compile(rb"^;EXTRUDER_TRAIN\.([01])\.(NOZZLE\.NAME|MATERIAL\.GUID):([^\r\n]+)$")
 
 
-def firmware_facts(raw):
+_TOOL_SELECT = re.compile(rb"T([0-9]{1,2})$")
+_HEATER_PARAMETER = re.compile(rb"([SRT])([-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))$")
+
+
+def _heater_target(parameters, command):
+    """Parse the finite, whitespace-delimited subset emitted by these fixtures."""
+    values = {}
+    for token in parameters:
+        match = _HEATER_PARAMETER.fullmatch(token)
+        if match is None or match[1] in values:
+            raise ValueError("Unreviewed Cura heater command parameters.")
+        values[match[1]] = float(match[2])
+    targets = [values[key] for key in (b"S", b"R") if key in values]
+    if (len(targets) != 1 or not 0 <= targets[0] <= 500
+            or (b"R" in values and command not in (b"M109", b"M190"))):
+        raise ValueError("Invalid Cura heater target in native fixture output.")
+    explicit = values.get(b"T")
+    if explicit is not None and (command in (b"M140", b"M190")
+                                 or not 0 <= explicit < 16 or not explicit.is_integer()):
+        raise ValueError("Invalid Cura heater tool in native fixture output.")
+    return int(explicit) if explicit is not None else None, targets[0]
+
+
+def _firmware_lifecycle(lines, deposition_span):
+    if len(deposition_span) != 2:
+        raise ValueError("No observed Cura extrusion for firmware lifecycle evidence.")
+    first, last = deposition_span
+    if not 1 <= first <= last <= len(lines):
+        raise ValueError("No observed Cura extrusion for firmware lifecycle evidence.")
+    active = 0
+    home_before_print, waits_by_tool = set(), set()
+    waits_for_bed = False
+    heat_by_tool, heat_for_bed = {}, None
+    final_fan_off = False
+    motor_release = False
+    post_print_bed_off = False
+    for number, line in enumerate(lines, 1):
+        fields = line.split(b";", 1)[0].strip().upper().split()
+        if not fields:
+            continue
+        command = fields[0]
+        if select := _TOOL_SELECT.fullmatch(command):
+            active = int(select[1])
+        if command in (b"G28", b"G280") and number < first:
+            home_before_print.add(command.decode("ascii"))
+        if command in (b"M104", b"M109", b"M140", b"M190"):
+            tool, target = _heater_target(fields[1:], command)
+            before_print = number < first and target > 0
+            if command in (b"M104", b"M109"):
+                tool = active if tool is None else tool
+                heat_by_tool[tool] = target
+                if before_print and command == b"M109":
+                    waits_by_tool.add(tool)
+            else:
+                heat_for_bed = target
+                waits_for_bed |= before_print and command == b"M190"
+                post_print_bed_off |= number > last and target == 0
+        if number > last:
+            if command == b"M107":
+                final_fan_off = True
+            if command == b"M106":
+                final_fan_off = len(fields) == 2 and fields[1] == b"S0"
+            motor_release |= command in (b"M18", b"M84")
+    return {
+        "first_xy_deposition_line": first, "last_xy_deposition_line": last,
+        "startup_before_deposition": sorted(home_before_print),
+        "positive_hotend_wait_tools_before_deposition": sorted(waits_by_tool),
+        "positive_bed_wait_before_deposition": waits_for_bed,
+        "last_commanded_hotend_targets_c": dict(sorted(heat_by_tool.items())),
+        "last_commanded_bed_target_c": heat_for_bed,
+        "bed_off_after_deposition": post_print_bed_off,
+        "fan_off_after_deposition": final_fan_off,
+        "motor_release_after_deposition": motor_release,
+    }
+
+
+def firmware_facts(raw, *, deposition_span=None):
     """Inventory the emitted dialect and cancellation evidence, not its safety."""
     flavours, targets, startup_codes = [], [], set()
     markers, identity = Counter(), {}
-    for raw_line in raw.splitlines():
+    lines = raw.splitlines()
+    for raw_line in lines:
         row = raw_line.strip()
         for prefix, output in ((b";FLAVOR:", flavours), (b";TARGET_MACHINE.NAME:", targets)):
             if row.startswith(prefix):
                 output.append(row[len(prefix):].strip().decode("ascii"))
         if match := _TOOL_IDENTITIES.fullmatch(row):
             tool, name, value = (group.decode("ascii") for group in match.groups())
-            identity.setdefault(tool, {})[name] = value
+            headers = identity.setdefault(tool, {})
+            if name in headers:
+                raise ValueError("Ambiguous Cura Griffin tool metadata.")
+            headers[name] = value
         code = row.split(b";", 1)[0].strip()
         if not code:
             continue
@@ -56,7 +139,8 @@ def firmware_facts(raw):
     if len(flavours) != 1 or len(targets) != 1:
         raise ValueError("Missing or ambiguous Cura firmware flavour or target.")
     return {"flavour": flavours[0], "target": targets[0], "startup_codes": sorted(startup_codes),
-            "firmware_cancellation_commands": dict(markers), "griffin_tool_headers": identity}
+            "firmware_cancellation_commands": dict(markers), "griffin_tool_headers": identity,
+            **({"lifecycle": _firmware_lifecycle(lines, deposition_span)} if deposition_span is not None else {})}
 
 
 def _slice(machine, plate, receipt, quality, material):
@@ -97,13 +181,23 @@ def _slice(machine, plate, receipt, quality, material):
             outside[name] += 1
         evidence[name] += 1
 
+    deposition_span = []
+
+    def observe_deposition(line_number):
+        if not deposition_span:
+            deposition_span.append(line_number)
+            deposition_span.append(line_number)
+        else:
+            deposition_span[1] = line_number
+
     with TemporaryDirectory(prefix="cura-firmware-fixture-") as tmp:
         path = Path(tmp) / "output.gcode"
         path.write_bytes(gcode)
-        inspect_cura_gcode_tools(path, _observe_object_wall=observe)
+        inspect_cura_gcode_tools(path, _observe_object_wall=observe, _observe_deposition_line=observe_deposition)
     assert set(evidence) == {"input", "model_1"} and min(evidence.values()) > 60
     assert not outside, outside
-    return {**firmware_facts(gcode), "outer_walls_by_native_mesh": dict(evidence),
+    return {**firmware_facts(gcode, deposition_span=deposition_span), "gcode_sha256": result["gcode_sha256"],
+            "outer_walls_by_native_mesh": dict(evidence),
             "includes_native_prime_tower": "prime_tower_evidence" in result}
 
 
@@ -118,6 +212,13 @@ def check(store):
             result = _slice(machine, plate, receipt, quality, material)
             assert (result["flavour"], result["target"], result["startup_codes"]) == (flavour, target, [start])
             assert not result["firmware_cancellation_commands"]
+            lifecycle = result["lifecycle"]
+            assert lifecycle["startup_before_deposition"] == [start], lifecycle
+            assert lifecycle["positive_hotend_wait_tools_before_deposition"] == list(range(plate.tools)), lifecycle
+            assert lifecycle["positive_bed_wait_before_deposition"], lifecycle
+            assert lifecycle["last_commanded_hotend_targets_c"] == dict.fromkeys(range(plate.tools), 0), lifecycle
+            assert lifecycle["last_commanded_bed_target_c"] == 0 and lifecycle["bed_off_after_deposition"], lifecycle
+            assert lifecycle["fan_off_after_deposition"], lifecycle
             if flavour == "Griffin":
                 assert result["includes_native_prime_tower"]
                 assert set(result["griffin_tool_headers"]) == {"0", "1"}
@@ -126,7 +227,8 @@ def check(store):
                     if row.get("NOZZLE.NAME") in (None, "unknown") or not row.get("MATERIAL.GUID")
                 ]
             evidence[machine] = result
-    return {"source_receipt_sha256": receipt, "printer_submission_verified": False, "profiles": evidence}
+    return {"engine_version": VERSION, "source_receipt_sha256": receipt,
+            "scope": "signed-software-fixture-only", "printer_submission_verified": False, "profiles": evidence}
 
 
 if __name__ == "__main__":

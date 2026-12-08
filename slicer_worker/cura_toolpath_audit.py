@@ -27,7 +27,7 @@ _MAX_TOOLS = 16
 
 
 def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _support_tool=None,
-                             _observe_object_wall=None):
+                             _observe_object_wall=None, _observe_deposition_line=None):
     """Report bounded per-tool deposition evidence, without running commands."""
     source = Path(path)
     if (source.is_symlink() or not source.is_file() or
@@ -47,7 +47,7 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _
         _observe_wall, _observe_tower, _support_tool, _observe_object_wall,
     ))
     with source.open("rb") as stream:
-        for line in stream:
+        for line_number, line in enumerate(stream, 1):
             if len(line) > _MAX_LINE or b"\x00" in line:
                 raise WorkerError("Malformed Cura native toolpath line.")
             if track_comments:
@@ -115,6 +115,8 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _
             last_e[active] = value if e_absolute else previous + value
             if delta <= 1e-8 or not any(abs(pos[axis] - old[axis]) > 1e-8 for axis in pos):
                 continue
+            if _observe_deposition_line is not None:
+                _observe_deposition_line(line_number)
             if _support_tool is not None and (feature == b"SUPPORT" or feature.startswith(b"SUPPORT-")):
                 if active != _support_tool:
                     raise WorkerError("Cura colour and support preview must deposit supports with T0.")
