@@ -20,7 +20,9 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
   const [resultContext, setResultContext] = useState(null);
   const [total, setTotal] = useState(0);
   const [nextPage, setNextPage] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const [searchBusy, setBusy] = useState(false);
+  const [inventoryBusy, setInventoryBusy] = useState(false);
+  const busy = searchBusy || inventoryBusy;
   const [error, setError] = useState("");
   const [selected, setSelected] = useState(null);
   const [missingTexture, setMissingTexture] = useState(false);
@@ -42,7 +44,13 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
   useEffect(() => {
     if (!open) return undefined;
     let active = true;
-    setBusy(true);
+    searchGeneration.current += 1;
+    setBusy(false);
+    setInventoryBusy(true);
+    setItems([]);
+    setResultContext(null);
+    setTotal(0);
+    setNextPage(null);
     apiFetch(BASE + "?action=versions")
       .then(result => {
         if (!active) return;
@@ -54,14 +62,18 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
         setError("");
       })
       .catch(() => {
-        if (active) setError("The verified Cura candidate catalogue is unavailable.");
+        if (active) {
+          setVersions([]);
+          setVersion("");
+          setError("The verified Cura candidate catalogue is unavailable.");
+        }
       })
-      .finally(() => { if (active) setBusy(false); });
-    return () => { active = false; };
+      .finally(() => { if (active) setInventoryBusy(false); });
+    return () => { active = false; searchGeneration.current += 1; };
   }, [open, refreshKey, preferredVersion]);
 
   const search = useCallback(async (requestedPage = 1, value = query) => {
-    if (!version || !KINDS.includes(kind)) return;
+    if (!version || inventoryBusy || !KINDS.includes(kind)) return;
     const generation = ++searchGeneration.current;
     setBusy(true);
     setError("");
@@ -90,7 +102,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
     } finally {
       if (generation === searchGeneration.current) setBusy(false);
     }
-  }, [kind, query, version]);
+  }, [kind, query, version, inventoryBusy]);
 
   useEffect(() => {
     searchGeneration.current += 1;
