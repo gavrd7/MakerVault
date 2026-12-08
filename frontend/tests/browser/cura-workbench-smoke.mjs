@@ -36,7 +36,7 @@ const job = {
   input_asset: {id: "mesh", name: "fixture.stl", filename: "fixture.stl", url: "/fixture.stl"},
   printer: {id: "printer", name: "Workbench test printer"},
   printer_preset: machine, process_preset: quality, filament_preset: material, nozzle_mm: "0.40",
-  settings: {workflow: "interactive", plate_objects: [model], plate_volumes: [cutter],
+  settings: {workflow: "interactive", plate_label: "Workbench plate", plate_objects: [model], plate_volumes: [cutter],
     save_gcode_to_library: true, cura_offline: {selection, receipt}},
 };
 const sample = ";FLAVOR:Marlin\n;LAYER:0\nG0 X10 Y10 Z0.2\nG1 X14 Y10 E1\n";
@@ -51,25 +51,36 @@ async function workbenchFlow(page, origin, live = false) {
   await page.goto(origin + "/tests/browser/cura-workbench.html");
   await page.getByText(/Cura plate loaded/).waitFor();
   assert.equal(await page.getByRole("button", {name: "Slice", exact: true}).isDisabled(), true);
-  await page.getByRole("button", {name: "Change profiles", exact: true}).click();
-  await page.getByRole("button", {name: "Browse official Cura candidate profiles"}).click();
-  await page.getByLabel("Qualified candidate version").selectOption(version);
-  const search = async (query) => {
-    if (live) await page.getByLabel("Search official resources").fill(query);
-    await page.getByRole("button", {name: "Search candidates"}).click();
+  const configure = async () => {
+    await page.getByRole("button", {name: "Change profiles", exact: true}).click();
+    await page.getByRole("button", {name: "Browse official Cura candidate profiles"}).click();
+    await page.getByLabel("Qualified candidate version").selectOption(version);
+    const search = async (query) => {
+      if (live) await page.getByLabel("Search official resources").fill(query);
+      await page.getByRole("button", {name: "Search candidates"}).click();
+    };
+    await search(machine);
+    await page.getByRole("button", {name: live ? "Creality Ender-3 / Ender-3 v2 · Creality3D" : "Ender-3 · Creality"}).click();
+    await page.getByLabel("Profile category").selectOption("instances");
+    await search(quality);
+    const pick = (resource, name) => (live
+      ? page.locator("li").filter({has: page.getByText(resource, {exact: true})})
+      : page).getByRole("button", {name}).click();
+    await pick(quality, "Use as preview quality");
+    await page.getByLabel("Profile category").selectOption("materials");
+    await search(material);
+    await pick(material, "Use as preview material");
+    await page.getByRole("button", {name: "Use Cura for prepared plate"}).click();
   };
-  await search(machine);
-  await page.getByRole("button", {name: live ? "Creality Ender-3 / Ender-3 v2 · Creality3D" : "Ender-3 · Creality"}).click();
-  await page.getByLabel("Profile category").selectOption("instances");
-  await search(quality);
-  const pick = (resource, name) => (live
-    ? page.locator("li").filter({has: page.getByText(resource, {exact: true})})
-    : page).getByRole("button", {name}).click();
-  await pick(quality, "Use as preview quality");
-  await page.getByLabel("Profile category").selectOption("materials");
-  await search(material);
-  await pick(material, "Use as preview material");
-  await page.getByRole("button", {name: "Use Cura for prepared plate"}).click();
+  await configure();
+  await page.getByRole("button", {name: "Save active Cura draft", exact: true}).click();
+  await page.getByRole("heading", {name: "Saved slicing drafts", exact: true}).waitFor();
+  await page.getByRole("dialog", {name: "Saved slicing drafts"}).getByText(/Active Cura plate saved as a private draft/).waitFor();
+  const saved = page.locator(".slicerSavedJobRow").filter({hasText: "Workbench plate:"}).first();
+  await saved.getByText("Configuration saved; not sliced", {exact: true}).waitFor();
+  await saved.getByRole("button", {name: "Edit draft", exact: true}).click();
+  await page.getByText(/Cura plate loaded/).first().waitFor();
+  await configure();
   await page.getByRole("button", {name: "Slice", exact: true}).click();
   await page.getByRole("heading", {name: "Sliced G-code preview"}).waitFor();
   await page.getByText(/Saved Cura slice for inspection/).waitFor();
@@ -97,6 +108,7 @@ async function exercise(browser, origin, viewport, mobile) {
     const errors = [];
     const surprises = [];
     let queued = false;
+    let drafts = 0;
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", async route => {
       const request = route.request();
@@ -130,13 +142,13 @@ async function exercise(browser, origin, viewport, mobile) {
       if (p === "/api/printing/slicer/official-cura-artwork/") return route.fulfill({status: 404, json: {}});
       if (p === "/api/printing/slicer/cura-preview/placement/" && method === "POST") {
         posts.push([p, request.postDataJSON()]);
-        return json({engine: "cura", machine, version, preview_only: true,
+        return json({engine: "cura", machine, version, preview_only: true, source_receipt: receipt,
           bed: {size_mm: [235, 235], height_mm: 250, center_origin: false, offline_queue_available: true,
             negative_cutter_limit: 2, infill_modifier: true, brush_modes: ["seam", "support"]}});
       }
       if (p === "/api/printing/slicer/jobs/" && method === "POST") {
         posts.push([p, request.postDataJSON()]);
-        return route.fulfill({status: 201, json: {job: {...job, id: "slice"}}});
+        return route.fulfill({status: 201, json: {job: {...job, id: ++drafts === 1 ? "saved-plate" : "slice"}}});
       }
       if (p === "/api/printing/slicer/jobs/slice/start/" && method === "POST") {
         posts.push([p, request.postDataJSON()]);
@@ -157,9 +169,13 @@ async function exercise(browser, origin, viewport, mobile) {
     await workbenchFlow(page, origin);
     assert.equal(seen.has("/api/files/gcode/gcode/inspect/"), true);
     assert.deepEqual(posts.map(([path]) => path), [
+      "/api/printing/slicer/cura-preview/placement/", "/api/printing/slicer/jobs/",
       "/api/printing/slicer/cura-preview/placement/", "/api/printing/slicer/jobs/", "/api/printing/slicer/jobs/slice/start/",
     ]);
     assert.deepEqual(posts[1][1].cura_selection, selection);
+    assert.equal(posts[1][1].source_receipt, receipt);
+    assert.equal(posts[1][1].plate_label, "Workbench plate");
+    assert.deepEqual(posts[3][1], posts[1][1]);
     assert.equal(posts[1][1].plate_objects[0].rotation_deg, model.rotation_deg);
     assert.deepEqual(posts[1][1].plate_volumes.map(x => x.id), [cutter.id]);
     assert.deepEqual(surprises, []);

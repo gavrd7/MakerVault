@@ -98,6 +98,13 @@ def _load_selection(value):
     return selection
 
 
+def _plate_label(value):
+    if (not isinstance(value, str) or not 1 <= len(value.strip()) <= 64
+            or any(ord(character) < 32 or ord(character) == 127 for character in value)):
+        raise ValueError("Build plate label must be 1–64 printable characters.")
+    return value.strip()
+
+
 def create_cura_draft(user, data):
     from .slicer_cura_preview_api import (
         _approved_plate, _check_cura_colour_brush_options, _ordered_tool_assignments,
@@ -107,14 +114,20 @@ def create_cura_draft(user, data):
     if not user.is_superuser or not cura_jobs_enabled():
         raise ValueError("Private Cura SliceJobs are not enabled for this account.")
     fields = {"engine", "printer_id", "cura_selection", "plate_objects"}
+    optional = {"plate_label", "source_receipt"}
     if (not isinstance(data, dict)
-            or set(data) not in (fields, fields | {"plate_volumes"}, fields | {"brush"},
+            or set(data) - optional not in (fields, fields | {"plate_volumes"}, fields | {"brush"},
                                  fields | {"brush", "plate_volumes"},
                                  fields | {"brush", "prime_tower"}, fields | {"tool_assignments"},
                                  fields | {"tool_assignments", "prime_tower"})
             or data["engine"] != "cura"
             or len(json.dumps(data, ensure_ascii=True)) > 16 * 1024):
         raise ValueError("Invalid Cura SliceJob configuration.")
+    label = _plate_label(data.get("plate_label", "Plate 1"))
+    expected_receipt = data.get("source_receipt")
+    if "source_receipt" in data and (
+            not isinstance(expected_receipt, str) or not SHA256.fullmatch(expected_receipt)):
+        raise ValueError("Choose the exact signed Cura source again.")
     selection = _load_selection(data["cura_selection"])
     try:
         printer_id = uuid.UUID(str(data["printer_id"]))
@@ -126,6 +139,8 @@ def create_cura_draft(user, data):
 
     rows = data["plate_objects"]
     receipt, bed = _approved_plate({key: selection[key] for key in ("version", "machine")})
+    if expected_receipt is not None and expected_receipt != receipt:
+        raise ValueError("The signed Cura source changed. Choose the version and profiles again.")
     dual = "material_2" in selection
     edited = "plate_volumes" in data
     painted = "brush" in data
@@ -177,6 +192,7 @@ def create_cura_draft(user, data):
         process_preset=selection["quality"][:200], filament_preset=selection["material"][:200],
         nozzle_mm=Decimal("0.40"), settings={
             "workflow": "interactive", "plate_objects": rows, "save_gcode_to_library": True,
+            "plate_label": label,
             **({"plate_volumes": volumes} if edited else {}),
             "cura_offline": {"scope": scope,
                              "selection": selection, "receipt": receipt,
@@ -210,7 +226,8 @@ def validate_cura_job(job):
                      (brush_fields, brush_fields | {"prime_tower"}) if painted else
                      (identity | {"volume_sha256"},) if edited else
                      (identity, identity | {"tools"}, identity | {"tools", "prime_tower"}))
-    if (set(settings) != (base | {"plate_volumes"} if edited else base)
+    _plate_label(settings.get("plate_label", "Plate 1"))
+    if (set(settings) - {"plate_label"} != (base | {"plate_volumes"} if edited else base)
             or settings["workflow"] != "interactive" or settings["save_gcode_to_library"] is not True
             or not isinstance(private, dict) or set(private) not in valid_private
             or (private["scope"] not in _BRUSH_VOLUME_SCOPES if mixed

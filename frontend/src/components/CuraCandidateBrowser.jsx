@@ -127,12 +127,13 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
         });
         if (result.engine !== "cura" || result.preview_only !== true
             || result.version !== version || result.machine !== selected.definition_id
+            || !/^[a-f0-9]{64}$/.test(result.source_receipt || "")
             || (result.bed?.tools ?? 1) !== (dual ? 2 : 1)
             || !Array.isArray(result.bed?.size_mm) || result.bed.size_mm.length !== 2) {
           throw new Error("Could not verify Cura’s build volume.");
         }
         if (!controller.signal.aborted) onConfigurePlate({
-          ...selection, bed: result.bed, printerLabel: selected.name,
+          ...selection, bed: result.bed, sourceReceipt: result.source_receipt, printerLabel: selected.name,
           qualityLabel: quality.name || quality.resource_path,
           materialLabel: material.name || material.resource_path,
           material2Label: dual ? material2.name || material2.resource_path : null,

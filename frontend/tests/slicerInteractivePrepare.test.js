@@ -16,7 +16,7 @@ test("setup is retained and a separate interactive Prepare workspace is availabl
   assert.match(workbench, /onClick=\{\(\) => saveDraft\("draft"\)\}/);
   assert.match(workbench, /editorOpen \? <SlicerPrepareWorkspace/);
   assert.match(workbench, /setEditorOpen\(true\)/);
-  assert.match(workbench, /onSaveDraft=\{\(\) => saveDraft\("draft"\)\}/);
+  assert.match(workbench, /onSaveDraft=\{curaRecipe \? \(\) => slicePreparedCura\(\{draftOnly: true\}\) : \(\) => saveDraft\("draft"\)\}/);
   assert.match(workbench, /onSlice=\{curaRecipe \? slicePreparedCura : \(\) => saveDraft\("slice"\)\}/);
   assert.doesNotMatch(workbench, /onSaveAndSlice=/);
 });

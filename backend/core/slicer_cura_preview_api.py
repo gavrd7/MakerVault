@@ -414,14 +414,15 @@ def cura_preview_placement(request):
         if not isinstance(values, dict) or set(values) != {"version", "machine"}:
             raise ValueError("Invalid Cura preview printer selection.")
         identity = preview_machine(values["version"], values["machine"])
-        _, bed = _approved_plate(identity)
+        receipt, bed = _approved_plate(identity)
     except (ValueError, OSError, TypeError, RecursionError):
         return JsonResponse({"error": "This signed Cura printer is not qualified for prepared-plate preview."}, status=422)
     from .slicer_cura_jobs import cura_queue_available
 
     if cura_queue_available(request.user, identity):
         bed = {**bed, "offline_queue_available": True}
-    response = JsonResponse({"preview_only": True, "engine": "cura", **identity, "bed": bed})
+    response = JsonResponse({"preview_only": True, "engine": "cura", **identity,
+                             "source_receipt": receipt, "bed": bed})
     response["Cache-Control"] = "no-store"
     return response
 

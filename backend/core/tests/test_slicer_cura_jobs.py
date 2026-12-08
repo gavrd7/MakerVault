@@ -112,6 +112,26 @@ class CuraJobTests(TestCase):
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, BED))
+    @patch("core.tasks.execute_slice_job_task.apply_async")
+    def test_named_active_draft_binds_browser_receipt_without_slicing(self, dispatch, plate):
+        for edits in ({"source_receipt": "b" * 64}, {"source_receipt": None},
+                      {"plate_label": " "}, {"plate_label": "bad\nlabel"}, {"plate_label": "x" * 65}):
+            with self.subTest(edits=edits):
+                response = self.client.post(JOBS, self.payload(**edits), content_type="application/json")
+                self.assertEqual(response.status_code, 400, response.content)
+        self.assertFalse(SliceJob.objects.exists())
+        response = self.client.post(JOBS, self.payload(plate_label="  Working plate  ", source_receipt=RECEIPT),
+                                    content_type="application/json")
+        self.assertEqual(response.status_code, 201, response.content)
+        saved = response.json()["job"]
+        self.assertEqual(saved["status"], "draft")
+        self.assertEqual(saved["settings"]["plate_label"], "Working plate")
+        self.assertEqual(saved["settings"]["cura_offline"]["receipt"], RECEIPT)
+        row = SliceJob.objects.get(pk=saved["id"])
+        self.assertIsNone(row.output_asset_id)
+        dispatch.assert_not_called()
+
+    @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, BED))
     def test_wrong_owner_or_edits_cannot_create_job(self, plate):
         transformed = dict(self.item(self.asset, 0), process_overrides={"wall_loops": 3})
         for changes in ({"printer_id": str(self.other_printer.pk)},

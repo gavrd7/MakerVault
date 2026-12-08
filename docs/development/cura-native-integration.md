@@ -788,13 +788,28 @@ and a new draft to slice. Keep all generated private Library files and saved
 preview metadata independently of the runtime. Removal of the selected preview
 version clears the default without choosing another version automatically.
 
+### Save and reopen the active Cura plate
+
+**Save active Cura draft** creates a new private owner-bound SliceJob with
+the active plate name, prepared models, and any supported brush and modifier
+settings. It does not enqueue a slice or run a printer command. The browser
+sends the receipt it received when configuring the plate; the app rejects a
+changed receipt instead of silently moving the draft to a replacement build.
+
+Reopen the draft and explicitly choose its signed Cura profiles again.
+Tool assignments restore by model instance, and saved paint routing and
+tower placement restore only on the matching signed recipe and applicable
+plate. Old drafts remain unchanged. This action saves only the active plate;
+saving or exporting an entire Cura project and slicing all plates remain
+separate work.
+
 ### Desktop and mobile Workbench browser smoke
 
 The loopback-only browser smoke runs the real Workbench and private Library
 components with fixed API fixtures, at desktop and mobile viewport sizes.
-It reopens a Cura draft, explicitly picks the signed version and profiles,
-uses **Slice** and the normal job/start flow, then reopens the result in the
-Library. It checks that model placement and modifier identity are transmitted,
+It configures a Cura plate, saves and reopens its named private draft without
+slicing, explicitly picks the signed version and profiles, uses **Slice**
+and the normal job/start flow, then reopens the result in the Library. It checks that model placement and modifier identity are transmitted,
 and that offline Cura results expose file actions but no printer controls.
 
 Run from the repository checkout with Node and Chromium available:

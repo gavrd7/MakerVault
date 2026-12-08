@@ -206,7 +206,7 @@ test("the Cura workspace shows the signed quality and routes profile changes to 
   assert.match(prepare, /curaPreviewMode.qualityLabel/);
   assert.match(browser, /qualityLabel: quality.name \|\| quality.resource_path/);
   assert.match(source, /onChangeProfiles=\{\(\) => setProfileModal\(curaRecipe \|\| form.engine === "cura" \? "engines" : "change"\)/);
-  assert.match(source, /if \(!unchangedPrinter\) \{\s*setCuraModelTools\(\{\}\);/);
+  assert.match(source, /if \(!unchangedPrinter\) \{\s*const restored = restoreCuraDraftOptions\(openedCuraDraft\.current, recipe, plateObjects\)/);
 });
 
 test("Cura can reuse the signed T0 material profile without losing T1", () => {

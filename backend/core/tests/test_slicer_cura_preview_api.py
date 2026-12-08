@@ -93,6 +93,8 @@ class CuraPreviewApiTests(TestCase):
         result = self.client.post(endpoint, identity, content_type="application/json")
         self.assertEqual(result.status_code, 200, result.content)
         self.assertEqual(result.json()["bed"]["exclusion_rects_mm"], bed["exclusion_rects_mm"])
+        self.assertEqual(result.json()["source_receipt"], "a" * 64)
+        self.assertEqual(result["Cache-Control"], "no-store")
         for invalid in ([[0, 0, 235, 236]], [[0, 0, True, 9]], [[0, 9, 235, 9]], [[0, 0, 1, 1]] * 33):
             bed["exclusion_rects_mm"] = invalid
             result = self.client.post(endpoint, identity, content_type="application/json")

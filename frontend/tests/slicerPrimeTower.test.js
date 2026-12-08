@@ -57,7 +57,7 @@ test("Cura uses the shared tower editor but keeps production placement untouched
   assert.match(workspace,/Prime tower \(Cura preview\)/);
   assert.match(workspace,/curaPreviewMode.towerEnabled && !primeTower/);
   assert.match(workbench,/curaTower\?\.enabled \? \{prime_tower: curaTower.position\}/);
-  assert.match(workbench,/setCuraTowers\(restoresBrush && savedBrush\.tower && recipe\.bed\.colour_tower\s*\? \{\[activePlateId\]: \{enabled: true, position: savedBrush\.tower\}\} : \{\}\)/);
+  assert.match(workbench,/setCuraTowers\(restored\.tower \? \{\[activePlateId\]: \{enabled: true, position: restored\.tower\}\} : \{\}\)/);
   const op=workbench.slice(workbench.indexOf("const setCuraTowerPosition"),workbench.indexOf("const setPrimeTower"));
   assert.doesNotMatch(op,/setProjectPlates/);
 });

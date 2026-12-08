@@ -63,7 +63,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             with native_transport(SELECTION) as (receipt, _bed, native_output):
                 created = self.client.post(JOBS, {
                     "engine": "cura", "printer_id": str(printer.pk), "cura_selection": SELECTION,
-                    "plate_objects": parts,
+                    "plate_objects": parts, "plate_label": "Workbench plate",
                 }, content_type="application/json")
                 self.assertEqual(created.status_code, 201, created.content)
                 draft = created.json()["job"]["id"]
@@ -91,6 +91,15 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 self.assertEqual(len(completed), 1)
                 job_id, outcome = completed[0]
                 self.assertEqual(outcome["status"], "completed", outcome)
+                drafts = SliceJob.objects.filter(owner=owner, status="draft")
+                self.assertEqual(drafts.count(), 2)
+                persisted = drafts.exclude(pk=draft).get()
+                self.assertEqual(persisted.settings["plate_label"], "Workbench plate")
+                self.assertEqual(persisted.settings["cura_offline"]["receipt"], receipt)
+                self.assertIsNone(persisted.output_asset_id)
+                self.assertEqual(persisted.settings["plate_objects"],
+                                 [dict(part, modifier_volumes=[]) for part in parts])
+                self.assertEqual(drafts.get(pk=draft).settings["plate_objects"], parts)
                 job = SliceJob.objects.get(pk=job_id, owner=owner)
                 self.assertNotEqual(str(job.pk), draft)
                 submitted = job.settings["plate_objects"]

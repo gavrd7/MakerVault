@@ -3100,6 +3100,10 @@ export default function SlicerPrepareWorkspace({
             Export Project (.3mf)
           </button>
         </>}
+        {curaPreviewMode?.queueAvailable && <button type="button"
+          disabled={busy || !activePlateReady || conflictsBlockSlice || objects.length > 12
+            || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)}
+          onClick={onSaveDraft} title="Save only this plate without starting Cura.">Save active Cura draft</button>}
         <div className="slicerSliceSplit">
           <button type="button" className="primary"
             disabled={curaPreviewMode ? !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
