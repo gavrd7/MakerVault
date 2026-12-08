@@ -162,6 +162,23 @@ class CuraPreviewApiTests(TestCase):
         self.assertEqual(self.client.post(self.endpoint, payload, content_type="application/json").status_code, 422)
         worker.assert_not_called()
 
+        bed["infill_modifier"] = True
+        density = dict(volume, kind="modifier", settings={"sparse_infill_density": 60})
+        infill = dict(self.plate_payload(model), infill_volume=density)
+        worker.return_value = {"segment_count": 2, "cura_infill_modifier_density": 60}
+        accepted = self.client.post(self.endpoint, infill, content_type="application/json")
+        self.assertEqual(accepted.status_code, 200, accepted.content)
+        self.assertEqual(accepted.json()["preview"]["cura_infill_modifier_density"], 60)
+        geometry, percent = worker.call_args.kwargs["infill"]
+        self.assertEqual((struct.unpack_from("<I", geometry, 80)[0], percent), (12, 60))
+        worker.reset_mock()
+        for settings in ({"wall_loops": 3}, {"sparse_infill_density": 0.02}, {"sparse_infill_density": 60, "wall_loops": 3}):
+            bad = dict(infill, infill_volume=dict(density, settings=settings))
+            self.assertEqual(self.client.post(self.endpoint, bad, content_type="application/json").status_code, 422)
+        bad = dict(infill, negative_volumes=[volume])
+        self.assertEqual(self.client.post(self.endpoint, bad, content_type="application/json").status_code, 400)
+        worker.assert_not_called()
+
     @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1"})
     @patch("core.slicer_cura_preview_api._preview_on_worker")
     @patch("core.slicer_cura_preview_api._approved_plate")

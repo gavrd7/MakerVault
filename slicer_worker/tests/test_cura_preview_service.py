@@ -170,6 +170,19 @@ class CuraPreviewTransportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             preview._decode(json.dumps(wire).encode(), 2 * len(STL) - 1)
 
+    def test_infill_preview_accepts_only_bounded_density_and_a_single_primitive(self):
+        wire = {key: value for key, value in WIRE.items() if key != "model"}
+        wire.update(scope=preview.INFILL_PLACED_SCOPE, models=[WIRE["model"]],
+                    infill={"model": WIRE["model"], "density": 60})
+        selection, _, models = preview._decode(json.dumps(wire).encode(), 2 * len(STL))
+        self.assertEqual((models, selection["_infill"]), ((STL,), (STL, 60)))
+        for percent in (True, None, 0.001, -1, 101, "50"):
+            invalid = dict(wire, infill=dict(wire["infill"], density=percent))
+            with self.subTest(percent=percent), self.assertRaises(ValueError):
+                preview._decode(json.dumps(invalid).encode(), 2 * len(STL))
+        with self.assertRaises(ValueError):
+            preview._decode(json.dumps(dict(wire, cutters=[WIRE["model"]])).encode(), 3 * len(STL))
+
     def test_tower_is_admitted_only_for_valid_prepared_dual_envelope(self):
         wire = {key: value for key, value in WIRE.items() if key != "model"}
         wire.update(scope=preview.DUAL_PLACED_SCOPE, models=[WIRE["model"]] * 2, tools=[0, 1],

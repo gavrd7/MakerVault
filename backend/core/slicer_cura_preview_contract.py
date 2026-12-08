@@ -13,6 +13,7 @@ PREVIEW_PATH = "/v1/cura-preview"
 PREVIEW_SCOPE = "cura-preview-v1"
 PLACED_SCOPE = "cura-placed-preview-v1"
 CUTTER_PLACED_SCOPE = "cura-negative-placed-preview-v1"
+INFILL_PLACED_SCOPE = "cura-infill-placed-preview-v1"
 DUAL_PLACED_SCOPE = "cura-dual-placed-preview-v1"
 PREVIEW_OPT_IN = "MAKERVAULT_CURA_PREVIEW_SLICING"
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -63,6 +64,12 @@ def dual_model_tools(value, *, model_count=None, require_both=False):
 CURA_TOWER_DIAMETER_MM = 20
 CURA_TOWER_BASE_RADIUS_MM = 10
 CURA_TOWER_FOOTPRINT_MM = CURA_TOWER_DIAMETER_MM + 2 * CURA_TOWER_BASE_RADIUS_MM
+
+
+def preview_infill_density(value):
+    if type(value) not in (int, float) or not (value == 0 or 1 <= value <= 100) or not math.isfinite(value):
+        raise ValueError("Cura modifier infill must be 0 percent or between 1 and 100 percent.")
+    return round(float(value), 4)
 
 
 def preview_tower_position(value):

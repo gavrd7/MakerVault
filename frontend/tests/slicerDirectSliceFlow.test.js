@@ -174,6 +174,7 @@ test("the opted-in Cura action uses the active prepared plate without creating a
   assert.match(scoped, /plate_objects: printableModels/);
   assert.match(scoped, /activePlate\?\.volumes/);
   assert.match(scoped, /negative_volumes: negativeVolumes/);
+  assert.match(scoped, /infill_volume: infillVolume/);
   assert.match(scoped, /negative_cutter_limit/);
   assert.doesNotMatch(scoped, /slicer\/jobs|onOpenGcode|output_asset/);
   assert.match(source, /curaRecipe \? \{size_mm: curaRecipe\.bed\.size_mm\}/);

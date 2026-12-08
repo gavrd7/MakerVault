@@ -132,7 +132,7 @@ def cura_offline_command(binary, workdir, resource_root, *,
                          settings=None, extra_models=(), extruder_count=1,
                          parent_hashes=None, extruder_settings=None,
                          loader_mode=None, library_hashes=None,
-                         mesh_settings=None, _preserve_placement=False, _first_tool=0):
+                         mesh_settings=None, _preserve_placement=False, _first_tool=0, _infill_region_density=None):
     """Prepare a single-model fixture command; does not execute anything.
 
     The expected hashes must originate from the installed, reviewed worker
@@ -247,6 +247,25 @@ def cura_offline_command(binary, workdir, resource_root, *,
         if not subtractive and sum(bool(overrides.get(key)) for key in (
                 "cutting_mesh", "infill_mesh", "anti_overhang_mesh")) > 1:
             raise WorkerError("Conflicting Cura native nonprinting mesh roles.")
+    if _infill_region_density is not None:
+        from backend.core.slicer_cura_preview_contract import preview_infill_density
+        density = preview_infill_density(_infill_region_density)
+        if not _preserve_placement or extruder_count != 1 or len(validated_models) != 1 or mesh_settings:
+            raise WorkerError("Cura infill modifiers require one separately scoped mesh.")
+        # Cura CLI does not run Uranium's formula for infill_line_distance.
+        # A reviewed 0.4 mm grid uses two lines per period. Zero walls and
+        # skin layers prevent the region from generating extra interior walls.
+        # At 100%, use adjacent lines at full width. Grid crossings count
+        # the same material twice and would not produce a solid raster.
+        full = density == 100
+        pattern = "lines" if full else "grid"
+        distance = 0.4 if full else round(80 / density, 6) if density else 0
+        infill_controls = ("infill_mesh=true", "wall_line_count=0", "top_layers=0", "bottom_layers=0",
+                           f"infill_pattern={pattern}", "infill_line_width=0.4",
+                           f"infill_sparse_density={density}", f"infill_line_distance={distance}")
+    else:
+        infill_controls = ()
+
     def append_mesh_scope(filename):
         if _preserve_placement:
             command.extend(("-s", "center_object=false",
@@ -262,6 +281,8 @@ def cura_offline_command(binary, workdir, resource_root, *,
     for candidate, extruder in validated_models:
         command.extend(("-e" + str(extruder), "-l", str(candidate)))
         append_mesh_scope(candidate.name)
+        for control in infill_controls:
+            command.extend(("-s", control))
     command.extend(("-o", str(workdir / "output.gcode")))
     return command
 
@@ -272,7 +293,7 @@ def run_cura_offline(binary, workdir, resource_root, *,
                      parent_hashes=None, extruder_settings=None,
                      loader_mode=None, library_hashes=None,
                      mesh_settings=None, _preserve_placement=False, _first_tool=0,
-                     timeout_seconds=DEFAULT_TIMEOUT_SECONDS):
+                     _infill_region_density=None, timeout_seconds=DEFAULT_TIMEOUT_SECONDS):
     """Run only a manually provisioned, pinned CuraEngine offline fixture.
 
     The normal MakerVault authenticated service deliberately does not expose
@@ -287,6 +308,7 @@ def run_cura_offline(binary, workdir, resource_root, *,
         parent_hashes=parent_hashes, extruder_settings=extruder_settings,
         loader_mode=loader_mode, library_hashes=library_hashes,
         mesh_settings=mesh_settings, _preserve_placement=_preserve_placement, _first_tool=_first_tool,
+        _infill_region_density=_infill_region_density,
     )
     scratch = Path(workdir)
     # Cura's native machine definitions inherit from definitions/, while

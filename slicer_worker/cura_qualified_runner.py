@@ -21,7 +21,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                prime_tower=None, prime_tower_xy=None,
                                timeout_seconds=300, quality_path=None,
                                material_paths=None, _preview_receipt=None, _placed_models=None, _placed_tools=None,
-                               _placed_tower=None, _placed_cutters=()):
+                               _placed_tower=None, _placed_cutters=(), _placed_infill=None):
     """Slice a candidate fixture only when the store passes source admission.
 
     The version is selected by exact installed identity, not a binary path,
@@ -54,18 +54,22 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     regions = tower_region = None
     if _placed_tower is not None and (_placed_models is None or extruder_count != 2):
         raise WorkerError("Cura preview prime towers require prepared dual-tool models.")
-    if _placed_cutters and (_placed_models is None or extruder_count != 1 or mesh_settings
-                            or _placed_tower is not None or prime_tower or supports or fuzzy_skin
-                            or adaptive_layers or (profile_binding and profile_binding.settings.get("support_enable"))):
-        raise WorkerError("Negative cutters require the qualified single-tool preview without other mesh effects.")
+    has_infill_modifier = _placed_infill is not None
+    has_volumes = bool(_placed_cutters) or has_infill_modifier
+    if has_volumes and (
+            (_placed_cutters and has_infill_modifier) or _placed_models is None or extruder_count != 1
+            or mesh_settings or _placed_tower is not None or prime_tower or supports or fuzzy_skin
+            or adaptive_layers or (profile_binding and profile_binding.settings.get("support_enable"))):
+        raise WorkerError("Cura modifiers require a qualified single-tool preview without mixed mesh effects.")
     if _placed_tools is not None and _placed_models is None:
         raise WorkerError("Native tool assignments require prepared Cura models.")
     if _placed_models is not None:
         from backend.core.slicer_cura_preview_contract import (
             MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES, MAX_PLATE_MODELS, dual_model_tools,
+            preview_infill_density,
         )
         from .cura_placed_plate import (
-            CuraCutterPlacementError, CuraPlacementError, check_cutter_overlap,
+            CuraVolumePlacementError, CuraPlacementError, check_volume_overlap,
             native_prime_tower, native_placed_stl, signed_cura_plate,
         )
         if (_preview_receipt is None or extruder_count not in (1, 2) or extra_models
@@ -97,6 +101,10 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 not plate.cutters_qualified or len(_placed_models) != 1
                 or not isinstance(_placed_cutters, tuple) or len(_placed_cutters) > MAX_CURA_CUTTERS):
             raise WorkerError("Cura negative cutters require one model on a qualified single-tool printer.")
+        if has_infill_modifier and (
+                not plate.infill_qualified or len(_placed_models) != 1
+                or not isinstance(_placed_infill, tuple) or len(_placed_infill) != 2):
+            raise WorkerError("Cura infill modifiers require one model on a qualified single-tool printer.")
         bounds, model_xyz = [], []
         scratch = Path(scratch_root)
         remaining = 100_000
@@ -104,7 +112,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         for index, raw in enumerate(_placed_models):
             transformed, faces = native_placed_stl(
                 plate, raw, remaining_faces=remaining, xy_bounds=bounds if dual else None,
-                xyz_bounds=model_xyz if _placed_cutters else None,
+                xyz_bounds=model_xyz if has_volumes else None,
             )
             remaining -= faces
             name = f"model_{index}.stl" if index else "input.stl"
@@ -119,25 +127,29 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             if _placed_tower is not None:
                 prime_tower_xy, tower_region = native_prime_tower(plate, _placed_tower, bounds)
                 prime_tower = True
-        if _placed_cutters:
+        if has_volumes:
             supports = False
             mesh_settings = {}
-            for index, raw in enumerate(_placed_cutters, start=len(_placed_models)):
+            raw_volumes = (_placed_infill[0],) if has_infill_modifier else _placed_cutters
+            if has_infill_modifier:
+                bound_options["_infill_region_density"] = preview_infill_density(_placed_infill[1])
+            for index, raw in enumerate(raw_volumes, start=len(_placed_models)):
                 xyz = []
                 try:
                     transformed, faces = native_placed_stl(
                         plate, raw, remaining_faces=min(remaining, MAX_CURA_CUTTER_FACES),
-                        xyz_bounds=xyz, cutter=True,
+                        xyz_bounds=xyz, nonprinting=True,
                     )
                 except CuraPlacementError as exc:
-                    raise CuraCutterPlacementError("The Cura cutter does not fit the signed bed.") from exc
-                check_cutter_overlap(xyz[0], model_xyz[0])
+                    raise CuraVolumePlacementError("The Cura volume does not fit the signed bed.") from exc
+                check_volume_overlap(xyz[0], model_xyz[0], infill=has_infill_modifier)
                 remaining -= faces
                 name = f"model_{index}.stl"
                 with (scratch / name).open("xb") as output:
                     output.write(transformed)
                 trailing.append((name, 0))
-                mesh_settings[name] = {"cutting_mesh": True, "anti_overhang_mesh": True}
+                if not has_infill_modifier:
+                    mesh_settings[name] = {"cutting_mesh": True, "anti_overhang_mesh": True}
         extra_models = tuple(trailing)
         bound_options["_preserve_placement"] = True
     report = run_staged_acceptance(
@@ -162,7 +174,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             or report.get("candidate_only") is not True):
         raise WorkerError("Installed Cura candidate did not complete normally.")
     evidence = {}
-    if _placed_cutters:
+    if has_volumes:
         from .cura_toolpath_audit import inspect_cura_gcode_tools
         walls = 0
 
@@ -174,8 +186,11 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
 
         result = inspect_cura_gcode_tools(Path(scratch_root) / "output.gcode", _observe_wall=count_wall)
         if walls < 3 or set(result["deposition_moves"]) != {0}:
-            raise CuraCutterPlacementError("No printable model walls remain after applying the Cura cutters.")
-        evidence["negative_cutter_count"] = len(_placed_cutters)
+            raise CuraVolumePlacementError("No printable model walls remain after applying the Cura volume.")
+        if _placed_cutters:
+            evidence["negative_cutter_count"] = len(_placed_cutters)
+        if has_infill_modifier:
+            evidence["infill_modifier_density"] = bound_options["_infill_region_density"]
     if regions is not None:
         from .cura_toolpath_audit import audit_cura_placed_tool_walls
         evidence["placed_tool_evidence"] = audit_cura_placed_tool_walls(

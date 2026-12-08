@@ -41,13 +41,15 @@ class CuraPlate:
     tool_offsets: tuple = ()
     tower_qualified: bool = False
     cutters_qualified: bool = False
+    infill_qualified: bool = False
 
     def public(self):
         return {"size_mm": [self.width, self.depth], "height_mm": self.height,
                 "center_origin": self.centre_origin,
                 **({"tools": self.tools} if self.tools == 2 else {}),
                 **({"tower_width_mm": CURA_TOWER_FOOTPRINT_MM} if self.tower_qualified else {}),
-                **({"negative_cutter_limit": MAX_CURA_CUTTERS} if self.cutters_qualified else {})}
+                **({"negative_cutter_limit": MAX_CURA_CUTTERS} if self.cutters_qualified else {}),
+                **({"infill_modifier": True} if self.infill_qualified else {})}
 
 
 def _areas(value, width, depth):
@@ -76,6 +78,12 @@ _DUAL_NATIVE_PREVIEW = {
     for machine in ("ultimaker_s3", "ultimaker_s5", "ultimaker_s7", "ultimaker_s8", "ultimaker3", "ultimaker3_extended")
 }
 _NEGATIVE_NATIVE_PREVIEW = {
+    ("5.14.0", machine): _CURA_514_SHA256
+    for machine in ("creality_ender3", "creality_ender3v2neo")
+}
+
+
+_INFILL_NATIVE_PREVIEW = {
     ("5.14.0", machine): _CURA_514_SHA256
     for machine in ("creality_ender3", "creality_ender3v2neo")
 }
@@ -115,6 +123,9 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
         cutters_qualified = tool_count == 1 and _matches_appimage(
             runtime, receipt, _NEGATIVE_NATIVE_PREVIEW.get((version, machine)),
         )
+        infill_qualified = tool_count == 1 and _matches_appimage(
+            runtime, receipt, _INFILL_NATIVE_PREVIEW.get((version, machine)),
+        )
         values = _effective_properties(definitions, {}, _GEOMETRY_KEYS)
         if values.get("machine_shape") != "rectangular":
             raise WorkerError("Prepared-plate preview requires a verified rectangular Cura bed.")
@@ -153,11 +164,11 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
     except (CuraDefinitionError, json.JSONDecodeError, OSError, KeyError, TypeError, OverflowError, RecursionError) as exc:
         raise WorkerError("Cura’s signed build volume could not be resolved.") from exc
     return CuraPlate(width, depth, height, centre_origin, exclusions, tool_count,
-                     offsets, tower_qualified, cutters_qualified)
+                     offsets, tower_qualified, cutters_qualified, infill_qualified)
 
 
 def native_placed_stl(plate, raw, *, remaining_faces=_MAX_FACES, xy_bounds=None,
-                      xyz_bounds=None, cutter=False):
+                      xyz_bounds=None, nonprinting=False):
     """Validate each baked object separately, then convert corner to Cura XY."""
     if not isinstance(raw, bytes) or len(raw) < 84:
         raise WorkerError("Cura needs prepared binary STL geometry.")
@@ -184,7 +195,7 @@ def native_placed_stl(plate, raw, *, remaining_faces=_MAX_FACES, xy_bounds=None,
             values[i] -= plate.width / 2
             values[i + 1] -= plate.depth / 2
         result.extend(_FACET.pack(*values))
-    if not cutter and abs(lower[2]) > _TOLERANCE:
+    if not nonprinting and abs(lower[2]) > _TOLERANCE:
         raise CuraPlacementError("Elevated objects are not supported by Cura prepared-plate preview.")
     for minx, miny, maxx, maxy in plate.exclusions:
         if lower[0] < maxx and upper[0] > minx and lower[1] < maxy and upper[1] > miny:
@@ -199,18 +210,18 @@ def native_placed_stl(plate, raw, *, remaining_faces=_MAX_FACES, xy_bounds=None,
     return bytes(result), faces
 
 
-class CuraCutterPlacementError(CuraPlacementError):
-    """A cutter does not overlap the printable model within the signed bed."""
+class CuraVolumePlacementError(CuraPlacementError):
+    """A volume does not overlap the printable model within the signed bed."""
 
 
-def check_cutter_overlap(cutter, model):
+def check_volume_overlap(cutter, model, *, infill=False):
     lo, hi = cutter
     low, high = model
     if not all(min(hi[i], high[i]) - max(lo[i], low[i]) > _TOLERANCE for i in range(3)):
-        raise CuraCutterPlacementError("The Cura cutter must overlap the printable model.")
-    if all(lo[i] <= low[i] + _TOLERANCE and hi[i] >= high[i] - _TOLERANCE for i in range(3)):
+        raise CuraVolumePlacementError("The Cura volume must overlap the printable model.")
+    if not infill and all(lo[i] <= low[i] + _TOLERANCE and hi[i] >= high[i] - _TOLERANCE for i in range(3)):
         # This pinches off the unsafe no-op/empty case for first qualification.
-        raise CuraCutterPlacementError("The cutter envelope covers the entire printable model.")
+        raise CuraVolumePlacementError("The cutter envelope covers the entire printable model.")
 
 
 class CuraTowerPlacementError(CuraPlacementError):

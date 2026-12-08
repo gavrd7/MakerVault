@@ -10,13 +10,13 @@ import tempfile
 
 from backend.core.slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_REQUEST_BYTES,
-    CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES,
+    CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES,
     PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256,
-    dual_model_tools, preview_selection, preview_tower_position,
+    dual_model_tools, preview_infill_density, preview_selection, preview_tower_position,
 )
 
 from .combined_service import WORKER_UID
-from .cura_placed_plate import CuraCutterPlacementError, CuraPlacementError, CuraTowerPlacementError
+from .cura_placed_plate import CuraVolumePlacementError, CuraPlacementError, CuraTowerPlacementError
 from .cura_qualified_runner import run_qualified_cura_offline
 from .engine_registry import ENGINE_STORE
 from .resource_budget import gcode_output_budget, model_input_budget
@@ -41,13 +41,16 @@ def _decode(raw, model_limit):
     scope = request.get("scope")
     dual = scope == DUAL_PLACED_SCOPE
     negative = scope == CUTTER_PLACED_SCOPE
-    placed = scope in (PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE)
+    infill = scope == INFILL_PLACED_SCOPE
+    placed = scope in (PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE, INFILL_PLACED_SCOPE)
     fields = {"models", "material_2", "tools"} if dual else {"models"} if placed else {"model"}
     if negative:
         fields.add("cutters")
+    if infill:
+        fields.add("infill")
     if dual and "prime_tower" in request:
         fields.add("prime_tower")
-    if (scope not in (PREVIEW_SCOPE, PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE)
+    if (scope not in (PREVIEW_SCOPE, PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE, INFILL_PLACED_SCOPE)
             or set(request) != common | fields or (dual and request["material_2"] is None)):
         raise ValueError("Invalid Cura preview request scope.")
     selection = preview_selection(*(request[key] for key in ("version", "machine", "quality", "material")),
@@ -64,13 +67,19 @@ def _decode(raw, model_limit):
         )
         if "prime_tower" in request:
             selection["prime_tower"] = preview_tower_position(request["prime_tower"])
-    cutters = request["cutters"] if negative else []
-    if negative and (len(models) != 1 or not isinstance(cutters, list)
-                     or not 1 <= len(cutters) <= MAX_CURA_CUTTERS):
+    volumes = request["cutters"] if negative else []
+    if negative and (len(models) != 1 or not isinstance(volumes, list)
+                     or not 1 <= len(volumes) <= MAX_CURA_CUTTERS):
         raise ValueError("Cura negative preview requires one model and a bounded cutter list.")
+    if infill:
+        region = request["infill"]
+        if len(models) != 1 or not isinstance(region, dict) or set(region) != {"model", "density"}:
+            raise ValueError("Cura infill preview requires one model and one modifier.")
+        density = preview_infill_density(region["density"])
+        volumes.append(region["model"])
     decoded = []
     remaining = model_limit
-    for index, model in enumerate([*models, *cutters]):
+    for index, model in enumerate([*models, *volumes]):
         limit = min(remaining, 84 + 50 * MAX_CURA_CUTTER_FACES) if index >= len(models) else remaining
         if not isinstance(model, str) or not 0 < len(model) <= 4 * ((limit + 2) // 3):
             raise ValueError("Invalid or oversized Cura preview model.")
@@ -84,6 +93,8 @@ def _decode(raw, model_limit):
         decoded.append(stl)
     if negative:
         selection["_cutters"] = tuple(decoded[len(models):])
+    if infill:
+        selection["_infill"] = (decoded[-1], density)
     return selection, receipt, tuple(decoded[:len(models)]) if placed else decoded[0]
 
 
@@ -93,7 +104,8 @@ def _slice(selection, receipt, stl):
     placed = isinstance(stl, tuple)
     dual = "tools" in selection
     cutters = selection.get("_cutters", ())
-    selection = {key: value for key, value in selection.items() if key != "_cutters"}
+    infill = selection.get("_infill")
+    selection = {key: value for key, value in selection.items() if key not in ("_cutters", "_infill")}
     if dual and not placed:
         raise WorkerError("Dual-tool Cura preview requires a prepared plate.")
     materials = {0: selection["material"]}
@@ -116,6 +128,7 @@ def _slice(selection, receipt, stl):
             **({"_placed_tower": selection["prime_tower"]} if "prime_tower" in selection else {}),
             **({"_placed_models": stl} if placed else {}),
             **({"_placed_cutters": cutters} if cutters else {}),
+            **({"_placed_infill": infill} if infill is not None else {}),
         )
         path = workdir / "output.gcode"
         if path.is_symlink() or not path.is_file():
@@ -127,9 +140,10 @@ def _slice(selection, receipt, stl):
                 or report["source_receipt_sha256"] != receipt or report["candidate_only"] is not True):
             raise WorkerError("Cura preview output exceeded its budget or lost source provenance.")
         return {
-            "scope": (CUTTER_PLACED_SCOPE if cutters else DUAL_PLACED_SCOPE if dual
-                      else PLACED_SCOPE if placed else PREVIEW_SCOPE),
+            "scope": (CUTTER_PLACED_SCOPE if cutters else INFILL_PLACED_SCOPE if infill is not None
+                      else DUAL_PLACED_SCOPE if dual else PLACED_SCOPE if placed else PREVIEW_SCOPE),
             **({"negative_cutter_count": report["negative_cutter_count"]} if cutters else {}),
+            **({"infill_modifier_density": report["infill_modifier_density"]} if infill is not None else {}),
             **({key: report[key] for key in ("placed_tool_evidence", "placed_tool_offsets")} if dual else {}),
             **({"prime_tower_evidence": report["prime_tower_evidence"]} if "prime_tower" in selection else {}),
             "preview_only": True, "engine": "cura",
@@ -168,8 +182,8 @@ def serve_cura_preview(handler, slot):
             raise ValueError("Incomplete Cura preview request.")
         selection, receipt, stl = _decode(raw, model_limit)
         return handler._json(200, _slice(selection, receipt, stl))
-    except CuraCutterPlacementError as exc:
-        return handler._json(422, {"reason": "cura-negative-placement", "message": str(exc)})
+    except CuraVolumePlacementError as exc:
+        return handler._json(422, {"reason": "cura-volume-placement", "message": str(exc)})
     except CuraTowerPlacementError:
         return handler._json(422, {"reason": "cura-tower-placement"})
     except CuraPlacementError:

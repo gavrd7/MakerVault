@@ -11,7 +11,7 @@ from backend.core.slicer_cura_negative import cura_cutter_stls
 from backend.core.slicer_placed_stl import build_placed_stl
 from backend.core.slicer_preview import generated_preview
 from slicer_worker import combined_service, cura_preview_service as worker
-from slicer_worker.cura_placed_plate import CuraCutterPlacementError, signed_cura_plate
+from slicer_worker.cura_placed_plate import CuraVolumePlacementError, signed_cura_plate
 from slicer_worker.cura_version_store import read_qualified_cura_version
 
 VERSION = "5.14.0"
@@ -122,7 +122,7 @@ def check_machine(runtime, receipt, machine):
                        for x, y in ((row[0], row[1]), (row[2], row[3]))), row
     try:
         run([_volume("box", 55, 0)])
-    except CuraCutterPlacementError:
+    except CuraVolumePlacementError:
         report["detached_cutter"] = "rejected"
     else:
         raise AssertionError("A detached cutter was accepted.")

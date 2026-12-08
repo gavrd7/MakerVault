@@ -427,7 +427,7 @@ one printable STL. Add them through **Add negative volume** in Prepare, then
 position them in the model and use **Slice Cura preview**. The signed-bed
 check rejects cutters that miss the printable model, extend beyond the
 build volume, overlap excluded bed regions, or cover the entire model envelope.
-Positive settings modifiers, other cutter shapes, affected multi-model
+Wall-count modifiers, unqualified cutter shapes, affected multi-model
 plates and mixed painting/supports are not admitted on this path.
 
 Do not map a negative volume to `cutting_mesh` alone. In [CuraEngine 5.14.0's
@@ -443,6 +443,20 @@ preview, comparing layer deposition in rotated box and cylinder voids
 against a baseline, both singly and together. It checks that deposition
 remains above, below and outside each intended cut and that detached
 volumes are rejected. This is staging-only evidence, not print admission.
+
+### Regional infill modifier in prepared Cura previews
+
+The same signed Ender-3 and Ender-3 V2 Neo profiles support one independent
+box modifier with only a **Sparse infill density** override, on a single
+printable STL with no other volume. The preview admits zero or 1–100 percent.
+CuraEngine CLI needs explicit line spacing; the worker uses the signed
+0.4 mm line width with two line families for grid and a single full-width
+raster at 100%. The infill region does not introduce model walls or skin.
+Wall-count modifiers and mixes with cutters or painting remain gated.
+
+`scripts/check_cura_positive_modifier.py` verifies the signed worker preview
+at 0, 10, 60 and 100 percent on both profiles. It compares the whole outer
+and inner wall geometry and checks deposition in unchanged XY and Z control regions.
 
 ### Native brush-paint transport evidence
 

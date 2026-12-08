@@ -246,6 +246,22 @@ class CuraRunnerTests(unittest.TestCase):
         self.assertNotIn("cutting_mesh=true", argv[:idx])
         self.assertEqual(argv[idx + 9:idx + 13], ["-s", "anti_overhang_mesh=true", "-s", "cutting_mesh=true"])
 
+    def test_native_infill_region_emits_fixed_spacing_in_only_the_modifier_scope(self):
+        (self.scratch / "model_1.stl").write_bytes(_single_triangle())
+        for percent, pattern, distance in ((0, "grid", "0"), (60, "grid", "1.333333"), (100, "lines", "0.4")):
+            argv = self._command(
+                _preserve_placement=True, extra_models=(("model_1.stl", 0),),
+                _infill_region_density=percent,
+            )
+            idx = argv.index(str(self.scratch / "model_1.stl"))
+            self.assertNotIn("infill_mesh=true", argv[:idx])
+            self.assertIn("infill_mesh=true", argv[idx:])
+            self.assertIn("wall_line_count=0", argv[idx:])
+            self.assertIn("top_layers=0", argv[idx:])
+            self.assertIn("bottom_layers=0", argv[idx:])
+            self.assertIn(f"infill_pattern={pattern}", argv[idx:])
+            self.assertIn(f"infill_line_distance={distance}", argv[idx:])
+
     def test_invalid_native_mesh_modifier_inputs_rejected(self):
         (self.scratch / "model_1.stl").write_bytes(_single_triangle())
         for modifiers in (

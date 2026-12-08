@@ -1107,17 +1107,22 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       setError("Cura preview supports one to twelve saved STL models on the active plate.");
       return;
     }
-    const negativeVolumes = activePlate?.volumes || [];
-    if (negativeVolumes.length && (!curaRecipe.bed.negative_cutter_limit || plateObjects.length !== 1 ||
-        negativeVolumes.length > curaRecipe.bed.negative_cutter_limit || negativeVolumes.some(volume =>
-          volume.kind !== "negative" || !["box", "cylinder"].includes(volume.shape)))) {
-      setError("Cura preview supports up to two box or cylinder negative cutters on one model with a qualified printer.");
+    const volumes = activePlate?.volumes || [];
+    const negativeVolumes = volumes.filter(volume => volume.kind === "negative");
+    const infillVolume = volumes.length === 1 && volumes[0].kind === "modifier" ? volumes[0] : null;
+    const validCutters = curaRecipe.bed.negative_cutter_limit &&
+      negativeVolumes.length === volumes.length && negativeVolumes.length <= curaRecipe.bed.negative_cutter_limit &&
+      negativeVolumes.every(volume => ["box", "cylinder"].includes(volume.shape));
+    const validInfill = curaRecipe.bed.infill_modifier && infillVolume?.shape === "box" &&
+      Object.keys(infillVolume.settings || {}).join() === "sparse_infill_density";
+    if (volumes.length && (plateObjects.length !== 1 || !(validCutters || validInfill))) {
+      setError("On qualified Cura printers, use one model with up to two box or cylinder negative cutters, or one box with only a sparse infill density override.");
       return;
     }
     if (flushSettings ||
         plateObjects.some(item => Number(item.z_mm || 0) !== 0 || item.paint_asset_id ||
           item.modifier_volumes?.some(volume => volume.coordinate_space !== "world" ||
-            !negativeVolumes.some(cutter => cutter.id === volume.id)) ||
+            !volumes.some(region => region.id === volume.id)) ||
           Object.keys(item.process_overrides || {}).length ||
           ["colour_paint", "support_paint", "seam_paint", "fuzzy_skin_paint", "variable_layer_profile"].some(key =>
             item[key]?.regions?.length || Object.keys(item[key]?.faces || {}).length || item[key]?.bands?.length))) {
@@ -1146,11 +1151,12 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setBusy(true);
     try {
       const {version, machine, quality, material, material_2} = curaRecipe;
-      const printableModels = negativeVolumes.length
+      const printableModels = volumes.length
         ? plateObjects.map(({modifier_volumes, ...model}) => model) : plateObjects;
       const result = await apiFetch("/api/printing/slicer/cura-preview/", {
         method: "POST", body: {version, machine, quality, material, plate_objects: printableModels,
           ...(negativeVolumes.length ? {negative_volumes: negativeVolumes} : {}),
+          ...(infillVolume ? {infill_volume: infillVolume} : {}),
           ...(dual ? {material_2, tool_assignments: assignments} : {}),
           ...(curaTower?.enabled ? {prime_tower: curaTower.position} : {})},
       });
@@ -2472,6 +2478,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         Verified model-wall deposition: {curaPreview.cura_tool_evidence.map((row, index) =>
           "Model " + (index + 1) + ": T" + row.tool + " (" + row.outer_wall_moves + " moves)").join(" · ")}.
         Use the Logical filament / tool view to inspect each tool’s paths.
+      </p>}
+      {typeof curaPreview.cura_infill_modifier_density === "number" && <p role="status">
+        Regional sparse infill: {curaPreview.cura_infill_modifier_density}%.
       </p>}
       {curaPreview.cura_negative_cutter_count > 0 && <p role="status">
         Negative cutters applied: {curaPreview.cura_negative_cutter_count}.
