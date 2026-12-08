@@ -161,6 +161,7 @@ def prepare_multimaterial_plate(
     objects_with_stl, *, bed_width, bed_depth, printer_id, owner_id,
     engine, engine_version, topology, tool_bindings, native_filament_profiles,
     resolver=resolved_native_profile, maximum_tools=MAX_NATIVE_TOOLS,
+    bed_origin=(0, 0), excluded_rects=(),
 ):
     """Prepare a native multi-filament 3MF and ordered palette for offline review.
 
@@ -207,6 +208,8 @@ def prepare_multimaterial_plate(
         objects_with_stl, bed_width=bed_width, bed_depth=bed_depth,
         native_tool_indices=result["native_tool_indices"],
         native_colour_tools=colour_tools,
+        **({"bed_origin": bed_origin, "excluded_rects": excluded_rects}
+           if builder is build_plate_3mf and (bed_origin != (0, 0) or excluded_rects) else {}),
     )
     return {
         "model_3mf": project,

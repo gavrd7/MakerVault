@@ -664,3 +664,10 @@ jobs:
             if [ "$paint" = facets ]; then extra+=(--painted); fi
             docker run --rm --network none --read-only               --cap-drop ALL --pids-limit 128 --cpus 2 --memory 3g               --security-opt no-new-privileges:true               --tmpfs /tmp:rw,nosuid,size=1g,mode=1777               --mount type=bind,src=/tmp/bambu-verified-profiles,dst=/fixtures,readonly               --mount type=bind,src="$GITHUB_WORKSPACE/scripts",dst=/opt/makervault-slicer/scripts,readonly               --entrypoint python3 makervault-bambu-combined-candidate:ci               -c 'from slicer_worker.combined_service import block_worker_outbound_connections; from scripts.probe_bambu_multicolour import main; block_worker_outbound_connections(); raise SystemExit(main())'               --binary /opt/bambu-candidate/squashfs-root/AppRun               --profiles /fixtures --timeout 180 "${extra[@]}"
           done
+      - name: Verify rotated Bambu models with logical tool 1 first
+        env:
+          PYTHONPATH: backend:.
+        run: |
+          python3 scripts/check_bambu_multifilament_placement.py \
+            --binary /tmp/bambu-appimage-acceptance/squashfs-root/AppRun \
+            --profiles /tmp/bambu-verified-profiles

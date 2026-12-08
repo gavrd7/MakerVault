@@ -291,7 +291,9 @@ class SnapmakerMappingTests(SimpleTestCase):
                         machine, process, b'{"type":"filament"}')
 
     @patch("core.slicer_execution.trusted_plate_dimensions", return_value=(220, 220))
-    def test_workbench_admits_ordinary_single_filament_plate_edits(self, _dimensions):
+    @patch("core.slicer_bed_dimensions.resolved_native_profile", return_value=(
+        b'{"printable_area":["0.5x1","270.5x1","270.5x271","0.5x271"]}'))
+    def test_workbench_admits_ordinary_single_filament_plate_edits(self, _resolved, _dimensions):
         from core.slicer_execution import _validate_plate_execution
         plate = [
             {"instance_id": "a", "asset_id": "source-a", "x_mm": -35,
@@ -305,7 +307,8 @@ class SnapmakerMappingTests(SimpleTestCase):
         ]
         job = SimpleNamespace(
             engine="snapmakerorca", engine_version="2.4.1",
-            printer_profile_id="native-u1", printer_profile=SimpleNamespace(),
+            printer_profile_id="native-u1",
+            printer_profile=SimpleNamespace(engine="snapmakerorca", kind="printer"),
             printer_id="printer-u1", filament_profile_id="native-pla",
             settings={"plate_objects": plate},
         )
@@ -459,9 +462,10 @@ class SnapmakerMappingTests(SimpleTestCase):
 
     @patch("core.slicer_execution.plan_native_multimaterial")
     @patch("core.slicer_execution.resolved_native_profile")
+    @patch("core.slicer_execution.independent_plate_geometry", return_value=(270, 270, (0.5, 1), ()))
     @patch("core.slicer_execution.trusted_plate_dimensions", return_value=(220, 220))
     def test_multi_tool_admission_follows_native_profile_count_not_bay_number(
-            self, _dimensions, native, routing):
+            self, _dimensions, _independent, native, routing):
         from core.slicer_execution import _validate_plate_execution, SlicerExecutionError
         native.return_value = b'{"name":"Snapmaker U1 (0.4 nozzle)","nozzle_diameter":["0.4","0.4","0.4","0.4"],"single_extruder_multi_material":"0"}'
         objects = [{

@@ -80,3 +80,100 @@ class CrealityPlainPlateTests(SimpleTestCase):
         output = build_creality_single_filament_plate(
             models, bed_width=260, bed_depth=260)
         self.assertEqual(inspect_stl(output)["triangles"], 20 * 12)
+
+
+class CrealityPlainNativeProjectTests(SimpleTestCase):
+    def make_project(self):
+        from core.slicer_creality_plate import build_creality_plain_native_project
+        return build_creality_plain_native_project(
+            [(item(x_mm=-50, y_mm=18), cube(12)), (item(y_mm=-50, rotation_deg=35), cube(14)),
+             (item(x_mm=51, y_mm=-32), cube(8))],
+            printer=b'{"type":"machine","name":"K2","gcode_flavor":"klipper","nozzle_diameter":["0.4"],"printable_area":"0x0,260x0,260x260,0x260"}',
+            process=b'{"type":"process","name":"Quality","wall_loops":"4","gcode_label_objects":"0","exclude_object":"0","curr_bed_type":"Textured PEI Plate"}',
+            filament=b'{"type":"filament","name":"job PLA","filament_colour":["#123456"],"nozzle_temperature":["215"]}',
+            version="7.3.2", bed_width=260, bed_depth=260)
+
+    def test_independent_baked_objects_use_one_filament_and_keep_effective_profiles(self):
+        import io
+        import json
+        import zipfile
+        from defusedxml import ElementTree as ET
+        from core.slicer_plate_3mf import NS
+        from slicer_worker.creality_project_validation import validate_creality_project
+
+        raw = self.make_project()
+        self.assertTrue(validate_creality_project(raw, native_tool_count=1, expected_version="7.3.2"))
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            mesh = ET.fromstring(archive.read("3D/3dmodel.model"))
+            instances = mesh.findall(f"./{{{NS}}}build/{{{NS}}}item")
+            self.assertEqual([node.get("objectid") for node in instances], ["1", "2", "3"])
+            self.assertEqual({node.get("transform") for node in instances},
+                             {"1 0 0 0 1 0 0 0 1 0 0 0"})
+            config = json.loads(archive.read("Metadata/project_settings.config"))
+        self.assertEqual(config["filament_settings_id"], ["job PLA"])
+        self.assertEqual(config["filament_map"], ["1"])
+        self.assertEqual(config["nozzle_temperature"], ["215"])
+        self.assertEqual(config["filament_colour"], ["#123456"])
+        self.assertEqual(config["wall_loops"], "4")
+        self.assertEqual(config["curr_bed_type"], "Textured PEI Plate")
+        self.assertEqual(config["exclude_object"], "1")
+        self.assertEqual(config["gcode_label_objects"], "1")
+        self.assertIn("wall_loops", config["different_settings_to_system"][0].split(";"))
+
+    def test_plain_worker_contract_rejects_wrong_version_multi_tool_and_modifiers(self):
+        import base64
+        import uuid
+        from slicer_worker.service import _decode_payload
+        from slicer_worker.runner import WorkerError
+
+        encoded = lambda blob: base64.b64encode(blob).decode("ascii")
+        payload = {
+            "job_id": str(uuid.uuid4()), "engine": "crealityprint", "engine_version": "7.3.2",
+            "model_format": "3mf", "creality_native_project": "plain-v1",
+            "model": encoded(self.make_project()), "printer_profile": encoded(b"{}"),
+            "process_profile": encoded(b"{}"), "filament_profile": encoded(b"{}"),
+        }
+        self.assertEqual(_decode_payload(payload)["creality_native_project"], "plain-v1")
+        for changes in (
+            {"engine_version": "7.3.1"}, {"engine_version": "9.0"},
+            {"creality_native_project": True}, {"engine": "orcaslicer"},
+            {"filament_profiles": [payload["filament_profile"]] * 2},
+            {"native_modifier_project": True},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(WorkerError):
+                _decode_payload({**payload, **changes})
+
+    def test_archive_tampering_cannot_change_instance_placement_or_material(self):
+        import io
+        import zipfile
+        from slicer_worker.creality_project_validation import validate_creality_project
+        from slicer_worker.runner import WorkerError
+
+        changes = (
+            ("3D/3dmodel.model", b'transform="1 0 0 0 1 0 0 0 1 0 0 0"',
+             b'transform="1 0 0 0 1 0 0 0 1 50 0 0"'),
+            ("Metadata/model_settings.config", b'key="extruder" value="1"', b'key="extruder" value="2"'),
+        )
+        raw = self.make_project()
+        for path, old, new in changes:
+            out = io.BytesIO()
+            with zipfile.ZipFile(io.BytesIO(raw)) as original, zipfile.ZipFile(out, "w") as altered:
+                for name in original.namelist():
+                    data = original.read(name)
+                    if name == path:
+                        self.assertIn(old, data)
+                        data = data.replace(old, new, 1)
+                    altered.writestr(name, data)
+            with self.subTest(path=path), self.assertRaises(WorkerError):
+                validate_creality_project(out.getvalue(), native_tool_count=1)
+
+    def test_exclusion_audit_rejects_merged_missing_and_incomplete_objects(self):
+        from core.slicer_creality_plate import audit_creality_plain_object_labels
+        one = b" NAME=Model_1_id_0_copy_0\n"
+        two = b" NAME=Model_2_id_1_copy_0\n"
+        define, start, end = (b"EXCLUDE_OBJECT_" + cmd for cmd in (b"DEFINE", b"START", b"END"))
+        valid = define + one + define + two + start + two + end + two + start + one + end + one
+        audit_creality_plain_object_labels(valid, expected=2)
+        for bad in (valid.replace(two, one), valid[:-len(end + one)], define + one + start + one + end + one):
+            with self.subTest(bad=bad), self.assertRaises(SlicerProfileError):
+                audit_creality_plain_object_labels(bad, expected=2)

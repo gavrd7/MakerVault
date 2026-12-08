@@ -103,7 +103,8 @@ def expanded_tool_filaments(filaments):
 NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
 
 
-def pack_anycubic_project(source, printer, process, filaments, *, version, semantic_research=False, modifier_research=False, region_seam_research=False, flush_matrix_research=False, modifier_colour_research=False, painted_negative_probe=False):
+def pack_anycubic_project(source, printer, process, filaments, *, version, semantic_research=False, modifier_research=False, region_seam_research=False, flush_matrix_research=False, modifier_colour_research=False, painted_negative_probe=False,
+                          independent_objects=None):
     """Convert a validated common mesh project for a qualified native version.
     Never accepts a vendor archive or arbitrary project settings.
     """
@@ -124,7 +125,8 @@ def pack_anycubic_project(source, printer, process, filaments, *, version, seman
             allow_painted_negative_probe=painted_negative_probe)
     else:
         validate_worker_3mf(source, native_tool_count=len(filaments) if len(filaments)>1 else None,
-                            allow_anycubic_semantics=semantic_research)
+                            allow_anycubic_semantics=semantic_research,
+                            independent_objects=independent_objects)
     settings = native_project_settings(printer, process, filaments, version=version)
     if flush_matrix_research:
         # Diagnostic only: compare process-only with project-settings matrix
