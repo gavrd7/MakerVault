@@ -3,6 +3,7 @@ import {apiFetch} from "../api";
 import {GitHubTokenSettings} from "./GitHubTokenSettings";
 import {SlicerEngineLogo} from "./SlicerEngineChoices";
 import CuraCandidateBrowser from "./CuraCandidateBrowser";
+import {isQualifiedCuraVersion} from "./curaVersionSelection";
 
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);
 
@@ -85,7 +86,7 @@ function CuraPreviewDownload({available, disabled, onRequest, installedVersions 
   const [loading, setLoading] = useState(false);
   const [catalogueError, setCatalogueError] = useState("");
   const valid = /^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$/.test(version);
-  const alreadyQualified = installedVersions.some(row => row.version === version && row.status === "baseline_qualified" && row.candidate_only === true);
+  const alreadyQualified = isQualifiedCuraVersion(installedVersions, version);
   async function loadReleases() {
     setLoading(true);
     setCatalogueError("");
