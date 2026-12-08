@@ -670,14 +670,25 @@ def _decode_payload(payload):
             raise WorkerError("Unsupported native Elegoo combined colour/support contract.")
         files["elegoo_colour_support_project"] = True
     if "creality_native_project" in payload:
-        if (payload["creality_native_project"] is not True or
-                payload["engine"] != "crealityprint" or model_format != "3mf" or
-                len(files.get("filament_profiles", [])) != 2 or
-                "creality_model_stls" in payload or "creality_tool_ids" in payload):
+        from .creality_project_validation import (
+            PLAIN_CONTRACT, PLAIN_VERSIONS, validate_creality_project,
+        )
+        mode = payload["creality_native_project"]
+        plain = mode == PLAIN_CONTRACT
+        if (payload["engine"] != "crealityprint" or model_format != "3mf"
+                or "native_modifier_project" in payload
+                or "creality_model_stls" in payload or "creality_tool_ids" in payload
+                or (plain and (payload["engine_version"] not in PLAIN_VERSIONS
+                               or "filament_profiles" in payload))
+                or (not plain and (mode is not True
+                                   or len(files.get("filament_profiles", [])) != 2))):
             raise WorkerError("Invalid Creality project slicing contract.")
-        from .creality_project_validation import validate_creality_project
-        validate_creality_project(files["model"], native_tool_count=2)
-        files["creality_native_project"] = True
+        if plain:
+            validate_creality_project(files["model"], native_tool_count=1,
+                                      expected_version=payload["engine_version"])
+        else:
+            validate_creality_project(files["model"], native_tool_count=2)
+        files["creality_native_project"] = mode
     elif model_format == "3mf" and payload["engine"] == "prusaslicer":
         if not (files.get("prusa_offline_mmu") or files.get("prusa_offline_xl") or files.get("prusa_offline_colour") or
                 files.get("prusa_offline_xl_colour") or
@@ -870,7 +881,9 @@ class Handler(BaseHTTPRequestHandler):
                     for index, native in enumerate(files["filament_profiles"]):
                         (workdir / ("filament-" + str(index) + ".json")).write_bytes(native)
                 if files.get("creality_native_project"):
-                    (workdir / "creality-native-project.marker").write_text("v1")
+                    mode = files["creality_native_project"]
+                    (workdir / "creality-native-project.marker").write_text(
+                        "v1" if mode is True else mode)
                 if files.get("native_modifier_project"):
                     (workdir / "native-modifier-project.marker").write_text("v1")
                 if (files.get("anycubic_painted_modifier_research") or

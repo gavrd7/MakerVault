@@ -1221,6 +1221,7 @@ def process_queued_job(job_id):
         slot_colours = None
         prusa_placed_stl = False
         creality_placed_stl = False
+        creality_plain_plate = False
         orca_streamed_plate = False
         is_multi_test = (job.settings or {}).get("multi_material_test") is True
         plate = (job.settings or {}).get("plate_objects")
@@ -1369,18 +1370,10 @@ def process_queued_job(job_id):
                 logger.info("Slicing job %s: using direct validated STL path", job.pk)
             elif (job.engine == "crealityprint" and
                   _plate_builder(source_models) is build_compound_plate_3mf):
-                # The Creality 7.3.1 CLI's generic core-3MF plus externally
-                # loaded filament preset fails native validation (exit 205).
-                # Keep existing single-STL, native-modifier and CFS paths
-                # unchanged. For ordinary one-filament multi-model plates,
-                # bake validated geometry and invoke the proven STL CLI path.
-                stage = "baking verified Creality single-filament plate geometry"
-                from .slicer_creality_plate import build_creality_single_filament_plate
-                width, depth = trusted_plate_dimensions(job.printer_profile)
-                model = build_creality_single_filament_plate(
-                    source_models, bed_width=width, bed_depth=depth)
-                model_format = "stl"
-                creality_placed_stl = True
+                # Package this plate after resolving the job's effective
+                # profiles. The native project loader preserves placement;
+                # the STL CLI arranger can move or rotate the combined mesh.
+                creality_plain_plate = True
             elif job.engine == "prusaslicer":
                 stage = "baking verified native Prusa single-material plate geometry"
                 from .slicer_prusa_plate import build_prusa_placed_stl
@@ -1785,6 +1778,30 @@ def process_queued_job(job_id):
                             "Elegoo four-colour variable layers require Prime tower to be disabled in Process settings.")
             except (ValueError, TypeError, SlicerProfileError) as exc:
                 raise SlicerExecutionError(str(exc)) from exc
+        if creality_plain_plate:
+            stage = "assembling a positioned Creality single-material project"
+            width, depth = trusted_plate_dimensions(job.printer_profile)
+            native_machine = json.loads(profiles[0])
+            if native_machine.get("gcode_flavor") == "klipper":
+                if job.engine_version not in {"7.3.1", "7.3.2"}:
+                    raise SlicerExecutionError(
+                        "Placed Creality Klipper plates need Creality Print 7.3.1 or 7.3.2. "
+                        "Other versions have not passed placement verification.")
+                from .slicer_creality_plate import build_creality_plain_native_project
+                model = build_creality_plain_native_project(
+                    source_models, printer=profiles[0], process=profiles[2],
+                    filament=profiles[1], version=job.engine_version,
+                    bed_width=width, bed_depth=depth)
+                model_format = "3mf"
+            else:
+                # Non-Klipper firmware uses different object-exclusion
+                # commands; leave its existing route outside this hotfix.
+                stage = "baking verified Creality single-filament plate geometry"
+                from .slicer_creality_plate import build_creality_single_filament_plate
+                model = build_creality_single_filament_plate(
+                    source_models, bed_width=width, bed_depth=depth)
+                creality_placed_stl = True
+                creality_plain_plate = False
         if has_native_modifiers and job.engine == "crealityprint":
             # Preserve the proven native 7.3.1 external-component project
             # structure without ever treating modifier meshes as printables.
@@ -1908,8 +1925,8 @@ def process_queued_job(job_id):
             model_format=model_format,
             filament_profiles=(material_result["filament_profiles"]
                                if material_result is not None else None),
-            creality_native_project=(material_result is not None and
-                                     job.engine == "crealityprint"),
+            creality_native_project=("plain-v1" if creality_plain_plate else
+                                     material_result is not None and job.engine == "crealityprint"),
             native_modifier_project=has_native_modifiers and not snapmaker_painted and job.engine != "prusaslicer",
             anycubic_native_project=(job.engine == "anycubicslicernext" and model_format == "3mf"),
             anycubic_painted_region_project=anycubic_painted_region,
@@ -1932,6 +1949,10 @@ def process_queued_job(job_id):
             **({"elegoo_multi_semantic_project": True} if elegoo_multi_semantic else {}),
             **({"prusa_placed_stl": True} if prusa_placed_stl else {}),
         )
+        if creality_plain_plate:
+            stage = "verifying individual Creality exclusion controls"
+            from .slicer_creality_plate import audit_creality_plain_object_labels
+            audit_creality_plain_object_labels(output, expected=len(source_models))
         if material_result is not None:
             stage = "auditing multi-material tool selections and extrusion"
             try:
@@ -2302,7 +2323,10 @@ def process_queued_job(job_id):
         # Unrecognised errors still use a generic status; the real traceback
         # remains in MakerVault's application logs, not worker logs.
         diagnostic = None
-        if stage == "assembling the build plate 3MF" and isinstance(exc, SlicerProfileError):
+        if (stage in ("assembling the build plate 3MF",
+                      "assembling a positioned Creality single-material project",
+                      "verifying individual Creality exclusion controls")
+                and isinstance(exc, (SlicerProfileError, SlicerExecutionError))):
             diagnostic = str(exc)[:180]
         elif (stage == "building self-contained Creality native 3MF project"
               and isinstance(exc, SlicerProfileError)
@@ -2330,7 +2354,9 @@ def process_queued_job(job_id):
                 row.status = "failed"
                 row.message = (
                     ("Build-plate preparation failed: " + diagnostic)
-                    if diagnostic and stage == "assembling the build plate 3MF"
+                    if diagnostic and stage in ("assembling the build plate 3MF",
+                                                 "assembling a positioned Creality single-material project",
+                                                 "verifying individual Creality exclusion controls")
                     else ("Creality native project: " + diagnostic)
                     if diagnostic and stage == "building self-contained Creality native 3MF project"
                     else ("Native profile compatibility: " + diagnostic)

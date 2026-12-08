@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Preserve the Workbench positions and individual printer exclusion controls on newly sliced single-material Creality Klipper plates. Verified offline on Creality Print 7.3.1 and 7.3.2 with K1 and K2 profiles. Re-slice affected plates; existing G-code is unchanged.
+
 ## v1.7.8 — Slicer filament and bed preview hotfix
 
 - Preserve the selected filament colour in newly generated G-code metadata and print previews, including the Creality K2 case where black CR-ABS appeared orange. Thumbnail-only overrides do not change the filament used for print matching; existing G-code is not rewritten.

@@ -447,12 +447,15 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
             raise SlicerWorkerError("Unsupported native Elegoo combined colour/support transport.")
         payload["elegoo_colour_support_project"] = True
     if creality_native_project:
-        if (creality_native_project is not True or engine != "crealityprint"
-                or model_format != "3mf" or creality_model_stls is not None
-                or creality_tool_ids is not None or
-                filament_profiles is None or len(filament_profiles) != 2):
+        plain = creality_native_project == "plain-v1"
+        if (engine != "crealityprint" or model_format != "3mf"
+                or native_modifier_project or creality_model_stls is not None
+                or creality_tool_ids is not None
+                or (plain and (version not in {"7.3.1", "7.3.2"} or filament_profiles is not None))
+                or (not plain and (creality_native_project is not True
+                                   or filament_profiles is None or len(filament_profiles) != 2))):
             raise SlicerWorkerError("Invalid Creality self-contained project contract.")
-        payload["creality_native_project"] = True
+        payload["creality_native_project"] = creality_native_project
     if creality_model_stls is not None:
         if (engine != "crealityprint" or model_format != "stl" or
                 filament_profiles is None or not isinstance(creality_model_stls, (list, tuple))

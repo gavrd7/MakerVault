@@ -144,7 +144,7 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
         from .modifier_3mf_validation import validate_modifier_fixture_3mf
         return validate_modifier_fixture_3mf(data, allow_base_seam=snapmaker_single_material)
     if native_tool_count is not None and (isinstance(native_tool_count, bool) or
-            not isinstance(native_tool_count, int) or not 2 <= native_tool_count <= 16):
+            not isinstance(native_tool_count, int) or not 1 <= native_tool_count <= 16):
         raise WorkerError("Invalid native filament tool count.")
     # These extensions apply only to Creality's reviewed single-object CFS
     # project. The ordinary Orca validator remains fail-closed.
@@ -341,7 +341,7 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                 # One unsplit TriangleSelector leaf per generated triangle.
                 # No arbitrary nibble streams or unverified colour→tool
                 # remapping are permitted. The server clips exact polygons.
-                if native_tool_count is None or (paint_attrs and not combined):
+                if native_tool_count is None or native_tool_count == 1 or (paint_attrs and not combined):
                     raise WorkerError("Colour painting requires verified native multi-tool slicing.")
                 native_states = ("4", "8") + tuple(
                     format(tool - 2, "X") + "C" for tool in range(2, native_tool_count))
@@ -451,7 +451,7 @@ def validate_worker_3mf(data, *, native_tool_count=None, allow_creality_combined
                 raise WorkerError("Unknown native 3MF metadata.")
         if native_tool_count is not None:
             mapped = {value - 1 for value in mapped_extruders.values()}
-            if set(mapped_extruders) != ids or len(mapped | painted_native_tools) < 2:
+            if set(mapped_extruders) != ids or len(mapped | painted_native_tools) < min(2, native_tool_count):
                 raise WorkerError(
                     "Every native object must select a tool and two native tools must be used.")
         if len(plate_nodes) != 1 or manifest_root[-1] is not plate_nodes[0]:

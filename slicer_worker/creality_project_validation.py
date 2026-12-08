@@ -23,9 +23,15 @@ BLOCKED = {"post_process", "post_process_script", "post_process_scripts",
            "print_host", "print_host_webui", "printhost_apikey"}
 
 
-def validate_creality_project(data, *, native_tool_count=2):
+PLAIN_CONTRACT = "plain-v1"
+PLAIN_VERSIONS = frozenset({"7.3.1", "7.3.2"})
+IDENTITY = "1 0 0 0 1 0 0 0 1 0 0 0"
+
+
+def validate_creality_project(data, *, native_tool_count=2, expected_version=None):
     if not isinstance(data, bytes) or len(data) > model_input_budget():
         raise WorkerError("Invalid Creality native project size.")
+    plain = native_tool_count == 1
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             parts = archive.infolist()
@@ -59,7 +65,14 @@ def validate_creality_project(data, *, native_tool_count=2):
             # actual per-triangle native paint selectors.
             object_count = len(model_root.findall(
                 "./" + ns + "resources/" + ns + "object"))
-            if object_count not in (1, 2):
+            if plain:
+                build = model_root.findall("./" + ns + "build/" + ns + "item")
+                if (not 1 <= object_count <= 200 or len(build) != object_count
+                        or {item.get("objectid") for item in build} != {str(i + 1) for i in range(object_count)}
+                        or any(item.get("transform") != IDENTITY for item in build)
+                        or LAYER_RANGES in archive.namelist()):
+                    raise WorkerError("Creality plain plate geometry must have separate baked object placements.")
+            elif object_count not in (1, 2):
                 raise WorkerError("Creality CFS project needs one painted or two plain objects.")
             generator = [
                 entry.text or "" for entry in model_root.findall(ns + "metadata")
@@ -75,10 +88,26 @@ def validate_creality_project(data, *, native_tool_count=2):
                     not isinstance(project.get("version"), str) or
                     not project["version"].startswith("7.3.")):
                 raise WorkerError("Creality native project settings are invalid.")
-            if any(key.lower() in BLOCKED for key in project):
+            extra_blocked = {"post_processing", "post_processing_scripts",
+                             "printhost_password", "printhost_authorization_type",
+                             "printer_agent", "printhost_ssl_ignore_revoke"} if plain else set()
+            if any(key.lower() in BLOCKED | extra_blocked for key in project):
                 raise WorkerError("Creality native project contains blocked settings.")
             names = project.get("filament_settings_id")
-            if not isinstance(names, list) or len(names) not in (native_tool_count, 4) or any(
+            if plain and (project["version"] not in PLAIN_VERSIONS
+                          or (expected_version is not None and project["version"] != expected_version)
+                          or identity.get("AppVersion") != project["version"]
+                          or generator != ["Creality_Print V" + project["version"]]
+                          or project.get("gcode_flavor") != "klipper"
+                          or project.get("exclude_object") != "1"
+                          or project.get("gcode_label_objects") != "1"
+                          or project.get("enable_prime_tower") != "0"
+                          or project.get("filament_map") != ["1"]
+                          or not isinstance(project.get("nozzle_diameter"), list)
+                          or len(project["nozzle_diameter"]) != 1):
+                raise WorkerError("Invalid single-material Creality placement settings.")
+            counts = (1,) if plain else (native_tool_count, 4)
+            if not isinstance(names, list) or len(names) not in counts or any(
                     not isinstance(name, str) or not 0 < len(name) <= 256 for name in names):
                 raise WorkerError("Creality native project filament palette is incomplete.")
             # A four-bay K2 palette may have only two model-assigned tools.
@@ -112,6 +141,12 @@ def validate_creality_project(data, *, native_tool_count=2):
                           if row.get("key") == "extruder"]
                 if len(values) != 1:
                     raise WorkerError("Missing Creality object material assignment.")
+                if plain and (values[0].get("value") != "1"
+                        or [(row.tag, row.get("key"), row.get("value")) for row in record
+                            if row.tag != "part"] != [
+                            ("metadata", "extruder", "1"),
+                            ("metadata", "name", "Model " + record.get("id", ""))]):
+                    raise WorkerError("Invalid plain Creality object metadata.")
                 ET.SubElement(clone, "metadata", dict(values[0].attrib))
                 parts = record.findall("part")
                 if len(parts) > 1 or (parts and
@@ -121,6 +156,10 @@ def validate_creality_project(data, *, native_tool_count=2):
                 if parts and any(row.get("key") not in ("name", "matrix")
                                  for row in parts[0].findall("metadata")):
                     raise WorkerError("Unsupported native model-part metadata.")
+                if plain and (len(parts) != 1 or [row.attrib for row in parts[0]] != [
+                        {"key": "name", "value": "Model " + record.get("id", "")},
+                        {"key": "matrix", "value": "1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"}]):
+                    raise WorkerError("Creality plain plate cannot transform model parts.")
             plate = plates[0]
             clean_plate = ET.SubElement(clean, "plate")
             for row in plate:
@@ -153,7 +192,7 @@ def validate_creality_project(data, *, native_tool_count=2):
             # Painting extensions require a SINGLE object. The plain
             # two-object/two-tool fixture must use strict per-object
             # assignments, not the combined-paint single-mesh validator.
-            allow_creality_combined_paint=object_count == 1,
+            allow_creality_combined_paint=not plain and object_count == 1,
             allow_creality_layer_ranges=LAYER_RANGES in archive.namelist(),
         )
     except WorkerError:
