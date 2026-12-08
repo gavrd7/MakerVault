@@ -16,6 +16,10 @@ MAX_CURA_BRUSH_UV = 4 + 24 * 100_000
 MAX_CURA_BRUSH_PNG = 2 * 1024 * 1024
 MAX_CURA_CUTTERS = 2
 MAX_CURA_CUTTER_FACES = 96
+# At most two closed stock primitives; the shared torus has 32 x 16 quads.
+MAX_CURA_ROUNDED_CUTTER_FACES = 1024
+CURA_BASE_CUTTER_SHAPES = ("box", "cylinder")
+CURA_NEGATIVE_CUTTER_SHAPES = (*CURA_BASE_CUTTER_SHAPES, "sphere", "cone", "disc", "torus")
 MAX_REQUEST_BYTES = 4 * ((MAX_MODEL_BYTES + 2) // 3) + 4096
 MAX_RESPONSE_BYTES = 4 * ((MAX_GCODE_BYTES + 2) // 3) + 4096
 PREVIEW_PATH = "/v1/cura-preview"

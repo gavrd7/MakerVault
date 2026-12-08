@@ -1199,3 +1199,21 @@ This does not qualify these modifiers with painting, multiple models,
 arbitrary regional settings, or dual-tool jobs. It is not approval to
 stand in a K1 Max profile for a K1 or K2. Hardware and direct submission
 remain separate and off until qualified.
+
+#### Rounded, tapered and hollow negative cutters
+
+For the signed Cura 5.14.0 one-model cutter profiles, Workbench now
+offers sphere, cone, disc and torus in addition to box and cylinder.
+Each remains an independent non-printing Cura cutting mesh. The native
+witnesses use placed and rotated primitives alone and in pairs on the
+Ender-3, Ender-3 V2 Neo, Kobra, A250 and K1 Max. They check removal in
+the intended cross-section, intact deposition above and below it, and
+preservation of the island inside a torus. The private SliceJob path
+saves and reopens the curved-cavity toolpaths and cutter recipe.
+
+The larger mesh budget applies only to one-model standalone cutters,
+and remains bounded to two primitives and 1,024 triangles per cutter.
+Earlier installer responses without an explicit shape list continue
+to allow only boxes and cylinders. Combining a new shape with paint,
+regional infill, multiple models or dual tools is not qualified by
+these witnesses. Printer upload and start remain disabled.

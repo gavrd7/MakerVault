@@ -110,7 +110,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         raise WorkerError("Native tool assignments require prepared Cura models.")
     if _placed_models is not None:
         from backend.core.slicer_cura_preview_contract import (
-            MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES, MAX_PLATE_MODELS, dual_model_tools,
+            MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES, MAX_CURA_ROUNDED_CUTTER_FACES, MAX_PLATE_MODELS, dual_model_tools,
             preview_infill_density,
         )
         from .cura_placed_plate import (
@@ -274,11 +274,13 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             raw_volumes = (*_placed_cutters, _placed_infill[0]) if has_infill_modifier else _placed_cutters
             if has_infill_modifier:
                 bound_options["_infill_region_density"] = preview_infill_density(_placed_infill[1])
+            face_limit = (MAX_CURA_ROUNDED_CUTTER_FACES if _placed_cutters and not has_infill_modifier
+                          and _placed_brush is None and _placed_model_brushes is None else MAX_CURA_CUTTER_FACES)
             for index, raw in enumerate(raw_volumes, start=len(_placed_models)):
                 xyz = []
                 try:
                     transformed, faces = native_placed_stl(
-                        plate, raw, remaining_faces=min(remaining, MAX_CURA_CUTTER_FACES),
+                        plate, raw, remaining_faces=min(remaining, face_limit),
                         xyz_bounds=xyz, nonprinting=True,
                     )
                 except CuraPlacementError as exc:

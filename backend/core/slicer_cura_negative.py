@@ -2,11 +2,8 @@
 import math
 import struct
 
-from .slicer_cura_preview_contract import MAX_CURA_CUTTERS, preview_infill_density
+from .slicer_cura_preview_contract import CURA_BASE_CUTTER_SHAPES, MAX_CURA_CUTTERS, preview_infill_density
 from .slicer_modifier_3mf import negative_primitive_faces
-
-CURA_CUTTER_SHAPES = frozenset({"box", "cylinder"})
-
 
 def _region_stl(volume, bed):
     width, depth = bed
@@ -22,15 +19,15 @@ def _region_stl(volume, bed):
     return bytes(data)
 
 
-def cura_cutter_stls(volumes, bed):
+def cura_cutter_stls(volumes, bed, *, shapes=CURA_BASE_CUTTER_SHAPES):
     """Convert already validated independent primitives without re-centring them."""
     if not 1 <= len(volumes) <= MAX_CURA_CUTTERS:
         raise ValueError("Cura preview supports one or two negative cutters.")
     for volume in volumes:
         if (volume.get("kind") != "negative" or volume.get("settings")
-                or volume.get("shape") not in CURA_CUTTER_SHAPES
+                or volume.get("shape") not in shapes
                 or volume.get("coordinate_space") != "world"):
-            raise ValueError("Cura preview supports only independent box or cylinder negative cutters.")
+            raise ValueError("That negative cutter shape is not qualified for the selected Cura profiles and edits.")
     return tuple(_region_stl(volume, bed) for volume in volumes)
 
 
@@ -48,7 +45,7 @@ def cura_infill_region(volumes, bed):
     return _region_stl(volume, bed), preview_infill_density(settings["sparse_infill_density"])
 
 
-def prepare_cura_volumes(raw, printable_ids, bed):
+def prepare_cura_volumes(raw, printable_ids, bed, *, brush=False):
     """Canonicalise one single-tool plate's volumes for preview and SliceJob."""
     from .slicer_api import _validate_independent_plate_volumes
 
@@ -66,7 +63,11 @@ def prepare_cura_volumes(raw, printable_ids, bed):
         raise ValueError("Infill modifiers require one model on a qualified single-tool Cura printer.")
     wire = {}
     if cutters:
-        wire["cutters"] = cura_cutter_stls(cutters, bed["size_mm"])
+        # Keep newly qualified primitives out of mixed brush/infill jobs.
+        shapes = CURA_BASE_CUTTER_SHAPES if regions or brush else bed.get(
+            "negative_cutter_shapes", CURA_BASE_CUTTER_SHAPES,
+        )
+        wire["cutters"] = cura_cutter_stls(cutters, bed["size_mm"], shapes=shapes)
     if regions:
         wire["infill"] = cura_infill_region(regions, bed["size_mm"])
     return volumes, wire

@@ -15,7 +15,7 @@ from .models import FileAsset
 from .slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_RESPONSE_BYTES,
     BRUSH_PLACED_SCOPE, COLOUR_INFILL_UNQUALIFIED, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
-    MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, PLACED_SCOPE,
+    CURA_NEGATIVE_CUTTER_SHAPES, MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, PLACED_SCOPE,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
     PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, infill_brush_qualified, preview_machine, preview_selection, preview_tower_position,
@@ -65,7 +65,7 @@ def _approved_plate(identity):
                  "multi_model_colour_limit", "colour_pair_support", "colour_support_tower",
                  "colour_pair_support_tower", "multi_model_colour_support_limit",
                  "mixed_model_colour_support", "colour_plain_companions", "colour_support_companions"} if "tools" in bed
-                else {"negative_cutter_limit", "infill_modifier", "brush_modes", "seam_infill", "support_infill", "seam_support_infill", "seam_cutters", "seam_cutters_infill", "two_model_brush", "multi_model_brush_limit"}
+                else {"negative_cutter_limit", "negative_cutter_shapes", "infill_modifier", "brush_modes", "seam_infill", "support_infill", "seam_support_infill", "seam_cutters", "seam_cutters_infill", "two_model_brush", "multi_model_brush_limit"}
             )
             or ("multi_model_brush_limit" in bed and (
                     type(bed["multi_model_brush_limit"]) is not int
@@ -123,6 +123,9 @@ def _approved_plate(identity):
             or ("tools" in bed and (type(bed["tools"]) is not int or bed["tools"] != 2))
             or ("negative_cutter_limit" in bed and (type(bed["negative_cutter_limit"]) is not int
                                                     or bed["negative_cutter_limit"] != MAX_CURA_CUTTERS))
+            or ("negative_cutter_shapes" in bed and (
+                    bed.get("negative_cutter_limit") != MAX_CURA_CUTTERS
+                    or bed["negative_cutter_shapes"] != list(CURA_NEGATIVE_CUTTER_SHAPES)))
             or ("infill_modifier" in bed and bed["infill_modifier"] is not True)
             or not isinstance(bed["size_mm"], list) or len(bed["size_mm"]) != 2
             or type(bed["center_origin"]) is not bool
@@ -728,7 +731,7 @@ def cura_slice_preview(request):
                         raise ValueError("Cura sparse infill requires a modifier volume.")
                     ids = [str(uuid.UUID(item["instance_id"])) for item in values["plate_objects"]]
                     _, modifiers = prepare_cura_volumes(
-                        [*negative, *([region] if region is not None else [])], ids, bed,
+                        [*negative, *([region] if region is not None else [])], ids, bed, brush=brush is not None,
                     )
             except ValueError as exc:
                 return JsonResponse({"error": str(exc)}, status=422)

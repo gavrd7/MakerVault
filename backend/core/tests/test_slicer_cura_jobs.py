@@ -623,6 +623,54 @@ class CuraJobTests(TestCase):
                 untouched = [deposition(rows, -11, 10, 2.4, {"FILL"}) for rows in results]
                 self.assertAlmostEqual(*untouched, delta=1)
 
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_rounded_cutters_reopen_in_private_library(self):
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_negative_preview import MODEL, _deposition, _solid_source
+        from scripts.check_cura_positive_modifier import VOLUME_WITNESS_SELECTIONS
+        from scripts.check_cura_rounded_cutters import rounded_pairs, rounded_witnesses
+
+        self.raw = _solid_source()
+        part = dict(self.item(self.make_asset(self.owner, "curved-cavity.stl"), MODEL[0]), y_mm=MODEL[1])
+        for machine in ("creality_ender3", "snapmaker2_A250"):
+            quality, material = VOLUME_WITNESS_SELECTIONS[machine]
+            recipe = dict(SELECTION, machine=machine, quality=quality, material=material)
+            with self.subTest(machine=machine), native_transport(recipe) as (receipt, plate, _output):
+                x, y = MODEL[0] + plate.width / 2, MODEL[1] + plate.depth / 2
+                for pair in rounded_pairs():
+                    volumes = [dict(volume, id=str(uuid.uuid4())) for volume in pair]
+                    job = self.create_and_start(plate_objects=[part], cura_selection=recipe,
+                                                source_receipt=receipt, plate_volumes=volumes)
+                    self.assertEqual(process_queued_job(job)["status"], "completed")
+                    asset = self.assert_library_roundtrip(job)
+                    self.assertEqual([v["shape"] for v in asset.metadata["cura_plate_volumes"]],
+                                     [volume["shape"] for volume in volumes])
+                    with asset.file.storage.open(asset.file.name, "rb") as stored:
+                        result = generated_preview(stored.read().decode())
+                    self.assertTrue(result["complete"] and not result["sampled"])
+                    for volume in volumes:
+                        self.assertLess(_deposition(result["segments"], *rounded_witnesses(x, y)[volume["shape"]]), .01)
+                    if pair[1]["shape"] == "torus":
+                        self.assertGreater(_deposition(result["segments"], (x + 8, y), 2, 5.0, 6.8), 1)
+
+    def test_new_cutter_shapes_require_explicit_admission_and_cannot_mix(self):
+        from core.slicer_cura_negative import prepare_cura_volumes
+        from core.slicer_cura_preview_contract import CURA_NEGATIVE_CUTTER_SHAPES
+
+        model = str(uuid.uuid4())
+        sphere = dict(self.volume("negative", 0, 0), shape="sphere")
+        infill = self.volume("modifier", 8, 0, settings={"sparse_infill_density": 80})
+        old = dict(BED, negative_cutter_limit=2, infill_modifier=True)
+        current = dict(old, negative_cutter_shapes=list(CURA_NEGATIVE_CUTTER_SHAPES))
+        with self.assertRaisesRegex(ValueError, "shape is not qualified"):
+            prepare_cura_volumes([sphere], [model], old)
+        for volumes, painted in (([sphere, infill], False), ([sphere], True)):
+            with self.assertRaisesRegex(ValueError, "shape is not qualified"):
+                prepare_cura_volumes(volumes, [model], current, brush=painted)
+        rows, wire = prepare_cura_volumes([sphere], [model], current)
+        self.assertEqual(rows[0]["shape"], "sphere")
+        self.assertGreater(len(wire["cutters"][0]), 84 + 50 * 96)
+
     def painted_fixture(self, owner, *, seam_left=True, blocked=False):
         from core.slicer_paint_assets import store_paint
         from scripts.check_cura_brush_preview import POSITION, _brush, _cantilever, _stl

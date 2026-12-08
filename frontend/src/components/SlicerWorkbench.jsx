@@ -1236,11 +1236,17 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     const curaNegativeVolumes = curaVolumes.filter(volume => volume.kind === "negative");
     const curaPositiveVolumes = curaVolumes.filter(volume => volume.kind === "modifier");
     const curaInfillVolume = curaPositiveVolumes.length === 1 ? curaPositiveVolumes[0] : null;
+    const baseCutterShapes = ["box", "cylinder"];
+    const hasBrush = plateObjects.some(item => item.paint_asset_id ||
+      ["seam_paint", "support_paint", "colour_paint", "fuzzy_skin_paint"]
+        .some(key => hasCuraAnnotation(item, key)));
+    const cutterShapes = curaInfillVolume || hasBrush
+      ? baseCutterShapes : curaRecipe?.bed.negative_cutter_shapes || baseCutterShapes;
     const curaVolumesFitScope = !curaVolumes.length || (
       plateObjects.length === 1 && (curaRecipe?.bed.tools ?? 1) === 1 && !curaTower?.enabled &&
       curaNegativeVolumes.length + (curaInfillVolume ? 1 : 0) === curaVolumes.length &&
       (!curaNegativeVolumes.length || (curaNegativeVolumes.length <= (curaRecipe?.bed.negative_cutter_limit || 0) &&
-        curaNegativeVolumes.every(volume => ["box", "cylinder"].includes(volume.shape)))) &&
+        curaNegativeVolumes.every(volume => cutterShapes.includes(volume.shape)))) &&
       (!curaInfillVolume || (curaRecipe?.bed.infill_modifier && curaInfillVolume.shape === "box" &&
         Object.keys(curaInfillVolume.settings || {}).join() === "sparse_infill_density"))
     );
@@ -1331,7 +1337,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       throw new Error("Cura does not support regional wall loops. Its volume roles add interior walls instead. Remove the wall override to slice this plate in Cura.");
     }
     if (!curaVolumesFitScope) {
-      throw new Error("On qualified Cura printers, use one model with up to two box or cylinder negative cutters and/or one box with only a sparse infill density override.");
+      throw new Error("Use one model and up to two negative cutters qualified for the selected Cura profiles. Only box and cylinder cutters can be combined with a qualified infill modifier or seam paint.");
     }
     const brushModes = ["seam", "support", "colour"].filter(mode =>
       plateObjects.some(item => hasCuraAnnotation(item, mode + "_paint")));

@@ -108,6 +108,24 @@ class CuraPreviewTransportTests(unittest.TestCase):
             preview._slice(SELECTION, "a" * 64, invalid)
         native.assert_not_called()
 
+    def test_larger_primitive_budget_is_reserved_for_standalone_negative_cutters(self):
+        from backend.core.slicer_cura_preview_contract import MAX_CURA_ROUNDED_CUTTER_FACES, MIXED_VOLUME_PLACED_SCOPE
+
+        raw = b"x" * (84 + 50 * MAX_CURA_ROUNDED_CUTTER_FACES)
+        cutter = base64.b64encode(raw).decode("ascii")
+        wire = {key: value for key, value in WIRE.items() if key != "model"}
+        wire.update(scope=preview.CUTTER_PLACED_SCOPE, models=[WIRE["model"]], cutters=[cutter])
+        selection, _, _ = preview._decode(json.dumps(wire).encode(), len(STL) + len(raw))
+        self.assertEqual(selection["_cutters"], (raw,))
+        with self.assertRaisesRegex(ValueError, "oversized"):
+            preview._decode(json.dumps(wire).encode(), len(STL) + len(raw) - 1)
+        mixed = dict(wire, scope=MIXED_VOLUME_PLACED_SCOPE, infill={"model": WIRE["model"], "density": 80})
+        with self.assertRaisesRegex(ValueError, "oversized"):
+            preview._decode(json.dumps(mixed).encode(), len(STL) * 2 + len(raw))
+        wire["cutters"] = [base64.b64encode(raw + b"x").decode("ascii")]
+        with self.assertRaisesRegex(ValueError, "oversized"):
+            preview._decode(json.dumps(wire).encode(), len(STL) + len(raw) + 1)
+
     def test_prepared_scope_is_distinct_and_bounds_all_model_bytes_together(self):
         from backend.core.slicer_cura_preview_contract import PLACED_SCOPE, MAX_PLATE_MODELS
         wire = {key:value for key,value in WIRE.items() if key != "model"}

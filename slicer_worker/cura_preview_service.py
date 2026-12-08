@@ -11,7 +11,7 @@ import tempfile
 from backend.core.slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_REQUEST_BYTES,
     BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
-    MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES,
+    MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES, MAX_CURA_ROUNDED_CUTTER_FACES,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
     PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, TWO_MODEL_BRUSH_SCOPE, MULTI_MODEL_BRUSH_SCOPE,
     dual_model_tools, preview_infill_density, preview_selection, preview_tower_position,
@@ -105,8 +105,9 @@ def _decode(raw, model_limit):
         volumes = [*volumes, region["model"]]
     decoded = []
     remaining = model_limit
+    face_limit = MAX_CURA_ROUNDED_CUTTER_FACES if scope == CUTTER_PLACED_SCOPE else MAX_CURA_CUTTER_FACES
     for index, model in enumerate([*models, *volumes]):
-        limit = min(remaining, 84 + 50 * MAX_CURA_CUTTER_FACES) if index >= len(models) else remaining
+        limit = min(remaining, 84 + 50 * face_limit) if index >= len(models) else remaining
         if not isinstance(model, str) or not 0 < len(model) <= 4 * ((limit + 2) // 3):
             raise ValueError("Invalid or oversized Cura preview model.")
         try:
