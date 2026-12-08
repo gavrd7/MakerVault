@@ -202,6 +202,18 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
     finally{setBusy(false);}
   };
 
+  const [curaRefresh, setCuraRefresh] = useState(0);
+  const changeCuraRemoval = async (version, action) => {
+    if (busy || !canOperate) return;
+    if (action === "remove" && !window.confirm("Remove Cura "+version+"? Saved G-code and drafts remain; slicing those drafts requires the original runtime or explicit reconfiguration.")) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await apiFetch("/api/printing/slicer/engines/operations/", {method:"POST", body:{engine:"cura",version,action,release_sha256:"0".repeat(64)}});
+      setNotice("Cura "+version+": "+result.status);
+    } catch(e) { setError(e.message); }
+    finally { await refresh(); setCuraRefresh(value=>value+1); setBusy(false); onChanged?.(); }
+  };
+
   return <section className="slicerEngineManager" aria-label="Engine installations and updates">
     <div className="slicerEngineManagerHeading">
       <div>
@@ -249,10 +261,12 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
                   onClick={()=>request("cura",row.version,"activate","0".repeat(64))}>
                   {row.version === state.cura_preview_selected_version ? "Selected" : "Select preview"}
                 </button>
+                {state.cura_removal_enabled && <button type="button" disabled={!canOperate || row.status !== "baseline_qualified" || (state.cura_pending_removals || []).includes(row.version)} onClick={()=>changeCuraRemoval(row.version,"remove")}>Remove version</button>}
               </div>)}
               <small>Select an older installed version to roll back the preview selection. Existing explicit plate recipes are unchanged.</small>
             </div>}
-            <CuraCandidateBrowser preferredVersion={state?.cura_preview_selected_version}
+            {(state?.cura_pending_removals || []).map(version=><div key={version} role="status">Cura {version}: removal pending <button type="button" disabled={!canOperate} onClick={()=>changeCuraRemoval(version,"reconcile")}>Check removal status</button></div>)}
+            <CuraCandidateBrowser key={curaRefresh} preferredVersion={state?.cura_preview_selected_version}
               previewAllowed={state?.cura_preview_slice_allowed === true}
               previewSource={curaPreviewSource} onPreview={onCuraPreview} onConfigurePlate={onConfigureCuraPlate}
               refreshKey={lastOperation?.engine === "cura" &&
