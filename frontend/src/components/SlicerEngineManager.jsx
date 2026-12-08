@@ -216,7 +216,11 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
       setNotice(curaSelect ? "Cura preview "+result.selection.version+" selected." : label+" "+action+" requested.");
       await refresh(true);
       onChanged?.();
-    } catch(e){setError(e.message);}
+    } catch(e){
+      setError(e.message);
+      // A lost acknowledgement can still mean the installer accepted the operation.
+      await refresh(true);
+    }
     finally{setBusy(false);}
   };
 
