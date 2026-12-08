@@ -130,6 +130,12 @@ def removal_status(root, version, receipt, token):
                     if not selection.exists() and not selection.is_symlink():
                         os.rename(saved, selection)
                     # Never overwrite a newer explicit selection.
+                for directory in (quarantine, root):
+                    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+                    try:
+                        os.fsync(fd)
+                    finally:
+                        os.close(fd)
                 result = {**identity, "status": "busy"}
                 _write(root, root / (".cura-removal-" + token + ".json"), result)
                 return result
@@ -137,6 +143,12 @@ def removal_status(root, version, receipt, token):
             _, report = read_qualified_cura_version(quarantine, version)
             if report["source_receipt_sha256"] != receipt:
                 raise WorkerError("Retired Cura receipt mismatch.")
+            for directory in (quarantine, root):
+                fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
             result = {**identity, "status": "removed"}
             _write(root, root / (".cura-removal-" + token + ".json"), result)
             return result
