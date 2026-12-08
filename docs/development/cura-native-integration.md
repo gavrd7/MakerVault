@@ -707,3 +707,38 @@ reinstallation of the original qualified receipt or explicit profile reselection
 and a new draft to slice. Keep all generated private Library files and saved
 preview metadata independently of the runtime. Removal of the selected preview
 version clears the default without choosing another version automatically.
+
+### Desktop and mobile Workbench browser smoke
+
+The loopback-only browser smoke runs the real Workbench and private Library
+components with fixed API fixtures, at desktop and mobile viewport sizes.
+It reopens a Cura draft, explicitly picks the signed version and profiles,
+uses **Slice** and the normal job/start flow, then reopens the result in the
+Library. It checks that model placement and modifier identity are transmitted,
+and that offline Cura results expose file actions but no printer controls.
+
+Run from the repository checkout with Node and Chromium available:
+
+```bash
+cd frontend
+npm install --no-audit --no-fund
+tools_dir="$(mktemp -d)"
+npm install --prefix "$tools_dir" --no-audit --no-fund playwright-core@1.65.2
+node "$tools_dir/node_modules/playwright-core/cli.js" install chromium
+MAKERVAULT_PLAYWRIGHT_MODULE="$tools_dir/node_modules/playwright-core/index.mjs" \
+  node tests/browser/cura-workbench-smoke.mjs
+```
+
+If Chromium is already installed, skip the browser download and run with
+`MAKERVAULT_CHROMIUM=/absolute/path/to/chromium`. The smoke runs a temporary
+Vite server bound to loopback, does not sign in to a MakerVault installation,
+and never invokes the installer, native worker or physical printer.
+
+This is UI contract evidence, not a substitute for approved attached staging.
+For staging, record the exact app, installer and worker builds and signed
+receipt. Repeat on a desktop browser and a real mobile browser using an owned
+STL and printer record. Confirm **Slice**, queued/running/completed transition,
+read-only Library reopen, exact-layer preview and download. Use a qualified
+Ender modifier plate and a signed S5 colour plate (with tower or support, not
+both); on S5 confirm nozzle-correct preview without rewriting stored G-code.
+No upload or printer start is part of this check.
