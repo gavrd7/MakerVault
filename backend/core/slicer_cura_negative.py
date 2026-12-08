@@ -46,3 +46,27 @@ def cura_infill_region(volumes, bed):
             or volume.get("coordinate_space") != "world" or set(settings) != {"sparse_infill_density"}):
         raise ValueError("Cura preview supports only sparse infill density on a box modifier.")
     return _region_stl(volume, bed), preview_infill_density(settings["sparse_infill_density"])
+
+
+def prepare_cura_volumes(raw, printable_ids, bed):
+    """Canonicalise one single-tool plate's volumes for preview and SliceJob."""
+    from .slicer_api import _validate_independent_plate_volumes
+
+    if (len(printable_ids) != 1 or bed.get("tools", 1) != 1
+            or not isinstance(raw, list) or not 1 <= len(raw) <= MAX_CURA_CUTTERS + 1):
+        raise ValueError("Cura plate volumes require one model and a qualified single-tool profile.")
+    volumes = _validate_independent_plate_volumes(raw, printable_ids)
+    cutters = [row for row in volumes if row["kind"] == "negative"]
+    regions = [row for row in volumes if row["kind"] == "modifier"]
+    if len(cutters) + len(regions) != len(volumes):
+        raise ValueError("Cura supports negative cutters and a sparse infill modifier only.")
+    if cutters and bed.get("negative_cutter_limit") != MAX_CURA_CUTTERS:
+        raise ValueError("Negative cutters require one model on a qualified single-tool Cura printer.")
+    if regions and bed.get("infill_modifier") is not True:
+        raise ValueError("Infill modifiers require one model on a qualified single-tool Cura printer.")
+    wire = {}
+    if cutters:
+        wire["cutters"] = cura_cutter_stls(cutters, bed["size_mm"])
+    if regions:
+        wire["infill"] = cura_infill_region(regions, bed["size_mm"])
+    return volumes, wire

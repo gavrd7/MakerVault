@@ -575,8 +575,9 @@ Do not substitute any of these for a saved selective fuzzy mask.
 ## Opt-in Cura SliceJob and private Library
 
 A second staging flag, `MAKERVAULT_CURA_OFFLINE_JOBS=1` on the app/queue
-processes, enables **Slice** for plain prepared STL plates using the signed
-5.14.0 Ender-3 or Ender-3 V2 Neo. The signed-preview flag, approved worker
+processes, enables **Slice** for prepared STL plates using the signed
+5.14.0 Ender-3 or Ender-3 V2 Neo, including these printers' qualified
+single-model cut and infill volumes. The signed-preview flag, approved worker
 image and installer receipt are still required. An administrator chooses
 an owned printer record for Library organisation; this is not a compatibility
 approval for that device.
@@ -585,8 +586,11 @@ Slice creates an ordinary owner-bound draft and uses its normal start,
 queue, completion, Library and G-code preview routes. The job binds the
 qualified receipt and prepared source digests, and rechecks ownership,
 profiles and geometry before native execution. Failed or replaced inputs
-leave no Library output. Preview continues to handle painted, modifier and
-dual-tool plates separately. Cura job output is marked offline-only; the
+leave no Library output. For qualified modifier jobs, the draft stores the
+canonical volume recipe and binds the prepared cutter meshes, infill mesh and
+density to a digest. A changed volume cannot silently slice in place of the
+original. Library metadata retains the volume recipe independently of the
+engine installation. Painted plates still use the preview path. Cura job output is marked offline-only; the
 shared printer transfer/start endpoint denies it even if job-linked metadata
 was lost. No printer command is fired by generating or reopening a result.
 
@@ -595,7 +599,7 @@ The opted-in Django integration test can use
 decoder and slice handler in process. This validates normal job and Library
 behaviour, but is not split-container or physical-printer qualification.
 
-## Combined negative cutters and infill preview
+## Combined negative cutters and infill
 
 Signed Cura 5.14.0 on the Ender-3 and Ender-3 V2 Neo can combine one
 regional box infill modifier with up to two qualified negative cutters on
@@ -603,8 +607,11 @@ one saved STL. The worker assigns the density only to the separate infill
 mesh and keeps the cutters non-printing. Signed tests compare standalone
 cuts to overlapping and disjoint combinations, including 0%, 80% and
 100% densities: cavities stay empty, the intended infill changes and the
-untouched witness is preserved. This is Workbench preview evidence;
-mixes with painting and printable output remain separate.
+untouched witness is preserved. Signed queue-to-Library tests also compare
+a cutter-only control to an overlapping cutter and 80% infill modifier
+on both printers. Reopened private G-code retains the empty cavity and
+changed local infill. Mixes with painting and printer submission remain
+unqualified.
 
 ## Dual-tool private Cura jobs on S5
 
@@ -613,7 +620,7 @@ plain-plate SliceJob path. Choose two signed material profiles (the same
 profile may be used twice) and explicitly assign each saved STL to T0 or
 T1. A movable prime tower is also available on the signed S5 when both
 tools are used; the native worker independently verifies tower deposition.
-Painted/modified plates continue to use preview in this pass.
+Painted plates remain preview-only; the qualified modifier queue is single-tool.
 
 The Library stores the exact audited native G-code and separately retains
 the signed bed dimensions and nozzle offsets. Model positions are restored

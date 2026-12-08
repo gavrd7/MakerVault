@@ -11,7 +11,7 @@ import uuid
 
 from .models import FileAsset, Printer, SliceJob
 from .slicer_cura_preview_contract import (
-    CURA_TOWER_FOOTPRINT_MM, PREVIEW_OPT_IN, SHA256, dual_model_tools, preview_selection, preview_tower_position,
+    CURA_TOWER_FOOTPRINT_MM, MAX_CURA_CUTTERS, PREVIEW_OPT_IN, SHA256, dual_model_tools, preview_selection, preview_tower_position,
 )
 
 CURA_JOBS_OPT_IN = "MAKERVAULT_CURA_OFFLINE_JOBS"
@@ -19,6 +19,7 @@ CURA_JOBS_OPT_IN = "MAKERVAULT_CURA_OFFLINE_JOBS"
 _SINGLE = {("5.14.0", machine) for machine in ("creality_ender3", "creality_ender3v2neo")}
 _DUAL = {("5.14.0", "ultimaker_s5")}
 _SCOPE = "cura-offline-job-v1"
+_VOLUME_SCOPE = "cura-offline-volume-job-v1"
 
 
 def cura_jobs_enabled():
@@ -32,6 +33,21 @@ def cura_queue_available(user, identity):
 
 def _model_digests(models):
     return [hashlib.sha256(model).hexdigest() for model in models]
+
+
+def _volume_digest(wire):
+    """Bind geometry, ordering and infill density, not just input model bytes."""
+    signature = {"cutters": _model_digests(wire.get("cutters", ()))}
+    if "infill" in wire:
+        raw, density = wire["infill"]
+        signature["infill"] = [hashlib.sha256(raw).hexdigest(), density]
+    return hashlib.sha256(json.dumps(signature, sort_keys=True).encode("ascii")).hexdigest()
+
+
+def _prepare_job_volumes(volumes, rows, bed):
+    from .slicer_cura_negative import prepare_cura_volumes
+
+    return prepare_cura_volumes(volumes, [str(uuid.UUID(row["instance_id"])) for row in rows], bed)
 
 
 def _load_selection(value):
@@ -54,7 +70,8 @@ def create_cura_draft(user, data):
         raise ValueError("Private Cura SliceJobs are not enabled for this account.")
     fields = {"engine", "printer_id", "cura_selection", "plate_objects"}
     if (not isinstance(data, dict)
-            or set(data) not in (fields, fields | {"tool_assignments"}, fields | {"tool_assignments", "prime_tower"})
+            or set(data) not in (fields, fields | {"plate_volumes"}, fields | {"tool_assignments"},
+                                 fields | {"tool_assignments", "prime_tower"})
             or data["engine"] != "cura"
             or len(json.dumps(data, ensure_ascii=True)) > 16 * 1024):
         raise ValueError("Invalid Cura SliceJob configuration.")
@@ -70,6 +87,9 @@ def create_cura_draft(user, data):
     rows = data["plate_objects"]
     receipt, bed = _approved_plate({key: selection[key] for key in ("version", "machine")})
     dual = "material_2" in selection
+    edited = "plate_volumes" in data
+    if edited and dual:
+        raise ValueError("Cura plate volumes require a qualified single-tool profile.")
     if bed.get("tools", 1) != (2 if dual else 1) or dual != ("tool_assignments" in data):
         raise ValueError("Give each model an explicit tool for a qualified dual-tool Cura Library slice.")
     tower = None
@@ -82,6 +102,7 @@ def create_cura_draft(user, data):
     # rejects unsupported edits. Bind the exact prepared bytes so a changed
     # source between enqueue and execution cannot silently change the result.
     models = _prepared_models(user, rows, bed, dual=dual)
+    volumes, modifiers = _prepare_job_volumes(data["plate_volumes"], rows, bed) if edited else (None, {})
     asset = FileAsset.objects.filter(
         pk=rows[0]["asset_id"], owner=user, category="mesh", superseded_by__isnull=True,
     ).first()
@@ -93,8 +114,11 @@ def create_cura_draft(user, data):
         process_preset=selection["quality"][:200], filament_preset=selection["material"][:200],
         nozzle_mm=Decimal("0.40"), settings={
             "workflow": "interactive", "plate_objects": rows, "save_gcode_to_library": True,
-            "cura_offline": {"scope": _SCOPE, "selection": selection, "receipt": receipt,
+            **({"plate_volumes": volumes} if edited else {}),
+            "cura_offline": {"scope": _VOLUME_SCOPE if edited else _SCOPE,
+                             "selection": selection, "receipt": receipt,
                              "prepared_sha256": _model_digests(models),
+                             **({"volume_sha256": _volume_digest(modifiers)} if edited else {}),
                              **({"tools": tools} if dual else {}),
                              **({"prime_tower": tower} if tower is not None else {})},
         },
@@ -112,13 +136,17 @@ def validate_cura_job(job):
     settings = job.settings or {}
     private = settings.get("cura_offline")
     rows = settings.get("plate_objects")
-    if (set(settings) != {"workflow", "plate_objects", "save_gcode_to_library", "cura_offline"}
+    base = {"workflow", "plate_objects", "save_gcode_to_library", "cura_offline"}
+    identity = {"scope", "selection", "receipt", "prepared_sha256"}
+    edited = "plate_volumes" in settings
+    valid_private = (identity | {"volume_sha256"},) if edited else (
+        identity, identity | {"tools"}, identity | {"tools", "prime_tower"},
+    )
+    if (set(settings) != (base | {"plate_volumes"} if edited else base)
             or settings["workflow"] != "interactive" or settings["save_gcode_to_library"] is not True
-            or not isinstance(private, dict)
-            or set(private) not in ({"scope", "selection", "receipt", "prepared_sha256"},
-                                    {"scope", "selection", "receipt", "prepared_sha256", "tools"},
-                                    {"scope", "selection", "receipt", "prepared_sha256", "tools", "prime_tower"})
-            or private["scope"] != _SCOPE or not isinstance(private["receipt"], str)
+            or not isinstance(private, dict) or set(private) not in valid_private
+            or private["scope"] != (_VOLUME_SCOPE if edited else _SCOPE)
+            or not isinstance(private["receipt"], str)
             or not SHA256.fullmatch(private["receipt"])
             or not isinstance(rows, list) or not 1 <= len(rows) <= 12
             or any(not isinstance(row, dict) for row in rows)
@@ -127,6 +155,12 @@ def validate_cura_job(job):
             or any(not isinstance(value, str) or not SHA256.fullmatch(value) for value in private["prepared_sha256"])):
         raise ValueError("Invalid saved Cura SliceJob.")
     selection = _load_selection(private["selection"])
+    if edited and (len(rows) != 1 or "material_2" in selection
+                   or not isinstance(settings["plate_volumes"], list)
+                   or not 1 <= len(settings["plate_volumes"]) <= MAX_CURA_CUTTERS + 1
+                   or not isinstance(private["volume_sha256"], str)
+                   or not SHA256.fullmatch(private["volume_sha256"])):
+        raise ValueError("Invalid saved Cura modifier plate.")
     if ("material_2" in selection) != ("tools" in private):
         raise ValueError("Saved Cura tool assignments are missing or invalid.")
     if "tools" in private:
@@ -141,8 +175,9 @@ def validate_cura_job(job):
 
 
 def execute_cura_job(job):
-    from .slicer_cura_preview_api import _approved_plate, _prepared_models, _preview_on_worker
+    from .slicer_cura_preview_api import CuraPlateRejected, _approved_plate, _prepared_models, _preview_on_worker
     from .slicer_output import store_generated_gcode
+    from .slicer_worker_client import SlicerWorkerError
 
     selection, private = validate_cura_job(job)
     receipt, bed = _approved_plate({key: selection[key] for key in ("version", "machine")})
@@ -153,7 +188,16 @@ def execute_cura_job(job):
     models = _prepared_models(job.owner, job.settings["plate_objects"], bed, dual=dual)
     if _model_digests(models) != private["prepared_sha256"]:
         raise ValueError("A Cura source model changed; create a new slice.")
-    output = _preview_on_worker(selection, receipt, models, _return_gcode=True)
+    modifiers = {}
+    if private["scope"] == _VOLUME_SCOPE:
+        _, modifiers = _prepare_job_volumes(job.settings["plate_volumes"], job.settings["plate_objects"], bed)
+        if _volume_digest(modifiers) != private["volume_sha256"]:
+            raise ValueError("A Cura modifier changed; create a new slice.")
+    try:
+        output = _preview_on_worker(selection, receipt, models, _return_gcode=True, **modifiers)
+    except CuraPlateRejected as exc:
+        # The preview bridge maps bounded worker reasons to fixed user-facing text.
+        raise SlicerWorkerError(str(exc)) from exc
     if dual:
         raw, offsets = output
         return store_generated_gcode(job.pk, raw, cura_visualisation={

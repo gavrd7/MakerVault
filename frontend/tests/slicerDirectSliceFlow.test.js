@@ -169,7 +169,7 @@ test("six slicer workspace actions render as a flat grid with no nested project-
 
 test("the Cura preview branch uses the active prepared plate without creating a SliceJob", () => {
   const prepare = fs.readFileSync(path.join(root, "src/components/SlicerPrepareWorkspace.jsx"), "utf8");
-  const scoped = source.slice(source.indexOf("async function slicePreparedCura"), source.indexOf("async function saveDraft"));
+  const scoped = source.slice(source.indexOf("const curaVolumes ="), source.indexOf("async function saveDraft"));
   assert.match(scoped, /"\/api\/printing\/slicer\/cura-preview\/"/);
   assert.match(scoped, /plate_objects: printableModels/);
   assert.match(scoped, /activePlate\?\.volumes/);
@@ -240,6 +240,10 @@ test("qualified private Cura uses the standard job/start and preview handoff", (
   assert.match(scoped, /offline_queue_available/);
   assert.match(scoped, /if \(curaQueuedSlice\)/);
   assert.match(scoped, /engine: "cura", printer_id: form.printer_id/);
+  assert.match(scoped, /offline_queue_available &&\s*curaVolumesFitScope/);
+  assert.match(scoped, /volumes\.length \? \{plate_volumes: volumes\}/);
+  assert.match(scoped, /negative_volumes: negativeVolumes/);
+  assert.match(scoped, /infill_volume: infillVolume/);
   assert.match(scoped, /awaitingSlicePreviewRef.current = job.id/);
   assert.match(scoped, /printer upload and start are disabled/);
 });

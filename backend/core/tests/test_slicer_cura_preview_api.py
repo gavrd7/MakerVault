@@ -181,7 +181,7 @@ class CuraPreviewApiTests(TestCase):
         worker.assert_not_called()
 
         bed["infill_modifier"] = True
-        density = dict(volume, kind="modifier", settings={"sparse_infill_density": 60})
+        density = dict(volume, id=str(uuid.uuid4()), kind="modifier", settings={"sparse_infill_density": 60})
         infill = dict(self.plate_payload(model), infill_volume=density)
         worker.return_value = {"segment_count": 2, "cura_infill_modifier_density": 60}
         accepted = self.client.post(self.endpoint, infill, content_type="application/json")
@@ -201,6 +201,9 @@ class CuraPreviewApiTests(TestCase):
         # A signed printer must advertise both volume roles independently.
         self.assertEqual(self.client.post(self.endpoint, mixed, content_type="application/json").status_code, 422)
         bed["negative_cutter_limit"] = 2
+        duplicate = dict(mixed, infill_volume=dict(density, id=volume["id"]))
+        self.assertEqual(self.client.post(self.endpoint, duplicate, content_type="application/json").status_code, 422)
+        worker.assert_not_called()
         result = self.client.post(self.endpoint, mixed, content_type="application/json")
         self.assertEqual(result.status_code, 200, result.content)
         self.assertEqual(len(worker.call_args.kwargs["cutters"]), 1)

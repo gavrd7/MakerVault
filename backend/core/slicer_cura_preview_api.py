@@ -302,6 +302,11 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             result.extend(chunk)
     data = json.loads(result)
     if response.status_code == 422:
+        if cutters and infill is not None and isinstance(data, dict) and data.get("reason") == "cura-volume-placement":
+            raise CuraPlateRejected(
+                "Keep every Cura cutter and infill box inside the bed and overlapping the model. "
+                "The cutters must leave printable geometry."
+            )
         if cutters and isinstance(data, dict) and data.get("reason") == "cura-volume-placement":
             raise CuraPlateRejected("Keep each negative cutter inside the bed, overlapping but not covering the whole model.")
         if infill is not None and isinstance(data, dict) and data.get("reason") == "cura-volume-placement":
@@ -417,7 +422,7 @@ def cura_slice_preview(request):
                                       material_2=values.get("material_2"))
     except (ValueError, TypeError, AttributeError, RecursionError):
         return JsonResponse({"error": "Select a saved STL and exact official Cura profiles."}, status=400)
-    bed, cutters, infill, brush = None, (), None, None
+    bed, modifiers, brush = None, {}, None
     try:
         if asset_id is None:
             receipt, bed = _approved_plate({key: selection[key] for key in ("version", "machine")})
@@ -442,22 +447,21 @@ def cura_slice_preview(request):
                         raise ValueError("To combine Cura colour and support paint, choose the same material profile for both tools and turn off the prime tower.")
                 else:
                     raw = _prepared_models(request.user, values["plate_objects"], bed, dual=dual)
-                if "negative_volumes" in values:
-                    from .slicer_api import _validate_independent_plate_volumes
-                    from .slicer_cura_negative import cura_cutter_stls
-                    if bed.get("negative_cutter_limit") != MAX_CURA_CUTTERS or len(raw) != 1:
-                        raise ValueError("Negative cutters require one model on a qualified single-tool Cura printer.")
-                    identifiers = [str(uuid.UUID(item["instance_id"])) for item in values["plate_objects"]]
-                    volumes = _validate_independent_plate_volumes(values["negative_volumes"], identifiers)
-                    cutters = cura_cutter_stls(volumes, bed["size_mm"])
-                if "infill_volume" in values:
-                    from .slicer_api import _validate_independent_plate_volumes
-                    from .slicer_cura_negative import cura_infill_region
-                    if bed.get("infill_modifier") is not True or len(raw) != 1:
-                        raise ValueError("Infill modifiers require one model on a qualified single-tool Cura printer.")
-                    identifiers = [str(uuid.UUID(item["instance_id"])) for item in values["plate_objects"]]
-                    volumes = _validate_independent_plate_volumes([values["infill_volume"]], identifiers)
-                    infill = cura_infill_region(volumes, bed["size_mm"])
+                if "negative_volumes" in values or "infill_volume" in values:
+                    from .slicer_cura_negative import prepare_cura_volumes
+                    negative = values.get("negative_volumes", [])
+                    if not isinstance(negative, list) or ("negative_volumes" in values and not negative):
+                        raise ValueError("Select one or two Cura negative cutters.")
+                    if any(not isinstance(row, dict) or row.get("kind") != "negative" for row in negative):
+                        raise ValueError("Cura negative cutters must be negative volumes.")
+                    region = values.get("infill_volume")
+                    if "infill_volume" in values and (
+                            not isinstance(region, dict) or region.get("kind") != "modifier"):
+                        raise ValueError("Cura sparse infill requires a modifier volume.")
+                    ids = [str(uuid.UUID(item["instance_id"])) for item in values["plate_objects"]]
+                    _, modifiers = prepare_cura_volumes(
+                        [*negative, *([region] if region is not None else [])], ids, bed,
+                    )
             except ValueError as exc:
                 return JsonResponse({"error": str(exc)}, status=422)
         else:
@@ -468,11 +472,9 @@ def cura_slice_preview(request):
                 return JsonResponse({"error": "The source STL is unavailable."}, status=404)
             receipt = _approved_receipt(selection["version"])
             raw = _read_owned_file(asset, request.user.id, MAX_MODEL_BYTES, "Cura preview STL")
-        modifier = ({"brush": brush} if brush is not None else {
-            **({"cutters": cutters} if cutters else {}),
-            **({"infill": infill} if infill is not None else {}),
-        })
-        preview = _preview_on_worker(selection, receipt, raw, **modifier)
+        if brush is not None:
+            modifiers["brush"] = brush
+        preview = _preview_on_worker(selection, receipt, raw, **modifiers)
     except CuraPlateRejected as exc:
         return JsonResponse({"error": str(exc)}, status=422)
     except (ValueError, OSError, requests.RequestException, KeyError, TypeError, RecursionError):

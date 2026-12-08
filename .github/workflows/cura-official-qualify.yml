@@ -284,7 +284,7 @@ jobs:
           MEDIA_ROOT = "/tmp/mv-cura/private-library-test"
           PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
           PY
-          # Assert that the two real native tests cannot silently skip.
+          # Assert that the real native tests cannot silently skip.
           test -s "$MAKERVAULT_CURA_TEST_STORE/$CURA_VERSION/qualification.json"
           timeout 180s "$py" backend/manage.py test core.tests.test_slicer_cura_jobs --verbosity 2 \
             2>&1 | tee /tmp/mv-cura/native-cura-library-tests.txt

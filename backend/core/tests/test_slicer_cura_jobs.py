@@ -1,5 +1,6 @@
 """Standard Cura SliceJob, private Library and printer admission regressions."""
 import base64
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -189,7 +190,98 @@ class CuraJobTests(TestCase):
     def test_real_signed_queue_and_library_with_in_process_worker_transport(self):
         self.native_roundtrip(SELECTION)
 
-    def native_roundtrip(self, recipe, dual=False, tower=None):
+    @staticmethod
+    def volume(kind, x, y, *, depth=10, height=6, width=10, settings=None):
+        return {"id": str(uuid.uuid4()), "kind": kind, "shape": "box", "coordinate_space": "world",
+                "x_mm": x, "y_mm": y, "z_mm": 6, "width_mm": width, "depth_mm": depth, "height_mm": height,
+                "rotation_xyz_deg": [0, 0, 0], "scale_xyz_percent": [100, 100, 100],
+                "settings": settings or {}}
+
+    @patch("core.slicer_cura_preview_api._approved_plate", return_value=(
+        RECEIPT, dict(BED, negative_cutter_limit=2, infill_modifier=True)))
+    @patch("core.slicer_cura_preview_api._preview_on_worker")
+    def test_modifier_changes_fail_closed_after_queueing(self, worker, plate):
+        cutter = self.volume("negative", -10, 0)
+        infill = self.volume("modifier", 8, 0, settings={"sparse_infill_density": 80})
+        for volume_index, changes in ((0, {"x_mm": -9}), (1, {"settings": {"sparse_infill_density": 42}})):
+            with self.subTest(volume_index=volume_index, changes=changes):
+                job_id = self.create_and_start(plate_volumes=[cutter, infill])
+                row = SliceJob.objects.get(pk=job_id)
+                row.settings["plate_volumes"][volume_index].update(changes)
+                row.save(update_fields=["settings"])
+                self.assertEqual(process_queued_job(job_id)["status"], "failed")
+                row.refresh_from_db()
+                self.assertIsNone(row.output_asset_id)
+        worker.assert_not_called()
+
+    @patch("core.slicer_cura_preview_api._approved_plate", return_value=(
+        RECEIPT, dict(BED, negative_cutter_limit=2, infill_modifier=True)))
+    def test_invalid_modifier_draft_is_never_saved(self, plate):
+        model = self.item(self.asset, 0)
+        cutter = self.volume("negative", 0, 0)
+        infill = self.volume("modifier", 8, 0, settings={"sparse_infill_density": 80})
+        for volumes in ([], [cutter, cutter], [cutter, {**infill, "id": cutter["id"]}],
+                        [dict(cutter, id=model["instance_id"])],
+                        [dict(cutter, shape="sphere")],
+                        [dict(infill, settings={"wall_loops": 2})],
+                        [infill, self.volume("modifier", 8, 0, settings={"sparse_infill_density": 60})]):
+            with self.subTest(volumes=volumes):
+                result = self.client.post(JOBS, self.payload(plate_objects=[model], plate_volumes=volumes),
+                                          content_type="application/json")
+                self.assertEqual(result.status_code, 400, result.content)
+        result = self.client.post(JOBS, self.payload(
+            plate_objects=[model, self.item(self.asset, 45)], plate_volumes=[cutter]),
+            content_type="application/json")
+        self.assertEqual(result.status_code, 400, result.content)
+        self.assertFalse(SliceJob.objects.exists())
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_modifier_job_and_private_reopen_keep_native_regional_effects(self):
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_positive_modifier import CENTER, _box_stl, _inside_length
+
+        self.raw = _box_stl((0, 0, 6), (42, 32, 12))
+        model = dict(self.item(self.make_asset(self.owner, "regional-box.stl"), CENTER[0]), y_mm=CENTER[1])
+        cutter = self.volume("negative", CENTER[0] + 8, CENTER[1])
+        infill = self.volume("modifier", CENTER[0] + 8, CENTER[1], width=18, depth=18, height=7,
+                             settings={"sparse_infill_density": 80})
+        for machine in ("creality_ender3", "creality_ender3v2neo"):
+            with self.subTest(machine=machine), self.native_transport(dict(SELECTION, machine=machine)) as (
+                    receipt, plate, _native_output):
+                recipe = dict(SELECTION, machine=machine)
+                results = []
+                for volumes in ([cutter], [cutter, infill]):
+                    job_id = self.create_and_start(plate_objects=[model], cura_selection=recipe,
+                                                   plate_volumes=volumes)
+                    self.assertEqual(process_queued_job(job_id)["status"], "completed")
+                    asset = self.assert_library_roundtrip(job_id)
+                    self.assertEqual(asset.metadata["cura_source_receipt"], receipt)
+                    self.assertEqual([volume["id"] for volume in asset.metadata["cura_plate_volumes"]],
+                                     [volume["id"] for volume in volumes])
+                    self.assertIs(asset.metadata["printer_submission_verified"], False)
+                    with asset.file.storage.open(asset.file.name, "rb") as saved:
+                        paths = generated_preview(saved.read().decode())
+                    self.assertTrue(paths["complete"])
+                    self.assertFalse(paths["sampled"])
+                    results.append(paths["segments"])
+
+                x, y = CENTER[0] + plate.width / 2, CENTER[1] + plate.depth / 2
+
+                def deposition(rows, dx, dy, radius, features):
+                    box = (x + dx - radius, y + dy - radius, x + dx + radius, y + dy + radius)
+                    return sum(_inside_length(row, box) for row in rows
+                               if row[5] in features and 3.8 <= row[4] <= 8.2)
+
+                both = results[1]
+                self.assertLess(deposition(both, 8, 0, 2.4, {"WALL-OUTER", "WALL-INNER", "SKIN", "FILL"}), .01)
+                baseline, modified = [deposition(rows, 14, 4, 1.8, {"FILL"}) for rows in results]
+                self.assertGreater(modified, 1.5 * baseline)
+                self.assertGreater(baseline, 100)
+                untouched = [deposition(rows, -11, 10, 2.4, {"FILL"}) for rows in results]
+                self.assertAlmostEqual(*untouched, delta=1)
+
+    @contextmanager
+    def native_transport(self, recipe):
         from slicer_worker import combined_service, cura_preview_service as worker
         from slicer_worker.cura_placed_plate import signed_cura_plate
         from slicer_worker.cura_version_store import read_qualified_cura_version
@@ -219,6 +311,10 @@ class CuraJobTests(TestCase):
               patch.object(combined_service, "INSTALLER_UID", os.geteuid()),
               patch.object(worker, "ENGINE_STORE", store.parent),
               patch("core.tasks.warm_gcode_preview_task.delay")):
+            yield receipt, plate, native_output
+
+    def native_roundtrip(self, recipe, dual=False, tower=None):
+        with self.native_transport(recipe) as (receipt, plate, native_output):
             parts = [self.item(self.asset, -45), self.item(self.make_asset(self.owner, "second.stl"), 45)]
             assignments = [{"tool": index, "instance_id": part["instance_id"]} for index, part in enumerate(parts)]
             job_id = self.create_and_start(plate_objects=parts, cura_selection=recipe,

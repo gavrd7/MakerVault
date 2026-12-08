@@ -880,7 +880,12 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       nozzle_mm: job.nozzle_mm,
       plate: job.plate || "default",
     }));
-    setNotice(job.status === "draft"
+    // A recipe in the current editor may belong to a different plate or
+    // runtime. Keep the loaded volumes; do not silently reuse that recipe.
+    setCuraRecipe(null);
+    setNotice(job.engine === "cura"
+      ? "Cura plate loaded. To slice your edits, explicitly choose the signed Cura version and profiles again. The original draft is unchanged."
+      : job.status === "draft"
       ? "Saved slicing draft loaded. Saving edits creates a new draft, preserving the original."
       : "Failed or interrupted job loaded for repair. Change profiles or settings, then create a new draft. The original is preserved.");
     // The editor-open effect restores the start of the slicer. Do not scroll
@@ -1114,8 +1119,21 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     return painted || new Set(baseSlots).size > 1;
   }
 
+  const curaVolumes = activePlate?.volumes || [];
+  const curaNegativeVolumes = curaVolumes.filter(volume => volume.kind === "negative");
+  const curaPositiveVolumes = curaVolumes.filter(volume => volume.kind === "modifier");
+  const curaInfillVolume = curaPositiveVolumes.length === 1 ? curaPositiveVolumes[0] : null;
+  const curaVolumesFitScope = !curaVolumes.length || (
+    plateObjects.length === 1 && (curaRecipe?.bed.tools ?? 1) === 1 && !curaTower?.enabled &&
+    curaNegativeVolumes.length + (curaInfillVolume ? 1 : 0) === curaVolumes.length &&
+    (!curaNegativeVolumes.length || (curaNegativeVolumes.length <= (curaRecipe?.bed.negative_cutter_limit || 0) &&
+      curaNegativeVolumes.every(volume => ["box", "cylinder"].includes(volume.shape)))) &&
+    (!curaInfillVolume || (curaRecipe?.bed.infill_modifier && curaInfillVolume.shape === "box" &&
+      Object.keys(curaInfillVolume.settings || {}).join() === "sparse_infill_density"))
+  );
+
   const curaQueuedSlice = !!curaRecipe?.bed.offline_queue_available &&
-    !(activePlate?.volumes || []).length && (!curaTower?.enabled || curaRecipe.bed.tools === 2) &&
+    curaVolumesFitScope && (!curaTower?.enabled || curaRecipe.bed.tools === 2) &&
     plateObjects.every(item => !item.paint_asset_id &&
       !["colour_paint", "support_paint", "seam_paint", "fuzzy_skin_paint", "variable_layer_profile"]
         .some(key => item[key]?.regions?.length || item[key]?.bands?.length ||
@@ -1128,22 +1146,14 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       setError("Cura preview supports one to twelve saved STL models on the active plate.");
       return;
     }
-    const volumes = activePlate?.volumes || [];
-    const negativeVolumes = volumes.filter(volume => volume.kind === "negative");
-    const modifierVolumes = volumes.filter(volume => volume.kind === "modifier");
-    const infillVolume = modifierVolumes.length === 1 ? modifierVolumes[0] : null;
+    const volumes = curaVolumes;
+    const negativeVolumes = curaNegativeVolumes;
+    const infillVolume = curaInfillVolume;
     if (volumes.some(volume => Object.hasOwn(volume.settings || {}, "wall_loops"))) {
-      setError("Cura does not support regional wall loops. Its volume roles add interior walls instead. Remove the wall override to preview this plate in Cura.");
+      setError("Cura does not support regional wall loops. Its volume roles add interior walls instead. Remove the wall override to slice this plate in Cura.");
       return;
     }
-    const validCutters = curaRecipe.bed.negative_cutter_limit &&
-      negativeVolumes.length <= curaRecipe.bed.negative_cutter_limit &&
-      negativeVolumes.every(volume => ["box", "cylinder"].includes(volume.shape));
-    const validInfill = curaRecipe.bed.infill_modifier && infillVolume?.shape === "box" &&
-      Object.keys(infillVolume.settings || {}).join() === "sparse_infill_density";
-    if (volumes.length && (plateObjects.length !== 1 ||
-        negativeVolumes.length + (infillVolume ? 1 : 0) !== volumes.length ||
-        (negativeVolumes.length && !validCutters) || (infillVolume && !validInfill))) {
+    if (!curaVolumesFitScope) {
       setError("On qualified Cura printers, use one model with up to two box or cylinder negative cutters and/or one box with only a sparse infill density override.");
       return;
     }
@@ -1206,7 +1216,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       setError("Choose one material for all models before using Cura preview.");
       return;
     }
-    setNotice("Preparing the active plate for Cura preview…");
+    setNotice(curaQueuedSlice ? "Preparing the active plate for Cura slicing…" : "Preparing the active plate for Cura preview…");
     setBusy(true);
     try {
       const {version, machine, quality, material, material_2} = curaRecipe;
@@ -1219,7 +1229,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           method: "POST",
           body: {engine: "cura", printer_id: form.printer_id,
             cura_selection: {version, machine, quality, material, ...(dual ? {material_2} : {})},
-            plate_objects: printableModels, ...(dual ? {tool_assignments: assignments} : {}),
+            plate_objects: printableModels, ...(volumes.length ? {plate_volumes: volumes} : {}),
+            ...(dual ? {tool_assignments: assignments} : {}),
             ...(curaTower?.enabled ? {prime_tower: curaTower.position} : {})},
         });
         setJobs(current => [job, ...current]);

@@ -183,6 +183,9 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                     "source_review": report.get("target_review", {}),
                     **({"cura_offline_native": True, "printer_submission_verified": False,
                         "cura_recipe": selection, "cura_source_receipt": provenance["receipt"],
+                        **({"cura_plate_volumes": job.settings["plate_volumes"],
+                            "cura_volume_sha256": provenance["volume_sha256"]}
+                           if "volume_sha256" in provenance else {}),
                         **({"cura_visualisation": cura_visualisation} if dual else {})}
                        if cura_offline else {}),
                     **({"prusa_offline_native": True, "printer_submission_verified": False}
