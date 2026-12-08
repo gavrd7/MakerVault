@@ -84,10 +84,10 @@ class CuraPlacedModelTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             evidence = Path(tmp) / "source-receipt.json"
             evidence.write_bytes(raw)
-            for model in ("ultimaker_s3", "ultimaker_s5", "ultimaker_s7", "ultimaker3", "ultimaker3_extended"):
+            for model in ("ultimaker_s3", "ultimaker_s5", "ultimaker_s7", "ultimaker_s8", "ultimaker3", "ultimaker3_extended"):
                 self.assertEqual(_qualified_tool_count(tmp, "5.14.0", model, receipt, trains), 2)
             for version, model, digest in (("5.15.0", "ultimaker_s5", receipt),
-                                          ("5.14.0", "ultimaker_s8", receipt),
+                                          ("5.14.0", "ultimaker_factor4", receipt),
                                           ("5.14.0", "ultimaker_s3", "e"*64)):
                 with self.assertRaises(WorkerError):
                     _qualified_tool_count(tmp, version, model, digest, trains)

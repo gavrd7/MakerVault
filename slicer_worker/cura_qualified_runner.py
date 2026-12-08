@@ -42,6 +42,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         profile_binding = bind_signed_cura_profiles(
             runtime, version, machine_id, extruder_count,
             quality_path=quality_path, material_paths=material_paths,
+            preserve_placement=_placed_models is not None,
         )
     if layer_height is None:
         layer_height = profile_binding.settings.get("layer_height") if profile_binding else None

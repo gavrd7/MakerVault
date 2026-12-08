@@ -70,7 +70,7 @@ def _areas(value, width, depth):
 # deposition qualify. Related printer names and newer versions do not inherit it.
 _DUAL_NATIVE_PREVIEW = {
     ("5.14.0", machine): "988a2a67cce7ee7b9b9a843aad65ec4754d2ceb0a72e70eeaf884b995b75990f"
-    for machine in ("ultimaker_s3", "ultimaker_s5", "ultimaker_s7", "ultimaker3", "ultimaker3_extended")
+    for machine in ("ultimaker_s3", "ultimaker_s5", "ultimaker_s7", "ultimaker_s8", "ultimaker3", "ultimaker3_extended")
 }
 
 

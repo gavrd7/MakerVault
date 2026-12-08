@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from backend.core.slicer_placed_stl import build_placed_stl
+from backend.core.slicer_preview import generated_preview
 from slicer_worker import combined_service, cura_preview_service
 from slicer_worker.cura_placed_plate import CuraTowerPlacementError, signed_cura_plate
 from slicer_worker.cura_version_store import read_qualified_cura_version
@@ -16,6 +17,7 @@ CASES = {
     "ultimaker_s5": ("ultimaker_s5", "um_s5", 22),
     "ultimaker_s3": ("ultimaker_s3", "um_s3", 22),
     "ultimaker_s7": ("ultimaker_s5", "um_s5", 22),
+    "ultimaker_s8": ("ultimaker_s8", "um_s8", 22),
     "ultimaker3": ("ultimaker3", "um3", 18),
     "ultimaker3_extended": ("ultimaker3", "um3", 18),
 }
@@ -39,11 +41,14 @@ def verify_printer(runtime, receipt, source, machine, quality, offset):
         for x, y, angle, scale in layout
     ]
     evidence = {}
-    for tools, tower in cases:
+    for index, (tools, tower) in enumerate(cases):
+        selected_quality = quality
+        if machine == "ultimaker_s8" and index == 1:
+            selected_quality = "quality/ultimaker_s8/um_s8_global_Draft_Quality.inst.cfg"
         request = {
             "scope": cura_preview_service.DUAL_PLACED_SCOPE,
             "version": VERSION, "machine": machine, "receipt": receipt,
-            "quality": quality,
+            "quality": selected_quality,
             "material": "materials/generic_pla.xml.fdm_material",
             "material_2": "materials/generic_tough_pla.xml.fdm_material",
             "models": models[:len(tools)], "tools": tools,
@@ -58,6 +63,15 @@ def verify_printer(runtime, receipt, source, machine, quality, offset):
         assert output["placed_tool_offsets"] == ((0, 0), (offset, 0))
         assert [row["tool"] for row in walls] == tools
         assert all(row["outer_wall_moves"] > 50 for row in walls)
+        if machine == "ultimaker_s8":
+            # Validate two different signed formulas against native deposited
+            # layer heights, not just settings parsed on the Python side.
+            height = 0.1 if index == 0 else 0.2
+            gcode = base64.b64decode(output["gcode"]).decode("utf-8")
+            layers = generated_preview(gcode)["layers"]
+            increments = [round(b - a, 3) for a, b in zip(layers, layers[1:])]
+            assert increments.count(height) > 10, increments
+            evidence[f"layer-height-{height}"] = increments.count(height)
         if tower is None:
             assert "prime_tower_evidence" not in output
             assert b";TYPE:PRIME-TOWER" not in base64.b64decode(output["gcode"])

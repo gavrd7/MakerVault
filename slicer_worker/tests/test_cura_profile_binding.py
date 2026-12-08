@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from slicer_worker.cura_profile_binding import bind_signed_cura_profiles
+from slicer_worker.cura_profile_binding import _hotend_targets, bind_signed_cura_profiles
 from slicer_worker.cura_resource_manifest import create_cura_resource_manifest
 from slicer_worker import cura_qualified_runner, cura_acceptance
 from slicer_worker.runner import WorkerError
@@ -111,6 +111,45 @@ top_bottom_thickness = =layer_height*5
                 self.seal()
                 with self.assertRaises(WorkerError):
                     self.bind()
+
+    def test_s8_layer_height_formula_only_uses_neutral_prepared_placement(self):
+        source = self.root / "resources" / QUALITY
+        original = source.read_text().replace("definition = model", "definition = ultimaker_s8")
+        self.write("definitions/ultimaker_s8.def.json", {
+            "version": 2, "name": "Machine", "inherits": "model",
+        })
+
+        def bind(**kwargs):
+            return bind_signed_cura_profiles(
+                self.root, self.root.name, "ultimaker_s8", 1, quality_path=QUALITY, **kwargs,
+            )
+
+        for base in ("0.06", "0.1", "0.15", "0.2", "0.3", "0.4"):
+            formula = f"=round({base} * material_shrinkage_percentage_z / 100, 5)"
+            source.write_text(original.replace("0.12", formula))
+            self.seal()
+            with self.subTest(base=base):
+                self.assertEqual(bind(preserve_placement=True).settings["layer_height"], float(base))
+                with self.assertRaises(WorkerError):
+                    bind()
+        for formula in ("=round(0.01 * material_shrinkage_percentage_z / 100, 5)",
+                        "=round(0.2 * material_shrinkage_percentage_xy / 100, 5)",
+                        "=round(0.2 * material_shrinkage_percentage_z / 100, 5)+1"):
+            source.write_text(original.replace("0.12", formula))
+            self.seal()
+            with self.subTest(formula=formula), self.assertRaises(WorkerError):
+                bind(preserve_placement=True)
+
+    def test_s8_signed_temperature_subtraction_stays_bounded(self):
+        s8 = {"cool_min_temperature": {"value": "material_print_temperature-15"},
+              "material_initial_print_temperature": {"value": "material_print_temperature - 5"}}
+        defs = {"s8": json.dumps({"version": 2, "name": "S8", "overrides": s8}),
+                "base": json.dumps({"version": 2, "name": "Base", "settings": NATIVE})}
+        targets = _hotend_targets(defs, {}, 205)
+        self.assertEqual(targets["cool_min_temperature"], 190)
+        self.assertEqual(targets["material_initial_print_temperature"], 200)
+        with self.assertRaises(WorkerError):
+            _hotend_targets(defs, {}, 100)
 
     def test_material_never_bypasses_tool_or_diameter_constraints(self):
         with self.assertRaises(WorkerError):

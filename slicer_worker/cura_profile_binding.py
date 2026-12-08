@@ -22,6 +22,12 @@ from .cura_resource_manifest import read_cura_resource_manifest
 from .runner import WorkerError
 
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,119}")
+# Prepared plates explicitly use 100% Z size in CuraEngine: transforms
+# already come from the Workbench. Only recognize the signed S8 quality
+# formula at this neutral setting, not arbitrary Cura/Python expressions.
+_S8_LAYER_HEIGHT = re.compile(
+    r"=round\((0\.[0-9]{1,5}) \* material_shrinkage_percentage_z / 100, 5\)"
+)
 _PROCESS = {
     "layer_height": ("float", 0.04, 0.8),
     "layer_height_0": ("float", 0.04, 1),
@@ -82,6 +88,7 @@ def _profile_number(value, lo, hi):
 
 _HOTEND_KEYS = ("material_print_temperature_layer_0", "material_initial_print_temperature",
                 "material_final_print_temperature", "cool_min_temperature")
+_DIRECT_MINUS = re.compile(r"material_print_temperature ?- ?([0-9]{1,2})")
 _MINUS = re.compile(r"max\(-273\.15, material_print_temperature - ([0-9]{1,2})\)")
 
 
@@ -111,6 +118,8 @@ def _hotend_targets(machine_defs, train_defs, nominal):
             parsed = nominal
         elif isinstance(value, str) and (match := _MINUS.fullmatch(value)):
             parsed = max(-273.15, nominal - int(match.group(1)))
+        elif isinstance(value, str) and (match := _DIRECT_MINUS.fullmatch(value)):
+            parsed = nominal - int(match.group(1))
         elif key == "cool_min_temperature" and value == (
                 "max([material_final_print_temperature, material_initial_print_temperature, "
                 "material_print_temperature - 15])"):
@@ -124,7 +133,15 @@ def _hotend_targets(machine_defs, train_defs, nominal):
     return result
 
 
-def _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths):
+def _process_literal(key, value, kind, *, neutral_shrinkage):
+    if neutral_shrinkage and key == "layer_height" and isinstance(value, str):
+        if match := _S8_LAYER_HEIGHT.fullmatch(value):
+            value = match.group(1)
+    return _literal(value, kind)
+
+
+def _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
+          preserve_placement):
     root = Path(runtime)
     resources = root / "resources"
     index = read_cura_resource_manifest(root, version)
@@ -153,7 +170,11 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
             raise WorkerError("Cura quality is not an independent global profile for this printer.")
         for key in quality["values"].keys() & _PROCESS.keys():
             kind, lo, hi = _PROCESS[key]
-            literal = _literal(quality["values"][key], kind)
+            literal = _process_literal(
+                key, quality["values"][key], kind,
+                neutral_shrinkage=(preserve_placement and version == "5.14.0"
+                                   and machine_id == "ultimaker_s8"),
+            )
             if kind != "bool":
                 _profile_number(literal, lo, hi)
             settings[key] = literal
@@ -210,9 +231,10 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
 
 
 def bind_signed_cura_profiles(runtime, version, machine_id, extruder_count, *,
-                              quality_path=None, material_paths=None):
+                              quality_path=None, material_paths=None, preserve_placement=False):
     """Resolve the selected official assets, never fetch or accept preset bytes."""
     try:
-        return _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths)
+        return _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
+                     preserve_placement)
     except (CuraDefinitionError, OSError) as exc:
         raise WorkerError("Selected Cura profile cannot be resolved from the signed release.") from exc

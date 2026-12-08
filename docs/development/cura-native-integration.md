@@ -381,8 +381,10 @@ for the native centre-to-corner convention.
 
 The opted-in staging Workbench can preview 2–12 separate STL instances
 with two signed materials on the reviewed Cura 5.14.0 runtime for the
-UltiMaker S3, S5, S7, 3 or 3 Extended. The S8 is not enabled: its native
-quality presets still require material shrinkage expression resolution.
+UltiMaker S3, S5, S7, S8, 3 or 3 Extended. For the S8, the worker resolves
+the exact signed layer-height formula at 100% Z scaling, consistent with
+preserving the prepared plate. It does not execute arbitrary formulas or
+apply a second material shrinkage adjustment.
 Choose a global quality and distinct T0/T1 materials in the Engine Manager.
 Assign each model to T0 or T1 in Prepare, use both tools at least once,
 and select **Slice Cura preview**.
@@ -394,8 +396,9 @@ envelopes are rejected before slicing. The audit and
 viewer restore the signed nozzle offset (22 mm on the S series, 18 mm on the
 UltiMaker 3 family) for model-space
 coordinates without rewriting G-code. The native qualification workflow
-checks prepared plates with both tools, tower on and off, on all five
-printers, and a twelve-model plate on the S5.
+checks prepared plates with both tools, tower on and off, on all six
+printers, measures native 0.10 mm and 0.20 mm deposition layers on the S8,
+and checks a twelve-model plate on the S5.
 The two-tool path does not qualify supports, painting,
 CFS/AMS/MMU routing or physical printing. No printable G-code leaves the
 preview endpoint.
