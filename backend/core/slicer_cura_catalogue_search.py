@@ -44,7 +44,7 @@ def search_cura_catalogue(catalogue, *, kind="printers", query="", offset=0, lim
     if (type(offset) is not int or not 0 <= offset <= _MAX_OFFSET
             or type(limit) is not int or not 1 <= limit <= _MAX_PAGE):
         raise CuraDefinitionError("Invalid Cura catalogue page bounds.")
-    needle = query.casefold().strip()
+    terms = query.casefold().split()
     if kind == "printers":
         source = catalogue.printers
         def label(item):
@@ -81,7 +81,7 @@ def search_cura_catalogue(catalogue, *, kind="printers", query="", offset=0, lim
         # Validate even entries outside the selected page so malformed trusted
         # metadata cannot silently disappear through a search filter.
         projected = project(item)
-        if not needle or needle in text:
+        if all(term in text for term in terms):
             matched.append(projected)
     # Upstream installed catalogue is sorted; ensure stable pagination even if
     # an alternate caller supplies a different order.
