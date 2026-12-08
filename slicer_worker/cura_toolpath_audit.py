@@ -26,7 +26,8 @@ _MAX_LINE = 128 * 1024
 _MAX_TOOLS = 16
 
 
-def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _support_tool=None):
+def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _support_tool=None,
+                             _observe_object_wall=None):
     """Report bounded per-tool deposition evidence, without running commands."""
     source = Path(path)
     if (source.is_symlink() or not source.is_file() or
@@ -41,14 +42,20 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _
     bounds = {}
     tool_commands = {}
     feature = b""
+    mesh = None
+    track_comments = any(value is not None for value in (
+        _observe_wall, _observe_tower, _support_tool, _observe_object_wall,
+    ))
     with source.open("rb") as stream:
         for line in stream:
             if len(line) > _MAX_LINE or b"\x00" in line:
                 raise WorkerError("Malformed Cura native toolpath line.")
-            if _observe_wall is not None or _observe_tower is not None or _support_tool is not None:
+            if track_comments:
                 comment = line.strip().upper()
                 if comment.startswith(b";TYPE:"):
                     feature = comment[6:].strip()
+                elif _observe_object_wall is not None and comment.startswith(b";MESH:"):
+                    mesh = comment[6:].strip()
             command = line.split(b";", 1)[0].strip().upper()
             if not command:
                 continue
@@ -111,8 +118,11 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _
             if _support_tool is not None and (feature == b"SUPPORT" or feature.startswith(b"SUPPORT-")):
                 if active != _support_tool:
                     raise WorkerError("Cura colour and support preview must deposit supports with T0.")
-            if feature == b"WALL-OUTER" and _observe_wall is not None:
-                _observe_wall(active, old, pos)
+            if feature == b"WALL-OUTER":
+                if _observe_wall is not None:
+                    _observe_wall(active, old, pos)
+                if _observe_object_wall is not None:
+                    _observe_object_wall(mesh, active, old, pos)
             if feature == b"PRIME-TOWER" and _observe_tower is not None:
                 _observe_tower(active, old, pos)
             counts[active] = counts.get(active, 0) + 1

@@ -248,6 +248,40 @@ jobs:
           timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
             scripts/check_cura_multimodel_preview.py --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-multimodel-preview.json
+      - name: Record firmware-facing evidence of signed Cura output (no printer traffic)
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_firmware_evidence.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-firmware-evidence.json
+      - name: Verify queued Cura output and Library reopen using the signed native worker
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          "$py" -m pip install -q -r requirements.txt
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          cat > /tmp/mv-cura/cura_native_ci_settings.py <<'PY'
+          from makervault.settings import *
+          DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
+          MEDIA_ROOT = "/tmp/mv-cura/private-library-test"
+          PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+          PY
+          # Assert that the two real native tests cannot silently skip.
+          test -s "$MAKERVAULT_CURA_TEST_STORE/$CURA_VERSION/qualification.json"
+          timeout 180s "$py" backend/manage.py test core.tests.test_slicer_cura_jobs --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-library-tests.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-library-tests.txt
       - name: Verify native negative-volume subtraction in the Workbench preview
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
@@ -746,6 +780,8 @@ jobs:
             /tmp/mv-cura/minimal-runtime-baseline.json
             /tmp/mv-cura/native-signed-profile-preview.json
             /tmp/mv-cura/native-cura-multimodel-preview.json
+            /tmp/mv-cura/native-cura-firmware-evidence.json
+            /tmp/mv-cura/native-cura-library-tests.txt
             /tmp/mv-cura/native-cura-negative-preview.json
             /tmp/mv-cura/native-cura-brush-preview.txt
             /tmp/mv-cura/native-cura-brush-worker.json

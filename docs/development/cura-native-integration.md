@@ -624,3 +624,35 @@ print start blocked. The opted-in test covers signed Ender-3 and S5
 two-model jobs, native routing, Library reopen and exact/cached layer paths
 in process; it does not establish physical printer or staged deployment
 qualification.
+
+## Firmware-facing evidence and submission gate
+
+The signed native workflow checks two placed models on Ender-3 and S5
+(the S5 fixture includes a prime tower). It inspects actual outer-wall
+deposition against the Cura mesh comments, expected model envelopes and
+tool identities. It also records the emitted flavour, target, native
+startup codes and Griffin tool identifiers, independent of the renderer.
+
+Ender-3 emits **Marlin** with `G28`; S5 emits **Griffin** with `G280`.
+Each labels both meshes and deposits walls at their verified locations.
+Neither fixture emits firmware cancellation commands. The tested S5
+output declares both print-core names as `unknown` and omits material
+GUIDs. Treat these as findings for the exact signed profile/output, not
+a conclusion that the hardware, firmware or any adapter can (or cannot)
+run every Cura file. The native CuraEngine header uses
+[material GUID and print-core settings](https://github.com/Ultimaker/CuraEngine/blob/5.14.0/src/gcode_export/gcodeExport.cpp#L246-L255);
+do not guess either from an arbitrary filename or extruder number.
+
+[Cura mesh comments are not Marlin's cancellation commands](https://marlinfw.org/docs/gcode/M486.html)
+or [Klipper exclude-object commands](https://www.klipper3d.org/Exclude_Object.html).
+Before enabling a real transport, verify the exact printer/adapter/firmware
+combination; verify object cancellation separately, including isolation of
+the other object's paths and shared prime tower. Do not interchange
+Marlin and Griffin files, strip native commands or claim firmware safety
+based only on this report. Printer submission remains blocked.
+
+The same targeted workflow runs the application queue and private Library
+tests with the signed native worker in process. This verifies the Cura
+path automatically without deploying or requiring hardware. The split
+container, interactive desktop/mobile staging and physical firmware
+checks remain separate.
