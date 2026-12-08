@@ -1798,7 +1798,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path not in {"/install", "/rollback", "/activate", "/uninstall", "/github-token", "/profile-metadata", "/native-profiles", "/cura-profiles", "/cura-preview-install", "/cura-preview-select", "/cura-removal-status", "/cura-remove"} or not self.authenticated():
             return self.respond(403, {"error": "Unauthorized"})
         if self.path in {"/cura-removal-status", "/cura-remove"}:
-            from .cura_removal_journal import removal_status, request_removal
+            from .cura_removal_journal import removal_status, request_removal, cleanup_retired_version
             from .runner import WorkerError
             # Keep mutation disabled until matched app/worker qualification.
             if self.path == "/cura-remove" and os.environ.get("MAKERVAULT_CURA_REMOVAL_ENABLED") != "1":
@@ -1812,6 +1812,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Invalid removal identity.")
                 operation = request_removal if self.path == "/cura-remove" else removal_status
                 result = operation(STORE / "cura-versions", **data)
+                if result["status"] == "removed":
+                    try:
+                        cleanup_retired_version(STORE / "cura-versions", **data)
+                    except (WorkerError, OSError, ValueError):
+                        LOGGER.warning("Cura retirement confirmed; quarantine cleanup deferred.")
                 return self.respond(200, result)
             except (WorkerError, ValueError, TypeError, OSError, UnicodeError):
                 # Never imply a terminal rejection after a possible mutation.
