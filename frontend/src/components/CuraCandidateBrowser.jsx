@@ -8,7 +8,7 @@ const KINDS = ["printers", "instances", "materials"];
  * Read-only view of version-bound official Cura resources.
  * This never selects a production engine, imports a profile or sends a slice.
  */
-export default function CuraCandidateBrowser({refreshKey, previewAllowed, previewSource, onPreview, onConfigurePlate}) {
+export default function CuraCandidateBrowser({refreshKey, preferredVersion, previewAllowed, previewSource, onPreview, onConfigurePlate}) {
   const [open, setOpen] = useState(false);
   const [versions, setVersions] = useState([]);
   const [version, setVersion] = useState("");
@@ -48,8 +48,9 @@ export default function CuraCandidateBrowser({refreshKey, previewAllowed, previe
           item => item.status === "baseline_qualified" && item.candidate_only === true,
         );
         setVersions(candidates);
-        setVersion(previous => candidates.some(item => item.version === previous)
-          ? previous : (candidates[0]?.version || ""));
+        setVersion(previous => candidates.some(item => item.version === preferredVersion)
+          ? preferredVersion : candidates.some(item => item.version === previous)
+            ? previous : (candidates[0]?.version || ""));
         setError("");
       })
       .catch(() => {
@@ -57,7 +58,7 @@ export default function CuraCandidateBrowser({refreshKey, previewAllowed, previe
       })
       .finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
-  }, [open, refreshKey]);
+  }, [open, refreshKey, preferredVersion]);
 
   const search = useCallback(async (requestedPage = 1, value = query) => {
     if (!version || !KINDS.includes(kind)) return;
@@ -96,6 +97,8 @@ export default function CuraCandidateBrowser({refreshKey, previewAllowed, previe
   }, [version, kind]);
 
   useEffect(() => {
+    previewRequest.current?.abort();
+    setPreviewBusy(false);
     setSelected(null);
     setQuality(null);
     setMaterial(null);
@@ -142,8 +145,10 @@ export default function CuraCandidateBrowser({refreshKey, previewAllowed, previe
     } catch (error) {
       if (!controller.signal.aborted) setError(error.message || "Could not make the Cura preview.");
     } finally {
-      previewRequest.current = null;
-      if (!controller.signal.aborted) setPreviewBusy(false);
+      if (previewRequest.current === controller) {
+        previewRequest.current = null;
+        setPreviewBusy(false);
+      }
     }
   }
 
