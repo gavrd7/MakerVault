@@ -173,13 +173,13 @@ def read_installed_cura_profiles(engine_store, payload):
             if path.startswith(prefix)
         ]
         field = "resource_path"
-    needle = query.casefold().strip()
+    terms = query.casefold().split()
     matched = sorted(
         (item for item in entries
-         if not needle or needle in " ".join(
+         if all(term in " ".join(
              str(item.get(key, "")) for key in
              (("definition_id", "name", "manufacturer") if kind == "printers" else ("resource_path",))
-         ).casefold()),
+         ).casefold() for term in terms)),
         key=lambda item: (item[field].casefold(), item[field]),
     )
     page = matched[offset:offset + limit]
