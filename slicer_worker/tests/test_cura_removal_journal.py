@@ -77,3 +77,29 @@ class CuraRemovalJournalTests(unittest.TestCase):
         with self.assertRaises(WorkerError):
             journal.cleanup_retired_version(self.root, **self.identity)
         self.assertTrue(published.is_dir())
+
+    def test_real_retirement_respects_worker_lease_and_preserves_other_version(self):
+        from slicer_worker.cura_runtime_lock import cura_runtime_lease
+        root = self.root / "cura-versions"
+        root.mkdir()
+        (root / self.version).mkdir()
+        other = root / "5.13.0"
+        other.mkdir()
+        selection = {"version": self.version, "source_receipt_sha256": self.receipt,
+                     "candidate_only": True}
+        (root / "preview-selection.json").write_text(json.dumps(selection))
+        with patch("slicer_worker.cura_version_store.read_qualified_cura_version",
+                   return_value=(None, {"source_receipt_sha256": self.receipt})):
+            with cura_runtime_lease(root, self.version):
+                result = journal.request_removal(root, **self.identity)
+                self.assertEqual(result["status"], "busy")
+                self.assertTrue((root / self.version).is_dir())
+                self.assertTrue((root / "preview-selection.json").exists())
+            identity = {**self.identity, "token": str(uuid.uuid4())}
+            result = journal.request_removal(root, **identity)
+            self.assertEqual(result["status"], "removed")
+            self.assertFalse((root / self.version).exists())
+            self.assertFalse((root / "preview-selection.json").exists())
+            journal.cleanup_retired_version(root, **identity)
+            self.assertTrue(other.is_dir())
+            self.assertEqual(journal.removal_status(root, **identity)["status"], "removed")
