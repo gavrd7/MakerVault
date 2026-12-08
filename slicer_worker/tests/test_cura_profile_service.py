@@ -62,6 +62,12 @@ class CuraProfileServiceTests(unittest.TestCase):
         self.assertTrue(response["candidate_only"])
         self.assertEqual(response["source_receipt_sha256"], "c" * 64)
 
+    def test_search_matches_terms_across_manufacturer_and_model(self):
+        for query in ("Vendor Original", "original  VENDOR", "printer vendor"):
+            with self.subTest(query=query):
+                self.assertEqual(self.search(query=query)["total"], 1)
+        self.assertEqual(self.search(query="Vendor missing")["total"], 0)
+
     def test_read_only_material_and_quality_pages(self):
         self.assertEqual(self.search(kind="materials")["items"][0]["resource_path"],
                          "materials/GenericPLA.xml.fdm_material")
