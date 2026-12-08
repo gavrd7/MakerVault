@@ -937,6 +937,111 @@ class CuraJobTests(TestCase):
                     print(f"Signed {machine} two-model {mode}, automatic={automatic}: supports {observed}")
 
     @patch("core.slicer_cura_preview_api._approved_plate", return_value=(
+        RECEIPT, dict(BED, brush_modes=["seam", "support"], two_model_brush=True, multi_model_brush_limit=12)))
+    def test_legacy_two_model_brush_draft_keeps_ordered_digest(self, approved):
+        from core.slicer_cura_jobs import _brush_digest, validate_cura_job
+        from core.slicer_cura_preview_api import _prepared_brush
+
+        rows = self.two_seam_models((0, 1))
+        intent = {"mode": "seam", "auto_supports": False}
+        created = self.client.post(JOBS, self.payload(plate_objects=rows, brush=intent),
+                                   content_type="application/json")
+        self.assertEqual(created.status_code, 201, created.content)
+        job = SliceJob.objects.get(pk=created.json()["job"]["id"])
+        saved = job.settings["cura_offline"]
+        saved["scope"] = "cura-offline-two-model-brush-job-v1"
+        _, legacy_pair = _prepared_brush(self.owner, rows,
+            dict(BED, brush_modes=["seam", "support"], two_model_brush=True), intent)
+        self.assertEqual(saved["brush_sha256"], _brush_digest(legacy_pair))
+        self.assertEqual(validate_cura_job(job)[1]["scope"], saved["scope"])
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_three_and_twelve_model_plates_keep_combined_and_plain_models_separate(self):
+        from core.slicer_paint_assets import store_paint
+        from scripts.check_cura_brush_preview import (
+            MACHINES, _brush, _cantilever, _cube, _seam_starts, _stl,
+        )
+
+        cube, overhang = _cube(), _cantilever()
+        self.raw = _stl(cube)
+        cube_asset = self.make_asset(self.owner, "plate-cube.stl")
+        self.raw = _stl(overhang)
+        overhang_asset = self.make_asset(self.owner, "plate-overhang.stl")
+        left = {0: (4, 5, 10, 11), 1: (6, 7, 8, 9)}
+        right = {slot ^ 1: faces for slot, faces in left.items()}
+        overhang_left = {0: (18, 19), 1: (0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 14, 15)}
+        # The first mesh can be plain; masks follow each later instance
+        # including after a null entry and repeated use of the same STL.
+        cases = {
+            "plain": (cube_asset, {}, None, False),
+            "left": (cube_asset, {"seam_paint": _brush(cube, left)}, "left", False),
+            "right": (cube_asset, {"seam_paint": _brush(cube, right)}, "right", False),
+            "combined": (overhang_asset, {
+                "seam_paint": _brush(overhang, overhang_left),
+                "support_paint": _brush(overhang, {0: (12, 13)}),
+            }, "overhang-left", True),
+            "blocker": (overhang_asset, {"support_paint": _brush(overhang, {1: (12, 13)})}, None, False),
+        }
+        masks = {label: str(store_paint(self.owner, source.pk, paint).pk)
+                 for label, (source, paint, _, _) in cases.items() if paint}
+        layout = [(x, y) for y in (-60, 0, 60) for x in (-78, -26, 26, 78)]
+        for machine in MACHINES:
+            selection = dict(SELECTION, machine=machine)
+            with self.subTest(machine=machine), native_transport(selection) as (receipt, plate, native):
+                for labels, automatic in (
+                    (("plain", "combined", "right"), False),
+                    (("plain", "left", "combined", "blocker", "right", "plain",
+                      "blocker", "left", "plain", "combined", "right", "blocker"), True),
+                ):
+                    intent = {"mode": "seam+support", "auto_supports": automatic}
+                    models = []
+                    for label, (x, y) in zip(labels, layout):
+                        source = cases[label][0]
+                        model = dict(self.item(source, x), y_mm=y)
+                        if label in masks:
+                            model["paint_asset_id"] = masks[label]
+                        models.append(model)
+                    result = self.client.post("/api/printing/slicer/cura-preview/", {
+                        **selection, "plate_objects": models, "brush": intent,
+                    }, content_type="application/json")
+                    self.assertEqual(result.status_code, 200, result.content[:500])
+                    preview = result.json()["preview"]
+                    self.assertTrue(preview["complete"])
+                    self.assertFalse(preview["sampled"])
+                    self.assertEqual(preview["cura_brush_modes"], ["seam", "support"])
+                    self.assertEqual(len(preview["cura_painted_model_wall_moves"]), len(models))
+                    for label, (x, y) in zip(labels, layout):
+                        _, _, direction, supported = cases[label]
+                        cx, cy = plate.width / 2 + x, plate.depth / 2 + y
+                        segments = [row for row in preview["segments"]
+                                    if all(abs(row[i] - cx) < 16 for i in (0, 2))
+                                    and all(abs(row[i] - cy) < 16 for i in (1, 3))]
+                        supports = sum(row[5] == "SUPPORT" for row in segments)
+                        if supported:
+                            self.assertGreater(supports, 100)
+                        else:
+                            self.assertEqual(supports, 0)
+                        if direction == "overhang-left":
+                            starts = {}
+                            for row in segments:
+                                if row[5] == "WALL-OUTER":
+                                    starts.setdefault(row[4], row[0])
+                            self.assertGreater(len(starts), 85)
+                            self.assertGreater(sum(x < cx - 8 for x in starts.values()), .85 * len(starts))
+                        elif direction:
+                            starts = _seam_starts({"segments": segments}, (cx, cy))
+                            self.assertGreater(starts[direction], .85 * starts.total())
+                    queued = self.create_and_start(plate_objects=models, brush=intent,
+                                                   source_receipt=receipt, cura_selection=selection)
+                    self.assertEqual(process_queued_job(queued)["status"], "completed")
+                    output = self.assert_library_roundtrip(queued)
+                    self.assertEqual(output.metadata["cura_brush_recipe"], intent)
+                    self.assertEqual(output.metadata["cura_source_receipt"], receipt)
+                    self.assertEqual(native[-2], native[-1])
+                    print(f"Signed {machine}: {len(models)} mixed and plain models, automatic={automatic}, "
+                          "local native seam/support and private Library passed.")
+
+    @patch("core.slicer_cura_preview_api._approved_plate", return_value=(
         RECEIPT, dict(BED, brush_modes=["seam", "support"], infill_modifier=True,
                       seam_infill=True, negative_cutter_limit=2)))
     @patch("core.slicer_cura_preview_api._preview_on_worker")

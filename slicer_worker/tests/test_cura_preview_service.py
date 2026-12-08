@@ -306,6 +306,25 @@ class CuraPreviewTransportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             preview._decode(json.dumps(wire).encode(), maximum - 1)
 
+    def test_mixed_painted_plate_wire_keeps_plain_positions_and_limits(self):
+        wire = {key: value for key, value in WIRE.items() if key != "model"}
+        pair = {"uv": "YQ==", "png": "Yg=="}
+        wire.update(scope=preview.MULTI_MODEL_BRUSH_SCOPE, models=[WIRE["model"]] * 3,
+                    model_brushes=[None, pair, None], auto_supports=True)
+        max_bytes = 3 * len(STL) + 2
+        selection, _, meshes = preview._decode(json.dumps(wire).encode(), max_bytes)
+        self.assertEqual(meshes, (STL, STL, STL))
+        self.assertEqual(selection["_multi_brushes"], ((None, (b"a", b"b"), None), True))
+        self.assertNotIn("_two_brushes", selection)
+        for change in (
+                {"model_brushes": [None] * 3}, {"model_brushes": [pair]},
+                {"tools": [0, 0, 0]}, {"scope": preview.TWO_MODEL_BRUSH_SCOPE},
+                {"models": [WIRE["model"]] * 13, "model_brushes": [pair] * 13}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                preview._decode(json.dumps(dict(wire, **change)).encode(), max_bytes * 10)
+        with self.assertRaises(ValueError):
+            preview._decode(json.dumps(wire).encode(), max_bytes - 1)
+
     def test_colour_brush_allows_verified_tower_shape_but_not_other_mix_fields(self):
         wire = {key: value for key, value in WIRE.items() if key != "model"}
         wire.update(scope=preview.COLOUR_PLACED_SCOPE, models=[WIRE["model"]],

@@ -2974,7 +2974,9 @@ export default function SlicerPrepareWorkspace({
         {objects.some(item => (item.seam_paint?.regions || []).length > 0) &&
           engineCapabilities.seam_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
-            {curaPreviewMode ? (curaPreviewMode.twoModelBrush
+            {curaPreviewMode ? (curaPreviewMode.multiModelBrushLimit
+              ? "Cura can slice up to " + curaPreviewMode.multiModelBrushLimit + " separated models with seam or support painting. Plain models can share the plate; other brushes and modifiers are not qualified on these plates."
+              : curaPreviewMode.twoModelBrush
               ? "Cura can slice two separated models with one seam or support brush on each. Other brushes and modifiers are not qualified on those two-model plates."
               : "Cura can combine seam and support brushes on one model without colour, fuzzy paint or modifiers. On qualified profiles, seam or support alone can also use one infill box. Seam alone can use negative cutters instead.") :
               activeEngine==="snapmakerorca"

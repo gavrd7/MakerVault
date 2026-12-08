@@ -68,7 +68,7 @@ def _validate_channel_pixels(pixels, stride, mode):
     return used == {"extruder": 1, "seam": 1, "support": 2}.get(mode, 3)
 
 
-def validate_cura_brush_pair(model, uv, png, *, colour=False, require_single_semantic=False):
+def validate_cura_brush_pair(model, uv, png, *, colour=False, require_single_semantic=False, require_semantic=False):
     """Accept only the fixed atlas format from MakerVault, never a supplied file path."""
     if (not isinstance(model, bytes) or len(model) < 84
             or not isinstance(uv, bytes) or not 4 < len(uv) <= MAX_CURA_BRUSH_UV
@@ -109,7 +109,9 @@ def validate_cura_brush_pair(model, uv, png, *, colour=False, require_single_sem
             header = True
         elif tag == b"tEXt" and header and mode is None and not idat and data.startswith(_TEXT_PREFIX):
             mode = _ALLOWED_BITS.get(data[len(_TEXT_PREFIX):])
-            if mode is None or mode.startswith("extruder") != colour or (require_single_semantic and mode not in ("seam", "support")):
+            if (mode is None or mode.startswith("extruder") != colour
+                    or (require_single_semantic and mode not in ("seam", "support"))
+                    or (require_semantic and mode not in ("seam", "support", "seam+support"))):
                 break
         elif tag == b"IDAT" and mode and data:
             idat.append(data)
@@ -123,7 +125,7 @@ def validate_cura_brush_pair(model, uv, png, *, colour=False, require_single_sem
                 break
             if (len(pixels) == limit and codec.eof and not codec.unconsumed_tail
                     and not codec.unused_data and all(v <= 4 for v in pixels[::stride])
-                    and ((not require_single_semantic and mode not in ("extruder", "extruder+support", "seam+support"))
+                    and ((not require_single_semantic and not require_semantic and mode not in ("extruder", "extruder+support", "seam+support"))
                          or _validate_channel_pixels(pixels, stride, mode))):
                 return mode
             break

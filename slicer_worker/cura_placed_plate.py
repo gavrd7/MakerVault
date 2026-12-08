@@ -8,7 +8,7 @@ import struct
 
 from backend.core.slicer_cura_preview_contract import (
     CURA_TOWER_BASE_RADIUS_MM, CURA_TOWER_DIAMETER_MM, CURA_TOWER_FOOTPRINT_MM,
-    MAX_CURA_CUTTERS, preview_tower_position,
+    MAX_CURA_CUTTERS, MAX_PLATE_MODELS, preview_tower_position,
 )
 from backend.core.slicer_cura_definitions import CuraDefinitionError, resolve_machine_definition
 from backend.core.slicer_cura_settings_preview import _literal
@@ -52,6 +52,7 @@ class CuraPlate:
     seam_cutters_qualified: bool = False
     seam_cutters_infill_qualified: bool = False
     two_model_brush_qualified: bool = False
+    multi_model_brush_limit: int = 0
 
     def public(self):
         # Use the same conservative bounds as placement admission. Only the
@@ -75,6 +76,7 @@ class CuraPlate:
                 **({"seam_cutters": True} if self.seam_cutters_qualified else {}),
                 **({"seam_cutters_infill": True} if self.seam_cutters_infill_qualified else {}),
                 **({"two_model_brush": True} if self.two_model_brush_qualified else {}),
+                **({"multi_model_brush_limit": self.multi_model_brush_limit} if self.multi_model_brush_limit else {}),
                 **({"colour_brush": True} if self.colour_qualified else {}),
                 **({"colour_tower": True} if self.colour_tower_qualified else {}),
                 **({"colour_support": True} if self.colour_support_qualified else {})}
@@ -230,7 +232,8 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
                      seam_cutters_qualified=(brush_qualified and cutters_qualified and version == "5.14.0"
                                              and machine in ("creality_ender3", "creality_ender3v2neo")),
                      seam_cutters_infill_qualified=qualified_brush_infill and cutters_qualified,
-                     two_model_brush_qualified=qualified_brush_infill)
+                     two_model_brush_qualified=qualified_brush_infill,
+                     multi_model_brush_limit=MAX_PLATE_MODELS if qualified_brush_infill else 0)
 
 
 def native_placed_stl(plate, raw, *, remaining_faces=_MAX_FACES, xy_bounds=None,

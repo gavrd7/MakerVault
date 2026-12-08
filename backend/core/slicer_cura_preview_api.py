@@ -17,7 +17,7 @@ from .slicer_cura_preview_contract import (
     BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, PLACED_SCOPE,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
-    PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, TWO_MODEL_BRUSH_SCOPE,
+    PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, infill_brush_qualified, preview_machine, preview_selection, preview_tower_position,
 )
 from .slicer_engine_installer_client import installer_request
@@ -62,8 +62,13 @@ def _approved_plate(identity):
             or not {"size_mm", "height_mm", "center_origin"} <= set(bed)
             or set(bed) - {"size_mm", "height_mm", "center_origin", "exclusion_rects_mm"} - (
                 {"tools", "tower_width_mm", "colour_brush", "colour_tower", "colour_support"} if "tools" in bed
-                else {"negative_cutter_limit", "infill_modifier", "brush_modes", "seam_infill", "support_infill", "seam_support_infill", "seam_cutters", "seam_cutters_infill", "two_model_brush"}
+                else {"negative_cutter_limit", "infill_modifier", "brush_modes", "seam_infill", "support_infill", "seam_support_infill", "seam_cutters", "seam_cutters_infill", "two_model_brush", "multi_model_brush_limit"}
             )
+            or ("multi_model_brush_limit" in bed and (
+                    type(bed["multi_model_brush_limit"]) is not int
+                    or not 2 <= bed["multi_model_brush_limit"] <= MAX_PLATE_MODELS
+                    or bed.get("two_model_brush") is not True
+                    or bed.get("brush_modes") != ["seam", "support"]))
             or ("two_model_brush" in bed and (bed["two_model_brush"] is not True
                     or "seam" not in bed.get("brush_modes", ())))
             or ("brush_modes" in bed and bed["brush_modes"] != ["seam", "support"])
@@ -174,37 +179,54 @@ def _prepared_brush(user, items, bed, intent, *, colour=False):
     from .slicer_cura_brush_regions import prepare_cura_brush_model
     from .slicer_paint_assets import PAINT_FIELDS, expand_painted_item
 
-    if not colour and isinstance(items, list) and len(items) == 2:
+    if not colour and isinstance(items, list) and len(items) > 1:
+        limit = bed.get("multi_model_brush_limit", 0)
+        legacy = limit == 0 and bed.get("two_model_brush") is True
         if (not isinstance(intent, dict) or set(intent) != {"mode", "auto_supports"}
                 or intent["mode"] not in ("seam", "support", "seam+support")
                 or type(intent["auto_supports"]) is not bool
                 or (intent["mode"] == "seam" and intent["auto_supports"])
-                or bed.get("two_model_brush") is not True):
-            raise ValueError("Two painted models require qualified seam and/or support brushes on this Cura printer.")
+                or not 2 <= len(items) <= (2 if legacy else limit)):
+            raise ValueError("This Cura printer only accepts qualified seam and support model plates.")
         if any(not isinstance(row, dict) for row in items) or len({
-                _uuid(row.get("instance_id")) for row in items}) != 2:
-            raise ValueError("Cura brushes must refer to two distinct model instances.")
-        prepared, modes = [], []
+                _uuid(row.get("instance_id")) for row in items}) != len(items):
+            raise ValueError("Cura brushes must refer to distinct model instances.")
+        prepared, modes, slots = [], set(), set()
+        remaining = MAX_MODEL_BYTES
         for row in items:
             expanded = expand_painted_item(user, row)
+            if expanded.get("material_slot"):
+                slot = expanded["material_slot"]
+                if not isinstance(slot, dict) or not isinstance(slot.get("slot_id"), str):
+                    raise ValueError("Invalid Cura preview material assignment.")
+                slots.add(slot["slot_id"])
+                if len(slots) > 1:
+                    raise ValueError("Cura preview supports only one material across the plate.")
             active = [mode for mode in ("seam", "support")
                       if isinstance(expanded.get(mode + "_paint"), dict)
                       and expanded[mode + "_paint"].get("regions")]
-            if len(active) != 1:
+            if legacy and len(active) != 1:
                 raise ValueError("Use one seam or support brush on each of the two models.")
-            mode = active[0]
-            modes.append(mode)
-            prepared.append(_prepared_brush(user, [expanded], bed, {
-                "mode": mode, "auto_supports": mode == "support" and intent["auto_supports"],
-            }))
-        if "+".join(sorted(set(modes))) != intent["mode"]:
-            raise ValueError("Cura brush selection does not match the two models' paint.")
-        if sum(len(models[0]) + len(pair[0]) + len(pair[1]) for models, pair in prepared) > MAX_MODEL_BYTES:
-            raise ValueError("The prepared Cura painted plate exceeds its shared geometry budget.")
-        # Each pair follows its own prepared mesh in plate order, even where
-        # the two instances share the same original STL asset.
-        return (tuple(models[0] for models, _ in prepared),
-                (tuple(pair[0] for _, pair in prepared), tuple(pair[1] for _, pair in prepared),
+            if not active:
+                mesh, = _prepared_models(user, [expanded], bed)
+                prepared.append((mesh, None, None))
+                remaining -= len(mesh)
+            else:
+                modes.update(active)
+                (mesh,), (uv, png, _, _) = _prepared_brush(user, [expanded], bed, {
+                    "mode": "+".join(active),
+                    "auto_supports": "support" in active and intent["auto_supports"],
+                })
+                prepared.append((mesh, uv, png))
+                remaining -= len(mesh) + len(uv) + len(png)
+            if remaining < 0:
+                raise ValueError("The prepared Cura painted plate exceeds its shared geometry budget.")
+        if "+".join(sorted(modes)) != intent["mode"]:
+            raise ValueError("Cura brush selection does not match the painted models.")
+        # A null atlas keeps unpainted companions in model order; it never
+        # causes another object's sidecar to shift onto that mesh.
+        return (tuple(mesh for mesh, _, _ in prepared),
+                (tuple(uv for _, uv, _ in prepared), tuple(png for _, _, png in prepared),
                  intent["mode"], intent["auto_supports"]))
 
     fields = {"mode", "auto_supports", "swatches"} if colour else {"mode", "auto_supports"}
@@ -325,19 +347,20 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
         raise ValueError("Cura infill modifiers require one prepared single-tool model.")
     colour = brush is not None and brush[2].startswith("extruder")
     brush_infill = brush is not None and infill is not None
-    two_brushes = brush is not None and isinstance(brush[0], tuple)
-    if two_brushes and (not placed or len(raw) != 2 or len(brush[0]) != 2 or len(brush[1]) != 2
+    multi_brush = brush is not None and isinstance(brush[0], tuple)
+    if multi_brush and (not placed or not 2 <= len(raw) <= MAX_PLATE_MODELS
+                     or len(brush[0]) != len(raw) or len(brush[1]) != len(raw)
                      or brush[2] not in ("seam", "support", "seam+support")
                      or (brush[2] == "seam" and brush[3]) or cutters or infill is not None
                      or "prime_tower" in selection or colour or dual or "material_2" in selection):
-        raise ValueError("Cura two-model painting does not combine with modifiers, colour or a prime tower.")
-    if brush is not None and (not placed or dual or (len(raw) != 1 and not two_brushes)
+        raise ValueError("Cura multi-model painting does not combine with modifiers, colour or a prime tower.")
+    if brush is not None and (not placed or dual or (len(raw) != 1 and not multi_brush)
                               or (cutters and (brush[2] != "seam" or brush[3]))
                               or colour != ("material_2" in selection)
                               or (brush_infill and (brush[2] not in INFILL_BRUSH_SCOPES
                                                     or (brush[2] == "seam" and brush[3])))):
         raise ValueError("This Cura brush and modifier combination is not qualified.")
-    scope = (TWO_MODEL_BRUSH_SCOPE if two_brushes else SEAM_MIXED_PLACED_SCOPE if brush_infill and cutters
+    scope = (MULTI_MODEL_BRUSH_SCOPE if multi_brush else SEAM_MIXED_PLACED_SCOPE if brush_infill and cutters
              else SEAM_CUTTER_PLACED_SCOPE if brush is not None and cutters
              else INFILL_BRUSH_SCOPES[brush[2]] if brush_infill
              else COLOUR_PLACED_SCOPE if colour else BRUSH_PLACED_SCOPE if brush is not None
@@ -348,8 +371,10 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     extra = tuple(cutters)
     if infill is not None:
         extra += (infill[0],)
-    pairs = tuple(zip(brush[0], brush[1], strict=True)) if two_brushes else (brush[:2],) if brush else ()
+    pairs = tuple(zip(brush[0], brush[1], strict=True)) if multi_brush else (brush[:2],) if brush else ()
     for uv, png in pairs:
+        if multi_brush and uv is None and png is None:
+            continue
         if not 0 < len(uv) <= MAX_CURA_BRUSH_UV or not 0 < len(png) <= MAX_CURA_BRUSH_PNG:
             raise ValueError("The Cura brush preview exceeds its sidecar budget.")
         extra += (uv, png)
@@ -361,9 +386,10 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
         files["cutters"] = [base64.b64encode(cutter).decode("ascii") for cutter in cutters]
     if infill is not None:
         files["infill"] = {"model": base64.b64encode(infill[0]).decode("ascii"), "density": infill[1]}
-    if two_brushes:
+    if multi_brush:
         files["model_brushes"] = [{"uv": base64.b64encode(uv).decode("ascii"),
-                                 "png": base64.b64encode(png).decode("ascii")} for uv, png in pairs]
+                                 "png": base64.b64encode(png).decode("ascii")} if uv is not None else None
+                                for uv, png in pairs]
         files["auto_supports"] = brush[3]
     elif brush is not None:
         files["brush"] = {"uv": base64.b64encode(brush[0]).decode("ascii"),
@@ -424,11 +450,11 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
         if data.get("brush_modes") != modes:
             raise ValueError("Cura preview did not confirm all selected brushes.")
         preview["cura_brush_modes"] = modes
-    if two_brushes:
+    if multi_brush:
         counts = data.get("painted_model_wall_moves")
-        if not isinstance(counts, list) or len(counts) != 2 or any(
+        if not isinstance(counts, list) or len(counts) != len(raw) or any(
                 type(count) is not int or not 3 <= count <= MAX_GCODE_BYTES for count in counts):
-            raise ValueError("Cura did not confirm both painted models.")
+            raise ValueError("Cura did not confirm wall deposition on every model of the painted plate.")
         preview["cura_painted_model_wall_moves"] = counts
     if colour:
         counts = data.get("painted_tool_wall_moves")

@@ -512,26 +512,28 @@ Colour and support paint can also be combined on the signed UltiMaker S5
 under the conditions below. Colour with seam paint is not yet qualified.
 Selective fuzzy painting remains unavailable for the native reasons below.
 
-### Two separately painted models
+### Seam and support across separated models
 
 Signed Cura 5.14.0 for the Creality Ender-3 and Ender-3 V2 Neo can preview,
-save and queue a single-tool plate containing two separated models, each
-with one seam or support brush. The models can both use the same brush
-type, or one may have seam paint and the other support paint. Automatic
-supports remain an explicit plate option. This does not expand qualification
-to two brush types on the same model in a two-model plate, colour, fuzzy
-paint, layer bands, or regional modifiers.
+save and queue up to 12 separated single-tool models on a plate with seam
+paint, support paint, or both on the same model. Plain models can share
+the plate. Automatic supports remain an explicit plate option. This path
+does not qualify colour, fuzzy paint, layer bands, or modifiers on those
+multi-model plates.
 
-Each instance keeps its own mesh-bound mask even when both use the same
-source STL. The worker validates both canonical atlases, hands CuraEngine
-one UV/PNG pair next to each mesh, and requires native walls in both
-separated footprints before returning output. The queued job binds the
-ordered mesh and atlas digests to the signed runtime; the installed version
-and masks are checked again before slicing. Private Library output remains
-offline-only. The [seam](../../scripts/check_cura_multimodel_seam.py) and
-[support/mixed](../../scripts/check_cura_multimodel_support.py) operator
-probes show that swapping the masks swaps the effects without changing
-wall or skin counts on the two native profiles.
+Each instance keeps its own mesh-bound mask even when several instances
+use the same STL. An unpainted instance explicitly occupies its own slot in
+the request, so its neighbour's sidecar cannot shift onto it. The worker
+validates canonical UV/PNG pairs for each painted model, associates them
+using the native mesh filename, and verifies walls in every separated
+footprint. Jobs bind ordered prepared meshes and their individual paint
+digests to the signed runtime. Existing two-model drafts retain the same
+digest and can still be opened and sliced. The [seam](../../scripts/check_cura_multimodel_seam.py)
+and [support/mixed](../../scripts/check_cura_multimodel_support.py) operator
+probes cover two-model mask swaps. The native application regression adds
+three- and twelve-model plates with paint, combined brushes and plain
+neighbours, checking local toolpaths, normal job dispatch and Library
+reopen. All output remains offline-only.
 
 ### S5 colour and seam: tested limitation
 

@@ -46,7 +46,10 @@ class CuraLiveBrowserTests(LiveServerTestCase):
         self.round_trip(mobile=False, batch=True, archive=True)
 
     def test_desktop_two_painted_models(self):
-        self.round_trip(mobile=False, painted=True)
+        self.round_trip(mobile=False, painted=2)
+
+    def test_desktop_mixed_painted_and_plain_plate(self):
+        self.round_trip(mobile=False, painted=3)
 
     @patch.dict(os.environ, ENABLE)
     def round_trip(self, *, mobile, batch=False, archive=False, painted=False):
@@ -68,7 +71,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             parts = [
                 {"asset_id": str(asset.pk), "instance_id": str(uuid.uuid4()), "x_mm": x, "y_mm": -12,
                  "rotation_deg": 17, "scale_percent": 100, "color": "#77aa99"}
-                for x in (-45, 45)
+                for x in ((-45, 0, 45) if painted == 3 else (-45, 45))
             ]
             intent = {}
             if painted:
@@ -76,6 +79,8 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 for index, row in enumerate(parts):
                     mask = left if index == 0 else {slot ^ 1: faces for slot, faces in left.items()}
                     row["rotation_deg"] = 0
+                    if painted == 3 and index == 0:
+                        continue
                     row["paint_asset_id"] = str(store_paint(owner, asset.pk, {
                         "seam_paint": _brush(triangles, mask),
                     }).pk)
@@ -151,12 +156,15 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 job = SliceJob.objects.get(pk=job_id, owner=owner)
                 self.assertNotEqual(str(job.pk), draft)
                 submitted = job.settings["plate_objects"]
-                self.assertEqual([{key: row.get(key) for key in parts[0]} for row in submitted], parts)
+                self.assertEqual([{key: row.get(key) for key in original}
+                                  for row, original in zip(submitted, parts, strict=True)], parts)
                 self.assertEqual(job.output_asset.metadata["cura_source_receipt"], receipt)
                 if painted:
                     self.assertEqual(job.output_asset.metadata["cura_brush_recipe"], intent["brush"])
-                    self.assertEqual(job.settings["cura_offline"]["scope"], "cura-offline-two-model-brush-job-v1")
-                    self.assertNotEqual(submitted[0]["paint_asset_id"], submitted[1]["paint_asset_id"])
+                    self.assertEqual(job.settings["cura_offline"]["scope"], "cura-offline-multi-model-brush-job-v1")
+                    if painted == 3:
+                        self.assertNotIn("paint_asset_id", submitted[0])
+                    self.assertNotEqual(submitted[-2]["paint_asset_id"], submitted[-1]["paint_asset_id"])
                 self.assertEqual(len(native_output), 1)
                 self.assertIn(b";MESH:input", native_output[0])
                 self.assertIn(b";MESH:model_1", native_output[0])

@@ -264,7 +264,7 @@ test("qualified private Cura uses the standard job/start and preview handoff", (
   assert.match(scoped, /engine: "cura", printer_id: form.printer_id/);
   assert.match(scoped, /offline_queue_available &&\s*curaVolumesFitScope/);
   assert.match(scoped, /volumes\.length \? \{plate_volumes: volumes\}/);
-  assert.match(scoped, /curaQueuedBrush \|\| curaTwoModelBrush \|\| curaQueuedColour \|\| plateObjects\.every/);
+  assert.match(scoped, /curaQueuedBrush \|\| curaMultiModelBrush \|\| curaQueuedColour \|\| plateObjects\.every/);
   assert.match(scoped, /plate_volumes: volumes[\s\S]*?brush \? \{brush\}/);
   assert.match(scoped, /negative_volumes: negativeVolumes/);
   assert.match(scoped, /infill_volume: infillVolume/);

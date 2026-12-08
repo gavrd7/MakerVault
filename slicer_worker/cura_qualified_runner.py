@@ -37,7 +37,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                timeout_seconds=300, quality_path=None,
                                material_paths=None, _preview_receipt=None, _placed_models=None, _placed_tools=None,
                                _placed_tower=None, _placed_cutters=(), _placed_infill=None, _placed_brush=None, _placed_colour=False,
-                               _expected_infill_brush=None, _placed_model_brushes=None, _runtime_lease_fd=None):
+                               _expected_infill_brush=None, _placed_model_brushes=None,
+                               _expanded_model_brushes=False, _runtime_lease_fd=None):
     """Slice a candidate fixture only when the store passes source admission.
 
     The version is selected by exact installed identity, not a binary path,
@@ -71,7 +72,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     if _placed_tower is not None and (_placed_models is None or extruder_count != 2):
         raise WorkerError("Cura preview prime towers require prepared dual-tool models.")
     brush_mode = None
-    two_brushes = _placed_model_brushes is not None
+    model_brushes = _placed_model_brushes is not None
     has_infill_modifier = _placed_infill is not None
     has_volumes = bool(_placed_cutters) or has_infill_modifier
     brush_infill = (_placed_brush is not None and has_infill_modifier and not _placed_cutters
@@ -93,15 +94,16 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             or (_placed_tower is not None and not _placed_colour) or prime_tower or supports is not None
             or fuzzy_skin or adaptive_layers):
         raise WorkerError("Cura brush preview needs one model without other mesh effects.")
-    if two_brushes and (
-            not isinstance(_placed_models, tuple) or len(_placed_models) != 2
+    if model_brushes and (
+            not isinstance(_placed_models, tuple) or len(_placed_models) < 2
             or not isinstance(_placed_model_brushes, tuple) or len(_placed_model_brushes) != 2
             or _placed_brush is not None or extruder_count != 1 or _placed_tower is not None
             or has_volumes or _placed_tools is not None or mesh_settings or prime_tower
-            or not isinstance(_placed_model_brushes[0], tuple) or len(_placed_model_brushes[0]) != 2
+            or not isinstance(_placed_model_brushes[0], tuple)
+            or len(_placed_model_brushes[0]) != len(_placed_models)
             or type(_placed_model_brushes[1]) is not bool
             or supports is not None or fuzzy_skin or adaptive_layers):
-        raise WorkerError("Cura two-model painting requires two single-tool brush-painted models.")
+        raise WorkerError("Cura multi-model painting requires a qualified single-tool plate.")
     if _placed_tools is not None and _placed_models is None:
         raise WorkerError("Native tool assignments require prepared Cura models.")
     if _placed_models is not None:
@@ -182,20 +184,28 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                     (profile_binding and profile_binding.settings.get("support_enable"))):
                 raise WorkerError("Combining Cura seam or colour paint with supports has not been qualified.")
             supports = auto_supports
-        if two_brushes:
+        if model_brushes:
             from .cura_brush_sidecars import validate_cura_brush_pair
 
-            if not plate.two_model_brush_qualified:
-                raise WorkerError("Two separately painted models are not qualified on this Cura printer.")
+            limit = (plate.multi_model_brush_limit if _expanded_model_brushes else
+                     2 if plate.two_model_brush_qualified else 0)
+            if not 2 <= len(_placed_models) <= limit:
+                raise WorkerError("This signed Cura printer does not qualify for the painted plate.")
             brush_pairs, automatic_supports = _placed_model_brushes
             modes = set()
             for model, pair in zip(_placed_models, brush_pairs, strict=True):
+                if pair is None and _expanded_model_brushes:
+                    continue
                 if not isinstance(pair, tuple) or len(pair) != 2:
-                    raise WorkerError("Cura needs one seam or support atlas per model.")
-                modes.add(validate_cura_brush_pair(model, *pair, require_single_semantic=True))
+                    raise WorkerError("Cura needs a qualified brush atlas per painted model.")
+                mode = validate_cura_brush_pair(model, *pair,
+                    require_single_semantic=not _expanded_model_brushes, require_semantic=True)
+                modes.update(mode.split("+"))
+            if not modes:
+                raise WorkerError("Cura painted plate needs at least one brush atlas.")
             if "support" not in modes and (automatic_supports or (
                     profile_binding and profile_binding.settings.get("support_enable"))):
-                raise WorkerError("Automatic supports require support paint on the two-model Cura plate.")
+                raise WorkerError("Automatic supports require support paint on the multi-model Cura plate.")
             brush_mode = "+".join(sorted(modes))
             supports = automatic_supports
         bounds, model_xyz = [], []
@@ -204,14 +214,14 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         trailing = []
         for index, raw in enumerate(_placed_models):
             transformed, faces = native_placed_stl(
-                plate, raw, remaining_faces=remaining, xy_bounds=bounds if dual or two_brushes else None,
+                plate, raw, remaining_faces=remaining, xy_bounds=bounds if dual or model_brushes else None,
                 xyz_bounds=model_xyz if has_volumes else None,
             )
             remaining -= faces
             name = f"model_{index}.stl" if index else "input.stl"
             with (scratch / name).open("xb") as output:
                 output.write(transformed)
-            if two_brushes:
+            if model_brushes and brush_pairs[index] is not None:
                 for suffix, data in zip(("uv", "png"), brush_pairs[index], strict=True):
                     with (scratch / Path(name).with_suffix("." + suffix)).open("xb") as output:
                         output.write(data)
@@ -221,7 +231,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             from .cura_toolpath_audit import separated_cura_wall_regions
             regions = separated_cura_wall_regions(bounds)
             bound_options["_first_tool"] = _placed_tools[0]
-        if two_brushes:
+        if model_brushes:
             from .cura_toolpath_audit import separated_cura_wall_regions
             regions = separated_cura_wall_regions(bounds)
         if _placed_tower is not None:
@@ -310,9 +320,9 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             evidence["negative_cutter_count"] = len(_placed_cutters)
         if has_infill_modifier:
             evidence["infill_modifier_density"] = bound_options["_infill_region_density"]
-    if two_brushes:
+    if model_brushes:
         from .cura_toolpath_audit import audit_cura_placed_tool_walls
-        walls = audit_cura_placed_tool_walls(Path(scratch_root) / "output.gcode", regions, [0, 0])
+        walls = audit_cura_placed_tool_walls(Path(scratch_root) / "output.gcode", regions, [0] * len(regions))
         evidence["painted_model_wall_moves"] = [item["outer_wall_moves"] for item in walls]
     elif regions is not None:
         from .cura_toolpath_audit import audit_cura_placed_tool_walls
