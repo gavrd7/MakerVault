@@ -104,3 +104,20 @@ class CuraMaterialSettingsTests(SimpleTestCase):
     def test_oversized_material_numeric_token_rejected(self):
         with self.assertRaises(CuraDefinitionError):
             inspect_cura_material_settings(MATERIAL.replace(b">200<", b">" + b"0" * 200 + b"<"))
+
+    def test_duplicate_material_sections_and_properties_are_rejected(self):
+        for original, duplicate in (
+            (b"</metadata>", b"</metadata><metadata><GUID>other</GUID></metadata>"),
+            (b"</metadata>", b"<GUID>other</GUID></metadata>"),
+            (b"</properties>", b"<diameter>1.75</diameter></properties>"),
+            (b"</properties>", b"</properties><properties/>"),
+            (b"</settings>", b"</settings><settings/>"),
+        ):
+            with self.subTest(duplicate=duplicate), self.assertRaisesRegex(
+                CuraDefinitionError, "Ambiguous Cura material",
+            ):
+                inspect_cura_material_settings(MATERIAL.replace(original, duplicate))
+
+    def test_empty_numeric_property_is_not_silently_ignored(self):
+        with self.assertRaises(CuraDefinitionError):
+            inspect_cura_material_settings(MATERIAL.replace(b"<diameter>2.85</diameter>", b"<diameter/>"))
