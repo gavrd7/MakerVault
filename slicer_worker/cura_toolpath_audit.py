@@ -132,17 +132,24 @@ def separated_cura_wall_regions(model_bounds):
     margin = 0.8
     regions = tuple((x0 - margin, y0 - margin, x1 + margin, y1 + margin)
                     for x0, y0, x1, y1 in model_bounds)
-    if len(regions) != 2:
-        raise WorkerError("Cura dual-tool preview requires two distinct model envelopes.")
-    a, b = regions
-    if a[0] <= b[2] and a[2] >= b[0] and a[1] <= b[3] and a[3] >= b[1]:
-        raise WorkerError("Separate the two Cura models so their native toolpaths can be verified.")
+    from backend.core.slicer_cura_preview_contract import MAX_PLATE_MODELS
+    if not 2 <= len(regions) <= MAX_PLATE_MODELS:
+        raise WorkerError("Cura dual-tool preview requires 2–12 distinct model envelopes.")
+    for index, a in enumerate(regions):
+        for b in regions[:index]:
+            if a[0] <= b[2] and a[2] >= b[0] and a[1] <= b[3] and a[3] >= b[1]:
+                raise WorkerError("Separate the Cura models so their native toolpaths can be verified.")
     return regions
 
 
 def audit_cura_placed_tool_walls(path, regions, tools, *, offsets=((0, 0), (0, 0))):
-    """Reject missing, ambiguous or wrong-tool outer walls on either model."""
-    counts = [0, 0]
+    """Reject missing, ambiguous or wrong-tool outer walls on every model."""
+    from backend.core.slicer_cura_preview_contract import dual_model_tools
+    try:
+        tools = dual_model_tools(tools, model_count=len(regions))
+    except (TypeError, ValueError):
+        raise WorkerError("Cura audit assignments do not match the models.") from None
+    counts = [0] * len(regions)
 
     def inside(box, pos, offset):
         # CuraEngine subtracts the native nozzle offset from carriage XY.
@@ -161,5 +168,5 @@ def audit_cura_placed_tool_walls(path, regions, tools, *, offsets=((0, 0), (0, 0
 
     report = inspect_cura_gcode_tools(path, _observe_wall=observe)
     if set(report["deposition_moves"]) != {0, 1} or any(count < 3 for count in counts):
-        raise WorkerError("Native Cura output lacks verified deposition for both assigned models.")
+        raise WorkerError("Native Cura output lacks verified deposition for every assigned model.")
     return [{"tool": tool, "outer_wall_moves": count} for tool, count in zip(tools, counts)]

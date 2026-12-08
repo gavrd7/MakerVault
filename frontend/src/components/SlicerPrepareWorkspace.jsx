@@ -1020,7 +1020,8 @@ export default function SlicerPrepareWorkspace({
   const projectHasModels=plates.length?plates.some(item=>item.objects.length>0):objects.length>0;
   const plateReady = canEdit && projectHasModels && !busy;
   const curaDual = curaPreviewMode?.tools === 2;
-  const curaToolsReady = !curaDual || (objects.length === 2 &&
+  const curaToolsReady = !curaDual || (objects.length >= 2 && objects.length <= 12 &&
+    objects.every(item => [0, 1].includes(curaModelTools[item.instance_id])) &&
     objects.some(item => curaModelTools[item.instance_id] === 0) &&
     objects.some(item => curaModelTools[item.instance_id] === 1));
   const activePlateReady = canEdit && !!objects.length && !busy;
@@ -3023,7 +3024,7 @@ export default function SlicerPrepareWorkspace({
         </p>}
         {curaDual && <fieldset className="slicerActionStatus">
           <legend>Assign Cura model tools</legend>
-          <p>Use exactly two models, one on each tool. These assignments do not change printer bays.</p>
+          <p>Assign 2–12 models and use both tools. These assignments do not change printer bays.</p>
           {objects.map((item, index) => <label key={item.instance_id}>
             {index + 1}. {files.find(file => String(file.id) === String(item.asset_id))?.name || "Model"}
             <select aria-label={"Cura tool for model " + (index + 1)}

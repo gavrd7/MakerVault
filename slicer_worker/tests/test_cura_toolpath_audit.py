@@ -87,3 +87,22 @@ class CuraPlacedWallAuditTests(unittest.TestCase):
                 audit_cura_placed_tool_walls(file, regions, (0, 1), offsets=((0, 0), (22, 0)))
         with self.assertRaises(WorkerError):
             separated_cura_wall_regions([(100, 80, 110, 90), (111, 85, 120, 92)])
+
+    def test_repeated_tool_needs_verified_walls_for_each_separate_model(self):
+        from slicer_worker.cura_toolpath_audit import audit_cura_placed_tool_walls, separated_cura_wall_regions
+
+        regions = separated_cura_wall_regions([(0, 0, 10, 10), (30, 0, 40, 10), (60, 0, 70, 10)])
+        def wall(tool, x):
+            return f"T{tool}\nG0 X{x} Y0\n;TYPE:WALL-OUTER\nG1 X{x+1} E1\nG1 Y1 E1\nG1 X{x+2} E1\n"
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "output.gcode"
+            models = "M83\n" + wall(0, 0) + wall(1, 30)
+            path.write_text(models + wall(0, 60))
+            self.assertEqual([row["tool"] for row in audit_cura_placed_tool_walls(path, regions, [0, 1, 0])],
+                             [0, 1, 0])
+            for rejected in (models, models + wall(1, 60)):
+                path.write_text(rejected)
+                with self.assertRaises(WorkerError):
+                    audit_cura_placed_tool_walls(path, regions, [0, 1, 0])
+        with self.assertRaises(WorkerError):
+            separated_cura_wall_regions([(0, 0, 10, 10), (30, 0, 40, 10), (9, 0, 19, 10)])

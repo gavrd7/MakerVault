@@ -175,6 +175,17 @@ class CuraDualEvidenceTests(SimpleTestCase):
             with self.assertRaises(ValueError):
                 _ordered_tool_assignments(items, assignments)
 
+    def test_reordered_assignments_support_repeating_tools_without_dropping_model_identity(self):
+        from core.slicer_cura_preview_api import _ordered_tool_assignments
+        ids = [str(uuid.uuid4()) for _ in range(4)]
+        items = [{"instance_id": key} for key in ids]
+        tools = [1, 0, 0, 1]
+        assignments = [dict(instance_id=key, tool=tool) for key, tool in zip(ids, tools)][::-1]
+        self.assertEqual(_ordered_tool_assignments(items, assignments), tools)
+        for bad in (assignments[:-1], [*assignments[:3], assignments[0]]):
+            with self.assertRaises(ValueError):
+                _ordered_tool_assignments(items, bad)
+
     def test_griffin_print_time_is_recognized_only_in_a_native_cura_header(self):
         from core.slicer_preview import generated_preview
         self.assertEqual(generated_preview(

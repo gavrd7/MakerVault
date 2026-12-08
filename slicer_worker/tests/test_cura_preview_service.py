@@ -110,7 +110,7 @@ class CuraPreviewTransportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             preview._decode(json.dumps(wire).encode(), (MAX_PLATE_MODELS + 1) * len(STL))
 
-    def test_only_dual_scope_admits_two_distinct_and_exhaustive_tool_assignments(self):
+    def test_only_dual_scope_admits_complete_assignments_to_both_tools(self):
         from backend.core.slicer_cura_preview_contract import DUAL_PLACED_SCOPE, PLACED_SCOPE
         request = {key: value for key, value in WIRE.items() if key != "model"}
         request.update(scope=DUAL_PLACED_SCOPE, models=[WIRE["model"]] * 2,
@@ -119,6 +119,12 @@ class CuraPreviewTransportTests(unittest.TestCase):
         selection, _, models = preview._decode(raw, 2 * len(STL))
         self.assertEqual(selection["tools"], [1, 0])
         self.assertEqual(models, (STL, STL))
+        for size in (3, 12):
+            many_tools = [0] * (size - 1) + [1]
+            many = dict(request, models=[WIRE["model"]] * size, tools=many_tools)
+            result = preview._decode(json.dumps(many).encode(), size * len(STL))
+            self.assertEqual(result[0]["tools"], many_tools)
+            self.assertEqual(len(result[2]), size)
         for updates in ({"tools": [0, 0]}, {"tools": [True, 0]}, {"material_2": request["material"]},
                         {"material_2": None}, {"models": [WIRE["model"]]}, {"scope": PLACED_SCOPE}):
             with self.subTest(updates=updates), self.assertRaises(ValueError):

@@ -46,15 +46,14 @@ def _decode(raw, model_limit):
         raise ValueError("Invalid Cura preview request scope.")
     selection = preview_selection(*(request[key] for key in ("version", "machine", "quality", "material")),
                                   material_2=request.get("material_2"))
-    if dual:
-        selection["tools"] = dual_model_tools(request["tools"])
     receipt = request["receipt"]
     if not isinstance(receipt, str) or not SHA256.fullmatch(receipt):
         raise ValueError("Invalid Cura preview receipt.")
     models = request["models"] if placed else [request["model"]]
-    if (not isinstance(models, list) or not 1 <= len(models) <= MAX_PLATE_MODELS
-            or (dual and len(models) != 2)):
+    if not isinstance(models, list) or not 1 <= len(models) <= MAX_PLATE_MODELS:
         raise ValueError("Invalid Cura preview model count.")
+    if dual:
+        selection["tools"] = dual_model_tools(request["tools"], model_count=len(models))
     decoded = []
     remaining = model_limit
     for model in models:

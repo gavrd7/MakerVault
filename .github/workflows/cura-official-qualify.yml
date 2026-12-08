@@ -141,7 +141,7 @@ jobs:
 
           base = Path("/tmp/mv-cura")
           version = os.environ["CURA_VERSION"]
-          store = base / "profile-bound-store"
+          store = base / "cura-versions"
           store.mkdir(mode=0o700)
           entry = store / version
           entry.mkdir(mode=0o700)
@@ -238,6 +238,16 @@ jobs:
               results["dual-" + "".join(map(str, tools))] = evidence
           print(json.dumps(results, sort_keys=True))
           PY
+      - name: Verify three- and twelve-model S5 previews on the qualified runtime
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_multimodel_preview.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-multimodel-preview.json
       - name: Diagnose failed minimal native runtime
         if: ${{ failure() && steps.minimal-runtime-baseline.outcome == 'failure' }}
         shell: bash
@@ -633,6 +643,7 @@ jobs:
             /tmp/mv-cura/source-receipt-sha256.txt
             /tmp/mv-cura/minimal-runtime-baseline.json
             /tmp/mv-cura/native-signed-profile-preview.json
+            /tmp/mv-cura/native-cura-multimodel-preview.json
             /tmp/mv-cura/minimal-loader-dependencies.txt
             /tmp/mv-cura/minimal-engine-diagnostics.txt
             /tmp/mv-cura/image-sha256.txt

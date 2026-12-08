@@ -186,5 +186,8 @@ test("dual Cura preview requires explicit current-model T0 and T1 assignments", 
   assert.match(scoped, /"\/api\/printing\/slicer\/cura-preview\/"/);
   assert.doesNotMatch(scoped, /slicer\/jobs|output_asset/);
   assert.match(prepare, /Cura tool for model /);
+  assert.match(prepare, /objects.length >= 2 && objects.length <= 12/);
+  assert.match(prepare, /objects.every\(item => \[0, 1\].includes/);
+  assert.match(scoped, /assignments.some\(row => row.tool !== 0 && row.tool !== 1\)/);
   assert.match(prepare, /!curaToolsReady/);
 });

@@ -113,14 +113,14 @@ def _prepared_models(user, items, bed, *, dual=False):
 
 
 def _ordered_tool_assignments(items, assignments):
-    if (not isinstance(items, list) or len(items) != 2 or not isinstance(assignments, list)
-            or len(assignments) != 2 or any(not isinstance(row, dict)
+    if (not isinstance(items, list) or not 2 <= len(items) <= MAX_PLATE_MODELS or not isinstance(assignments, list)
+            or len(assignments) != len(items) or any(not isinstance(row, dict)
                                            or set(row) != {"instance_id", "tool"} for row in assignments)):
-        raise ValueError("Choose two models and give each a Cura tool assignment.")
+        raise ValueError("Choose 2–12 models and give each a Cura tool assignment.")
     try:
         ids = [str(uuid.UUID(row["instance_id"])) for row in items]
         mapped = {str(uuid.UUID(row["instance_id"])): row["tool"] for row in assignments}
-        if len(set(ids)) != 2 or set(ids) != set(mapped):
+        if len(set(ids)) != len(items) or set(ids) != set(mapped):
             raise ValueError("Tool assignments no longer match the active Cura plate.")
         return dual_model_tools([mapped[model] for model in ids])
     except (KeyError, TypeError, AttributeError) as exc:
@@ -130,7 +130,7 @@ def _ordered_tool_assignments(items, assignments):
 def _apply_dual_preview_evidence(preview, data, tools):
     evidence = data.get("placed_tool_evidence")
     offsets = data.get("placed_tool_offsets")
-    if (not isinstance(evidence, list) or len(evidence) != 2
+    if (not isinstance(evidence, list) or len(evidence) != len(tools)
             or not isinstance(offsets, list) or len(offsets) != 2
             or any(not isinstance(row, dict) or row.get("tool") != tools[i]
                    or type(row.get("tool")) is not int

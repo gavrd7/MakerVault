@@ -376,16 +376,19 @@ for the native centre-to-corner convention.
 
 ### Two-tool prepared plate
 
-The opted-in staging Workbench can preview exactly two separate STL models
+The opted-in staging Workbench can preview 2–12 separate STL instances
 with two signed materials on the reviewed UltiMaker S5/Cura 5.14.0 build.
 Choose a global quality and distinct T0/T1 materials in the Engine Manager.
-Then assign one model to each tool in Prepare and select **Slice Cura preview**.
+Assign each model to T0 or T1 in Prepare, use both tools at least once,
+and select **Slice Cura preview**.
 These tool choices do not change printer bay assignments.
 
 The worker verifies the exact signed release and checks native outer-wall
-deposition separately within each model's spatial envelope. The audit and
+deposition separately within each model's spatial envelope. Overlapping
+envelopes are rejected before slicing. The audit and
 viewer restore the signed nozzle offset (22 mm on S5 T1) for model-space
-coordinates without rewriting G-code. CI runs the same fixture twice with
-swapped assignments. The two-tool path does not qualify supports, prime
-towers, painting, more than two models, CFS/AMS/MMU routing, or physical
-printing. No printable G-code leaves the preview endpoint.
+coordinates without rewriting G-code. The native qualification workflow
+checks swapped assignments and prepared plates of three and twelve models.
+The two-tool path does not qualify supports, prime towers, painting,
+CFS/AMS/MMU routing or physical printing. No printable G-code leaves the
+preview endpoint.

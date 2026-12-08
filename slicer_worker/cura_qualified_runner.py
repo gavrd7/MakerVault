@@ -53,7 +53,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     if _placed_tools is not None and _placed_models is None:
         raise WorkerError("Native tool assignments require prepared Cura models.")
     if _placed_models is not None:
-        from backend.core.slicer_cura_preview_contract import MAX_PLATE_MODELS
+        from backend.core.slicer_cura_preview_contract import MAX_PLATE_MODELS, dual_model_tools
         from .cura_placed_plate import native_placed_stl, signed_cura_plate
         if (_preview_receipt is None or extruder_count not in (1, 2) or extra_models
                 or not isinstance(_placed_models, tuple)
@@ -65,11 +65,12 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                     or (profile_binding and profile_binding.settings.get("support_enable") is True)):
                 raise WorkerError("Supports and prime towers are not qualified for prepared dual Cura previews.")
             supports, prime_tower = False, False
-            if (len(_placed_models) != 2 or not isinstance(_placed_tools, tuple)
-                    or any(type(tool) is not int for tool in _placed_tools)
-                    or _placed_tools not in ((0, 1), (1, 0))
-                    or not isinstance(material_paths, dict) or set(material_paths) != {0, 1}):
-                raise WorkerError("Assign two distinct models to the two Cura tools.")
+            try:
+                dual_model_tools(_placed_tools, model_count=len(_placed_models))
+            except ValueError as exc:
+                raise WorkerError(str(exc)) from None
+            if not isinstance(material_paths, dict) or set(material_paths) != {0, 1}:
+                raise WorkerError("Choose a signed Cura material for each native tool.")
             plate = signed_cura_plate(runtime, version, machine_id, receipt=_preview_receipt)
             if plate.tools != 2:
                 raise WorkerError("This Cura printer does not qualify for dual-tool preview.")

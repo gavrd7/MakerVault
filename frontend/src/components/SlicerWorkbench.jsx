@@ -1105,9 +1105,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     }
     const dual = curaRecipe.bed.tools === 2;
     const assignments = plateObjects.map(item => ({instance_id: item.instance_id, tool: curaModelTools[item.instance_id]}));
-    if (dual && (assignments.length !== 2 || !assignments.some(row => row.tool === 0)
-                || !assignments.some(row => row.tool === 1))) {
-      setError("Assign exactly two models to different Cura tools, T0 and T1.");
+    if (dual && (assignments.length < 2 || assignments.some(row => row.tool !== 0 && row.tool !== 1)
+                || !assignments.some(row => row.tool === 0) || !assignments.some(row => row.tool === 1))) {
+      setError("Assign every Cura model and use both tools, T0 and T1.");
       return;
     }
     if (!dual && new Set(plateObjects.map(item => item.material_slot?.slot_id).filter(Boolean)).size > 1) {
@@ -2427,9 +2427,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       subtitle="Staging only. This toolpath cannot be saved or sent to a printer."
       onClose={() => {setCuraPreview(null); setProfileModal(curaRecipe ? "" : "engines");}} wide>
       {Array.isArray(curaPreview.cura_tool_evidence) && <p role="status">
-        Verified model-wall deposition: {curaPreview.cura_tool_evidence.map(row =>
-          "T" + row.tool + " (" + row.outer_wall_moves + " moves)").join(" · ")}.
-        Use the Logical filament / tool view to inspect the two paths.
+        Verified model-wall deposition: {curaPreview.cura_tool_evidence.map((row, index) =>
+          "Model " + (index + 1) + ": T" + row.tool + " (" + row.outer_wall_moves + " moves)").join(" · ")}.
+        Use the Logical filament / tool view to inspect each tool’s paths.
       </p>}
       <SlicerGcodePreview preview={curaPreview} />
     </Modal>}
