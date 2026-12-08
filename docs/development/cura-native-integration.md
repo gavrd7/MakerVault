@@ -331,3 +331,24 @@ filament-length headers and recognises its wall, skin and support labels
 without changing the original toolpath or feature labels. The opt-in
 Cura qualification workflow exercises the signed Ender-3 process/material
 fixtures through both the full preview and exact-layer reader.
+
+## Try the existing workbench's Cura preview on staging
+
+With the signed keyring in place and matching app/worker builds from this
+branch, set `MAKERVAULT_CURA_PREVIEW_SLICING=1` in staging's Compose
+environment and recreate the two affected services. Select and download the
+preview version in Engine Manager. If it was already present, selecting the
+same version again verifies the existing bytes and grants the isolated worker
+read-only access; it does not download or replace the installed version.
+
+As a MakerVault administrator, put one original STL (up to 8 MiB) on the
+active plate. In **Engine Manager → Browse official Cura candidate profiles**,
+select its exact single-extruder printer, a global quality and a compatible
+material, then choose **Preview Cura slice**. It opens MakerVault's shared
+G-code viewer. Use **0** or unset the variable to disable the route again.
+
+This path previews the original STL using Cura's native placement. It does not
+apply editor transforms, painting, modifiers or multi-model assembly. It
+requires the signed source receipt and the non-networked slicer UID, returns
+visualisation data only and creates no SliceJob, G-code asset or print action.
+The normal **Slice** button and production engine registry remain unchanged.

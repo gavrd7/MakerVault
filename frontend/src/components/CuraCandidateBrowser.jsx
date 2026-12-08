@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useState} from "react";
+import React, {useCallback, useEffect, useRef, useState} from "react";
 import {apiFetch} from "../api";
 
 const BASE = "/api/printing/slicer/official-cura-profiles/";
@@ -8,7 +8,7 @@ const KINDS = ["printers", "instances", "materials"];
  * Read-only view of version-bound official Cura resources.
  * This never selects a production engine, imports a profile or sends a slice.
  */
-export default function CuraCandidateBrowser({refreshKey}) {
+export default function CuraCandidateBrowser({refreshKey, previewAllowed, previewSource, onPreview}) {
   const [open, setOpen] = useState(false);
   const [versions, setVersions] = useState([]);
   const [version, setVersion] = useState("");
@@ -16,12 +16,23 @@ export default function CuraCandidateBrowser({refreshKey}) {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [items, setItems] = useState([]);
+  const [resultContext, setResultContext] = useState(null);
   const [total, setTotal] = useState(0);
   const [nextPage, setNextPage] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState(null);
   const [missingTexture, setMissingTexture] = useState(false);
+  const [quality, setQuality] = useState(null);
+  const [material, setMaterial] = useState(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const previewRequest = useRef(null);
+  useEffect(() => () => previewRequest.current?.abort(), []);
+
+  const canPreview = previewAllowed && onPreview && previewSource?.id
+    && selected?.native_extruder_trains === 1 && selected?.version === version
+    && quality?.version === version && material?.version === version;
+
 
   useEffect(() => {
     if (!open) return undefined;
@@ -49,8 +60,6 @@ export default function CuraCandidateBrowser({refreshKey}) {
     if (!version || !KINDS.includes(kind)) return;
     setBusy(true);
     setError("");
-    setSelected(null);
-    setMissingTexture(false);
     try {
       const params = new URLSearchParams({
         version, kind, q: value, page: String(requestedPage),
@@ -62,6 +71,7 @@ export default function CuraCandidateBrowser({refreshKey}) {
         throw new Error("Unexpected Cura catalogue response.");
       }
       setItems(result.items);
+      setResultContext({version, kind});
       setTotal(result.total);
       setPage(requestedPage);
       setNextPage(result.next_page);
@@ -80,9 +90,40 @@ export default function CuraCandidateBrowser({refreshKey}) {
     setTotal(0);
     setNextPage(null);
     setPage(1);
-    setSelected(null);
-    setMissingTexture(false);
   }, [version, kind]);
+
+  useEffect(() => {
+    setSelected(null);
+    setQuality(null);
+    setMaterial(null);
+    setMissingTexture(false);
+  }, [version]);
+
+  async function showPreview() {
+    if (!canPreview || busy || previewRequest.current) return;
+    const controller = new AbortController();
+    previewRequest.current = controller;
+    setPreviewBusy(true);
+    setError("");
+    try {
+      const result = await apiFetch("/api/printing/slicer/cura-preview/", {
+        method: "POST", signal: controller.signal, body: {asset_id: previewSource.id, version,
+          machine: selected.definition_id, quality: quality.resource_path,
+          material: material.resource_path},
+      });
+      if (result.engine !== "cura" || result.preview_only !== true
+          || !Array.isArray(result.preview?.segments)) {
+        throw new Error("Unexpected Cura preview response.");
+      }
+      if (!controller.signal.aborted) onPreview(result.preview);
+    } catch (error) {
+      if (!controller.signal.aborted) setError(error.message || "Could not make the Cura preview.");
+    } finally {
+      previewRequest.current = null;
+      if (!controller.signal.aborted) setPreviewBusy(false);
+    }
+  }
+
 
   const view = item => {
     if (kind !== "printers") return;
@@ -103,12 +144,12 @@ export default function CuraCandidateBrowser({refreshKey}) {
       {!!versions.length && <form onSubmit={event => {event.preventDefault();search(1);}}
         style={{display:"grid",gap:"0.5rem"}}>
         <label>Qualified candidate version
-          <select value={version} onChange={e => setVersion(e.target.value)}>
+          <select value={version} disabled={busy || previewBusy} onChange={e => setVersion(e.target.value)}>
             {versions.map(item => <option key={item.version} value={item.version}>{item.version}</option>)}
           </select>
         </label>
         <label>Profile category
-          <select value={kind} onChange={e => setKind(e.target.value)}>
+          <select value={kind} disabled={busy || previewBusy} onChange={e => setKind(e.target.value)}>
             <option value="printers">Printers</option>
             <option value="instances">Qualities and variants</option>
             <option value="materials">Filaments and materials</option>
@@ -118,29 +159,48 @@ export default function CuraCandidateBrowser({refreshKey}) {
           <input maxLength={100} value={query} onChange={e => setQuery(e.target.value)}
             placeholder="Manufacturer, model or native resource"/>
         </label>
-        <button disabled={busy} type="submit">{busy ? "Searching…" : "Search candidates"}</button>
+        <button disabled={busy || previewBusy} type="submit">{busy ? "Searching…" : "Search candidates"}</button>
       </form>}
-      {!!items.length && <div>
+      {resultContext?.version === version && resultContext?.kind === kind && !!items.length && <div>
         <small role="status">{total} matching official candidate{total===1?"":"s"} · page {page}</small>
         <ul style={{maxHeight:"17rem",overflowY:"auto",paddingLeft:"1.25rem"}}>
           {items.map(item => {
             const key = item.definition_id || item.resource_path;
             return <li key={key}>
               {kind==="printers"
-                ? <button type="button" className="secondary" disabled={busy}
+                ? <button type="button" className="secondary" disabled={busy || previewBusy}
                     onClick={() => view(item)}>
                     {item.name} · {item.manufacturer}
                   </button>
-                : <code>{item.resource_path}</code>}
+                : <>
+                    <code>{item.resource_path}</code>
+                    {previewAllowed && kind === "instances" && item.resource_path?.startsWith("quality/") &&
+                      <button type="button" className="secondary" disabled={busy || previewBusy}
+                        onClick={() => setQuality(item)}>Use as preview quality</button>}
+                    {previewAllowed && kind === "materials" && item.resource_path?.startsWith("materials/") &&
+                      <button type="button" className="secondary" disabled={busy || previewBusy}
+                        onClick={() => setMaterial(item)}>Use as preview material</button>}
+                  </>}
             </li>;
           })}
         </ul>
         <div style={{display:"flex",gap:"0.5rem"}}>
-          <button type="button" className="secondary" disabled={busy || page===1}
+          <button type="button" className="secondary" disabled={busy || previewBusy || page===1}
             onClick={() => search(page-1)}>Previous</button>
-          <button type="button" className="secondary" disabled={busy || !nextPage}
+          <button type="button" className="secondary" disabled={busy || previewBusy || !nextPage}
             onClick={() => search(nextPage)}>Next</button>
         </div>
+      </div>}
+      {previewAllowed && version && <div style={{display:"grid",gap:"0.4rem"}}>
+        <strong>Staging: preview one original STL</strong>
+        <small>Preview only. Cura uses its native placement. Plate transforms, painting and modifiers are not applied.</small>
+        <small>Model: {previewSource?.name || "Put one saved STL on the active plate."}</small>
+        <small>Printer: {selected?.name || "Choose an official single-extruder printer above."}</small>
+        <small>Quality: {quality?.resource_path || "Choose a global quality under Qualities and variants."}</small>
+        <small>Material: {material?.resource_path || "Choose a material under Filaments and materials."}</small>
+        <button type="button" disabled={!canPreview || busy || previewBusy} onClick={showPreview}>
+          {previewBusy ? "Slicing preview…" : "Preview Cura slice"}
+        </button>
       </div>}
       {selected && kind==="printers" && <div style={{display:"grid",gap:"0.4rem"}}>
         <strong>{selected.name}</strong>

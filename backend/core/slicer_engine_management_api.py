@@ -152,6 +152,8 @@ def engine_operations(request):
             "github_token_environment": github_token_environment if request.user.is_superuser else False,
             "installation_available": bool(connected and releases),
             "cura_preview_install_available": request.user.is_superuser and cura_preview_available,
+            "cura_preview_slice_allowed": bool(request.user.is_superuser and
+                os.environ.get("MAKERVAULT_CURA_PREVIEW_SLICING") == "1"),
             "rollback_available": bool(connected and rollback_available),
             "installation_note": "Downloads and integrity checks run automatically. New installations and updates require a matching reviewed official profile catalogue.",
         })

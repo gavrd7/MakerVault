@@ -119,11 +119,11 @@ function CuraPreviewDownload({available, disabled, onRequest}) {
         onChange={event=>setVersion(event.target.value.trim())}/>
     </label>
     <button type="submit" disabled={disabled || !valid}>Download signed preview</button>
-    <small>Downloads only Cura. Other engines stay unchanged. Preview versions provide profiles and artwork but cannot slice or print.</small>
+    <small>Downloads only Cura. Other engines stay unchanged. Preview versions never enable normal slicing or printing.</small>
   </form>;
 }
 
-export default function SlicerEngineManager({engines = [], onChanged}) {
+export default function SlicerEngineManager({engines = [], onChanged, curaPreviewSource, onCuraPreview}) {
   const [state,setState] = useState(null);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
@@ -172,7 +172,7 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
     if(!canOperate || (curaPreview ? !state?.cura_preview_install_available : (action!=="activate" && action!=="uninstall" && !state?.installation_available)))return;
     const label=engines.find(row=>row.key===engine)?.label||engine;
     const question=curaPreview
-      ? "Download and check the signed Cura "+version+" preview? This will not enable slicing or change other engines."
+      ? "Download and check the signed Cura "+version+" preview? This will not enable production slicing or change other engines."
       : action==="uninstall"
       ? "Uninstall "+label+" and all its stored engine versions? Existing G-code and MakerVault data will remain. This cannot be undone without reinstalling."
       : action==="activate"
@@ -238,7 +238,9 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
           {engine.key === "cura" ? <>
             <CuraPreviewDownload available={state?.cura_preview_install_available}
               disabled={!canOperate} onRequest={request}/>
-            <CuraCandidateBrowser refreshKey={lastOperation?.engine === "cura" &&
+            <CuraCandidateBrowser previewAllowed={state?.cura_preview_slice_allowed === true}
+              previewSource={curaPreviewSource} onPreview={onCuraPreview}
+              refreshKey={lastOperation?.engine === "cura" &&
               lastOperation?.status === "completed" ? lastOperation.id : null}/>
           </> : <EngineReleasePicker engine={engine} releases={approved} installedVersions={versions}
             installed={installed} disabled={!canOperate} onRequest={request}/>}

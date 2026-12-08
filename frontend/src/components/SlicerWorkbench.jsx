@@ -12,6 +12,7 @@ import {canonicalPlate, hydratePlateObjects, updateCanonicalPlate} from "./slice
 import {anycubicIndependentLayerSchedules} from "./slicerAnycubicLayers.js";
 import SlicerEngineChoices from "./SlicerEngineChoices";
 import SlicerEngineManager from "./SlicerEngineManager";
+import SlicerGcodePreview from "./SlicerGcodePreview";
 import SlicerBedTypePicker from "./SlicerBedTypePicker";
 import {separatePaintedPlates, restorePaintedPlates} from "./slicerPaintAssets.js";
 import {ORCA_PLATE_TYPES,plateOptions} from "./slicerPlateOptions";
@@ -163,6 +164,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
 
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const [previewJobId, setPreviewJobId] = useState(null);
+  const [curaPreview, setCuraPreview] = useState(null);
   const awaitingSlicePreviewRef = useRef(null);
   const [customBed, setCustomBed] = useState({ enabled: false, x: "220", y: "220" });
   const [flushSettings, setFlushSettings] = useState(null);
@@ -197,6 +199,12 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const activePlate=projectPlates.find(item=>item.id===activePlateId)||projectPlates[0];
   const plateObjects=useMemo(()=>hydratePlateObjects(activePlate),[activePlate]);
   const plateLabel=activePlate?.name??"Plate 1";
+  const curaPreviewModel = plateObjects.length === 1 && plateObjects[0].asset_id
+    ? files.find(file => file.id === plateObjects[0].asset_id) || {id:plateObjects[0].asset_id,
+      name:plateObjects[0].name || plateObjects[0].filename}
+    : null;
+  const curaPreviewSource = curaPreviewModel && /\.stl$/i.test(curaPreviewModel.name || "")
+    ? curaPreviewModel : null;
   const primeTower=activePlate?.prime_tower||null;
   const setPrimeTower=useCallback(position=>{
     setProjectPlates(current=>current.map(plate=>plate.id===activePlateId
@@ -2336,14 +2344,22 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     </Modal>}
     {profileModal === "engines" && <Modal title="Slicer engine installations"
       subtitle="Optional self-hosted engines" onClose={() => { setProfileModal(""); refreshEngineInstallation(); }} wide>
-      <SlicerEngineManager engines={engines}
-        onChanged={refreshEngineInstallation} />
+      <SlicerEngineManager engines={engines} onChanged={refreshEngineInstallation}
+        curaPreviewSource={curaPreviewSource} onCuraPreview={result => {
+          setProfileModal("cura-preview");
+          setCuraPreview(result);
+        }} />
       <div style={{paddingTop:"0.75rem"}}>
         <a href="https://github.com/gavrd7/MakerVault/blob/main/docs/guide/3d-printing/slicer.md"
           target="_blank" rel="noopener noreferrer">
           MakerVault Slicer guidance ↗
         </a>
       </div>
+    </Modal>}
+    {profileModal === "cura-preview" && curaPreview && <Modal title="Cura toolpath preview"
+      subtitle="Staging only. This toolpath cannot be saved or sent to a printer."
+      onClose={() => {setCuraPreview(null); setProfileModal("engines");}} wide>
+      <SlicerGcodePreview preview={curaPreview} />
     </Modal>}
     {profileModal === "search" && <Modal title="Search official profiles" onClose={() => setProfileModal("")} wide>
       <div className="slicerProfileNavigation">

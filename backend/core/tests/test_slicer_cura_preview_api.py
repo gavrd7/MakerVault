@@ -1,0 +1,102 @@
+"""The experimental Cura path never grants active-engine or printer access."""
+import base64
+from hashlib import sha256
+import json
+from unittest.mock import MagicMock, patch
+import uuid
+
+from django.contrib.auth import get_user_model
+from django.test import SimpleTestCase, TestCase
+
+from core.models import FileAsset, SliceJob
+from core.slicer_cura_preview_api import _preview_on_worker
+
+
+SELECTION = {
+    "version": "5.14.0", "machine": "creality_ender3",
+    "quality": "quality/creality/base/base_global_super.inst.cfg",
+    "material": "materials/eryone_pla.xml.fdm_material",
+}
+STL = b"fixture-stl"
+
+
+class CuraPreviewApiTests(TestCase):
+    endpoint = "/api/printing/slicer/cura-preview/"
+
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.admin = User.objects.create_superuser(username="staging-admin")
+        cls.other = User.objects.create_user(username="other")
+        cls.asset = FileAsset.objects.create(
+            owner=cls.admin, name="fixture.stl", category="mesh", file="source.stl")
+        cls.private = FileAsset.objects.create(
+            owner=cls.other, name="private.stl", category="mesh", file="private.stl")
+
+    def post(self, asset=None, **changes):
+        payload = dict(SELECTION, asset_id=str((asset or self.asset).pk))
+        payload.update(changes)
+        return self.client.post(self.endpoint, payload, content_type="application/json")
+
+    @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1"})
+    @patch("core.slicer_cura_preview_api._preview_on_worker")
+    def test_user_and_asset_ownership_are_checked_before_execution(self, worker):
+        self.client.force_login(self.other)
+        self.assertEqual(self.post().status_code, 403)
+        self.client.force_login(self.admin)
+        self.assertEqual(self.post(self.private).status_code, 404)
+        self.assertEqual(self.post(asset_id=str(uuid.uuid4())).status_code, 404)
+        self.assertEqual(self.post(quality="https://example.test/process").status_code, 400)
+        self.assertEqual(self.post(receipt="a" * 64).status_code, 400)
+        worker.assert_not_called()
+
+    @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "0"})
+    def test_default_off_even_for_admin(self):
+        self.client.force_login(self.admin)
+        self.assertEqual(self.post().status_code, 404)
+
+    @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1"})
+    @patch("core.slicer_cura_preview_api._preview_on_worker")
+    @patch("core.slicer_cura_preview_api._read_owned_file", return_value=STL)
+    @patch("core.slicer_cura_preview_api.installer_request")
+    def test_qualified_preview_never_persists_a_job_or_returns_gcode(self, installer, model, worker):
+        self.client.force_login(self.admin)
+        installer.return_value = {"status": "preview_only", "engine": "cura", "versions": [{
+            "version": SELECTION["version"], "candidate_only": True,
+            "status": "baseline_qualified", "source_receipt_sha256": "a" * 64,
+        }]}
+        worker.return_value = {"segment_count": 1, "segments": [[0, 0, 10, 10, .12, "WALL-OUTER"]]}
+        response = self.post()
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json(), {"engine": "cura", "preview_only": True,
+                                           "preview": worker.return_value})
+        self.assertEqual(response["Cache-Control"], "no-store")
+        worker.assert_called_once_with(SELECTION, "a" * 64, STL)
+        installer.assert_called_once_with("POST", "/cura-profiles", {"action": "versions", "engine": "cura"})
+        self.assertEqual(FileAsset.objects.count(), 2)
+        self.assertFalse(SliceJob.objects.exists())
+
+
+class CuraPreviewResultTests(SimpleTestCase):
+    @patch("core.slicer_cura_preview_api.approved_worker_image")
+    @patch("core.slicer_cura_preview_api.worker_settings", return_value=("http://worker", "a" * 40))
+    @patch("core.slicer_cura_preview_api._session")
+    def test_only_integrity_bound_preview_gcode_reaches_the_visualisation(self, session, worker, image):
+        digest = "sha256:" + "f" * 64
+        image.return_value = ("worker@" + digest, digest)
+        response = MagicMock(status_code=200)
+        connection = session.return_value.__enter__.return_value
+        connection.post.return_value.__enter__.return_value = response
+        gcode = b";TYPE:WALL-OUTER\nG1 X2 Y2 Z0.12 E1\n"
+        data = dict(SELECTION, scope="cura-preview-v1", engine="cura", preview_only=True,
+                    receipt="a" * 64, gcode_sha256=sha256(gcode).hexdigest(),
+                    gcode=base64.b64encode(gcode).decode("ascii"))
+        response.iter_content.return_value = [json.dumps(data).encode()]
+        result = _preview_on_worker(SELECTION, "a" * 64, STL)
+        self.assertEqual(result["feature_counts"], {"WALL-OUTER": 1})
+        self.assertEqual(connection.post.call_args.args[0], "http://worker/v1/cura-preview")
+        for change in ({"receipt": "b" * 64}, {"preview_only": False},
+                       {"gcode_sha256": "d" * 64}, {"material": "materials/other.xml.fdm_material"}):
+            response.iter_content.return_value = [json.dumps(dict(data, **change)).encode()]
+            with self.assertRaises(ValueError):
+                _preview_on_worker(SELECTION, "a" * 64, STL)
