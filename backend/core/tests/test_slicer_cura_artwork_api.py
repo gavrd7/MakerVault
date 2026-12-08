@@ -88,3 +88,32 @@ class CuraArtworkBrowserTests(SimpleTestCase):
         request = self.request()
         request.user = SimpleNamespace(is_authenticated=False)
         self.assertEqual(tested.installed_cura_artwork(request).status_code, 302)
+
+    @patch.object(tested, "installer_request")
+    def test_artwork_cannot_cross_machine_or_version(self, installer):
+        for changed in (
+            {"definition_id": "ultimaker_s5"},
+            {"version": "5.13.0"},
+            {"candidate_only": False},
+            {"source_receipt_sha256": "invalid"},
+        ):
+            with self.subTest(changed=changed):
+                installer.return_value = {**self.receipt, **changed}
+                response = tested.installed_cura_artwork(self.request())
+                self.assertEqual(response.status_code, 503)
+
+    @patch.object(tested, "installer_request")
+    def test_exact_version_and_machine_are_forwarded(self, installer):
+        installer.return_value = {
+            **self.receipt, "version": "5.13.0", "definition_id": "ultimaker_s5",
+        }
+        response = tested.installed_cura_artwork(self.request({
+            "version": "5.13.0", "machine": "ultimaker_s5",
+        }))
+        self.assertEqual(response.status_code, 200)
+        installer.assert_called_once_with("POST", "/cura-profiles", {
+            "engine": "cura", "action": "artwork",
+            "version": "5.13.0", "machine_id": "ultimaker_s5",
+        })
+        self.assertEqual(response["Cache-Control"], "private, max-age=3600")
+        self.assertEqual(response["X-Content-Type-Options"], "nosniff")
