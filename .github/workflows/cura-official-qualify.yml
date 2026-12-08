@@ -265,7 +265,7 @@ jobs:
         run: |
           /tmp/mv-cura/profile-binding-venv/bin/python -m unittest -v \
             slicer_worker.tests.test_cura_runtime_lock slicer_worker.tests.test_cura_qualified_runner
-      - name: Verify queued Cura output and Library reopen using the signed native worker
+      - name: Verify queued Cura output, native edits and Library reopen
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
           DJANGO_DEBUG: '1'
@@ -286,7 +286,7 @@ jobs:
           PY
           # Assert that the real native tests cannot silently skip.
           test -s "$MAKERVAULT_CURA_TEST_STORE/$CURA_VERSION/qualification.json"
-          timeout 180s "$py" backend/manage.py test core.tests.test_slicer_cura_jobs --verbosity 2 \
+          timeout 240s "$py" backend/manage.py test core.tests.test_slicer_cura_jobs --verbosity 2 \
             2>&1 | tee /tmp/mv-cura/native-cura-library-tests.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-library-tests.txt
       - name: Verify native negative-volume subtraction in the Workbench preview

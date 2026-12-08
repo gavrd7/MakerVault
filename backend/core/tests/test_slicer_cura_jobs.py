@@ -280,6 +280,98 @@ class CuraJobTests(TestCase):
                 untouched = [deposition(rows, -11, 10, 2.4, {"FILL"}) for rows in results]
                 self.assertAlmostEqual(*untouched, delta=1)
 
+    def painted_fixture(self, owner, *, seam_left=True, blocked=False):
+        from core.slicer_paint_assets import store_paint
+        from scripts.check_cura_brush_preview import POSITION, _brush, _cantilever, _stl
+
+        triangles = _cantilever()
+        self.raw = _stl(triangles)
+        asset = self.make_asset(owner, "brush-cantilever.stl")
+        model = {**self.item(asset, POSITION["x_mm"]), **POSITION}
+        seam = {0: (18, 19), 1: (0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 14, 15)}
+        if not seam_left:
+            seam = {slot ^ 1: faces for slot, faces in seam.items()}
+        mask = store_paint(owner, asset.pk, {
+            "seam_paint": _brush(triangles, seam),
+            "support_paint": _brush(triangles, {1 if blocked else 0: (12, 13)}),
+        })
+        return dict(model, paint_asset_id=str(mask.pk))
+
+    @patch("core.slicer_cura_preview_api._approved_plate", return_value=(
+        RECEIPT, dict(BED, brush_modes=["seam", "support"])))
+    @patch("core.slicer_cura_preview_api._preview_on_worker")
+    def test_brush_settings_and_owner_mask_are_bound_before_execution(self, worker, plate):
+        model = self.painted_fixture(self.owner)
+        foreign = self.painted_fixture(self.other)
+        intent = {"mode": "seam+support", "auto_supports": False}
+        for request in (
+            {"plate_objects": [foreign]},
+            {"plate_objects": [dict(model, paint_asset_id=foreign["paint_asset_id"])]},
+            {"plate_objects": [{key: val for key, val in model.items() if key != "paint_asset_id"}]},
+            {"brush": {"mode": "seam", "auto_supports": True}},
+            {"brush": {"mode": "colour", "auto_supports": False}},
+            {"plate_volumes": [self.volume("negative", 0, 0)]},
+        ):
+            with self.subTest(request=request):
+                result = self.client.post(JOBS, self.payload(**{
+                    "plate_objects": [model], "brush": intent, **request,
+                }), content_type="application/json")
+                self.assertEqual(result.status_code, 400, result.content)
+        self.assertFalse(SliceJob.objects.exists())
+        job_id = self.create_and_start(plate_objects=[model], brush=intent)
+        row = SliceJob.objects.get(pk=job_id)
+        self.assertEqual(row.settings["plate_objects"][0]["paint_asset_id"], model["paint_asset_id"])
+        self.assertNotIn("seam_paint", row.settings["plate_objects"][0])
+        row.settings["cura_offline"]["brush"]["auto_supports"] = True
+        row.save(update_fields=["settings"])
+        self.assertEqual(process_queued_job(job_id)["status"], "failed")
+        row.refresh_from_db()
+        self.assertIsNone(row.output_asset_id)
+        worker.assert_not_called()
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_combined_brush_job_and_library_reopen(self):
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_brush_preview import POSITION
+
+        for machine in ("creality_ender3", "creality_ender3v2neo"):
+            recipe = dict(SELECTION, machine=machine)
+            with self.subTest(machine=machine), self.native_transport(recipe) as (receipt, plate, _output):
+                counts = {}
+                support_paths = {}
+                for label, left, blocker in (("left", True, False), ("right", False, False),
+                                               ("blocked", True, True)):
+                    intent = {"mode": "seam+support", "auto_supports": blocker}
+                    job_id = self.create_and_start(
+                        plate_objects=[self.painted_fixture(self.owner, seam_left=left, blocked=blocker)],
+                        brush=intent, cura_selection=recipe,
+                    )
+                    self.assertEqual(process_queued_job(job_id)["status"], "completed")
+                    asset = self.assert_library_roundtrip(job_id)
+                    self.assertEqual(asset.metadata["cura_source_receipt"], receipt)
+                    self.assertEqual(asset.metadata["cura_brush_recipe"], intent)
+                    self.assertIs(asset.metadata["printer_submission_verified"], False)
+                    with asset.file.storage.open(asset.file.name, "rb") as saved:
+                        preview = generated_preview(saved.read().decode())
+                    self.assertTrue(preview["complete"])
+                    self.assertFalse(preview["sampled"])
+                    starts = {}
+                    support_paths[label] = []
+                    for segment in preview["segments"]:
+                        if segment[5] == "WALL-OUTER":
+                            starts.setdefault(segment[4], segment[0])
+                        elif segment[5] == "SUPPORT":
+                            support_paths[label].append(tuple(segment))
+                    self.assertGreater(len(starts), 85)
+                    threshold = plate.width / 2 + POSITION["x_mm"] - 8
+                    counts[label] = sum(x < threshold for x in starts.values()) / len(starts)
+                self.assertGreater(counts["left"], 0.85)
+                self.assertLess(counts["right"], 0.15)
+                self.assertGreater(counts["blocked"], 0.85)
+                self.assertGreater(len(support_paths["left"]), 100)
+                self.assertEqual(sorted(support_paths["left"]), sorted(support_paths["right"]))
+                self.assertEqual(support_paths["blocked"], [])
+
     @contextmanager
     def native_transport(self, recipe):
         from slicer_worker import combined_service, cura_preview_service as worker

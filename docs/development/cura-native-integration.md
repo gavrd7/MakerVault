@@ -590,7 +590,13 @@ leave no Library output. For qualified modifier jobs, the draft stores the
 canonical volume recipe and binds the prepared cutter meshes, infill mesh and
 density to a digest. A changed volume cannot silently slice in place of the
 original. Library metadata retains the volume recipe independently of the
-engine installation. Painted plates still use the preview path. Cura job output is marked offline-only; the
+engine installation. Qualified seam and support brushes, including the
+combination on one saved STL, use the same opt-in queue on these two single-tool
+profiles. The job carries a private paint asset reference and binds the
+regenerated brush geometry, sidecars and automatic-support choice. It never
+stores or accepts client-supplied native brush atlas bytes. The private Library keeps
+the brush configuration alongside the audited G-code. Colour painting and
+unqualified combinations still use their existing preview restrictions. Cura job output is marked offline-only; the
 shared printer transfer/start endpoint denies it even if job-linked metadata
 was lost. No printer command is fired by generating or reopening a result.
 
@@ -620,7 +626,7 @@ plain-plate SliceJob path. Choose two signed material profiles (the same
 profile may be used twice) and explicitly assign each saved STL to T0 or
 T1. A movable prime tower is also available on the signed S5 when both
 tools are used; the native worker independently verifies tower deposition.
-Painted plates remain preview-only; the qualified modifier queue is single-tool.
+The qualified painting and modifier queues are single-tool; S5 colour painting remains preview-only.
 
 The Library stores the exact audited native G-code and separately retains
 the signed bed dimensions and nozzle offsets. Model positions are restored

@@ -151,16 +151,23 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
             ensure_storage_capacity(job.owner, len(raw))
             output_name = generated_slice_name(job)
             keep_in_library = (job.settings or {}).get("save_gcode_to_library") is True
-            variable_test = settings_use_paint_field(
-                job.owner, job.settings or {}, "variable_layer_profile")
-            support_test = settings_use_paint_field(
-                job.owner, job.settings or {}, "support_paint")
-            seam_test = settings_use_paint_field(
-                job.owner, job.settings or {}, "seam_paint")
-            fuzzy_test = settings_use_paint_field(
-                job.owner, job.settings or {}, "fuzzy_skin_paint")
-            colour_test = settings_use_paint_field(
-                job.owner, job.settings or {}, "colour_paint")
+            if cura_offline:
+                # The signed bridge already confirmed the exact brush modes;
+                # derive flags from the validated job, not mutable paint metadata.
+                modes = provenance.get("brush", {}).get("mode", "").split("+")
+                support_test, seam_test = "support" in modes, "seam" in modes
+                variable_test = fuzzy_test = colour_test = False
+            else:
+                variable_test = settings_use_paint_field(
+                    job.owner, job.settings or {}, "variable_layer_profile")
+                support_test = settings_use_paint_field(
+                    job.owner, job.settings or {}, "support_paint")
+                seam_test = settings_use_paint_field(
+                    job.owner, job.settings or {}, "seam_paint")
+                fuzzy_test = settings_use_paint_field(
+                    job.owner, job.settings or {}, "fuzzy_skin_paint")
+                colour_test = settings_use_paint_field(
+                    job.owner, job.settings or {}, "colour_paint")
             combined_native_test = sum(bool(flag) for flag in
                 (variable_test, support_test, seam_test, fuzzy_test)) > 1
             stored = FileAsset(
@@ -186,6 +193,9 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                         **({"cura_plate_volumes": job.settings["plate_volumes"],
                             "cura_volume_sha256": provenance["volume_sha256"]}
                            if "volume_sha256" in provenance else {}),
+                        **({"cura_brush_recipe": provenance["brush"],
+                            "cura_brush_sha256": provenance["brush_sha256"]}
+                           if "brush_sha256" in provenance else {}),
                         **({"cura_visualisation": cura_visualisation} if dual else {})}
                        if cura_offline else {}),
                     **({"prusa_offline_native": True, "printer_submission_verified": False}
