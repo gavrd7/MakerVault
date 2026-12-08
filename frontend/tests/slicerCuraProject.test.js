@@ -1,0 +1,36 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {captureCuraProjectRecipe, restoreCuraProjectOptions} from "../src/components/slicerCuraProject.js";
+import {curaSwatchKey} from "../src/components/slicerCuraColour.js";
+
+const first = {instance_id: "first"};
+const second = {instance_id: "second"};
+const paint = {instance_id: "painted", colour_paint: {
+  palette: [{color: "#112233", label: "Accent"}], regions: [{slot: 0}],
+}};
+const plates = [{id: "plate-one", objects: [first, second]}, {id: "plate-two", objects: [paint]}];
+const recipe = {version: "5.14.0", machine: "ultimaker_s5", material: "pla", material_2: "pla", quality: "fast",
+  sourceReceipt: "a".repeat(64), bed: {tools: 2, colour_brush: true, colour_support: true, tower_width_mm: 40}};
+const key = curaSwatchKey(paint, 0);
+const options = {tools: {second: 0, first: 1, removed: 0}, swatches: {[key]: 1},
+  supports: {"plate-two": true}, towers: {"plate-one": {enabled: true, position: {x: 130, y: 170}}}};
+
+test("Cura archives keep per-plate tower/support and stable tool and swatch assignments", () => {
+  const saved = captureCuraProjectRecipe(plates, recipe, options);
+  assert.equal(saved.receipt, recipe.sourceReceipt);
+  assert.deepEqual(saved.plate_options["plate-one"].tools, {first: 1, second: 0});
+  const reordered = [{...plates[0], objects: [second, first]}, plates[1]];
+  const restored = restoreCuraProjectOptions(saved, recipe, reordered);
+  assert.deepEqual(restored, {matched: true, tools: {first: 1, second: 0}, supports: options.supports,
+    swatches: options.swatches, towers: options.towers});
+  assert.deepEqual(captureCuraProjectRecipe(reordered, null, options, saved), saved);
+});
+
+test("reselecting changed receipt or profile doesn't reactivate archived options", () => {
+  const saved = captureCuraProjectRecipe(plates, recipe, options);
+  for (const next of [{...recipe, sourceReceipt: "b".repeat(64)}, {...recipe, quality: "fine"},
+    {...recipe, material_2: "abs"}, {...recipe, machine: "ultimaker_s7"}]) {
+    assert.deepEqual(restoreCuraProjectOptions(saved, next, plates),
+      {matched: false, tools: {}, swatches: {}, supports: {}, towers: {}});
+  }
+});

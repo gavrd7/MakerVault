@@ -1,0 +1,63 @@
+import {curaPaintedSwatches, curaSwatchKey} from "./slicerCuraColour.js";
+
+const SELECTION_KEYS = ["version", "machine", "quality", "material", "material_2"];
+const isTool = value => value === 0 || value === 1;
+
+// Plate options live in a non-executable archive manifest, not in a SliceJob.
+// Keep stable model IDs rather than positional assignments across plates.
+export function captureCuraProjectRecipe(plates, live, options, archived) {
+  if (!live && !archived) return null;
+  const selection = live
+    ? Object.fromEntries(SELECTION_KEYS.filter(key => live[key] != null).map(key => [key, live[key]]))
+    : archived.selection;
+  const plateOptions = {};
+  for (const plate of plates) {
+    const old = archived?.plate_options[plate.id];
+    const tools = {}, swatches = {};
+    for (const model of plate.objects) {
+      const id = model.instance_id;
+      const tool = live ? options.tools[id] : old?.tools[id];
+      if (isTool(tool)) tools[id] = tool;
+      const mapping = Object.fromEntries(curaPaintedSwatches(model, live ? options.swatches : {})
+        .map(row => [row.slot, live ? row.tool : old?.swatches[id]?.[row.slot]])
+        .filter(([, assigned]) => isTool(assigned)));
+      if (Object.keys(mapping).length) swatches[id] = mapping;
+    }
+    const tower = live ? (options.towers[plate.id]?.enabled ? options.towers[plate.id].position : null)
+      : old?.prime_tower;
+    plateOptions[plate.id] = {tools, swatches,
+      auto_supports: live ? !!options.supports[plate.id] : old?.auto_supports === true,
+      ...(tower ? {prime_tower: tower} : {})};
+  }
+  return {selection, receipt: live?.sourceReceipt || archived.receipt, plate_options: plateOptions};
+}
+
+export function restoreCuraProjectOptions(saved, recipe, plates) {
+  const result = {matched: false, tools: {}, swatches: {}, supports: {}, towers: {}};
+  // Opening a file alone cannot bind a runtime. Restore recipe options only
+  // after a fresh, explicit signed selection confirms the entire identity.
+  if (!saved || saved.receipt !== recipe.sourceReceipt ||
+      !SELECTION_KEYS.every(key => saved.selection[key] === recipe[key])) return result;
+  result.matched = true;
+  for (const plate of plates) {
+    const entry = saved.plate_options[plate.id];
+    if (!entry) continue;
+    if (entry.auto_supports && (recipe.bed.colour_support || recipe.bed.brush_modes?.includes("support"))) {
+      result.supports[plate.id] = true;
+    }
+    if (entry.prime_tower && recipe.bed.tower_width_mm) {
+      result.towers[plate.id] = {enabled: true, position: entry.prime_tower};
+    }
+    if (recipe.bed.tools !== 2) continue;
+    for (const model of plate.objects) {
+      const tool = entry.tools[model.instance_id];
+      if (isTool(tool)) result.tools[model.instance_id] = tool;
+      if (!recipe.bed.colour_brush) continue;
+      for (const [slot, mapped] of Object.entries(entry.swatches[model.instance_id] || {})) {
+        const key = curaSwatchKey(model, Number(slot));
+        if (key && isTool(mapped)) result.swatches[key] = mapped;
+      }
+    }
+  }
+  return result;
+}

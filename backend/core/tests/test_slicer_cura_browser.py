@@ -41,8 +41,11 @@ class CuraLiveBrowserTests(LiveServerTestCase):
     def test_desktop_batch(self):
         self.round_trip(mobile=False, batch=True)
 
+    def test_desktop_project_archive(self):
+        self.round_trip(mobile=False, batch=True, archive=True)
+
     @patch.dict(os.environ, ENABLE)
-    def round_trip(self, *, mobile, batch=False):
+    def round_trip(self, *, mobile, batch=False, archive=False):
         with TemporaryDirectory(prefix="mv-cura-browser-media-") as media, override_settings(MEDIA_ROOT=media, MEDIA_URL="/media/"):
             User = get_user_model()
             owner = User.objects.create_superuser(username="live-cura-owner")
@@ -83,6 +86,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         cwd=ROOT / "frontend", text=True, capture_output=True, timeout=180, check=False,
                         input=json.dumps({
                             "origin": self.live_server_url, "draftId": draft, "mobile": mobile, "batch": batch,
+                            "archive": archive,
                             "sessionCookie": settings.SESSION_COOKIE_NAME,
                             "cookies": {
                                 settings.SESSION_COOKIE_NAME: self.client.cookies[settings.SESSION_COOKIE_NAME].value,
@@ -95,13 +99,16 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                     self.assertEqual(len(completed), 2)
                     drafts = SliceJob.objects.filter(owner=owner, status="draft").exclude(pk=draft)
                     self.assertCountEqual([row.settings["plate_label"] for row in drafts],
-                                          ["Workbench plate", "Plate 2"])
+                                          [] if archive else ["Workbench plate", "Plate 2"])
                     self.assertTrue(all(not row.output_asset_id for row in drafts))
                     for index, (job_id, outcome) in enumerate(completed):
                         self.assertEqual(outcome["status"], "completed", outcome)
                         job = SliceJob.objects.get(pk=job_id, owner=owner)
                         self.assertEqual(job.settings["plate_objects"][0]["instance_id"],
                                          parts[index]["instance_id"])
+                        if archive:
+                            self.assertNotEqual(job.settings["plate_objects"][0]["asset_id"], str(asset.pk))
+                            self.assertEqual(job.input_asset.owner_id, owner.pk)
                         self.assertEqual(job.output_asset.metadata["cura_source_receipt"], receipt)
                         self.assertEqual(len(job.settings["plate_objects"]), 1)
                         self.assertEqual(self.client.get(f"/api/files/{job.output_asset_id}/gcode/inspect/").status_code, 200)

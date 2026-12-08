@@ -1,16 +1,19 @@
 """Standard Cura SliceJob, private Library and printer admission regressions."""
 import base64
+import io
 import json
 import os
 from pathlib import Path
 from unittest import skipUnless
 from unittest.mock import MagicMock, patch
 import uuid
+import zipfile
 
 import requests
 
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 
 from core.models import CuraRuntimeGate, FileAsset, Printer, PrinterGcodeSubmission, SliceJob
@@ -215,6 +218,165 @@ class CuraJobTests(TestCase):
             self.assertNotIn("cura_brush_recipe", assets[0].metadata)
             self.assertEqual(assets[1].metadata["cura_brush_recipe"], plates[1]["brush"])
             self.assertEqual(assets[1].metadata["cura_plate_volumes"][0]["id"], infill["id"])
+
+    def project_archive(self, plates, selection=SELECTION, receipt=RECEIPT, options=None):
+        return self.client.post("/api/printing/slicer/projects/export-cura/", {
+            "project_name": "Test Cura project", "active_plate_id": plates[-1]["id"],
+            "build_volume_mm": [235, 235], "plates": plates,
+            "cura_project": {"selection": selection, "receipt": receipt, "plate_options": options or {}},
+        }, content_type="application/json")
+
+    def import_archive(self, blob):
+        return self.client.post("/api/printing/slicer/projects/import/", {
+            "file": SimpleUploadedFile("project.3mf", blob, content_type="model/3mf"),
+        })
+
+    @patch("core.slicer_cura_preview_api._approved_plate")
+    @patch("core.tasks.execute_slice_job_task.apply_async")
+    def test_cura_archive_portable_options_and_owner_boundary_without_an_installed_runtime(self, dispatch, placement):
+        first, second = self.item(self.asset, -32), self.item(self.asset, 32)
+        first["material_slot"] = {"printer_id": str(self.printer.pk), "slot_id": "local-bay", "slot_index": 0}
+        plates = [{"id": "plate-pair", "name": "Dual", "objects": [first, second], "volumes": []},
+                  {"id": "plate-empty", "name": "Empty", "objects": [], "volumes": []}]
+        selection = dict(SELECTION, machine="ultimaker_s5", material_2=SELECTION["material"])
+        options = {"plate-pair": {"tools": {first["instance_id"]: 0, second["instance_id"]: 1},
+                                  "prime_tower": {"x": 100, "y": 150}}}
+        result = self.project_archive(plates, selection, options=options)
+        self.assertEqual(result.status_code, 200, result.content[:500])
+        self.assertEqual(result["Cache-Control"], "private, no-store")
+        self.assertEqual(result["Content-Type"], "model/3mf")
+        with zipfile.ZipFile(io.BytesIO(result.content)) as package:
+            manifest = package.read("Metadata/makervault-project.json")
+            self.assertNotIn(str(self.asset.pk).encode(), manifest)
+            self.assertNotIn(str(self.printer.pk).encode(), manifest)
+            self.assertEqual(len([name for name in package.namelist() if name.startswith("Metadata/sources/")]), 1)
+        self.client.force_login(self.other)
+        self.assertEqual(self.project_archive(plates, selection, options=options).status_code, 422)
+        restored = self.import_archive(result.content)
+        self.assertEqual(restored.status_code, 201, restored.content)
+        config = restored.json()["configuration"]
+        self.assertNotIn("printer", config)
+        self.assertEqual(restored.json()["active_plate_id"], "plate-empty")
+        self.assertEqual(config["cura_project"]["selection"], selection)
+        saved = config["cura_project"]["plate_options"]["plate-pair"]
+        self.assertEqual(saved["tools"], options["plate-pair"]["tools"])
+        self.assertEqual(saved["prime_tower"], options["plate-pair"]["prime_tower"])
+        objects = restored.json()["plates"][0]["objects"]
+        self.assertEqual([row["instance_id"] for row in objects], [first["instance_id"], second["instance_id"]])
+        self.assertEqual(objects[0]["asset_id"], objects[1]["asset_id"])
+        self.assertEqual(FileAsset.objects.get(pk=objects[0]["asset_id"]).owner_id, self.other.pk)
+        self.assertNotEqual(objects[0]["asset_id"], str(self.asset.pk))
+        self.assertFalse(SliceJob.objects.exists())
+        dispatch.assert_not_called()
+        placement.assert_not_called()
+
+    @patch("core.tasks.execute_slice_job_task.apply_async")
+    def test_cura_archive_rejects_unbound_sidecar_and_invalid_tool_references(self, dispatch):
+        model = self.item(self.asset, 0)
+        plates = [{"id": "plate-a", "name": "Shell", "objects": [model], "volumes": []}]
+        for options in ({"plate-missing": {}}, {"plate-a": {"tools": {"missing": 1}}},
+                        {"plate-a": {"tools": {model["instance_id"]: True}}},
+                        {"plate-a": {"swatches": {model["instance_id"]: {"0": 1}}}}):
+            self.assertEqual(self.project_archive(plates, options=options).status_code, 422)
+        result = self.project_archive(plates)
+        self.assertEqual(result.status_code, 200, result.content[:500])
+        original = FileAsset.objects.count()
+        with zipfile.ZipFile(io.BytesIO(result.content)) as package:
+            manifest = json.loads(package.read("Metadata/makervault-project.json"))
+            manifest["plates"][0]["objects"][0]["paint_asset_id"] = str(self.other_asset.pk)
+            rewritten = io.BytesIO()
+            with zipfile.ZipFile(rewritten, "w") as copy:
+                for name in package.namelist():
+                    data = json.dumps(manifest) if name == "Metadata/makervault-project.json" else package.read(name)
+                    copy.writestr(name, data)
+        self.assertEqual(self.import_archive(rewritten.getvalue()).status_code, 422)
+        self.assertEqual(FileAsset.objects.count(), original)
+        self.assertFalse(SliceJob.objects.exists())
+        dispatch.assert_not_called()
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_cura_project_archive_restores_painted_and_modifier_plate(self):
+        from core.slicer_api import _validate_independent_plate_volumes
+        from core.slicer_paint_assets import store_paint
+
+        cube = self.seam_cube(self.owner)
+        infill = self.seam_infill_volume(80)
+        plates = [
+            {"id": "plate-plain", "name": "Plain", "objects": [self.item(self.asset, -32)], "volumes": []},
+            {"id": "plate-edited", "name": "Edited", "objects": [cube], "volumes": [infill]},
+        ]
+        with native_transport(SELECTION) as (receipt, _bed, native), patch(
+                "core.tasks.execute_slice_job_task.apply_async") as broker:
+            exported = self.project_archive(plates, receipt=receipt)
+            self.assertEqual(exported.status_code, 200, exported.content[:500])
+            self.assertNotIn(cube["paint_asset_id"].encode(), exported.content)
+            result = self.import_archive(exported.content)
+            self.assertEqual(result.status_code, 201, result.content)
+            saved = result.json()["plates"]
+            self.assertFalse(SliceJob.objects.exists())
+            self.assertEqual(native, [])
+            broker.assert_not_called()
+            self.assertEqual(saved[1]["volumes"], _validate_independent_plate_volumes([infill]))
+            painted = dict(saved[1]["objects"][0])
+            paint = painted.pop("seam_paint")
+            painted["paint_asset_id"] = str(store_paint(
+                self.owner, painted["asset_id"], {"seam_paint": paint}).pk)
+            self.assertEqual(painted["instance_id"], cube["instance_id"])
+            self.assertNotEqual(painted["asset_id"], cube["asset_id"])
+            intent = {"mode": "seam", "auto_supports": False}
+            batch = [
+                {"plate_label": "Plain", "plate_objects": saved[0]["objects"]},
+                {"plate_label": "Edited", "plate_objects": [painted], "plate_volumes": saved[1]["volumes"], "brush": intent},
+            ]
+            response = self.client.post(JOBS, dict(self.batch_payload(*batch), source_receipt=receipt),
+                                        content_type="application/json")
+            self.assertEqual(response.status_code, 202, response.content)
+            assets = []
+            for job in response.json()["jobs"]:
+                self.assertEqual(process_queued_job(job["id"])["status"], "completed")
+                assets.append(self.assert_library_roundtrip(job["id"]))
+            self.assertEqual(assets[1].metadata["cura_brush_recipe"], intent)
+            effective_volume = assets[1].metadata["cura_plate_volumes"][0]
+            for key in ("id", "kind", "x_mm", "y_mm", "z_mm", "settings"):
+                self.assertEqual(effective_volume[key], infill[key])
+            self.assertNotEqual(native[0], native[1])
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_s5_project_archive_preserves_model_tools_and_tower(self):
+        material = "materials/generic_pla.xml.fdm_material"
+        selection = dict(SELECTION, machine="ultimaker_s5",
+                         quality="quality/ultimaker_s5/um_s5_global_Normal_Quality.inst.cfg",
+                         material=material, material_2=material)
+        parts = [self.item(self.asset, -45), self.item(self.asset, 45)]
+        tower = {"x": 55, "y": 60}
+        options = {"plate-colour": {"tools": {part["instance_id"]: index for index, part in enumerate(parts)},
+                                    "prime_tower": tower}}
+        plates = [{"id": "plate-colour", "name": "Dual", "objects": parts, "volumes": []}]
+        with native_transport(selection) as (receipt, _bed, native):
+            package = self.project_archive(plates, selection, receipt, options)
+            self.assertEqual(package.status_code, 200, package.content[:500])
+            imported = self.import_archive(package.content)
+            self.assertEqual(imported.status_code, 201, imported.content)
+            self.assertFalse(SliceJob.objects.exists())
+            self.assertEqual(native, [])
+            data = imported.json()
+            edited = data["plates"][0]["objects"]
+            restored = data["configuration"]["cura_project"]
+            options = restored["plate_options"]["plate-colour"]
+            queued = self.create_and_start(
+                cura_selection=restored["selection"], source_receipt=restored["receipt"],
+                plate_objects=edited,
+                tool_assignments=[{"instance_id": key, "tool": tool}
+                                  for key, tool in reversed(list(options["tools"].items()))],
+                prime_tower=options["prime_tower"],
+            )
+            self.assertEqual(process_queued_job(queued)["status"], "completed")
+            self.assertIn(b";TYPE:PRIME-TOWER", native[0])
+        asset = self.assert_library_roundtrip(queued)
+        self.assertEqual(asset.metadata["cura_recipe"]["prime_tower"], tower)
+        self.assertEqual(SliceJob.objects.get(pk=queued).settings["cura_offline"]["tools"], [0, 1])
+        with asset.file.storage.open(asset.file.name, "rb") as source:
+            self.assertEqual(source.read(), native[0])
 
     @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, BED))
     def test_wrong_owner_or_edits_cannot_create_job(self, plate):

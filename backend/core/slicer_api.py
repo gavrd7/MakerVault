@@ -836,6 +836,8 @@ def _cleanup_temporary_job_sources(job):
 @require_http_methods(["POST"])
 def import_project_3mf(request):
     """Restore an exported MakerVault 3MF into owner-private temporary STLs."""
+    from .slicer_cura_project import portable_colours, project_bed_size, project_recipe
+
     if not request.user.has_perm("core.add_fileasset"):
         return _error("You do not have permission to import project models.", 403)
     uploaded = request.FILES.get("file")
@@ -844,7 +846,6 @@ def import_project_3mf(request):
     if uploaded.size <= 0 or uploaded.size > project_archive_budget():
         return _error("Project archive exceeds available preparation memory.", 413)
     try:
-        from .slicer_execution import MAX_INPUT
         stream = io.BytesIO(uploaded.read(project_archive_budget() + 1))
         with zipfile.ZipFile(stream) as archive:
             infos = archive.infolist()
@@ -940,6 +941,9 @@ def import_project_3mf(request):
                             raise ValueError("Project painting regions exceed safe limits.")
                         row[field] = validate_semantic_paint(
                             json.loads(archive.read(info).decode("utf-8")), kind)
+            is_cura = metadata.get("engine") == "cura"
+            if "cura_project" in metadata and not is_cura:
+                raise ValueError("Cura project options require the Cura engine.")
             active_id = metadata.get("active_plate_id")
             ids, source_names, total = set(), set(), 0
             for plate in plates:
@@ -965,6 +969,12 @@ def import_project_3mf(request):
                 for row in objects:
                     if not isinstance(row, dict):
                         raise ValueError("Invalid project model.")
+                    if "paint_asset_id" in row:
+                        raise ValueError("A portable project may not reference a saved paint asset.")
+                    if is_cura:
+                        # An archive is geometry and advisory recipe data, not
+                        # a reference to another installation's physical bays.
+                        portable_colours(row)
                     printable_ids.add(str(_uuid(row.get("instance_id"))))
                     asset_id = str(_uuid(row.get("asset_id")))
                     source_names.add(asset_id)
@@ -978,6 +988,11 @@ def import_project_3mf(request):
                         raise ValueError("Independent world-space volumes must not also be embedded in project model records.")
             if active_id not in ids or not source_names:
                 raise ValueError("Project has no usable active plate or models.")
+            cura_project = None
+            cura_size = None
+            if is_cura:
+                cura_size = project_bed_size(metadata.get("build_volume_mm", [220, 220]))
+                cura_project = project_recipe(metadata.get("cura_project"), plates)
             original = {}
             total_bytes = 0
             for old_id in source_names:
@@ -1028,23 +1043,30 @@ def import_project_3mf(request):
                     asset.file.delete(save=False)
                 asset.delete()
             raise
-    except (ValueError, KeyError, zipfile.BadZipFile, UnicodeError,
+    except (ValueError, TypeError, KeyError, zipfile.BadZipFile, UnicodeError,
             OSError, MeshInspectionError, ValidationError) as exc:
         return _error("Could not restore project: " + str(exc), 422)
     except StorageQuotaExceeded:
         return _error("Not enough private storage to import this project.", 413)
     files=[{"id":str(asset.pk),"name":asset.name,"filename":asset.name,
             "category":"mesh","url":asset.file.url} for asset in created]
-    return JsonResponse({
+    config = ({
+        "project_name": metadata.get("project_name"), "engine": "cura",
+        "cura_project": cura_project, "build_volume_mm": cura_size,
+    } if is_cura else {
+        "project_name": metadata.get("project_name"),
+        "engine": metadata.get("engine"), "engine_version": metadata.get("engine_version"),
+        "printer": metadata.get("printer"), "filament": metadata.get("filament"),
+        "process": metadata.get("process"), "nozzle_mm": metadata.get("nozzle_mm"),
+    })
+    response = JsonResponse({
         "plates":restored,"active_plate_id":active_id,
-        "configuration":{
-            "project_name":metadata.get("project_name"),
-            "engine":metadata.get("engine"),"engine_version":metadata.get("engine_version"),
-            "printer":metadata.get("printer"),"filament":metadata.get("filament"),
-            "process":metadata.get("process"),"nozzle_mm":metadata.get("nozzle_mm"),
-        },
+        "configuration": config,
         "files":files,
-    },status=201)
+    }, status=201)
+    response["Cache-Control"] = "private, no-store"
+    return response
+
 
 
 @login_required
@@ -1118,6 +1140,104 @@ def export_native_multimaterial_3mf(request, job_id):
     response["X-Content-Type-Options"] = "nosniff"
     response["Cache-Control"] = "no-store"
     response["X-MakerVault-Printer-Submission-Verified"] = "false"
+    return response
+
+
+@login_required
+@require_http_methods(["POST"])
+def export_cura_project_3mf(request):
+    """Download editable plates without a runtime, job or printer operation."""
+    from .slicer_cura_project import portable_colours, project_bed_size, project_recipe
+    from .slicer_execution import _read_owned_file
+    from .slicer_plate_3mf import build_makervault_project_3mf
+
+    if not request.user.has_perm("core.add_fileasset"):
+        return _error("You do not have permission to export project models.", 403)
+    try:
+        data = _slicer_request_json(request)
+        fields = {"project_name", "active_plate_id", "plates", "build_volume_mm", "cura_project"}
+        if not isinstance(data, dict) or set(data) != fields:
+            raise ValueError("Invalid Cura project export configuration.")
+        name = _validate_project_name(data["project_name"])
+        width, depth = project_bed_size(data["build_volume_mm"])
+        active = data["active_plate_id"]
+        plates = data["plates"]
+        if not isinstance(plates, list) or not 1 <= len(plates) <= 8:
+            raise ValueError("A Cura project must contain 1–8 plates.")
+        if any(not isinstance(plate, dict) or set(plate) != {"id", "name", "objects", "volumes"}
+               or not isinstance(plate["objects"], list) for plate in plates):
+            raise ValueError("Invalid Cura project plates.")
+        selected = next((plate for plate in plates if plate["id"] == active), None)
+        if selected is None:
+            raise ValueError("Choose an active build plate.")
+        # Reuse the shared non-executing draft validator. Do not apply signed
+        # slicing eligibility: unsupported edits must still be exportable.
+        settings = {"plates": plates, "active_plate_id": active,
+                    "plate_volumes": selected["volumes"]}
+        if selected["objects"]:
+            settings["plate_objects"] = selected["objects"]
+        checked = _draft_plate_settings(
+            request.user,
+            FileAsset.objects.filter(owner=request.user, category="mesh",
+                                     pk=_uuid(selected["objects"][0]["asset_id"])).first()
+            if selected["objects"] else None, settings,
+        )
+        plates = checked["plates"]
+        paint_total = 0
+        for plate in plates:
+            for index, row in enumerate(plate["objects"]):
+                expanded = expand_painted_item(request.user, row)
+                for field in PAINT_FIELDS:
+                    if field not in expanded:
+                        continue
+                    size = len(json.dumps(expanded[field], ensure_ascii=False,
+                                          separators=(",", ":")).encode("utf-8"))
+                    paint_total += size
+                    if size > 16 * 1024 * 1024 or paint_total > 64 * 1024 * 1024:
+                        raise ValueError("Cura project paint exceeds the portable archive limits.")
+                plate["objects"][index] = expanded
+        recipe = project_recipe(data["cura_project"], plates)
+        ids = {row["asset_id"] for plate in plates for row in plate["objects"]}
+        if not ids:
+            raise ValueError("Add at least one saved STL before exporting.")
+        owned = {str(asset.pk): asset for asset in FileAsset.objects.filter(
+            owner=request.user, category="mesh", pk__in=ids)}
+        if set(owned) != ids:
+            raise ValueError("Some project STL assets are no longer available.")
+        raw, mapping, total = {}, {}, 0
+        budget = source_input_budget(upper_cap=input_model_budget())
+        for source, asset in owned.items():
+            if total >= budget:
+                raise ValueError("Project source geometry exceeds available preparation memory.")
+            portable_id = str(uuid.uuid4())
+            model = _read_owned_file(asset, request.user.pk, budget - total, "Project STL")
+            total += len(model)
+            raw[portable_id] = model
+            mapping[source] = portable_id
+        for plate in plates:
+            for row in plate["objects"]:
+                row["asset_id"] = mapping[row["asset_id"]]
+                portable_colours(row)
+        config = {"format": "makervault-project-v1", "project_name": name,
+                  "active_plate_id": active, "engine": "cura", "plates": plates,
+                  "build_volume_mm": [width, depth], "cura_project": recipe}
+        pairs = [(plate["name"], [(row, raw[row["asset_id"]]) for row in plate["objects"]])
+                 for plate in plates]
+        archive = build_makervault_project_3mf(pairs, bed_width=width, bed_depth=depth, metadata=config)
+        limit = project_archive_budget()
+        if len(archive) > limit:
+            raise ValueError("Project archive exceeds available preparation memory.")
+        with zipfile.ZipFile(io.BytesIO(archive)) as package:
+            members = package.infolist()
+            if (len(members) > 480
+                    or sum(member.file_size for member in members) > max(limit, input_model_budget()) * 4):
+                raise ValueError("Project archive exceeds portable import limits.")
+    except (ValueError, TypeError, KeyError, OSError, SlicerProfileError, SlicerExecutionError) as exc:
+        return _error(str(exc), 422)
+    response = HttpResponse(archive, content_type="model/3mf")
+    response["Content-Disposition"] = 'attachment; filename="MakerVault-Cura-project.3mf"'
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Cache-Control"] = "private, no-store"
     return response
 
 

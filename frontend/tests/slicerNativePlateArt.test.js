@@ -54,7 +54,7 @@ test("failed official artwork keeps the user's toggle selected and reports a use
   const workbench = fs.readFileSync(new URL("../src/components/SlicerWorkbench.jsx", import.meta.url), "utf8");
   const prepare = fs.readFileSync(new URL("../src/components/SlicerPrepareWorkspace.jsx", import.meta.url), "utf8");
   assert.match(workbench, /allowBundledArtwork=\{!customBed.enabled\}/);
-  assert.match(workbench, /allowBundledArtwork=\{!customBed.enabled && !curaRecipe\}/);
+  assert.match(workbench, /allowBundledArtwork=\{!customBed.enabled && !curaRecipe && !openedCuraProject\}/);
   assert.match(prepare, /allowBundledArtwork=\{allowBundledArtwork\}/);
   assert.ok(editor.includes('role="status" className="integrationError"'));
 });

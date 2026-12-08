@@ -78,7 +78,7 @@ export default function SlicerPrepareWorkspace({
   processProfiles = [], onSelectProcessProfile, onResetProcessSettings,
   printerDetails, nozzleMm, selectedPlateType = "Native / profile default",
   localAssets = [], onLocalAssetsChange, onPlateIssuesChange, plateIssues = null,
-  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports, curaSwatchAssignments = {}, onCuraSwatchAssignment,
+  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports, curaSwatchAssignments = {}, onCuraSwatchAssignment,
 }) {
   const editorRef = useRef(null);
   const [sceneHeight, setSceneHeight] = useState(0);
@@ -3089,17 +3089,18 @@ export default function SlicerPrepareWorkspace({
             </select>
           </label>)}
         </fieldset>}
-        {!curaPreviewMode && plates.length>1 && <p className="slicerPlateSliceScope" role="status">
+        {!curaPreviewMode && !curaProjectPending && plates.length>1 && <p className="slicerPlateSliceScope" role="status">
           Save draft and project export preserve all {plates.length} plates. The main Slice button uses <strong>{plateLabel}</strong>.
         </p>}
-        {!curaPreviewMode && <>
-          <button type="button" disabled={!plateReady || !profilesReady} onClick={onSaveDraft}>Save draft</button>
-          <button type="button" disabled={!plateReady || !profilesReady || busy}
+        {!curaPreviewMode && !curaProjectPending &&
+          <button type="button" disabled={!plateReady || !profilesReady} onClick={onSaveDraft}>Save draft</button>}
+        {curaProjectPending && <button type="button" disabled={busy} onClick={onChangeProfiles}>Choose signed Cura profiles</button>}
+          <button type="button" disabled={busy || ((curaPreviewMode || curaProjectPending)
+            ? !projectHasModels || !canEdit : !plateReady || !profilesReady)}
             onClick={onExportProject}
             title="Download the complete MakerVault project, including every plate and its model settings.">
             Export Project (.3mf)
           </button>
-        </>}
         {curaPreviewMode?.queueAvailable && <button type="button"
           disabled={busy || !activePlateReady || conflictsBlockSlice || objects.length > 12
             || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)}
@@ -3110,14 +3111,14 @@ export default function SlicerPrepareWorkspace({
         )}
         <div className="slicerSliceSplit">
           <button type="button" className="primary"
-            disabled={curaPreviewMode ? !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
-              : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
+            disabled={curaProjectPending || (curaPreviewMode ? !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
+              : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending)}
             onClick={onSlice}>{curaPreviewMode && !curaPreviewMode.queueAvailable ? "Slice Cura preview" : "Slice"}</button>
-          {(!curaPreviewMode || curaPreviewMode.batchAvailable) && <button type="button" aria-label="More slicing options"
+          {!curaProjectPending && (!curaPreviewMode || curaPreviewMode.batchAvailable) && <button type="button" aria-label="More slicing options"
             aria-haspopup="menu" aria-expanded={sliceMenuOpen}
             disabled={curaPreviewMode ? busy || !projectHasModels : !plateReady || !profilesReady || !workerConfigured}
             onClick={()=>setSliceMenuOpen(value=>!value)}>▾</button>}
-          {(!curaPreviewMode || curaPreviewMode.batchAvailable) && sliceMenuOpen && <div className="slicerSliceMenu" role="menu">
+          {!curaProjectPending && (!curaPreviewMode || curaPreviewMode.batchAvailable) && sliceMenuOpen && <div className="slicerSliceMenu" role="menu">
             <button type="button" role="menuitem"
               disabled={curaPreviewMode
                 ? busy || !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady

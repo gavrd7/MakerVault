@@ -6,7 +6,7 @@ function getCookie(name) {
 }
 
 export async function apiFetch(path, options = {}) {
-  const {compressJson = false, ...fetchOptions} = options;
+  const {compressJson = false, responseType, ...fetchOptions} = options;
   const method = (fetchOptions.method || "GET").toUpperCase();
   const headers = new Headers(fetchOptions.headers || {});
   let body = fetchOptions.body;
@@ -37,6 +37,7 @@ export async function apiFetch(path, options = {}) {
     body,
     credentials: "same-origin",
   });
+  if (response.ok && responseType === "blob") return response.blob();
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(data.error || `MakerVault request failed (${response.status}).`);

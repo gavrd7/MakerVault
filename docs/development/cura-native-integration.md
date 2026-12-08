@@ -800,8 +800,7 @@ Reopen the draft and explicitly choose its signed Cura profiles again.
 Tool assignments restore by model instance, and saved paint routing and
 tower placement restore only on the matching signed recipe and applicable
 plate. Old drafts remain unchanged. This action saves only the active plate;
-saving or exporting an entire Cura project as a single file remains
-separate work.
+use **Save project (.3mf)** for a single editable project file.
 
 ### Save or slice all populated Cura plates
 
@@ -816,8 +815,29 @@ If a plate fails ownership, placement or recipe checks, no batch drafts or
 work are published. If the worker queue fails after accepting some jobs,
 the Workbench explicitly reports the partial dispatch and the unstarted
 entries remain drafts. Retry only from the saved entry after checking its
-status; do not submit the whole batch again. This is independent per-plate
-drafting/slicing, not whole-project archive or import support.
+status; do not submit the whole batch again. This creates individual
+drafts/slices, not a single portable project file.
+
+### Save and open the whole Cura Workbench project
+
+**Save project (.3mf)** and **Export Project (.3mf)** download a MakerVault
+project without saving a SliceJob or running Cura. It contains every plate
+(including empty plates), the active plate, source STL bytes, model instance
+identities and transforms, paint layers, independent volumes and a record of
+the selected Cura recipe. It is a MakerVault archive, not a Cura desktop
+project or pre-sliced G-code. Portable source IDs are generated for the file;
+physical printer/bay IDs and private stored paint references are excluded.
+
+Opening the file creates private copies of embedded STL sources under the
+importing account. Use **Choose signed Cura profiles** to explicitly
+reselect a runtime and recipe. The file cannot select, install, activate or
+call Cura. With the exact version, profile set and source receipt, the
+Workbench restores each plate's logical model/swatches, automatic support
+and prime-tower preferences where applicable. If the runtime is absent or
+the source or profiles differ, geometry and edits stay available for
+editing and re-export, but the saved recipe options do not silently bind
+to a new selection. Normal owner, signed placement, combination and removal
+checks still apply when independently requesting a slice.
 
 ### Desktop and mobile Workbench browser smoke
 

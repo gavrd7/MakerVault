@@ -16,6 +16,7 @@ import SlicerGcodePreview from "./SlicerGcodePreview";
 import SlicerBedTypePicker from "./SlicerBedTypePicker";
 import {separatePaintedPlates, restorePaintedPlates} from "./slicerPaintAssets.js";
 import {CURA_COLOUR_SWATCHES, curaPaintedSwatches, curaSwatchKey} from "./slicerCuraColour.js";
+import {captureCuraProjectRecipe, restoreCuraProjectOptions} from "./slicerCuraProject.js";
 import {restoreCuraDraftOptions} from "./slicerCuraDraft.js";
 import {ORCA_PLATE_TYPES,plateOptions} from "./slicerPlateOptions";
 import { engineCompatibilityIssues } from "./slicerEngineCompatibility";
@@ -175,6 +176,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const [curaTowers, setCuraTowers] = useState({});
   const [curaAutoSupports, setCuraAutoSupports] = useState({});
   const openedCuraDraft = useRef(null);
+  const [openedCuraProject, setOpenedCuraProject] = useState(null);
   const [curaSwatchAssignments, setCuraSwatchAssignments] = useState({});
   const awaitingSlicePreviewRef = useRef(null);
   const [customBed, setCustomBed] = useState({ enabled: false, x: "220", y: "220" });
@@ -312,6 +314,12 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         const assetId=String(stored.asset_id);
         const plateId="plate-1";
         const instance=newPlateInstance(assetId, 0, selectedSpoolHex);
+        setOpenedCuraProject(null);
+        openedCuraDraft.current = null;
+        setCuraModelTools({});
+        setCuraAutoSupports({});
+        setCuraSwatchAssignments({});
+        setCuraTowers({});
         setProjectPlates([{id:plateId,name:"Plate 1",objects:[instance],volumes:[]}]);
         setActivePlateId(plateId);
         setPlateValidation(null);
@@ -341,6 +349,29 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         plate.objects.map(item=>item.instance_id)));
       const config=result.configuration||{};
       setProjectName(config.project_name||"MakerVault project");
+      openedCuraDraft.current = null;
+      setOpenedCuraProject(null);
+      setCuraRecipe(null);
+      setCuraModelTools({});
+      setCuraAutoSupports({});
+      setCuraSwatchAssignments({});
+      setCuraTowers({});
+      setFlushSettings(null);
+      setSlotFilamentProfiles([]);
+      setPrusaNativeTools(null);
+      if (config.engine === "cura") {
+        // Keep an already chosen local Library printer, never one from the file.
+        setForm(current => ({...initialForm, engine: "cura", engine_version: config.cura_project?.selection.version || "",
+          printer_id: printers.some(printer => String(printer.id) === String(current.printer_id)) ? current.printer_id : ""}));
+        setProcessOverrides({});
+        setOpenedCuraProject({recipe: config.cura_project, size: config.build_volume_mm});
+        setEditorOpen(true);
+        const selection = config.cura_project?.selection;
+        setNotice("Cura project opened with " + result.plates.length + " plates. " +
+          (selection ? "Saved source: Cura " + selection.version + " · " + selection.machine + ". " : "") +
+          "Choose signed Cura profiles before slicing. No jobs were queued.");
+        return;
+      }
       const allProfiles=[...profiles];
       const profileAvailable=(id,kind)=>allProfiles.some(profile=>
         String(profile.id)===String(id)&&profile.kind===kind);
@@ -515,6 +546,11 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setProfileModal("");
     setShowDrafts(false);
     openedCuraDraft.current = null;
+    setOpenedCuraProject(null);
+    setCuraRecipe(null);
+    setCuraTowers({});
+    setCuraModelTools({});
+    setCuraSwatchAssignments({});
     setCuraAutoSupports({});
     setPreviewJobId(null);
     awaitingSlicePreviewRef.current = null;
@@ -736,6 +772,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       encodeURIComponent(curaRecipe.version) + "&machine=" + encodeURIComponent(curaRecipe.machine),
     artwork_source: "Official signed Cura " + curaRecipe.version,
   }
+    : openedCuraProject && form.engine === "cura" ? {size_mm: openedCuraProject.size}
     : customBed.enabled ? {size_mm: [Number(customBed.x), Number(customBed.y)]}
     : ["available", "partial"].includes(currentNativePlate?.status) ? currentNativePlate
     : printerBedX > 0 && printerBedY > 0 ? {...currentNativePlate, size_mm: [printerBedX, printerBedY]}
@@ -891,6 +928,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     // runtime. Keep the loaded volumes; do not silently reuse that recipe.
     setCuraRecipe(null);
     setCuraAutoSupports({});
+    setOpenedCuraProject(null);
     const savedCura = job.settings?.cura_offline;
     setCuraModelTools({});
     setCuraSwatchAssignments({});
@@ -1366,9 +1404,44 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     }
   }
 
+  async function exportCuraProject(name) {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const plates = await separatePaintedPlates(projectPlates.map(plate => ({
+        id: plate.id, name: plate.name, objects: plate.objects, volumes: plate.volumes || [],
+      })));
+      const recipe = captureCuraProjectRecipe(projectPlates, curaRecipe,
+        {tools: curaModelTools, swatches: curaSwatchAssignments, supports: curaAutoSupports, towers: curaTowers},
+        openedCuraProject?.recipe);
+      const archive = await apiFetch("/api/printing/slicer/projects/export-cura/", {
+        method: "POST", responseType: "blob", compressJson: true,
+        body: {project_name: name, active_plate_id: activePlateId, plates,
+          build_volume_mm: curaRecipe?.bed.size_mm || openedCuraProject?.size || displayedPlate?.size_mm || [220, 220],
+          cura_project: recipe},
+      });
+      const filename = projectFilename(name);
+      const url = URL.createObjectURL(archive);
+      try {
+        const link = document.createElement("a");
+        link.href = url; link.download = filename;
+        document.body.appendChild(link); link.click(); link.remove();
+      } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+      setProjectName(name);
+      setNotice("Downloaded " + filename + " with all Cura plates. No jobs were queued.");
+    } catch (error) {
+      setError(error.message || "Could not export the Cura project.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function saveDraft(mode = "draft", namedProject = null) {
     if (busy || loading || !canPrepare) return;
     if (curaRecipe || form.engine === "cura") {
+      if (mode === "project" || mode === "export-project") {
+        await exportCuraProject(namedProject || projectName);
+        return;
+      }
       setError("Choose the signed Cura version and profiles, then use Save active Cura draft or Slice.");
       return;
     }
@@ -2215,7 +2288,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       onPrimaryChange={id => update("input_asset_id", String(id))}
       onFilesUploaded={onFilesUploaded} defaultColor={selectedSpoolHex}
       onManualColorChange={instanceId => manuallyColouredModels.current.add(instanceId)}
-      plateType={form.plate} allowBundledArtwork={!customBed.enabled && !curaRecipe}
+      plateType={form.plate} allowBundledArtwork={!customBed.enabled && !curaRecipe && !openedCuraProject}
       plate={displayedPlate}
       canEdit={canPrepare} busy={busy || loading} error={error} notice={notice}
       engine={curaRecipe ? "cura " + curaRecipe.version : form.engine + " " + form.engine_version}
@@ -2314,6 +2387,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         }
       }}
       onSaveCustomProcessProfile={saveInteractiveProcessProfile}
+      curaProjectPending={!curaRecipe && form.engine === "cura"}
       curaPreviewMode={curaRecipe ? {version: curaRecipe.version, printer: curaRecipe.printerLabel,
         tools: curaRecipe.bed.tools ?? 1, material: curaRecipe.material, material2: curaRecipe.material_2,
         towerWidth: curaTowerWidth, towerEnabled: !!curaTower?.enabled,
@@ -2667,7 +2741,17 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             curaRecipe?.version === recipe.version && curaRecipe?.sourceReceipt === recipe.sourceReceipt &&
             curaRecipe?.bed.tools === recipe.bed.tools;
           setCuraRecipe(recipe);
-          if (!unchangedPrinter) {
+          const pending = openedCuraProject?.recipe;
+          let projectMatched = false;
+          if (openedCuraProject) {
+            const saved = restoreCuraProjectOptions(pending, recipe, projectPlates);
+            projectMatched = saved.matched;
+            setCuraModelTools(saved.tools);
+            setCuraAutoSupports(saved.supports);
+            setCuraSwatchAssignments(saved.swatches);
+            setCuraTowers(saved.towers);
+            setOpenedCuraProject(null);
+          } else if (!unchangedPrinter) {
             const restored = restoreCuraDraftOptions(openedCuraDraft.current, recipe, plateObjects);
             setCuraModelTools(restored.tools);
             setCuraAutoSupports(restored.autoSupports ? {[activePlateId]: true} : {});
@@ -2678,7 +2762,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             openedCuraDraft.current.receipt !== recipe.sourceReceipt;
           openedCuraDraft.current = null;
           setError("");
-          setNotice(changedReceipt
+          setNotice(pending && !projectMatched
+            ? "The saved project recipe did not match. Models and edits are intact, but review Cura tools, support options and tower positions."
+            : changedReceipt
             ? "This is a different signed Cura source. Review tool assignments, paint options and tower placement before slicing."
             : "");
           setProfileModal("");

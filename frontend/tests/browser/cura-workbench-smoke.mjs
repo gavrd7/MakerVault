@@ -47,12 +47,14 @@ const gcodeReport = {cura_offline: true, preview: sample, analysis: {slicer_prev
 const engine = {key: "cura", label: "UltiMaker Cura", available: false};
 const approved = {version, status: "baseline_qualified", candidate_only: true, source_receipt_sha256: receipt};
 
-async function workbenchFlow(page, origin, live = false, batch = false) {
+async function workbenchFlow(page, origin, live = false, batch = false, archive = false) {
   await page.goto(origin + "/tests/browser/cura-workbench.html");
   await page.getByText(/Cura plate loaded/).waitFor();
   assert.equal(await page.getByRole("button", {name: "Slice", exact: true}).isDisabled(), true);
   const configure = async () => {
-    await page.getByRole("button", {name: "Change profiles", exact: true}).click();
+    const signed = page.getByRole("button", {name: "Choose signed Cura profiles", exact: true});
+    const change = await signed.isVisible() ? signed : page.getByRole("button", {name: "Change profiles", exact: true});
+    await change.click();
     await page.getByRole("button", {name: "Browse official Cura candidate profiles"}).click();
     await page.getByLabel("Qualified candidate version").selectOption(version);
     const search = async (query) => {
@@ -80,10 +82,33 @@ async function workbenchFlow(page, origin, live = false, batch = false) {
     await page.getByRole("button", {name: /^2\. tetrahedron/}).click();
     await page.getByLabel(/Move 1 selected to plate/).selectOption({label: "Plate 2"});
     await page.getByRole("button", {name: "Move models", exact: true}).click();
-    await page.getByRole("button", {name: "Save all Cura plates as drafts"}).click();
     const dialog = page.getByRole("dialog", {name: "Saved slicing drafts"});
-    await dialog.getByText("2 Cura plates saved as separate private drafts. Nothing was sliced.").waitFor();
-    await dialog.getByRole("button", {name: "Close"}).click();
+    if (archive) {
+      const original = page.getByRole("button", {name: "Saved drafts (1)", exact: true});
+      await page.getByRole("button", {name: "Save project (.3mf)", exact: true}).click();
+      const save = page.getByRole("dialog", {name: "Save project (.3mf)"});
+      await save.getByLabel("Project name").fill("Signed Cura two plates");
+      const download = page.waitForEvent("download");
+      await save.getByRole("button", {name: "Save project", exact: true}).click();
+      const file = await download;
+      assert.equal(file.suggestedFilename(), "Signed Cura two plates.3mf");
+      await page.getByText(/Downloaded Signed Cura two plates.3mf with all Cura plates/).waitFor();
+      await original.waitFor();
+      page.once("dialog", prompt => prompt.accept());
+      await page.getByLabel("Choose MakerVault project 3MF").setInputFiles({
+        name: file.suggestedFilename(), mimeType: "model/3mf", buffer: await readFile(await file.path()),
+      });
+      await page.getByText(/Cura project opened with 2 plates/).waitFor();
+      await original.waitFor();
+      assert.equal(await page.getByRole("button", {name: "Slice", exact: true}).isDisabled(), true);
+      await project.getByRole("button", {name: /^Workbench plate/}).waitFor();
+      await project.getByRole("button", {name: /^Plate 2/}).waitFor();
+      await configure();
+    } else {
+      await page.getByRole("button", {name: "Save all Cura plates as drafts"}).click();
+      await dialog.getByText("2 Cura plates saved as separate private drafts. Nothing was sliced.").waitFor();
+      await dialog.getByRole("button", {name: "Close"}).click();
+    }
     await page.getByRole("button", {name: "More slicing options"}).click();
     await page.getByRole("menuitem", {name: "Slice all plates (2)"}).click();
     await dialog.getByText("2 Cura plates queued to the private G-code Library.").waitFor();
@@ -239,14 +264,14 @@ async function exerciseLive(browser, origin, mobile) {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
       if (route.request().method() === "POST" && /^\/api\/printing\//.test(url.pathname)
-          && !/^\/api\/printing\/slicer\/(cura-preview\/placement\/|jobs\/(?:[^/]+\/start\/)?)$/.test(url.pathname)) {
+          && !/^\/api\/printing\/slicer\/(projects\/(?:export-cura|import)\/|cura-preview\/placement\/|jobs\/(?:[^/]+\/start\/)?)$/.test(url.pathname)) {
         attemptedPrinterRoutes.push(url.pathname);
         return route.abort();
       }
       return route.continue();
     });
     try {
-      await workbenchFlow(page, origin, true, live.batch);
+      await workbenchFlow(page, origin, true, live.batch, live.archive);
     } catch (error) {
       console.error("Live Workbench alerts:", await page.getByRole("alert").allTextContents());
       console.error("Rejected API requests:", rejected);

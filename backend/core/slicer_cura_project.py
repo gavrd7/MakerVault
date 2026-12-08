@@ -1,0 +1,75 @@
+"""Portable Cura Workbench annotations, never executable configuration."""
+
+from .slicer_cura_preview_contract import SHA256, preview_selection, preview_tower_position
+
+
+def project_bed_size(value):
+    # This only tiles the editable scene in generic 3MF viewers. The queue
+    # never reads it; job admission always reloads the signed placement.
+    if (not isinstance(value, list) or len(value) != 2
+            or any(type(dim) not in (int, float) or not 1 <= dim <= 1000 for dim in value)):
+        raise ValueError("Invalid Cura project bed size.")
+    return value
+
+
+def project_recipe(value, plates):
+    """Normalise a bounded, advisory recipe against the archive's instance IDs."""
+    if value is None:
+        return None
+    fields = {"selection", "receipt", "plate_options"}
+    if not isinstance(value, dict) or set(value) != fields:
+        raise ValueError("Invalid Cura project recipe.")
+    receipt, selection = value["receipt"], value["selection"]
+    required = {"version", "machine", "quality", "material"}
+    if (not isinstance(receipt, str) or not SHA256.fullmatch(receipt)
+            or not isinstance(selection, dict)
+            or set(selection) not in (required, required | {"material_2"})
+            or ("material_2" in selection and selection["material_2"] is None)):
+        raise ValueError("Invalid Cura project source.")
+    selection = preview_selection(selection["version"], selection["machine"],
+                                  selection["quality"], selection["material"],
+                                  material_2=selection.get("material_2"))
+    models = {plate["id"]: {row["instance_id"]: row for row in plate["objects"]}
+              for plate in plates}
+    all_ids = [instance for model_ids in models.values() for instance in model_ids]
+    if len(set(all_ids)) != sum(len(plate["objects"]) for plate in plates):
+        raise ValueError("Cura project model instance IDs must be unique across plates.")
+    options = value["plate_options"]
+    if not isinstance(options, dict) or not set(options) <= set(models):
+        raise ValueError("Invalid Cura project plate options.")
+    cleaned = {}
+    for plate_id, entry in options.items():
+        allowed = {"tools", "swatches", "auto_supports", "prime_tower"}
+        if not isinstance(entry, dict) or set(entry) - allowed:
+            raise ValueError("Invalid Cura project plate options.")
+        tools, swatches = entry.get("tools", {}), entry.get("swatches", {})
+        if (not isinstance(tools, dict) or not set(tools) <= set(models[plate_id])
+                or any(type(tool) is not int or tool not in (0, 1) for tool in tools.values())
+                or not isinstance(swatches, dict) or not set(swatches) <= set(models[plate_id])
+                or type(entry.get("auto_supports", False)) is not bool):
+            raise ValueError("Invalid Cura project tool assignments.")
+        for instance, mapping in swatches.items():
+            paint = models[plate_id][instance].get("colour_paint", {})
+            palette = paint.get("palette", []) if isinstance(paint, dict) else []
+            if not isinstance(palette, list):
+                raise ValueError("Invalid Cura project swatch palette.")
+            if (not isinstance(mapping, dict) or not set(mapping) <= {str(i) for i in range(len(palette))}
+                    or any(type(tool) is not int or tool not in (0, 1) for tool in mapping.values())):
+                raise ValueError("Invalid Cura project swatch assignments.")
+        tower = entry.get("prime_tower")
+        cleaned[plate_id] = {"tools": tools, "swatches": swatches,
+                             "auto_supports": entry.get("auto_supports", False),
+                             **({"prime_tower": preview_tower_position(tower)} if tower is not None else {})}
+    return {"selection": selection, "receipt": receipt, "plate_options": cleaned}
+
+
+def portable_colours(row):
+    """Retain display colours and labels, not local printer identifiers."""
+    row.pop("material_slot", None)
+    paint = row.get("colour_paint")
+    if "colour_paint" in row:
+        from .slicer_colour_painting import validate_colour_paint
+        paint = validate_colour_paint(paint)
+        paint["palette"] = [{"color": entry["color"], "label": entry["label"]}
+                            for entry in paint["palette"]]
+        row["colour_paint"] = paint
