@@ -377,7 +377,9 @@ for the native centre-to-corner convention.
 ### Two-tool prepared plate
 
 The opted-in staging Workbench can preview 2–12 separate STL instances
-with two signed materials on the reviewed UltiMaker S5/Cura 5.14.0 build.
+with two signed materials on the reviewed Cura 5.14.0 runtime for the
+UltiMaker S3, S5, S7, 3 or 3 Extended. The S8 is not enabled: its native
+quality presets still require material shrinkage expression resolution.
 Choose a global quality and distinct T0/T1 materials in the Engine Manager.
 Assign each model to T0 or T1 in Prepare, use both tools at least once,
 and select **Slice Cura preview**.
@@ -386,16 +388,18 @@ These tool choices do not change printer bay assignments.
 The worker verifies the exact signed release and checks native outer-wall
 deposition separately within each model's spatial envelope. Overlapping
 envelopes are rejected before slicing. The audit and
-viewer restore the signed nozzle offset (22 mm on S5 T1) for model-space
+viewer restore the signed nozzle offset (22 mm on the S series, 18 mm on the
+UltiMaker 3 family) for model-space
 coordinates without rewriting G-code. The native qualification workflow
-checks swapped assignments and prepared plates of three and twelve models.
+checks prepared plates with both tools, tower on and off, on all five
+printers, and a twelve-model plate on the S5.
 The two-tool path does not qualify supports, painting,
 CFS/AMS/MMU routing or physical printing. No printable G-code leaves the
 preview endpoint.
 
 ### Prime tower in the two-tool preview
 
-For the signed Cura 5.14.0 S5 profile, turn on **Prime tower (Cura preview)**
+For these signed two-tool Cura 5.14.0 profiles, turn on **Prime tower (Cura preview)**
 in the shared Prepare workspace. Drag the marker or enter its X/Y position
 using the existing tower controls. The marker reserves up to 40 mm square for
 the signed 20 mm native tower and its optional base. The worker converts the

@@ -238,7 +238,7 @@ jobs:
               results["dual-" + "".join(map(str, tools))] = evidence
           print(json.dumps(results, sort_keys=True))
           PY
-      - name: Verify S5 multi-model previews and moved prime towers on the qualified runtime
+      - name: Verify qualified dual-tool printer previews and moved prime towers
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
           PYTHONPATH: .

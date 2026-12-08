@@ -52,7 +52,7 @@ def dual_model_tools(value, *, model_count=None):
     return list(value)
 
 
-# Exact signed S5/Cura 5.14.0 native size and radius reserved for the base.
+# Reviewed signed Cura 5.14.0 native size and radius reserved for the base.
 # Shared geometry reserves the full footprint even when adhesion is skirt.
 CURA_TOWER_DIAMETER_MM = 20
 CURA_TOWER_BASE_RADIUS_MM = 10

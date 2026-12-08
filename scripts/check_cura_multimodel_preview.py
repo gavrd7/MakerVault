@@ -1,4 +1,4 @@
-"""Exercise the real prepared S5 preview worker with a signed, qualified store."""
+"""Exercise the real prepared Cura preview worker with a signed, qualified store."""
 import argparse
 import base64
 import json
@@ -8,57 +8,88 @@ from unittest.mock import patch
 
 from backend.core.slicer_placed_stl import build_placed_stl
 from slicer_worker import combined_service, cura_preview_service
-from slicer_worker.cura_placed_plate import signed_cura_plate
+from slicer_worker.cura_placed_plate import CuraTowerPlacementError, signed_cura_plate
 from slicer_worker.cura_version_store import read_qualified_cura_version
 
 VERSION = "5.14.0"
-MACHINE = "ultimaker_s5"
+CASES = {
+    "ultimaker_s5": ("ultimaker_s5", "um_s5", 22),
+    "ultimaker_s3": ("ultimaker_s3", "um_s3", 22),
+    "ultimaker_s7": ("ultimaker_s5", "um_s5", 22),
+    "ultimaker3": ("ultimaker3", "um3", 18),
+    "ultimaker3_extended": ("ultimaker3", "um3", 18),
+}
+
+
+def verify_printer(runtime, receipt, source, machine, quality, offset):
+    plate = signed_cura_plate(runtime, VERSION, machine, receipt=receipt)
+    assert plate.public()["tower_width_mm"] == 40
+    if machine == "ultimaker_s5":
+        layout = [(x, y, (i * 17) % 90, 100 - i * 2)
+                  for i, (x, y) in enumerate((x, y) for y in (-55, 0, 55) for x in (-90, -30, 30, 90))]
+        cases = [([1, 0, 1], None), ([0, 1] * 6, None),
+                 ([0, 1, 0], {"x": 140, "y": 90}), ([1, 0, 1], {"x": 180, "y": 150})]
+    else:
+        layout = [(-58, -40, 0, 90), (0, -26, 19, 80), (61, -35, 43, 70)]
+        cases = [([0, 1, 0], None), ([1, 0, 1], {"x": 75, "y": 115})]
+    models = [
+        base64.b64encode(build_placed_stl([
+            (dict(x_mm=x, y_mm=y, rotation_deg=angle, scale_percent=scale), source),
+        ], bed_width=plate.width, bed_depth=plate.depth)).decode("ascii")
+        for x, y, angle, scale in layout
+    ]
+    evidence = {}
+    for tools, tower in cases:
+        request = {
+            "scope": cura_preview_service.DUAL_PLACED_SCOPE,
+            "version": VERSION, "machine": machine, "receipt": receipt,
+            "quality": quality,
+            "material": "materials/generic_pla.xml.fdm_material",
+            "material_2": "materials/generic_tough_pla.xml.fdm_material",
+            "models": models[:len(tools)], "tools": tools,
+        }
+        if tower is not None:
+            request["prime_tower"] = tower
+        request_selection, digest, stream = cura_preview_service._decode(
+            json.dumps(request).encode("utf-8"), cura_preview_service.MAX_MODEL_BYTES)
+        output = cura_preview_service._slice(request_selection, digest, stream)
+        walls = output["placed_tool_evidence"]
+        assert output["preview_only"] and output["receipt"] == receipt
+        assert output["placed_tool_offsets"] == ((0, 0), (offset, 0))
+        assert [row["tool"] for row in walls] == tools
+        assert all(row["outer_wall_moves"] > 50 for row in walls)
+        if tower is None:
+            assert "prime_tower_evidence" not in output
+            assert b";TYPE:PRIME-TOWER" not in base64.b64decode(output["gcode"])
+            evidence[f"{len(tools)}-models"] = walls
+        else:
+            counts = output["prime_tower_evidence"]
+            assert output["prime_tower"] == tower and min(counts) > 50
+            evidence[f"tower-at-{tower['x']}-{tower['y']}"] = {"tower": counts, "models": walls}
+    if machine in ("ultimaker3", "ultimaker3_extended"):
+        # The front-right clip from the signed machine definition is inside
+        # the rectangular bed. This position must fail despite fitting the rectangle.
+        request["prime_tower"] = {"x": 185, "y": 20}
+        selection, digest, stream = cura_preview_service._decode(
+            json.dumps(request).encode("utf-8"), cura_preview_service.MAX_MODEL_BYTES)
+        try:
+            cura_preview_service._slice(selection, digest, stream)
+        except CuraTowerPlacementError:
+            evidence["front-right-clip"] = "rejected"
+        else:
+            raise AssertionError("Cura accepted a tower at the signed bed clip.")
+    return evidence
 
 
 def verify_preview(store):
     runtime, qualification = read_qualified_cura_version(store, VERSION)
     receipt = qualification["source_receipt_sha256"]
-    plate = signed_cura_plate(runtime, VERSION, MACHINE, receipt=receipt)
     source = (Path(__file__).resolve().parents[1] / "slicer_worker/fixtures/tetrahedron.stl").read_bytes()
-    models = [
-        base64.b64encode(build_placed_stl([
-            (dict(x_mm=x, y_mm=y, rotation_deg=(i * 17) % 90, scale_percent=100 - i * 2), source),
-        ], bed_width=plate.width, bed_depth=plate.depth)).decode("ascii")
-        for i, (x, y) in enumerate((x, y) for y in (-55, 0, 55) for x in (-90, -30, 30, 90))
-    ]
-    evidence = {}
     with (patch.object(combined_service, "INSTALLER_UID", os.geteuid()),
           patch.object(cura_preview_service, "ENGINE_STORE", store.parent)):
-        cases = [([1, 0, 1], None), ([0, 1] * 6, None),
-                 ([0, 1, 0], {"x": 140, "y": 90}), ([1, 0, 1], {"x": 180, "y": 150})]
-        for tools, tower in cases:
-            request = {
-                "scope": cura_preview_service.DUAL_PLACED_SCOPE,
-                "version": VERSION, "machine": MACHINE, "receipt": receipt,
-                "quality": "quality/ultimaker_s5/um_s5_global_Normal_Quality.inst.cfg",
-                "material": "materials/generic_pla.xml.fdm_material",
-                "material_2": "materials/generic_tough_pla.xml.fdm_material",
-                "models": models[:len(tools)], "tools": tools,
-            }
-            if tower is not None:
-                request["prime_tower"] = tower
-            request_selection, digest, stream = cura_preview_service._decode(
-                json.dumps(request).encode("utf-8"), cura_preview_service.MAX_MODEL_BYTES)
-            output = cura_preview_service._slice(request_selection, digest, stream)
-            walls = output["placed_tool_evidence"]
-            assert output["preview_only"] and output["receipt"] == receipt
-            assert output["placed_tool_offsets"] == ((0, 0), (22, 0))
-            assert [row["tool"] for row in walls] == tools
-            assert all(row["outer_wall_moves"] > 50 for row in walls)
-            if tower is None:
-                assert "prime_tower_evidence" not in output
-                assert b";TYPE:PRIME-TOWER" not in base64.b64decode(output["gcode"])
-                evidence[f"{len(tools)}-models"] = walls
-            else:
-                counts = output["prime_tower_evidence"]
-                assert output["prime_tower"] == tower and min(counts) > 50
-                evidence[f"tower-at-{tower['x']}-{tower['y']}"] = counts
-    return evidence
+        return {machine: verify_printer(runtime, receipt, source, machine,
+                                       f"quality/{family}/{tag}_global_Normal_Quality.inst.cfg", offset)
+                for machine, (family, tag, offset) in CASES.items()}
 
 
 if __name__ == "__main__":

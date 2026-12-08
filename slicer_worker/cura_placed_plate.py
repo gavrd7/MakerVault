@@ -66,11 +66,11 @@ def _areas(value, width, depth):
         yield (min(xs), min(ys), max(xs), max(ys))
 
 
-# Only the signed native build and machine with verified two-model spatial
-# deposition. Future releases do not inherit this preview qualification.
+# Only exact signed builds and printers with verified native spatial
+# deposition qualify. Related printer names and newer versions do not inherit it.
 _DUAL_NATIVE_PREVIEW = {
-    ("5.14.0", "ultimaker_s5"):
-        "988a2a67cce7ee7b9b9a843aad65ec4754d2ceb0a72e70eeaf884b995b75990f",
+    ("5.14.0", machine): "988a2a67cce7ee7b9b9a843aad65ec4754d2ceb0a72e70eeaf884b995b75990f"
+    for machine in ("ultimaker_s3", "ultimaker_s5", "ultimaker_s7", "ultimaker3", "ultimaker3_extended")
 }
 
 

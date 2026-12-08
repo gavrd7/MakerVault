@@ -72,3 +72,26 @@ class CuraPlacedModelTests(unittest.TestCase):
         self.assertNotIn("tower_width_mm", self.plate.public())
         with self.assertRaises(CuraTowerPlacementError):
             native_prime_tower(self.plate, {"x": 140, "y": 90}, bounds)
+
+    def test_reviewed_dual_printers_do_not_transfer_between_receipts_or_versions(self):
+        import hashlib
+        from slicer_worker.cura_placed_plate import _qualified_tool_count
+
+        size_identity = "988a2a67cce7ee7b9b9a843aad65ec4754d2ceb0a72e70eeaf884b995b75990f"
+        raw = json.dumps({"appimage_sha256": size_identity}).encode()
+        receipt = hashlib.sha256(raw).hexdigest()
+        trains = {"0": "left", "1": "right"}
+        with TemporaryDirectory() as tmp:
+            evidence = Path(tmp) / "source-receipt.json"
+            evidence.write_bytes(raw)
+            for model in ("ultimaker_s3", "ultimaker_s5", "ultimaker_s7", "ultimaker3", "ultimaker3_extended"):
+                self.assertEqual(_qualified_tool_count(tmp, "5.14.0", model, receipt, trains), 2)
+            for version, model, digest in (("5.15.0", "ultimaker_s5", receipt),
+                                          ("5.14.0", "ultimaker_s8", receipt),
+                                          ("5.14.0", "ultimaker_s3", "e"*64)):
+                with self.assertRaises(WorkerError):
+                    _qualified_tool_count(tmp, version, model, digest, trains)
+            altered = b'{"appimage_sha256":"' + b'f' * 64 + b'"}'
+            evidence.write_bytes(altered)
+            with self.assertRaises(WorkerError):
+                _qualified_tool_count(tmp, "5.14.0", "ultimaker_s7", hashlib.sha256(altered).hexdigest(), trains)
