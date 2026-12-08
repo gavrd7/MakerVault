@@ -24,7 +24,11 @@ _VOLUME_SCOPE = "cura-offline-volume-job-v1"
 _BRUSH_SCOPE = "cura-offline-brush-job-v1"
 _SEAM_INFILL_SCOPE = "cura-offline-seam-infill-job-v1"
 _SUPPORT_INFILL_SCOPE = "cura-offline-support-infill-job-v1"
-_BRUSH_INFILL_SCOPES = {"seam": _SEAM_INFILL_SCOPE, "support": _SUPPORT_INFILL_SCOPE}
+_SEAM_SUPPORT_INFILL_SCOPE = "cura-offline-seam-support-infill-job-v1"
+_BRUSH_INFILL_SCOPES = {
+    "seam": _SEAM_INFILL_SCOPE, "support": _SUPPORT_INFILL_SCOPE,
+    "seam+support": _SEAM_SUPPORT_INFILL_SCOPE,
+}
 _SEAM_CUTTER_SCOPE = "cura-offline-seam-negative-job-v1"
 _BRUSH_VOLUME_SCOPES = (_SEAM_CUTTER_SCOPE, *_BRUSH_INFILL_SCOPES.values())
 _SINGLE_BRUSH_MODES = ("seam", "support", "seam+support")

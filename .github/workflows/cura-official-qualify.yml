@@ -1,13 +1,14 @@
 name: Cura official runtime qualification
 
-# Targeted Cura-branch qualification when this workflow or its signed
-# artwork acceptance fixture changes. No runs for arbitrary source edits.
+# Run signed qualification only for this workflow and the targeted
+# native application acceptance tests on the Cura branch.
 on:
   push:
     branches: [feature/cura-native-integration]
     paths:
       - '.github/workflows/cura-official-qualify.yml'
       - 'backend/core/tests/test_slicer_cura_native_artwork.py'
+      - 'backend/core/tests/test_slicer_cura_jobs.py'
   workflow_dispatch:
     inputs:
       version:

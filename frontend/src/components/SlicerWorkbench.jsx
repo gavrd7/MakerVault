@@ -1150,9 +1150,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const activeCuraSingleBrushes = ["seam", "support"].filter(mode =>
     plateObjects.some(item => hasCuraAnnotation(item, mode + "_paint")));
   const curaBrushInfill = curaVolumesFitScope && curaVolumes.length === 1 && !!curaInfillVolume &&
-    activeCuraSingleBrushes.length === 1 &&
-    ((activeCuraSingleBrushes[0] === "seam" && curaRecipe?.bed.seam_infill === true) ||
-     (activeCuraSingleBrushes[0] === "support" && curaRecipe?.bed.support_infill === true));
+    ((activeCuraSingleBrushes.length === 1 &&
+      ((activeCuraSingleBrushes[0] === "seam" && curaRecipe?.bed.seam_infill === true) ||
+       (activeCuraSingleBrushes[0] === "support" && curaRecipe?.bed.support_infill === true))) ||
+     (activeCuraSingleBrushes.length === 2 && curaRecipe?.bed.seam_support_infill === true));
   const curaSeamCutters = curaRecipe?.bed.seam_cutters === true && curaVolumesFitScope &&
     curaVolumes.length > 0 && curaNegativeVolumes.length === curaVolumes.length &&
     activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes[0] === "seam";
@@ -1204,7 +1205,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       : brushModes.every(mode => curaRecipe.bed.brush_modes?.includes(mode));
     if (brushMode && (plateObjects.length !== 1 || (volumes.length && !(!colourBrush && (curaBrushInfill || curaSeamCutters))) || !qualifiedBrush ||
         !brushModes.every(mode => plateObjects[0][mode + "_paint"]?.regions?.length))) {
-      setError("This Cura combination isn't qualified for the selected printer. Use one model; seam paint can be combined with qualified cutters or one infill box, and support paint with one infill box.");
+      setError("This Cura combination isn't qualified for the selected printer. Use one model. Qualified seam and support paint can share one infill box; only seam paint is qualified with cutters.");
       return;
     }
     if (colourSupport && (curaRecipe.material !== curaRecipe.material_2 || curaTower?.enabled)) {

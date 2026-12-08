@@ -153,8 +153,13 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             if seam_cutters and (not plate.seam_cutters_qualified or brush_mode != "seam" or auto_supports):
                 raise WorkerError("Only seam paint is qualified with Cura negative cutters.")
             if brush_infill:
-                qualified_modes = ({"seam"} if plate.seam_infill_qualified else set()) | (
-                    {"support"} if plate.support_infill_qualified else set())
+                qualified_modes = {
+                    mode for mode, qualified in (
+                        ("seam", plate.seam_infill_qualified),
+                        ("support", plate.support_infill_qualified),
+                        ("seam+support", plate.seam_support_infill_qualified),
+                    ) if qualified
+                }
                 if brush_mode not in qualified_modes or (
                         _expected_infill_brush is not None and _expected_infill_brush != brush_mode):
                     raise WorkerError("This Cura brush is not qualified with an infill modifier.")

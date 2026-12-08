@@ -627,7 +627,7 @@ on both printers. Reopened private G-code retains the empty cavity and
 changed local infill. The independent seam-and-cutters scope below does
 not qualify a plate that also includes the infill modifier.
 
-## Seam painting with one regional infill box
+## Seam and support painting with one regional infill box
 
 The signed Cura 5.14.0 Ender-3 and Ender-3 V2 Neo can combine seam paint on
 one saved STL with one world-space box that overrides sparse infill density.
@@ -642,9 +642,18 @@ reopens the private G-code. The verified case leaves shell/skin counts
 unchanged and generates no support. A separate signed scope on the same
 two profiles combines support paint with one regional infill box. It
 preserves the exact support paths for a manual enforcer and an automatic
-support control; a painted blocker still suppresses support. Other mixes,
-including seam+support+infill, colour+infill and support/colour with
-negative cutters, remain unqualified. Printer submission remains blocked.
+support control; a painted blocker still suppresses support.
+
+A distinct signed scope on the same two profiles also allows seam and
+support paint together with one infill box. It requires the joint capability
+rather than inferring it from separate capabilities. Native queue and
+Library tests compare inherited, 0% and 80% target infill; confirm the seam
+follows the paint in both directions; and check that manual enforcer
+toolpaths remain identical, automatic supports remain blocked by a painted
+blocker, and neighbouring infill and shell counts stay unchanged. Other
+mixes, including colour with infill, support/colour with negative cutters,
+and paint with both cutters and infill, remain unqualified. Printer
+submission remains blocked.
 
 ## Seam painting with negative cutters
 

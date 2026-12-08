@@ -48,6 +48,7 @@ class CuraPlate:
     colour_support_qualified: bool = False
     seam_infill_qualified: bool = False
     support_infill_qualified: bool = False
+    seam_support_infill_qualified: bool = False
     seam_cutters_qualified: bool = False
 
     def public(self):
@@ -68,6 +69,7 @@ class CuraPlate:
                 **({"brush_modes": ["seam", "support"]} if self.brush_qualified else {}),
                 **({"seam_infill": True} if self.seam_infill_qualified else {}),
                 **({"support_infill": True} if self.support_infill_qualified else {}),
+                **({"seam_support_infill": True} if self.seam_support_infill_qualified else {}),
                 **({"seam_cutters": True} if self.seam_cutters_qualified else {}),
                 **({"colour_brush": True} if self.colour_qualified else {}),
                 **({"colour_tower": True} if self.colour_tower_qualified else {}),
@@ -220,6 +222,7 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
                      colour_qualified and version == "5.14.0" and machine == "ultimaker_s5",
                      seam_infill_qualified=qualified_brush_infill,
                      support_infill_qualified=qualified_brush_infill,
+                     seam_support_infill_qualified=qualified_brush_infill,
                      seam_cutters_qualified=(brush_qualified and cutters_qualified and version == "5.14.0"
                                              and machine in ("creality_ender3", "creality_ender3v2neo")))
 

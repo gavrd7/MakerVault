@@ -401,6 +401,113 @@ class CuraJobTests(TestCase):
                 self.assertEqual(sorted(support_paths["left"]), sorted(support_paths["right"]))
                 self.assertEqual(support_paths["blocked"], [])
 
+    @patch("core.slicer_cura_preview_api._approved_plate")
+    @patch("core.slicer_cura_preview_api._preview_on_worker")
+    def test_combined_brush_infill_requires_joint_capability_at_preview_admission_and_dispatch(self, worker, plate):
+        model = self.painted_fixture(self.owner, blocked=True)
+        intent = {"mode": "seam+support", "auto_supports": True}
+        from scripts.check_cura_brush_preview import POSITION
+
+        volume = dict(self.volume("modifier", POSITION["x_mm"] - 7, POSITION["y_mm"],
+                                  width=5, depth=7, height=7, settings={"sparse_infill_density": 80}), z_mm=5)
+        bed = dict(BED, brush_modes=["seam", "support"], infill_modifier=True,
+                   seam_infill=True, support_infill=True)
+        plate.return_value = RECEIPT, bed
+        args = {"plate_objects": [model], "brush": intent}
+        preview_url = "/api/printing/slicer/cura-preview/"
+        preview_args = {**SELECTION, **args, "infill_volume": volume}
+        response = self.client.post(preview_url, preview_args, content_type="application/json")
+        self.assertEqual(response.status_code, 422, response.content)
+        response = self.client.post(JOBS, self.payload(**args, plate_volumes=[volume]),
+                                    content_type="application/json")
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertFalse(SliceJob.objects.exists())
+        worker.assert_not_called()
+        plate.return_value = RECEIPT, dict(bed, seam_support_infill=True)
+        job_id = self.create_and_start(**args, plate_volumes=[volume])
+        plate.return_value = RECEIPT, bed
+        self.assertEqual(process_queued_job(job_id)["status"], "failed")
+        self.assertIsNone(SliceJob.objects.get(pk=job_id).output_asset_id)
+        worker.assert_not_called()
+        plate.return_value = RECEIPT, dict(bed, seam_support_infill=True)
+        worker.return_value = {"segment_count": 1, "cura_brush_modes": ["seam", "support"]}
+        response = self.client.post(preview_url, preview_args, content_type="application/json")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(worker.call_args.kwargs["brush"][2:], ("seam+support", True))
+        self.assertEqual(worker.call_args.kwargs["infill"][1], 80)
+        self.assertNotIn("gcode", response.json())
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_combined_brushes_and_infill_reopen_in_private_library(self):
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_brush_preview import MACHINES, POSITION
+        from scripts.check_cura_positive_modifier import _inside_length
+
+        for machine in MACHINES:
+            recipe = dict(SELECTION, machine=machine)
+            with self.subTest(machine=machine), native_transport(recipe) as (receipt, plate, _):
+                cx, cy = plate.width / 2 + POSITION["x_mm"], plate.depth / 2 + POSITION["y_mm"]
+                witnesses = ((cx - 8, cy - 2.3, cx - 6, cy + 2.3),
+                             (cx - 8, cy + 5, cx - 6, cy + 8))
+                models = {(left, blocked): self.painted_fixture(self.owner, seam_left=left, blocked=blocked)
+                          for left, blocked in ((True, False), (False, False), (True, True))}
+                baseline = {}
+                for left, blocked, density in ((True, False, None), (True, False, 0), (False, False, 80),
+                                               (True, True, None), (True, True, 80)):
+                    with self.subTest(left=left, blocked=blocked, density=density):
+                        intent = {"mode": "seam+support", "auto_supports": blocked}
+                        options = {}
+                        if density is not None:
+                            options["plate_volumes"] = [dict(self.volume(
+                                "modifier", POSITION["x_mm"] - 7, POSITION["y_mm"],
+                                width=5, depth=7, height=7, settings={"sparse_infill_density": density},
+                            ), z_mm=5)]
+                        job_id = self.create_and_start(plate_objects=[models[(left, blocked)]], brush=intent,
+                                                       cura_selection=recipe, **options)
+                        self.assertEqual(process_queued_job(job_id)["status"], "completed")
+                        output = self.assert_library_roundtrip(job_id)
+                        self.assertEqual(output.metadata["cura_source_receipt"], receipt)
+                        self.assertEqual(output.metadata["cura_brush_recipe"], intent)
+                        self.assertIs(output.metadata["printer_submission_verified"], False)
+                        if density is not None:
+                            self.assertEqual(output.metadata["cura_plate_volumes"][0]["settings"]["sparse_infill_density"],
+                                             density)
+                        with output.file.storage.open(output.file.name, "rb") as saved:
+                            preview = generated_preview(saved.read().decode())
+                        self.assertTrue(preview["complete"])
+                        self.assertFalse(preview["sampled"])
+                        starts, supports = {}, []
+                        for row in preview["segments"]:
+                            if row[5] == "WALL-OUTER":
+                                starts.setdefault(row[4], row[0])
+                            elif row[5].startswith("SUPPORT"):
+                                supports.append(tuple(row))
+                        self.assertGreater(len(starts), 85)
+                        correct = sum((x < cx - 8) == left for x in starts.values())
+                        self.assertGreater(correct, .85 * len(starts))
+                        shells = [preview["feature_counts"][key] for key in ("WALL-OUTER", "WALL-INNER", "SKIN")]
+                        infill = [sum(_inside_length(row, bounds) for row in preview["segments"]
+                                      if row[5] == "FILL" and 2.2 <= row[4] <= 7.8) for bounds in witnesses]
+                        if density is None:
+                            baseline[blocked] = (sorted(supports), shells, infill)
+                            self.assertGreater(infill[0], 100)
+                            if blocked:
+                                self.assertEqual(supports, [])
+                            else:
+                                self.assertGreater(len(supports), 1000)
+                        else:
+                            expected_supports, expected_shells, previous_infill = baseline[blocked]
+                            self.assertEqual(sorted(supports), expected_supports)
+                            self.assertEqual(shells, expected_shells)
+                            self.assertAlmostEqual(infill[1], previous_infill[1], delta=.1)
+                            if density == 0:
+                                self.assertLess(infill[0], .01)
+                            else:
+                                self.assertGreater(infill[0], previous_infill[0] * 1.5)
+                        print(f"Signed Cura seam+support+infill {machine}, {density=}, {blocked=}: "
+                              f"{correct}/{len(starts)} seam starts, {len(supports)} support moves, "
+                              f"infill witnesses {[round(value, 2) for value in infill]}")
+
     def seam_cube(self, owner, *, left=True):
         from core.slicer_paint_assets import store_paint
         from scripts.check_cura_brush_preview import POSITION, _brush, _cube, _stl

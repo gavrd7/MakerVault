@@ -235,6 +235,7 @@ test("Cura exposes separate seam or support paint with one qualified infill modi
   assert.match(scoped, /activeCuraSingleBrushes.length === 1/);
   assert.match(scoped, /activeCuraSingleBrushes\[0\] === "seam" && curaRecipe\?\.bed.seam_infill === true/);
   assert.match(scoped, /activeCuraSingleBrushes\[0\] === "support" && curaRecipe\?\.bed.support_infill === true/);
+  assert.match(scoped, /activeCuraSingleBrushes.length === 2 && curaRecipe\?\.bed.seam_support_infill === true/);
   assert.match(scoped, /!curaVolumes.length \|\| curaBrushInfill/);
   assert.match(scoped, /!colourBrush && \(curaBrushInfill \|\| curaSeamCutters\)/);
   assert.match(scoped, /plate_volumes: volumes/);

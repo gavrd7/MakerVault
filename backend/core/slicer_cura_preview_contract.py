@@ -28,6 +28,12 @@ MIXED_VOLUME_PLACED_SCOPE = "cura-negative-infill-placed-preview-v1"
 BRUSH_PLACED_SCOPE = "cura-brush-placed-preview-v1"
 SEAM_INFILL_PLACED_SCOPE = "cura-seam-infill-placed-preview-v1"
 SUPPORT_INFILL_PLACED_SCOPE = "cura-support-infill-placed-preview-v1"
+SEAM_SUPPORT_INFILL_PLACED_SCOPE = "cura-seam-support-infill-placed-preview-v1"
+INFILL_BRUSH_SCOPES = {
+    "seam": SEAM_INFILL_PLACED_SCOPE,
+    "support": SUPPORT_INFILL_PLACED_SCOPE,
+    "seam+support": SEAM_SUPPORT_INFILL_PLACED_SCOPE,
+}
 COLOUR_PLACED_SCOPE = "cura-colour-placed-preview-v1"
 DUAL_PLACED_SCOPE = "cura-dual-placed-preview-v1"
 PREVIEW_OPT_IN = "MAKERVAULT_CURA_PREVIEW_SLICING"
@@ -38,10 +44,16 @@ _QUALITY = re.compile(r"quality/(?:[A-Za-z0-9_.-]+/){0,3}[A-Za-z0-9_.-]+\.inst\.
 _MATERIAL = re.compile(r"materials/(?:[A-Za-z0-9_.-]+/){0,2}[A-Za-z0-9_.-]+\.xml\.fdm_material")
 
 
+_INFILL_BRUSH_CAPABILITIES = {
+    "seam": "seam_infill",
+    "support": "support_infill",
+    "seam+support": "seam_support_infill",
+}
+
 
 def infill_brush_qualified(bed, mode):
-    return ((mode == "seam" and bed.get("seam_infill") is True)
-            or (mode == "support" and bed.get("support_infill") is True))
+    return isinstance(mode, str) and bed.get(_INFILL_BRUSH_CAPABILITIES.get(mode)) is True
+
 
 def preview_machine(version, machine):
     if (not isinstance(version, str) or not _VERSION.fullmatch(version)

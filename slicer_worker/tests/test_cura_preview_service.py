@@ -186,7 +186,7 @@ class CuraPreviewTransportTests(unittest.TestCase):
     def test_seam_infill_scope_shares_the_budget_and_excludes_cutters_supports_and_tools(self):
         wire = {key: value for key, value in WIRE.items() if key != "model"}
         pair = base64.b64encode(b"sample").decode()
-        wire.update(scope=preview.SEAM_INFILL_PLACED_SCOPE, models=[WIRE["model"]],
+        wire.update(scope=preview.INFILL_BRUSH_SCOPES["seam"], models=[WIRE["model"]],
                     infill={"model": WIRE["model"], "density": 80}, brush={"uv": pair, "png": pair})
         limit = 2 * len(STL) + 12
         selection, _, models = preview._decode(json.dumps(wire).encode(), limit)
@@ -204,15 +204,18 @@ class CuraPreviewTransportTests(unittest.TestCase):
     def test_support_infill_scope_binds_support_mode_and_allows_automatic_support(self):
         wire = {key: value for key, value in WIRE.items() if key != "model"}
         pair = base64.b64encode(b"sample").decode()
-        wire.update(scope=preview.SUPPORT_INFILL_PLACED_SCOPE, models=[WIRE["model"]],
+        wire.update(scope=preview.INFILL_BRUSH_SCOPES["support"], models=[WIRE["model"]],
                     infill={"model": WIRE["model"], "density": 80},
                     brush={"uv": pair, "png": pair, "auto_supports": True})
-        selection, _, models = preview._decode(json.dumps(wire).encode(), 2 * len(STL) + 12)
-        self.assertEqual(models, (STL,))
-        self.assertEqual(selection["_infill_brush"], "support")
-        self.assertTrue(selection["_brush"][2])
-        for bad in ({"cutters": [WIRE["model"]]}, {"material_2": SELECTION["material"]},
-                    {"scope": preview.SEAM_INFILL_PLACED_SCOPE}, {"scope": preview.BRUSH_PLACED_SCOPE}):
+        for mode in ("support", "seam+support"):
+            with self.subTest(mode=mode):
+                selection, _, models = preview._decode(
+                    json.dumps(dict(wire, scope=preview.INFILL_BRUSH_SCOPES[mode])).encode(), 2 * len(STL) + 12)
+                self.assertEqual(models, (STL,))
+                self.assertEqual(selection["_infill_brush"], mode)
+                self.assertTrue(selection["_brush"][2])
+        for bad in ({"scope": []}, {"cutters": [WIRE["model"]]}, {"material_2": SELECTION["material"]},
+                    {"scope": preview.INFILL_BRUSH_SCOPES["seam"]}, {"scope": preview.BRUSH_PLACED_SCOPE}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 preview._decode(json.dumps(dict(wire, **bad)).encode(), 3 * len(STL))
 
