@@ -808,3 +808,32 @@ read-only Library reopen, exact-layer preview and download. Use a qualified
 Ender modifier plate and a signed S5 colour plate (with tower or support, not
 both); on S5 confirm nozzle-correct preview without rewriting stored G-code.
 No upload or printer start is part of this check.
+
+
+### Signed runtime lifecycle acceptance (remaining gate)
+
+Use a disposable installer-owned store and isolated PostgreSQL test database,
+never a production store. Record the exact branch SHA, signed source receipt,
+installer/worker identities and native output audit. Enable removal only in
+the isolated test processes. Exercise the authenticated administrator API and
+installer IPC rather than calling retirement directly.
+
+- Install and explicitly select the signed candidate. Verify native artwork
+  or the procedural fallback and retain the exact version/receipt in a draft.
+- Queue an owned signed Ender-3 job; verify removal conflicts before worker
+  admission and while the worker is active. Separately hold a native runtime
+  lease and verify installer busy without changing selection or inventory.
+- Complete the job and save private G-code; record its byte digest and preview.
+  Remove through the administrator API, verify terminal receipt, cleared
+  selection, absent published runtime and unchanged unrelated versions.
+- Reopen the draft and Library; verify unchanged G-code digest, ownership and
+  preview, and refusal to slice with a missing runtime. Reinstall the exact
+  signed receipt and explicitly select it; verify draft revalidation.
+- Exercise lost acknowledgement and status-only reconciliation using the
+  original persisted identity. Do not clear uncertain fences manually.
+- For each additional native printer/nozzle/material/quality combination,
+  record the exact signed selectors and actual native output audit. Catalogue
+  visibility alone is not qualification; do not extrapolate to other models.
+
+Keep printer submission blocked. Report failures and skipped cases separately.
+Do not enable removal in deployment or merge based on synthetic fixtures alone.
