@@ -48,6 +48,8 @@ class CuraOfficialStageTests(unittest.TestCase):
         (definitions / "fdmprinter.def.json").write_text(
             json.dumps({"version": 2, "name": "Generic FDM printer"})
         )
+        definitions.chmod(0o775)
+        (definitions / "fdmprinter.def.json").chmod(0o664)
         extras = root / "share" / "cura" / "resources" / "extruders"
         extras.mkdir()
         (extras / "fdmextruder.def.json").write_text(
@@ -70,7 +72,10 @@ class CuraOfficialStageTests(unittest.TestCase):
         )
         self.assertEqual(root, self.target)
         self.assertTrue((root / "CuraEngine").exists())
-        self.assertTrue((root / "resources" / "definitions" / "fdmprinter.def.json").exists())
+        definitions = root / "resources" / "definitions"
+        self.assertTrue((definitions / "fdmprinter.def.json").exists())
+        self.assertEqual(definitions.stat().st_mode & 0o777, 0o700)
+        self.assertEqual((definitions / "fdmprinter.def.json").stat().st_mode & 0o777, 0o600)
         contract = read_staged_cura_runtime(root)
         self.assertEqual(contract.version, "5.14.0")
         self.assertEqual(contract.loader_mode, "system-elf")

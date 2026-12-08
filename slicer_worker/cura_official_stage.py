@@ -159,6 +159,17 @@ def prepare_official_cura_staging(*, version, appimage, signature,
         # Materialize safe contained links into regular files/directories.
         shutil.copytree(resources, runtime / "resources", symlinks=False)
         _verify_extracted_tree(runtime / "resources")
+        # Some official archives carry group-writable desktop resource modes.
+        # Strip group/other writes and execution from the installer-owned
+        # copies instead of weakening worker admission or altering asset bytes.
+        for directory, _, files in os.walk(runtime / "resources", followlinks=False):
+            parent = Path(directory)
+            parent.chmod(0o700)
+            for name in files:
+                item = parent / name
+                if item.is_symlink() or not item.is_file():
+                    raise WorkerError("Cura staged resources must be regular files.")
+                item.chmod(0o600)
         build_cura_staging_manifest(
             runtime, version=version, machine_id="fdmprinter",
         )
