@@ -98,13 +98,14 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     if model_brushes and (
             not isinstance(_placed_models, tuple) or len(_placed_models) < 2
             or not isinstance(_placed_model_brushes, tuple) or len(_placed_model_brushes) != 2
-            or _placed_brush is not None or extruder_count != (2 if colour_pair else 1) or _placed_tower is not None
+            or _placed_brush is not None or extruder_count != (2 if colour_pair else 1)
+            or (_placed_tower is not None and not colour_pair)
             or has_volumes or _placed_tools is not None or mesh_settings or prime_tower
             or not isinstance(_placed_model_brushes[0], tuple)
             or len(_placed_model_brushes[0]) != len(_placed_models)
             or type(_placed_model_brushes[1]) is not bool
             or supports is not None or fuzzy_skin or adaptive_layers):
-        raise WorkerError("Cura multi-model painting requires a qualified single-tool plate.")
+        raise WorkerError("Invalid prepared Cura multi-model painting configuration.")
     if _placed_tools is not None and _placed_models is None:
         raise WorkerError("Native tool assignments require prepared Cura models.")
     if _placed_models is not None:
@@ -242,7 +243,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             from .cura_toolpath_audit import separated_cura_wall_regions
             regions = separated_cura_wall_regions(bounds)
         if _placed_tower is not None:
-            if _placed_colour and not plate.colour_tower_qualified:
+            if _placed_colour and not (plate.colour_pair_tower_qualified if colour_pair
+                                       else plate.colour_tower_qualified):
                 raise WorkerError("Colour paint and a prime tower are not qualified for this signed Cura profile.")
             prime_tower_xy, tower_region = native_prime_tower(plate, _placed_tower, bounds)
             prime_tower = True

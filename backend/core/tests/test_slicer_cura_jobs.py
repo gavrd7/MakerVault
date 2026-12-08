@@ -1496,6 +1496,7 @@ class CuraJobTests(TestCase):
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_s5_colour_pair_flips_each_models_native_tool_paths(self):
+        from slicer_worker.cura_placed_plate import native_prime_tower
         from core.slicer_cura_preview_api import _normalize_cura_tool_offsets
         from core.slicer_preview import generated_preview
         from scripts.check_cura_positive_modifier import _inside_length
@@ -1523,10 +1524,13 @@ class CuraJobTests(TestCase):
 
         selection = self.colour_selection()
         with native_transport(selection) as (receipt, plate, native):
-            for reverse in (False, True):
+            self.assertTrue(plate.colour_pair_tower_qualified)
+            for reverse, tower in ((False, None), (False, {"x": 55, "y": 60}),
+                                   (True, {"x": 215, "y": 60})):
                 models, intent, sides = self.colour_pair_fixture(reverse)
+                extra = {"prime_tower": tower} if tower else {}
                 resp = self.client.post("/api/printing/slicer/cura-preview/", {
-                    **selection, "plate_objects": models, "brush": intent,
+                    **selection, "plate_objects": models, "brush": intent, **extra,
                 }, content_type="application/json")
                 self.assertEqual(resp.status_code, 200, resp.content[:500])
                 preview = resp.json()["preview"]
@@ -1534,12 +1538,17 @@ class CuraJobTests(TestCase):
                 self.assertEqual(len(counts), 2)
                 self.assertTrue(all(min(row) > 100 for row in counts))
                 check_regions(preview, plate, sides)
+                if tower:
+                    self.assertTrue(all(count > 100 for count in preview["cura_prime_tower_evidence"]))
+                else:
+                    self.assertNotIn("cura_prime_tower_evidence", preview)
                 job_id = self.create_and_start(plate_objects=models, brush=intent, source_receipt=receipt,
-                                               cura_selection=selection)
+                                               cura_selection=selection, **extra)
                 self.assertEqual(process_queued_job(job_id)["status"], "completed")
                 output = self.assert_library_roundtrip(job_id)
                 self.assertEqual(output.metadata["cura_brush_recipe"], intent)
                 self.assertEqual(output.metadata["cura_source_receipt"], receipt)
+                self.assertEqual(output.metadata["cura_recipe"].get("prime_tower"), tower)
                 with output.file.storage.open(output.file.name, "rb") as archived:
                     self.assertEqual(archived.read(), native[-1])
                 # Cura can split/sort colour paths differently between runs.
@@ -1548,7 +1557,25 @@ class CuraJobTests(TestCase):
                 queued_preview = generated_preview(native[-1].decode("utf-8"))
                 _normalize_cura_tool_offsets(queued_preview, [list(row) for row in plate.tool_offsets])
                 check_regions(queued_preview, plate, sides)
-                print(f"Signed S5 colour witnesses, flip={reverse}: both tools on both models {counts}")
+                if tower:
+                    _, region = native_prime_tower(plate, tower, ())
+                    tower_paths = [row for row in queued_preview["segments"] if row[5] == "PRIME-TOWER"]
+                    self.assertEqual({row[7] for row in tower_paths}, {0, 1})
+                    self.assertTrue(all(region[0] - .3 <= row[i] <= region[2] + .3
+                                        for row in tower_paths for i in (0, 2)))
+                    self.assertTrue(all(region[1] - .3 <= row[i] <= region[3] + .3
+                                        for row in tower_paths for i in (1, 3)))
+
+                print(f"Signed S5 colour witnesses, flip={reverse}, tower={tower}: {counts}")
+
+            # A forged location passes the HTTP shape check but must fail
+            # native placement rather than silently moving or omitting the tower.
+            blocked = self.client.post("/api/printing/slicer/cura-preview/", {
+                **selection, "plate_objects": models, "brush": intent,
+                "prime_tower": {"x": 105, "y": 110},
+            }, content_type="application/json")
+            self.assertEqual(blocked.status_code, 422, blocked.content)
+            self.assertIn("Move the Cura prime tower", blocked.json()["error"])
 
     @patch("core.slicer_cura_preview_api._approved_plate", return_value=(
         RECEIPT, dict(BED, tools=2, colour_brush=True, colour_tower=True, colour_support=True, tower_width_mm=40)))

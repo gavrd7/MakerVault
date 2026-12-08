@@ -54,6 +54,7 @@ class CuraPlate:
     two_model_brush_qualified: bool = False
     multi_model_brush_limit: int = 0
     colour_pair_qualified: bool = False
+    colour_pair_tower_qualified: bool = False
 
     def public(self):
         # Use the same conservative bounds as placement admission. Only the
@@ -81,7 +82,8 @@ class CuraPlate:
                 **({"colour_brush": True} if self.colour_qualified else {}),
                 **({"colour_tower": True} if self.colour_tower_qualified else {}),
                 **({"colour_support": True} if self.colour_support_qualified else {}),
-                **({"colour_pair": True} if self.colour_pair_qualified else {})}
+                **({"colour_pair": True} if self.colour_pair_qualified else {}),
+                **({"colour_pair_tower": True} if self.colour_pair_tower_qualified else {})}
 
 
 def _areas(value, width, depth):
@@ -222,6 +224,7 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
     colour_tower = colour_qualified and tower_qualified and _matches_appimage(
         runtime, receipt, _COLOUR_TOWER_NATIVE_PREVIEW.get((version, machine)),
     )
+    colour_pair = colour_qualified and (version, machine) == ("5.14.0", "ultimaker_s5")
     qualified_brush_infill = (brush_qualified and infill_qualified and version == "5.14.0"
                               and machine in ("creality_ender3", "creality_ender3v2neo"))
     return CuraPlate(width, depth, height, centre_origin, exclusions, tool_count,
@@ -236,7 +239,8 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
                      seam_cutters_infill_qualified=qualified_brush_infill and cutters_qualified,
                      two_model_brush_qualified=qualified_brush_infill,
                      multi_model_brush_limit=MAX_PLATE_MODELS if qualified_brush_infill else 0,
-                     colour_pair_qualified=colour_qualified and version == "5.14.0" and machine == "ultimaker_s5")
+                     colour_pair_qualified=colour_pair,
+                     colour_pair_tower_qualified=colour_pair and colour_tower)
 
 
 def native_placed_stl(plate, raw, *, remaining_faces=_MAX_FACES, xy_bounds=None,

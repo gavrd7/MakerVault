@@ -338,7 +338,7 @@ class CuraPreviewTransportTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 preview._decode(json.dumps(dict(wire, **change)).encode(), len(STL) + 2)
 
-    def test_colour_pair_wire_has_two_colour_atlases_and_no_other_effects(self):
+    def test_colour_pair_wire_has_two_colour_atlases_and_optional_tower(self):
         wire = {key: value for key, value in WIRE.items() if key != "model"}
         pair = {"uv": "YQ==", "png": "Yg=="}
         wire.update(scope=preview.COLOUR_PAIR_PLACED_SCOPE, models=[WIRE["model"]] * 2,
@@ -347,10 +347,13 @@ class CuraPreviewTransportTests(unittest.TestCase):
         selection, _, models = preview._decode(json.dumps(wire).encode(), maximum)
         self.assertEqual(models, (STL, STL))
         self.assertEqual(selection["_colour_pair"], (((b"a", b"b"), (b"a", b"b")), False))
+        tower = {"x": 55, "y": 60}
+        selection, _, _ = preview._decode(json.dumps(wire | {"prime_tower": tower}).encode(), maximum)
+        self.assertEqual(selection["prime_tower"], tower)
         for change in (
                 {"material_2": "materials/another.xml.fdm_material"}, {"auto_supports": True},
                 {"model_brushes": [None, pair]}, {"model_brushes": [pair]},
-                {"tools": [0, 1]}, {"prime_tower": {"x": 55, "y": 60}}):
+                {"tools": [0, 1]}, {"prime_tower": {"x": -1, "y": 60}}, {"cutters": []}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 preview._decode(json.dumps(wire | change).encode(), maximum)
 

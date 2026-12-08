@@ -61,7 +61,7 @@ def _approved_plate(identity):
             or not isinstance(bed, dict)
             or not {"size_mm", "height_mm", "center_origin"} <= set(bed)
             or set(bed) - {"size_mm", "height_mm", "center_origin", "exclusion_rects_mm"} - (
-                {"tools", "tower_width_mm", "colour_brush", "colour_tower", "colour_support", "colour_pair"} if "tools" in bed
+                {"tools", "tower_width_mm", "colour_brush", "colour_tower", "colour_support", "colour_pair", "colour_pair_tower"} if "tools" in bed
                 else {"negative_cutter_limit", "infill_modifier", "brush_modes", "seam_infill", "support_infill", "seam_support_infill", "seam_cutters", "seam_cutters_infill", "two_model_brush", "multi_model_brush_limit"}
             )
             or ("multi_model_brush_limit" in bed and (
@@ -87,6 +87,8 @@ def _approved_plate(identity):
             or ("colour_pair" in bed and (bed["colour_pair"] is not True
                                               or bed.get("colour_brush") is not True
                                               or bed.get("tools") != 2))
+            or ("colour_pair_tower" in bed and (bed["colour_pair_tower"] is not True
+                    or bed.get("colour_pair") is not True or bed.get("colour_tower") is not True))
             or ("colour_support" in bed and (bed["colour_support"] is not True
                                               or bed.get("colour_brush") is not True))
             or ("colour_tower" in bed and (bed["colour_tower"] is not True
@@ -306,10 +308,11 @@ def _prepared_brush(user, items, bed, intent, *, colour=False):
 
 def _check_cura_colour_brush_options(selection, bed, mode, *, model_count=1):
     if model_count == 2 and (bed.get("colour_pair") is not True or mode != "colour"
-                             or "prime_tower" in selection or selection["material"] != selection["material_2"]):
-        raise ValueError("Two Cura colour-painted models need the same signed material on both tools and no tower.")
+                             or selection["material"] != selection["material_2"]):
+        raise ValueError("Two Cura colour-painted models need the same signed material on both tools.")
     if "prime_tower" in selection and (
-            bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM or bed.get("colour_tower") is not True):
+            bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM
+            or bed.get("colour_pair_tower" if model_count == 2 else "colour_tower") is not True):
         raise ValueError("This Cura colour brush configuration does not qualify for a prime tower.")
     if mode == "colour+support" and ("prime_tower" in selection
             or selection["material"] != selection["material_2"]):
@@ -389,8 +392,9 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
                      or len(brush[0]) != len(raw) or len(brush[1]) != len(raw)
                      or not (colour_pair or brush[2] in ("seam", "support", "seam+support"))
                      or (brush[2] == "seam" and brush[3]) or cutters or infill is not None
-                     or "prime_tower" in selection or dual or ("material_2" in selection and not colour_pair)):
-        raise ValueError("Cura multi-model painting does not combine with modifiers, colour or a prime tower.")
+                     or ("prime_tower" in selection and not colour_pair) or dual
+                     or ("material_2" in selection and not colour_pair)):
+        raise ValueError("This Cura multi-model painting combination is not qualified.")
     if brush is not None and (not placed or dual or (len(raw) != 1 and not multi_brush)
                               or (cutters and (brush[2] != "seam" or brush[3]))
                               or colour != ("material_2" in selection)

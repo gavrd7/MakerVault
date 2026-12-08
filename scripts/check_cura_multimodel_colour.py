@@ -16,7 +16,8 @@ from scripts.check_cura_colour_preview import CASES, MATERIAL, VERSION, _brush
 from scripts.check_cura_positive_modifier import _inside_length
 from slicer_worker.combined_service import block_worker_outbound_connections
 from slicer_worker.cura_acceptance import run_staged_acceptance
-from slicer_worker.cura_placed_plate import native_placed_stl, signed_cura_plate
+from slicer_worker.cura_placed_plate import native_placed_stl, native_prime_tower, signed_cura_plate
+from slicer_worker.cura_toolpath_audit import audit_cura_prime_tower
 from slicer_worker.cura_profile_binding import bind_signed_cura_profiles
 from slicer_worker.cura_version_store import read_qualified_cura_version
 
@@ -35,7 +36,7 @@ POLYGONS = {
 }
 
 
-def check(store):
+def check(store, *, with_tower=False):
     runtime, record = read_qualified_cura_version(store, VERSION)
     receipt = record["source_receipt_sha256"]
     if record["status"] != "baseline_qualified" or record["candidate_only"] is not True:
@@ -51,9 +52,10 @@ def check(store):
     triangles = _cube()
     source = _stl(triangles)
 
-    def slice_pair(sides):
+    def slice_pair(sides, tower):
         with TemporaryDirectory(prefix="makervault-cura-multimodel-colour-") as directory:
             scratch = Path(directory)
+            bounds = []
             for (name, position), side in zip(MESHES, sides):
                 pose = dict(PLACEMENT, x_mm=position)
                 if side is None:
@@ -68,21 +70,28 @@ def check(store):
                     mesh = painted.stl
                     (scratch / (name + ".uv")).write_bytes(painted.uv)
                     (scratch / (name + ".png")).write_bytes(painted.png)
-                (scratch / (name + ".stl")).write_bytes(native_placed_stl(plate, mesh)[0])
+                (scratch / (name + ".stl")).write_bytes(native_placed_stl(plate, mesh, xy_bounds=bounds)[0])
+            xy, region = native_prime_tower(plate, tower, bounds) if tower else (None, None)
             run_staged_acceptance(
                 runtime, scratch, machine_id=MACHINE, layer_height=binding.settings["layer_height"],
                 extruder_count=2, extra_models=(("model_1.stl", 0),),
-                supports=False, prime_tower=False, timeout_seconds=45,
+                supports=False, prime_tower=tower is not None, prime_tower_xy=xy, timeout_seconds=45,
                 _profile_binding=binding, _preserve_placement=True,
             )
-            preview = generated_preview((scratch / "output.gcode").read_text())
+            output = scratch / "output.gcode"
+            preview = generated_preview(output.read_text())
+            tower_counts = audit_cura_prime_tower(output, region, offsets=plate.tool_offsets) if tower else None
         assert preview["complete"] and not preview["sampled"]
-        return preview
+        return preview, tower_counts
 
     reports = {}
-    for label, sides in (("unpainted", (None, None)), ("front-back", ("front", "back")),
-                         ("back-front", ("back", "front"))):
-        preview = slice_pair(sides)
+    cases = [("unpainted", (None, None), None), ("front-back", ("front", "back"), None),
+             ("back-front", ("back", "front"), None)]
+    if with_tower:
+        cases += [("front-back-tower", ("front", "back"), {"x": 55, "y": 60}),
+                  ("back-front-moved-tower", ("back", "front"), {"x": 215, "y": 60})]
+    for label, sides, tower in cases:
+        preview, tower_counts = slice_pair(sides, tower)
         centers = [(plate.width / 2 + dx, plate.depth / 2 + PLACEMENT["y_mm"]) for _, dx in MESHES]
         objects = {name: {0: [], 1: []} for name, _ in MESHES}
         for row in preview["segments"]:
@@ -96,7 +105,7 @@ def check(store):
                         if all(abs(x - cx) <= 11 and abs(y - cy) <= 11 for x, y in nozzle)]
             assert len(matching) == 1, (label, nozzle)
             objects[matching[0]][tool].append(nozzle)
-        reports[label] = {}
+        reports[label] = {"tower": {"position": tower, "deposition_moves": tower_counts}} if tower else {}
         for ((name, _), (cx, cy)), side in zip(zip(MESHES, centers), sides):
             t0, t1 = objects[name][0], objects[name][1]
             assert len(t0) > 100
@@ -129,6 +138,7 @@ def check(store):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--store", required=True, type=Path, help="Installer cura-versions directory")
+    parser.add_argument("--with-tower", action="store_true", help="Also audit the movable tower with opposite paint masks")
     arguments = parser.parse_args()
     block_worker_outbound_connections()
-    print(json.dumps(check(arguments.store), sort_keys=True))
+    print(json.dumps(check(arguments.store, with_tower=arguments.with_tower), sort_keys=True))

@@ -182,7 +182,7 @@ def create_cura_draft(user, data):
         models = _prepared_models(user, rows, bed, dual=dual)
     volumes, modifiers = _prepare_job_volumes(data["plate_volumes"], rows, bed) if edited else (None, {})
     if painted and len(rows) > 1:
-        if edited or tower is not None:
+        if edited or (tower is not None and not colour):
             raise ValueError("Multi-model Cura painting does not qualify with other edits.")
         scope = _COLOUR_PAIR_JOB_SCOPE if colour else _MULTI_MODEL_BRUSH_JOB_SCOPE
     elif edited and painted:
@@ -323,7 +323,8 @@ def validate_cura_job(job):
         _brush_intent(private["brush"], rows, colour="material_2" in selection)
         colour_pair = private["scope"] == _COLOUR_PAIR_JOB_SCOPE
         if ((len(rows) > 1) != model_brushes or (model_brushes and (
-                edited or ("material_2" in selection) != colour_pair or "prime_tower" in private))
+                edited or ("material_2" in selection) != colour_pair
+                or ("prime_tower" in private and not colour_pair)))
                 or (colour_pair and (len(rows) != 2 or private["brush"]["mode"] != "colour"
                                      or selection["material"] != selection["material_2"]))
                 or (private["scope"] == _TWO_MODEL_BRUSH_JOB_SCOPE and (

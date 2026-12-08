@@ -68,7 +68,7 @@ def _decode(raw, model_limit):
         fields.update(("model_brushes", "auto_supports"))
     if colour or colour_pair:
         fields.add("material_2")
-    if (dual or colour) and "prime_tower" in request:
+    if (dual or colour or colour_pair) and "prime_tower" in request:
         fields.add("prime_tower")
     if ((not placed and scope != PREVIEW_SCOPE)
             or set(request) != common | fields or ((dual or colour or colour_pair) and request["material_2"] is None)):
@@ -87,7 +87,7 @@ def _decode(raw, model_limit):
         selection["tools"] = dual_model_tools(
             request["tools"], model_count=len(models), require_both="prime_tower" in request,
         )
-    if (dual or colour) and "prime_tower" in request:
+    if (dual or colour or colour_pair) and "prime_tower" in request:
         selection["prime_tower"] = preview_tower_position(request["prime_tower"])
     volumes = request["cutters"] if negative else []
     if negative and (len(models) != 1 or not isinstance(volumes, list)

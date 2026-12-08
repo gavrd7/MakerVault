@@ -64,3 +64,13 @@ test("two S5 colour masks restore swatches by saved model ID, not list order", (
   assert.deepEqual(restoreCuraDraftOptions(draft, recipe, [second, first]).swatches, {});
   assert.deepEqual(restoreCuraDraftOptions(draft, selected, [second, model("foreign")]).swatches, {});
 });
+
+test("two S5 colour masks only reopen a tower for the same source, models and qualification", () => {
+  const objects = [model("left"), model("right")];
+  const pair = {...saved, tools: [], brush: {mode: "colour", auto_supports: false, swatches: []}};
+  const signed = {...recipe, bed: {...recipe.bed, colour_pair: true, colour_pair_tower: true}};
+  assert.deepEqual(restoreCuraDraftOptions(pair, signed, objects.slice().reverse()).tower, saved.prime_tower);
+  assert.equal(restoreCuraDraftOptions(pair, {...signed, bed: {...signed.bed, colour_pair_tower: false}}, objects).tower, null);
+  assert.equal(restoreCuraDraftOptions(pair, signed, [objects[0], model("replacement")]).tower, null);
+  assert.equal(restoreCuraDraftOptions({...pair, receipt: "b".repeat(64)}, signed, objects).tower, null);
+});
