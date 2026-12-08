@@ -73,7 +73,8 @@ def installed_cura_artwork(request):
         if normalized is None:
             raise CuraDefinitionError("Cura artwork could not be normalized.")
         response = HttpResponse(normalized["png"], content_type="image/png")
-        response["Cache-Control"] = "private, max-age=3600"
+        # A version can be removed or reinstalled with a different receipt.
+        response["Cache-Control"] = "private, no-store"
         response["X-Content-Type-Options"] = "nosniff"
         return response
     except (EngineInstallerUnavailable, CuraDefinitionError, ValueError,
