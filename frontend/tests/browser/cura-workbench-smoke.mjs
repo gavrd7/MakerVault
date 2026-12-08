@@ -127,7 +127,7 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
   await page.getByText(/Cura plate loaded/).first().waitFor();
   await configure();
   await page.getByRole("button", {name: "Slice", exact: true}).click();
-  await page.getByRole("heading", {name: "Sliced G-code preview"}).waitFor();
+  await page.getByRole("heading", {name: "Sliced G-code preview"}).waitFor({timeout: live ? 90_000 : 18_000});
   await page.getByText(/Saved Cura slice for inspection/).waitFor();
   const fileActions = page.getByRole("button", {name: /^File actions/});
   await fileActions.click();

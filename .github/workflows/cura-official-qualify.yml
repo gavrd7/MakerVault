@@ -13,6 +13,9 @@ on:
       - 'scripts/check_cura_colour_infill.py'
       - 'scripts/check_cura_container_staging.sh'
       - 'backend/core/tests/test_cura_container_staging.py'
+      - 'backend/core/tests/test_slicer_cura_browser.py'
+      - 'frontend/tests/browser/Dockerfile.cura-staging'
+      - 'frontend/tests/browser/cura-workbench-smoke.mjs'
   workflow_dispatch:
     inputs:
       version:
@@ -806,14 +809,16 @@ jobs:
           else
             echo 'Verified-source staging slice is NOT qualified; see diagnostic logs and dependency report.' >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Verify signed Cura jobs in matched restricted containers
+      - name: Verify signed Cura queue and both browser viewports in matched containers
         if: ${{ !cancelled() && env.CURA_VERSION == '5.14.0' && steps.minimal-runtime-baseline.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
-          timeout --kill-after=30s 1200s bash scripts/check_cura_container_staging.sh /tmp/mv-cura/cura-versions \
+          timeout --kill-after=30s 1500s bash scripts/check_cura_container_staging.sh /tmp/mv-cura/cura-versions \
             2>&1 | tee /tmp/mv-cura/native-cura-container-staging.txt
-          ! grep -q "opt-in matched Cura container test" /tmp/mv-cura/native-cura-container-staging.txt
+          ! grep -Eq "opt-in (matched Cura container|signed Cura browser) test" /tmp/mv-cura/native-cura-container-staging.txt
+          grep -q "Passed desktop Cura Workbench" /tmp/mv-cura/native-cura-container-staging.txt
+          grep -q "Passed mobile Cura Workbench" /tmp/mv-cura/native-cura-container-staging.txt
       - name: Publish metadata-only qualification report
         if: ${{ always() }}
         uses: actions/upload-artifact@v4

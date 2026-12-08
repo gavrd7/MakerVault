@@ -1,15 +1,19 @@
 """Opt-in Chromium + real Django + signed Cura round-trip on loopback."""
 import base64
+from contextlib import nullcontext
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 from tempfile import TemporaryDirectory
+from time import monotonic, sleep
 from unittest import skipUnless
 from unittest.mock import patch
 import uuid
 
+from celery.contrib.testing.worker import start_worker
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
@@ -18,13 +22,44 @@ from django.test import Client, LiveServerTestCase, override_settings
 
 from core.models import FileAsset, Printer, PrinterGcodeSubmission, SliceJob
 from core.slicer_execution import process_queued_job
+from makervault.celery import app as celery_app
 from .cura_test_transport import native_transport
 from .test_slicer_cura_jobs import ENABLE, JOBS, SELECTION
 
 ROOT = Path(__file__).resolve().parents[3]
+STAGING_HANDOFF = os.getenv("MAKERVAULT_CURA_BROWSER_HANDOFF")
 
 
-@skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE") and
+def run_browser(fixture):
+    if not STAGING_HANDOFF:
+        result = subprocess.run(
+            ["node", "tests/browser/cura-workbench-smoke.mjs", "--live"],
+            cwd=ROOT / "frontend", text=True, capture_output=True, timeout=180,
+            check=False, input=json.dumps(fixture),
+        )
+        return result.returncode, result.stdout + result.stderr
+
+    # The outer test runner launches Chromium in a disposable container
+    # sharing this test server's loopback. No ports or app secrets are exported.
+    handoff = Path(STAGING_HANDOFF)
+    viewport = "mobile" if fixture["mobile"] else "desktop"
+    ready = handoff / f"{viewport}.json"
+    pending = ready.with_suffix(".pending")
+    done = ready.with_suffix(".done")
+    if ready.exists() or done.exists():
+        raise RuntimeError("Cura browser staging requires a fresh handoff directory.")
+    pending.write_text(json.dumps(fixture), encoding="utf-8")
+    pending.rename(ready)
+    deadline = monotonic() + 200
+    while monotonic() < deadline:
+        if done.is_file():
+            status = done.read_text(encoding="ascii").strip()
+            return int(status), f"See the isolated {viewport} Chromium output above."
+        sleep(.2)
+    raise TimeoutError(f"The isolated {viewport} Chromium test did not report back.")
+
+
+@skipUnless((os.environ.get("MAKERVAULT_CURA_TEST_STORE") or STAGING_HANDOFF) and
             os.environ.get("MAKERVAULT_CURA_TEST_BROWSER") == "1", "opt-in signed Cura browser test")
 # LiveServer's convenience media handler bypasses Django views for relative
 # media URLs. Disable it at startup; use the real /media/ view inside each test.
@@ -92,7 +127,15 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             media_path = self.client.get(model["url"])
             self.assertEqual(media_path.status_code, 200)
             self.assertEqual(b"".join(media_path.streaming_content), raw)
-            with native_transport(SELECTION, manager_status=True) as (receipt, _bed, native_output):
+            if STAGING_HANDOFF:
+                self.assertFalse(batch or archive or painted, "the staging runner schedules only desktop/mobile")
+                self.assertEqual(celery_app.conf.broker_url, "redis://redis:6379/14")
+                self.assertFalse(celery_app.conf.task_always_eager)
+                receipt = os.environ["MAKERVAULT_CURA_CONTAINER_RECEIPT"]
+                transport = nullcontext((receipt, None, None))
+            else:
+                transport = native_transport(SELECTION, manager_status=True)
+            with transport as (receipt, _bed, native_output):
                 created = self.client.post(JOBS, {
                     "engine": "cura", "printer_id": str(printer.pk), "cura_selection": SELECTION,
                     "plate_objects": parts, "plate_label": "Workbench plate", **intent,
@@ -106,22 +149,25 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 def dispatch(*, args, **_limits):
                     completed.append((args[0], process_queued_job(args[0])))
 
-                with patch("core.tasks.execute_slice_job_task.apply_async", side_effect=dispatch):
-                    result = subprocess.run(
-                        ["node", "tests/browser/cura-workbench-smoke.mjs", "--live"],
-                        cwd=ROOT / "frontend", text=True, capture_output=True, timeout=180, check=False,
-                        input=json.dumps({
-                            "origin": self.live_server_url, "draftId": draft, "mobile": mobile, "batch": batch,
-                            "archive": archive,
-                            "expectedStl": base64.b64encode(raw).decode("ascii"),
-                            "sessionCookie": settings.SESSION_COOKIE_NAME,
-                            "cookies": {
-                                settings.SESSION_COOKIE_NAME: self.client.cookies[settings.SESSION_COOKIE_NAME].value,
-                                settings.CSRF_COOKIE_NAME: _get_new_csrf_string(),
-                            },
-                        }),
-                    )
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                if STAGING_HANDOFF:
+                    consumer = start_worker(celery_app, pool="solo", perform_ping_check=False, shutdown_timeout=100)
+                else:
+                    consumer = patch("core.tasks.execute_slice_job_task.apply_async", side_effect=dispatch)
+                with consumer:
+                    status, log = run_browser({
+                        "origin": self.live_server_url, "draftId": draft, "mobile": mobile, "batch": batch,
+                        "archive": archive,
+                        "expectedStl": base64.b64encode(raw).decode("ascii"),
+                        "sessionCookie": settings.SESSION_COOKIE_NAME,
+                        "cookies": {
+                            settings.SESSION_COOKIE_NAME: self.client.cookies[settings.SESSION_COOKIE_NAME].value,
+                            settings.CSRF_COOKIE_NAME: _get_new_csrf_string(),
+                        },
+                    })
+                self.assertEqual(status, 0, log)
+                if STAGING_HANDOFF:
+                    completed = [(str(job.pk), {"status": job.status})
+                                 for job in SliceJob.objects.filter(owner=owner).exclude(status="draft")]
                 if batch:
                     self.assertEqual(len(completed), 2)
                     drafts = SliceJob.objects.filter(owner=owner, status="draft").exclude(pk=draft)
@@ -165,17 +211,23 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                     if painted == 3:
                         self.assertNotIn("paint_asset_id", submitted[0])
                     self.assertNotEqual(submitted[-2]["paint_asset_id"], submitted[-1]["paint_asset_id"])
-                self.assertEqual(len(native_output), 1)
-                self.assertIn(b";MESH:input", native_output[0])
-                self.assertIn(b";MESH:model_1", native_output[0])
                 path = f"/api/files/{job.output_asset_id}/gcode/"
                 download = self.client.get(path + "source/?download=1")
                 self.assertEqual(download.status_code, 200)
                 downloaded = b"".join(download.streaming_content)
                 # Single-tool Cura can prepend MakerVault thumbnails. No
                 # executable commands (or other native bytes) may change.
-                self.assertTrue(downloaded.endswith(native_output[0]))
-                prefix = downloaded[:-len(native_output[0])]
+                self.assertEqual(hashlib.sha256(downloaded).hexdigest(), job.output_asset.sha256)
+                self.assertIs(job.output_asset.metadata["printer_submission_verified"], False)
+                self.assertIn(b";MESH:input", downloaded)
+                self.assertIn(b";MESH:model_1", downloaded)
+                if native_output is None:
+                    self.assertTrue(downloaded.lstrip().startswith(b"; thumbnail begin"))
+                    prefix = downloaded[:downloaded.index(b";FLAVOR:Marlin")]
+                else:
+                    self.assertEqual(len(native_output), 1)
+                    self.assertTrue(downloaded.endswith(native_output[0]))
+                    prefix = downloaded[:-len(native_output[0])]
                 blocks = re.findall(rb"; thumbnail begin (\d+x\d+) \d+\n(?:; [A-Za-z0-9+/=]+\n)+; thumbnail end\n", prefix)
                 self.assertEqual([size.decode("ascii") for size in blocks],
                                  job.output_asset.metadata["embedded_thumbnail_sizes"])

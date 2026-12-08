@@ -1018,7 +1018,7 @@ preview without rewriting stored G-code.
 No upload or printer start is part of this check.
 
 
-### Matched container queue qualification
+### Matched container queue and browser qualification
 
 The signed qualification workflow also runs
 `bash scripts/check_cura_container_staging.sh /absolute/cura-versions`
@@ -1035,8 +1035,17 @@ Library routes, with real broker delivery to its Celery task and the
 actual authenticated installer/worker HTTP services. The fixtures audit
 an Ender-3 cutter and regional infill and an S5 colour/support plate with
 a movable prime tower. It checks downloaded bytes, exact-layer preview
-and owner isolation. The test does not cover the application entrypoint,
-live release downloads, an interactive browser or printer submission.
+and owner isolation.
+
+The same stack then runs the live Chromium Workbench flow at desktop and
+mobile viewport sizes. Chromium joins only the app container's network
+namespace and uses its loopback Django test server; no ports are published.
+Each viewport selects signed Ender profiles, saves and reopens a draft,
+uses the normal queue over Redis, then reopens its native result in the
+private Library. The isolated browser fixture checks that printer actions
+are absent. This is browser coverage at both viewport sizes, not a test of
+the production entrypoint, live release downloads, a physical mobile
+device or printer submission.
 
 ### Signed runtime lifecycle acceptance
 

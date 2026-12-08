@@ -10,15 +10,22 @@ store="$prefix-store"
 slicer="$prefix-slicer"
 pg="$prefix-postgres"
 redis="$prefix-redis"
+app="$prefix-app"
+browser="$prefix-browser"
+exchange=$(mktemp -d)
+# The parent directory stays host-private. Only the inner fixture directory
+# is mounted, and the app's unprivileged UID can publish its ephemeral input.
+mkdir -m 0777 "$exchange/requests"
 
 cleanup() {
-  for name in "$slicer" "$pg" "$redis"; do
+  for name in "$browser" "$app" "$slicer" "$pg" "$redis"; do
     docker logs --tail 60 "$name" 2>/dev/null >&2 || true
     docker rm -f -v "$name" >/dev/null 2>&1 || true
   done
   docker volume rm "$store" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
-  docker image rm "$prefix-app:ci" "$prefix-slicer:ci" >/dev/null 2>&1 || true
+  docker image rm "$prefix-app:ci" "$prefix-slicer:ci" "$prefix-browser:ci" >/dev/null 2>&1 || true
+  rm -rf -- "$exchange"
 }
 trap cleanup EXIT
 secret() { python3 -c 'import secrets; print(secrets.token_hex(32))'; }
@@ -33,6 +40,8 @@ docker build -t "$prefix-app:ci" \
   --build-arg MAKERVAULT_SLICER_WORKER_IMAGE="$image" \
   --build-arg MAKERVAULT_SLICER_ENGINE_IMAGE_DIGEST="$image" .
 printf 'Staging images: app %s, slicer %s\n' "$(docker image inspect --format '{{.Id}}' "$prefix-app:ci")" "$image"
+
+docker build -f frontend/tests/browser/Dockerfile.cura-staging -t "$prefix-browser:ci" .
 
 docker network create --internal "$network" >/dev/null
 docker volume create "$store" >/dev/null
@@ -81,9 +90,10 @@ docker exec -u 10002:10002 "$slicer" python3 -c \
 
 # Run the app image under its deployment UID. Mount the shared standalone
 # fixture/helper sources, never a signed runtime or app business code.
-docker run --rm --network "$network" --user 911:911 --entrypoint python \
+docker run -d --name "$app" --network "$network" --user 911:911 --entrypoint python \
   -v "$PWD/scripts:/app/scripts:ro" -v "$PWD/slicer_worker:/app/slicer_worker:ro" \
-  -e PYTHONPATH=/app:/app/backend \
+  -v "$exchange/requests:/browser-handoff:rw" -e MAKERVAULT_CURA_BROWSER_HANDOFF=/browser-handoff \
+  -e MAKERVAULT_CURA_TEST_BROWSER=1 -e PYTHONPATH=/app:/app/backend \
   -e DJANGO_DEBUG=1 -e DATABASE_HOST=postgres -e DATABASE_PORT=5432 \
   -e POSTGRES_DB=cura_staging -e POSTGRES_USER=cura_staging -e POSTGRES_PASSWORD \
   -e REDIS_URL=redis://redis:6379/14 -e MAKERVAULT_STORAGE_KEY \
@@ -91,4 +101,37 @@ docker run --rm --network "$network" --user 911:911 --entrypoint python \
   -e MAKERVAULT_SLICER_INSTALLER_URL=http://makervault-slicer:8091 -e MAKERVAULT_SLICER_INSTALLER_TOKEN \
   -e MAKERVAULT_CURA_PREVIEW_SLICING=1 -e MAKERVAULT_CURA_OFFLINE_JOBS=1 \
   -e MAKERVAULT_CURA_CONTAINER_ACCEPTANCE=1 -e MAKERVAULT_CURA_CONTAINER_RECEIPT="$receipt" \
-  "$prefix-app:ci" /app/backend/manage.py test core.tests.test_cura_container_staging --noinput -v 2
+  "$prefix-app:ci" /app/backend/manage.py test core.tests.test_cura_container_staging \
+    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_desktop \
+    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile --noinput -v 2 >/dev/null
+
+# Browser joins only the app's network namespace, so Vite and the Django
+# test server use their normal loopback-only setup. The runner passes exactly
+# the two known test payloads over stdin; there are no public listeners,
+# Docker sockets mounted into test containers, or production credentials.
+for viewport in desktop mobile; do
+  request="$exchange/requests/$viewport.json"
+  deadline=$((SECONDS + 480))
+  while [[ ! -f $request ]]; do
+    if [[ $(docker inspect --format '{{.State.Running}}' "$app") != true ]] || (( SECONDS >= deadline )); then
+      echo "The application did not request the $viewport Chromium test." >&2
+      exit 1
+    fi
+    sleep 1
+  done
+  status=0
+  timeout --kill-after=10s 180s docker run --rm -i --name "$browser" --init \
+    --network "container:$app" --shm-size 256m --cap-drop ALL --security-opt no-new-privileges:true \
+    "$prefix-browser:ci" < "$request" || status=$?
+  rm -f -- "$request"
+  printf '%d\n' "$status" > "$exchange/requests/$viewport.pending-result"
+  mv -- "$exchange/requests/$viewport.pending-result" "$exchange/requests/$viewport.done"
+  if (( status != 0 )); then
+    docker rm -f "$browser" >/dev/null 2>&1 || true
+    # Let Django report the failing assertion and clean up its test database.
+    # Continue only if it asks for the next explicit viewport.
+  fi
+done
+status=$(docker wait "$app")
+docker logs "$app"
+test "$status" -eq 0
