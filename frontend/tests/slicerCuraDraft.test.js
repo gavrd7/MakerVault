@@ -132,3 +132,17 @@ test("S5 painted drafts with a plain companion need the signed companion capabil
   assert.deepEqual(restoreCuraDraftOptions(draft, {...recipe, bed: {...bed, colour_plain_companions: true}}, objects),
     {tools: {}, autoSupports: true, swatches: {[curaSwatchKey(painted, 0)]: 1}, tower: saved.prime_tower});
 });
+
+test("S5 drafts only reopen support-only companions with the distinct capability", () => {
+  const painted = {...model("left"), colour_paint: {palette: [{color: "#ff6600"}]}};
+  const support = {...model("right"), support_paint: {regions: [{}]}};
+  const draft = {...saved, tools: [], brush: {mode: "colour+support", auto_supports: true, swatches: [
+    {instance_id: "left", swatches: [{slot: 0, tool: 1}]}, {instance_id: "right", swatches: []},
+  ]}};
+  const bed = {...recipe.bed, colour_pair: true, colour_pair_support: true, colour_plain_companions: true,
+    colour_pair_support_tower: true};
+  assert.equal(restoreCuraDraftOptions(draft, {...recipe, bed}, [support, painted]).autoSupports, false);
+  const qualified = {...recipe, bed: {...bed, colour_support_companions: true}};
+  assert.deepEqual(restoreCuraDraftOptions(draft, qualified, [support, painted]),
+    {tools: {}, autoSupports: true, swatches: {[curaSwatchKey(painted, 0)]: 1}, tower: saved.prime_tower});
+});

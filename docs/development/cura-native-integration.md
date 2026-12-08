@@ -566,10 +566,12 @@ qualify physical print submission or the colour-plus-seam combination below.
 The same signed Cura 5.14 S5 profile accepts up to twelve separated models.
 Each painted model has its own colour mask and an optional support brush
 mask. Completely unpainted models may share either kind of painted plate
-as T0 companions. They carry an explicit empty swatch route, with no
-native atlas. Both tools must produce real outer walls on each painted
-model; the worker rejects T1 model deposition inside a plain model's
-reserved region (shared bed-adhesion skirts are separate).
+as T0 companions; on colour/support plates a companion can also have its
+own support enforcer or blocker. Both kinds carry an empty swatch route;
+only the support-painted companion has a native atlas. Both tools must
+produce real outer walls on each colour-painted model; the worker rejects
+T1 model deposition in a T0-only model's reserved region (shared
+bed-adhesion skirts are separate).
 At least one model must have support paint to use the support controls. Use
 the same signed material on both tools and keep modifiers off. A movable
 prime tower is optional on the qualified signed S5. T0 generates support;

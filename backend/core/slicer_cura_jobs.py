@@ -83,13 +83,16 @@ def _brush_intent(value, rows, *, colour=False):
             or any(not isinstance(row, dict) or ("paint_asset_id" in row and (
                 not isinstance(row["paint_asset_id"], str) or not row["paint_asset_id"])) for row in rows)
             or not any(row.get("paint_asset_id") for row in rows)
-            or (colour and any(row.get("colour_paint") and not row.get("paint_asset_id") for row in rows))):
+            or (colour and any((row.get("colour_paint") or row.get("support_paint"))
+                               and not row.get("paint_asset_id") for row in rows))):
         raise ValueError("Cura painted SliceJobs need owned STLs with qualified saved brushes.")
     return value
 
 
 def _brush_digest(prepared, tower=None):
-    uv, png, mode, automatic = prepared
+    # Per-model tool expectations are derived from the atlas being hashed.
+    # Keep the original digest for already saved colour plate recipes.
+    uv, png, mode, automatic = prepared[:4]
     hashes = ([None if pair == (None, None) else list(_model_digests(pair))
                for pair in zip(uv, png, strict=True)]
               if isinstance(uv, tuple) else _model_digests((uv, png)))

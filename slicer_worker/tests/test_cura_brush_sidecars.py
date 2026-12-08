@@ -63,6 +63,20 @@ class CuraBrushSidecarTests(unittest.TestCase):
         with self.assertRaises(WorkerError):
             validate_cura_brush_pair(self.raw, self.uv, atlas(0x41))
 
+    def test_dual_plate_support_companion_is_separately_qualified_and_t0_only(self):
+        mapping = b'{"support":[5,6]}'
+        def atlas(value):
+            return _png(mapping=mapping, pixels=(b"\0" + bytes((0, 0, value)) * 4) * 4)
+        for value in (0x20, 0x40):
+            self.assertEqual(validate_cura_brush_pair(self.raw, self.uv, atlas(value), colour=True,
+                                                      allow_support_companion=True), "support")
+        with self.assertRaises(WorkerError):
+            validate_cura_brush_pair(self.raw, self.uv, atlas(0x20), colour=True)
+        for value in (0, 0x21, 0x41, 0x60, 0xA0):
+            with self.subTest(value=value), self.assertRaises(WorkerError):
+                validate_cura_brush_pair(self.raw, self.uv, atlas(value), colour=True,
+                                         allow_support_companion=True)
+
     def test_rejects_hidden_chunks_excess_expansion_and_invalid_channels(self):
         for png in (_png(width=4096), _png(extra=_chunk(b"eXIf", b"private")),
                     _png(pixels=bytes(1_000_000)), _png(mapping=b'{"extruder":[0,4]}'),

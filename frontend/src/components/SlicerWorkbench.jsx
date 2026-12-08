@@ -1231,8 +1231,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           (curaRecipe.bed.mixed_model_colour_support && !hasCuraAnnotation(item, "support_paint"))))) &&
       plateObjects.some(item => item.colour_paint?.regions?.length) &&
       plateObjects.every(item => (item.colour_paint?.regions?.length ||
-        (curaRecipe.bed.colour_plain_companions && !item.paint_asset_id &&
-          !["colour_paint", "support_paint"].some(key => hasCuraAnnotation(item, key)))) &&
+        (!hasCuraAnnotation(item, "colour_paint") &&
+          (curaRecipe.bed.colour_support_companions && item.support_paint?.regions?.length ||
+           curaRecipe.bed.colour_plain_companions && !item.paint_asset_id && !hasCuraAnnotation(item, "support_paint")))) &&
         !["seam_paint", "fuzzy_skin_paint", "variable_layer_profile"]
           .some(key => hasCuraAnnotation(item, key))));
     const curaQueuedColour = curaMultiModelColour || !!(curaRecipe?.bed.tools === 2 && curaRecipe.bed.colour_brush &&
@@ -2441,6 +2442,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         multiModelColourTower: !!curaRecipe.bed.colour_pair_tower,
         mixedModelColourSupport: !!curaRecipe.bed.mixed_model_colour_support,
         colourPlainCompanions: !!curaRecipe.bed.colour_plain_companions,
+        colourSupportCompanions: !!curaRecipe.bed.colour_support_companions,
         multiModelColourSupportLimit: curaRecipe.bed.multi_model_colour_support_limit || (curaRecipe.bed.colour_pair_support ? 2 : 0),
         colourSupportTower: !!curaRecipe.bed.colour_support_tower,
         colourPairSupportTower: !!curaRecipe.bed.colour_pair_support_tower,

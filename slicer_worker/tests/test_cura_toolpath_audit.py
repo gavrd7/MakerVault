@@ -153,7 +153,7 @@ class CuraPlacedWallAuditTests(unittest.TestCase):
                 path, regions, offsets=offsets, painted=(True, False)), [[3, 3], [3, 0]])
             # In nozzle coordinates this crosses 190 to 220 past the plain model.
             path.write_text(valid + "T1\nG0 X168 Y85\n;TYPE:FILL\nG1 X198 E1\n")
-            with self.assertRaisesRegex(WorkerError, "T1 inside a plain model"):
+            with self.assertRaisesRegex(WorkerError, "T1 inside a T0-only model"):
                 audit_cura_multi_model_colour_walls(path, regions, offsets=offsets, painted=(True, False))
             path.write_text(painted)
             with self.assertRaisesRegex(WorkerError, "expected tools"):

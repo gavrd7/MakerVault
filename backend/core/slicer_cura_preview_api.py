@@ -64,7 +64,7 @@ def _approved_plate(identity):
                 {"tools", "tower_width_mm", "colour_brush", "colour_tower", "colour_support", "colour_pair", "colour_pair_tower",
                  "multi_model_colour_limit", "colour_pair_support", "colour_support_tower",
                  "colour_pair_support_tower", "multi_model_colour_support_limit",
-                 "mixed_model_colour_support", "colour_plain_companions"} if "tools" in bed
+                 "mixed_model_colour_support", "colour_plain_companions", "colour_support_companions"} if "tools" in bed
                 else {"negative_cutter_limit", "infill_modifier", "brush_modes", "seam_infill", "support_infill", "seam_support_infill", "seam_cutters", "seam_cutters_infill", "two_model_brush", "multi_model_brush_limit"}
             )
             or ("multi_model_brush_limit" in bed and (
@@ -107,6 +107,8 @@ def _approved_plate(identity):
                     or bed.get("colour_pair_support") is not True or "multi_model_colour_support_limit" not in bed))
             or ("colour_plain_companions" in bed and (bed["colour_plain_companions"] is not True
                     or bed.get("mixed_model_colour_support") is not True))
+            or ("colour_support_companions" in bed and (bed["colour_support_companions"] is not True
+                    or bed.get("colour_plain_companions") is not True))
             or ("colour_support_tower" in bed and (bed["colour_support_tower"] is not True
                     or bed.get("colour_support") is not True or bed.get("colour_tower") is not True))
             or ("colour_pair_support_tower" in bed and (bed["colour_pair_support_tower"] is not True
@@ -202,7 +204,8 @@ def _brush_swatch_tools(entries, paint):
     return result
 
 
-def _prepared_brush(user, items, bed, intent, *, colour=False, _allow_colour_only=False):
+def _prepared_brush(user, items, bed, intent, *, colour=False, _allow_colour_only=False,
+                    _support_companion=False):
     from .slicer_api import _draft_plate_settings, _uuid
     from .slicer_cura_brush_regions import prepare_cura_brush_model
     from .slicer_paint_assets import PAINT_FIELDS, expand_painted_item
@@ -230,13 +233,21 @@ def _prepared_brush(user, items, bed, intent, *, colour=False, _allow_colour_onl
             raise ValueError("Cura swatches must match the colour-painted instances.")
         prepared = []
         allow_colour_only = intent["mode"] == "colour+support" and bed.get("mixed_model_colour_support") is True
+        allow_support_companion = (intent["mode"] == "colour+support"
+                                   and bed.get("colour_support_companions") is True)
         remaining_bytes, remaining_faces = MAX_MODEL_BYTES, 100_000
         for item, ident in zip(items, ids, strict=True):
             if routes[ident] == [] and bed.get("colour_plain_companions") is True:
-                # An explicitly empty route marks an entirely plain T0 model.
-                # The owned-geometry path rejects paint and overrides instead of dropping them.
-                mesh, = _prepared_models(user, [item], bed, dual=True)
-                uv, png, mode = None, None, None
+                # An empty swatch route never grants permission to discard paint.
+                expanded = expand_painted_item(user, item) if allow_support_companion else item
+                support = expanded.get("support_paint")
+                if allow_support_companion and isinstance(support, dict) and support.get("regions"):
+                    (mesh,), (uv, png, mode, _) = _prepared_brush(user, [expanded], bed, {
+                        "mode": "support", "auto_supports": intent["auto_supports"],
+                    }, _support_companion=True)
+                else:
+                    mesh, = _prepared_models(user, [item], bed, dual=True)
+                    uv, png, mode = None, None, None
             else:
                 (mesh,), (uv, png, mode, _) = _prepared_brush(user, [item], bed, {
                     "mode": intent["mode"], "auto_supports": intent["auto_supports"], "swatches": routes[ident],
@@ -246,14 +257,15 @@ def _prepared_brush(user, items, bed, intent, *, colour=False, _allow_colour_onl
             if remaining_bytes < 0 or remaining_faces < 0:
                 raise ValueError("The prepared Cura colour plate exceeds its shared geometry budget.")
             prepared.append((mesh, uv, png, mode))
-        if not any(mode for _, _, _, mode in prepared):
+        if not any(mode and mode.startswith("extruder") for _, _, _, mode in prepared):
             raise ValueError("Choose at least one model with a Cura colour paint mask.")
         if intent["mode"] == "colour+support" and not any(
-                mode == "extruder+support" for _, _, _, mode in prepared):
+                mode in ("support", "extruder+support") for _, _, _, mode in prepared):
             raise ValueError("Choose at least one model with a support paint mask.")
         return (tuple(mesh for mesh, _, _, _ in prepared),
                 (tuple(uv for _, uv, _, _ in prepared), tuple(png for _, _, png, _ in prepared),
-                 intent["mode"].replace("colour", "extruder"), intent["auto_supports"]))
+                 intent["mode"].replace("colour", "extruder"), intent["auto_supports"],
+                 tuple(bool(mode and mode.startswith("extruder")) for _, _, _, mode in prepared)))
 
     if not colour and isinstance(items, list) and len(items) > 1:
         limit = bed.get("multi_model_brush_limit", 0)
@@ -316,10 +328,13 @@ def _prepared_brush(user, items, bed, intent, *, colour=False, _allow_colour_onl
                 or (intent["auto_supports"] and mode != "colour+support")
                 or (mode == "colour+support" and bed.get("colour_support") is not True)):
             raise ValueError("This combination of Cura brushes is not qualified on the selected printer.")
-    elif mode not in ("seam", "support", "seam+support") or any(
-            part not in bed.get("brush_modes", ()) for part in mode.split("+")) or (
-            intent["auto_supports"] and mode == "seam"):
-        raise ValueError("Cura preview needs qualified seam and/or support painting.")
+    else:
+        qualified_modes = (("support",) if _support_companion and bed.get("colour_support_companions") is True
+                           else bed.get("brush_modes", ()))
+        if (mode not in ("seam", "support", "seam+support")
+                or any(part not in qualified_modes for part in mode.split("+"))
+                or (intent["auto_supports"] and mode == "seam")):
+            raise ValueError("Cura preview needs qualified seam and/or support painting.")
     row = items[0]
     asset = FileAsset.objects.filter(pk=_uuid(row.get("asset_id")), owner=user,
                                      category="mesh", name__iendswith=".stl").first()
@@ -353,7 +368,7 @@ def _prepared_brush(user, items, bed, intent, *, colour=False, _allow_colour_onl
     source = _read_owned_file(asset, user.id, MAX_MODEL_BYTES, "Cura painted STL")
     route = _brush_swatch_tools(intent["swatches"], checked["colour_paint"]) if colour else None
     prepared = prepare_cura_brush_model(checked, source, bed_width=width, bed_depth=depth,
-                                        tool_count=2 if colour else 1, base_tool=0, colour_tool_indices=route)
+                                        tool_count=2 if colour or _support_companion else 1, base_tool=0, colour_tool_indices=route)
     return ((prepared.stl,), (prepared.uv, prepared.png, mode.replace("colour", "extruder") if colour else mode,
                              intent["auto_supports"] if mode != "colour" else False))
 
@@ -452,7 +467,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     multi_brush = brush is not None and isinstance(brush[0], tuple)
     colour_pair = multi_brush and colour
     if colour_pair and (not placed or not 2 <= len(raw) <= MAX_PLATE_MODELS
-                        or not (brush[2:] == ("extruder", False) or (
+                        or not (brush[2:4] == ("extruder", False) or (
                             brush[2] == "extruder+support" and type(brush[3]) is bool))
                         or selection.get("material") != selection.get("material_2")):
         raise ValueError("This multi-model Cura colour configuration is not qualified.")
@@ -569,12 +584,13 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
         preview["cura_painted_model_wall_moves"] = counts
     if colour_pair:
         per_model = data.get("painted_model_tool_wall_moves")
+        expects_t1 = brush[4] if len(brush) > 4 else tuple(uv is not None for uv, _ in pairs)
         if (not isinstance(per_model, list) or len(per_model) != len(raw)
                 or any(not isinstance(row, list) or len(row) != 2
                        or type(row[0]) is not int or not 3 <= row[0] <= MAX_GCODE_BYTES
                        or type(row[1]) is not int
-                       or not (row[1] == 0 if uv is None else 3 <= row[1] <= MAX_GCODE_BYTES)
-                       for row, (uv, _) in zip(per_model, pairs, strict=True))
+                       or not (3 <= row[1] <= MAX_GCODE_BYTES if t1 else row[1] == 0)
+                       for row, t1 in zip(per_model, expects_t1, strict=True))
                 or [sum(row) for row in per_model] != counts
                 or [sum(row[t] for row in per_model) for t in (0, 1)] != data.get("painted_tool_wall_moves")):
             raise ValueError("Cura did not verify the expected colour tools on every model.")

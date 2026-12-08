@@ -24,7 +24,10 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
     saved.brush?.mode === "colour+support";
   const plainRoutes = Array.isArray(saved.brush?.swatches) &&
     saved.brush.swatches.some(row => Array.isArray(row?.swatches) && row.swatches.length === 0);
-  const sameColourPlate = (!plainRoutes || recipe.bed.colour_plain_companions === true) && objects.length >= 2 && objects.length <= colourLimit && instances.length === objects.length &&
+  const supportOnly = plainRoutes && objects.some(model => model.support_paint?.regions?.length &&
+    saved.brush.swatches.some(row => row?.instance_id === model.instance_id && row.swatches?.length === 0));
+  const sameColourPlate = (!plainRoutes || recipe.bed.colour_plain_companions === true) &&
+    (!supportOnly || recipe.bed.colour_support_companions === true) && objects.length >= 2 && objects.length <= colourLimit && instances.length === objects.length &&
     new Set(instances).size === instances.length && instances.every(id => current.has(id)) &&
     (saved.brush?.mode === "colour" || colourSupportPlate);
   const brush = saved.brush && (sameBrushModels ||

@@ -1581,9 +1581,45 @@ class CuraJobTests(TestCase):
         worker.assert_not_called()
         response = preview([first, plain])
         self.assertEqual(response.status_code, 200, response.content)
-        uv, png, mode, automatic = worker.call_args.kwargs["brush"]
+        uv, png, mode, automatic = worker.call_args.kwargs["brush"][:4]
         self.assertTrue(uv[0] and png[0])
         self.assertEqual((uv[1], png[1], mode, automatic), (None, None, "extruder", False))
+
+    @patch("core.slicer_cura_preview_api._approved_plate")
+    @patch("core.slicer_cura_preview_api._preview_on_worker")
+    def test_support_companion_requires_its_own_capability_and_cannot_hide_colour(self, worker, signed):
+        from core.slicer_paint_assets import expand_painted_item, store_paint
+
+        painted, intent, _ = self.colour_pair_fixture()
+        first = painted[0]
+        combined = self.colour_fixture(variant="enforcer")
+        mask = expand_painted_item(self.owner, combined)["support_paint"]
+        support = store_paint(self.owner, combined["asset_id"], {"support_paint": mask})
+        companion = dict(combined, paint_asset_id=str(support.pk))
+        routes = [next(route for route in intent["swatches"] if route["instance_id"] == first["instance_id"]),
+                  {"instance_id": companion["instance_id"], "swatches": []}]
+        bed = dict(BED, tools=2, colour_brush=True, colour_pair=True, colour_support=True,
+                   colour_pair_support=True, multi_model_colour_limit=12, multi_model_colour_support_limit=12,
+                   mixed_model_colour_support=True, colour_plain_companions=True)
+        worker.return_value = {"segment_count": 1}
+
+        def preview(items, mode="colour+support"):
+            return self.client.post("/api/printing/slicer/cura-preview/", {
+                **self.colour_selection(), "plate_objects": items,
+                "brush": dict(intent, mode=mode, swatches=routes),
+            }, content_type="application/json")
+
+        signed.return_value = (RECEIPT, bed)
+        self.assertEqual(preview([first, companion]).status_code, 422)
+        signed.return_value = (RECEIPT, dict(bed, colour_support_companions=True))
+        self.assertEqual(preview([first, combined]).status_code, 422)
+        self.assertEqual(preview([first, companion], "colour").status_code, 422)
+        worker.assert_not_called()
+        response = preview([first, companion])
+        self.assertEqual(response.status_code, 200, response.content)
+        uv, png, mode, automatic, expects_t1 = worker.call_args.kwargs["brush"]
+        self.assertTrue(all(uv) and all(png))
+        self.assertEqual((mode, automatic, expects_t1), ("extruder+support", False, (True, False)))
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_s5_two_colour_and_support_masks_stay_model_local(self):
@@ -1682,14 +1718,18 @@ class CuraJobTests(TestCase):
     def test_real_signed_s5_plain_companions_keep_t0_and_private_output(self):
         self._assert_larger_s5_colour_support_plates(mixed=True, plain=True)
 
-    def _assert_larger_s5_colour_support_plates(self, *, mixed, plain=False):
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_s5_support_only_companions_keep_their_own_masks(self):
+        self._assert_larger_s5_colour_support_plates(mixed=True, support_companions=True)
+
+    def _assert_larger_s5_colour_support_plates(self, *, mixed, plain=False, support_companions=False):
         from core.slicer_cura_preview_api import _normalize_cura_tool_offsets
         from core.slicer_paint_assets import store_paint
         from core.slicer_preview import generated_preview
         from scripts.check_cura_brush_preview import _brush, _cantilever, _stl
         from scripts.check_cura_multimodel_colour import GRID, scale_z
 
-        def witness(raw, plate, positions, slots, height_scale, automatic):
+        def witness(raw, plate, positions, slots, height_scale, automatic, colours):
             # Inspect the complete native output, not the bounded display sample.
             with patch("core.slicer_preview.MAX_SEGMENTS", 250_000):
                 preview = generated_preview(raw.decode())
@@ -1713,8 +1753,8 @@ class CuraJobTests(TestCase):
                 ))
             self.assertEqual(sum(colour_counts), len(t1))
             self.assertEqual(sum(support_counts), len(supports))
-            for slot, moves in zip(slots, colour_counts, strict=True):
-                if slot == -1:
+            for has_colour, moves in zip(colours, colour_counts, strict=True):
+                if not has_colour:
                     self.assertEqual(moves, 0)
                 else:
                     self.assertGreater(moves, 30)
@@ -1734,23 +1774,34 @@ class CuraJobTests(TestCase):
             if plain:
                 self.assertTrue(plate.colour_plain_companions_qualified)
                 cases.insert(0, (2, False, {"x": 55, "y": 120}))
+            if support_companions:
+                self.assertTrue(plate.colour_support_companions_qualified)
+                cases = [(2, False, None), (3, True, {"x": 55, "y": 120}), (12, True, {"x": 55, "y": 10})]
             for count, automatic, tower in cases:
                 height_scale = .45 if count == 12 else 1
                 positions = GRID[:count]
                 pattern = (-1, None) if count == 2 else (-1, 0, None, 1) if plain else (0, None, 1) if mixed else (0, 1)
-                has_support = count != 2
+                has_support = count != 2 or support_companions
                 slots = [pattern[(i + int(automatic)) % len(pattern)] for i in range(count)]
+                colours = [slot != -1 for slot in slots]
+                if support_companions:
+                    pattern = ((False, 0), (True, None)) if count == 2 else (
+                        (True, None), (False, 1), (False, 0)) if count == 3 else (
+                        (True, 1), (False, 0), (False, 1), (True, None), (False, -1), (True, 0))
+                    colours, slots = zip(*(pattern[i % len(pattern)] for i in range(count)), strict=True)
                 triangles = scale_z(_cantilever(), height_scale)
                 self.raw = _stl(triangles)
                 source = self.make_asset(self.owner, f"s5-colour-support-{count}.stl")
                 models = []
-                for (x, y), slot in zip(positions, slots, strict=True):
+                for (x, y), slot, has_colour in zip(positions, slots, colours, strict=True):
                     if slot == -1:
                         models.append(dict(self.item(source, x), y_mm=y))
                         continue
-                    colour = _brush(triangles, {0: (14, 15)})
-                    colour["palette"] = [{"color": "#ef5000", "label": "T1"}]
-                    annotations = {"colour_paint": colour}
+                    annotations = {}
+                    if has_colour:
+                        colour = _brush(triangles, {0: (14, 15)})
+                        colour["palette"] = [{"color": "#ef5000", "label": "T1"}]
+                        annotations["colour_paint"] = colour
                     if slot is not None:
                         annotations["support_paint"] = _brush(triangles, {slot: (12, 13)})
                     paint = store_paint(self.owner, source.pk, annotations)
@@ -1758,8 +1809,8 @@ class CuraJobTests(TestCase):
                 brush = {"mode": "colour+support" if has_support else "colour",
                          "auto_supports": automatic, "swatches": [
                     {"instance_id": row["instance_id"],
-                     "swatches": [{"slot": 0, "tool": 1}] if "paint_asset_id" in row else []}
-                    for row in models[::-1]
+                     "swatches": [{"slot": 0, "tool": 1}] if has_colour else []}
+                    for row, has_colour in reversed(list(zip(models, colours, strict=True)))
                 ]}
                 options = {"prime_tower": tower} if tower else {}
                 result = self.client.post("/api/printing/slicer/cura-preview/", {
@@ -1770,12 +1821,12 @@ class CuraJobTests(TestCase):
                 self.assertEqual(preview["cura_brush_modes"], ["extruder", "support"] if has_support else ["extruder"])
                 rows = preview["cura_painted_model_tool_wall_moves"]
                 self.assertEqual(len(rows), count)
-                self.assertEqual([row[1] == 0 for row in rows], [slot == -1 for slot in slots])
+                self.assertEqual([row[1] == 0 for row in rows], [not has_colour for has_colour in colours])
                 if tower:
                     self.assertTrue(all(n > 100 for n in preview["cura_prime_tower_evidence"]))
                 else:
                     self.assertNotIn("cura_prime_tower_evidence", preview)
-                checked = witness(native[-1], plate, positions, slots, height_scale, automatic)
+                checked = witness(native[-1], plate, positions, slots, height_scale, automatic, colours)
                 job_id = self.create_and_start(plate_objects=models, brush=brush, source_receipt=receipt,
                                                cura_selection=selection, **options)
                 self.assertEqual(process_queued_job(job_id)["status"], "completed")
@@ -1784,8 +1835,8 @@ class CuraJobTests(TestCase):
                 self.assertEqual(output.metadata["cura_recipe"].get("prime_tower"), tower)
                 with output.file.storage.open(output.file.name, "rb") as archived:
                     self.assertEqual(archived.read(), native[-1])
-                witness(native[-1], plate, positions, slots, height_scale, automatic)
-                print(f"Signed S5 {count} colour and support masks, mixed={mixed}, plain={plain}, tower={tower}: {checked}")
+                witness(native[-1], plate, positions, slots, height_scale, automatic, colours)
+                print(f"Signed S5 {count} colour and support masks, mixed={mixed}, plain={plain}, support_companions={support_companions}, tower={tower}: {checked}")
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_s5_larger_colour_plates_stay_model_local_and_private(self):

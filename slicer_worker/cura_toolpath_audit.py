@@ -216,7 +216,7 @@ def audit_cura_colour_walls(path, bounds, *, offsets, support_tool=None):
 
 
 def audit_cura_multi_model_colour_walls(path, regions, *, offsets, support_tool=None, painted=None):
-    """Require both tools on painted models and T0 only on plain companions."""
+    """Require both tools on painted models and T0 only on companions without colour paint."""
     from backend.core.slicer_cura_preview_contract import MAX_PLATE_MODELS
 
     if not 2 <= len(regions) <= MAX_PLATE_MODELS or len(offsets) != 2:
@@ -231,12 +231,12 @@ def audit_cura_multi_model_colour_walls(path, regions, *, offsets, support_tool=
 
     def guard_plain(tool, start, end, feature):
         # The signed profile can emit T1 skirt paths for the whole plate. These
-        # are not part walls, and can touch the padded outline of a T0 model.
+        # are not part walls, and can touch the padded outline of a T0-only model.
         if tool != 1 or feature == b"SKIRT":
             return
         points = [(p[b"X"] + dx_t1, p[b"Y"] + dy_t1) for p in (start, end)]
         if any(_segment_intersects_rect(*points, box) for box in plain_regions):
-            raise WorkerError("Cura deposited T1 inside a plain model's reserved region.")
+            raise WorkerError("Cura deposited T1 inside a T0-only model's reserved region.")
 
     def observe(tool, start, end):
         if tool not in (0, 1):

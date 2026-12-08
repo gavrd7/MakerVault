@@ -3072,6 +3072,7 @@ export default function SlicerPrepareWorkspace({
           <p>T0 prints the unpainted base. Assign at least one region on each painted model to T1. These are Cura tools, not printer bays.</p>
           {objects.length >= 2 && objects.length <= curaPreviewMode.multiModelColourLimit && <p>Use the same signed material on both tools for a multi-model colour-painted plate. Leave modifiers off. {curaPreviewMode.colourPlainCompanions && "Unpainted models use T0. "}{curaPreviewMode.multiModelColourTower
             ? "You can add a prime tower clear of all models." : "Leave the prime tower off."}
+            {curaPreviewMode.colourSupportCompanions && " Models with support paint only also print on T0."}
             {objects.length <= curaPreviewMode.multiModelColourSupportLimit
               ? (curaPreviewMode.mixedModelColourSupport ? " Support paint is optional on each model."
                 : curaPreviewMode.colourPairSupportTower ? " You can also add support paint to every model."
