@@ -24,7 +24,7 @@ def loopback(handler):
 
 
 @contextmanager
-def native_transport(recipe):
+def native_transport(recipe, *, manager_status=False):
     from core import slicer_engine_installer_client as installer
     from core.slicer_cura_preview_contract import PREVIEW_PATH
     from slicer_worker import combined_service, cura_preview_service as worker
@@ -56,6 +56,12 @@ def native_transport(recipe):
 
     class ProfileOnlyHandler(engine_installer_service.Handler):
         def do_GET(self):
+            if manager_status and self.path == "/status":
+                return super().do_GET()
+            if manager_status and self.path == "/catalog" and self.authenticated():
+                # External release discovery is not part of the isolated
+                # browser test; the signed Cura inventory remains real.
+                return self.respond(200, {"releases": [], "status": "empty"})
             return self.respond(404, {"error": "Not found."})
 
         def do_POST(self):
@@ -81,7 +87,7 @@ def native_transport(recipe):
               "SLICER_WORKER_TOKEN": worker_token,
               "MAKERVAULT_SLICER_WORKER_IMAGE": digest,
               "MAKERVAULT_SLICER_ENGINE_IMAGE_DIGEST": digest,
-              "MAKERVAULT_SLICER_INSTALLER_URL": "",
+              "MAKERVAULT_SLICER_INSTALLER_URL": installer_origin if manager_status else "",
               "MAKERVAULT_SLICER_ENGINES_JSON": "",
           })):
         yield receipt, plate, native_output

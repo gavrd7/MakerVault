@@ -3001,10 +3001,10 @@ export default function SlicerPrepareWorkspace({
         </p>}
         {error && <p role="alert" className="integrationError">{error}</p>}
         {notice && <p role="status">{notice}</p>}
-        {!draftBlockReason && !error && <p className="slicerActionStatus">
+        {!curaPreviewMode && !curaProjectPending && !draftBlockReason && !error && <p className="slicerActionStatus">
           Draft ready to save. Saving a draft does not require a slicing worker.
         </p>}
-        {!curaPreviewMode && draftBlockReason && <p className="slicerActionStatus" role="status">
+        {!curaPreviewMode && !curaProjectPending && draftBlockReason && <p className="slicerActionStatus" role="status">
           <strong>Draft unavailable:</strong> {draftBlockReason}
           {!busy && canEdit && !!objects.length && !profilesReady &&
             <button type="button" onClick={onChangeProfiles}>Choose profiles</button>}
@@ -3031,7 +3031,7 @@ export default function SlicerPrepareWorkspace({
             <small>The base slot selects the main native filament preset when a job is saved.
               Different loaded slots can share a preset; select the intended physical bay.</small>
           </div>}
-        {!curaPreviewMode && !draftBlockReason && sliceBlockReason && <p className="slicerActionStatus" role="status">
+        {!curaPreviewMode && !curaProjectPending && !draftBlockReason && sliceBlockReason && <p className="slicerActionStatus" role="status">
           <strong>Slicing unavailable:</strong> {sliceBlockReason}
           {conflictsBlockSlice
             ? <button type="button" onClick={() => {

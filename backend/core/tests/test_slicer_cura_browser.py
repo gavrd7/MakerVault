@@ -66,7 +66,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             self.assertEqual(media_path.status_code, 200)
             self.assertEqual(b"".join(media_path.streaming_content),
                              (ROOT / "slicer_worker/fixtures/tetrahedron.stl").read_bytes())
-            with native_transport(SELECTION) as (receipt, _bed, native_output):
+            with native_transport(SELECTION, manager_status=True) as (receipt, _bed, native_output):
                 created = self.client.post(JOBS, {
                     "engine": "cura", "printer_id": str(printer.pk), "cura_selection": SELECTION,
                     "plate_objects": parts, "plate_label": "Workbench plate",
