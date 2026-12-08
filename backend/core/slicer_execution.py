@@ -1079,6 +1079,12 @@ def _validate_plate_execution(job):
 
 def validate_scheduling(job, installed=None):
     """Pure admission check; caller must hold a row lock before queueing."""
+    if job.engine == "cura":
+        from .slicer_cura_jobs import validate_cura_job
+        if job.status != "draft":
+            raise SlicerExecutionError("Only unscheduled slice drafts can be queued.")
+        validate_cura_job(job)
+        return True
     _validate_plate_execution(job)
     if job.status != "draft" or job.output_asset_id:
         raise SlicerExecutionError("Only unscheduled slice drafts can be queued.")
@@ -1220,6 +1226,16 @@ def process_queued_job(job_id):
         job.save(update_fields=["status", "progress", "message", "updated_at"])
     stage = "reading the source STL"
     try:
+        if job.engine == "cura":
+            from .slicer_cura_jobs import execute_cura_job
+            stage = "qualifying and saving the private Cura slice"
+            asset = execute_cura_job(job)
+            try:
+                from .tasks import warm_gcode_preview_task
+                warm_gcode_preview_task.delay(str(asset.pk))
+            except Exception:
+                logger.warning("Preview warming could not be queued for %s", asset.pk, exc_info=True)
+            return {"status": "completed", "asset_id": str(asset.pk)}
         # Decode immutable private paint assets in memory only. The database
         # job retains compact references and is never overwritten with masks.
         job.settings = expand_painted_settings(job.owner, job.settings or {})
@@ -2430,6 +2446,10 @@ def validate_scheduling_for_worker(job, installed):
     """Recheck immediately before entering running state; no separate queueing."""
     if job.status != "queued":
         raise SlicerExecutionError("Job is not queued.")
+    if job.engine == "cura":
+        from .slicer_cura_jobs import validate_cura_job
+        validate_cura_job(job)
+        return
     if not installed:
         raise SlicerExecutionError("Isolated slicing worker is no longer approved.")
     installation = validate_engine_selection(job.engine, job.engine_version, installed)

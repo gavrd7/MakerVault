@@ -914,7 +914,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     if (result?.status === "completed" && result.output_asset?.id) {
       awaitingSlicePreviewRef.current = null;
       setPreviewJobId(result.id);
-      setNotice("Slicing completed. Review the generated G-code before printing.");
+      setNotice(result.engine === "cura"
+        ? "Cura slice saved to the private Library. Printer upload and start remain disabled."
+        : "Slicing completed. Review the generated G-code before printing.");
     } else if (result && ["failed", "cancelled", "stale"].includes(result.status)) {
       awaitingSlicePreviewRef.current = null;
     }
@@ -1073,6 +1075,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
 
   function requestPrint(job, action = "print") {
     if (job.status !== "completed" || !job.output_asset?.id) return;
+    if (job.engine === "cura") {
+      setError("This Cura Library file is not qualified for printer upload or start.");
+      return;
+    }
     const printer = printers.find(item => String(item.id) === String(job.printer?.id));
     if (!printer) {
       setError("The printer used for this slice is no longer available.");
@@ -1107,6 +1113,13 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       (item.colour_paint?.regions || []).length > 0);
     return painted || new Set(baseSlots).size > 1;
   }
+
+  const curaQueuedSlice = !!curaRecipe?.bed.offline_queue_available &&
+    !(activePlate?.volumes || []).length && !curaTower?.enabled &&
+    plateObjects.every(item => !item.paint_asset_id &&
+      !["colour_paint", "support_paint", "seam_paint", "fuzzy_skin_paint", "variable_layer_profile"]
+        .some(key => item[key]?.regions?.length || item[key]?.bands?.length ||
+          Object.keys(item[key]?.faces || {}).length));
 
   async function slicePreparedCura() {
     if (!curaRecipe || !canPrepare || busy) return;
@@ -1197,6 +1210,27 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       const printableModels = brushMode
         ? (await separatePaintedPlates([{objects: plateObjects}], {force: true}))[0].objects
         : volumes.length ? plateObjects.map(({modifier_volumes, ...model}) => model) : plateObjects;
+      if (curaQueuedSlice) {
+        if (!form.printer_id) throw new Error("Choose an owned printer for the private Cura Library record.");
+        const {job} = await apiFetch("/api/printing/slicer/jobs/", {
+          method: "POST",
+          body: {engine: "cura", printer_id: form.printer_id,
+            cura_selection: {version, machine, quality, material}, plate_objects: printableModels},
+        });
+        setJobs(current => [job, ...current]);
+        try {
+          const queued = await apiFetch("/api/printing/slicer/jobs/" + job.id + "/start/", {method: "POST", body: {}});
+          setJobs(current => current.map(entry => entry.id === job.id ? queued.job : entry));
+          awaitingSlicePreviewRef.current = job.id;
+          setPreviewJobId(null);
+          setNotice("Cura slice queued. It will save to the private G-code Library; printer upload and start are disabled.");
+        } catch (err) {
+          throw new Error("Cura draft saved, but slicing could not start: " + (err.message || "Queue unavailable."));
+        } finally {
+          setShowDrafts(true);
+        }
+        return;
+      }
       const result = await apiFetch("/api/printing/slicer/cura-preview/", {
         method: "POST", body: {version, machine, quality, material, plate_objects: printableModels,
           ...(negativeVolumes.length ? {negative_volumes: negativeVolumes} : {}),
@@ -2168,7 +2202,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       curaPreviewMode={curaRecipe ? {version: curaRecipe.version, printer: curaRecipe.printerLabel,
         tools: curaRecipe.bed.tools ?? 1, material: curaRecipe.material, material2: curaRecipe.material_2,
         towerWidth: curaTowerWidth, towerEnabled: !!curaTower?.enabled,
-        qualityLabel: curaRecipe.qualityLabel, materialLabel: curaRecipe.materialLabel,
+        queueAvailable: curaQueuedSlice, qualityLabel: curaRecipe.qualityLabel, materialLabel: curaRecipe.materialLabel,
         material2Label: curaRecipe.material2Label, brushModes: curaRecipe.bed.brush_modes || (curaRecipe.bed.colour_support ? ["support"] : []),
         autoSupports: !!curaAutoSupports[activePlateId], colourBrush: !!curaRecipe.bed.colour_brush,
         colourTower: !!curaRecipe.bed.colour_tower} : null}

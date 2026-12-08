@@ -167,7 +167,7 @@ test("six slicer workspace actions render as a flat grid with no nested project-
   assert.match(styles, /\.slicerWorkbenchRoot\.slicerEditorOpen \.slicerHeroActions > button/);
 });
 
-test("the opted-in Cura action uses the active prepared plate without creating a SliceJob", () => {
+test("the Cura preview branch uses the active prepared plate without creating a SliceJob", () => {
   const prepare = fs.readFileSync(path.join(root, "src/components/SlicerPrepareWorkspace.jsx"), "utf8");
   const scoped = source.slice(source.indexOf("async function slicePreparedCura"), source.indexOf("async function saveDraft"));
   assert.match(scoped, /"\/api\/printing\/slicer\/cura-preview\/"/);
@@ -176,9 +176,9 @@ test("the opted-in Cura action uses the active prepared plate without creating a
   assert.match(scoped, /negative_volumes: negativeVolumes/);
   assert.match(scoped, /infill_volume: infillVolume/);
   assert.match(scoped, /negative_cutter_limit/);
-  assert.doesNotMatch(scoped, /slicer\/jobs|onOpenGcode|output_asset/);
-  assert.match(source, /const displayedPlate = curaRecipe \? curaRecipe\.bed/);
-  assert.match(prepare, /curaPreviewMode \? "Slice Cura preview" : "Slice"/);
+  assert.doesNotMatch(scoped.slice(scoped.indexOf('const result = await apiFetch("/api/printing/slicer/cura-preview/"')), /onOpenGcode|output_asset/);
+  assert.match(source, /const displayedPlate = curaRecipe \? \{\.\.\.curaRecipe\.bed/);
+  assert.match(prepare, /curaPreviewMode && !curaPreviewMode.queueAvailable \? "Slice Cura preview" : "Slice"/);
   assert.match(prepare, /!curaPreviewMode && sliceMenuOpen/);
 });
 
@@ -188,7 +188,7 @@ test("Cura requires an explicit tool for each model and both tools only for a pr
   assert.match(scoped, /instance_id: item.instance_id, tool: curaModelTools\[item.instance_id\]/);
   assert.match(scoped, /material_2, tool_assignments: assignments/);
   assert.match(scoped, /"\/api\/printing\/slicer\/cura-preview\/"/);
-  assert.doesNotMatch(scoped, /slicer\/jobs|output_asset/);
+  assert.doesNotMatch(scoped.slice(scoped.indexOf('const result = await apiFetch("/api/printing/slicer/cura-preview/"')), /output_asset/);
   assert.match(prepare, /Cura tool for model /);
   assert.match(prepare, /objects.length >= 1 && objects.length <= 12/);
   assert.match(prepare, /!curaPreviewMode.towerEnabled \|\| curaBothToolsUsed/);
@@ -224,7 +224,7 @@ test("qualified Cura brush preview stores masks and keeps automatic supports loc
   assert.match(scoped, /separatePaintedPlates\(\[\{objects: plateObjects\}\], \{force: true\}\)/);
   assert.match(scoped, /auto_supports: brushModes.includes\("support"\) && !!curaAutoSupports\[activePlateId\]/);
   assert.match(prepare, /Generate automatic supports as well/);
-  assert.doesNotMatch(scoped, /slicer\/jobs|output_asset/);
+  assert.doesNotMatch(scoped.slice(scoped.indexOf('const result = await apiFetch("/api/printing/slicer/cura-preview/"')), /output_asset/);
 });
 
 
@@ -232,4 +232,14 @@ test("Cura explains unsupported regional wall loops and selective fuzzy painting
   const scoped = source.slice(source.indexOf("async function slicePreparedCura"), source.indexOf("async function saveDraft"));
   assert.match(scoped, /Cura does not support regional wall loops.*Remove the wall override/);
   assert.match(source, /fuzzy_skin_paint: \{status: "unsupported", reason: "Cura cannot texture only the painted surface/);
+});
+
+
+test("qualified private Cura uses the standard job/start and preview handoff", () => {
+  const scoped = source.slice(source.indexOf("const curaQueuedSlice"), source.indexOf("async function saveDraft"));
+  assert.match(scoped, /offline_queue_available/);
+  assert.match(scoped, /if \(curaQueuedSlice\)/);
+  assert.match(scoped, /engine: "cura", printer_id: form.printer_id/);
+  assert.match(scoped, /awaitingSlicePreviewRef.current = job.id/);
+  assert.match(scoped, /printer upload and start are disabled/);
 });

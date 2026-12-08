@@ -3104,7 +3104,7 @@ export default function SlicerPrepareWorkspace({
           <button type="button" className="primary"
             disabled={curaPreviewMode ? !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
               : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
-            onClick={onSlice}>{curaPreviewMode ? "Slice Cura preview" : "Slice"}</button>
+            onClick={onSlice}>{curaPreviewMode && !curaPreviewMode.queueAvailable ? "Slice Cura preview" : "Slice"}</button>
           {!curaPreviewMode && <button type="button" aria-label="More slicing options"
             aria-haspopup="menu" aria-expanded={sliceMenuOpen}
             disabled={!plateReady || !profilesReady || !workerConfigured}

@@ -138,7 +138,12 @@ def serialise(job, installed=None, temp_assets=None, *, list_view=False):
         "category": "mesh", "url": asset.file.url if asset.file else "",
     } for asset in temporary_rows]
     can_slice = False
-    if (job.status == "draft" and installed
+    if job.status == "draft" and job.engine == "cura":
+        try:
+            can_slice = validate_scheduling(job, installed)
+        except (SlicerExecutionError, ValueError):
+            pass
+    elif (job.status == "draft" and installed
             and not (job.settings or {}).get("plate_conflicts")):
         if list_view:
             # The list is refreshed on every active-job poll and may contain
@@ -193,6 +198,7 @@ def serialise(job, installed=None, temp_assets=None, *, list_view=False):
                     and (job.output_asset.metadata or {}).get("printer_submission_verified") is False)
                 else None,
             "size_bytes": job.output_asset.file.size if job.output_asset.file else None,
+            **({"printer_submission_verified": False} if job.engine == "cura" else {}),
         } if job.output_asset_id else None,
         "message": job.message,
         "created_at": job.created_at.isoformat(),
@@ -1424,7 +1430,11 @@ def jobs(request):
         return _error("You do not have permission to prepare slicing jobs.", 403)
     try:
         data = _slicer_request_json(request)
-        job = _draft(request.user, data)
+        if isinstance(data, dict) and data.get("engine") == "cura":
+            from .slicer_cura_jobs import create_cura_draft
+            job = create_cura_draft(request.user, data)
+        else:
+            job = _draft(request.user, data)
     except (ValueError, TypeError, UnicodeDecodeError) as exc:
         return _error(str(exc) if isinstance(exc, ValueError) else "Invalid slice configuration.")
     return JsonResponse({"job": serialise(job), "execution_available": False}, status=201)

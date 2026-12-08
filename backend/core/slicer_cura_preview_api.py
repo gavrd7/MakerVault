@@ -259,7 +259,7 @@ class CuraPlateRejected(ValueError):
     pass
 
 
-def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brush=None):
+def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brush=None, _return_gcode=False):
     # Require the exact paired worker image, the same configuration boundary
     # as native production jobs. The preview is not an active engine approval.
     image, digest = approved_worker_image()
@@ -364,6 +364,10 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
                 type(count) is not int or not 3 <= count <= MAX_GCODE_BYTES for count in counts)):
             raise ValueError("Cura preview lacks verified prime tower deposition.")
         preview["cura_prime_tower_evidence"] = counts
+    if _return_gcode:
+        if not preview["segment_count"]:
+            raise ValueError("Cura returned no printable paths.")
+        return gcode
     return preview
 
 
@@ -384,6 +388,10 @@ def cura_preview_placement(request):
         _, bed = _approved_plate(identity)
     except (ValueError, OSError, TypeError, RecursionError):
         return JsonResponse({"error": "This signed Cura printer is not qualified for prepared-plate preview."}, status=422)
+    from .slicer_cura_jobs import cura_queue_available
+
+    if cura_queue_available(request.user, identity):
+        bed = {**bed, "offline_queue_available": True}
     response = JsonResponse({"preview_only": True, "engine": "cura", **identity, "bed": bed})
     response["Cache-Control"] = "no-store"
     return response

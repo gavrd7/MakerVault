@@ -20,7 +20,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .gcode_analysis import MAX_SCAN_BYTES, analyse_text, compare_printer_metadata, inspect_asset
-from .models import FileAsset, Printer, PrinterConnection, PrinterGcodeSubmission
+from .models import FileAsset, Printer, PrinterConnection, PrinterGcodeSubmission, SliceJob
 from .printer_connectivity import normalise_moonraker_endpoint, normalise_printer_endpoint
 from .manufacturer_printer_adapters import normalise_prusalink_endpoint
 from .flashforge_gcode import FlashForgeFileError
@@ -1161,6 +1161,11 @@ def submit(connection, user, payload):
         asset = FileAsset.objects.filter(owner=user, pk=aid, superseded_by__isnull=True).first()
         if not asset or (asset.metadata or {}).get("extension") != ".gcode":
             raise GcodeSubmissionError("Select an owned, current plain-text G-code file.", 404)
+        if ((asset.metadata or {}).get("engine") == "cura"
+                or (asset.metadata or {}).get("cura_offline_native") is True
+                or SliceJob.objects.filter(owner=user, output_asset=asset, engine="cura").exists()):
+            raise GcodeSubmissionError(
+                "Cura Library output has not been qualified for printer upload or start.", 409)
         snapmaker_native_submission = _snapmaker_native_submission_ready(
             connection, asset, payload) if (
                 (asset.metadata or {}).get("snapmaker_offline_native") is True or

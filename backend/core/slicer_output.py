@@ -111,9 +111,17 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
             # An offline Prusa native-printer research slice is not a claim
             # that the user's registered physical device can run that G-code.
             # Still validate text, motion, size and forbidden firmware control.
+            cura_offline = job.engine == "cura"
             report = inspect_generated_gcode(
-                raw, None if prusa_offline else job.printer)
-            if prusa_offline:
+                raw, None if prusa_offline or cura_offline else job.printer)
+            if cura_offline:
+                from .slicer_cura_jobs import validate_cura_job
+                selection, provenance = validate_cura_job(job)
+                report["target_review"] = {
+                    "status": "offline_native_only",
+                    "reason": "No physical Cura printer or firmware approval.",
+                }
+            elif prusa_offline:
                 report["target_review"] = {
                     "status": "offline_native_only",
                     "reason": "No physical Prusa printer/firmware compatibility approval.",
@@ -163,6 +171,9 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                     "input_asset_id": str(job.input_asset_id),
                     "printer_id": str(job.printer_id),
                     "source_review": report.get("target_review", {}),
+                    **({"cura_offline_native": True, "printer_submission_verified": False,
+                        "cura_recipe": selection, "cura_source_receipt": provenance["receipt"]}
+                       if cura_offline else {}),
                     **({"prusa_offline_native": True, "printer_submission_verified": False}
                        if prusa_offline else {}),
                     "embedded_thumbnail_sizes": [
@@ -187,6 +198,8 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
             job.status = "completed"
             job.progress = 100
             job.message = (
+                "Cura G-code saved to the private Library. Printer upload and start are not qualified."
+                if cura_offline else
                 "Elegoo native G-code generated and source-local toolpaths audited. "
                 "Inspect the file and choose a compatible enabled printer connection "
                 "before any separately confirmed upload or print start. "

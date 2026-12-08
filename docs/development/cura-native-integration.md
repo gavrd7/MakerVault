@@ -571,3 +571,26 @@ unpainted walls. Infill-only modifiers leave the exterior smooth. An
 extruder-tagged cutting mesh can roughen the targeted wall, but it adds a new
 internal wall partition and is not equivalent to a surface-only brush.
 Do not substitute any of these for a saved selective fuzzy mask.
+
+## Opt-in Cura SliceJob and private Library
+
+A second staging flag, `MAKERVAULT_CURA_OFFLINE_JOBS=1` on the app/queue
+processes, enables **Slice** for plain prepared STL plates using the signed
+5.14.0 Ender-3 or Ender-3 V2 Neo. The signed-preview flag, approved worker
+image and installer receipt are still required. An administrator chooses
+an owned printer record for Library organisation; this is not a compatibility
+approval for that device.
+
+Slice creates an ordinary owner-bound draft and uses its normal start,
+queue, completion, Library and G-code preview routes. The job binds the
+qualified receipt and prepared source digests, and rechecks ownership,
+profiles and geometry before native execution. Failed or replaced inputs
+leave no Library output. Preview continues to handle painted, modifier and
+dual-tool plates separately. Cura job output is marked offline-only; the
+shared printer transfer/start endpoint denies it even if job-linked metadata
+was lost. No printer command is fired by generating or reopening a result.
+
+The opted-in Django integration test can use
+`MAKERVAULT_CURA_TEST_STORE` to run the signed binary through the worker
+decoder and slice handler in process. This validates normal job and Library
+behaviour, but is not split-container or physical-printer qualification.
