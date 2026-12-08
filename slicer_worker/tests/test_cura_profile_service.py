@@ -126,3 +126,35 @@ class CuraProfileServiceTests(unittest.TestCase):
                                               "inherits": parent})
                 with self.assertRaises(WorkerError):
                     self.search()
+
+    def test_cross_manufacturer_catalogue_preserves_physical_tool_topology(self):
+        for machine, manufacturer, count in (
+            ("creality_fixture", "Creality", 1),
+            ("ultimaker_fixture", "UltiMaker", 2),
+            ("prusa_fixture", "Prusa Research", 5),
+            ("anycubic_fixture", "Anycubic", 1),
+        ):
+            self.add(machine, {"version": 2, "name": machine,
+                               "inherits": "fdmprinter", "metadata": {
+                                   "visible": True, "manufacturer": manufacturer,
+                                   "machine_extruder_trains": {
+                                       str(i): "fdmextruder" for i in range(count)
+                                   },
+                               }})
+            result = self.search(query=manufacturer)
+            self.assertEqual(result["total"], 1)
+            self.assertEqual(result["items"][0]["definition_id"], machine)
+            self.assertEqual(result["items"][0]["native_extruder_trains"], count)
+            self.assertEqual(result["items"][0]["status"], "preview_only")
+
+    def test_material_variant_and_quality_resources_remain_distinct(self):
+        self.index.update({
+            "variants/creality_fixture_0.4.inst.cfg": "d" * 64,
+            "variants/creality_fixture_0.6.inst.cfg": "e" * 64,
+            "quality/prusa_fixture/normal.inst.cfg": "f" * 64,
+            "materials/GenericABS.xml.fdm_material": "1" * 64,
+        })
+        self.assertEqual(self.search(kind="instances", query="creality_fixture")["total"], 2)
+        self.assertEqual(self.search(kind="instances", query="prusa_fixture")["total"], 1)
+        self.assertEqual(self.search(kind="materials", query="ABS")["total"], 1)
+        self.assertEqual(self.search(kind="materials", query="creality_fixture")["total"], 0)
