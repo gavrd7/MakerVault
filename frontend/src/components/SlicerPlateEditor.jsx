@@ -1788,9 +1788,10 @@ export default function SlicerPlateEditor({
     const profileArtwork = /^\/api\/printing\/slicer\/profiles\/[0-9a-f-]{36}\/artwork\/$/i.test(
       String(plate?.artwork_url || "")
     ) ? plate.artwork_url : null;
+    const curaArtwork = /^\/api\/printing\/slicer\/official-cura-artwork\/\?version=[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}&machine=[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$/.test(String(plate?.artwork_url || "")) ? plate.artwork_url : null;
     const bundledArtwork = (allowBundledArtwork ? nativeBedArtwork(printerLabel, bedX, bedY) : null);
     const artworkPath = showNativeArtwork
-      ? (profileArtwork || bundledArtwork) : null;
+      ? (curaArtwork || profileArtwork || bundledArtwork) : null;
     setNativeArtworkSource("");
     setNativeArtworkError("");
     const useMakerVaultBed = !artworkPath;
@@ -1909,6 +1910,7 @@ export default function SlicerPlateEditor({
         if (response.headers.get("Content-Type")?.split(";")[0] === "image/png") {
           blob = new Blob([raw], { type: "image/png" });
         } else {
+          if (url === curaArtwork) throw new Error("Cura artwork must be a normalized PNG.");
           const svgText = new TextDecoder().decode(raw);
           if (!/^\s*(?:<\?xml[^>]*>\s*)?<svg\b/i.test(svgText))
             throw new Error("Official bed artwork must be an SVG or PNG.");
@@ -1962,7 +1964,7 @@ export default function SlicerPlateEditor({
         }
         setNativeArtworkError("Official artwork is unavailable; displaying the MakerVault plate.");
       };
-      void loadPreferredBedArtwork(profileArtwork, bundledArtwork, loadArtwork, controller.signal)
+      void loadPreferredBedArtwork(curaArtwork || profileArtwork, bundledArtwork, loadArtwork, controller.signal)
         .then(source => {
           if (disposed || controller.signal.aborted) return;
           if (!source) return useProceduralFallback();
