@@ -1219,12 +1219,13 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       }));
     const colourBrushObject = plateObjects.length === 1 ? plateObjects[0] : null;
     const colourWithSupport = colourBrushObject && hasCuraAnnotation(colourBrushObject, "support_paint");
-    const curaColourPair = !!(curaRecipe?.bed.colour_pair && plateObjects.length === 2 &&
+    const colourLimit = curaRecipe?.bed.multi_model_colour_limit || (curaRecipe?.bed.colour_pair ? 2 : 0);
+    const curaMultiModelColour = !!(plateObjects.length >= 2 && plateObjects.length <= colourLimit &&
       curaRecipe.material === curaRecipe.material_2 && !curaVolumes.length &&
       (!curaTower?.enabled || curaRecipe.bed.colour_pair_tower) && plateObjects.every(item => item.colour_paint?.regions?.length &&
         !["seam_paint", "support_paint", "fuzzy_skin_paint", "variable_layer_profile"]
           .some(key => hasCuraAnnotation(item, key))));
-    const curaQueuedColour = curaColourPair || !!(curaRecipe?.bed.tools === 2 && curaRecipe.bed.colour_brush &&
+    const curaQueuedColour = curaMultiModelColour || !!(curaRecipe?.bed.tools === 2 && curaRecipe.bed.colour_brush &&
       colourBrushObject?.colour_paint?.regions?.length && !curaVolumes.length &&
       !["seam_paint", "fuzzy_skin_paint", "variable_layer_profile"].some(key => hasCuraAnnotation(colourBrushObject, key)) &&
       (!curaTower?.enabled || curaRecipe.bed.colour_tower) &&
@@ -1237,7 +1238,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         ![...otherCuraAnnotations, "support_paint", "seam_paint"].some(key => hasCuraAnnotation(item, key))));
 
     return {curaVolumesFitScope, curaNegativeVolumes, curaInfillVolume,
-      curaBrushInfill, curaSeamCutters, curaMultiModelBrush, curaColourPair, curaQueuedSlice};
+      curaBrushInfill, curaSeamCutters, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice};
   }
 
   const {curaQueuedSlice} = curaPlateAdmission(plateObjects, activePlate?.volumes || [], curaTower);
@@ -1246,7 +1247,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     const volumes = plate.volumes || [];
     const curaTower = curaTowers[plate.id];
     const {curaVolumesFitScope, curaNegativeVolumes: negativeVolumes, curaInfillVolume: infillVolume,
-      curaBrushInfill, curaSeamCutters, curaMultiModelBrush, curaColourPair, curaQueuedSlice} = curaPlateAdmission(plateObjects, volumes, curaTower);
+      curaBrushInfill, curaSeamCutters, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice} = curaPlateAdmission(plateObjects, volumes, curaTower);
     if (!plateObjects.length || plateObjects.length > 12) {
       throw new Error("Cura preview supports one to twelve saved STL models on the active plate.");
     }
@@ -1267,10 +1268,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     const qualifiedBrush = colourBrush
       ? curaRecipe.bed.colour_brush && (brushMode === "colour" || (colourSupport && curaRecipe.bed.colour_support))
       : brushModes.every(mode => curaRecipe.bed.brush_modes?.includes(mode));
-    if (colourBrush && plateObjects.length === 2 && curaRecipe.bed.colour_pair && !curaColourPair) {
-      throw new Error("Two Cura colour-painted models require colour only, the same signed material on both tools, and no modifiers. Enable a prime tower only when this signed profile supports it with two painted models.");
+    if (colourBrush && plateObjects.length > 1 && curaRecipe.bed.colour_pair && !curaMultiModelColour) {
+      throw new Error("Multiple Cura colour-painted models require colour only, the same signed material on both tools, and no modifiers. Enable a prime tower only when this signed profile supports it with multiple painted models.");
     }
-    if (brushMode && !curaMultiModelBrush && !curaColourPair && (plateObjects.length !== 1 || (volumes.length && !(!colourBrush && (curaBrushInfill || curaSeamCutters))) || !qualifiedBrush ||
+    if (brushMode && !curaMultiModelBrush && !curaMultiModelColour && (plateObjects.length !== 1 || (volumes.length && !(!colourBrush && (curaBrushInfill || curaSeamCutters))) || !qualifiedBrush ||
         !brushModes.every(mode => plateObjects[0][mode + "_paint"]?.regions?.length))) {
       throw new Error("This Cura combination isn't qualified for the selected printer. Use a qualified seam or support plate, with the models separated. Qualified seam and support paint can share one infill box; only seam paint is qualified with cutters.");
     }
@@ -1284,7 +1285,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
                                         !swatches.some(entry => entry.tool === 1))) {
       throw new Error("Assign each painted swatch to T0 or T1, with a T1 region on each painted model. T0 prints the base.");
     }
-    const swatches = curaColourPair ? swatchRows : swatchRows[0]?.swatches || [];
+    const swatches = curaMultiModelColour ? swatchRows : swatchRows[0]?.swatches || [];
     if (colourBrush && curaTower?.enabled && !curaRecipe.bed.colour_tower) {
       throw new Error("Turn off the prime tower to preview Cura colour paint. That combination isn't qualified yet.");
     }
@@ -2417,7 +2418,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         queueAvailable: curaQueuedSlice, batchAvailable: curaRecipe.bed.offline_queue_available, qualityLabel: curaRecipe.qualityLabel, materialLabel: curaRecipe.materialLabel,
         material2Label: curaRecipe.material2Label, brushModes: curaRecipe.bed.brush_modes || (curaRecipe.bed.colour_support ? ["support"] : []),
         autoSupports: !!curaAutoSupports[activePlateId], colourBrush: !!curaRecipe.bed.colour_brush,
-        colourTower: !!curaRecipe.bed.colour_tower, colourPair: !!curaRecipe.bed.colour_pair, colourPairTower: !!curaRecipe.bed.colour_pair_tower,
+        colourTower: !!curaRecipe.bed.colour_tower, multiModelColourLimit: curaRecipe.bed.multi_model_colour_limit || (curaRecipe.bed.colour_pair ? 2 : 0),
+        multiModelColourTower: !!curaRecipe.bed.colour_pair_tower,
         multiModelBrushLimit: curaRecipe.bed.multi_model_brush_limit || 0, twoModelBrush: !!curaRecipe.bed.two_model_brush} : null}
       curaSwatchAssignments={curaSwatchAssignments}
       onCuraSwatchAssignment={(model, slot, tool) => {

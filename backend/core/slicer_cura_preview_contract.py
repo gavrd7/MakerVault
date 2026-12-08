@@ -37,6 +37,7 @@ INFILL_BRUSH_SCOPES = {
     "support": SUPPORT_INFILL_PLACED_SCOPE,
     "seam+support": SEAM_SUPPORT_INFILL_PLACED_SCOPE,
 }
+# The receipt-bound colour plate keeps its v1 wire ID for existing two-model clients.
 COLOUR_PAIR_PLACED_SCOPE = "cura-colour-pair-placed-preview-v1"
 COLOUR_PLACED_SCOPE = "cura-colour-placed-preview-v1"
 DUAL_PLACED_SCOPE = "cura-dual-placed-preview-v1"

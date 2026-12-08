@@ -403,6 +403,21 @@ class CuraPreviewResultTests(SimpleTestCase):
                 _preview_on_worker(SELECTION, "a" * 64, STL)
 
 
+    @patch("core.slicer_cura_preview_api.approved_worker_image")
+    @patch("core.slicer_cura_preview_api.worker_settings", return_value=("http://worker", "a" * 40))
+    @patch("core.slicer_cura_preview_api._session")
+    def test_native_output_budget_reports_split_plate_instead_of_profile_error(self, session, worker, image):
+        from core.slicer_cura_preview_api import CuraPlateRejected
+
+        digest = "sha256:" + "f" * 64
+        image.return_value = ("worker@" + digest, digest)
+        response = session.return_value.__enter__.return_value.post.return_value.__enter__.return_value
+        response.status_code = 422
+        response.iter_content.return_value = [b'{"reason":"cura-output-budget"}']
+        with self.assertRaisesRegex(CuraPlateRejected, "fewer models per plate"):
+            _preview_on_worker(SELECTION, "a" * 64, STL)
+
+
 class CuraDualEvidenceTests(SimpleTestCase):
     def test_preview_normalizes_verified_cura_offsets_and_keeps_model_order(self):
         from core.slicer_cura_preview_api import _apply_dual_preview_evidence

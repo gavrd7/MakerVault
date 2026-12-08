@@ -535,26 +535,31 @@ three- and twelve-model plates with paint, combined brushes and plain
 neighbours, checking local toolpaths, normal job dispatch and Library
 reopen. All output remains offline-only.
 
-### Two separately colour-painted S5 models
+### Independently colour-painted S5 plates
 
-On the signed UltiMaker S5 profile for Cura 5.14.0, two separated models may
-each have one independent colour mask. Select the same signed material
-profile for T0 and T1 and assign the swatches per instance. A movable prime
-tower is optional on this signed profile; place it clear of both models and
+On the signed UltiMaker S5 profile for Cura 5.14.0, up to twelve separated
+models may each have one independent colour mask. Select the same signed
+material profile for T0 and T1 and assign the swatches per instance. A movable prime
+tower is optional on this signed profile; place it clear of all models and
 bed exclusions. Other brushes and modifiers remain outside this scope. T0
 prints the base; each model must have painted T1 deposition. A shared
 mesh asset or swatch number does not share the routing: the job freezes
-both per-model masks, tool assignments and placement for the signed
+the per-model masks, tool assignments and placement for the signed
 runtime. The worker audits both tools on each footprint using signed
-nozzle offsets before output enters the private Library.
+nozzle offsets before output enters the private Library. Larger jobs remain
+subject to the existing face, geometry and time budgets, and the 4 MiB
+Cura preview/queue G-code limit. Split a plate when the worker reports it
+is too large; the size limit is not a native painting incompatibility.
 
 The [operator probe](../../scripts/check_cura_multimodel_colour.py) checks
 that swapping front/back masks moves T1 to the intended half of each
 model, while T0 keeps the opposite unpainted region. With `--with-tower` it
 also audits both tools in each requested tower footprint after moving the
-tower. The native app regression covers both positions and the no-tower
-control through authenticated preview, queue and private Library; it does not qualify physical print submission or the
-colour-plus-seam combination below.
+tower. Use `--model-count 3` or `--model-count 12` to reproduce the larger
+plates. The native app regression checks a pair at both tower positions,
+a three-model plate without a tower, and a twelve-model plate with a
+tower via authenticated preview, queue and private Library. It does not
+qualify physical print submission or the colour-plus-seam combination below.
 
 ### S5 colour and seam: tested limitation
 

@@ -90,6 +90,16 @@ class CuraPreviewTransportTests(unittest.TestCase):
         self.assertFalse(retained[0].exists())
         self.assertEqual(result["machine"], SELECTION["machine"])
 
+    @patch.object(preview, "gcode_output_budget", return_value=128)
+    @patch.object(preview, "run_qualified_cura_offline")
+    def test_oversized_native_output_has_an_actionable_reason_and_no_partial_output(self, native, budget):
+        def run(_root, _version, scratch, **_options):
+            (scratch / "output.gcode").write_bytes(b"G1 X1 Y1\n" * 16)
+            return {"bytes": 144, "candidate_only": True, "source_receipt_sha256": "a" * 64}
+
+        native.side_effect = run
+        self.assertEqual(self.request(), (422, {"reason": "cura-output-budget"}))
+
     @patch.object(preview, "run_qualified_cura_offline")
     def test_image_service_never_starts_native_for_extreme_model_coordinates(self, native):
         invalid = STL.replace(b"vertex 10", b"vertex 10000", 1)
@@ -350,6 +360,15 @@ class CuraPreviewTransportTests(unittest.TestCase):
         tower = {"x": 55, "y": 60}
         selection, _, _ = preview._decode(json.dumps(wire | {"prime_tower": tower}).encode(), maximum)
         self.assertEqual(selection["prime_tower"], tower)
+        for count in (3, 12):
+            enlarged = wire | {"models": [WIRE["model"]] * count, "model_brushes": [pair] * count}
+            selection, _, models = preview._decode(json.dumps(enlarged).encode(), count * (len(STL) + 2))
+            self.assertEqual(len(models), count)
+            self.assertEqual(len(selection["_colour_pair"][0]), count)
+        with self.assertRaises(ValueError):
+            preview._decode(json.dumps(wire | {
+                "models": [WIRE["model"]] * 13, "model_brushes": [pair] * 13,
+            }).encode(), 13 * (len(STL) + 2))
         for change in (
                 {"material_2": "materials/another.xml.fdm_material"}, {"auto_supports": True},
                 {"model_brushes": [None, pair]}, {"model_brushes": [pair]},

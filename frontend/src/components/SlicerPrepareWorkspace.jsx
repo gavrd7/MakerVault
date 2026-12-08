@@ -3066,8 +3066,8 @@ export default function SlicerPrepareWorkspace({
         {curaColourActive && <fieldset className="slicerActionStatus">
           <legend>Assign painted Cura swatches</legend>
           <p>T0 prints the unpainted base. Assign at least one painted region on each model to T1. These are Cura tools, not printer bays.</p>
-          {curaPreviewMode.colourPair && objects.length === 2 && <p>Use the same signed material on both tools for two colour-painted models. Leave other brushes and modifiers off. {curaPreviewMode.colourPairTower
-            ? "You can add a prime tower clear of both models." : "Leave the prime tower off."}</p>}
+          {objects.length >= 2 && objects.length <= curaPreviewMode.multiModelColourLimit && <p>Use the same signed material on both tools for a multi-model colour-painted plate. Leave other brushes and modifiers off. {curaPreviewMode.multiModelColourTower
+            ? "You can add a prime tower clear of all models." : "Leave the prime tower off."}</p>}
           {objects.flatMap((model, index) => curaPaintedSwatches(model, curaSwatchAssignments).map(({slot, tool}) =>
             <label key={model.instance_id + ":" + slot}>
               {objects.length > 1 && "Model " + (index + 1) + " · "}

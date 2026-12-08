@@ -128,7 +128,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 raise WorkerError("Use only verified prepared Cura settings for supports and prime towers.")
             supports, prime_tower = False, False
             if _placed_colour:
-                if _placed_tools is not None or len(_placed_models) != (2 if colour_pair else 1):
+                if _placed_tools is not None or (not colour_pair and len(_placed_models) != 1):
                     raise WorkerError("Cura colour preview requires its qualified model count and a T0 base.")
                 tools = (0, 1)
             else:
@@ -189,14 +189,16 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         if model_brushes:
             from .cura_brush_sidecars import validate_cura_brush_pair
 
-            limit = ((2 if plate.colour_pair_qualified else 0) if colour_pair else
-                     plate.multi_model_brush_limit if _expanded_model_brushes else
-                     2 if plate.two_model_brush_qualified else 0)
+            if colour_pair:
+                limit = (plate.multi_model_colour_limit or 2) if plate.colour_pair_qualified else 0
+            else:
+                limit = (plate.multi_model_brush_limit if _expanded_model_brushes else
+                         2 if plate.two_model_brush_qualified else 0)
             if not 2 <= len(_placed_models) <= limit:
                 raise WorkerError("This signed Cura printer does not qualify for the painted plate.")
             brush_pairs, automatic_supports = _placed_model_brushes
             if colour_pair and (automatic_supports or material_paths[0] != material_paths[1]):
-                raise WorkerError("Two colour-painted Cura models require the same signed material without supports.")
+                raise WorkerError("Multiple colour-painted Cura models require the same signed material without supports.")
             modes = set()
             for model, pair in zip(_placed_models, brush_pairs, strict=True):
                 if pair is None and _expanded_model_brushes:
@@ -207,7 +209,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                     require_single_semantic=not colour_pair and not _expanded_model_brushes,
                     require_semantic=not colour_pair)
                 if colour_pair and mode != "extruder":
-                    raise WorkerError("Two colour-painted Cura models cannot use other brush channels.")
+                    raise WorkerError("Multiple colour-painted Cura models cannot use other brush channels.")
                 modes.update(mode.split("+"))
             if not modes:
                 raise WorkerError("Cura painted plate needs at least one brush atlas.")
@@ -306,8 +308,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         raise WorkerError("Installed Cura candidate did not complete normally.")
     evidence = {"brush_modes": brush_mode.split("+")} if brush_mode else {}
     if colour_pair:
-        from .cura_toolpath_audit import audit_cura_colour_pair_walls
-        by_model = audit_cura_colour_pair_walls(
+        from .cura_toolpath_audit import audit_cura_multi_model_colour_walls
+        by_model = audit_cura_multi_model_colour_walls(
             Path(scratch_root) / "output.gcode", regions, offsets=plate.tool_offsets,
         )
         evidence["painted_model_tool_wall_moves"] = by_model

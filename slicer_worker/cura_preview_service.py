@@ -28,6 +28,10 @@ from .stl_validation import validate_stl
 _INFILL_SCOPES = {scope: mode for mode, scope in INFILL_BRUSH_SCOPES.items()}
 
 
+class CuraPreviewOutputLimitError(WorkerError):
+    """Native output cannot fit the bounded preview transport."""
+
+
 def _json_object(pairs):
     result = {}
     for key, value in pairs:
@@ -76,7 +80,7 @@ def _decode(raw, model_limit):
     selection = preview_selection(*(request[key] for key in ("version", "machine", "quality", "material")),
                                   material_2=request.get("material_2"))
     if colour_pair and selection["material"] != selection["material_2"]:
-        raise ValueError("Cura colour-painted pairs use the same signed material on both tools.")
+        raise ValueError("Multi-model Cura colour painting uses the same signed material on both tools.")
     receipt = request["receipt"]
     if not isinstance(receipt, str) or not SHA256.fullmatch(receipt):
         raise ValueError("Invalid Cura preview receipt.")
@@ -132,7 +136,7 @@ def _decode(raw, model_limit):
             selection["_infill_brush"] = _INFILL_SCOPES[scope]
     if model_brushes:
         pairs = request["model_brushes"]
-        if (not 2 <= len(models) <= (MAX_PLATE_MODELS if multi_brush else 2)
+        if (not 2 <= len(models) <= (MAX_PLATE_MODELS if (multi_brush or colour_pair) else 2)
                 or not isinstance(pairs, list) or len(pairs) != len(models)
                 or type(request["auto_supports"]) is not bool
                 or (colour_pair and request["auto_supports"])
@@ -221,9 +225,11 @@ def _slice(selection, receipt, stl):
         limit = min(MAX_GCODE_BYTES, gcode_output_budget())
         with path.open("rb") as stream:
             gcode = stream.read(limit + 1)
-        if (not 0 < len(gcode) <= limit or len(gcode) != report["bytes"]
+        if len(gcode) > limit:
+            raise CuraPreviewOutputLimitError("Cura native output exceeded its preview size budget.")
+        if (not gcode or len(gcode) != report["bytes"]
                 or report["source_receipt_sha256"] != receipt or report["candidate_only"] is not True):
-            raise WorkerError("Cura preview output exceeded its budget or lost source provenance.")
+            raise WorkerError("Cura preview output lost source provenance.")
         return {
             "scope": (COLOUR_PAIR_PLACED_SCOPE if colour_pair
                       else MULTI_MODEL_BRUSH_SCOPE if multi_brush
@@ -280,6 +286,8 @@ def serve_cura_preview(handler, slot):
             raise ValueError("Incomplete Cura preview request.")
         selection, receipt, stl = _decode(raw, model_limit)
         return handler._json(200, _slice(selection, receipt, stl))
+    except CuraPreviewOutputLimitError:
+        return handler._json(422, {"reason": "cura-output-budget"})
     except CuraVolumePlacementError as exc:
         return handler._json(422, {"reason": "cura-volume-placement", "message": str(exc)})
     except CuraTowerPlacementError:

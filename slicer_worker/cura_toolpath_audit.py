@@ -210,11 +210,13 @@ def audit_cura_colour_walls(path, bounds, *, offsets, support_tool=None):
     return counts
 
 
-def audit_cura_colour_pair_walls(path, regions, *, offsets):
+def audit_cura_multi_model_colour_walls(path, regions, *, offsets):
     """Require both tools to deposit in each separate colour-painted model."""
-    if len(regions) != 2 or len(offsets) != 2:
-        raise WorkerError("Cura colour pair evidence requires two regions and two signed offsets.")
-    counts = [[0, 0], [0, 0]]
+    from backend.core.slicer_cura_preview_contract import MAX_PLATE_MODELS
+
+    if not 2 <= len(regions) <= MAX_PLATE_MODELS or len(offsets) != 2:
+        raise WorkerError("Cura multi-model colour evidence requires separate regions and two signed offsets.")
+    counts = [[0, 0] for _ in regions]
 
     def observe(tool, start, end):
         if tool not in (0, 1):

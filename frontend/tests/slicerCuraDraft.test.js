@@ -74,3 +74,20 @@ test("two S5 colour masks only reopen a tower for the same source, models and qu
   assert.equal(restoreCuraDraftOptions(pair, signed, [objects[0], model("replacement")]).tower, null);
   assert.equal(restoreCuraDraftOptions({...pair, receipt: "b".repeat(64)}, signed, objects).tower, null);
 });
+
+test("larger colour drafts reopen once all original instances and the signed limit match", () => {
+  const objects = ["left", "middle", "right"].map(instance_id => ({
+    ...model(instance_id), colour_paint: {palette: [{label: "Blue", color: "#0000ff"}]},
+  }));
+  const draft = {...saved, tools: [], instances: objects.map(object => object.instance_id),
+    brush: {mode: "colour", auto_supports: false, swatches: objects.map(object => ({
+      instance_id: object.instance_id, swatches: [{slot: 0, tool: 1}],
+    }))}};
+  const signed = {...recipe, bed: {...recipe.bed,
+    colour_pair: true, colour_pair_tower: true, multi_model_colour_limit: 12}};
+  const restored = restoreCuraDraftOptions(draft, signed, objects.slice().reverse());
+  assert.deepEqual(restored.tower, saved.prime_tower);
+  assert.deepEqual(Object.values(restored.swatches), [1, 1, 1]);
+  assert.deepEqual(restoreCuraDraftOptions(draft, {...signed, bed: {...signed.bed,
+    multi_model_colour_limit: undefined}}, objects).swatches, {});
+});

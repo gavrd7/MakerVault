@@ -1447,26 +1447,28 @@ class CuraJobTests(TestCase):
                     quality="quality/ultimaker_s5/um_s5_global_Normal_Quality.inst.cfg",
                     material=material, material_2=material)
 
-    def colour_pair_fixture(self, reverse=False):
+    def colour_pair_fixture(self, reverse=False, positions=None, *, height_scale=1):
         from core.slicer_paint_assets import store_paint
         from scripts.check_cura_brush_preview import _cube, _stl
         from scripts.check_cura_colour_preview import _brush
-        from scripts.check_cura_multimodel_colour import POLYGONS
+        from scripts.check_cura_multimodel_colour import PAIR, POLYGONS, scale_z
 
-        triangles = _cube()
+        triangles = scale_z(_cube(), height_scale)
         self.raw = _stl(triangles)
         source = self.make_asset(self.owner, "s5-two-colour-instances.stl")
         models, routes = [], []
-        sides = ("back", "front") if reverse else ("front", "back")
-        for index, (x, side) in enumerate(zip((-42, 42), sides, strict=True)):
-            annotation = _brush(triangles, POLYGONS[side])
-            if index:
+        positions = positions or PAIR
+        sides = tuple(("front", "back")[(i + int(reverse)) % 2] for i in range(len(positions)))
+        for index, ((x, y), side) in enumerate(zip(positions, sides, strict=True)):
+            annotation = _brush(triangles, scale_z(POLYGONS[side], height_scale))
+            local_slot = index % 2
+            if local_slot:
                 annotation["palette"].insert(0, {"color": "#112233", "label": "Unused local swatch"})
                 annotation["regions"][0]["slot"] = 1
             paint = store_paint(self.owner, source.pk, {"colour_paint": annotation})
-            model = dict(self.item(source, x), y_mm=10, paint_asset_id=str(paint.pk))
+            model = dict(self.item(source, x), y_mm=y, paint_asset_id=str(paint.pk))
             models.append(model)
-            routes.append({"instance_id": model["instance_id"], "swatches": [{"slot": index, "tool": 1}]})
+            routes.append({"instance_id": model["instance_id"], "swatches": [{"slot": local_slot, "tool": 1}]})
         # Intent order is deliberately not mesh order. Routing is by ID.
         return models, {"mode": "colour", "auto_supports": False, "swatches": routes[::-1]}, sides
 
@@ -1493,6 +1495,69 @@ class CuraJobTests(TestCase):
             self.assertEqual(result.status_code, 400, result.content)
         self.assertFalse(SliceJob.objects.exists())
         dispatch.assert_not_called()
+
+    @patch("core.slicer_cura_preview_api._approved_plate")
+    def test_larger_colour_plate_requires_signed_limit_and_every_local_route(self, signed):
+        from scripts.check_cura_multimodel_colour import GRID
+
+        models, intent, _ = self.colour_pair_fixture(positions=GRID[:3])
+        recipe = self.colour_selection()
+        data = self.payload(plate_objects=models, brush=intent, cura_selection=recipe)
+        bed = dict(BED, tools=2, colour_brush=True, colour_pair=True)
+        signed.return_value = (RECEIPT, bed)
+        self.assertEqual(self.client.post(JOBS, data, content_type="application/json").status_code, 400)
+        signed.return_value = (RECEIPT, dict(bed, multi_model_colour_limit=12))
+        invalid = data | {"brush": dict(intent, swatches=intent["swatches"][:-1])}
+        self.assertEqual(self.client.post(JOBS, invalid, content_type="application/json").status_code, 400)
+        self.assertFalse(SliceJob.objects.exists())
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_s5_larger_colour_plates_stay_model_local_and_private(self):
+        from tempfile import TemporaryDirectory
+
+        from scripts.check_cura_multimodel_colour import GRID, colour_wall_witness
+        from slicer_worker.cura_placed_plate import native_prime_tower
+        from slicer_worker.cura_toolpath_audit import audit_cura_prime_tower
+
+        selection = self.colour_selection()
+        with native_transport(selection) as (receipt, plate, native), TemporaryDirectory() as scratch:
+            self.assertEqual(plate.multi_model_colour_limit, 12)
+            for count, tower in ((3, None), (12, {"x": 55, "y": 10})):
+                positions = GRID[:count]
+                height_scale = .45 if count == 12 else 1
+                models, intent, sides = self.colour_pair_fixture(bool(tower), positions, height_scale=height_scale)
+                extra = {"prime_tower": tower} if tower else {}
+                resp = self.client.post("/api/printing/slicer/cura-preview/", {
+                    **selection, "plate_objects": models, "brush": intent, **extra,
+                }, content_type="application/json")
+                self.assertEqual(resp.status_code, 200, resp.content[:500])
+                preview = resp.json()["preview"]
+                self.assertTrue(preview["complete"])
+                counts = preview["cura_painted_model_tool_wall_moves"]
+                self.assertEqual(len(counts), count)
+                self.assertTrue(all(min(row) > 100 for row in counts))
+                if tower:
+                    self.assertTrue(all(moves > 100 for moves in preview["cura_prime_tower_evidence"]))
+                else:
+                    self.assertNotIn("cura_prime_tower_evidence", preview)
+                path = Path(scratch) / "slice.gcode"
+                path.write_bytes(native[-1])
+                self.assertEqual(len(colour_wall_witness(path, plate, positions, sides, height_scale=height_scale)), count)
+                job_id = self.create_and_start(plate_objects=models, brush=intent, source_receipt=receipt,
+                                               cura_selection=selection, **extra)
+                self.assertEqual(process_queued_job(job_id)["status"], "completed")
+                output = self.assert_library_roundtrip(job_id)
+                self.assertEqual(output.metadata["cura_brush_recipe"], intent)
+                self.assertEqual(output.metadata["cura_recipe"].get("prime_tower"), tower)
+                with output.file.storage.open(output.file.name, "rb") as archived:
+                    path.write_bytes(archived.read())
+                self.assertEqual(path.read_bytes(), native[-1])
+                self.assertEqual(len(colour_wall_witness(path, plate, positions, sides, height_scale=height_scale)), count)
+                if tower:
+                    _, region = native_prime_tower(plate, tower, ())
+                    self.assertTrue(all(moves > 100 for moves in
+                                        audit_cura_prime_tower(path, region, offsets=plate.tool_offsets)))
+                print(f"Signed S5 colour plates: {count} verified individual models; tower={tower}")
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_s5_colour_pair_flips_each_models_native_tool_paths(self):

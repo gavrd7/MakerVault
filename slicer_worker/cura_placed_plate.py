@@ -55,6 +55,7 @@ class CuraPlate:
     multi_model_brush_limit: int = 0
     colour_pair_qualified: bool = False
     colour_pair_tower_qualified: bool = False
+    multi_model_colour_limit: int = 0
 
     def public(self):
         # Use the same conservative bounds as placement admission. Only the
@@ -83,7 +84,8 @@ class CuraPlate:
                 **({"colour_tower": True} if self.colour_tower_qualified else {}),
                 **({"colour_support": True} if self.colour_support_qualified else {}),
                 **({"colour_pair": True} if self.colour_pair_qualified else {}),
-                **({"colour_pair_tower": True} if self.colour_pair_tower_qualified else {})}
+                **({"colour_pair_tower": True} if self.colour_pair_tower_qualified else {}),
+                **({"multi_model_colour_limit": self.multi_model_colour_limit} if self.multi_model_colour_limit else {})}
 
 
 def _areas(value, width, depth):
@@ -240,7 +242,8 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
                      two_model_brush_qualified=qualified_brush_infill,
                      multi_model_brush_limit=MAX_PLATE_MODELS if qualified_brush_infill else 0,
                      colour_pair_qualified=colour_pair,
-                     colour_pair_tower_qualified=colour_pair and colour_tower)
+                     colour_pair_tower_qualified=colour_pair and colour_tower,
+                     multi_model_colour_limit=MAX_PLATE_MODELS if colour_pair else 0)
 
 
 def native_placed_stl(plate, raw, *, remaining_faces=_MAX_FACES, xy_bounds=None,

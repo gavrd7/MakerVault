@@ -1,4 +1,4 @@
-"""Verify independent colour atlases on two placed S5 models in signed Cura 5.14.
+"""Verify independent colour atlases on separated S5 models in signed Cura 5.14.
 
 Operator-only, no app or printer submission. From the repository root:
     PYTHONPATH=. python scripts/check_cura_multimodel_colour.py --store /path/to/cura-versions
@@ -10,20 +10,20 @@ from tempfile import TemporaryDirectory
 
 from backend.core.slicer_cura_brush_regions import prepare_cura_brush_model
 from backend.core.slicer_placed_stl import build_placed_stl
-from backend.core.slicer_preview import generated_preview
 from scripts.check_cura_brush_preview import _cube, _stl
 from scripts.check_cura_colour_preview import CASES, MATERIAL, VERSION, _brush
 from scripts.check_cura_positive_modifier import _inside_length
 from slicer_worker.combined_service import block_worker_outbound_connections
 from slicer_worker.cura_acceptance import run_staged_acceptance
 from slicer_worker.cura_placed_plate import native_placed_stl, native_prime_tower, signed_cura_plate
-from slicer_worker.cura_toolpath_audit import audit_cura_prime_tower
+from slicer_worker.cura_toolpath_audit import audit_cura_prime_tower, inspect_cura_gcode_tools
 from slicer_worker.cura_profile_binding import bind_signed_cura_profiles
 from slicer_worker.cura_version_store import read_qualified_cura_version
 
 MACHINE = "ultimaker_s5"
 PLACEMENT = {"y_mm": 10, "rotation_deg": 0, "scale_percent": 100}
-MESHES = (("input", -42), ("model_1", 42))
+PAIR = ((-42, 10), (42, 10))
+GRID = tuple((x, y) for y in (-45, 10, 65) for x in (-100, -34, 34, 100))
 POLYGONS = {
     "front": (
         [[10, -10, 0], [10, 0, 0], [10, 0, 5]],
@@ -36,7 +36,59 @@ POLYGONS = {
 }
 
 
-def check(store, *, with_tower=False):
+def scale_z(rows, height_scale):
+    return [[[x, y, z * height_scale] for x, y, z in row] for row in rows]
+
+
+def colour_wall_witness(path, plate, positions, sides, *, height_scale=1):
+    """Audit every native outer wall, independently of display sampling."""
+    names = ["input", *(f"model_{i}" for i in range(1, len(positions)))]
+    centers = [(plate.width / 2 + x, plate.depth / 2 + y) for x, y in positions]
+    objects = {name: {0: [], 1: []} for name in names}
+
+    def wall(tool, start, end):
+        assert tool in (0, 1)
+        dx, dy = plate.tool_offsets[tool]
+        nozzle = tuple((point[b"X"] + dx, point[b"Y"] + dy) for point in (start, end))
+        matching = [name for name, (cx, cy) in zip(names, centers, strict=True)
+                    if all(abs(x - cx) <= 11 and abs(y - cy) <= 11 for x, y in nozzle)]
+        assert len(matching) == 1, nozzle
+        objects[matching[0]][tool].append(nozzle)
+
+    inspect_cura_gcode_tools(path, _observe_wall=wall)
+    report = {}
+    for name, (cx, cy), side in zip(names, centers, sides, strict=True):
+        t0, t1 = objects[name][0], objects[name][1]
+        assert len(t0) > 100
+        opposite_length = 0.0
+        if side is None:
+            assert not t1, (name, len(t1))
+        else:
+            assert len(t1) > 100
+            band = (cy - 11, cy + .15) if side == "front" else (cy - .15, cy + 11)
+            t1_points = [point for segment in t1 for point in segment]
+            assert all(cx + 5 <= x <= cx + 11 and band[0] <= y <= band[1] for x, y in t1_points)
+            assert max(y for _, y in t1_points) - min(y for _, y in t1_points) > 7
+            opposite = (cy + .5, cy + 11) if side == "front" else (cy - 11, cy - .5)
+            witness = (cx + 9, opposite[0], cx + 11, opposite[1])
+            opposite_length = sum(
+                _inside_length((start[0], start[1], end[0], end[1]), witness) for start, end in t0
+            )
+            assert opposite_length > 500 * height_scale, (name, opposite_length)
+            assert any(all(x <= cx - 9 for x, _ in segment) for segment in t0)
+        report[name] = {"t0_outer_walls": len(t0), "t1_outer_walls": len(t1),
+                        "t0_unpainted_right_mm": round(opposite_length, 3),
+                        "t1_nozzle_y": ([round(min(y for segment in t1 for _, y in segment), 3),
+                                         round(max(y for segment in t1 for _, y in segment), 3)] if t1 else [])}
+    return report
+
+
+def check(store, *, with_tower=False, model_count=2):
+    positions = PAIR if model_count == 2 else GRID[:model_count]
+    # The crowded fixture stays within the authenticated preview's 4 MiB
+    # output envelope without weakening the per-model spatial witnesses.
+    height_scale = .45 if model_count == 12 else 1
+    names = ["input", *(f"model_{i}" for i in range(1, len(positions)))]
     runtime, record = read_qualified_cura_version(store, VERSION)
     receipt = record["source_receipt_sha256"]
     if record["status"] != "baseline_qualified" or record["candidate_only"] is not True:
@@ -49,20 +101,20 @@ def check(store, *, with_tower=False):
         runtime, VERSION, MACHINE, 2, quality_path=f"quality/{CASES[MACHINE][0]}_global_Normal_Quality.inst.cfg",
         material_paths={0: MATERIAL, 1: MATERIAL}, preserve_placement=True,
     )
-    triangles = _cube()
+    triangles = scale_z(_cube(), height_scale)
     source = _stl(triangles)
 
-    def slice_pair(sides, tower):
+    def slice_plate(sides, tower):
         with TemporaryDirectory(prefix="makervault-cura-multimodel-colour-") as directory:
             scratch = Path(directory)
             bounds = []
-            for (name, position), side in zip(MESHES, sides):
-                pose = dict(PLACEMENT, x_mm=position)
+            for name, (x, y), side in zip(names, positions, sides, strict=True):
+                pose = dict(PLACEMENT, x_mm=x, y_mm=y)
                 if side is None:
                     mesh = build_placed_stl([(pose, source)], bed_width=plate.width, bed_depth=plate.depth)
                 else:
                     painted = prepare_cura_brush_model(
-                        dict(pose, colour_paint=_brush(triangles, POLYGONS[side])), source,
+                        dict(pose, colour_paint=_brush(triangles, scale_z(POLYGONS[side], height_scale))), source,
                         bed_width=plate.width, bed_depth=plate.depth, tool_count=2,
                         base_tool=0, colour_tool_indices={0: 1},
                     )
@@ -74,63 +126,29 @@ def check(store, *, with_tower=False):
             xy, region = native_prime_tower(plate, tower, bounds) if tower else (None, None)
             run_staged_acceptance(
                 runtime, scratch, machine_id=MACHINE, layer_height=binding.settings["layer_height"],
-                extruder_count=2, extra_models=(("model_1.stl", 0),),
+                extruder_count=2, extra_models=tuple((name + ".stl", 0) for name in names[1:]),
                 supports=False, prime_tower=tower is not None, prime_tower_xy=xy, timeout_seconds=45,
                 _profile_binding=binding, _preserve_placement=True,
             )
             output = scratch / "output.gcode"
-            preview = generated_preview(output.read_text())
-            tower_counts = audit_cura_prime_tower(output, region, offsets=plate.tool_offsets) if tower else None
-        assert preview["complete"] and not preview["sampled"]
-        return preview, tower_counts
+            report = colour_wall_witness(output, plate, positions, sides, height_scale=height_scale)
+            if tower:
+                counts = audit_cura_prime_tower(output, region, offsets=plate.tool_offsets)
+                report["tower"] = {"position": tower, "deposition_moves": counts}
+            return report
 
     reports = {}
-    cases = [("unpainted", (None, None), None), ("front-back", ("front", "back"), None),
-             ("back-front", ("back", "front"), None)]
+    a, b = [tuple(("front", "back")[(index + shift) % 2] for index in range(model_count))
+            for shift in (0, 1)]
+    cases = [("paint-forward", a, None), ("paint-reversed", b, None)]
+    if model_count == 2:
+        cases.insert(0, ("unpainted", (None, None), None))
     if with_tower:
-        cases += [("front-back-tower", ("front", "back"), {"x": 55, "y": 60}),
-                  ("back-front-moved-tower", ("back", "front"), {"x": 215, "y": 60})]
+        y = 60 if model_count == 2 else 10
+        cases += [("paint-forward-tower", a, {"x": 55, "y": y}),
+                  ("paint-reversed-moved-tower", b, {"x": 215, "y": y})]
     for label, sides, tower in cases:
-        preview, tower_counts = slice_pair(sides, tower)
-        centers = [(plate.width / 2 + dx, plate.depth / 2 + PLACEMENT["y_mm"]) for _, dx in MESHES]
-        objects = {name: {0: [], 1: []} for name, _ in MESHES}
-        for row in preview["segments"]:
-            if row[5] != "WALL-OUTER":
-                continue
-            tool = row[7]
-            assert tool in (0, 1)
-            sx, sy = plate.tool_offsets[tool]
-            nozzle = ((row[0] + sx, row[1] + sy), (row[2] + sx, row[3] + sy))
-            matching = [name for ((name, _), (cx, cy)) in zip(MESHES, centers)
-                        if all(abs(x - cx) <= 11 and abs(y - cy) <= 11 for x, y in nozzle)]
-            assert len(matching) == 1, (label, nozzle)
-            objects[matching[0]][tool].append(nozzle)
-        reports[label] = {"tower": {"position": tower, "deposition_moves": tower_counts}} if tower else {}
-        for ((name, _), (cx, cy)), side in zip(zip(MESHES, centers), sides):
-            t0, t1 = objects[name][0], objects[name][1]
-            assert len(t0) > 100
-            opposite_length = 0.0
-            if side is None:
-                assert not t1, (label, name, len(t1))
-            else:
-                assert len(t1) > 100
-                band = (cy - 11, cy + .15) if side == "front" else (cy - .15, cy + 11)
-                t1_points = [point for segment in t1 for point in segment]
-                assert all(cx + 5 <= x <= cx + 11 and band[0] <= y <= band[1] for x, y in t1_points)
-                assert max(y for _, y in t1_points) - min(y for _, y in t1_points) > 7
-                # Native T0 must still print the unpainted half of the same
-                # right face, as well as the far-left face on each object.
-                opposite = (cy + .5, cy + 11) if side == "front" else (cy - 11, cy - .5)
-                witness = (cx + 9, opposite[0], cx + 11, opposite[1])
-                opposite_length = sum(
-                    _inside_length((start[0], start[1], end[0], end[1]), witness) for start, end in t0
-                )
-                assert opposite_length > 500, (label, name, opposite_length)
-                assert any(all(x <= cx - 9 for x, _ in segment) for segment in t0)
-            reports[label][name] = {"t0_outer_walls": len(t0), "t1_outer_walls": len(t1),
-                                    "t0_unpainted_right_mm": round(opposite_length, 3),
-                                    "t1_nozzle_y": ([round(min(y for segment in t1 for _, y in segment), 3),
-                                                     round(max(y for segment in t1 for _, y in segment), 3)] if t1 else [])}
+        reports[label] = slice_plate(sides, tower)
     return {"version": VERSION, "machine": MACHINE, "receipt": receipt, "offsets": plate.tool_offsets,
             "cases": reports}
 
@@ -139,6 +157,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--store", required=True, type=Path, help="Installer cura-versions directory")
     parser.add_argument("--with-tower", action="store_true", help="Also audit the movable tower with opposite paint masks")
+    parser.add_argument("--model-count", type=int, choices=range(2, 13), default=2)
     arguments = parser.parse_args()
     block_worker_outbound_connections()
-    print(json.dumps(check(arguments.store, with_tower=arguments.with_tower), sort_keys=True))
+    print(json.dumps(check(arguments.store, with_tower=arguments.with_tower, model_count=arguments.model_count), sort_keys=True))

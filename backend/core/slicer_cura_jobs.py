@@ -26,6 +26,7 @@ _VOLUME_SCOPE = "cura-offline-volume-job-v1"
 _BRUSH_SCOPE = "cura-offline-brush-job-v1"
 _TWO_MODEL_BRUSH_JOB_SCOPE = "cura-offline-two-model-brush-job-v1"
 _MULTI_MODEL_BRUSH_JOB_SCOPE = "cura-offline-multi-model-brush-job-v1"
+# Retain the original private scope and digest for previously saved colour pairs.
 _COLOUR_PAIR_JOB_SCOPE = "cura-offline-colour-pair-job-v1"
 _MODEL_BRUSH_SCOPES = (_TWO_MODEL_BRUSH_JOB_SCOPE, _MULTI_MODEL_BRUSH_JOB_SCOPE, _COLOUR_PAIR_JOB_SCOPE)
 _SEAM_INFILL_SCOPE = "cura-offline-seam-infill-job-v1"
@@ -78,7 +79,7 @@ def _brush_intent(value, rows, *, colour=False):
             or value["mode"] not in modes or type(value["auto_supports"]) is not bool
             or (value["mode"] in ("seam", "colour") and value["auto_supports"])
             or not isinstance(rows, list)
-            or not 1 <= len(rows) <= (2 if colour and value["mode"] == "colour" else 1 if colour else MAX_PLATE_MODELS)
+            or not 1 <= len(rows) <= (1 if colour and value["mode"] != "colour" else MAX_PLATE_MODELS)
             or any(not isinstance(row, dict) or ("paint_asset_id" in row and (
                 not isinstance(row["paint_asset_id"], str) or not row["paint_asset_id"])) for row in rows)
             or not any(row.get("paint_asset_id") for row in rows)
@@ -325,7 +326,7 @@ def validate_cura_job(job):
         if ((len(rows) > 1) != model_brushes or (model_brushes and (
                 edited or ("material_2" in selection) != colour_pair
                 or ("prime_tower" in private and not colour_pair)))
-                or (colour_pair and (len(rows) != 2 or private["brush"]["mode"] != "colour"
+                or (colour_pair and (len(rows) < 2 or private["brush"]["mode"] != "colour"
                                      or selection["material"] != selection["material_2"]))
                 or (private["scope"] == _TWO_MODEL_BRUSH_JOB_SCOPE and (
                     len(rows) != 2 or not all(row.get("paint_asset_id") for row in rows)))):
