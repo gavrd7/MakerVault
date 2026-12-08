@@ -252,7 +252,8 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
               </div>)}
               <small>Select an older installed version to roll back the preview selection. Existing explicit plate recipes are unchanged.</small>
             </div>}
-            <CuraCandidateBrowser previewAllowed={state?.cura_preview_slice_allowed === true}
+            <CuraCandidateBrowser preferredVersion={state?.cura_preview_selected_version}
+              previewAllowed={state?.cura_preview_slice_allowed === true}
               previewSource={curaPreviewSource} onPreview={onCuraPreview} onConfigurePlate={onConfigureCuraPlate}
               refreshKey={lastOperation?.engine === "cura" &&
               lastOperation?.status === "completed" ? lastOperation.id : null}/>
