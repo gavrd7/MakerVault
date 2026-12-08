@@ -672,12 +672,17 @@ receipt immediately before marking the job queued. Both queued and running jobs
 from any account block removal of that version; draft and terminal jobs do not.
 The installer selection is only a browser default and never rebinds a draft.
 
-The manager must call `core.slicer_cura_runtime.begin_cura_removal(version)`
-outside any enclosing transaction, before installer IPC. It commits a durable
-fence and returns a token. Call `finish_cura_removal(version, token)` only for
-a definitive installer terminal result. A timeout or restart is not a terminal
-result: retain the fence and reconcile the same operation with installer status.
-The manager must not bypass this gate via a general uninstall route.
+The internal manager controller calls
+`core.slicer_cura_runtime.begin_cura_removal(version, receipt)` outside any
+enclosing transaction, before installer IPC. It stores the exact installer
+source receipt and token together in the durable fence (migration 0089).
+`finish_cura_removal(version, token, receipt)` releases that exact operation
+only after a definitive installer terminal result. A timeout or restart
+retains the fence. Call `core.slicer_cura_removal.reconcile_version(version)`
+to query status using the database's original receipt and token, never the
+current inventory or browser-provided values. Reconciliation never retries
+a mutation. A token-only legacy record stays fenced without polling an
+unverified identity. The manager must not bypass this gate via generic uninstall.
 
 Removal must also acquire the installer publication lock, then a nonblocking
 exclusive `cura_runtime_lease` on the published directory, before validating

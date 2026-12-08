@@ -1,8 +1,5 @@
 """Internal app-side Cura removal orchestration; not exposed to browsers yet."""
-import re
-import uuid
-
-from .slicer_cura_runtime import begin_cura_removal, finish_cura_removal
+from .slicer_cura_runtime import begin_cura_removal, finish_cura_removal, pending_cura_removal
 from .slicer_engine_installer_client import installer_request, EngineInstallerUnavailable
 from .slicer_cura_catalogue_api import _checked_versions
 
@@ -19,7 +16,7 @@ def _exchange(version, receipt, token, endpoint):
     identity = {"version": version, "receipt": receipt, "token": str(token)}
     result = _checked_outcome(installer_request("POST", endpoint, identity), identity)
     if result["status"] in {"busy", "removed"}:
-        finish_cura_removal(version, token)
+        finish_cura_removal(version, token, receipt)
     return result
 
 
@@ -36,13 +33,19 @@ def remove_version(version):
                 if row["version"] == version and row["status"] == "baseline_qualified"), None)
     if row is None:
         raise ValueError("Qualified Cura version unavailable.")
-    token = begin_cura_removal(version)
-    return _exchange(version, row["source_receipt_sha256"], token, "/cura-remove")
+    receipt = row["source_receipt_sha256"]
+    token = begin_cura_removal(version, receipt)
+    return _exchange(version, receipt, token, "/cura-remove")
 
 
-def reconcile_version(version, receipt, token):
-    """Read authoritative status only; never retry an uncertain mutation."""
-    if (not isinstance(token, uuid.UUID) or not isinstance(receipt, str)
-            or not re.fullmatch(r"[a-f0-9]{64}", receipt)):
-        raise ValueError("Invalid removal identity.")
+def reconcile_version(version):
+    """Reconcile the database's exact pending operation without retrying removal.
+
+    No browser or current inventory values are needed, including after restart
+    or after the original version has disappeared from the installed catalogue.
+    """
+    pending = pending_cura_removal(version)
+    if pending is None:
+        return None
+    receipt, token = pending
     return _exchange(version, receipt, token, "/cura-removal-status")

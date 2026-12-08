@@ -76,7 +76,7 @@ class CuraRuntimeCoordinationTests(TransactionTestCase):
         with ThreadPoolExecutor(max_workers=1) as pool:
             with transaction.atomic():
                 self.assertEqual(self._queue().status, "queued")
-                remove, pid = self._spawn(pool, lambda: runtime.begin_cura_removal(self.version))
+                remove, pid = self._spawn(pool, lambda: runtime.begin_cura_removal(self.version, self.receipt))
                 self._assert_waiting_on_lock(pid)
             with self.assertRaisesRegex(runtime.CuraRuntimeConflict, "queued or running"):
                 remove.result(timeout=5)
@@ -97,7 +97,7 @@ class CuraRuntimeCoordinationTests(TransactionTestCase):
             # Patch only the removal call to hold the gate until another
             # connection has attempted to obtain the same real row lock.
             def remove_with_pause():
-                return runtime.begin_cura_removal(self.version)
+                return runtime.begin_cura_removal(self.version, self.receipt)
 
             with patch.object(runtime, "_locked_gate",
                               side_effect=lambda version: guard(version) if entered.is_set()
@@ -114,22 +114,27 @@ class CuraRuntimeCoordinationTests(TransactionTestCase):
                     queue.result(timeout=5)
         self.job.refresh_from_db()
         self.assertEqual(self.job.status, "draft")
-        self.assertEqual(CuraRuntimeGate.objects.get(version=self.version).removal_token, token)
+        self.assertEqual(runtime.pending_cura_removal(self.version), (self.receipt, token))
 
     def test_only_matching_version_running_jobs_block_and_pending_token_survives(self):
         self.job.status = "running"
         self.job.save()
         with self.assertRaisesRegex(runtime.CuraRuntimeConflict, "queued or running"):
-            runtime.begin_cura_removal(self.version)
-        other_token = runtime.begin_cura_removal("5.15.0")
-        runtime.finish_cura_removal("5.15.0", other_token)
+            runtime.begin_cura_removal(self.version, self.receipt)
+        other_token = runtime.begin_cura_removal("5.15.0", self.receipt)
+        runtime.finish_cura_removal("5.15.0", other_token, self.receipt)
         self.job.status = "completed"
         self.job.save()
-        token = runtime.begin_cura_removal(self.version)
+        token = runtime.begin_cura_removal(self.version, self.receipt)
         with self.assertRaisesRegex(runtime.CuraRuntimeConflict, "already pending"):
-            runtime.begin_cura_removal(self.version)
+            runtime.begin_cura_removal(self.version, self.receipt)
         with self.assertRaisesRegex(runtime.CuraRuntimeConflict, "no longer matches"):
-            runtime.finish_cura_removal(self.version, uuid.uuid4())
-        self.assertEqual(CuraRuntimeGate.objects.get(version=self.version).removal_token, token)
-        runtime.finish_cura_removal(self.version, token)
-        self.assertIsNone(CuraRuntimeGate.objects.get(version=self.version).removal_token)
+            runtime.finish_cura_removal(self.version, uuid.uuid4(), self.receipt)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            status, _ = self._spawn(pool, lambda: runtime.pending_cura_removal(self.version))
+            self.assertEqual(status.result(timeout=5), (self.receipt, token))
+        with self.assertRaisesRegex(runtime.CuraRuntimeConflict, "no longer matches"):
+            runtime.finish_cura_removal(self.version, token, "b" * 64)
+        self.assertEqual(runtime.pending_cura_removal(self.version), (self.receipt, token))
+        runtime.finish_cura_removal(self.version, token, self.receipt)
+        self.assertIsNone(runtime.pending_cura_removal(self.version))

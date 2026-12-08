@@ -1217,10 +1217,21 @@ class SlicerMaterialProfilePreference(TimeStampedModel):
 
 
 class CuraRuntimeGate(models.Model):
-    """One database gate per exact Cura version; a non-null token fences admission."""
+    """One gate per exact Cura version; a non-null token fences admission."""
 
     version = models.CharField(max_length=11, primary_key=True)
     removal_token = models.UUIDField(null=True, editable=False)
+    removal_receipt = models.CharField(max_length=64, null=True, editable=False)
+
+    class Meta:
+        # Retain any legacy token-only fence rather than inventing a receipt
+        # or making an uncertain runtime available during a migration.
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(removal_receipt__isnull=True) | models.Q(removal_token__isnull=False),
+                name="cura_removal_receipt_requires_fence",
+            ),
+        ]
 
 
 class SliceJob(TimeStampedModel):
