@@ -106,3 +106,22 @@ class CuraPlacedWallAuditTests(unittest.TestCase):
                     audit_cura_placed_tool_walls(path, regions, [0, 1, 0])
         with self.assertRaises(WorkerError):
             separated_cura_wall_regions([(0, 0, 10, 10), (30, 0, 40, 10), (9, 0, 19, 10)])
+
+    def test_tower_requires_two_tools_and_verified_native_footprint(self):
+        from slicer_worker.cura_toolpath_audit import audit_cura_prime_tower
+
+        def tower(tool, x):
+            return (f"T{tool}\nG0 X{x} Y100\n;TYPE:PRIME-TOWER\n"
+                    f"G1 X{x+19} E1\nG1 Y119 E1\nG1 X{x} E1\n")
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "output.gcode"
+            source = "M83\n" + tower(0, 150) + tower(1, 128)
+            path.write_text(source)
+            self.assertEqual(audit_cura_prime_tower(path, (140, 90, 180, 130), offsets=((0, 0), (22, 0))), [3, 3])
+            for invalid in (source.replace("PRIME-TOWER", "SKIRT"),
+                            "M83\n" + tower(0, 150),
+                            "M83\n" + tower(0, 157) + tower(1, 135),
+                            "M83\n" + tower(0, 150) + tower(1, 200)):
+                path.write_text(invalid)
+                with self.assertRaises(WorkerError):
+                    audit_cura_prime_tower(path, (140, 90, 180, 130), offsets=((0, 0), (22, 0)))

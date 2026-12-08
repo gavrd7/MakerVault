@@ -56,3 +56,19 @@ class CuraPlacedModelTests(unittest.TestCase):
         ancestry.return_value = {"fixture": defn("rectangular", {"0":"e0"})}
         actual = signed_cura_plate(Path("/native/5.14.0"), "5.14.0", "fixture")
         self.assertEqual(actual, self.plate)
+
+    def test_tower_reserves_signed_base_and_converts_its_anchor(self):
+        from slicer_worker.cura_placed_plate import CuraTowerPlacementError, native_prime_tower
+
+        plate = CuraPlate(330, 240, 300, False, ((70, 90, 110, 130),), 2,
+                         ((0, 0), (22, 0)), True)
+        self.assertEqual(plate.public()["tower_width_mm"], 40)
+        bounds = [(210, 130, 230, 140)]
+        self.assertEqual(native_prime_tower(plate, {"x": 140, "y": 90}, bounds),
+                         ((170, 100), (140, 90, 180, 130)))
+        for x, y in ((3, 90), (293, 90), (70, 90), (170, 100)):
+            with self.subTest(x=x, y=y), self.assertRaises(CuraTowerPlacementError):
+                native_prime_tower(plate, {"x": x, "y": y}, bounds)
+        self.assertNotIn("tower_width_mm", self.plate.public())
+        with self.assertRaises(CuraTowerPlacementError):
+            native_prime_tower(self.plate, {"x": 140, "y": 90}, bounds)

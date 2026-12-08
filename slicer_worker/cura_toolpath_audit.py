@@ -26,7 +26,7 @@ _MAX_LINE = 128 * 1024
 _MAX_TOOLS = 16
 
 
-def inspect_cura_gcode_tools(path, *, _observe_wall=None):
+def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None):
     """Report bounded per-tool deposition evidence, without running commands."""
     source = Path(path)
     if (source.is_symlink() or not source.is_file() or
@@ -40,15 +40,15 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None):
     counts = {}
     bounds = {}
     tool_commands = {}
-    outer_wall = False
+    feature = b""
     with source.open("rb") as stream:
         for line in stream:
             if len(line) > _MAX_LINE or b"\x00" in line:
                 raise WorkerError("Malformed Cura native toolpath line.")
-            if _observe_wall is not None:
+            if _observe_wall is not None or _observe_tower is not None:
                 comment = line.strip().upper()
                 if comment.startswith(b";TYPE:"):
-                    outer_wall = comment[6:].strip() == b"WALL-OUTER"
+                    feature = comment[6:].strip()
             command = line.split(b";", 1)[0].strip().upper()
             if not command:
                 continue
@@ -108,8 +108,10 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None):
             last_e[active] = value if e_absolute else previous + value
             if delta <= 1e-8 or not any(abs(pos[axis] - old[axis]) > 1e-8 for axis in pos):
                 continue
-            if outer_wall:
+            if feature == b"WALL-OUTER" and _observe_wall is not None:
                 _observe_wall(active, old, pos)
+            if feature == b"PRIME-TOWER" and _observe_tower is not None:
+                _observe_tower(active, old, pos)
             counts[active] = counts.get(active, 0) + 1
             low, high = bounds.setdefault(active, ([float("inf")] * 2, [float("-inf")] * 2))
             for index, axis in enumerate((b"X", b"Y")):
@@ -170,3 +172,29 @@ def audit_cura_placed_tool_walls(path, regions, tools, *, offsets=((0, 0), (0, 0
     if set(report["deposition_moves"]) != {0, 1} or any(count < 3 for count in counts):
         raise WorkerError("Native Cura output lacks verified deposition for every assigned model.")
     return [{"tool": tool, "outer_wall_moves": count} for tool, count in zip(tools, counts)]
+
+
+def audit_cura_prime_tower(path, region, *, offsets):
+    """Verify native tower deposition for both tools in the requested footprint."""
+    from backend.core.slicer_cura_preview_contract import CURA_TOWER_DIAMETER_MM
+    counts = [0, 0]
+    lo, hi = [math.inf] * 2, [-math.inf] * 2
+
+    def observe(tool, start, end):
+        if tool not in (0, 1):
+            raise WorkerError("Unexpected native Cura prime tower tool.")
+        dx, dy = offsets[tool]
+        for point in (start, end):
+            for axis, value in enumerate((point[b"X"] + dx, point[b"Y"] + dy)):
+                if not region[axis] - .3 <= value <= region[axis + 2] + .3:
+                    raise WorkerError("Cura prime tower deposition did not match the requested position.")
+                lo[axis] = min(lo[axis], value)
+                hi[axis] = max(hi[axis], value)
+        counts[tool] += 1
+    inspect_cura_gcode_tools(path, _observe_tower=observe)
+    if min(counts) < 3:
+        raise WorkerError("Requested Cura prime tower was not verified for both tools.")
+    if any(hi[i] - lo[i] < CURA_TOWER_DIAMETER_MM - 2
+           or abs(lo[i] + hi[i] - region[i] - region[i + 2]) > 2 for i in range(2)):
+        raise WorkerError("Cura prime tower did not span its expected native centre and diameter.")
+    return counts

@@ -29,7 +29,9 @@ def verify_preview(store):
     evidence = {}
     with (patch.object(combined_service, "INSTALLER_UID", os.geteuid()),
           patch.object(cura_preview_service, "ENGINE_STORE", store.parent)):
-        for tools in ([1, 0, 1], [0, 1] * 6):
+        cases = [([1, 0, 1], None), ([0, 1] * 6, None),
+                 ([0, 1, 0], {"x": 140, "y": 90}), ([1, 0, 1], {"x": 180, "y": 150})]
+        for tools, tower in cases:
             request = {
                 "scope": cura_preview_service.DUAL_PLACED_SCOPE,
                 "version": VERSION, "machine": MACHINE, "receipt": receipt,
@@ -38,6 +40,8 @@ def verify_preview(store):
                 "material_2": "materials/generic_tough_pla.xml.fdm_material",
                 "models": models[:len(tools)], "tools": tools,
             }
+            if tower is not None:
+                request["prime_tower"] = tower
             request_selection, digest, stream = cura_preview_service._decode(
                 json.dumps(request).encode("utf-8"), cura_preview_service.MAX_MODEL_BYTES)
             output = cura_preview_service._slice(request_selection, digest, stream)
@@ -46,7 +50,14 @@ def verify_preview(store):
             assert output["placed_tool_offsets"] == ((0, 0), (22, 0))
             assert [row["tool"] for row in walls] == tools
             assert all(row["outer_wall_moves"] > 50 for row in walls)
-            evidence[f"{len(tools)}-models"] = walls
+            if tower is None:
+                assert "prime_tower_evidence" not in output
+                assert b";TYPE:PRIME-TOWER" not in base64.b64decode(output["gcode"])
+                evidence[f"{len(tools)}-models"] = walls
+            else:
+                counts = output["prime_tower_evidence"]
+                assert output["prime_tower"] == tower and min(counts) > 50
+                evidence[f"tower-at-{tower['x']}-{tower['y']}"] = counts
     return evidence
 
 

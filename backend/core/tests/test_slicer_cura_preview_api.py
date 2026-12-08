@@ -125,6 +125,39 @@ class CuraPreviewApiTests(TestCase):
             self.assertEqual(response.status_code, 422)
         worker.assert_not_called()
 
+    @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1"})
+    @patch("core.slicer_cura_preview_api._preview_on_worker")
+    @patch("core.slicer_cura_preview_api._approved_plate")
+    def test_tower_intent_goes_only_to_the_qualified_preview_worker(self, plate, worker):
+        bed = {"size_mm": [330, 240], "height_mm": 300, "center_origin": False,
+               "tools": 2, "tower_width_mm": 40}
+        plate.return_value = ("a" * 64, bed)
+        fixture = Path(__file__).resolve().parents[3] / "slicer_worker/fixtures/tetrahedron.stl"
+        self.asset.file.save("prepared-cura-tower.stl", ContentFile(fixture.read_bytes()), save=True)
+        self.client.force_login(self.admin)
+        worker.return_value = {"segment_count": 2, "cura_prime_tower_evidence": [51, 53]}
+        items = [self.model(-50, -33), self.model(48, 37)]
+        payload = dict(self.plate_payload(*items), machine="ultimaker_s5",
+                       material_2="materials/generic_tough_pla.xml.fdm_material",
+                       tool_assignments=[{"instance_id": row["instance_id"], "tool": i}
+                                         for i, row in enumerate(items)],
+                       prime_tower={"x": 140, "y": 90})
+        good = self.client.post(self.endpoint, payload, content_type="application/json")
+        self.assertEqual(good.status_code, 200, good.content)
+        self.assertEqual(worker.call_args.args[0]["prime_tower"], payload["prime_tower"])
+        self.assertEqual(good.json()["preview"]["cura_prime_tower_evidence"], [51, 53])
+        self.assertFalse(SliceJob.objects.exists())
+        self.assertEqual(FileAsset.objects.count(), 2)
+        worker.reset_mock()
+        for invalid in (None, {"x": 140, "y": False}):
+            bad = self.client.post(self.endpoint, dict(payload, prime_tower=invalid),
+                                   content_type="application/json")
+            self.assertEqual(bad.status_code, 422, bad.content)
+        bed.pop("tower_width_mm")
+        unavailable = self.client.post(self.endpoint, payload, content_type="application/json")
+        self.assertEqual(unavailable.status_code, 422, unavailable.content)
+        worker.assert_not_called()
+
 
 class CuraPreviewResultTests(SimpleTestCase):
     @patch("core.slicer_cura_preview_api.approved_worker_image")

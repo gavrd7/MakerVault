@@ -1,4 +1,5 @@
 """Small shared wire contract for Cura's staging-only STL preview."""
+import math
 import re
 
 MAX_MODEL_BYTES = 8 * 1024 * 1024
@@ -49,3 +50,18 @@ def dual_model_tools(value, *, model_count=None):
             or set(value) != {0, 1}):
         raise ValueError("Assign every prepared Cura model and use both native tools.")
     return list(value)
+
+
+# Exact signed S5/Cura 5.14.0 native size and radius reserved for the base.
+# Shared geometry reserves the full footprint even when adhesion is skirt.
+CURA_TOWER_DIAMETER_MM = 20
+CURA_TOWER_BASE_RADIUS_MM = 10
+CURA_TOWER_FOOTPRINT_MM = CURA_TOWER_DIAMETER_MM + 2 * CURA_TOWER_BASE_RADIUS_MM
+
+
+def preview_tower_position(value):
+    if (not isinstance(value, dict) or set(value) != {"x", "y"} or any(
+            type(n) not in (int, float) or not 0 <= n <= 1000 or not math.isfinite(n)
+            for n in value.values())):
+        raise ValueError("Choose a finite Cura prime tower position on the build plate.")
+    return {axis: round(float(value[axis]), 3) for axis in ("x", "y")}

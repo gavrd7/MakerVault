@@ -129,3 +129,17 @@ class CuraPreviewTransportTests(unittest.TestCase):
                         {"material_2": None}, {"models": [WIRE["model"]]}, {"scope": PLACED_SCOPE}):
             with self.subTest(updates=updates), self.assertRaises(ValueError):
                 preview._decode(json.dumps(dict(request, **updates)).encode(), 2 * len(STL))
+
+    def test_tower_is_admitted_only_for_valid_prepared_dual_envelope(self):
+        wire = {key: value for key, value in WIRE.items() if key != "model"}
+        wire.update(scope=preview.DUAL_PLACED_SCOPE, models=[WIRE["model"]] * 2, tools=[0, 1],
+                    material_2="materials/second.xml.fdm_material", prime_tower={"x": 100.1234, "y": 90})
+        selection = preview._decode(json.dumps(wire).encode(), 2 * len(STL))[0]
+        self.assertEqual(selection["prime_tower"], {"x": 100.123, "y": 90.0})
+        for bad in ({"x": True, "y": 50}, {"x": -1, "y": 50}, {"x": 1001, "y": 50},
+                    {"x": 20, "y": float("inf")}, {"x": 20}, None):
+            wire["prime_tower"] = bad
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                preview._decode(json.dumps(wire).encode(), 2 * len(STL))
+        with self.assertRaises(ValueError):
+            preview._decode(json.dumps(dict(WIRE, prime_tower={"x": 20, "y": 50})).encode(), len(STL))

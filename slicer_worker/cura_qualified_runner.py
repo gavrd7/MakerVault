@@ -20,7 +20,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                adaptive_variation=None, adhesion=None,
                                prime_tower=None, prime_tower_xy=None,
                                timeout_seconds=300, quality_path=None,
-                               material_paths=None, _preview_receipt=None, _placed_models=None, _placed_tools=None):
+                               material_paths=None, _preview_receipt=None, _placed_models=None, _placed_tools=None,
+                               _placed_tower=None):
     """Slice a candidate fixture only when the store passes source admission.
 
     The version is selected by exact installed identity, not a binary path,
@@ -49,12 +50,14 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         if layer_height is None:
             layer_height = 0.2
     bound_options = {"_profile_binding": profile_binding} if profile_binding else {}
-    regions = None
+    regions = tower_region = None
+    if _placed_tower is not None and (_placed_models is None or extruder_count != 2):
+        raise WorkerError("Cura preview prime towers require prepared dual-tool models.")
     if _placed_tools is not None and _placed_models is None:
         raise WorkerError("Native tool assignments require prepared Cura models.")
     if _placed_models is not None:
         from backend.core.slicer_cura_preview_contract import MAX_PLATE_MODELS, dual_model_tools
-        from .cura_placed_plate import native_placed_stl, signed_cura_plate
+        from .cura_placed_plate import native_prime_tower, native_placed_stl, signed_cura_plate
         if (_preview_receipt is None or extruder_count not in (1, 2) or extra_models
                 or not isinstance(_placed_models, tuple)
                 or not 1 <= len(_placed_models) <= MAX_PLATE_MODELS):
@@ -63,7 +66,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         if dual:
             if (supports is True or prime_tower is True
                     or (profile_binding and profile_binding.settings.get("support_enable") is True)):
-                raise WorkerError("Supports and prime towers are not qualified for prepared dual Cura previews.")
+                raise WorkerError("Use only verified prepared Cura settings for supports and prime towers.")
             supports, prime_tower = False, False
             try:
                 dual_model_tools(_placed_tools, model_count=len(_placed_models))
@@ -96,6 +99,9 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             from .cura_toolpath_audit import separated_cura_wall_regions
             regions = separated_cura_wall_regions(bounds)
             bound_options["_first_tool"] = _placed_tools[0]
+            if _placed_tower is not None:
+                prime_tower_xy, tower_region = native_prime_tower(plate, _placed_tower, bounds)
+                prime_tower = True
         extra_models = tuple(trailing)
         bound_options["_preserve_placement"] = True
     report = run_staged_acceptance(
@@ -126,6 +132,11 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             Path(scratch_root) / "output.gcode", regions, _placed_tools, offsets=plate.tool_offsets,
         )
         evidence["placed_tool_offsets"] = plate.tool_offsets
+        if tower_region is not None:
+            from .cura_toolpath_audit import audit_cura_prime_tower
+            evidence["prime_tower_evidence"] = audit_cura_prime_tower(
+                Path(scratch_root) / "output.gcode", tower_region, offsets=plate.tool_offsets,
+            )
     return {
         **report, **evidence,
         "engine": "cura",

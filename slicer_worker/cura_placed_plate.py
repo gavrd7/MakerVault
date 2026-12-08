@@ -6,6 +6,10 @@ import math
 from pathlib import Path
 import struct
 
+from backend.core.slicer_cura_preview_contract import (
+    CURA_TOWER_BASE_RADIUS_MM, CURA_TOWER_DIAMETER_MM, CURA_TOWER_FOOTPRINT_MM,
+    preview_tower_position,
+)
 from backend.core.slicer_cura_definitions import CuraDefinitionError, resolve_machine_definition
 from backend.core.slicer_cura_settings_preview import _literal
 
@@ -35,11 +39,13 @@ class CuraPlate:
     exclusions: tuple
     tools: int = 1
     tool_offsets: tuple = ()
+    tower_qualified: bool = False
 
     def public(self):
         return {"size_mm": [self.width, self.depth], "height_mm": self.height,
                 "center_origin": self.centre_origin,
-                **({"tools": self.tools} if self.tools == 2 else {})}
+                **({"tools": self.tools} if self.tools == 2 else {}),
+                **({"tower_width_mm": CURA_TOWER_FOOTPRINT_MM} if self.tower_qualified else {})}
 
 
 def _areas(value, width, depth):
@@ -105,7 +111,14 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
             box for key in ("machine_disallowed_areas", "nozzle_disallowed_areas")
             for box in _areas(values.get(key), width, depth))
         offsets = ()
+        tower_qualified = False
         if tool_count == 2:
+            keys = ("prime_tower_size", "prime_tower_base_size")
+            tower_settings = _effective_properties(definitions, {}, keys)
+            tower_qualified = not centre_origin and (
+                tower_settings.get(keys[0]) == CURA_TOWER_DIAMETER_MM
+                and tower_settings.get(keys[1]) == CURA_TOWER_BASE_RADIUS_MM
+            )
             flag = "machine_use_extruder_offset_to_offset_coords"
             effective = _effective_properties(definitions, {}, (flag,))
             compensated = _literal(effective.get(flag), "bool")
@@ -124,7 +137,7 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
                 offsets = ((0, 0), (0, 0))
     except (CuraDefinitionError, json.JSONDecodeError, OSError, KeyError, TypeError, OverflowError, RecursionError) as exc:
         raise WorkerError("Cura’s signed build volume could not be resolved.") from exc
-    return CuraPlate(width, depth, height, centre_origin, exclusions, tool_count, offsets)
+    return CuraPlate(width, depth, height, centre_origin, exclusions, tool_count, offsets, tower_qualified)
 
 
 def native_placed_stl(plate, raw, *, remaining_faces=_MAX_FACES, xy_bounds=None):
@@ -165,3 +178,25 @@ def native_placed_stl(plate, raw, *, remaining_faces=_MAX_FACES, xy_bounds=None)
         oy = plate.depth / 2 if plate.centre_origin else 0
         xy_bounds.append((lower[0] - ox, lower[1] - oy, upper[0] - ox, upper[1] - oy))
     return bytes(result), faces
+
+
+class CuraTowerPlacementError(CuraPlacementError):
+    """The optional tower is not usable at the requested position."""
+
+
+def native_prime_tower(plate, position, model_bounds):
+    """Convert the Workbench lower-left reserve to Cura's right/front anchor."""
+    if not plate.tower_qualified or plate.tools != 2 or plate.centre_origin:
+        raise CuraTowerPlacementError("Prime towers are not qualified for this Cura printer.")
+    xy = preview_tower_position(position)
+    x, y = xy["x"], xy["y"]
+    width = CURA_TOWER_FOOTPRINT_MM
+    clearance = 4
+    guard = (x - clearance, y - clearance, x + width + clearance, y + width + clearance)
+    if (guard[0] < 0 or guard[1] < 0 or guard[2] > plate.width or guard[3] > plate.depth
+            or any(guard[0] < b[2] and guard[2] > b[0] and guard[1] < b[3] and guard[3] > b[1]
+                   for b in (*model_bounds, *plate.exclusions))):
+        raise CuraTowerPlacementError("Move the Cura prime tower away from models and bed exclusion zones.")
+    radius = CURA_TOWER_BASE_RADIUS_MM
+    native = (x + radius + CURA_TOWER_DIAMETER_MM, y + radius)
+    return native, (x, y, x + width, y + width)

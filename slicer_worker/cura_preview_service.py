@@ -11,11 +11,11 @@ import tempfile
 from backend.core.slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_REQUEST_BYTES,
     DUAL_PLACED_SCOPE, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256,
-    dual_model_tools, preview_selection,
+    dual_model_tools, preview_selection, preview_tower_position,
 )
 
 from .combined_service import WORKER_UID
-from .cura_placed_plate import CuraPlacementError
+from .cura_placed_plate import CuraPlacementError, CuraTowerPlacementError
 from .cura_qualified_runner import run_qualified_cura_offline
 from .engine_registry import ENGINE_STORE
 from .resource_budget import gcode_output_budget, model_input_budget
@@ -41,6 +41,8 @@ def _decode(raw, model_limit):
     dual = scope == DUAL_PLACED_SCOPE
     placed = scope in (PLACED_SCOPE, DUAL_PLACED_SCOPE)
     fields = {"models", "material_2", "tools"} if dual else {"models"} if placed else {"model"}
+    if dual and "prime_tower" in request:
+        fields.add("prime_tower")
     if (scope not in (PREVIEW_SCOPE, PLACED_SCOPE, DUAL_PLACED_SCOPE)
             or set(request) != common | fields or (dual and request["material_2"] is None)):
         raise ValueError("Invalid Cura preview request scope.")
@@ -54,6 +56,8 @@ def _decode(raw, model_limit):
         raise ValueError("Invalid Cura preview model count.")
     if dual:
         selection["tools"] = dual_model_tools(request["tools"], model_count=len(models))
+        if "prime_tower" in request:
+            selection["prime_tower"] = preview_tower_position(request["prime_tower"])
     decoded = []
     remaining = model_limit
     for model in models:
@@ -93,6 +97,7 @@ def _slice(selection, receipt, stl):
             **({"extruder_count": 2, "_placed_tools": tuple(selection["tools"]), "prime_tower": False}
                if dual else {}),
             _preview_receipt=receipt,
+            **({"_placed_tower": selection["prime_tower"]} if "prime_tower" in selection else {}),
             **({"_placed_models": stl} if placed else {}),
         )
         path = workdir / "output.gcode"
@@ -107,6 +112,7 @@ def _slice(selection, receipt, stl):
         return {
             "scope": DUAL_PLACED_SCOPE if dual else PLACED_SCOPE if placed else PREVIEW_SCOPE,
             **({key: report[key] for key in ("placed_tool_evidence", "placed_tool_offsets")} if dual else {}),
+            **({"prime_tower_evidence": report["prime_tower_evidence"]} if "prime_tower" in selection else {}),
             "preview_only": True, "engine": "cura",
             **selection, "receipt": receipt,
             "gcode_sha256": hashlib.sha256(gcode).hexdigest(),
@@ -143,6 +149,8 @@ def serve_cura_preview(handler, slot):
             raise ValueError("Incomplete Cura preview request.")
         selection, receipt, stl = _decode(raw, model_limit)
         return handler._json(200, _slice(selection, receipt, stl))
+    except CuraTowerPlacementError:
+        return handler._json(422, {"reason": "cura-tower-placement"})
     except CuraPlacementError:
         return handler._json(422, {"reason": "cura-plate-placement"})
     except (ValueError, OSError, KeyError, RecursionError):

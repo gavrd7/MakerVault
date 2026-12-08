@@ -15,7 +15,7 @@ from .models import FileAsset
 from .slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_RESPONSE_BYTES,
     DUAL_PLACED_SCOPE, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256,
-    dual_model_tools, preview_machine, preview_selection,
+    CURA_TOWER_FOOTPRINT_MM, dual_model_tools, preview_machine, preview_selection, preview_tower_position,
 )
 from .slicer_engine_installer_client import installer_request
 from .slicer_execution import _read_owned_file, approved_worker_image
@@ -47,7 +47,10 @@ def _approved_plate(identity):
             or not isinstance(receipt, str) or not SHA256.fullmatch(receipt)
             or not isinstance(bed, dict)
             or set(bed) not in ({"size_mm", "height_mm", "center_origin"},
-                               {"size_mm", "height_mm", "center_origin", "tools"})
+                               {"size_mm", "height_mm", "center_origin", "tools"},
+                               {"size_mm", "height_mm", "center_origin", "tools", "tower_width_mm"})
+            or ("tower_width_mm" in bed and (bed["tower_width_mm"] != CURA_TOWER_FOOTPRINT_MM
+                                             or bed["center_origin"] is not False))
             or ("tools" in bed and (type(bed["tools"]) is not int or bed["tools"] != 2))
             or not isinstance(bed["size_mm"], list) or len(bed["size_mm"]) != 2
             or type(bed["center_origin"]) is not bool
@@ -192,6 +195,8 @@ def _preview_on_worker(selection, receipt, raw):
             result.extend(chunk)
     data = json.loads(result)
     if response.status_code == 422:
+        if placed and isinstance(data, dict) and data.get("reason") == "cura-tower-placement":
+            raise CuraPlateRejected("Move the Cura prime tower clear of models and excluded bed edges.")
         if placed and isinstance(data, dict) and data.get("reason") == "cura-plate-placement":
             raise CuraPlateRejected("Move the models within Cura’s signed build volume and away from excluded bed edges.")
         raise ValueError("The worker could not build this Cura preview.")
@@ -209,6 +214,12 @@ def _preview_on_worker(selection, receipt, raw):
     preview = generated_preview(gcode.decode("utf-8", errors="strict"))
     if dual:
         _apply_dual_preview_evidence(preview, data, selection["tools"])
+    if "prime_tower" in selection:
+        counts = data.get("prime_tower_evidence")
+        if (not isinstance(counts, list) or len(counts) != 2 or any(
+                type(count) is not int or not 3 <= count <= MAX_GCODE_BYTES for count in counts)):
+            raise ValueError("Cura preview lacks verified prime tower deposition.")
+        preview["cura_prime_tower_evidence"] = counts
     return preview
 
 
@@ -248,7 +259,8 @@ def cura_slice_preview(request):
         fields = {"version", "machine", "quality", "material"}
         if not isinstance(values, dict) or set(values) not in (
                 fields | {"asset_id"}, fields | {"plate_objects"},
-                fields | {"plate_objects", "material_2", "tool_assignments"}):
+                fields | {"plate_objects", "material_2", "tool_assignments"},
+                fields | {"plate_objects", "material_2", "tool_assignments", "prime_tower"}):
             raise ValueError("Invalid Cura preview input.")
         asset_id = uuid.UUID(values["asset_id"]) if "asset_id" in values else None
         dual = "material_2" in values
@@ -267,6 +279,10 @@ def cura_slice_preview(request):
                     raise ValueError("Choose the material count supported by the signed Cura configuration.")
                 if dual:
                     selection["tools"] = _ordered_tool_assignments(values["plate_objects"], values["tool_assignments"])
+                    if "prime_tower" in values:
+                        if bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM:
+                            raise ValueError("Prime towers are not qualified for this Cura printer.")
+                        selection["prime_tower"] = preview_tower_position(values["prime_tower"])
                 raw = _prepared_models(request.user, values["plate_objects"], bed, dual=dual)
             except ValueError as exc:
                 return JsonResponse({"error": str(exc)}, status=422)
