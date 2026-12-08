@@ -112,3 +112,34 @@ def removal_status(root, version, receipt, token):
             result = {**identity, "status": "removed"}
             _write(root, root / (".cura-removal-" + token + ".json"), result)
             return result
+
+
+def cleanup_retired_version(root, version, receipt, token):
+    """Remove only the private quarantine belonging to a terminal operation.
+
+    The durable terminal journal is retained for future app reconciliation.
+    Never follow symlinks or delete a published runtime.
+    """
+    import shutil
+
+    root, _, identity = _identity(root, version, receipt, token)
+    fd = os.open(root / ".removal.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "rb+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if _read_status(root, version, receipt, token)["status"] != "removed":
+            raise WorkerError("Cura removal is not terminal.")
+        quarantine = root / (".cura-retired-" + token)
+        if not quarantine.exists() and not quarantine.is_symlink():
+            return
+        info = quarantine.stat(follow_symlinks=False)
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_mode & 0o077 or not shutil.rmtree.avoids_symlink_attacks):
+            raise WorkerError("Unsafe Cura cleanup quarantine.")
+        if any(entry.name not in {version, "selection.json"} for entry in quarantine.iterdir()):
+            raise WorkerError("Unexpected Cura quarantine contents.")
+        shutil.rmtree(quarantine)
+        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
