@@ -137,6 +137,8 @@ class CuraSystemLoaderTests(unittest.TestCase):
         formulae.write_bytes(b"signed formulae implementation")
         with self.assertRaises(WorkerError):
             self._command(older)
+        # Simulate a separately staged package; publication would never edit an existing manifest.
+        (self.runtime / "runtime-manifest.json").unlink()
         newer = self._manifest()
         self.assertEqual(newer.library_hashes[formulae.name], sha256(formulae.read_bytes()).hexdigest())
         self._command(newer)
