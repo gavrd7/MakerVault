@@ -45,6 +45,11 @@ def cura_draft_runtime_available(job, cache):
     """Best-effort display check; admission still rechecks under the gate."""
     from .slicer_cura_preview_api import _approved_plate
 
+    settings = job.settings
+    private = settings.get("cura_offline") if isinstance(settings, dict) else None
+    expected = private.get("receipt") if isinstance(private, dict) else None
+    if not _valid_receipt(expected):
+        return False
     key = (job.engine_version, job.printer_preset)
     if key not in cache:
         cache[key] = None
@@ -53,7 +58,7 @@ def cura_draft_runtime_available(job, cache):
                 cache[key], _ = _approved_plate(dict(version=key[0], machine=key[1]))
             except (ValueError, OSError):
                 pass
-    return cache[key] == job.settings["cura_offline"]["receipt"]
+    return cache[key] == expected
 
 
 def admit_cura_job(job):
@@ -65,7 +70,7 @@ def admit_cura_job(job):
         raise CuraRuntimeConflict("Removal of this Cura version is pending. The saved draft has not changed.")
     try:
         receipt, _ = _approved_plate({"version": job.engine_version, "machine": job.printer_preset})
-    except ValueError as exc:
+    except (ValueError, OSError) as exc:
         raise CuraRuntimeConflict(
             "The saved Cura version is unavailable or no longer qualified. "
             "Reinstall it or choose qualified profiles and create a new slice."
