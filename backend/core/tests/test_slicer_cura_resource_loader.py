@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from django.test import SimpleTestCase
 
 from core.slicer_cura_definitions import CuraDefinitionError
+from core.slicer_cura_preview_contract import MAX_ARTWORK_SOURCE_BYTES
 from core.slicer_cura_resource_loader import read_verified_resource_bundle
 
 
@@ -76,3 +77,18 @@ class CuraResourceLoaderTests(SimpleTestCase):
             manifest["meshes/Atom 3 bed.3mf"] = "0" * 64
             with self.assertRaises(CuraDefinitionError):
                 read_verified_resource_bundle(root, manifest)
+
+
+    def test_backend_accepts_the_installer_artwork_limit_but_no_more(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "images").mkdir()
+            relative = "images/plate.png"
+            raw = b"x" * MAX_ARTWORK_SOURCE_BYTES
+            (root / relative).write_bytes(raw)
+            self.assertEqual(read_verified_resource_bundle(root, {relative: sha256(raw).hexdigest()}),
+                             {relative: raw})
+            raw += b"x"
+            (root / relative).write_bytes(raw)
+            with self.assertRaisesRegex(CuraDefinitionError, "exceeds its size limit"):
+                read_verified_resource_bundle(root, {relative: sha256(raw).hexdigest()})

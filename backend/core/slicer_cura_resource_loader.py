@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 
 from .slicer_cura_definitions import CuraDefinitionError
+from .slicer_cura_preview_contract import MAX_ARTWORK_SOURCE_BYTES
 from .slicer_cura_resources import (
     MAX_CATALOGUE_FILES, MAX_INSTANCE_BYTES, MAX_MATERIAL_BYTES,
     validate_resource_path, inspect_resource_bundle,
@@ -56,7 +57,7 @@ def read_verified_resource_bundle(root, manifest):
             elif path.endswith(".inst.cfg"):
                 maximum = MAX_INSTANCE_BYTES
             elif path.startswith("images/"):
-                maximum = 256 * 1024
+                maximum = MAX_ARTWORK_SOURCE_BYTES
             elif path.startswith("meshes/"):
                 maximum = 4 * 1024 * 1024
             else:
