@@ -15,10 +15,11 @@ from .models import FileAsset
 from .slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_RESPONSE_BYTES,
     BRUSH_PLACED_SCOPE, COLOUR_INFILL_UNQUALIFIED, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
-    CURA_NEGATIVE_CUTTER_SHAPES, MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, PLACED_SCOPE,
+    CURA_NEGATIVE_CUTTER_SHAPES, MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, NOZZLE_PLACED_SCOPE, PLACED_SCOPE,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
     PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, infill_brush_qualified, preview_machine, preview_selection, preview_tower_position,
+    preview_nozzle_provenance, preview_nozzle_recipe,
 )
 from .slicer_engine_installer_client import installer_request
 from .slicer_execution import _read_owned_file, approved_worker_image
@@ -39,6 +40,16 @@ def _approved_receipt(version):
             or not SHA256.fullmatch(matches[0]["source_receipt_sha256"])):
         raise ValueError("Cura preview version is not qualified.")
     return matches[0]["source_receipt_sha256"]
+
+
+def _approved_nozzle(selection, receipt):
+    recipe = preview_nozzle_recipe(selection)
+    report = installer_request("POST", "/cura-profiles",
+                               {"action": "nozzle-recipe", "engine": "cura", "receipt": receipt, **recipe})
+    if (report.get("engine") != "cura" or report.get("status") != "preview_only"
+            or report.get("source_receipt_sha256") != receipt or report.get("selection") != recipe):
+        raise ValueError("The signed Cura nozzle recipe is no longer available.")
+    return preview_nozzle_provenance(recipe, report.get("nozzle"))
 
 
 def _valid_bed_exclusions(rectangles, size):
@@ -457,7 +468,8 @@ class CuraPlateRejected(ValueError):
     pass
 
 
-def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brush=None, _return_gcode=False):
+def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brush=None,
+                       expected_nozzle=None, _return_gcode=False):
     # Require the exact paired worker image, the same configuration boundary
     # as native production jobs. The preview is not an active engine approval.
     image, digest = approved_worker_image()
@@ -467,6 +479,14 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
         raise ValueError("The Cura preview worker lacks an image approval.")
     url, token = worker_settings()
     placed = isinstance(raw, tuple)
+    nozzle = "variant_path" in selection or "variant_quality_path" in selection
+    if nozzle:
+        selection = preview_nozzle_recipe(selection)
+        if not placed or len(raw) != 1 or cutters or infill is not None or brush is not None:
+            raise ValueError("Choose one unedited model for the signed Cura nozzle recipe.")
+        preview_nozzle_provenance(selection, expected_nozzle)
+    elif expected_nozzle is not None:
+        raise ValueError("Missing signed Cura nozzle recipe.")
     dual = "tools" in selection
     if dual and not placed:
         raise ValueError("Dual-tool Cura preview requires prepared models.")
@@ -496,7 +516,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
                               or (brush_infill and (brush[2] not in INFILL_BRUSH_SCOPES
                                                     or (brush[2] == "seam" and brush[3])))):
         raise ValueError("This Cura brush and modifier combination is not qualified.")
-    scope = (COLOUR_PAIR_PLACED_SCOPE if colour_pair else MULTI_MODEL_BRUSH_SCOPE if multi_brush else SEAM_MIXED_PLACED_SCOPE if brush_infill and cutters
+    scope = (NOZZLE_PLACED_SCOPE if nozzle else COLOUR_PAIR_PLACED_SCOPE if colour_pair else MULTI_MODEL_BRUSH_SCOPE if multi_brush else SEAM_MIXED_PLACED_SCOPE if brush_infill and cutters
              else SEAM_CUTTER_PLACED_SCOPE if brush is not None and cutters
              else INFILL_BRUSH_SCOPES[brush[2]] if brush_infill
              else COLOUR_PLACED_SCOPE if colour else BRUSH_PLACED_SCOPE if brush is not None
@@ -559,6 +579,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
         if placed and isinstance(data, dict) and data.get("reason") == "cura-tower-placement":
             raise CuraPlateRejected("Move the Cura prime tower clear of models and excluded bed edges.")
         if placed and isinstance(data, dict) and data.get("reason") == "cura-plate-placement":
+            if nozzle:
+                raise CuraPlateRejected("Move the model and its Cura skirt clear of the bed edges and exclusion zones.")
             raise CuraPlateRejected("Move the models within Cura’s signed build volume and away from excluded bed edges.")
         raise ValueError("The worker could not build this Cura preview.")
     if (not isinstance(data, dict) or data.get("scope") != scope
@@ -568,11 +590,15 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             or not isinstance(data.get("gcode"), str)
             or len(data["gcode"]) > 4 * ((MAX_GCODE_BYTES + 2) // 3)):
         raise ValueError("Invalid Cura preview result.")
+    if nozzle and preview_nozzle_provenance(selection, data.get("nozzle")) != expected_nozzle:
+        raise ValueError("The Cura worker returned a different signed nozzle recipe.")
     gcode = base64.b64decode(data["gcode"], validate=True)
     if (not 0 < len(gcode) <= MAX_GCODE_BYTES or b"\0" in gcode
             or hashlib.sha256(gcode).hexdigest() != data.get("gcode_sha256")):
         raise ValueError("Cura preview output integrity check failed.")
     preview = generated_preview(gcode.decode("utf-8", errors="strict"))
+    if nozzle:
+        preview["cura_nozzle"] = data["nozzle"]
     if cutters:
         count = data.get("negative_cutter_count")
         if type(count) is not int or count != len(cutters):

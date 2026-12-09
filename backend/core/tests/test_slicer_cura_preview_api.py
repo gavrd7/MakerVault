@@ -473,6 +473,30 @@ class CuraPreviewResultTests(SimpleTestCase):
     @patch("core.slicer_cura_preview_api.approved_worker_image")
     @patch("core.slicer_cura_preview_api.worker_settings", return_value=("http://worker", "a" * 40))
     @patch("core.slicer_cura_preview_api._session")
+    def test_worker_must_match_independently_verified_nozzle_hashes(self, session, worker, image):
+        digest = "sha256:" + "f" * 64
+        image.return_value = ("worker@" + digest, digest)
+        response = MagicMock(status_code=200)
+        connection = session.return_value.__enter__.return_value
+        connection.post.return_value.__enter__.return_value = response
+        recipe = dict(SELECTION, variant_path="variants/nozzle.inst.cfg", variant_quality_path="quality/tool.inst.cfg")
+        nozzle = {"resource": recipe["variant_path"], "sha256": "b" * 64, "diameter_mm": .6,
+                  "tool_quality_resource": recipe["variant_quality_path"], "tool_quality_sha256": "c" * 64}
+        raw = b";TYPE:WALL-OUTER\nG1 X2 Y2 Z0.2 E1\n"
+        data = dict(recipe, scope="cura-nozzle-placed-preview-v1", engine="cura", preview_only=True,
+                    receipt="a" * 64, gcode_sha256=sha256(raw).hexdigest(),
+                    gcode=base64.b64encode(raw).decode("ascii"))
+        for changed in ({"sha256": "d" * 64}, {"tool_quality_sha256": "d" * 64}, {"diameter_mm": .4}):
+            response.iter_content.return_value = [json.dumps(dict(data, nozzle=nozzle | changed)).encode()]
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "different signed nozzle recipe"):
+                _preview_on_worker(recipe, "a" * 64, (STL,), expected_nozzle=nozzle, _return_gcode=True)
+        response.iter_content.return_value = [json.dumps(dict(data, nozzle=nozzle)).encode()]
+        self.assertEqual(_preview_on_worker(recipe, "a" * 64, (STL,), expected_nozzle=nozzle, _return_gcode=True), raw)
+        self.assertNotIn("expected_nozzle", connection.post.call_args.kwargs["json"])
+
+    @patch("core.slicer_cura_preview_api.approved_worker_image")
+    @patch("core.slicer_cura_preview_api.worker_settings", return_value=("http://worker", "a" * 40))
+    @patch("core.slicer_cura_preview_api._session")
     def test_native_output_budget_reports_split_plate_instead_of_profile_error(self, session, worker, image):
         from core.slicer_cura_preview_api import CuraPlateRejected
 

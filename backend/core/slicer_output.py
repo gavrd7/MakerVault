@@ -85,7 +85,7 @@ def generated_slice_name(job):
     return label + ".gcode"
 
 def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fallback=True,
-                          cura_visualisation=None):
+                          cura_visualisation=None, cura_nozzle=None):
     """Called by the approved worker dispatcher after a verified slice result.
 
     Idempotence: only an owned, running job with no existing output is accepted.
@@ -119,6 +119,8 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                 from .slicer_cura_jobs import validate_cura_job
                 from .slicer_cura_library_preview import validate_visualisation
                 selection, provenance = validate_cura_job(job)
+                if cura_nozzle != provenance.get("nozzle"):
+                    raise SlicerOutputError("Cura nozzle provenance changed before saving the output.")
                 dual = "material_2" in selection
                 if dual != (cura_visualisation is not None):
                     raise SlicerOutputError("Cura dual-tool output lacks its signed visualisation data.")
@@ -191,6 +193,9 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                     "source_review": report.get("target_review", {}),
                     **({"cura_offline_native": True, "printer_submission_verified": False,
                         "cura_recipe": selection, "cura_source_receipt": provenance["receipt"],
+                        **({"cura_nozzle": cura_nozzle,
+                            "cura_native_gcode_sha256": hashlib.sha256(original_raw).hexdigest()}
+                           if cura_nozzle is not None else {}),
                         **({"cura_plate_volumes": job.settings["plate_volumes"],
                             "cura_volume_sha256": provenance["volume_sha256"]}
                            if "volume_sha256" in provenance else {}),

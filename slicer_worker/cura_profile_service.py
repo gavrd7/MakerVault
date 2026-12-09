@@ -120,6 +120,30 @@ def read_installed_cura_profiles(engine_store, payload):
         else:
             selection = read_cura_preview_selection(root)
         return {"engine": "cura", "status": "preview_only", "selection": selection}
+    if payload.get("action") == "nozzle-recipe":
+        from backend.core.slicer_cura_preview_contract import (
+            NOZZLE_RECIPE_FIELDS, SHA256, preview_nozzle_provenance, preview_nozzle_recipe,
+        )
+        from .cura_profile_binding import bind_signed_cura_profiles
+        from .cura_runtime_lock import cura_runtime_lease
+
+        if (set(payload) != NOZZLE_RECIPE_FIELDS | {"action", "engine", "receipt"}
+                or not isinstance(payload["receipt"], str) or not SHA256.fullmatch(payload["receipt"])):
+            raise WorkerError("Invalid Cura installed nozzle selector.")
+        recipe = preview_nozzle_recipe({key: payload[key] for key in NOZZLE_RECIPE_FIELDS})
+        version = recipe["version"]
+        with cura_runtime_lease(root, version):
+            runtime, report = read_qualified_cura_version(root, version)
+            if report["source_receipt_sha256"] != payload["receipt"] or report["candidate_only"] is not True:
+                raise WorkerError("The installed Cura recipe source has changed.")
+            binding = bind_signed_cura_profiles(
+                runtime, version, recipe["machine"], 1, preserve_placement=True,
+                quality_path=recipe["quality"], material_paths={0: recipe["material"]},
+                variant_path=recipe["variant_path"], variant_quality_path=recipe["variant_quality_path"],
+            )
+            source = preview_nozzle_provenance(recipe, binding.sources.get("nozzle"))
+            return {"engine": "cura", "status": "preview_only", "source_receipt_sha256": payload["receipt"],
+                    "selection": recipe, "nozzle": source}
     if payload.get("action") == "placement":
         from backend.core.slicer_cura_preview_contract import preview_machine
         from .cura_placed_plate import signed_cura_plate

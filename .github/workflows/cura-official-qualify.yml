@@ -356,9 +356,26 @@ jobs:
           timeout --kill-after=15s 2100s "$py" -u backend/manage.py test \
             core.tests.test_slicer_cura_jobs --exclude-tag signed_cura_rounded_seam_infill \
             --exclude-tag signed_cura_cross_brand_paint --exclude-tag signed_cura_kobra_brush_infill \
-            --exclude-tag signed_cura_extended_brush_infill --verbosity 2 \
+            --exclude-tag signed_cura_extended_brush_infill --exclude-tag signed_cura_nozzle_jobs --verbosity 2 \
             2>&1 | tee /tmp/mv-cura/native-cura-library-tests.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-library-tests.txt
+      - name: Verify signed Cura nozzle SliceJobs and private Library reopen
+        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 240s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_jobs --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-library-tests.txt
+          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-library-tests.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-library-tests.txt
       - name: Verify signed Cura rounded cutters, seam and infill in private jobs
         if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
         env:
@@ -960,6 +977,7 @@ jobs:
             /tmp/mv-cura/native-cura-nozzle-variant.json
             /tmp/mv-cura/native-cura-prepared-nozzle.json
             /tmp/mv-cura/native-cura-library-tests.txt
+            /tmp/mv-cura/native-cura-nozzle-library-tests.txt
             /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
             /tmp/mv-cura/native-cura-artwork-tests.txt
             /tmp/mv-cura/native-cura-container-staging.txt

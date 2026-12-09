@@ -15,10 +15,12 @@ from .models import FileAsset, Printer, SliceJob
 from .slicer_cura_preview_contract import (
     COLOUR_INFILL_UNQUALIFIED, CURA_TOWER_FOOTPRINT_MM, MAX_CURA_CUTTERS, MAX_PLATE_MODELS, PREVIEW_OPT_IN, SHA256,
     dual_model_tools, infill_brush_qualified, preview_selection, preview_tower_position,
+    NOZZLE_RECIPE_FIELDS, preview_nozzle_provenance, preview_nozzle_recipe,
 )
 
 CURA_JOBS_OPT_IN = "MAKERVAULT_CURA_OFFLINE_JOBS"
 _SCOPE = "cura-offline-job-v1"
+_NOZZLE_SCOPE = "cura-offline-nozzle-job-v1"
 _VOLUME_SCOPE = "cura-offline-volume-job-v1"
 _BRUSH_SCOPE = "cura-offline-brush-job-v1"
 _TWO_MODEL_BRUSH_JOB_SCOPE = "cura-offline-two-model-brush-job-v1"
@@ -102,6 +104,8 @@ def _brush_digest(prepared, tower=None):
 
 def _load_selection(value):
     fields = {"version", "machine", "quality", "material"}
+    if isinstance(value, dict) and set(value) == NOZZLE_RECIPE_FIELDS:
+        return preview_nozzle_recipe(value)
     if not isinstance(value, dict) or set(value) not in (fields, fields | {"material_2"}):
         raise ValueError("Choose an exact signed Cura printer, process and material.")
     selection = preview_selection(*(value[key] for key in ("version", "machine", "quality", "material")),
@@ -121,7 +125,7 @@ def _plate_label(value):
 
 def create_cura_draft(user, data):
     from .slicer_cura_preview_api import (
-        _approved_plate, _check_cura_colour_brush_options, _ordered_tool_assignments,
+        _approved_nozzle, _approved_plate, _check_cura_colour_brush_options, _ordered_tool_assignments,
         _prepared_brush, _prepared_models,
     )
 
@@ -159,6 +163,13 @@ def create_cura_draft(user, data):
     dual = "material_2" in selection
     edited = "plate_volumes" in data
     painted = "brush" in data
+    nozzle = None
+    if "variant_path" in selection:
+        if (expected_receipt is None or not isinstance(rows, list) or len(rows) != 1
+                or edited or painted or "tool_assignments" in data or "prime_tower" in data
+                or bed.get("tools", 1) != 1):
+            raise ValueError("Choose one unedited model and the exact signed Cura nozzle source again.")
+        nozzle = _approved_nozzle(selection, receipt)
     colour = painted and dual
     assign_tools = dual and not colour
     if edited and dual:
@@ -205,7 +216,7 @@ def create_cura_draft(user, data):
         else:
             raise ValueError("This Cura profile does not qualify the selected painting and modifier combination.")
     else:
-        scope = _BRUSH_SCOPE if painted else _VOLUME_SCOPE if edited else _SCOPE
+        scope = _NOZZLE_SCOPE if nozzle is not None else _BRUSH_SCOPE if painted else _VOLUME_SCOPE if edited else _SCOPE
     asset = FileAsset.objects.filter(
         pk=rows[0]["asset_id"], owner=user, category="mesh", superseded_by__isnull=True,
     ).first()
@@ -215,13 +226,14 @@ def create_cura_draft(user, data):
         owner=user, printer=printer, input_asset=asset, engine="cura",
         engine_version=selection["version"], printer_preset=selection["machine"],
         process_preset=selection["quality"][:200], filament_preset=selection["material"][:200],
-        nozzle_mm=Decimal("0.40"), settings={
+        nozzle_mm=Decimal(str(nozzle["diameter_mm"])) if nozzle is not None else Decimal("0.40"), settings={
             "workflow": "interactive", "plate_objects": rows, "save_gcode_to_library": True,
             "plate_label": label,
             **({"plate_volumes": volumes} if edited else {}),
             "cura_offline": {"scope": scope,
                              "selection": selection, "receipt": receipt,
                              "prepared_sha256": _model_digests(models),
+                             **({"nozzle": nozzle} if nozzle is not None else {}),
                              **({"volume_sha256": _volume_digest(modifiers)} if edited else {}),
                              **({"brush": intent, "brush_sha256": _brush_digest(brush, tower)} if painted else {}),
                              **({"tools": tools} if assign_tools else {}),
@@ -297,11 +309,13 @@ def validate_cura_job(job):
     base = {"workflow", "plate_objects", "save_gcode_to_library", "cura_offline"}
     identity = {"scope", "selection", "receipt", "prepared_sha256"}
     edited = "plate_volumes" in settings
+    nozzle_scope = isinstance(private, dict) and private.get("scope") == _NOZZLE_SCOPE
     painted = isinstance(private, dict) and private.get("scope") in (_BRUSH_SCOPE, *_MODEL_BRUSH_SCOPES, *_BRUSH_VOLUME_SCOPES)
     mixed = edited and painted
     model_brushes = painted and private["scope"] in _MODEL_BRUSH_SCOPES
     brush_fields = identity | {"brush", "brush_sha256"}
-    valid_private = ((brush_fields | {"volume_sha256"},) if mixed else
+    valid_private = ((identity | {"nozzle"},) if nozzle_scope and not edited else
+                     (brush_fields | {"volume_sha256"},) if mixed else
                      (brush_fields, brush_fields | {"prime_tower"}) if painted else
                      (identity | {"volume_sha256"},) if edited else
                      (identity, identity | {"tools"}, identity | {"tools", "prime_tower"}))
@@ -311,7 +325,7 @@ def validate_cura_job(job):
             or not isinstance(private, dict) or set(private) not in valid_private
             or (private["scope"] not in _BRUSH_VOLUME_SCOPES if mixed
                 else not model_brushes and private["scope"] != (
-                    _BRUSH_SCOPE if painted else _VOLUME_SCOPE if edited else _SCOPE))
+                    _NOZZLE_SCOPE if nozzle_scope else _BRUSH_SCOPE if painted else _VOLUME_SCOPE if edited else _SCOPE))
             or not isinstance(private["receipt"], str)
             or not SHA256.fullmatch(private["receipt"])
             or not isinstance(rows, list) or not 1 <= len(rows) <= 12
@@ -321,6 +335,15 @@ def validate_cura_job(job):
             or any(not isinstance(value, str) or not SHA256.fullmatch(value) for value in private["prepared_sha256"])):
         raise ValueError("Invalid saved Cura SliceJob.")
     selection = _load_selection(private["selection"])
+    if ("variant_path" in selection) != nozzle_scope or (nozzle_scope and (len(rows) != 1 or edited)):
+        raise ValueError("Invalid saved Cura nozzle plate.")
+    diameter = Decimal("0.40")
+    if nozzle_scope:
+        nozzle = preview_nozzle_provenance(selection, private["nozzle"])
+        diameter = Decimal(str(nozzle["diameter_mm"]))
+        if (job.process_preset != selection["quality"][:200]
+                or job.filament_preset != selection["material"][:200]):
+            raise ValueError("The saved Cura nozzle process or material changed; create a new slice.")
     if edited and (len(rows) != 1 or "material_2" in selection
                    or not isinstance(settings["plate_volumes"], list)
                    or not 1 <= len(settings["plate_volumes"]) <= MAX_CURA_CUTTERS + 1
@@ -363,14 +386,14 @@ def validate_cura_job(job):
     if "prime_tower" in private:
         selection["prime_tower"] = preview_tower_position(private["prime_tower"])
     if (selection["version"] != job.engine_version or selection["machine"] != job.printer_preset
-            or job.nozzle_mm != Decimal("0.40")):
+            or job.nozzle_mm != diameter):
         raise ValueError("Saved Cura job no longer matches its signed configuration.")
     return selection, private
 
 
 def execute_cura_job(job):
     from .slicer_cura_preview_api import (
-        CuraPlateRejected, _approved_plate, _check_cura_colour_brush_options,
+        CuraPlateRejected, _approved_nozzle, _approved_plate, _check_cura_colour_brush_options,
         _prepared_brush, _prepared_models, _preview_on_worker,
     )
     from .slicer_output import store_generated_gcode
@@ -382,8 +405,11 @@ def execute_cura_job(job):
     if (receipt != private["receipt"] or bed.get("tools", 1) != (2 if dual else 1)
             or ("prime_tower" in selection and bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM)):
         raise ValueError("The installed Cura qualification changed; create a new slice.")
+    expected_nozzle = private.get("nozzle")
+    if expected_nozzle is not None and _approved_nozzle(selection, receipt) != expected_nozzle:
+        raise ValueError("The signed Cura nozzle recipe changed; create a new slice.")
     rows = job.settings["plate_objects"]
-    modifiers = {}
+    modifiers = {"expected_nozzle": expected_nozzle} if expected_nozzle is not None else {}
     mixed = private["scope"] in _BRUSH_VOLUME_SCOPES
     if mixed or private["scope"] in (_BRUSH_SCOPE, *_MODEL_BRUSH_SCOPES):
         if private["scope"] in _SEAM_CUTTER_SCOPES:
@@ -423,4 +449,4 @@ def execute_cura_job(job):
         return store_generated_gcode(job.pk, raw, cura_visualisation={
             "bed_size_mm": bed["size_mm"], "tool_offsets": offsets,
         })
-    return store_generated_gcode(job.pk, output)
+    return store_generated_gcode(job.pk, output, **({"cura_nozzle": expected_nozzle} if expected_nozzle is not None else {}))

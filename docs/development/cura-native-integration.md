@@ -1341,6 +1341,19 @@ Cura may clip a generated skirt to the bed edge even when the model fits.
 The worker checks skirt bead clearance against the signed printable area
 and refuses both this condition and a skirt in a signed exclusion strip.
 
-This worker-only qualification does not enable nozzle choices in the
-normal owner-bound queue, Library or Workbench. It is not printer
-submission or hardware qualification.
+The normal opt-in, owner-bound SliceJob API now accepts this narrow signed
+nozzle recipe. The application authenticates the installed variant and tool
+quality with the installer and requires the draft's selected receipt to match.
+It records both selectors and hashes, the signed nozzle diameter and the
+prepared geometry digest. Queue admission rechecks the recipe under the
+existing runtime fence. Execution compares the worker's verified provenance
+against the installer, and private Library save checks the job again under
+its row lock. The result preserves both signed resource digests and the
+native G-code hash separately from any added thumbnail comments.
+
+Both signed Ender-3 nozzle jobs completed and reopened by their owner even
+without a live installer connection, keeping the actual native paths at
+their requested position. A model that fit but generated an unsafe skirt
+failed without an output. Changed recipes, ownership violations and runtime
+leases do not trigger fallback. The normal Workbench selector is not yet
+enabled; no printer submission or hardware qualification is granted.

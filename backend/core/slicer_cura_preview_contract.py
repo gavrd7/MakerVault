@@ -104,6 +104,16 @@ def preview_nozzle_selection(variant, tool_quality):
     return {"variant_path": variant, "variant_quality_path": tool_quality}
 
 
+NOZZLE_RECIPE_FIELDS = frozenset({"version", "machine", "quality", "material", "variant_path", "variant_quality_path"})
+
+
+def preview_nozzle_recipe(recipe):
+    if not isinstance(recipe, dict) or set(recipe) != NOZZLE_RECIPE_FIELDS:
+        raise ValueError("Choose the exact signed Cura nozzle, tool quality and profiles.")
+    return (preview_selection(*(recipe[key] for key in ("version", "machine", "quality", "material")))
+            | preview_nozzle_selection(recipe["variant_path"], recipe["variant_quality_path"]))
+
+
 def preview_nozzle_provenance(selection, source):
     """Require the exact signed resource selectors and digest for both resources."""
     if (not isinstance(source, dict)

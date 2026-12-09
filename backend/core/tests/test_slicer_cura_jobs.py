@@ -1,5 +1,6 @@
 """Standard Cura SliceJob, private Library and printer admission regressions."""
 import base64
+import hashlib
 import io
 import json
 import os
@@ -533,6 +534,112 @@ class CuraJobTests(TestCase):
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_queue_and_library_over_authenticated_loopback_http(self):
         self.native_roundtrip(SELECTION)
+
+    @tag("signed_cura_nozzle_jobs")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_nozzles_queue_and_reopen_with_exact_provenance(self):
+        from decimal import Decimal
+        from scripts.check_cura_nozzle_variant import (
+            QUALITY, MATERIAL, STOCK_VARIANT, STOCK_VARIANT_QUALITY, VARIANT, VARIANT_QUALITY, _cube_fixture,
+        )
+        from scripts.check_cura_prepared_nozzle import _native_witness
+        from slicer_worker.cura_runtime_lock import cura_runtime_lease
+        from slicer_worker.cura_resource_manifest import read_cura_resource_manifest
+        from slicer_worker.cura_version_store import read_qualified_cura_version
+
+        store = Path(os.environ["MAKERVAULT_CURA_TEST_STORE"])
+        runtime, _ = read_qualified_cura_version(store, SELECTION["version"])
+        manifest = read_cura_resource_manifest(runtime, SELECTION["version"])
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL)
+        self.raw = _cube_fixture()
+        cube = self.make_asset(self.owner, "nozzle-cube.stl")
+        completed = []
+        with native_transport(recipe) as (receipt, plate, native_output):
+            for width, variant, tool_quality in ((.4, STOCK_VARIANT, STOCK_VARIANT_QUALITY),
+                                                 (.6, VARIANT, VARIANT_QUALITY)):
+                with self.subTest(nozzle=width):
+                    selection = dict(recipe, variant_path=variant, variant_quality_path=tool_quality)
+                    item = dict(self.item(cube, 38), y_mm=-34)
+                    job_id = self.create_and_start(plate_objects=[item], cura_selection=selection,
+                                                   source_receipt=receipt)
+                    row = SliceJob.objects.get(pk=job_id)
+                    self.assertEqual(row.nozzle_mm, Decimal(str(width)))
+                    expected = {"resource": variant, "sha256": manifest[variant], "diameter_mm": width,
+                                "tool_quality_resource": tool_quality, "tool_quality_sha256": manifest[tool_quality]}
+                    self.assertEqual(row.settings["cura_offline"]["nozzle"], expected)
+                    self.assertEqual(process_queued_job(job_id)["status"], "completed")
+                    completed.append((job_id, width, selection, expected, native_output[-1]))
+            self.assertEqual(len(native_output), 2)
+            unsafe = self.create_and_start(
+                plate_objects=[self.item(cube, 10.5 - plate.width / 2)],
+                cura_selection=selection, source_receipt=receipt,
+            )
+            self.assertEqual(process_queued_job(unsafe)["status"], "failed")
+            bad = SliceJob.objects.get(pk=unsafe)
+            self.assertIsNone(bad.output_asset_id)
+            self.assertIn("skirt", bad.message)
+            for malformed in (
+                {"cura_selection": dict(selection, variant_quality_path=STOCK_VARIANT_QUALITY)},
+                {"source_receipt": "0" * 64},
+                {"plate_objects": [self.item(self.other_asset, 0)]},
+                {"plate_objects": [self.item(cube, 0), self.item(cube, 32)]},
+            ):
+                attempt = self.client.post(JOBS, self.payload(**({
+                    "cura_selection": selection, "source_receipt": receipt, "plate_objects": [self.item(cube, 0)],
+                } | malformed)), content_type="application/json")
+                self.assertEqual(attempt.status_code, 400, attempt.content)
+            with cura_runtime_lease(store, recipe["version"], exclusive=True):
+                locked = self.client.post(JOBS, self.payload(cura_selection=selection, source_receipt=receipt,
+                                          plate_objects=[self.item(cube, 0)]), content_type="application/json")
+                self.assertEqual(locked.status_code, 400, locked.content)
+        # This reopen is outside the live installer/worker context.
+        for job_id, width, selection, expected, native in completed:
+            with self.subTest(reopen=width):
+                asset = self.assert_library_roundtrip(job_id)
+                self.assertEqual(asset.metadata["cura_recipe"], selection)
+                self.assertEqual(asset.metadata["cura_nozzle"], expected)
+                self.assertEqual(asset.metadata["cura_source_receipt"], receipt)
+                self.assertEqual(asset.metadata["cura_native_gcode_sha256"], hashlib.sha256(native).hexdigest())
+                with asset.file.storage.open(asset.file.name, "rb") as saved:
+                    evidence = _native_witness(saved.read(), width, (plate.width / 2 + 38, plate.depth / 2 - 34))
+                for action in ("upload", "print"):
+                    with self.assertRaisesRegex(GcodeSubmissionError, "not been qualified"):
+                        submit(MagicMock(), self.owner, {"confirmed": True, "request_id": str(uuid.uuid4()),
+                               "source": "makervault", "action": action, "file_asset_id": str(asset.pk)})
+                print(f"Signed private Cura {width:g} nozzle saved {evidence['wall_bounds_mm']} at 0.20 mm layers.")
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
+    @patch("core.slicer_cura_preview_api._preview_on_worker")
+    @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, BED))
+    @patch("core.slicer_cura_preview_api._approved_nozzle")
+    def test_variant_jobs_do_not_fallback_when_selection_or_provenance_changes(self, approved, plate, worker):
+        recipe = dict(SELECTION, variant_path="variants/nozzle.inst.cfg",
+                      variant_quality_path="quality/tool.inst.cfg")
+        source = {"resource": recipe["variant_path"], "sha256": "b" * 64, "diameter_mm": .6,
+                  "tool_quality_resource": recipe["variant_quality_path"], "tool_quality_sha256": "c" * 64}
+        approved.return_value = source
+        attempt = self.client.post(JOBS, self.payload(cura_selection=recipe), content_type="application/json")
+        self.assertEqual(attempt.status_code, 400)
+        approved.assert_not_called()
+        for change in ("selector", "stored_digest", "diameter", "installer_digest"):
+            with self.subTest(change=change):
+                approved.return_value = source
+                job_id = self.create_and_start(cura_selection=recipe, source_receipt=RECEIPT)
+                job = SliceJob.objects.get(pk=job_id)
+                private = job.settings["cura_offline"]
+                if change == "selector":
+                    private["selection"]["variant_quality_path"] = "quality/wrong.inst.cfg"
+                elif change == "stored_digest":
+                    private["nozzle"]["sha256"] = "d" * 64
+                elif change == "diameter":
+                    job.nozzle_mm = "0.40"
+                else:
+                    approved.return_value = source | {"tool_quality_sha256": "d" * 64}
+                job.save(update_fields=["settings", "nozzle_mm"])
+                self.assertEqual(process_queued_job(job_id)["status"], "failed")
+                job.refresh_from_db()
+                self.assertIsNone(job.output_asset_id)
+        worker.assert_not_called()
 
     @staticmethod
     def volume(kind, x, y, *, depth=10, height=6, width=10, settings=None):

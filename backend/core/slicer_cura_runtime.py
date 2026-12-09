@@ -63,7 +63,7 @@ def cura_draft_runtime_available(job, cache):
 
 def admit_cura_job(job):
     """Call inside the same transaction that writes the job's queued state."""
-    from .slicer_cura_preview_api import _approved_plate
+    from .slicer_cura_preview_api import _approved_nozzle, _approved_plate
 
     gate = _locked_gate(job.engine_version)
     if gate.removal_token is not None:
@@ -75,8 +75,16 @@ def admit_cura_job(job):
             "The saved Cura version is unavailable or no longer qualified. "
             "Reinstall it or choose qualified profiles and create a new slice."
         ) from exc
-    if receipt != job.settings["cura_offline"]["receipt"]:
+    private = job.settings["cura_offline"]
+    if receipt != private["receipt"]:
         raise CuraRuntimeConflict("The installed Cura qualification changed; create a new slice.")
+    if "nozzle" in private:
+        try:
+            candidate = _approved_nozzle(private["selection"], receipt)
+        except (ValueError, OSError) as exc:
+            raise CuraRuntimeConflict("The saved Cura nozzle is no longer qualified. Choose its profiles again.") from exc
+        if candidate != private["nozzle"]:
+            raise CuraRuntimeConflict("The saved Cura nozzle recipe changed; create a new slice.")
 
 
 def begin_cura_removal(version, receipt):
