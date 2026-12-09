@@ -1243,3 +1243,21 @@ The larger mesh budget is bounded to 1,024 triangles per qualified
 cutter; the infill mesh, unqualified painted requests and overall
 request budget keep their existing limits. Printer upload and start
 remain disabled.
+
+#### Single-tool seam and support on additional signed profiles
+
+Cura 5.14.0 standalone painting now admits Anycubic Kobra, Snapmaker
+2.0 A250 and Creality K1 Max as well as the two Ender profiles. The
+native fixtures use Kobra PLA, A250 fast PLA and K1 Max Super Quality
+with Eryone PLA. They reverse a painted seam, compare manual and
+automatic support against a blocker on the actual overhang, and check
+that reversing the seam on a combined plate does not move the support
+paths. Layer-count checks reflect the signed 0.20, 0.24 and 0.12 mm
+recipes rather than requiring the Ender layer count on every printer.
+Owner-bound SliceJobs save and reopen the same paint recipe and native
+preview in the private Library.
+
+This does not qualify additional material or nozzle variants, painting
+with modifiers, or multi-model brushes on those printers. K1 Max is a
+separate signed machine and not a substitute for K1 or K2. No printer
+transfer or starting is enabled by this evidence.

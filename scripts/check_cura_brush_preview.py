@@ -12,6 +12,7 @@ from backend.core.slicer_cura_brush_regions import prepare_cura_brush_model
 from backend.core.slicer_native_support_paint import _fingerprint
 from backend.core.slicer_placed_stl import build_placed_stl
 from backend.core.slicer_preview import generated_preview
+from scripts.check_cura_positive_modifier import VOLUME_WITNESS_SELECTIONS
 from slicer_worker import combined_service, cura_preview_service as worker
 from slicer_worker.cura_placed_plate import signed_cura_plate
 from slicer_worker.cura_version_store import read_qualified_cura_version
@@ -20,6 +21,9 @@ VERSION = "5.14.0"
 MACHINES = ("creality_ender3", "creality_ender3v2neo")
 QUALITY = "quality/creality/base/base_global_super.inst.cfg"
 MATERIAL = "materials/eryone_pla.xml.fdm_material"
+CROSS_BRUSH_MACHINES = ("anycubic_kobra", "snapmaker2_A250", "creality_k1max")
+BRUSH_LAYER_HEIGHT_MM = {machine: .12 for machine in (*MACHINES, "creality_k1max")}
+BRUSH_LAYER_HEIGHT_MM.update(anycubic_kobra=.20, snapmaker2_A250=.24)
 POSITION = {"x_mm": -17, "y_mm": 17, "rotation_deg": 0, "scale_percent": 100}
 
 
@@ -66,8 +70,9 @@ def _encode(raw):
 
 def _preview(machine, receipt, plate, triangles, *, mode=None, by_slot=None, auto_supports=False, annotations=None):
     source = _stl(triangles)
+    quality, material = VOLUME_WITNESS_SELECTIONS[machine]
     wire = {"scope": worker.PLACED_SCOPE, "version": VERSION, "machine": machine,
-            "quality": QUALITY, "material": MATERIAL, "receipt": receipt}
+            "quality": quality, "material": material, "receipt": receipt}
     if mode is None and annotations is None:
         model = build_placed_stl([(POSITION, source)], bed_width=plate.width, bed_depth=plate.depth)
     else:
@@ -95,12 +100,12 @@ def _preview(machine, receipt, plate, triangles, *, mode=None, by_slot=None, aut
     return preview
 
 
-def _seam_starts(preview, center):
+def _seam_starts(preview, center, minimum):
     starts = {}
     for row in preview["segments"]:
         if row[5] == "WALL-OUTER":
             starts.setdefault(row[4], (row[0], row[1]))
-    assert len(starts) > 60
+    assert len(starts) > minimum, (len(starts), minimum)
     assert all(abs(x - center[0]) > 8 and abs(y - center[1]) > 8 for x, y in starts.values()), starts
     return Counter("right" if x > center[0] else "left" for x, _ in starts.values())
 
@@ -110,8 +115,10 @@ def _verify_seam(machine, receipt, plate, center):
     first = _preview(machine, receipt, plate, cube, mode="seam", by_slot={0: (4, 5, 10, 11), 1: (6, 7, 8, 9)})
     second = _preview(machine, receipt, plate, cube, mode="seam", by_slot={0: (6, 7, 8, 9), 1: (4, 5, 10, 11)})
     baseline = _preview(machine, receipt, plate, cube)
-    off, nearer, farther = (_seam_starts(preview, center) for preview in (baseline, first, second))
-    assert off["right"] > 0.85 * off.total(), off
+    minimum = int(7.3 / BRUSH_LAYER_HEIGHT_MM[machine])
+    off, nearer, farther = (_seam_starts(preview, center, minimum) for preview in (baseline, first, second))
+    if machine in MACHINES:
+        assert off["right"] > 0.85 * off.total(), off
     assert nearer["left"] > 0.85 * nearer.total(), nearer
     assert farther["right"] > 0.85 * farther.total(), farther
     for feature in ("WALL-OUTER", "WALL-INNER", "SKIN"):
@@ -180,7 +187,8 @@ def _verify_combined(machine, receipt, plate, center):
             for row in run["segments"]:
                 if row[5] == "WALL-OUTER":
                     starts.setdefault(row[4], row[0])
-            assert len(starts) > 85
+            minimum = int(10.3 / BRUSH_LAYER_HEIGHT_MM[machine])
+            assert len(starts) > minimum, (len(starts), minimum)
             counts.append((sum(x < center[0] - 8 for x in starts.values()), len(starts)))
             for feature in ("WALL-OUTER", "WALL-INNER", "SKIN"):
                 assert run["feature_counts"][feature] == baseline["feature_counts"][feature]
@@ -192,6 +200,7 @@ def _verify_combined(machine, receipt, plate, center):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--store", type=Path, required=True)
+    parser.add_argument("--cross-brand", action="store_true", help="test only the additional signed printers")
     args = parser.parse_args()
     if args.store.name != "cura-versions":
         parser.error("The store must be the cura-versions directory")
@@ -201,7 +210,7 @@ def main():
     result = {}
     with (patch.object(combined_service, "INSTALLER_UID", os.geteuid()),
           patch.object(worker, "ENGINE_STORE", args.store.parent)):
-        for machine in MACHINES:
+        for machine in CROSS_BRUSH_MACHINES if args.cross_brand else MACHINES:
             plate = signed_cura_plate(runtime, VERSION, machine, receipt=receipt)
             assert plate.brush_qualified and plate.tools == 1 and not plate.centre_origin
             center = (plate.width / 2 + POSITION["x_mm"], plate.depth / 2 + POSITION["y_mm"])

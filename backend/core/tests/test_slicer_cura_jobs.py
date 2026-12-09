@@ -753,11 +753,25 @@ class CuraJobTests(TestCase):
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_combined_brush_job_and_library_reopen(self):
-        from core.slicer_preview import generated_preview
-        from scripts.check_cura_brush_preview import POSITION
+        from scripts.check_cura_brush_preview import MACHINES
 
-        for machine in ("creality_ender3", "creality_ender3v2neo"):
-            recipe = dict(SELECTION, machine=machine)
+        self._assert_signed_combined_brush_library(MACHINES)
+
+    @tag("signed_cura_cross_brand_paint")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_cross_brand_brush_job_and_library_reopen(self):
+        from scripts.check_cura_brush_preview import CROSS_BRUSH_MACHINES
+
+        self._assert_signed_combined_brush_library(CROSS_BRUSH_MACHINES)
+
+    def _assert_signed_combined_brush_library(self, machines):
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_brush_preview import BRUSH_LAYER_HEIGHT_MM, POSITION
+        from scripts.check_cura_positive_modifier import VOLUME_WITNESS_SELECTIONS
+
+        for machine in machines:
+            quality, material = VOLUME_WITNESS_SELECTIONS[machine]
+            recipe = dict(SELECTION, machine=machine, quality=quality, material=material)
             with self.subTest(machine=machine), native_transport(recipe) as (receipt, plate, _output):
                 counts = {}
                 support_paths = {}
@@ -784,7 +798,7 @@ class CuraJobTests(TestCase):
                             starts.setdefault(segment[4], segment[0])
                         elif segment[5] == "SUPPORT":
                             support_paths[label].append(tuple(segment))
-                    self.assertGreater(len(starts), 85)
+                    self.assertGreater(len(starts), int(10.3 / BRUSH_LAYER_HEIGHT_MM[machine]))
                     threshold = plate.width / 2 + POSITION["x_mm"] - 8
                     counts[label] = sum(x < threshold for x in starts.values()) / len(starts)
                 self.assertGreater(counts["left"], 0.85)
@@ -793,6 +807,8 @@ class CuraJobTests(TestCase):
                 self.assertGreater(len(support_paths["left"]), 100)
                 self.assertEqual(sorted(support_paths["left"]), sorted(support_paths["right"]))
                 self.assertEqual(support_paths["blocked"], [])
+                print(f"Signed Cura paint {machine}: {counts}; support moves "
+                      f"{len(support_paths['left'])} left / {len(support_paths['right'])} right / 0 blocked")
 
     @patch("core.slicer_cura_preview_api._approved_plate")
     @patch("core.slicer_cura_preview_api._preview_on_worker")

@@ -296,10 +296,11 @@ const cacheDir = await mkdtemp(join(tmpdir(), "mv-cura-vite-"));
 async function exerciseLive(browser, origin, mobile) {
   const viewport = mobile ? {width: 390, height: 844} : {width: 1440, height: 900};
   const context = await browser.newContext({viewport, isMobile: mobile, hasTouch: mobile, serviceWorkers: "block"});
+  let page;
   try {
     await context.addCookies(Object.entries(live.cookies).map(([name, value]) => ({name, value, url: origin, httpOnly: name === live.sessionCookie})));
     await context.addInitScript(draftId => { window.curaLiveFixture = {draftId}; }, live.draftId);
-    const page = await context.newPage();
+    page = await context.newPage();
     page.setDefaultTimeout(30_000);
     const errors = [];
     const attemptedPrinterRoutes = [];
@@ -352,7 +353,13 @@ async function exerciseLive(browser, origin, mobile) {
     assert.deepEqual(errors, []);
     console.log(`Passed ${mobile ? "mobile" : "desktop"} Cura Workbench to signed worker and private Library`);
   } finally {
-    await context.close();
+    try {
+      // Archive import can leave an authenticated media handler in flight
+      // after assertions pass. Drain it before disposing its API response.
+      await page?.unrouteAll({behavior: "wait"});
+    } finally {
+      await context.close();
+    }
   }
 }
 
