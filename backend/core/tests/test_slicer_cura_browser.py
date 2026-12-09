@@ -79,6 +79,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
     def test_mobile_signed_nozzle(self):
         self.round_trip(mobile=True, nozzle=.6, nozzle_pair=True)
 
+    def test_mobile_signed_nozzle_support(self):
+        self.round_trip(mobile=True, nozzle=.6, nozzle_support=True)
+
     def test_desktop_batch(self):
         self.round_trip(mobile=False, batch=True)
 
@@ -95,7 +98,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
         self.round_trip(mobile=False, painted=3)
 
     @patch.dict(os.environ, ENABLE)
-    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None, nozzle_pair=False, nozzle_seam=False):
+    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None, nozzle_pair=False, nozzle_seam=False, nozzle_support=False):
         with TemporaryDirectory(prefix="mv-cura-browser-media-") as media, override_settings(MEDIA_ROOT=media, MEDIA_URL="/media/"):
             User = get_user_model()
             owner = User.objects.create_superuser(username="live-cura-owner")
@@ -113,11 +116,11 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
                               variant_path=variant, variant_quality_path=tool_quality)
                 raw, name = _cube_fixture(), "nozzle-cube.stl"
-            if painted or nozzle_seam:
+            if painted or nozzle_seam or nozzle_support:
                 from core.slicer_paint_assets import store_paint
-                from scripts.check_cura_brush_preview import _brush, _cube, _stl
+                from scripts.check_cura_brush_preview import _brush, _cantilever, _cube, _stl
 
-                triangles = _cube()
+                triangles = _cantilever() if nozzle_support else _cube()
                 raw, name = _stl(triangles), "painted-cube.stl"
             asset = FileAsset(owner=owner, name=name, category="mesh", metadata={"extension": ".stl", "original_name": name})
             asset.file.save(asset.name, ContentFile(raw))
@@ -127,7 +130,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 for x in ((-45, 0, 45) if painted == 3 else (-45, 45))
             ]
             if nozzle is not None:
-                positions = ((-44, -25), (47, 31)) if nozzle_pair else ((38, -34),)
+                positions = ((-44, -25), (47, 31)) if nozzle_pair else ((10, 10),) if nozzle_support else ((38, -34),)
                 parts = [dict(parts[i], x_mm=x, y_mm=y, rotation_deg=0) for i, (x, y) in enumerate(positions)]
             intent = {}
             if nozzle_seam:
@@ -135,6 +138,11 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                     "seam_paint": _brush(triangles, {0: (4, 5, 10, 11), 1: (6, 7, 8, 9)}),
                 }).pk)
                 intent = {"brush": {"mode": "seam", "auto_supports": False}}
+            if nozzle_support:
+                parts[0]["paint_asset_id"] = str(store_paint(owner, asset.pk, {
+                    "support_paint": _brush(triangles, {0: (12, 13)}),
+                }).pk)
+                intent = {"brush": {"mode": "support", "auto_supports": False}}
             if painted:
                 left = {0: (4, 5, 10, 11), 1: (6, 7, 8, 9)}
                 for index, row in enumerate(parts):
@@ -155,7 +163,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             self.assertEqual(b"".join(media_path.streaming_content), raw)
             scenario = "mobile" if mobile else "desktop"
             if nozzle is not None:
-                scenario += "-nozzle"
+                scenario += "-nozzle-support" if nozzle_support else "-nozzle"
             elif archive:
                 scenario += "-archive"
             elif painted:
@@ -286,9 +294,16 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         self.assertEqual(job.settings["cura_offline"]["scope"], "cura-offline-nozzle-seam-job-v1")
                         starts = _seam_starts(generated_preview(downloaded.decode()), (155.5, 83.5), minimum=40)
                         self.assertGreaterEqual(starts["left"], 48)
-                    for part in parts:
-                        _native_witness(downloaded, nozzle, (117.5 + part["x_mm"], 117.5 + part["y_mm"]),
-                                        pair=nozzle_pair)
+                    if nozzle_support:
+                        from scripts.check_cura_nozzle_support_paint import verify_support_paths
+
+                        self.assertEqual(job.output_asset.metadata["cura_brush_recipe"], intent["brush"])
+                        self.assertEqual(job.settings["cura_offline"]["scope"], "cura-offline-nozzle-support-job-v1")
+                        verify_support_paths(downloaded, nozzle, True)
+                    else:
+                        for part in parts:
+                            _native_witness(downloaded, nozzle, (117.5 + part["x_mm"], 117.5 + part["y_mm"]),
+                                            pair=nozzle_pair)
                 if native_output is None:
                     self.assertTrue(downloaded.lstrip().startswith(b"; thumbnail begin"))
                     prefix = downloaded[:downloaded.index(b";FLAVOR:Marlin")]

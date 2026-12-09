@@ -15,12 +15,12 @@ from .models import FileAsset
 from .slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_RESPONSE_BYTES,
     BRUSH_PLACED_SCOPE, COLOUR_INFILL_UNQUALIFIED, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
-    CURA_NEGATIVE_CUTTER_SHAPES, MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, NOZZLE_PLACED_SCOPE, NOZZLE_SEAM_SCOPE, PLACED_SCOPE,
+    CURA_NEGATIVE_CUTTER_SHAPES, MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, NOZZLE_PLACED_SCOPE, NOZZLE_BRUSH_SCOPES, PLACED_SCOPE,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
     PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, infill_brush_qualified, preview_machine, preview_selection, preview_tower_position,
     MAX_CURA_NOZZLE_MODELS, MAX_NOZZLE_OPTIONS, NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS,
-    preview_nozzle_provenance, preview_nozzle_recipe, preview_nozzle_selection, validate_nozzle_seam_intent,
+    preview_nozzle_provenance, preview_nozzle_recipe, preview_nozzle_selection, validate_nozzle_brush_intent,
 )
 from .slicer_engine_installer_client import installer_request
 from .slicer_execution import _read_owned_file, approved_worker_image
@@ -484,9 +484,9 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     if nozzle:
         selection = preview_nozzle_recipe(selection)
         if not placed or not 1 <= len(raw) <= MAX_CURA_NOZZLE_MODELS or cutters or infill is not None:
-            raise ValueError("Choose up to two plain models or one with seam paint for the signed Cura nozzle.")
+            raise ValueError("Choose up to two plain models or one with seam or support paint for the signed Cura nozzle.")
         if brush is not None:
-            validate_nozzle_seam_intent({"mode": brush[2], "auto_supports": brush[3]}, len(raw))
+            validate_nozzle_brush_intent({"mode": brush[2], "auto_supports": brush[3]}, len(raw))
         preview_nozzle_provenance(selection, expected_nozzle)
     elif expected_nozzle is not None:
         raise ValueError("Missing signed Cura nozzle recipe.")
@@ -519,7 +519,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
                               or (brush_infill and (brush[2] not in INFILL_BRUSH_SCOPES
                                                     or (brush[2] == "seam" and brush[3])))):
         raise ValueError("This Cura brush and modifier combination is not qualified.")
-    scope = (NOZZLE_SEAM_SCOPE if nozzle and brush is not None else NOZZLE_PLACED_SCOPE if nozzle else COLOUR_PAIR_PLACED_SCOPE if colour_pair else MULTI_MODEL_BRUSH_SCOPE if multi_brush else SEAM_MIXED_PLACED_SCOPE if brush_infill and cutters
+    scope = (NOZZLE_BRUSH_SCOPES[brush[2]] if nozzle and brush is not None else NOZZLE_PLACED_SCOPE if nozzle else COLOUR_PAIR_PLACED_SCOPE if colour_pair else MULTI_MODEL_BRUSH_SCOPE if multi_brush else SEAM_MIXED_PLACED_SCOPE if brush_infill and cutters
              else SEAM_CUTTER_PLACED_SCOPE if brush is not None and cutters
              else INFILL_BRUSH_SCOPES[brush[2]] if brush_infill
              else COLOUR_PLACED_SCOPE if colour else BRUSH_PLACED_SCOPE if brush is not None
@@ -583,7 +583,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             raise CuraPlateRejected("Move the Cura prime tower clear of models and excluded bed edges.")
         if placed and isinstance(data, dict) and data.get("reason") == "cura-plate-placement":
             if nozzle:
-                raise CuraPlateRejected("Move the model and its Cura skirt clear of the bed edges and exclusion zones.")
+                raise CuraPlateRejected("Move the model, Cura skirt and any supports clear of the bed edges and exclusion zones.")
             raise CuraPlateRejected("Move the models within Cura’s signed build volume and away from excluded bed edges.")
         raise ValueError("The worker could not build this Cura preview.")
     if (not isinstance(data, dict) or data.get("scope") != scope
@@ -775,7 +775,7 @@ def cura_slice_preview(request):
                     or not 1 <= len(values["plate_objects"]) <= MAX_CURA_NOZZLE_MODELS):
                 raise ValueError("The signed Cura nozzle preview requires up to two prepared models and its exact source.")
             if "brush" in values:
-                validate_nozzle_seam_intent(values["brush"], len(values["plate_objects"]))
+                validate_nozzle_brush_intent(values["brush"], len(values["plate_objects"]))
             selection = preview_nozzle_recipe({key: values[key] for key in NOZZLE_RECIPE_FIELDS})
         asset_id = uuid.UUID(values["asset_id"]) if "asset_id" in values else None
         colour = "material_2" in values and "brush" in values

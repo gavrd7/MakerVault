@@ -308,16 +308,17 @@ def audit_cura_prepared_nozzle(path, plate, line_width, model_bounds):
 
     def observe(tool, start, end, _z, feature, _flow):
         nonlocal moves
-        if feature != b"SKIRT":
+        skirt = feature == b"SKIRT"
+        if not skirt and not (feature == b"SUPPORT" or feature.startswith(b"SUPPORT-")):
             return
         if tool != 0:
-            raise WorkerError("Unexpected Cura skirt tool for the signed nozzle.")
+            raise WorkerError("Unexpected Cura skirt or support tool for the signed nozzle.")
         points = (start[0] + ox, start[1] + oy), (end[0] + ox, end[1] + oy)
         if (any(not (margin <= x <= plate.width - margin and margin <= y <= plate.depth - margin)
                 for x, y in points)
                 or any(_segment_intersects_rect(*points, rect) for rect in exclusions)):
-            raise CuraPlacementError("Move the model so its signed Cura skirt clears the bed edge and exclusion zones.")
-        moves += 1
+            raise CuraPlacementError("Move the model so its signed Cura skirt and supports clear the bed edge and exclusion zones.")
+        moves += int(skirt)
 
     report = inspect_cura_gcode_tools(path, _observe_flow=observe, _observe_object_wall=wall)
     if moves < 3:

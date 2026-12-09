@@ -75,6 +75,20 @@ class CuraToolpathAuditTests(unittest.TestCase):
                 self.file.write_bytes(invalid)
                 audit_cura_prepared_nozzle(self.file, plate, .6, boxes)
 
+    def test_signed_nozzle_support_beads_stay_inside_the_signed_bed(self):
+        plate = CuraPlate(50, 50, 50, False, ((0, 0, 50, 3),))
+        prefix = (b"G90\nM83\n;TYPE:SKIRT\nG0 X5 Y5\nG1 X24 E1\nG1 Y24 E1\nG1 X5 E1\n"
+                  b";MESH:input\n;TYPE:WALL-OUTER\nG0 X8 Y8\nG1 X15 E1\nG1 Y15 E1\nG1 X8 E1\n")
+        bounds = ((7, 7, 16, 16),)
+        for feature in (b"SUPPORT", b"SUPPORT-INTERFACE"):
+            native = prefix + b";TYPE:" + feature + b"\nG0 X1 Y9\nG1 X20 E1\n"
+            self.file.write_bytes(native)
+            self.assertEqual(audit_cura_prepared_nozzle(self.file, plate, .6, bounds), [3])
+            for start in (b"X0 Y9", b"X1 Y3.1"):
+                with self.subTest(feature=feature, start=start), self.assertRaises(CuraPlacementError):
+                    self.file.write_bytes(native.replace(b"X1 Y9", start))
+                    audit_cura_prepared_nozzle(self.file, plate, .6, bounds)
+
     def test_comment_is_not_a_tool_command(self):
         result = self._inspect(
             b"; T1\nG0 X1 Y0\nG1 X2 Y0 E1 ;T1\nM104 T1 S210\n"

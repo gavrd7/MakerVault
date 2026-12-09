@@ -1325,12 +1325,13 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         curaRecipe.material === curaRecipe.material_2 &&
         (!curaTower?.enabled || curaRecipe.bed.colour_support_tower))));
 
-    const nozzleSeam = seamOnly && curaQueuedBrush && activeCuraSingleBrushes[0] === "seam";
+    const nozzleBrush = curaQueuedBrush && activeCuraSingleBrushes.length === 1;
+    const nozzleSupport = nozzleBrush && activeCuraSingleBrushes[0] === "support";
     const nozzleBlocked = !!curaRecipe?.nozzle && (!plateObjects.length || plateObjects.length > MAX_CURA_NOZZLE_MODELS || !!curaVolumes.length ||
-      !!curaTower?.enabled || !!curaAutoSupports[plateId] || plateObjects.some(item =>
-        (!nozzleSeam && (item.paint_asset_id || hasCuraAnnotation(item, "seam_paint"))) ||
+      !!curaTower?.enabled || (!!curaAutoSupports[plateId] && !nozzleSupport) || plateObjects.some(item =>
+        (!nozzleBrush && (item.paint_asset_id || hasCuraAnnotation(item, "seam_paint") || hasCuraAnnotation(item, "support_paint"))) ||
         item.modifier_volumes?.length || Object.keys(item.process_overrides || {}).length || Number(item.z_mm || 0) !== 0 ||
-        ["support_paint", "colour_paint", "fuzzy_skin_paint", "variable_layer_profile"]
+        ["colour_paint", "fuzzy_skin_paint", "variable_layer_profile"]
           .some(key => hasCuraAnnotation(item, key))));
     const curaQueuedSlice = !!curaRecipe?.bed.offline_queue_available && !nozzleBlocked &&
       curaVolumesFitScope && (!curaTower?.enabled || curaRecipe.bed.tools === 2) &&
@@ -1349,7 +1350,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     const {curaVolumesFitScope, curaNegativeVolumes: negativeVolumes, curaInfillVolume: infillVolume,
       curaBrushInfill, curaSeamCutters, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked} = curaPlateAdmission(plateObjects, volumes, curaTower, plate.id);
     if (nozzleBlocked) {
-      throw new Error("This signed Cura nozzle is qualified for two plain models or one with seam paint, without modifiers or added supports. Choose the default profile to keep those edits.");
+      throw new Error("This signed Cura nozzle is qualified for two plain models or one with either seam or support paint, without modifiers. Choose the default profile to keep those edits.");
     }
     if (!plateObjects.length || plateObjects.length > 12) {
       throw new Error("Cura preview supports one to twelve saved STL models on the active plate.");

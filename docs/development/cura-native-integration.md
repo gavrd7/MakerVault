@@ -1391,5 +1391,17 @@ control retained 50 right-hand starts. The variants kept their source
 receipt and selector digests, 0.20 mm layers, native widths and skirt
 placement. Workbench saves and reopens the exact signed nozzle and brush
 recipe; support, fuzzy and colour paint and modifier compositions are
-not admitted through this seam scope. No printer submission or hardware
-qualification is granted.
+not admitted through this seam scope.
+
+A separate support-paint scope on the same signed recipe handles one model
+with either an enforcer or a blocker and the existing automatic-support
+switch. On a prepared cantilever, paint-only enforcement reproduced the
+same native supports as the automatic control. Painting a blocker on the
+overhang returned identical bytes to the supports-off slice. Positive-E
+support tracks were confined beneath the overhang at 2.00/3.00 mm pitch
+and measured 0.40/0.60 mm equivalent width; the support roof retained
+four 0.20 mm layers. Model walls, thickness and the signed skirt remained
+intact. The worker also checks support deposition and the skirt against
+the signed bed edges and exclusion areas. This does not qualify a combined
+seam-and-support atlas, other paint types, modifiers or physical printing.
+No printer submission or hardware qualification is granted.

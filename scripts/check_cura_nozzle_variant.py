@@ -140,7 +140,7 @@ def _slice(store, receipt, index, plate, mesh, expected_width, **selectors):
             "source_receipt_sha256": receipt, "profile_sources": sources, "surfaces": surfaces}
 
 
-def _auxiliary_paths(output, width, adhesion, supported):
+def _auxiliary_paths(output, width, adhesion, supported, *, support_only=False):
     """Measure the material actually laid down, not travels or setting echoes."""
     tracks = defaultdict(list)
 
@@ -194,6 +194,8 @@ def _auxiliary_paths(output, width, adhesion, supported):
     else:
         _require(not tracks[b"SUPPORT"] and not tracks[b"SUPPORT-INTERFACE"], "Supports-off emitted supports.")
         report["support"] = {"paths": 0}
+    if support_only:
+        return report
     skirt = tracks[b"SKIRT"]  # Cura labels both skirt and brim with this type.
     if adhesion == "none":
         # Signed normal supports explicitly retain their own brim even

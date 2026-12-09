@@ -554,6 +554,55 @@ class CuraJobTests(TestCase):
     def test_real_signed_queue_and_library_over_authenticated_loopback_http(self):
         self.native_roundtrip(SELECTION)
 
+    @tag("signed_cura_nozzle_support")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_signed_nozzle_support_paint_enforces_blocks_and_reopens_privately(self):
+        from core.slicer_paint_assets import store_paint
+        from scripts.check_cura_brush_preview import _brush, _cantilever, _stl
+        from scripts.check_cura_nozzle_support_paint import verify_support_paths
+        from scripts.check_cura_nozzle_variant import (
+            QUALITY, MATERIAL, STOCK_VARIANT, STOCK_VARIANT_QUALITY, VARIANT, VARIANT_QUALITY,
+        )
+
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL)
+        triangles = _cantilever()
+        self.raw = _stl(triangles)
+        part = self.make_asset(self.owner, "signed-nozzle-support.stl")
+        completed = []
+        with native_transport(recipe) as (receipt, _plate, native_output):
+            for width, variant, tool_quality in ((.4, STOCK_VARIANT, STOCK_VARIANT_QUALITY),
+                                                 (.6, VARIANT, VARIANT_QUALITY)):
+                selection = dict(recipe, variant_path=variant, variant_quality_path=tool_quality)
+                for auto, enabled in ((False, True), (True, False)):
+                    asset = store_paint(self.owner, part.pk, {
+                        "support_paint": _brush(triangles, {int(auto): (12, 13)}),
+                    })
+                    item = dict(self.item(part, 10), y_mm=10, paint_asset_id=str(asset.pk))
+                    brush = {"mode": "support", "auto_supports": auto}
+                    request = dict(selection, source_receipt=receipt, brush=brush, plate_objects=[item])
+                    result = self.client.post("/api/printing/slicer/cura-preview/", request, content_type="application/json")
+                    self.assertEqual(result.status_code, 200, result.content[:400])
+                    result = result.json()["preview"]
+                    self.assertEqual(result["cura_brush_modes"], ["support"])
+                    if enabled:
+                        self.assertGreater(result["feature_counts"].get("SUPPORT", 0), 100)
+                    else:
+                        self.assertEqual(result["feature_counts"].get("SUPPORT", 0), 0)
+                    job = self.create_and_start(cura_selection=selection, source_receipt=receipt,
+                                                plate_objects=[item], brush=brush)
+                    self.assertEqual(process_queued_job(job)["status"], "completed")
+                    completed.append((job, width, brush, enabled, native_output[-1]))
+        for job, width, brush, enabled, native in completed:
+            self.assertEqual(SliceJob.objects.get(pk=job).settings["cura_offline"]["scope"],
+                             "cura-offline-nozzle-support-job-v1")
+            asset = self.assert_library_roundtrip(job)
+            self.assertEqual(asset.metadata["cura_brush_recipe"], brush)
+            self.assertEqual(asset.metadata["cura_native_gcode_sha256"], hashlib.sha256(native).hexdigest())
+            with asset.file.storage.open(asset.file.name, "rb") as saved:
+                evidence = verify_support_paths(saved.read(), width, enabled)
+            print(f"Signed Cura {width:g} nozzle support paint reopened: {evidence['support']}")
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
     @tag("signed_cura_nozzle_seam")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_signed_nozzle_seam_paint_previews_and_reopens_privately(self):
@@ -592,7 +641,7 @@ class CuraJobTests(TestCase):
                 self.assertEqual(process_queued_job(job_id)["status"], "completed")
                 cases.append((job_id, width, output[-1]))
             for changed in (
-                {"brush": {"mode": "support", "auto_supports": False}},
+                {"brush": {"mode": "seam+support", "auto_supports": False}},
                 {"brush": {"mode": "seam", "auto_supports": True}},
                 {"plate_objects": [body, dict(self.item(cube, -42), y_mm=12)]},
                 {"plate_volumes": [self.volume("negative", 38, -34)]},
@@ -682,7 +731,7 @@ class CuraJobTests(TestCase):
                 (dict(request, source_receipt="0" * 64), 422),
                 (dict(request, plate_objects=[self.item(self.other_asset, 0)]), 422),
                 (dict(request, plate_objects=[self.item(cube, -40), self.item(cube, 0), self.item(cube, 32)]), 400),
-                (dict(request, brush={"mode": "support", "auto_supports": False}), 400),
+                (dict(request, brush={"mode": "seam+support", "auto_supports": False}), 400),
             ):
                 self.assertEqual(self.client.post(preview_url, bad, content_type="application/json").status_code,
                                  expected)
