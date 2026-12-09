@@ -37,6 +37,8 @@ export function checkedCuraNozzleOptions(reply, recipe, receipt) {
   const seen = new Set();
   for (const value of [...reply.nozzle_options, ...(reply.catalogue_nozzle_options || [])]) {
     if (!value || !OPTION_KEYS.every(key => typeof value[key] === "string" && value[key].length > 0) ||
+        ("variant_name" in value && (typeof value.variant_name !== "string" ||
+          !value.variant_name.trim() || value.variant_name.length > 200 || /[\u0000-\u001f\u007f]/u.test(value.variant_name))) ||
         value.nozzle?.resource !== value.variant_path ||
         value.nozzle?.tool_quality_resource !== value.variant_quality_path ||
         !sameCuraNozzle(value.nozzle, value.nozzle) || value.nozzle.diameter_mm < .1 ||
@@ -51,4 +53,10 @@ export function checkedCuraNozzleOptions(reply, recipe, receipt) {
 export function exactSavedCuraNozzle(saved, options) {
   return options.find(item => OPTION_KEYS.every(key => item[key] === saved.selection[key]) &&
     sameCuraNozzle(item.nozzle, saved.nozzle))?.nozzle;
+}
+
+export function curaNozzleLabel(option, matchingOptions) {
+  const diameter = option.nozzle.diameter_mm;
+  return (matchingOptions.some(other => other.variant_path !== option.variant_path &&
+    other.nozzle.diameter_mm === diameter) && option.variant_name) || `${diameter} mm`;
 }

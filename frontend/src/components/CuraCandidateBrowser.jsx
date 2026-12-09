@@ -1,6 +1,6 @@
 import React, {useCallback, useEffect, useRef, useState} from "react";
 import {apiFetch} from "../api";
-import {checkedCuraNozzleOptions, curaNozzleFields, curaNozzleOptionsPath, curaNozzleRequest} from "./slicerCuraNozzle";
+import {checkedCuraNozzleOptions, curaNozzleLabel, curaNozzleFields, curaNozzleOptionsPath, curaNozzleRequest} from "./slicerCuraNozzle";
 import {chooseCuraVersion, retainCuraMachineProfiles} from "./curaVersionSelection";
 
 const BASE = "/api/printing/slicer/official-cura-profiles/";
@@ -49,6 +49,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
     && (!dual || material2?.version === version);
   const currentOptions = nozzleOptions?.key === nozzleKey ? nozzleOptions.choices : [];
   const catalogueOptions = nozzleOptions?.key === nozzleKey ? (nozzleOptions.catalogue || []) : [];
+  const nozzleLabel = option => curaNozzleLabel(option, [...currentOptions, ...catalogueOptions]);
   const selectedNozzlePath = nozzleChoice?.key === nozzleKey ? nozzleChoice.path : "";
   const chosenNozzle = currentOptions.find(item => item.variant_path === selectedNozzlePath);
   const nozzleUnavailable = !!selectedNozzlePath && !chosenNozzle;
@@ -349,7 +350,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
               : " No explicit signed nozzle and tool-quality matches were found for these profiles."}</small>)}
         </div>}
         {catalogueOptions.length > 0 && <small role="status">
-          The Cura catalogue recognises {catalogueOptions.map(option => `${option.nozzle.diameter_mm} mm`).join(", ")}
+          The Cura catalogue recognises {catalogueOptions.map(nozzleLabel).join(", ")}
           {" for these profiles, but MakerVault cannot slice those options yet."}
         </small>}
         {(currentOptions.length > 0 || catalogueOptions.length > 0 || nozzleUnavailable) && <label>Signed Cura nozzle
@@ -358,10 +359,10 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
             <option value="">Use the existing default nozzle profile</option>
             {nozzleUnavailable && <option value={selectedNozzlePath} disabled>Selected nozzle is no longer verified</option>}
             {currentOptions.map(option => <option key={option.variant_path} value={option.variant_path}>
-              {option.nozzle.diameter_mm} mm
+              {nozzleLabel(option)}
             </option>)}
             {catalogueOptions.map(option => <option key={option.variant_path} value={option.variant_path} disabled>
-              {option.nozzle.diameter_mm} mm (catalogue only)
+              {nozzleLabel(option)} (catalogue only)
             </option>)}
           </select>
         </label>}

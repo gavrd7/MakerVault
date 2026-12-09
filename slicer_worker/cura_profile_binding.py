@@ -456,7 +456,7 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
         # alone (or a newer engine with identical XML) is never a grant.
         if (material != _GENERIC_PLA_175 or version != "5.14.0"
                 or not _matches_appimage(resources.parent, source_receipt, _CURA_514_SHA256)):
-            raise WorkerError("This signed Cura combination is not qualified under the plain-nozzle rules for this release.")
+            raise WorkerError("This signed Cura nozzle combination is not qualified under the plain-nozzle rules for this release.")
         if catalogue_options is None:
             catalogue_options = signed_nozzle_catalogue(resources.parent, version, machine_id, quality_path,
                                                          material, manifest=index)

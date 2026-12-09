@@ -24,7 +24,7 @@ def loopback(handler):
 
 
 @contextmanager
-def native_transport(recipe, *, manager_status=False):
+def native_transport(recipe, *, manager_status=False, catalogue_only=False):
     from core import slicer_engine_installer_client as installer
     from core.slicer_cura_preview_contract import PREVIEW_PATH
     from slicer_worker import combined_service, cura_preview_service as worker
@@ -35,7 +35,7 @@ def native_transport(recipe, *, manager_status=False):
     store = Path(os.environ["MAKERVAULT_CURA_TEST_STORE"])
     runtime, qualification = read_qualified_cura_version(store, recipe["version"])
     receipt = qualification["source_receipt_sha256"]
-    plate = signed_cura_plate(runtime, recipe["version"], recipe["machine"], receipt=receipt)
+    plate = None if catalogue_only else signed_cura_plate(runtime, recipe["version"], recipe["machine"], receipt=receipt)
     native_output = []
 
     class PreviewOnlyHandler(service.Handler):
@@ -45,7 +45,7 @@ def native_transport(recipe, *, manager_status=False):
             return self._json(404, {"error": "Not found."})
 
         def do_POST(self):
-            if self.path == PREVIEW_PATH:
+            if self.path == PREVIEW_PATH and not catalogue_only:
                 return super().do_POST()
             return self._json(404, {"error": "Not found."})
 

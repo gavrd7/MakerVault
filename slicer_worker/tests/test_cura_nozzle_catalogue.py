@@ -52,3 +52,38 @@ class CuraSignedNozzleCatalogueTests(TestCase):
             runtime, version, "sovol_sv06", "quality/artillery/artillery_global_standard.inst.cfg",
             "materials/generic_pla_175.xml.fdm_material",
         ), (), "A different printer family is not a match")
+
+    def test_material_bound_global_quality_keeps_distinct_authored_nozzles_catalogue_only(self):
+        store = Path(os.environ["MAKERVAULT_CURA_TEST_STORE"]).resolve()
+        version = "5.14.0"
+        runtime, record = read_qualified_cura_version(store, version)
+        receipt = record["source_receipt_sha256"]
+        machine = "dagoma_sigma_pro"
+        material = "materials/generic_pla_175.xml.fdm_material"
+        normal = "quality/dagoma/dagoma_sigma_pro_global_h0.2.inst.cfg"
+        fine = "quality/dagoma/dagoma_sigma_pro_global_h0.1.inst.cfg"
+        reply = read_installed_cura_profiles(store.parent, {
+            "engine": "cura", "action": "nozzle-options", "receipt": receipt,
+            "version": version, "machine": machine, "quality": normal, "material": material,
+        })
+        self.assertFalse(reply["options"])
+        self.assertEqual([(row["variant_name"], row["nozzle"]["diameter_mm"])
+                          for row in reply["catalogue_options"]],
+                         [("Brass 0.4mm", .4), ("Steel 0.4mm", .4),
+                          ("Brass 0.8mm", .8), ("Steel 0.8mm", .8)])
+        self.assertEqual([row["variant_name"] for row in signed_nozzle_catalogue(
+            runtime, version, machine, fine, material,
+        )], ["Brass 0.4mm", "Steel 0.4mm"])
+        self.assertEqual(signed_nozzle_catalogue(
+            runtime, version, machine, normal, "materials/generic_petg_175.xml.fdm_material",
+        ), ())
+        self.assertEqual(signed_nozzle_catalogue(
+            runtime, version, machine, normal.replace("sigma_pro_global", "sigma_pro_dual_global"), material,
+        ), ())
+        recipe = {field: reply["catalogue_options"][0][field] for field in ("variant_path", "variant_quality_path")}
+        from slicer_worker.runner import WorkerError
+        with self.assertRaisesRegex(WorkerError, "not an independent global profile"):
+            read_installed_cura_profiles(store.parent, {
+                "engine": "cura", "action": "nozzle-recipe", "receipt": receipt,
+                "version": version, "machine": machine, "quality": normal, "material": material, **recipe,
+            })

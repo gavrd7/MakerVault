@@ -83,7 +83,7 @@ def signed_nozzle_catalogue(runtime, version, machine, quality_path, material_pa
     quality_family = meta.get("quality_definition")
     if (global_quality["type"] != "quality" or not _ID.fullmatch(qtype or "")
             or qmeta.get("global_quality", "").lower() != "true"
-            or qmeta.get("variant") or qmeta.get("material") or "position" in qmeta
+            or qmeta.get("variant") or "position" in qmeta
             or qdef not in defs or qdef not in {machine, quality_family}):
         return ()
     raw_material = _read_signed(data, manifest, material_path, 512 * 1024)
@@ -97,6 +97,11 @@ def signed_nozzle_catalogue(runtime, version, machine, quality_path, material_pa
     if target is None or diameter is None or not math.isclose(target, diameter, rel_tol=0, abs_tol=.05):
         return ()
     identifiers = _material_ids(data, manifest, material_path, raw_material, material)
+    # Some native families (e.g. Dagoma) author the material on both the
+    # global and nozzle quality. A matching tool quality never cancels
+    # an incompatible declaration on its selected global quality.
+    if "material" in qmeta and qmeta["material"] not in identifiers:
+        return ()
     variant_defs = {machine, train}
     family = meta.get("variant_definition")
     if isinstance(family, str) and family in defs:
@@ -110,6 +115,7 @@ def signed_nozzle_catalogue(runtime, version, machine, quality_path, material_pa
         name = profile["name"]
         if (profile["type"] != "variant" or profile["definition"] not in variant_defs
                 or profile["metadata"].get("hardware_type") != "nozzle" or not 0 < len(name) <= 100
+                or not name.isprintable()
                 or "machine_nozzle_size" not in profile["values"]):
             continue
         value = _literal(profile["values"]["machine_nozzle_size"], "float")
@@ -149,7 +155,7 @@ def signed_nozzle_catalogue(runtime, version, machine, quality_path, material_pa
             continue
         path, nozzle = variant_picks[0]
         tool = picks[0]
-        matches.append({"variant_path": path, "variant_quality_path": tool, "nozzle": {
+        matches.append({"variant_path": path, "variant_quality_path": tool, "variant_name": name, "nozzle": {
             "resource": path, "sha256": manifest[path], "diameter_mm": nozzle,
             "tool_quality_resource": tool, "tool_quality_sha256": manifest[tool],
         }})

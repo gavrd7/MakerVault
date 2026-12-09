@@ -30,7 +30,7 @@ Upstream references:
 3. **Slicing adapter:** design an isolated CuraEngine runner using the proven CLI or official backend protocol, with a deterministic resolved setting stack, per-extruder context, ordered meshes, cancellation/timeouts, resource limits and generated G-code verification. Check start/end G-code provenance and unsafe post-processing; use the normal MakerVault save/send/library/thumbnail workflow.
 4. **Models and tools:** map model transforms/placement and multiple models; global, per-object and extruder settings; support blockers/enforcers and printable/infill modifiers; negative-volume alternatives; seam control; support control; fuzzy skin; adaptive layer heights; adhesion; multi-extruder/prime tower; compatible multi-material and tool assignment; bed types. Painting parity (colour, seam and support brushes) must be investigated individually; a Cura setting or plugin is not evidence of equivalent native per-triangle painting. No silent approximations or blanket false claims.
 5. **Artwork:** reuse the shared, provenance-checked MakerVault bed pipeline. Cura definitions may point to `platform` model meshes and `platform_texture` images in bundled `resources/meshes` and `resources/images`; confirm paths for each supported release. Reuse existing safe image/mesh inspection, caching, attribution and procedural MakerVault fallback. Support all official compatible manufacturers, not only UltiMaker. Never fetch an imported profile's URL.
-6. **UX and tests:** adopt the shared engine selector, profile search/import, editor, material/filament mapping, plate renderer, save/send flows and error reporting. Add unit tests for each native dialect/parser and capability; offline fixture-based profile/CLI tests; full matrix of CuraEngine versions vs profiles/features/printers; G-code structural checks; staging worker security and regression checks. Physical printer tests remain separate.
+6. **UX and tests:** adopt the shared engine selector, profile search/import, editor, material/filament mapping, plate renderer, save/send flows and error reporting. Add unit tests for each native dialect/parser and capability; offline fixture-based profile/CLI tests; representative native CuraEngine coverage for supported setting rules and feature interactions; G-code structural checks; staging worker security and regression checks. Physical printer tests remain separate.
 
 ## Feature translation matrix (hypotheses, not verified implementation)
 
@@ -1538,3 +1538,12 @@ discovering a nozzle cannot grant painting, support overrides or printer
 submission. Workbench resume still requires the original receipt, profile
 selectors and signed hashes. A newly signed release may expose the same
 catalogue without becoming executable under prior native evidence.
+
+Material-bound global qualities can be recognised too, provided the
+signed material matches both that global declaration and each matching tool
+quality. For example, Dagoma Sigma Pro's signed Generic PLA Normal quality
+lists Brass and Steel at both 0.4 and 0.8 mm, while its Fine quality lists
+only the two 0.4 mm nozzles. Their distinct authored names remain visible
+even when diameters coincide. These matches are catalogue-only; the
+plain executor still requires an independent global quality and no recipe,
+job or printer admission is inferred from recognition.

@@ -749,7 +749,12 @@ def cura_preview_nozzle_options(request):
             raise ValueError("Invalid installed Cura nozzle options.")
         seen = set()
         for choice in choices + recognized:
-            if not isinstance(choice, dict) or set(choice) != {"variant_path", "variant_quality_path", "nozzle"}:
+            required = {"variant_path", "variant_quality_path", "nozzle"}
+            if (not isinstance(choice, dict) or not required.issubset(choice)
+                    or choice.keys() - required - {"variant_name"}):
+                raise ValueError("Invalid installed Cura nozzle option.")
+            if "variant_name" in choice and (not isinstance(choice["variant_name"], str)
+                    or not 0 < len(choice["variant_name"]) <= 100 or not choice["variant_name"].isprintable()):
                 raise ValueError("Invalid installed Cura nozzle option.")
             selection = preview_nozzle_selection(choice["variant_path"], choice["variant_quality_path"])
             preview_nozzle_provenance(selection, choice["nozzle"])

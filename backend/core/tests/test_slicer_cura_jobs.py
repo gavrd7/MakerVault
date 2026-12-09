@@ -807,6 +807,29 @@ class CuraJobTests(TestCase):
 
     @tag("signed_cura_cross_brand_nozzles")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_material_bound_quality_catalogue_only_through_authenticated_app(self):
+        recipe = dict(SELECTION, machine="dagoma_sigma_pro",
+                      quality="quality/dagoma/dagoma_sigma_pro_global_h0.2.inst.cfg",
+                      material="materials/generic_pla_175.xml.fdm_material")
+        endpoint = "/api/printing/slicer/cura-preview/nozzles/"
+        with native_transport(recipe, catalogue_only=True) as (receipt, _plate, output):
+            source = dict(recipe, source_receipt=receipt)
+            response = self.client.post(endpoint, source, content_type="application/json")
+            self.assertEqual(response.status_code, 200, response.content[:400])
+            row = response.json()
+            self.assertEqual(row["source_receipt"], receipt)
+            self.assertFalse(row["nozzle_options"])
+            self.assertEqual([option["variant_name"] for option in row["catalogue_nozzle_options"]],
+                             ["Brass 0.4mm", "Steel 0.4mm", "Brass 0.8mm", "Steel 0.8mm"])
+            mismatched = self.client.post(endpoint, dict(source, material="materials/generic_petg_175.xml.fdm_material"),
+                                          content_type="application/json")
+            self.assertEqual(mismatched.status_code, 200, mismatched.content[:400])
+            self.assertFalse(mismatched.json()["catalogue_nozzle_options"])
+            self.assertFalse(output)
+        self.assertFalse(SliceJob.objects.exists())
+
+    @tag("signed_cura_cross_brand_nozzles")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_cross_brand_nozzle_discovery_preview_and_private_library(self):
         from scripts.check_cura_cross_brand_nozzles import POSES, PROFILES, witness
         from scripts.check_cura_nozzle_variant import MATERIAL, _cube_fixture
