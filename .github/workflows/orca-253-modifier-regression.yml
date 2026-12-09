@@ -11,7 +11,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   modifier-runtime:
@@ -43,12 +42,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p /tmp/mv-253-source
-          gh run download 46809657946 --repo gavrd7/MakerVault --name orcaslicer-2.5.3-reviewed-compatibility-candidate --dir /tmp/mv-253-source
-          mapfile -t files < <(find /tmp/mv-253-source -type f -name 'OrcaSlicer_Linux_V2.5.3.AppImage')
-          test "${#files[@]}" -eq 1
-          echo "ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b  ${files[0]}" | sha256sum --check -
-          python3 -m slicer_worker.stage_engines --engine orcaslicer 2.5.3 "${files[0]}" ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b --destination slicer-engine-assets
+          # Use the durable release, not the original expiring build artifact.
+          candidate=/tmp/orca-253-reviewed.AppImage
+          gh release download orcaslicer-2.5.3-mv1 --repo "$GITHUB_REPOSITORY" \
+            --pattern 'OrcaSlicer_Linux_V2.5.3_MakerVault.AppImage' \
+            --output "$candidate"
+          echo "ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b  $candidate" | sha256sum --check -
+          python3 -m slicer_worker.stage_engines --engine orcaslicer 2.5.3 "$candidate" ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b --destination slicer-engine-assets
           docker build -f slicer_worker/Dockerfile.bundle -t mv-orca-253-modifiers:ci .
           docker image inspect mv-orca-253-modifiers:ci >/dev/null
       - name: Require genuine modifier regional G-code effects
