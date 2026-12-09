@@ -70,6 +70,7 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
       ? {seamPosition: controls.seam_position} : {}),
     ...(["top", "topmost"].includes(controls?.ironing_type) && recipe.bed.object_walls === true
       ? {ironingType: controls.ironing_type} : {}),
+    ...(controls?.spiral_vase === true ? {spiralVase: true} : {}),
     ...(controls?.adaptive_layers === true ? {adaptiveLayers: true} : {}),
     ...(controls?.support_placement === "buildplate" ? {supportPlacement: "buildplate"} : {}),
     ...(controls?.support_structure === "tree" ? {supportStructure: "tree"} : {}),

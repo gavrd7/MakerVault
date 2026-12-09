@@ -19,6 +19,7 @@ from backend.core.slicer_cura_preview_contract import (
     dual_model_tools, preview_infill_density, preview_nozzle_provenance, preview_nozzle_selection, preview_selection, preview_tower_position,
 )
 
+from .cura_toolpath_audit import CuraSpiralPathError
 from .combined_service import WORKER_UID
 from .cura_placed_plate import CuraVolumePlacementError, CuraPlacementError, CuraTowerPlacementError
 from .cura_toolpath_audit import CuraTowerDepositionError
@@ -411,6 +412,8 @@ def serve_cura_preview(handler, slot):
         return handler._json(422, {"reason": "cura-tree-profile"})
     except CuraAdaptiveProfileError:
         return handler._json(422, {"reason": "cura-adaptive-profile"})
+    except CuraSpiralPathError:
+        return handler._json(422, {"reason": "cura-spiral-path"})
     except CuraPreviewOutputLimitError:
         return handler._json(422, {"reason": "cura-output-budget"})
     except CuraVolumePlacementError as exc:

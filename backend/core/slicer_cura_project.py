@@ -45,7 +45,7 @@ def project_recipe(value, plates):
     cleaned = {}
     for plate_id, entry in options.items():
         allowed = {
-            "tools", "swatches", "auto_supports", "prime_tower", "adhesion", "adaptive_layers",
+            "tools", "swatches", "auto_supports", "prime_tower", "adhesion", "adaptive_layers", "spiral_vase",
             "support_structure", "support_placement", "ironing_type", "seam_position",
             "sparse_infill_pattern", *CURA_EXTERIOR_SURFACE_OPTIONS, *CURA_PLATE_PROCESS_FIELDS,
         }
@@ -68,6 +68,8 @@ def project_recipe(value, plates):
         tower = entry.get("prime_tower")
         if "adhesion" in entry and ("variant_path" not in selection or entry["adhesion"] not in ("brim", "none", "raft")):
             raise ValueError("Invalid signed Cura project adhesion.")
+        if "spiral_vase" in entry and ("variant_path" not in selection or entry["spiral_vase"] is not True):
+            raise ValueError("Invalid signed Cura project Spiral vase choice.")
         if "adaptive_layers" in entry and ("variant_path" not in selection or type(entry["adaptive_layers"]) is not bool):
             raise ValueError("Invalid signed Cura project adaptive layers.")
         if "support_structure" in entry and (
@@ -101,6 +103,7 @@ def project_recipe(value, plates):
                              **({"ironing_type": ironing} if "ironing_type" in entry else {}),
                              **({"support_placement": placement} if "support_placement" in entry else {}),
                              **({"support_structure": entry["support_structure"]} if "support_structure" in entry else {}),
+                             **({"spiral_vase": True} if "spiral_vase" in entry else {}),
                              **({"adaptive_layers": entry["adaptive_layers"]} if "adaptive_layers" in entry else {}),
                              "auto_supports": entry.get("auto_supports", False),
                              **({"adhesion": entry["adhesion"]} if "adhesion" in entry else {}),

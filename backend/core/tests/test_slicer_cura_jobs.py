@@ -3545,6 +3545,78 @@ class CuraJobTests(TestCase):
                                   f"{len(supports)} support segments; infill witnesses {[round(v, 2) for v in infill]}")
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_signed_spiral_vase_draft_preview_queue_and_rejects_two_islands(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from scripts.check_cura_brush_preview import POSITION, _cube, _stl
+        from scripts.check_cura_nozzle_variant import (
+            QUALITY, MATERIAL, STOCK_VARIANT, STOCK_VARIANT_QUALITY,
+        )
+        from slicer_worker.cura_toolpath_audit import audit_cura_spiral_vase, CuraSpiralPathError
+
+        quality = dict(SELECTION, quality=QUALITY, material=MATERIAL)
+        recipe = dict(quality, variant_path=STOCK_VARIANT, variant_quality_path=STOCK_VARIANT_QUALITY)
+        faces = _cube()
+        self.raw = _stl(faces)
+        single = {**self.item(self.make_asset(self.owner, "vase-solid-cube.stl"), 0), **POSITION}
+        self.raw = _stl(faces + [[(x + 32, y, z) for x, y, z in face] for face in faces])
+        two = {**self.item(self.make_asset(self.owner, "vase-two-islands.stl"), 0), **POSITION}
+        base = {"adhesion": "skirt", "auto_supports": False}
+        spiral = dict(base, spiral_vase=True)
+        url = "/api/printing/slicer/cura-preview/"
+        with native_transport(quality) as (receipt, _plate, output):
+            def preview(model, controls):
+                return self.client.post(
+                    url, dict(recipe, source_receipt=receipt, plate_objects=[model], plate_controls=controls),
+                    content_type="application/json",
+                )
+
+            for rejected in (dict(spiral, auto_supports=True), dict(spiral, adaptive_layers=True),
+                             dict(spiral, adhesion="brim"), dict(spiral, spiral_vase=1)):
+                created = self.client.post(JOBS, self.payload(
+                    cura_selection=recipe, source_receipt=receipt, plate_objects=[single], plate_controls=rejected,
+                ), content_type="application/json")
+                self.assertEqual(created.status_code, 400, created.content)
+            self.assertFalse(SliceJob.objects.exists())
+            ordinary = preview(single, base)
+            self.assertEqual(ordinary.status_code, 200, ordinary.content[:400])
+            with TemporaryDirectory() as path:
+                plain_output = Path(path) / "plain.gcode"
+                plain_output.write_bytes(output[-1])
+                with self.assertRaises(CuraSpiralPathError):
+                    audit_cura_spiral_vase(plain_output, bottom_layers=4)
+            vase = preview(single, spiral)
+            self.assertEqual(vase.status_code, 200, vase.content[:400])
+            self.assertEqual(vase.json()["preview"]["cura_plate_controls"], spiral)
+            self.assertEqual(vase.json()["source_receipt"], receipt)
+            self.assertNotIn("gcode", vase.json())
+
+            job_id = self.create_and_start(cura_selection=recipe, source_receipt=receipt,
+                                           plate_objects=[single], plate_controls=spiral)
+            saved = SliceJob.objects.get(pk=job_id)
+            self.assertEqual(saved.settings["cura_offline"]["plate_controls"], spiral)
+            self.assertEqual(process_queued_job(job_id)["status"], "completed")
+            library = self.assert_library_roundtrip(job_id)
+            self.assertEqual(library.metadata["cura_plate_controls"], spiral)
+            self.assertEqual(library.metadata["cura_native_gcode_sha256"], hashlib.sha256(output[-1]).hexdigest())
+            with TemporaryDirectory() as path, library.file.storage.open(library.file.name, "rb") as stored:
+                artifact = Path(path) / "vase.gcode"
+                artifact.write_bytes(stored.read())
+                self.assertEqual(library.sha256, hashlib.sha256(artifact.read_bytes()).hexdigest())
+                audit_cura_spiral_vase(artifact, bottom_layers=4)
+
+            rejected = preview(two, spiral)
+            self.assertEqual(rejected.status_code, 422, rejected.content)
+            self.assertIn("continuous vase wall", rejected.json()["error"])
+            count = FileAsset.objects.filter(category="gcode").count()
+            rejected_job = self.create_and_start(cura_selection=recipe, source_receipt=receipt,
+                                                 plate_objects=[two], plate_controls=spiral)
+            self.assertEqual(process_queued_job(rejected_job)["status"], "failed")
+            self.assertIsNone(SliceJob.objects.get(pk=rejected_job).output_asset_id)
+            self.assertEqual(FileAsset.objects.filter(category="gcode").count(), count)
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_manual_support_and_negative_box_reopen_in_private_library(self):
         self._verify_signed_manual_support_cutters(explicit=False)
 

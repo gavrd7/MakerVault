@@ -58,6 +58,24 @@ class CuraToolpathAuditTests(unittest.TestCase):
             (0, (11., 0.), (11., 2.), .7, b"FILL", .15),
         ])
 
+    def test_spiral_vase_audit_distinguishes_rising_walls_from_planar_or_broken_paths(self):
+        from slicer_worker.cura_toolpath_audit import audit_cura_spiral_vase, CuraSpiralPathError
+
+        raw = (b"G90\nM83\n;LAYER:0\n;TYPE:SKIN\nG1 X1 Y1 Z0.2 E1\n"
+               b";LAYER:1\n;TYPE:WALL-OUTER\nG1 X2 Z0.25 E1\nG1 Y2 Z0.30 E1\n"
+               b"G1 X1 Z0.35 E1\nG1 Y1 Z0.40 E1\n"
+               b";LAYER:2\nG1 X2 Z0.45 E1\nG1 Y2 Z0.50 E1\nG1 X1 Z0.55 E1\nG1 Y1 Z0.60 E1\n")
+        self.file.write_bytes(raw)
+        audit_cura_spiral_vase(self.file, bottom_layers=1)
+        for invalid in (raw.replace(b";TYPE:SKIN", b";TYPE:WALL-OUTER"),
+                        raw.replace(b";LAYER:2", b";LAYER:3"),
+                        raw.replace(b";LAYER:2", b";LAYER:2\nG0 X40 Y40"),
+                        raw.replace(b"Z0.55", b"Z0.25"),
+                        raw.replace(b";LAYER:2", b";LAYER:2\n;TYPE:FILL")):
+            with self.subTest(data=invalid), self.assertRaises(CuraSpiralPathError):
+                self.file.write_bytes(invalid)
+                audit_cura_spiral_vase(self.file, bottom_layers=1)
+
     def test_signed_nozzle_audits_each_named_body_and_the_skirt(self):
         plate = CuraPlate(50, 50, 50, False, ((0, 0, 50, 3),))
         boxes = ((7, 7, 16, 16), (20, 20, 29, 29))

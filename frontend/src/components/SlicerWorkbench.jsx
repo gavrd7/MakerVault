@@ -177,6 +177,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const [curaTowers, setCuraTowers] = useState({});
   const [curaAutoSupports, setCuraAutoSupports] = useState({});
   const [curaAdaptiveLayers, setCuraAdaptiveLayers] = useState({});
+  const [curaSpiralVase, setCuraSpiralVase] = useState({});
   const [curaSupportStructure, setCuraSupportStructure] = useState({});
   const [curaSupportPlacement, setCuraSupportPlacement] = useState({});
   const [curaIroning, setCuraIroning] = useState({});
@@ -344,6 +345,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         setCuraModelTools({});
         setCuraAutoSupports({});
         setCuraAdaptiveLayers({});
+        setCuraSpiralVase({});
         setCuraSupportStructure({});
         setCuraSupportPlacement({});
         setCuraIroning({});
@@ -389,6 +391,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       setCuraModelTools({});
       setCuraAutoSupports({});
       setCuraAdaptiveLayers({});
+      setCuraSpiralVase({});
       setCuraSupportStructure({});
       setCuraSupportPlacement({});
       setCuraIroning({});
@@ -596,6 +599,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setCuraSwatchAssignments({});
     setCuraAutoSupports({});
     setCuraAdaptiveLayers({});
+    setCuraSpiralVase({});
     setCuraSupportStructure({});
     setCuraSupportPlacement({});
     setCuraIroning({});
@@ -941,6 +945,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       setCuraModelTools(saved.tools);
       setCuraAutoSupports(saved.supports);
       setCuraAdaptiveLayers(saved.adaptive || {});
+      setCuraSpiralVase(saved.spiral || {});
       setCuraSupportStructure(saved.supportStructure || {});
       setCuraSupportPlacement(saved.supportPlacement || {});
       setCuraIroning(saved.ironing || {});
@@ -957,6 +962,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       setCuraModelTools(restored.tools);
       setCuraAutoSupports(restored.autoSupports ? {[activePlateId]: true} : {});
       setCuraAdaptiveLayers(restored.adaptiveLayers ? {[activePlateId]: true} : {});
+      setCuraSpiralVase(restored.spiralVase ? {[activePlateId]: true} : {});
       setCuraSupportStructure(restored.supportStructure ? {[activePlateId]: restored.supportStructure} : {});
       setCuraSupportPlacement(restored.supportPlacement ? {[activePlateId]: restored.supportPlacement} : {});
       setCuraIroning(restored.ironingType ? {[activePlateId]: restored.ironingType} : {});
@@ -1065,6 +1071,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setCuraRecipe(null);
     setCuraAutoSupports({});
     setCuraAdaptiveLayers({});
+    setCuraSpiralVase({});
     setCuraSupportStructure({});
     setCuraSupportPlacement({});
     setCuraIroning({});
@@ -1440,7 +1447,14 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     const exteriorBlocked = customExterior && !adaptiveAvailable;
     const sparseInfillPattern = curaSparseInfillPattern[plateId] || "";
     const sparseInfillPatternBlocked = !!sparseInfillPattern && !adaptiveAvailable;
-    const plateControls = plainNozzleControls && (autoSupports || adhesion !== "skirt" ||
+    const spiralVase = !!curaSpiralVase[plateId];
+    const spiralAvailable = adaptiveAvailable && plateObjects.length === 1 && !autoSupports &&
+      adhesion === "skirt" && !adaptiveLayers && !treeSupports && !buildplateSupports && !ironing &&
+      !seamPosition && !sparseInfillPattern && !customExterior && !customProcess &&
+      !Object.keys(plateObjects[0].process_overrides || {}).length;
+    const spiralBlocked = spiralVase && !spiralAvailable;
+    const plateControls = spiralVase && spiralAvailable ? {adhesion: "skirt", auto_supports: false, spiral_vase: true} :
+      plainNozzleControls && (autoSupports || adhesion !== "skirt" ||
       ((adaptiveLayers || treeSupports || buildplateSupports || ironing || seamPosition || sparseInfillPattern || customExterior || customProcess) && adaptiveAvailable)) ?
       {adhesion, auto_supports: autoSupports, ...(adaptiveLayers && adaptiveAvailable ? {adaptive_layers: true} : {}),
         ...(treeSupports && adaptiveAvailable ? {support_structure: "tree"} : {}),
@@ -1479,22 +1493,22 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         ["colour_paint", "fuzzy_skin_paint", "variable_layer_profile"]
           .some(key => hasCuraAnnotation(item, key))));
     const adaptiveBlocked = adaptiveLayers && !adaptiveAvailable;
-    const curaQueuedSlice = !!curaRecipe?.bed.offline_queue_available && !nozzleBlocked && !adaptiveBlocked &&
+    const curaQueuedSlice = !!curaRecipe?.bed.offline_queue_available && !nozzleBlocked && !adaptiveBlocked && !spiralBlocked &&
       curaVolumesFitScope && !objectOverridesBlocked && !treeSupportBlocked && !supportPlacementBlocked && !ironingBlocked && !seamPositionBlocked && !sparseInfillPatternBlocked && !exteriorBlocked && !processBlocked && (!curaTower?.enabled || curaRecipe.bed.tools === 2) &&
       (curaQueuedBrush || curaMultiModelBrush || curaQueuedColour || plateObjects.every(item => !item.paint_asset_id &&
         ![...otherCuraAnnotations, "support_paint", "seam_paint"].some(key => hasCuraAnnotation(item, key))));
 
     return {curaVolumesFitScope, curaNegativeVolumes, curaInfillVolume,
-      curaBrushInfill, curaSeamCutters, curaManualSupportCutter, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked, plateControls, plainNozzleControls, nozzleAdhesionAvailable, modelAdhesion, nozzleSeamAuto, objectWallAvailable, objectInfillAvailable, objectSupportAvailable, adaptiveAvailable, adaptiveBlocked, treeSupportBlocked, supportPlacementBlocked, ironingBlocked, seamPositionBlocked, sparseInfillPatternBlocked, exteriorBlocked, processBlocked, objectOverridesBlocked};
+      curaBrushInfill, curaSeamCutters, curaManualSupportCutter, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked, plateControls, spiralVase, spiralAvailable, spiralBlocked, plainNozzleControls, nozzleAdhesionAvailable, modelAdhesion, nozzleSeamAuto, objectWallAvailable, objectInfillAvailable, objectSupportAvailable, adaptiveAvailable, adaptiveBlocked, treeSupportBlocked, supportPlacementBlocked, ironingBlocked, seamPositionBlocked, sparseInfillPatternBlocked, exteriorBlocked, processBlocked, objectOverridesBlocked};
   }
 
-  const {curaQueuedSlice, nozzleBlocked, plainNozzleControls, nozzleAdhesionAvailable, nozzleSeamAuto, objectWallAvailable, objectInfillAvailable, objectSupportAvailable, adaptiveAvailable, adaptiveBlocked, treeSupportBlocked, supportPlacementBlocked, ironingBlocked, seamPositionBlocked, sparseInfillPatternBlocked, exteriorBlocked, processBlocked, objectOverridesBlocked} = curaPlateAdmission(plateObjects, activePlate?.volumes || [], curaTower);
+  const {curaQueuedSlice, nozzleBlocked, spiralVase, spiralAvailable, spiralBlocked, plainNozzleControls, nozzleAdhesionAvailable, nozzleSeamAuto, objectWallAvailable, objectInfillAvailable, objectSupportAvailable, adaptiveAvailable, adaptiveBlocked, treeSupportBlocked, supportPlacementBlocked, ironingBlocked, seamPositionBlocked, sparseInfillPatternBlocked, exteriorBlocked, processBlocked, objectOverridesBlocked} = curaPlateAdmission(plateObjects, activePlate?.volumes || [], curaTower);
 
   async function prepareCuraPlate(plate, plateObjects, {queueRequired = false} = {}) {
     const volumes = plate.volumes || [];
     const curaTower = curaTowers[plate.id];
     const {curaVolumesFitScope, curaNegativeVolumes: negativeVolumes, curaInfillVolume: infillVolume,
-      curaBrushInfill, curaSeamCutters, curaManualSupportCutter, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked, plateControls, modelAdhesion, nozzleSeamAuto, objectOverridesBlocked, adaptiveBlocked, treeSupportBlocked, supportPlacementBlocked, ironingBlocked, seamPositionBlocked, sparseInfillPatternBlocked, exteriorBlocked, processBlocked} = curaPlateAdmission(plateObjects, volumes, curaTower, plate.id);
+      curaBrushInfill, curaSeamCutters, curaManualSupportCutter, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked, spiralBlocked, plateControls, modelAdhesion, nozzleSeamAuto, objectOverridesBlocked, adaptiveBlocked, treeSupportBlocked, supportPlacementBlocked, ironingBlocked, seamPositionBlocked, sparseInfillPatternBlocked, exteriorBlocked, processBlocked} = curaPlateAdmission(plateObjects, volumes, curaTower, plate.id);
     if (objectOverridesBlocked) {
       throw new Error("Reset unsupported object settings or return to a qualifying plain single-tool Cura plate.");
     }
@@ -1518,6 +1532,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     }
     if (treeSupportBlocked) {
       throw new Error("Choose Normal support structure to slice this Cura configuration.");
+    }
+    if (spiralBlocked) {
+      throw new Error("Spiral vase needs one plain model, default skirt, and no other Cura plate or object overrides.");
     }
     if (adaptiveBlocked) {
       throw new Error("Turn off automatic adaptive layers to slice this Cura configuration.");
@@ -1744,6 +1761,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       if (draft.plate_controls && (result.preview.cura_plate_controls?.adhesion !== draft.plate_controls.adhesion ||
           result.preview.cura_plate_controls?.auto_supports !== draft.plate_controls.auto_supports ||
           result.preview.cura_plate_controls?.adaptive_layers !== draft.plate_controls.adaptive_layers ||
+          result.preview.cura_plate_controls?.spiral_vase !== draft.plate_controls.spiral_vase ||
           result.preview.cura_plate_controls?.support_structure !== draft.plate_controls.support_structure ||
           result.preview.cura_plate_controls?.support_placement !== draft.plate_controls.support_placement ||
           result.preview.cura_plate_controls?.ironing_type !== draft.plate_controls.ironing_type ||
@@ -1773,7 +1791,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         id: plate.id, name: plate.name, objects: plate.objects, volumes: plate.volumes || [],
       })));
       const recipe = captureCuraProjectRecipe(projectPlates, curaRecipe,
-        {tools: curaModelTools, swatches: curaSwatchAssignments, supports: curaAutoSupports, supportStructure: curaSupportStructure, supportPlacement: curaSupportPlacement, ironing: curaIroning, seamPosition: curaSeamPosition, sparseInfillPattern: curaSparseInfillPattern, exterior: curaExterior, process: curaProcess, adaptive: curaAdaptiveLayers, towers: curaTowers, adhesion: curaAdhesion},
+        {tools: curaModelTools, swatches: curaSwatchAssignments, supports: curaAutoSupports, supportStructure: curaSupportStructure, supportPlacement: curaSupportPlacement, ironing: curaIroning, seamPosition: curaSeamPosition, sparseInfillPattern: curaSparseInfillPattern, exterior: curaExterior, process: curaProcess, adaptive: curaAdaptiveLayers, spiral: curaSpiralVase, towers: curaTowers, adhesion: curaAdhesion},
         openedCuraProject?.recipe);
       const archive = await apiFetch("/api/printing/slicer/projects/export-cura/", {
         method: "POST", responseType: "blob", compressJson: true,
@@ -2757,6 +2775,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         nozzle: curaRecipe.nozzle, nozzleBlocked, objectWallAvailable, objectInfillAvailable, objectSupportAvailable, objectOverridesBlocked, plainNozzleControls, nozzleAdhesionAvailable, nozzleSeamAuto, raftAvailable: adaptiveAvailable, adhesion: curaAdhesion[activePlateId] || "skirt",
         queueAvailable: curaQueuedSlice, batchAvailable: curaRecipe.bed.offline_queue_available, qualityLabel: curaRecipe.qualityLabel, materialLabel: curaRecipe.materialLabel,
         material2Label: curaRecipe.material2Label, brushModes: curaRecipe.bed.brush_modes || (curaRecipe.bed.colour_support ? ["support"] : []),
+        spiralVase, spiralAvailable, spiralBlocked,
         autoSupports: !!curaAutoSupports[activePlateId], adaptiveLayers: !!curaAdaptiveLayers[activePlateId],
         adaptiveAvailable, adaptiveBlocked, treeSupportBlocked, supportPlacementBlocked, ironingBlocked, seamPositionBlocked, sparseInfillPatternBlocked, exteriorBlocked, processBlocked,
         exterior: curaExterior[activePlateId] || {}, process: curaProcess[activePlateId] || {},
@@ -2785,6 +2804,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       onCuraSparseInfillPattern={pattern => setCuraSparseInfillPattern(current => ({...current, [activePlateId]: pattern}))}
       onCuraSeamPosition={seam => setCuraSeamPosition(current => ({...current, [activePlateId]: seam}))}
       onCuraIroning={ironing => setCuraIroning(current => ({...current, [activePlateId]: ironing}))}
+      onCuraSpiralVase={enabled => setCuraSpiralVase(current => ({...current, [activePlateId]: enabled}))}
       onCuraAdaptiveLayers={enabled => setCuraAdaptiveLayers(current => ({...current, [activePlateId]: enabled}))}
       onCuraAdhesion={adhesion => setCuraAdhesion(current => ({...current, [activePlateId]: adhesion}))}
       onCuraTowerToggle={toggleCuraTower} onCuraTowerTool={setCuraTowerTool}

@@ -745,6 +745,29 @@ _NOZZLE_PLATE_COUNT_GRAPH = {
 }
 
 
+def _nozzle_spiral_settings(definitions, train, quality):
+    # Use the signed profile's resolved solid bottom instead of the CLI's
+    # fallback layer count. Do not replace a different thickness graph.
+    formula = {"bottom_thickness": "top_bottom_thickness",
+               "bottom_layers": _NOZZLE_PLATE_COUNT_GRAPH["bottom_layers"],
+               "initial_bottom_layers": _NOZZLE_PLATE_COUNT_GRAPH["initial_bottom_layers"]}
+    values = quality["values"]
+    thickness = values.get("top_bottom_thickness")
+    if (_effective_properties(definitions, train, formula) != formula
+            or not values.keys().isdisjoint(formula)
+            or thickness not in ("=layer_height_0+layer_height*3", "=layer_height_0+layer_height*4")):
+        raise WorkerError("This signed Cura profile has no verified solid vase bottom.")
+    layer = _profile_number(_literal(values.get("layer_height"), "float"), .04, .8)
+    first = _profile_number(_literal(values.get("layer_height_0"), "float"), .04, 1)
+    extra = int(thickness[-1])
+    bottom = math.ceil(round((first + layer * extra) / layer, 4))
+    if not 1 <= bottom <= 20:
+        raise WorkerError("This signed Cura profile has no verified solid vase bottom.")
+    return {"magic_spiralize": True, "smooth_spiralized_contours": True,
+            "wall_line_count": 1, "top_layers": 0, "infill_sparse_density": 0,
+            "bottom_layers": bottom, "initial_bottom_layers": extra + 1}
+
+
 def _nozzle_plate_counts(definitions, train, quality, process):
     result = {target: process[field] for field, targets in _NOZZLE_PLATE_COUNT_MAP.items()
               if field in process for target in targets}
@@ -805,7 +828,7 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
                          quality_path, quality, material_paths, variant_path, variant_quality_path, *,
                          source_receipt, catalogue_options, tree_supports=False, raft_adhesion=False, buildplate_supports=False,
                          ironing_type=None, seam_position=None, sparse_infill_pattern=None,
-                         top_surface_pattern=None, bottom_surface_pattern=None, plate_process=None, adhesion_mode=None):
+                         top_surface_pattern=None, bottom_surface_pattern=None, plate_process=None, adhesion_mode=None, spiral_vase=False):
     from .cura_nozzle_catalogue import signed_nozzle_catalogue
     from .cura_placed_plate import _CURA_514_SHA256, _matches_appimage
 
@@ -845,6 +868,8 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
     provenance = {"resource": variant_path, "sha256": index[variant_path], "diameter_mm": diameter,
                   "tool_quality_resource": variant_quality_path, "tool_quality_sha256": index[variant_quality_path]}
     if plain:
+        if spiral_vase:
+            raise WorkerError("This signed Cura nozzle only qualifies for plain plates.")
         if plate_process:
             raise CuraPlateProcessProfileError("This signed Cura nozzle is not qualified for plate process overrides.")
         if top_surface_pattern is not None or bottom_surface_pattern is not None:
@@ -900,16 +925,17 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
                                                      "infill_sparse_density", "infill_line_width")}
                      if sparse_infill_pattern is not None or density is not None or sparse_width is not None else {})
     raft_overlap = {"layer_0_z_overlap": raft.pop("layer_0_z_overlap")} if raft else {}
+    spiral = _nozzle_spiral_settings(definitions, train, quality) if spiral_vase else {}
     return (
         {"adhesion_type": "skirt", **raft_overlap, **ironing, **seam, **plate_pattern, **exterior, **counts, **heights, **speeds, **widths,
-         **({"support_type": "buildplate"} if buildplate_supports else {})},
+         **({"support_type": "buildplate"} if buildplate_supports else {}), **spiral},
         {"machine_nozzle_size": diameter, **dict.fromkeys(_SHELL_WIDTH_LEAVES, diameter),
          **surface, **exterior, **counts, **heights, **speeds, **widths,
          **_nozzle_adhesion_settings(definitions, train, quality, diameter, process, adhesion_mode),
          **raft, **ironing, **seam,
          **_nozzle_support_settings(definitions, train, quality, diameter, tree_supports=tree_supports,
                                     buildplate_supports=buildplate_supports, process=process,
-                                    outer_wall_width=widths.get("wall_line_width_0"))},
+                                    outer_wall_width=widths.get("wall_line_width_0")), **spiral},
         provenance,
     )
 
@@ -917,7 +943,7 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
 def _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
           preserve_placement, variant_path, variant_quality_path, source_receipt, catalogue_options,
           tree_supports=False, raft_adhesion=False, buildplate_supports=False, ironing_type=None,
-          seam_position=None, sparse_infill_pattern=None, top_surface_pattern=None, bottom_surface_pattern=None, plate_process=None, adhesion_mode=None):
+          seam_position=None, sparse_infill_pattern=None, top_surface_pattern=None, bottom_surface_pattern=None, plate_process=None, adhesion_mode=None, spiral_vase=False):
     root = Path(runtime)
     resources = root / "resources"
     index = read_cura_resource_manifest(root, version)
@@ -1010,12 +1036,12 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
             buildplate_supports=buildplate_supports, ironing_type=ironing_type, seam_position=seam_position,
             sparse_infill_pattern=sparse_infill_pattern,
             top_surface_pattern=top_surface_pattern, bottom_surface_pattern=bottom_surface_pattern,
-            plate_process=plate_process, adhesion_mode=adhesion_mode,
+            plate_process=plate_process, adhesion_mode=adhesion_mode, spiral_vase=spiral_vase,
         )
         tools[0].update(nozzle_settings)
         sources["nozzle"] = nozzle_source
         resolved_quality = ({"top_bottom_thickness", "wall_thickness"} if nozzle_source.get("plain_only") else
-                            {"support_interface_height"})
+                            ({"support_interface_height", "top_bottom_thickness"} if spiral_vase else {"support_interface_height"}))
         sources["quality"]["not_mapped"] = sorted(set(sources["quality"]["not_mapped"]) - resolved_quality)
         settings.update(global_settings)
     if len(beds) > 1:
@@ -1037,12 +1063,12 @@ def bind_signed_cura_profiles(runtime, version, machine_id, extruder_count, *,
                               variant_path=None, variant_quality_path=None,
                               source_receipt=None, _catalogue_options=None, _tree_supports=False, _raft_adhesion=False,
                               _buildplate_supports=False, _ironing_type=None, _seam_position=None, _sparse_infill_pattern=None,
-                              _top_surface_pattern=None, _bottom_surface_pattern=None, _plate_process=None, _adhesion_mode=None):
+                              _top_surface_pattern=None, _bottom_surface_pattern=None, _plate_process=None, _adhesion_mode=None, _spiral_vase=False):
     """Resolve the selected official assets, never fetch or accept preset bytes."""
     try:
         return _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
                      preserve_placement, variant_path, variant_quality_path, source_receipt, _catalogue_options, _tree_supports, _raft_adhesion,
                      _buildplate_supports, _ironing_type, _seam_position, _sparse_infill_pattern,
-                     _top_surface_pattern, _bottom_surface_pattern, _plate_process, _adhesion_mode)
+                     _top_surface_pattern, _bottom_surface_pattern, _plate_process, _adhesion_mode, _spiral_vase)
     except (CuraDefinitionError, OSError) as exc:
         raise WorkerError("Selected Cura profile cannot be resolved from the signed release.") from exc

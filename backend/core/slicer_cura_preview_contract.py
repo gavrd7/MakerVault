@@ -311,7 +311,7 @@ def cura_plate_process_settings(controls):
 
 
 _NOZZLE_PLATE_OPTIONAL_CONTROLS = {
-    "adaptive_layers", "support_structure", "support_placement", "ironing_type", "seam_position",
+    "spiral_vase", "adaptive_layers", "support_structure", "support_placement", "ironing_type", "seam_position",
     "sparse_infill_pattern", *CURA_EXTERIOR_SURFACE_OPTIONS, *CURA_PLATE_PROCESS_FIELDS,
 }
 
@@ -332,6 +332,11 @@ def validate_nozzle_plate_controls(controls, model_count):
             or type(controls["auto_supports"]) is not bool
             or controls["adhesion"] not in ("skirt", "brim", "none", "raft")):
         raise ValueError("Choose only verified plate settings on one or two plain signed Cura models.")
+    if "spiral_vase" in controls and (
+            controls["spiral_vase"] is not True or model_count != 1
+            or controls["auto_supports"] or controls["adhesion"] != "skirt"
+            or set(controls) != required | {"spiral_vase"}):
+        raise ValueError("Cura Spiral vase needs one plain model, default skirt and no other plate overrides.")
     return {**controls, **cura_plate_process_settings(controls)}
 
 

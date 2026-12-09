@@ -170,3 +170,15 @@ test("Cura portable process values are per-plate and preserve explicit zero", ()
   assert.equal(captureCuraProjectRecipe(plates, null, options, saved).plate_options["plate-one"].sparse_infill_density, 0);
   assert.equal(restoreCuraProjectOptions(saved, {...signed, nozzle: {plain_only: true}}, plates).process, undefined);
 });
+
+test("portable Spiral vase intent follows the matching signed Cura recipe, not another nozzle", () => {
+  const signed = {...recipe, material_2: undefined, bed: {tools: 1, object_walls: true},
+    variant_path: "variants/nozzle.inst.cfg", variant_quality_path: "quality/tool.inst.cfg", nozzle: {diameter_mm: .4}};
+  const one = [{...plates[0], objects: [first]}];
+  const settings = {...options, towers: {}, spiral: {"plate-one": true}};
+  const saved = captureCuraProjectRecipe(one, signed, settings);
+  assert.equal(saved.plate_options["plate-one"].spiral_vase, true);
+  assert.equal(captureCuraProjectRecipe(one, null, settings, saved).plate_options["plate-one"].spiral_vase, true);
+  assert.deepEqual(restoreCuraProjectOptions(saved, signed, one).spiral, {"plate-one": true});
+  assert.equal(restoreCuraProjectOptions(saved, {...signed, variant_quality_path: "quality/other.inst.cfg"}, one).spiral, undefined);
+});

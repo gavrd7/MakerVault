@@ -79,7 +79,7 @@ export default function SlicerPrepareWorkspace({
   processProfiles = [], onSelectProcessProfile, onResetProcessSettings,
   printerDetails, nozzleMm, selectedPlateType = "Native / profile default",
   localAssets = [], onLocalAssetsChange, onPlateIssuesChange, plateIssues = null,
-  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraTowerTool, onCuraAutoSupports, onCuraSupportStructure, onCuraSupportPlacement, onCuraSparseInfillPattern, onCuraProcess, onCuraExterior, onCuraSeamPosition, onCuraIroning, onCuraAdaptiveLayers, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
+  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraTowerTool, onCuraAutoSupports, onCuraSupportStructure, onCuraSupportPlacement, onCuraSparseInfillPattern, onCuraProcess, onCuraExterior, onCuraSeamPosition, onCuraIroning, onCuraAdaptiveLayers, onCuraSpiralVase, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
 }) {
   const editorRef = useRef(null);
   const [sceneHeight, setSceneHeight] = useState(0);
@@ -1784,6 +1784,16 @@ export default function SlicerPrepareWorkspace({
           </select>
           {curaPreviewMode.ironingBlocked && <small>Turn off ironing to use this plate configuration.</small>}
         </label>}
+        {(curaPreviewMode.spiralAvailable || curaPreviewMode.spiralVase) && <>
+          <label>
+            <input type="checkbox" checked={curaPreviewMode.spiralVase}
+              disabled={busy || !canEdit || (!curaPreviewMode.spiralAvailable && !curaPreviewMode.spiralVase)}
+              onChange={event => onCuraSpiralVase?.(event.target.checked)} />
+            Spiral vase
+          </label>
+          <small>Prints a solid bottom and one rising outer wall, with no top or infill. Use one continuous contour per layer.</small>
+          {curaPreviewMode.spiralBlocked && <small>Clear the conflicting edits or turn Spiral vase off.</small>}
+        </>}
         {(curaPreviewMode.adaptiveAvailable || curaPreviewMode.adaptiveLayers) && <>
           <label>
             <input type="checkbox" checked={curaPreviewMode.adaptiveLayers}

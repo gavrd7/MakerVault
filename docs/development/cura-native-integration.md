@@ -2028,3 +2028,21 @@ around the model. It cannot stand in for those thermal controls. Cura's separate
 schedule); any future thermal mapping needs independent, tool-specific native
 G-code evidence. The Workbench explains the difference and does not add an
 unrequested shell or change material temperatures.
+
+### Spiral vase with a native continuous outer wall
+
+Spiral vase is an explicit plain, single-model, single-tool option. It binds a
+qualified signed Cura nozzle and quality, resolves the native solid-bottom
+layer counts, and lets Cura produce the rising outer wall with no top or sparse
+infill. It does not overwrite other plate or object options; select the default
+skirt and clear conflicting edits to use it.
+
+The worker checks actual G-code before it returns preview or a queued result.
+It requires bottom skin and connected, ascending outer-wall deposition on
+consecutive layers, not just a matching setting. Cura 5.14 can spiralize one
+component of an STL while printing another component with ordinary planar
+walls; the signed integration fixture rejects that output even when the two
+components are in one file. It leaves no G-code in the private Library. The
+choice is receipt-bound in a standard SliceJob/draft and portable Workbench
+metadata; importing metadata alone does not select an engine or queue a slice.
+Printer submission is not enabled by this feature.

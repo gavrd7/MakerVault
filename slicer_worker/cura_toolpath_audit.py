@@ -429,3 +429,62 @@ def audit_cura_prime_tower(path, region, *, offsets, clear_support=False):
            or abs(lo[i] + hi[i] - region[i] - region[i + 2]) > 2 for i in range(2)):
         raise WorkerError("Cura prime tower did not span its expected native centre and diameter.")
     return counts
+
+
+class CuraSpiralPathError(WorkerError):
+    """Cura did not produce one continuous rising vase perimeter."""
+
+
+def audit_cura_spiral_vase(path, *, bottom_layers):
+    """Verify signed Cura's positive-extrusion path, not just a setting or STL count.
+
+    Cura can spiralize one island and leave another as a planar wall. Check
+    every deposited wall for continuity across and within layers. Allow
+    Cura's 0.001 mm coordinate rounding without treating short flat
+    segments on a curved perimeter as another island.
+    """
+    if type(bottom_layers) is not int or not 1 <= bottom_layers <= 20:
+        raise CuraSpiralPathError("Cura Spiral vase requires a signed solid bottom.")
+    bottom_skin = False
+    layer_seen = None
+    tail = None
+    layer_first_z = layer_last_z = None
+    moves = rising = layers = 0
+
+    def finish_layer():
+        if moves < 2 or layer_last_z - layer_first_z < .001:
+            raise CuraSpiralPathError("Cura produced a planar or incomplete vase perimeter.")
+
+    def observe(tool, start, end, z, feature, layer):
+        nonlocal bottom_skin, layer_seen, tail, layer_first_z, layer_last_z, moves, rising, layers
+        if layer is None:
+            return  # Signed start code or pre-layer adhesion.
+        if tool != 0 or feature.startswith(b"SUPPORT"):
+            raise CuraSpiralPathError("Cura Spiral vase cannot use support or another tool.")
+        if layer < bottom_layers:
+            if feature == b"SKIN":
+                bottom_skin = True
+            return
+        if feature != b"WALL-OUTER" or (tail is not None and math.dist(start, tail) > .005):
+            raise CuraSpiralPathError("Cura interrupted the single vase perimeter.")
+        if layer_last_z is not None and z < layer_last_z - .001:
+            raise CuraSpiralPathError("Cura lowered Z within the vase perimeter.")
+        if layer_seen != layer:
+            if layer_seen is not None:
+                if layer != layer_seen + 1:
+                    raise CuraSpiralPathError("Cura omitted a layer from the vase perimeter.")
+                finish_layer()
+            layer_seen = layer
+            layer_first_z = layer_last_z if layer_last_z is not None else z
+            moves = 0
+            layers += 1
+        if layer_last_z is not None and z > layer_last_z:
+            rising += 1
+        tail = end
+        layer_last_z = z
+        moves += 1
+
+    inspect_cura_gcode_tools(path, _observe_layer_flow=observe)
+    if not bottom_skin or layers < 2 or layer_seen is None or rising < 3:
+        raise CuraSpiralPathError("Cura did not verify its solid bottom and continuous vase wall.")
+    finish_layer()

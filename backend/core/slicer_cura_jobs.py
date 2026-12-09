@@ -231,6 +231,8 @@ def create_cura_draft(user, data):
                                                support=object_controls and nozzle is not None,
                                                fuzzy=object_controls and nozzle is not None,
                                                shells=object_controls and nozzle is not None)
+    if (controls or {}).get("spiral_vase") and process_settings:
+        raise ValueError("Cura Spiral vase cannot override explicit whole-object process choices.")
     if painted:
         models, brush = _prepared_brush(user, rows, bed, intent, colour=colour, _seam_auto_supports=nozzle is not None)
     else:

@@ -27,6 +27,7 @@ export function captureCuraProjectRecipe(plates, live, options, archived) {
     const tower = live ? (options.towers[plate.id]?.enabled ? options.towers[plate.id].position : null)
       : old?.prime_tower;
     const adhesion = live ? (live.nozzle ? options.adhesion?.[plate.id] : null) : old?.adhesion;
+    const spiral = live ? (live.nozzle && options.spiral?.[plate.id] === true) : old?.spiral_vase;
     const adaptive = live ? (live.nozzle && options.adaptive?.[plate.id] === true) : old?.adaptive_layers;
     const tree = live ? (live.nozzle && options.supportStructure?.[plate.id] === "tree") : old?.support_structure === "tree";
     const buildplate = live ? (live.nozzle && options.supportPlacement?.[plate.id] === "buildplate")
@@ -42,6 +43,7 @@ export function captureCuraProjectRecipe(plates, live, options, archived) {
       ...(["top", "topmost"].includes(ironing) ? {ironing_type: ironing} : {}),
       ...(buildplate ? {support_placement: "buildplate"} : {}),
       ...(tree ? {support_structure: "tree"} : {}),
+      ...(spiral === true ? {spiral_vase: true} : {}),
       ...(adaptive === true ? {adaptive_layers: true} : {}),
       ...(adhesion && adhesion !== "skirt" ? {adhesion} : {}),
       auto_supports: live ? !!options.supports[plate.id] : old?.auto_supports === true,
@@ -83,6 +85,7 @@ export function restoreCuraProjectOptions(saved, recipe, plates) {
     if (entry.support_structure === "tree" && recipe.nozzle && !recipe.nozzle.plain_only) {
       (result.supportStructure ||= {})[plate.id] = "tree";
     }
+    if (entry.spiral_vase === true && plainSupport) (result.spiral ||= {})[plate.id] = true;
     if (entry.adaptive_layers === true && recipe.nozzle && !recipe.nozzle.plain_only) {
       (result.adaptive ||= {})[plate.id] = true;
     }

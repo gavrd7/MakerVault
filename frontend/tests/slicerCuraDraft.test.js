@@ -337,3 +337,16 @@ test("Cura draft restores zero plate process overrides only on the original sign
   assert.deepEqual(restoreCuraDraftOptions({...draft, plate_controls: {...draft.plate_controls, wall_loops: 0,
     sparse_infill_density: .2, top_shell_layers: 3.5}}, signed, [model("plain")]).process, {bottom_shell_layers: 7});
 });
+
+test("Spiral vase resumes only on the exact signed nozzle draft and same model", () => {
+  const {material_2, ...single} = selection;
+  const selected = {...single, variant_path: "variants/vendor/nozzle.inst.cfg", variant_quality_path: "quality/tool.inst.cfg"};
+  const current = {...selected, sourceReceipt: receipt, bed: {object_walls: true}, nozzle: {diameter_mm: .4}};
+  const draft = {selection: selected, receipt, instances: ["left"], plate_controls: {
+    adhesion: "skirt", auto_supports: false, spiral_vase: true,
+  }};
+  assert.equal(restoreCuraDraftOptions(draft, current, [model("left")]).spiralVase, true);
+  assert.equal(restoreCuraDraftOptions(draft, current, [model("different")]).spiralVase, undefined);
+  assert.equal(restoreCuraDraftOptions(draft, {...current, sourceReceipt: "b".repeat(64)}, [model("left")]).spiralVase, undefined);
+  assert.equal(restoreCuraDraftOptions(draft, {...current, nozzle: {plain_only: true}}, [model("left")]).spiralVase, undefined);
+});

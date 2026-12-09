@@ -95,6 +95,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     ironing_type = seam_position = sparse_infill_pattern = None
     top_surface_pattern = bottom_surface_pattern = None
     plate_process = {}
+    spiral_vase = False
     if _nozzle_plate_controls is not None:
         if (_prepared_nozzle is not True or _placed_brush is not None or _placed_model_brushes is not None
                 or not isinstance(_placed_models, tuple)):
@@ -104,6 +105,10 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         except ValueError as exc:
             raise WorkerError(str(exc)) from exc
         supports, adhesion = controls["auto_supports"], controls["adhesion"]
+        spiral_vase = controls.get("spiral_vase", False)
+        if spiral_vase and any(v is not None for v in (
+                _object_walls, _object_infill, _object_support, _object_fuzzy, _object_shells)):
+            raise WorkerError("Cura Spiral vase cannot override explicit whole-object process choices.")
         support_structure = controls.get("support_structure", "normal")
         support_placement = controls.get("support_placement", "everywhere")
         ironing_type = controls.get("ironing_type")
@@ -150,7 +155,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             **({"_tree_supports": True} if support_structure == "tree" else {}),
             **({"_buildplate_supports": True} if support_placement == "buildplate" else {}),
             _top_surface_pattern=top_surface_pattern, _bottom_surface_pattern=bottom_surface_pattern,
-            _plate_process=plate_process, _adhesion_mode=adhesion,
+            _plate_process=plate_process, _adhesion_mode=adhesion, _spiral_vase=spiral_vase,
             **({"_sparse_infill_pattern": sparse_infill_pattern} if sparse_infill_pattern is not None else {}),
             **({"_seam_position": seam_position} if seam_position is not None else {}),
             **({"_ironing_type": ironing_type} if ironing_type is not None else {}),
@@ -526,6 +531,16 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             if not plate.object_wall_qualified:
                 raise CuraAdaptiveProfileError("This signed Cura release has no adaptive-layer qualification.")
             adaptive_variation = adaptive_schedule_variation(layer_height, profile_binding.tools[0]["machine_nozzle_size"])
+    if spiral_vase:
+        if not plate.object_wall_qualified or profile_binding is None or plain_nozzle:
+            raise WorkerError("This Cura source does not qualify for Spiral vase.")
+        base = profile_binding.settings
+        bottom = max(base.get("bottom_layers", 0), base.get("initial_bottom_layers", 0))
+        if type(bottom) is not int or not 1 <= bottom <= 20:
+            raise WorkerError("Cura Spiral vase needs a verified solid bottom.")
+        spiral = {key: base[key] for key in ("magic_spiralize", "smooth_spiralized_contours",
+                                             "wall_line_count", "top_layers", "infill_sparse_density",
+                                             "bottom_layers", "initial_bottom_layers")}
     report = run_staged_acceptance(
         runtime, Path(scratch_root), machine_id=machine_id,
         layer_height=layer_height, extruder_count=extruder_count,
@@ -587,6 +602,14 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             ), bounds,
             **audit_options,
         )
+
+    if spiral_vase:
+        from .cura_toolpath_audit import audit_cura_spiral_vase
+
+        if any(scope.get(key) != value for scope in (report["controls"], report["tool_settings"].get(0, {}))
+               for key, value in spiral.items()):
+            raise WorkerError("Cura did not consume the native Spiral vase settings.")
+        audit_cura_spiral_vase(Path(scratch_root) / "output.gcode", bottom_layers=bottom)
 
     if _nozzle_plate_controls is not None:
         settings = report["controls"]

@@ -662,6 +662,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             raise CuraPlateRejected("This signed Cura profile has not qualified for tree supports. Choose Normal supports or another signed recipe.")
         if isinstance(data, dict) and data.get("reason") == "cura-adaptive-profile":
             raise CuraPlateRejected("Automatic adaptive layers need a qualified Cura profile with room to vary its layer height. Choose another signed quality or turn adaptive layers off.")
+        if isinstance(data, dict) and data.get("reason") == "cura-spiral-path":
+            raise CuraPlateRejected("Cura could not make one continuous vase wall. Try a model with one contour per layer or turn Spiral vase off.")
         if isinstance(data, dict) and data.get("reason") == "cura-output-budget":
             raise CuraPlateRejected("This Cura slice exceeds the output size limit. Try fewer models per plate.")
         if cutters and infill is not None and isinstance(data, dict) and data.get("reason") == "cura-volume-placement":
@@ -985,6 +987,8 @@ def cura_slice_preview(request):
                                                                infill=object_controls and nozzle,
                                                                support=object_controls and nozzle,
                                                                fuzzy=object_controls and nozzle, shells=object_controls and nozzle)
+                    if (modifiers.get("plate_controls") or {}).get("spiral_vase") and process_settings:
+                        raise ValueError("Cura Spiral vase cannot override explicit whole-object process choices.")
                     raw = _prepared_models(request.user, values["plate_objects"], bed, dual=dual, **process_settings)
                     modifiers.update(process_settings)
                 if "negative_volumes" in values or "infill_volume" in values:
