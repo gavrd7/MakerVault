@@ -16,7 +16,7 @@ from .slicer_cura_preview_contract import (
     COLOUR_INFILL_UNQUALIFIED, CURA_TOWER_FOOTPRINT_MM, MAX_CURA_CUTTERS, MAX_PLATE_MODELS, PREVIEW_OPT_IN, SHA256,
     dual_model_tools, infill_brush_qualified, preview_selection, preview_tower_position,
     MAX_CURA_NOZZLE_MODELS, NOZZLE_RECIPE_FIELDS, preview_nozzle_provenance, preview_nozzle_recipe, validate_nozzle_brush_intent,
-    validate_nozzle_plate_controls, validate_nozzle_brush_adhesion, object_wall_settings, validate_object_walls,
+    validate_nozzle_plate_controls, validate_nozzle_brush_adhesion, object_process_settings, validate_object_walls, validate_object_infill,
 )
 
 CURA_JOBS_OPT_IN = "MAKERVAULT_CURA_OFFLINE_JOBS"
@@ -219,14 +219,13 @@ def create_cura_draft(user, data):
     if colour:
         options = dict(selection, **({"prime_tower": tower} if tower is not None else {}))
         _check_cura_colour_brush_options(options, bed, intent["mode"], model_count=len(rows))
-    object_walls = object_wall_settings(
-        rows, allowed=(bed.get("object_walls") is True and not dual and not painted and not edited
-                       and controls is None and not (nozzle or {}).get("plain_only")),
-    )
+    object_controls = (bed.get("object_walls") is True and not dual and not painted and not edited
+                       and controls is None and not (nozzle or {}).get("plain_only"))
+    process_settings = object_process_settings(rows, walls=object_controls, infill=object_controls and nozzle is not None)
     if painted:
         models, brush = _prepared_brush(user, rows, bed, intent, colour=colour)
     else:
-        models = _prepared_models(user, rows, bed, dual=dual, object_walls=object_walls)
+        models = _prepared_models(user, rows, bed, dual=dual, **process_settings)
     volumes, modifiers = _prepare_job_volumes(
         data["plate_volumes"], rows, bed, brush_mode=intent["mode"] if intent is not None else None,
     ) if edited else (None, {})
@@ -267,7 +266,7 @@ def create_cura_draft(user, data):
             "cura_offline": {"scope": scope,
                              "selection": selection, "receipt": receipt,
                              "prepared_sha256": _model_digests(models),
-                             **({"object_walls": object_walls} if object_walls is not None else {}),
+                             **process_settings,
                              **({"nozzle": nozzle} if nozzle is not None else {}),
                              **({"plate_controls": controls} if controls is not None else {}),
                              **({"model_adhesion": model_adhesion} if model_adhesion is not None else {}),
@@ -363,9 +362,9 @@ def validate_cura_job(job):
                      (brush_fields, brush_fields | {"prime_tower"}) if painted else
                      (identity | {"volume_sha256"},) if edited else
                      (identity, identity | {"tools"}, identity | {"tools", "prime_tower"}))
-    object_walls = isinstance(private, dict) and "object_walls" in private
-    if object_walls and scope in (_SCOPE, _NOZZLE_SCOPE):
-        valid_private = (identity | {"object_walls"} | ({"nozzle"} if nozzle_scope else set()),)
+    object_keys = (private.keys() & {"object_walls", "object_infill"}) if isinstance(private, dict) else set()
+    if object_keys and ((scope == _SCOPE and object_keys == {"object_walls"}) or scope == _NOZZLE_SCOPE):
+        valid_private = (identity | object_keys | ({"nozzle"} if nozzle_scope else set()),)
     _plate_label(settings.get("plate_label", "Plate 1"))
     if (set(settings) - {"plate_label"} != (base | {"plate_volumes"} if edited else base)
             or settings["workflow"] != "interactive" or settings["save_gcode_to_library"] is not True
@@ -383,10 +382,14 @@ def validate_cura_job(job):
             or any(not isinstance(value, str) or not SHA256.fullmatch(value) for value in private["prepared_sha256"])):
         raise ValueError("Invalid saved Cura SliceJob.")
     selection = _load_selection(private["selection"])
-    row_walls = object_wall_settings(rows, allowed=object_walls)
-    if object_walls and ("material_2" in selection or edited or
-                         validate_object_walls(private["object_walls"], len(rows)) != row_walls):
-        raise ValueError("The saved Cura object wall settings changed; create a new slice.")
+    row_settings = object_process_settings(rows, walls="object_walls" in object_keys,
+                                           infill="object_infill" in object_keys)
+    bound_settings = {}
+    for key, validate in (("object_walls", validate_object_walls), ("object_infill", validate_object_infill)):
+        if key in object_keys:
+            bound_settings[key] = validate(private[key], len(rows))
+    if row_settings != bound_settings or (object_keys and ("material_2" in selection or edited)):
+        raise ValueError("The saved Cura whole-object settings changed; create a new slice.")
     if ("variant_path" in selection) != nozzle_scope or (nozzle_scope and (len(rows) > MAX_CURA_NOZZLE_MODELS or edited)):
         raise ValueError("Invalid saved Cura nozzle plate.")
     diameter = Decimal("0.40")
@@ -402,7 +405,7 @@ def validate_cura_job(job):
             elif _NOZZLE_BRUSH_JOB_SCOPES[private["brush"]["mode"]] != private["scope"]:
                 raise ValueError("The saved Cura nozzle brush mode changed; create a new slice.")
         nozzle = preview_nozzle_provenance(selection, private["nozzle"])
-        if nozzle.get("plain_only") and (nozzle_painted or nozzle_controls or object_walls):
+        if nozzle.get("plain_only") and (nozzle_painted or nozzle_controls or object_keys):
             raise ValueError("The saved Cura nozzle does not qualify for advanced plate edits.")
         diameter = Decimal(str(nozzle["diameter_mm"]))
         if (job.process_preset != selection["quality"][:200]
@@ -494,10 +497,9 @@ def execute_cura_job(job):
             raise ValueError("Cura painting changed; create a new slice.")
         modifiers["brush"] = brush
     else:
-        object_walls = private.get("object_walls")
-        models = _prepared_models(job.owner, rows, bed, dual=dual, object_walls=object_walls)
-        if object_walls is not None:
-            modifiers["object_walls"] = object_walls
+        process_settings = {key: private[key] for key in ("object_walls", "object_infill") if key in private}
+        models = _prepared_models(job.owner, rows, bed, dual=dual, **process_settings)
+        modifiers.update(process_settings)
     if _model_digests(models) != private["prepared_sha256"]:
         raise ValueError("A Cura source model changed; create a new slice.")
     if mixed or private["scope"] == _VOLUME_SCOPE:
@@ -523,5 +525,6 @@ def execute_cura_job(job):
         })
     return store_generated_gcode(job.pk, output, **({"cura_nozzle": expected_nozzle} if expected_nozzle is not None else {}),
                                  **({"cura_plate_controls": private["plate_controls"]} if "plate_controls" in private else {}),
+                                 **({"cura_object_infill": private["object_infill"]} if "object_infill" in private else {}),
                                  **({"cura_object_walls": private["object_walls"]} if "object_walls" in private else {}),
                                  **({"cura_model_adhesion": private["model_adhesion"]} if "model_adhesion" in private else {}))

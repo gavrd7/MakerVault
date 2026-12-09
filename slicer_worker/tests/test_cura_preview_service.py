@@ -73,6 +73,22 @@ class CuraPreviewTransportTests(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 preview._decode(json.dumps(dict(request, **changes)).encode(), preview.MAX_MODEL_BYTES)
 
+    def test_object_infill_requires_exact_nozzle_scope_and_ordered_finite_density(self):
+        request = {key: value for key, value in WIRE.items() if key != "model"}
+        request.update(scope=preview.NOZZLE_OBJECT_INFILL_SCOPE, models=[WIRE["model"]] * 2,
+                       object_infill=[None, 0], object_walls=[None, 4],
+                       variant_path="variants/creality/creality_ender3_0.4.inst.cfg",
+                       variant_quality_path="quality/creality/base/base_0.4_PLA_standard.inst.cfg")
+        selection, _, models = preview._decode(json.dumps(request).encode(), preview.MAX_MODEL_BYTES)
+        self.assertEqual((selection["_object_infill"], selection["_object_walls"]), ([None, 0], [None, 4]))
+        self.assertEqual(models, (STL, STL))
+        for changes in ({"scope": preview.NOZZLE_OBJECT_WALL_SCOPE}, {"object_infill": [None, True]},
+                        {"object_infill": [None, None]}, {"object_infill": [40]},
+                        {"object_infill": [None, float("inf")]}, {"infill": {}},
+                        {"brush": {}}, {"cutters": []}, {"plate_controls": {}}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                preview._decode(json.dumps(dict(request, **changes)).encode(), preview.MAX_MODEL_BYTES)
+
     @patch.object(preview, "_slice")
     def test_preview_shares_the_worker_slot_and_slot_recovers_after_failure(self, native):
         slot = BoundedSemaphore(1)

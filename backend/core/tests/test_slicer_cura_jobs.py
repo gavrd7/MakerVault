@@ -1235,18 +1235,80 @@ class CuraJobTests(TestCase):
                 self.assertAlmostEqual(*untouched, delta=1)
 
     def test_cura_object_walls_flags_and_order_are_exact(self):
-        from core.slicer_cura_preview_contract import object_wall_settings
+        from core.slicer_cura_preview_contract import object_process_settings
 
         rows = [{}, {"process_overrides": {"wall_loops": 5}}]
-        self.assertEqual(object_wall_settings(rows, allowed=True), [None, 5])
-        self.assertEqual(object_wall_settings(list(reversed(rows)), allowed=True), [5, None])
+        self.assertEqual(object_process_settings(rows, walls=True), {"object_walls": [None, 5]})
+        self.assertEqual(object_process_settings(list(reversed(rows)), walls=True), {"object_walls": [5, None]})
         with self.assertRaises(ValueError):
-            object_wall_settings(rows)
+            object_process_settings(rows)
         for value in (0, 13, False, 5.0, "5", None, [5]):
             with self.subTest(value=value), self.assertRaises(ValueError):
-                object_wall_settings([{"process_overrides": {"wall_loops": value}}], allowed=True)
+                object_process_settings([{"process_overrides": {"wall_loops": value}}], walls=True)
         with self.assertRaises(ValueError):
-            object_wall_settings([{"process_overrides": {"wall_loops": 5, "speed_print": 180}}], allowed=True)
+            object_process_settings([{"process_overrides": {"wall_loops": 5, "speed_print": 180}}], walls=True)
+
+    def test_cura_object_infill_preserves_zero_inherit_order_and_bounds(self):
+        from core.slicer_cura_preview_contract import object_process_settings
+
+        rows = [{}, {"process_overrides": {"wall_loops": 4, "sparse_infill_density": 0}}]
+        self.assertEqual(object_process_settings(rows, walls=True, infill=True),
+                         {"object_walls": [None, 4], "object_infill": [None, 0]})
+        with self.assertRaises(ValueError):
+            object_process_settings(rows, walls=True)
+        for value in (None, True, -1, .8, 101, float("inf"), float("nan"), "60"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                object_process_settings([{"process_overrides": {"sparse_infill_density": value}}], infill=True)
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_whole_object_infill_keeps_other_model_and_wall_geometry(self):
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
+        from scripts.check_cura_positive_modifier import _box_stl, _fill, _walls
+
+        self.raw = _box_stl((0, 0, 6), (34, 32, 12))
+        model = self.make_asset(self.owner, "whole-object-density.stl")
+        left, right = self.item(model, -45), self.item(model, 40)
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
+                      variant_path=STOCK_VARIANT, variant_quality_path=STOCK_VARIANT_QUALITY)
+        with native_transport(recipe) as (receipt, plate, _):
+            cx, cy = plate.width / 2, plate.depth / 2
+            families = {}
+            for density in (None, 0, 40, 60, 100):
+                rows = [left, right if density is None else dict(right, process_overrides={"sparse_infill_density": density})]
+                job_id = self.create_and_start(cura_selection=recipe, source_receipt=receipt, plate_objects=rows)
+                self.assertEqual(process_queued_job(job_id)["status"], "completed")
+                asset = self.assert_library_roundtrip(job_id)
+                self.assertEqual(asset.metadata.get("cura_object_infill"), None if density is None else [None, density])
+                with asset.file.storage.open(asset.file.name, "rb") as stored:
+                    preview = generated_preview(stored.read().decode())
+                self.assertTrue(preview["complete"])
+                self.assertFalse(preview["sampled"])
+                segments = preview["segments"]
+                control = _fill(segments, (cx - 55, cy - 10, cx - 35, cy + 10))
+                edited = _fill(segments, (cx + 30, cy - 10, cx + 50, cy + 10))
+                families[density] = (control, edited, _walls(segments))
+            stock_left, stock_right, walls = families[None]
+            self.assertGreater(stock_right, 100)
+            for control, _edited, checked_walls in families.values():
+                self.assertAlmostEqual(control, stock_left, delta=1)
+                self.assertEqual(checked_walls, walls)
+            self.assertLess(families[0][1], .001)
+            self.assertGreater(families[40][1], 1.7 * stock_right)
+            self.assertGreater(families[60][1], 1.3 * families[40][1])
+            self.assertGreater(families[100][1], 1.4 * families[60][1])
+            rows = [left, dict(right, process_overrides={"wall_loops": 4, "sparse_infill_density": 0})]
+            response = self.client.post("/api/printing/slicer/cura-preview/", {
+                **recipe, "source_receipt": receipt, "plate_objects": rows,
+            }, content_type="application/json")
+            self.assertEqual(response.status_code, 200, response.content[:500])
+            preview = response.json()["preview"]
+            self.assertEqual((preview["cura_object_infill"], preview["cura_object_walls"]), ([None, 0], [None, 4]))
+            self.assertLess(_fill(preview["segments"], (cx + 30, cy - 10, cx + 50, cy + 10)), .001)
+            self.assertGreater(len(_walls(preview["segments"])), len(walls))
+            print("Signed whole-object fill lengths:", {k: round(v[1], 2) for k, v in families.items()},
+                  "unchanged walls", len(walls), flush=True)
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_whole_object_walls_keep_untouched_model_and_private_library(self):

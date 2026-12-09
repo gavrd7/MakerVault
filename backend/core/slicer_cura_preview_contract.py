@@ -29,6 +29,7 @@ PREVIEW_SCOPE = "cura-preview-v1"
 PLACED_SCOPE = "cura-placed-preview-v1"
 OBJECT_WALL_SCOPE = "cura-object-wall-preview-v1"
 NOZZLE_OBJECT_WALL_SCOPE = "cura-nozzle-object-wall-preview-v1"
+NOZZLE_OBJECT_INFILL_SCOPE = "cura-nozzle-object-infill-preview-v1"
 
 NOZZLE_PLACED_SCOPE = "cura-nozzle-placed-preview-v1"
 NOZZLE_SEAM_SCOPE = "cura-nozzle-seam-placed-preview-v1"
@@ -95,23 +96,43 @@ def validate_object_walls(values, count):
     return values
 
 
-def object_wall_settings(items, *, allowed=False):
+def validate_object_infill(values, count):
+    if (not isinstance(values, list) or not 1 <= count <= MAX_CURA_NOZZLE_MODELS
+            or len(values) != count or all(value is None for value in values)):
+        raise ValueError("Cura object infill needs one density or an inherit marker per model.")
+    return [None if value is None else object_infill_density(value) for value in values]
+
+
+def object_infill_density(value):
+    # Match the bounded range used by Cura's regional density control.
+    if type(value) not in (int, float) or not (value == 0 or 1 <= value <= 100):
+        raise ValueError("Cura object infill must be 0 percent or between 1 and 100 percent.")
+    return round(float(value), 4)
+
+
+def object_process_settings(items, *, walls=False, infill=False):
     # Array order is bound to placed model bytes and persisted with the receipt.
     if not isinstance(items, list) or any(not isinstance(row, dict) for row in items):
-        return None  # Geometry preparation rejects malformed rows.
-    counts = []
+        return {}  # Geometry preparation rejects malformed rows.
+    keys = ({"wall_loops"} if walls else set()) | ({"sparse_infill_density"} if infill else set())
+    counts, densities = [], []
     for row in items:
         value = row.get("process_overrides")
-        if value is None or value == {}:
-            counts.append(None)
-        elif allowed and isinstance(value, dict) and set(value) == {"wall_loops"}:
-            if type(value["wall_loops"]) is not int:
-                raise ValueError("Cura object wall loops must be a whole number.")
-            counts.append(value["wall_loops"])
-        else:
-            raise ValueError("Only whole-object wall loops are supported on an approved plain single-tool Cura plate.")
-    return validate_object_walls(counts, len(items)) if any(value is not None for value in counts) else None
-
+        if value is None:
+            value = {}
+        if not isinstance(value, dict) or set(value) - keys:
+            raise ValueError("Cura needs qualified whole-object settings on a plain single-tool plate.")
+        count, density = value.get("wall_loops"), value.get("sparse_infill_density")
+        if "wall_loops" in value and type(count) is not int:
+            raise ValueError("Cura object wall loops must be a whole number.")
+        if "sparse_infill_density" in value:
+            density = object_infill_density(density)
+        counts.append(count)
+        densities.append(density)
+    return {
+        **({"object_walls": validate_object_walls(counts, len(items))} if any(v is not None for v in counts) else {}),
+        **({"object_infill": validate_object_infill(densities, len(items))} if any(v is not None for v in densities) else {}),
+    }
 
 
 def infill_brush_qualified(bed, mode):

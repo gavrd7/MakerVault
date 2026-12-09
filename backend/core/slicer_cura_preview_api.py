@@ -16,7 +16,8 @@ from .slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_RESPONSE_BYTES,
     BRUSH_PLACED_SCOPE, COLOUR_INFILL_UNQUALIFIED, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     CURA_INFILL_MODIFIER_SHAPES, CURA_NEGATIVE_CUTTER_SHAPES, MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, NOZZLE_PLACED_SCOPE, NOZZLE_BRUSH_SCOPES, PLACED_SCOPE,
-    OBJECT_WALL_SCOPE, NOZZLE_OBJECT_WALL_SCOPE, object_wall_settings, validate_object_walls,
+    OBJECT_WALL_SCOPE, NOZZLE_OBJECT_WALL_SCOPE, NOZZLE_OBJECT_INFILL_SCOPE,
+    object_process_settings, validate_object_walls, validate_object_infill,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
     PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, infill_brush_qualified, preview_machine, preview_selection, preview_tower_position,
@@ -163,7 +164,7 @@ def _approved_plate(identity):
     return receipt, bed
 
 
-def _prepared_models(user, items, bed, *, dual=False, object_walls=None):
+def _prepared_models(user, items, bed, *, dual=False, object_walls=None, object_infill=None):
     from .slicer_api import _draft_plate_settings, _uuid
     from .slicer_mesh import inspect_stl
     from .slicer_placed_stl import build_placed_stl
@@ -173,8 +174,10 @@ def _prepared_models(user, items, bed, *, dual=False, object_walls=None):
     # A plain plate must not silently discard anything that affects slicing.
     if not isinstance(items, list) or not 1 <= len(items) <= MAX_PLATE_MODELS:
         raise ValueError("Cura preview supports 1–12 STL models on the active plate.")
-    if object_wall_settings(items, allowed=(not dual and bed.get("object_walls") is True)) != object_walls:
-        raise ValueError("The Cura object wall settings changed; create a new slice.")
+    fields = object_process_settings(items, walls=not dual and bed.get("object_walls") is True,
+                                     infill=not dual and bed.get("object_walls") is True and object_infill is not None)
+    if (fields.get("object_walls"), fields.get("object_infill")) != (object_walls, object_infill):
+        raise ValueError("The Cura whole-object settings changed; create a new slice.")
     slots = set()
     for row in items:
         if (not isinstance(row, dict) or any(row.get(key) for key in (
@@ -215,8 +218,8 @@ def _prepared_models(user, items, bed, *, dual=False, object_walls=None):
         if triangles > 100_000:
             raise ValueError("The Cura preview plate exceeds 100,000 triangles.")
         # Geometry has no settings channel. The accepted per-model wall
-        # counts go separately to Cura, in exactly this same order.
-        if object_walls is not None:
+        # profiles go separately to Cura, in exactly this same order.
+        if fields:
             row = {key: value for key, value in row.items() if key != "process_overrides"}
         sources.append((row, raw))
     validate_plate_collisions(sources)
@@ -482,7 +485,7 @@ class CuraPlateRejected(ValueError):
 
 
 def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brush=None,
-                       expected_nozzle=None, plate_controls=None, model_adhesion=None, object_walls=None, _return_gcode=False):
+                       expected_nozzle=None, plate_controls=None, model_adhesion=None, object_walls=None, object_infill=None, _return_gcode=False):
     # Require the exact paired worker image, the same configuration boundary
     # as native production jobs. The preview is not an active engine approval.
     image, digest = approved_worker_image()
@@ -500,7 +503,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
         if brush is not None:
             validate_nozzle_brush_intent({"mode": brush[2], "auto_supports": brush[3]}, len(raw))
         preview_nozzle_provenance(selection, expected_nozzle)
-        if expected_nozzle.get("plain_only") and (brush is not None or plate_controls is not None or model_adhesion is not None or object_walls is not None):
+        if expected_nozzle.get("plain_only") and (brush is not None or plate_controls is not None or model_adhesion is not None
+                                                  or object_walls is not None or object_infill is not None):
             raise ValueError("This signed Cura nozzle qualifies for plain slicing with default native adhesion.")
     elif expected_nozzle is not None:
         raise ValueError("Missing signed Cura nozzle recipe.")
@@ -515,10 +519,15 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     dual = "tools" in selection
     if dual and not placed:
         raise ValueError("Dual-tool Cura preview requires prepared models.")
-    if object_walls is not None:
+    if object_walls is not None or object_infill is not None:
         if not placed or dual or brush is not None or plate_controls is not None or cutters or infill is not None:
-            raise ValueError("Cura object walls require an otherwise plain single-tool plate.")
-        object_walls = validate_object_walls(object_walls, len(raw))
+            raise ValueError("Cura whole-object controls require an otherwise plain single-tool plate.")
+        if object_walls is not None:
+            object_walls = validate_object_walls(object_walls, len(raw))
+        if object_infill is not None:
+            if not nozzle:
+                raise ValueError("Cura object infill requires a qualified explicit signed nozzle.")
+            object_infill = validate_object_infill(object_infill, len(raw))
     if cutters and (not placed or dual or len(raw) != 1 or not 1 <= len(cutters) <= MAX_CURA_CUTTERS):
         raise ValueError("Cura negative cutters require one model in the prepared preview.")
     if infill is not None and (not placed or dual or len(raw) != 1):
@@ -545,7 +554,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
                               or (brush_infill and (brush[2] not in INFILL_BRUSH_SCOPES
                                                     or (brush[2] == "seam" and brush[3])))):
         raise ValueError("This Cura brush and modifier combination is not qualified.")
-    scope = ((NOZZLE_OBJECT_WALL_SCOPE if nozzle else OBJECT_WALL_SCOPE) if object_walls is not None else
+    scope = (NOZZLE_OBJECT_INFILL_SCOPE if object_infill is not None else
+             (NOZZLE_OBJECT_WALL_SCOPE if nozzle else OBJECT_WALL_SCOPE) if object_walls is not None else
              NOZZLE_CONTROLS_SCOPE if plate_controls is not None else
              NOZZLE_BRUSH_ADHESION_SCOPES[brush[2]] if model_adhesion is not None else NOZZLE_BRUSH_SCOPES[brush[2]] if nozzle and brush is not None else NOZZLE_PLACED_SCOPE if nozzle else COLOUR_PAIR_PLACED_SCOPE if colour_pair else MULTI_MODEL_BRUSH_SCOPE if multi_brush else SEAM_MIXED_PLACED_SCOPE if brush_infill and cutters
              else SEAM_CUTTER_PLACED_SCOPE if brush is not None and cutters
@@ -583,6 +593,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
                           "png": base64.b64encode(brush[1]).decode("ascii"),
                           **({"auto_supports": brush[3]} if "support" in brush[2] or not colour else {})}
     payload = dict(selection, scope=scope, receipt=receipt, **files)
+    if object_infill is not None:
+        payload["object_infill"] = object_infill
     if object_walls is not None:
         payload["object_walls"] = object_walls
     if plate_controls is not None:
@@ -629,6 +641,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
         raise ValueError("Invalid Cura preview result.")
     if nozzle and preview_nozzle_provenance(selection, data.get("nozzle")) != expected_nozzle:
         raise ValueError("The Cura worker returned a different signed nozzle recipe.")
+    if object_infill is not None and validate_object_infill(data.get("object_infill"), len(raw)) != object_infill:
+        raise ValueError("The Cura worker returned a different object infill configuration.")
     if object_walls is not None and validate_object_walls(data.get("object_walls"), len(raw)) != object_walls:
         raise ValueError("The Cura worker returned a different object wall configuration.")
     if (plate_controls is not None and validate_nozzle_plate_controls(data.get("plate_controls"), len(raw))
@@ -641,6 +655,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             or hashlib.sha256(gcode).hexdigest() != data.get("gcode_sha256")):
         raise ValueError("Cura preview output integrity check failed.")
     preview = generated_preview(gcode.decode("utf-8", errors="strict"))
+    if object_infill is not None:
+        preview["cura_object_infill"] = object_infill
     if object_walls is not None:
         preview["cura_object_walls"] = object_walls
     if plate_controls is not None:
@@ -892,14 +908,13 @@ def cura_slice_preview(request):
                         _check_cura_colour_brush_options(selection, bed, values["brush"]["mode"],
                                                        model_count=len(values["plate_objects"]))
                 else:
-                    object_walls = object_wall_settings(
-                        values["plate_objects"], allowed=(bed.get("object_walls") is True and not dual
-                            and not {"negative_volumes", "infill_volume", "plate_controls"} & values.keys()
-                            and not (modifiers.get("expected_nozzle") or {}).get("plain_only")),
-                    )
-                    raw = _prepared_models(request.user, values["plate_objects"], bed, dual=dual, object_walls=object_walls)
-                    if object_walls is not None:
-                        modifiers["object_walls"] = object_walls
+                    object_controls = (bed.get("object_walls") is True and not dual
+                                       and not {"negative_volumes", "infill_volume", "plate_controls"} & values.keys()
+                                       and not (modifiers.get("expected_nozzle") or {}).get("plain_only"))
+                    process_settings = object_process_settings(values["plate_objects"], walls=object_controls,
+                                                               infill=object_controls and nozzle)
+                    raw = _prepared_models(request.user, values["plate_objects"], bed, dual=dual, **process_settings)
+                    modifiers.update(process_settings)
                 if "negative_volumes" in values or "infill_volume" in values:
                     from .slicer_cura_negative import prepare_cura_volumes
                     negative = values.get("negative_volumes", [])

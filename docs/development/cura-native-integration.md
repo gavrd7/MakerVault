@@ -509,6 +509,19 @@ a claim that every combination is incompatible. This is separate from
 **regional wall loops**, where the tested native region roles altered
 internal walls and are not offered.
 
+### Whole-object sparse infill
+
+On an otherwise plain plate, select a signed nozzle with qualified Cura
+skin and infill formulas. In **Print Settings → Whole-object settings**,
+leave sparse infill blank to inherit or choose zero, or 1–100%. This sets
+sparse infill on the full printable model and can be combined with whole-object
+wall loops. It preserves every other model's settings. The qualified signed graph
+uses the nozzle's resolved infill line width, cubic at up to 50%, and lines above
+50%, with its corresponding native line spacing. This does not turn a full model
+into a regional modifier or change the plate-wide default. When the
+nozzle's formula is not qualified for edits, the sparse infill field
+is not offered; the verified plain slicing path remains available.
+
 ### Seam and support brushes in Workbench preview
 
 On the signed Cura 5.14.0 Ender-3 and Ender-3 V2 Neo profiles, use the

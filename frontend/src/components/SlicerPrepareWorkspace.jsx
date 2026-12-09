@@ -265,6 +265,14 @@ export default function SlicerPrepareWorkspace({
         row.id === id ? {...row, ...patch} : row),
     }));
   };
+  const updateCuraObjectSetting = (id, key, value) => updatePlate(latest.current.map(object => {
+    if (object.instance_id !== id) return object;
+    const {process_overrides: current, ...rest} = object;
+    const overrides = {...current};
+    if (value === null) delete overrides[key];
+    else overrides[key] = value;
+    return Object.keys(overrides).length ? {...rest, process_overrides: overrides} : rest;
+  }));
   const objectOverrides = selectedObject?.process_overrides || {};
   const editingObject = scope === "objects";
   const editingOverrides = editingObject ? objectOverrides : processOverrides;
@@ -1696,29 +1704,44 @@ export default function SlicerPrepareWorkspace({
             <option value="none" disabled={!curaPreviewMode.nozzleAdhesionAvailable}>None</option>
           </select>
         </label>}
-        {(curaPreviewMode.objectWallAvailable || objects.some(object => object.process_overrides?.wall_loops != null)) &&
+        {(curaPreviewMode.objectWallAvailable || objects.some(object =>
+          object.process_overrides?.wall_loops != null || object.process_overrides?.sparse_infill_density != null)) &&
           <fieldset className="slicerObjectSettingsInfo">
             <legend>Whole-object settings</legend>
-            {objects.map(item => <label key={item.instance_id}>
+            {objects.map(item => <div key={item.instance_id}><label>
               <span>Wall loops · {itemName(item)}</span>
               <select aria-label={"Wall loops · " + itemName(item)}
                 value={item.process_overrides?.wall_loops ?? ""} disabled={!canEdit || busy}
                 onChange={event => {
                   const count = event.target.value;
-                  updatePlate(latest.current.map(object => {
-                    if (object.instance_id !== item.instance_id) return object;
-                    const { process_overrides: current, ...rest } = object;
-                    const {wall_loops: _prior, ...overrides} = current || {};
-                    if (count !== "") overrides.wall_loops = Number(count);
-                    return Object.keys(overrides).length ? {...rest, process_overrides: overrides} : rest;
-                  }));
+                  updateCuraObjectSetting(item.instance_id, "wall_loops", count === "" ? null : Number(count));
                 }}>
                 <option value="">Inherit Cura profile</option>
                 {Array.from({length: 12}, (_, index) => index + 1).map(count =>
                   <option key={count} value={count} disabled={!curaPreviewMode.objectWallAvailable}>{count}</option>)}
               </select>
-            </label>)}
-            <small>Applies to the entire model, not a modifier region. Use a plain single-tool Cura plate.</small>
+            </label>
+            {(curaPreviewMode.objectInfillAvailable || item.process_overrides?.sparse_infill_density != null) && <label>
+              <span>Sparse infill % · {itemName(item)}</span>
+              <input type="number" min="0" max="100" step="any" placeholder="Inherit Cura profile"
+                aria-label={"Sparse infill % · " + itemName(item)}
+                key={item.process_overrides?.sparse_infill_density ?? "inherit"}
+                defaultValue={item.process_overrides?.sparse_infill_density ?? ""}
+                disabled={!canEdit || busy}
+                onBlur={event => {
+                  const value = event.target.value;
+                  const density = Number(value);
+                  if (value === "" && !event.target.validity.badInput) {
+                    updateCuraObjectSetting(item.instance_id, "sparse_infill_density", null);
+                  } else if (curaPreviewMode.objectInfillAvailable && Number.isFinite(density) &&
+                    (density === 0 || (density >= 1 && density <= 100))) {
+                    updateCuraObjectSetting(item.instance_id, "sparse_infill_density", Number(density.toFixed(4)));
+                  } else {
+                    event.target.value = item.process_overrides?.sparse_infill_density ?? "";
+                  }
+                }} />
+            </label>}</div>)}
+            <small>Applies to the entire model, not a modifier region. Object infill needs a signed nozzle.</small>
           </fieldset>}
         <button type="button" onClick={onChangeProfiles} disabled={busy}>Choose signed Cura profiles</button>
       </div>
@@ -3104,7 +3127,7 @@ export default function SlicerPrepareWorkspace({
         {curaPreviewMode && <p className="slicerActionStatus" role="status">
           Cura {curaPreviewMode.version} · {curaPreviewMode.printer}{curaPreviewMode.nozzle &&
             ` · signed ${curaPreviewMode.nozzle.diameter_mm} mm nozzle`}. Preview only, using signed Cura profiles.
-          {curaPreviewMode.objectOverridesBlocked && " Reset the Object settings or use wall loops on a plain signed single-tool Cura plate."}
+          {curaPreviewMode.objectOverridesBlocked && " Reset unsupported Object settings or select a qualifying plain single-tool Cura plate."}
           {curaPreviewMode.nozzleBlocked && (curaPreviewMode.nozzle?.plain_only
             ? " This nozzle is verified for up to two plain models with default adhesion. Your other edits are unchanged."
             : " This nozzle supports two plain models or one with seam paint, support paint or both, without modifiers. Return adhesion to Skirt and disable automatic supports if they are blocking another edit.")}

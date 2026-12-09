@@ -218,6 +218,13 @@ _NOZZLE_SURFACE_ALIASES = {
 }
 
 
+def nozzle_density_settings(width, density):
+    # Mirroring the exact signed cubic/lines expression checked below.
+    pattern = "lines" if density > 50 else "cubic"
+    spacing = 0 if density == 0 else width * 100 / density * (1 if pattern == "lines" else 3)
+    return {"infill_pattern": pattern, "infill_sparse_density": density, "infill_line_distance": spacing}
+
+
 def _nozzle_surface_settings(definitions, train, quality, diameter):
     derived = _effective_properties(
         definitions, train, (*_NOZZLE_SURFACE_ALIASES, "infill_sparse_density"),
@@ -227,12 +234,9 @@ def _nozzle_surface_settings(definitions, train, quality, diameter):
             not quality["values"].keys().isdisjoint((*derived, "infill_sparse_density"))):
         raise WorkerError("The selected Cura nozzle needs unqualified skin or infill expressions.")
     height = _profile_number(_literal(quality["values"].get("layer_height"), "float"), .04, .8)
-    pattern = "lines" if density > 50 else "cubic"
-    spacing = 0 if density == 0 else diameter * 100 / density * (1 if pattern == "lines" else 3)
     return {
         "skin_line_width": diameter, "infill_line_width": diameter,
-        "infill_sparse_thickness": height, "infill_pattern": pattern,
-        "infill_sparse_density": density, "infill_line_distance": spacing,
+        "infill_sparse_thickness": height, **nozzle_density_settings(diameter, density),
     }
 
 
