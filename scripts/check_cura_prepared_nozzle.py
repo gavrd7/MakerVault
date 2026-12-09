@@ -186,7 +186,7 @@ def verify(store):
             )
             wrong_mask = dict(request_painted, models=[encode(support.stl)],
                               brush={"uv": encode(support.uv), "png": encode(support.png)})
-            for bad in (wrong_mask, dict(request_painted, brush=dict(request_painted["brush"], auto_supports=True)),
+            for bad in (wrong_mask, dict(request_painted, brush=dict(request_painted["brush"], auto_supports=1)),
                         dict(request_painted, models=request_painted["models"] * 2),
                         dict(request_painted, scope=worker.NOZZLE_PLACED_SCOPE)):
                 status, result = submit(bad)

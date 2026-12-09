@@ -134,7 +134,7 @@ def verify(store):
                 witnesses[adhesion] = measured
             for bad in (dict(wire, **support), dict(wire, **combined),
                         dict(wire, scope=NOZZLE_SEAM_SCOPE), dict(wire, model_adhesion="raft"),
-                        dict(wire, brush=dict(wire["brush"], auto_supports=True)),
+                        dict(wire, brush=dict(wire["brush"], auto_supports=1)),
                         dict(wire, models=wire["models"] * 2), dict(wire, cutters=[])):
                 status, result = request(bad)
                 _require(status == 422 and "gcode" not in result, f"Out-of-scope options returned G-code: HTTP {status}")
