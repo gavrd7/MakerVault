@@ -249,3 +249,15 @@ test("automatic adaptive layers restore only for the same signed single-tool pla
   assert.equal(restoreCuraDraftOptions(draft, chosen, [model("right")]).adaptiveLayers, undefined);
   assert.equal(restoreCuraDraftOptions(draft, {...chosen, sourceReceipt: "b".repeat(64)}, [model("left")]).adaptiveLayers, undefined);
 });
+
+test("native tree support restores independently of automatic support enable", () => {
+  const chosen = {...recipe, material_2: undefined, nozzle: {diameter_mm: .4},
+    variant_path: "variants/nozzle.inst.cfg", variant_quality_path: "quality/tool.inst.cfg"};
+  const draft = {selection: {...selection, material_2: undefined,
+    variant_path: chosen.variant_path, variant_quality_path: chosen.variant_quality_path},
+    receipt, instances: ["left"], plate_controls: {adhesion: "none", auto_supports: false, support_structure: "tree"}};
+  const restored = restoreCuraDraftOptions(draft, chosen, [model("left")]);
+  assert.equal(restored.supportStructure, "tree");
+  assert.equal(restored.autoSupports, false);
+  assert.equal(restoreCuraDraftOptions(draft, chosen, [model("replacement")]).supportStructure, undefined);
+});

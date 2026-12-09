@@ -294,7 +294,7 @@ class CuraJobTests(TestCase):
                       variant_quality_path="quality/vendor/pla.inst.cfg")
         item = self.item(self.asset, 12)
         plates = [{"id": "plate-a", "name": "Shell", "objects": [item], "volumes": []}]
-        options = {"plate-a": {"auto_supports": True, "adhesion": "none", "adaptive_layers": True}}
+        options = {"plate-a": {"auto_supports": True, "adhesion": "none", "adaptive_layers": True, "support_structure": "tree"}}
         exported = self.project_archive(plates, recipe, options=options)
         self.assertEqual(exported.status_code, 200, exported.content[:200])
         imported = self.import_archive(exported.content)
@@ -306,6 +306,8 @@ class CuraJobTests(TestCase):
         saved = imported.json()["configuration"]["cura_project"]["plate_options"]["plate-a"]
         self.assertEqual((saved["adhesion"], saved["auto_supports"]), ("none", True))
         self.assertIs(saved["adaptive_layers"], True)
+        self.assertEqual(saved["support_structure"], "tree")
+        self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"support_structure": "custom"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"adaptive_layers": 1}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, options=options).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"adhesion": "raft"}}).status_code, 422)
@@ -1261,6 +1263,87 @@ class CuraJobTests(TestCase):
         for value in (None, True, -1, .8, 101, float("inf"), float("nan"), "60"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 object_process_settings([{"process_overrides": {"sparse_infill_density": value}}], infill=True)
+
+    def test_cura_tree_plate_controls_accept_only_native_structures(self):
+        from core.slicer_cura_preview_contract import validate_nozzle_plate_controls
+
+        base = {"adhesion": "none", "auto_supports": True}
+        for structure in ("normal", "tree"):
+            data = dict(base, support_structure=structure)
+            self.assertEqual(validate_nozzle_plate_controls(data, 2), data)
+        for unsupported in (None, {}, "organic", 1):
+            with self.subTest(unsupported=unsupported), self.assertRaises(ValueError):
+                validate_nozzle_plate_controls(dict(base, support_structure=unsupported), 2)
+        with self.assertRaises(ValueError):
+            validate_nozzle_plate_controls(dict(base, support_structure="tree", support_tree_tip_diameter=3), 2)
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_tree_support_is_native_and_keeps_local_support_off(self):
+        from math import atan2, hypot
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_brush_preview import _cantilever, _stl
+        from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
+        from scripts.check_cura_positive_modifier import _walls
+
+        self.raw = _stl(_cantilever())
+        model = self.make_asset(self.owner, "native-tree-cantilever.stl")
+        untouched, right = self.item(model, -43), self.item(model, 38)
+        left_off = dict(untouched, process_overrides={"enable_support": "0"})
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
+                      variant_path=STOCK_VARIANT, variant_quality_path=STOCK_VARIANT_QUALITY)
+        with native_transport(recipe) as (receipt, plate, _):
+            split = plate.width / 2
+            cases = {}
+            for style, enabled in (("normal", False), ("normal", True), ("tree", True)):
+                controls = {"adhesion": "none", "auto_supports": enabled, "support_structure": style}
+                rows = [left_off, right]
+                job_id = self.create_and_start(cura_selection=recipe, source_receipt=receipt, plate_objects=rows,
+                                               plate_controls=controls)
+                completed = process_queued_job(job_id)
+                self.assertEqual(completed["status"], "completed", completed)
+                asset = self.assert_library_roundtrip(job_id)
+                self.assertEqual(asset.metadata["cura_plate_controls"], controls)
+                self.assertEqual(asset.metadata["cura_object_support"], [False, None])
+                with asset.file.storage.open(asset.file.name, "rb") as saved:
+                    preview = generated_preview(saved.read().decode())
+                self.assertTrue(preview["complete"])
+                self.assertFalse(preview["sampled"])
+                rows = preview["segments"]
+                support = [r for r in rows if r[5].startswith("SUPPORT")]
+                self.assertTrue(all(min(r[0], r[2]) > split for r in support))
+                body = [r for r in support if r[5] == "SUPPORT" and .3 <= r[4] <= 3]
+                directions = {round(atan2(r[3]-r[1], r[2]-r[0]) % 3.14159265, 2) for r in body}
+                roof = [r for r in support if r[5] in ("SUPPORT-INTERFACE", "SUPPORT-ROOF")]
+                cases[style, enabled] = (sum(hypot(r[2]-r[0], r[3]-r[1]) for r in support),
+                                         len(roof), len(directions), _walls(rows))
+            off, normal, tree = [cases[key] for key in (("normal", False), ("normal", True), ("tree", True))]
+            self.assertEqual(off[0], 0)
+            self.assertGreater(normal[0], 100)
+            self.assertGreater(tree[0], 100)
+            self.assertLess(tree[0], .85 * normal[0])
+            self.assertGreater(tree[1], 20)
+            self.assertGreater(tree[2], normal[2] + 10)
+            self.assertEqual(tree[3], normal[3])
+            self.assertEqual(tree[3], off[3])
+
+            # The same tree graph must also work with the opposite direction
+            # of inheritance: normal plate switch off, one model enabled.
+            local_tree = {"adhesion": "none", "auto_supports": False, "support_structure": "tree"}
+            response = self.client.post("/api/printing/slicer/cura-preview/", {
+                **recipe, "source_receipt": receipt, "plate_controls": local_tree,
+                "plate_objects": [untouched, dict(right, process_overrides={"enable_support": "1"})],
+            }, content_type="application/json")
+            self.assertEqual(response.status_code, 200, response.content[:500])
+            checked = response.json()["preview"]
+            self.assertEqual(checked["cura_plate_controls"], local_tree)
+            self.assertEqual(checked["cura_object_support"], [None, True])
+            paths = [r for r in checked["segments"] if r[5].startswith("SUPPORT")]
+            self.assertGreater(len(paths), 25)
+            self.assertTrue(all(min(r[0], r[2]) > split for r in paths))
+            print("Cura tree native mm, roof moves and lower-path directions:",
+                  tuple((round(case[0], 2), case[1], case[2]) for case in (off, normal, tree)),
+                  "unchanged model walls", len(tree[3]), flush=True)
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     def test_cura_adaptive_plate_controls_are_strict_and_opt_in(self):
         from core.slicer_cura_preview_contract import validate_nozzle_plate_controls

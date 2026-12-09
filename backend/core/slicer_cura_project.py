@@ -43,7 +43,7 @@ def project_recipe(value, plates):
         raise ValueError("Invalid Cura project plate options.")
     cleaned = {}
     for plate_id, entry in options.items():
-        allowed = {"tools", "swatches", "auto_supports", "prime_tower", "adhesion", "adaptive_layers"}
+        allowed = {"tools", "swatches", "auto_supports", "prime_tower", "adhesion", "adaptive_layers", "support_structure"}
         if not isinstance(entry, dict) or set(entry) - allowed:
             raise ValueError("Invalid Cura project plate options.")
         tools, swatches = entry.get("tools", {}), entry.get("swatches", {})
@@ -65,7 +65,11 @@ def project_recipe(value, plates):
             raise ValueError("Invalid signed Cura project adhesion.")
         if "adaptive_layers" in entry and ("variant_path" not in selection or type(entry["adaptive_layers"]) is not bool):
             raise ValueError("Invalid signed Cura project adaptive layers.")
+        if "support_structure" in entry and (
+                "variant_path" not in selection or entry["support_structure"] not in ("normal", "tree")):
+            raise ValueError("Invalid signed Cura project support structure.")
         cleaned[plate_id] = {"tools": tools, "swatches": swatches,
+                             **({"support_structure": entry["support_structure"]} if "support_structure" in entry else {}),
                              **({"adaptive_layers": entry["adaptive_layers"]} if "adaptive_layers" in entry else {}),
                              "auto_supports": entry.get("auto_supports", False),
                              **({"adhesion": entry["adhesion"]} if "adhesion" in entry else {}),

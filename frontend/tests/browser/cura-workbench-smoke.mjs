@@ -117,11 +117,14 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     if ("adaptive_layers" in plateControls) {
       await page.getByLabel("Automatic adaptive layers").setChecked(plateControls.adaptive_layers);
     }
+    if ("support_structure" in plateControls) {
+      await page.getByLabel("Support structure").selectOption(plateControls.support_structure);
+    }
     await page.getByLabel("Model adhesion").selectOption("skirt");
-    if ("auto_supports" in plateControls) await page.getByLabel("Generate normal automatic supports").uncheck();
+    if ("auto_supports" in plateControls) await page.getByLabel("Generate automatic supports").uncheck();
     await page.getByLabel("Model adhesion").selectOption(plateControls.adhesion);
     if ("auto_supports" in plateControls) {
-      await page.getByLabel("Generate normal automatic supports").setChecked(plateControls.auto_supports);
+      await page.getByLabel("Generate automatic supports").setChecked(plateControls.auto_supports);
     }
     const build = page.getByRole("tab", {name: "Build", exact: true});
     if (await build.isVisible()) await build.click();
@@ -223,11 +226,14 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
     if (await settings.isVisible()) await settings.click();
     assert.equal(await page.getByLabel("Model adhesion").inputValue(), plateControls.adhesion);
+    if ("support_structure" in plateControls) {
+      assert.equal(await page.getByLabel("Support structure").inputValue(), plateControls.support_structure);
+    }
     if ("adaptive_layers" in plateControls) {
       assert.equal(await page.getByLabel("Automatic adaptive layers").isChecked(), plateControls.adaptive_layers);
     }
     if ("auto_supports" in plateControls) {
-      assert.equal(await page.getByLabel("Generate normal automatic supports").isChecked(), plateControls.auto_supports);
+      assert.equal(await page.getByLabel("Generate automatic supports").isChecked(), plateControls.auto_supports);
     }
     const build = page.getByRole("tab", {name: "Build", exact: true});
     if (await build.isVisible()) await build.click();

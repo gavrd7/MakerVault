@@ -1702,3 +1702,24 @@ modes. In the reference run the slope used 0.19 mm increments and the
 straight region reached 0.28 mm, versus a fixed 0.20 mm schedule. A mobile
 Workbench witness edits, restores and slices the separate adaptive
 setting. This does not enable printer submission or local layer bands.
+
+#### Native Cura tree support structure
+
+Plain single-tool plates on the reviewed explicit signed nozzle graph
+can select Normal or Tree as a plate-wide support structure. It is
+independent of the automatic support switch: an individual model can
+still inherit, force supports on, or turn them off. Supports on a plate
+need not deposit on a model with no qualifying overhang. Normal remains
+the default. The worker validates the signed tree settings and resolves
+the branch angle, tip width, roof and rest preference; arbitrary support
+settings are not accepted. The same signed deposition audit checks
+support tool and clearances against the bed and exclusions.
+
+The representative signed two-cantilever witness keeps one model's
+supports off while the other receives the selected structure. It checks
+actual support paths and roof on multiple layers, distinct native branch
+paths, and the unchanged model walls. The inverse preview verifies a
+local support override can request trees while global supports are off.
+Workbench draft, owner-bound queue, private Library and portable
+recipe keep the structure. This does not enable trees with selective
+paint, dual-tool plates, or physical printer submission.

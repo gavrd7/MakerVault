@@ -72,6 +72,10 @@ _NOZZLE_SUPPORT_NUMBERS = {
     "support_xy_distance_overhang": (0, 5),
     "support_offset": (0, 5),
     "support_wall_count": (0, 5),
+    "support_tree_angle": (20, 85),
+    "support_tree_angle_slow": (13, 57),
+    "support_tree_tip_diameter": (.2, 4),
+    "support_tree_top_rate": (10, 30),
     "support_brim_line_count": (0, 100),
     **{f"support_{side}_{key}": bounds
        for side in ("roof", "bottom")
@@ -79,7 +83,8 @@ _NOZZLE_SUPPORT_NUMBERS = {
 }
 _NOZZLE_ENUMS = {
     "brim_location": ("outside",),
-    "support_structure": ("normal",),
+    "support_structure": ("normal", "tree"),
+    "support_tree_rest_preference": ("graceful", "buildplate"),
     "support_pattern": ("zigzag",),
     "support_roof_pattern": ("grid",),
     "support_bottom_pattern": ("grid",),

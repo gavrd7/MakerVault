@@ -631,6 +631,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             result.extend(chunk)
     data = json.loads(result)
     if response.status_code == 422:
+        if isinstance(data, dict) and data.get("reason") == "cura-tree-profile":
+            raise CuraPlateRejected("This signed Cura profile has not qualified for tree supports. Choose Normal supports or another signed recipe.")
         if isinstance(data, dict) and data.get("reason") == "cura-adaptive-profile":
             raise CuraPlateRejected("Automatic adaptive layers need a qualified Cura profile with room to vary its layer height. Choose another signed quality or turn adaptive layers off.")
         if isinstance(data, dict) and data.get("reason") == "cura-output-budget":

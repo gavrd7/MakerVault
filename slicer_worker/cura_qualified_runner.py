@@ -88,6 +88,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             or not 1 <= len(_placed_models) <= MAX_CURA_NOZZLE_MODELS or extruder_count != 1 or _placed_tools is not None
             or adhesion is not None or supports is not None):
         raise WorkerError("Cura nozzle preview needs a receipt-bound, unedited single-tool plate.")
+    support_structure = "normal"
     if _nozzle_plate_controls is not None:
         if (_prepared_nozzle is not True or _placed_brush is not None or _placed_model_brushes is not None
                 or not isinstance(_placed_models, tuple)):
@@ -97,6 +98,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         except ValueError as exc:
             raise WorkerError(str(exc)) from exc
         supports, adhesion = controls["auto_supports"], controls["adhesion"]
+        support_structure = controls.get("support_structure", "normal")
     if _prepared_nozzle_brush is not None and (
             _prepared_nozzle is not True or _prepared_nozzle_brush not in NOZZLE_BRUSH_SCOPES
             or _placed_brush is None or len(_placed_models) != 1):
@@ -126,6 +128,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             runtime, version, machine_id, extruder_count,
             quality_path=quality_path, material_paths=material_paths,
             preserve_placement=_placed_models is not None,
+            **({"_tree_supports": True} if support_structure == "tree" else {}),
             **({"variant_path": variant_path, "variant_quality_path": variant_quality_path,
                 "source_receipt": record["source_receipt_sha256"]} if nozzle_witness else {}),
         )
@@ -168,8 +171,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                     raise ValueError("Cura object fuzzy skin needs an exact signed nozzle with qualified placement.")
                 _object_fuzzy = validate_object_fuzzy(_object_fuzzy, len(_placed_models))
             if _object_support is not None:
-                if not _prepared_nozzle or plain_nozzle or profile_binding.tools[0].get("support_structure") != "normal":
-                    raise ValueError("Cura object supports need an exact signed nozzle with qualified normal supports.")
+                if not _prepared_nozzle or plain_nozzle or profile_binding.tools[0].get("support_structure") != support_structure:
+                    raise ValueError("Cura object supports need an exact signed nozzle with qualified supports.")
                 _object_support = validate_object_support(_object_support, len(_placed_models))
             if _object_infill is not None:
                 if not _prepared_nozzle or plain_nozzle:
@@ -423,6 +426,10 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                     output.write(payload)
         extra_models = tuple(trailing)
         bound_options["_preserve_placement"] = True
+    if support_structure == "tree" and not plate.object_wall_qualified:
+        from .cura_profile_binding import CuraTreeProfileError
+
+        raise CuraTreeProfileError("This signed Cura release has no tree support qualification.")
     if _nozzle_plate_controls is not None and "adaptive_layers" in controls:
         adaptive_layers = controls["adaptive_layers"]
         if adaptive_layers:
@@ -485,7 +492,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         if (settings.get("adhesion_type") != adhesion or settings.get("support_enable") is not supports
                 or ("adaptive_layers" in controls and settings.get("adaptive_layer_height_enabled") is not adaptive_layers)
                 or (adaptive_layers and settings.get("adaptive_layer_height_variation") != adaptive_variation)
-                or (supports and report["tool_settings"].get(0, {}).get("support_structure") != "normal")):
+                or ((supports or "support_structure" in controls) and
+                    report["tool_settings"].get(0, {}).get("support_structure") != support_structure)):
             raise WorkerError("Cura did not use the requested native plate controls.")
         evidence["nozzle_plate_controls"] = controls
     if _nozzle_brush_adhesion is not None:

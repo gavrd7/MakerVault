@@ -818,12 +818,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Include image builds and all fourteen browsers in the outer budget.
+          # Include image builds and all fifteen browsers in the outer budget.
           # The staging harness still limits each browser independently.
-          timeout --kill-after=30s 2190s bash scripts/check_cura_container_staging.sh /tmp/mv-cura/cura-versions \
+          timeout --kill-after=30s 2370s bash scripts/check_cura_container_staging.sh /tmp/mv-cura/cura-versions \
             2>&1 | tee /tmp/mv-cura/native-cura-container-staging.txt
           ! grep -Eq "opt-in (matched Cura container|signed Cura browser) test" /tmp/mv-cura/native-cura-container-staging.txt
-          for scenario in desktop mobile desktop-nozzle desktop-nozzle-seam-adhesion desktop-artillery-nozzle mobile-nozzle mobile-nozzle-support mobile-nozzle-combined mobile-nozzle-controls mobile-nozzle-pair-controls mobile-object-walls mobile-adaptive-layers desktop-archive mobile-mixed-seam; do
+          for scenario in desktop mobile desktop-nozzle desktop-nozzle-seam-adhesion desktop-artillery-nozzle mobile-nozzle mobile-nozzle-support mobile-nozzle-combined mobile-nozzle-controls mobile-nozzle-pair-controls mobile-object-walls mobile-adaptive-layers mobile-tree-support desktop-archive mobile-mixed-seam; do
             grep -Fxq "Verified signed Cura browser scenario: $scenario" /tmp/mv-cura/native-cura-container-staging.txt
           done
       - name: Publish metadata-only qualification report

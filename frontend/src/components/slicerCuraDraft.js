@@ -62,6 +62,7 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
   return {tools, autoSupports: controls ? controls.auto_supports :
     (colourSupportPlate && sameColourPlate ? saved.brush : brush)?.auto_supports === true, swatches,
     ...(controls?.adaptive_layers === true ? {adaptiveLayers: true} : {}),
+    ...(controls?.support_structure === "tree" ? {supportStructure: "tree"} : {}),
     ...(controls || paintedAdhesion ? {adhesion: controls?.adhesion ?? paintedAdhesion} : {}),
     tower: hasTower && saved.prime_tower ? saved.prime_tower : null};
 }

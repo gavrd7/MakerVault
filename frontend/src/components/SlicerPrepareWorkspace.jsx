@@ -78,7 +78,7 @@ export default function SlicerPrepareWorkspace({
   processProfiles = [], onSelectProcessProfile, onResetProcessSettings,
   printerDetails, nozzleMm, selectedPlateType = "Native / profile default",
   localAssets = [], onLocalAssetsChange, onPlateIssuesChange, plateIssues = null,
-  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports, onCuraAdaptiveLayers, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
+  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports, onCuraSupportStructure, onCuraAdaptiveLayers, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
 }) {
   const editorRef = useRef(null);
   const [sceneHeight, setSceneHeight] = useState(0);
@@ -1693,7 +1693,16 @@ export default function SlicerPrepareWorkspace({
            !objects.some(item => item.support_paint?.regions?.length))) && <label>
           <input type="checkbox" checked={curaPreviewMode.autoSupports} disabled={busy || !canEdit}
             onChange={event => onCuraAutoSupports?.(event.target.checked)} />
-          Generate normal automatic supports
+          Generate automatic supports
+        </label>}
+        {(curaPreviewMode.adaptiveAvailable || curaPreviewMode.supportStructure === "tree") && <label>
+          Support structure
+          <select value={curaPreviewMode.supportStructure} disabled={busy || !canEdit}
+            onChange={event => onCuraSupportStructure?.(event.target.value)}>
+            <option value="normal">Normal</option>
+            <option value="tree" disabled={!curaPreviewMode.adaptiveAvailable}>Tree</option>
+          </select>
+          {curaPreviewMode.treeSupportBlocked && <small>Choose Normal supports to use this plate configuration.</small>}
         </label>}
         {(curaPreviewMode.adaptiveAvailable || curaPreviewMode.adaptiveLayers) && <>
           <label>

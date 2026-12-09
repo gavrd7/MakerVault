@@ -21,6 +21,7 @@ from backend.core.slicer_cura_preview_contract import (
 
 from .combined_service import WORKER_UID
 from .cura_placed_plate import CuraVolumePlacementError, CuraPlacementError, CuraTowerPlacementError
+from .cura_profile_binding import CuraTreeProfileError
 from .cura_qualified_runner import CuraAdaptiveProfileError, run_qualified_cura_offline
 from .engine_registry import ENGINE_STORE
 from .resource_budget import gcode_output_budget, model_input_budget
@@ -375,6 +376,8 @@ def serve_cura_preview(handler, slot):
             raise ValueError("Incomplete Cura preview request.")
         selection, receipt, stl = _decode(raw, model_limit)
         return handler._json(200, _slice(selection, receipt, stl))
+    except CuraTreeProfileError:
+        return handler._json(422, {"reason": "cura-tree-profile"})
     except CuraAdaptiveProfileError:
         return handler._json(422, {"reason": "cura-adaptive-profile"})
     except CuraPreviewOutputLimitError:

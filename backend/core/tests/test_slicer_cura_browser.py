@@ -95,6 +95,10 @@ class CuraLiveBrowserTests(LiveServerTestCase):
     def test_desktop_signed_nozzle_seam_adhesion(self):
         self.round_trip(mobile=False, nozzle=.4, nozzle_seam=True, model_adhesion="brim")
 
+    def test_mobile_signed_tree_support(self):
+        self.round_trip(mobile=True, nozzle=.4,
+                        plate_controls={"adhesion": "none", "auto_supports": True, "support_structure": "tree"})
+
     def test_mobile_signed_adaptive_layers(self):
         self.round_trip(mobile=True, nozzle=.4,
                         plate_controls={"adhesion": "none", "auto_supports": False, "adaptive_layers": True})
@@ -154,6 +158,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 triangles = _cantilever() if nozzle_support else _cube()
                 raw, name = _stl(triangles), "painted-cube.stl"
             adaptive = (plate_controls or {}).get("adaptive_layers") is True
+            tree = (plate_controls or {}).get("support_structure") == "tree"
             if adaptive:
                 from scripts.check_cura_layer_schedule import _roof_fixture
 
@@ -219,7 +224,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             self.assertEqual(media_path.status_code, 200)
             self.assertEqual(b"".join(media_path.streaming_content), raw)
             scenario = "mobile" if mobile else "desktop"
-            if adaptive:
+            if tree:
+                scenario += "-tree-support"
+            elif adaptive:
                 scenario += "-adaptive-layers"
             elif object_walls is not None:
                 scenario += "-object-walls"
@@ -411,6 +418,19 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         walls = _walls(segments)
                         self.assertGreater(sum(a[0] > 117.5 and b[0] > 117.5 for _, _, a, b in walls),
                                            sum(a[0] < 117.5 and b[0] < 117.5 for _, _, a, b in walls))
+                    elif tree:
+                        from core.slicer_preview import generated_preview
+
+                        self.assertEqual(job.settings["cura_offline"]["plate_controls"], plate_controls)
+                        self.assertEqual(persisted.settings["cura_offline"]["plate_controls"], plate_controls)
+                        self.assertEqual(job.output_asset.metadata["cura_plate_controls"], plate_controls)
+                        preview = generated_preview(downloaded.decode())
+                        self.assertTrue(preview["complete"])
+                        self.assertFalse(preview["sampled"])
+                        supports = [row for row in preview["segments"] if row[5].startswith("SUPPORT")]
+                        self.assertGreater(len(supports), 100)
+                        self.assertGreater(len({row[4] for row in supports}), 15)
+                        self.assertTrue(any(row[5] in ("SUPPORT-INTERFACE", "SUPPORT-ROOF") for row in supports))
                     elif adaptive:
                         from core.slicer_preview import generated_preview
                         from scripts.check_cura_layer_schedule import _increments

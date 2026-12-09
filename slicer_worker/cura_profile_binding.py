@@ -332,7 +332,49 @@ _NOZZLE_SUPPORT_GRAPH.update(
 )
 
 
-def _nozzle_support_settings(definitions, train, quality, diameter):
+class CuraTreeProfileError(WorkerError):
+    """This signed selection cannot bind the reviewed native tree graph."""
+
+
+_NOZZLE_TREE_GRAPH = {
+    "support_tree_angle": "max(min(support_angle, 85), 20)",
+    "support_tree_angle_slow": "support_tree_angle * 2 / 3",
+    "support_tree_tip_diameter": "support_line_width * 2",
+    "support_tree_top_rate": "30 if support_roof_enable else 10",
+    "support_tree_rest_preference": "'buildplate' if support_type == 'buildplate' else 'graceful'",
+    "support_tree_branch_diameter": 5,
+    "support_tree_max_diameter": 25,
+    "support_tree_branch_diameter_angle": 7,
+    "support_tree_smooth_layers": 0,
+    "support_tree_max_diameter_increase_by_merges_when_support_to_model": 1,
+    "support_tree_min_height_to_model": 3,
+    "support_tree_bp_diameter": 7.5,
+    "support_tree_limit_branch_reach": True,
+    "support_tree_branch_reach_limit": 30,
+}
+
+
+def _qualified_nozzle_tree(definitions, train, quality, normal):
+    if (_effective_properties(definitions, train, _NOZZLE_TREE_GRAPH) != _NOZZLE_TREE_GRAPH
+            or not quality["values"].keys().isdisjoint(_NOZZLE_TREE_GRAPH)):
+        raise CuraTreeProfileError("The selected signed Cura profile needs unqualified tree support settings.")
+    angle = max(min(normal["support_angle"], 85), 20)
+    return {
+        "support_structure": "tree",
+        "support_infill_rate": 0,
+        "support_line_distance": 0,
+        "support_initial_layer_line_distance": 0,
+        "support_wall_count": 1,
+        "support_offset": 0,
+        "support_tree_angle": angle,
+        "support_tree_angle_slow": angle * 2 / 3,
+        "support_tree_tip_diameter": 2 * normal["support_line_width"],
+        "support_tree_top_rate": 30 if normal["support_roof_enable"] else 10,
+        "support_tree_rest_preference": "buildplate" if normal["support_type"] == "buildplate" else "graceful",
+    }
+
+
+def _nozzle_support_settings(definitions, train, quality, diameter, *, tree_supports=False):
     derived = _effective_properties(definitions, train, _NOZZLE_SUPPORT_GRAPH)
     values = quality["values"]
     key = "support_interface_height"
@@ -368,6 +410,11 @@ def _nozzle_support_settings(definitions, train, quality, diameter):
             f"support_{side}_line_width": diameter,
             f"support_{side}_line_distance": 200 * diameter / derived["support_interface_density"],
         })
+    if tree_supports:
+        # Cura's tree body uses its walls rather than the normal support
+        # grid. Mesh-local enable can request trees even when the plate
+        # toggle is off; bind the tree leaves for either invocation.
+        result.update(_qualified_nozzle_tree(definitions, train, quality, result))
     return result
 
 
@@ -444,7 +491,7 @@ def _plain_nozzle_settings(definitions, train, quality, diameter):
 
 def _bind_nozzle_witness(resources, index, version, machine_id, trains, definitions,
                          quality_path, quality, material_paths, variant_path, variant_quality_path, *,
-                         source_receipt, catalogue_options):
+                         source_receipt, catalogue_options, tree_supports=False):
     from .cura_nozzle_catalogue import signed_nozzle_catalogue
     from .cura_placed_plate import _CURA_514_SHA256, _matches_appimage
 
@@ -484,6 +531,8 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
     provenance = {"resource": variant_path, "sha256": index[variant_path], "diameter_mm": diameter,
                   "tool_quality_resource": variant_quality_path, "tool_quality_sha256": index[variant_quality_path]}
     if plain:
+        if tree_supports:
+            raise CuraTreeProfileError("This signed Cura nozzle is not qualified for tree supports.")
         _profile_number(diameter, .3, .6)
         settings, nozzle = _plain_nozzle_settings(definitions, train, quality, diameter)
         return settings, nozzle, {**provenance, "plain_only": True}
@@ -496,13 +545,13 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
         {"machine_nozzle_size": diameter, **dict.fromkeys(_SHELL_WIDTH_LEAVES, diameter),
          **_nozzle_surface_settings(definitions, train, quality, diameter),
          **_nozzle_adhesion_settings(definitions, train, quality, diameter),
-         **_nozzle_support_settings(definitions, train, quality, diameter)},
+         **_nozzle_support_settings(definitions, train, quality, diameter, tree_supports=tree_supports)},
         provenance,
     )
 
 
 def _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
-          preserve_placement, variant_path, variant_quality_path, source_receipt, catalogue_options):
+          preserve_placement, variant_path, variant_quality_path, source_receipt, catalogue_options, tree_supports=False):
     root = Path(runtime)
     resources = root / "resources"
     index = read_cura_resource_manifest(root, version)
@@ -591,7 +640,7 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
         global_settings, nozzle_settings, nozzle_source = _bind_nozzle_witness(
             resources, index, version, machine_id, trains, definitions, quality_path, quality,
             material_paths, variant_path, variant_quality_path,
-            source_receipt=source_receipt, catalogue_options=catalogue_options,
+            source_receipt=source_receipt, catalogue_options=catalogue_options, tree_supports=tree_supports,
         )
         tools[0].update(nozzle_settings)
         sources["nozzle"] = nozzle_source
@@ -616,10 +665,10 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
 def bind_signed_cura_profiles(runtime, version, machine_id, extruder_count, *,
                               quality_path=None, material_paths=None, preserve_placement=False,
                               variant_path=None, variant_quality_path=None,
-                              source_receipt=None, _catalogue_options=None):
+                              source_receipt=None, _catalogue_options=None, _tree_supports=False):
     """Resolve the selected official assets, never fetch or accept preset bytes."""
     try:
         return _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
-                     preserve_placement, variant_path, variant_quality_path, source_receipt, _catalogue_options)
+                     preserve_placement, variant_path, variant_quality_path, source_receipt, _catalogue_options, _tree_supports)
     except (CuraDefinitionError, OSError) as exc:
         raise WorkerError("Selected Cura profile cannot be resolved from the signed release.") from exc

@@ -6,7 +6,8 @@ import unittest
 from unittest.mock import patch
 
 from slicer_worker.cura_profile_binding import (
-    _NOZZLE_ADHESION_GRAPH, _NOZZLE_SUPPORT_GRAPH, _NOZZLE_SURFACE_ALIASES, _hotend_targets, bind_signed_cura_profiles,
+    CuraTreeProfileError, _NOZZLE_ADHESION_GRAPH, _NOZZLE_SUPPORT_GRAPH, _NOZZLE_SURFACE_ALIASES,
+    _NOZZLE_TREE_GRAPH, _qualified_nozzle_tree, _hotend_targets, bind_signed_cura_profiles,
 )
 from slicer_worker.cura_runner import _checked_literal
 from slicer_worker.cura_resource_manifest import create_cura_resource_manifest
@@ -136,6 +137,23 @@ top_bottom_thickness = =layer_height*5
             with self.subTest(value=value), self.assertRaises(WorkerError):
                 _checked_literal("wall_line_width_0", value)
 
+    def test_tree_support_formulas_preserve_the_signed_angle_width_and_roof_choice(self):
+        source = {"support_angle": 63, "support_line_width": .6, "support_roof_enable": True,
+                  "support_type": "everywhere"}
+        with patch("slicer_worker.cura_profile_binding._effective_properties", return_value=_NOZZLE_TREE_GRAPH):
+            settings = _qualified_nozzle_tree({}, {}, {"values": {}}, source)
+            self.assertEqual(settings["support_structure"], "tree")
+            self.assertEqual(settings["support_tree_angle_slow"], 42)
+            self.assertEqual(settings["support_tree_tip_diameter"], 1.2)
+            self.assertEqual(settings["support_tree_top_rate"], 30)
+            self.assertEqual(settings["support_infill_rate"], 0)
+            with self.assertRaises(CuraTreeProfileError):
+                _qualified_nozzle_tree({}, {}, {"values": {"support_tree_branch_diameter": "7"}}, source)
+        with (patch("slicer_worker.cura_profile_binding._effective_properties",
+                    return_value={**_NOZZLE_TREE_GRAPH, "support_tree_branch_diameter": 7}),
+              self.assertRaises(CuraTreeProfileError)):
+            _qualified_nozzle_tree({}, {}, {"values": {}}, source)
+
     def test_nozzle_variant_requires_verified_literal_and_matching_tool_quality(self):
         variant = "variants/model_0.6.inst.cfg"
         tool_quality = "quality/test/model_0.6_PLA_super.inst.cfg"
@@ -231,7 +249,8 @@ material = generic_pla
             _checked_literal("infill_pattern", "grid")
         with self.assertRaises(WorkerError):
             _checked_literal("infill_line_distance", -1)
-        for key, value in (("support_structure", "tree"), ("support_roof_enable", 1),
+        self.assertEqual(_checked_literal("support_structure", "tree"), "support_structure=tree")
+        for key, value in (("support_structure", "organic"), ("support_roof_enable", 1),
                            ("support_initial_layer_line_distance", -1), ("brim_line_count", 1.5),
                            ("initial_layer_line_width_factor", True), ("support_roof_line_width", "0.6")):
             with self.subTest(key=key), self.assertRaises(WorkerError):
