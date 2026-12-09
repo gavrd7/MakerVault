@@ -64,7 +64,10 @@ SHA256 = re.compile(r"[0-9a-f]{64}")
 _VERSION = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}")
 _MACHINE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,119}")
 _VARIANT = re.compile(r"variants/(?:[A-Za-z0-9_.-]+/){0,3}[A-Za-z0-9_.-]+\.inst\.cfg")
-_QUALITY = re.compile(r"quality/(?:[A-Za-z0-9_.-]+/){0,3}[A-Za-z0-9_.-]+\.inst\.cfg")
+# Native quality stacks can nest manufacturer/model/material/nozzle. Keep
+# that bound shared across signed manifests, the catalogue and selectors.
+CURA_QUALITY_PATH_PATTERN = r"quality/(?:(?!\.{1,2}/)[A-Za-z0-9_.-]+/){0,4}[A-Za-z0-9_.-]+\.inst\.cfg"
+_QUALITY = re.compile(CURA_QUALITY_PATH_PATTERN)
 _MATERIAL = re.compile(r"materials/(?:[A-Za-z0-9_.-]+/){0,2}[A-Za-z0-9_.-]+\.xml\.fdm_material")
 
 

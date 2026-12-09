@@ -1558,3 +1558,20 @@ independently with PostgreSQL and Redis. Native and matched-browser evidence
 remains in the qualification report; the application-qualification artifact
 carries the signed receipt digest and queue/Library logs. A pass in one job
 does not waive a failure or timeout in another.
+
+### Nested signed material/nozzle quality resources
+
+Cura can put tool qualities under four subdirectories of `quality/` for
+manufacturer, model, material and nozzle. The signed installer index, profile
+catalogue and selector now use the same depth bound for that resource class.
+Other resource depths, file counts, sizes, signature, hash and runtime checks
+are unchanged. Installed indexes and receipts are immutable: an older index
+continues to work with the profiles it already contains and does not acquire
+these paths until the release is staged again through the normal signed
+installer lifecycle. No file is trusted merely because it exists on disk.
+
+Signed Cura 5.14.0 Centauri Carbon catalogue checks distinguish PLA and PETG
+0.4/0.6 mm and TPU 0.4 mm at 0.24 mm layer height. The selected 0.20 mm PETG
+quality exposes only the authored 0.4 mm option. These are **catalogue matches**,
+not CuraEngine execution or printer submission approval. The signed tool
+quality settings remain subject to the existing execution qualification.

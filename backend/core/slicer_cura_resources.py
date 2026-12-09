@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from defusedxml import ElementTree as ET
 import re
 
+from .slicer_cura_preview_contract import CURA_QUALITY_PATH_PATTERN
 from .slicer_cura_definitions import (
     CuraDefinitionError, parse_machine_definition,
     resolve_machine_definition, machine_artwork_names,
@@ -19,7 +20,8 @@ MAX_INSTANCE_BYTES = 256 * 1024
 MAX_MATERIAL_BYTES = 512 * 1024
 _RESOURCE = re.compile(
     r"^((?:definitions|extruders)/[A-Za-z0-9_.-]+\.def\.json|"
-    r"(?:quality|variants|intent|quality_changes|variant_buildplates)/"
+    rf"{CURA_QUALITY_PATH_PATTERN}|"
+    r"(?:variants|intent|quality_changes|variant_buildplates)/"
     r"(?:[A-Za-z0-9_.-]+/){0,3}[A-Za-z0-9_.-]+\.inst\.cfg|"
     r"materials/(?:[A-Za-z0-9_.-]+/){0,2}[A-Za-z0-9_.-]+\.xml\.fdm_material|"
     r"(?:images|meshes)/[A-Za-z0-9][A-Za-z0-9_. +()\-]{0,119}\."

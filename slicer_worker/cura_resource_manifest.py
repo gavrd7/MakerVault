@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import re
 
-from backend.core.slicer_cura_preview_contract import MAX_ARTWORK_SOURCE_BYTES
+from backend.core.slicer_cura_preview_contract import CURA_QUALITY_PATH_PATTERN, MAX_ARTWORK_SOURCE_BYTES
 
 from .runner import WorkerError
 
@@ -20,7 +20,8 @@ _VERSION = re.compile(r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$")
 _HASH = re.compile(r"^[a-f0-9]{64}$")
 _PATH = re.compile(
     r"^((?:definitions|extruders)/[A-Za-z0-9_.-]+\.def\.json|"
-    r"(?:quality|variants|intent|quality_changes|variant_buildplates)/"
+    rf"{CURA_QUALITY_PATH_PATTERN}|"
+    r"(?:variants|intent|quality_changes|variant_buildplates)/"
     r"(?:[A-Za-z0-9_.-]+/){0,3}[A-Za-z0-9_.-]+\.inst\.cfg|"
     r"materials/(?:[A-Za-z0-9_.-]+/){0,2}[A-Za-z0-9_.-]+\.xml\.fdm_material|"
     r"(?:images|meshes)/[A-Za-z0-9][A-Za-z0-9_. +()\-]{0,119}\."

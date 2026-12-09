@@ -830,6 +830,27 @@ class CuraJobTests(TestCase):
 
     @tag("signed_cura_cross_brand_nozzles")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_nested_quality_paths_survive_the_authenticated_catalogue_contract(self):
+        base = "quality/elegoo/centauri_carbon"
+        recipe = dict(SELECTION, machine="elegoo_centauri_carbon",
+                      quality=f"{base}/elegoo_cc_layer_0.24.inst.cfg",
+                      material="materials/generic_petg_175.xml.fdm_material")
+        with native_transport(recipe, catalogue_only=True) as (receipt, _plate, output):
+            response = self.client.post("/api/printing/slicer/cura-preview/nozzles/",
+                                        dict(recipe, source_receipt=receipt), content_type="application/json")
+            self.assertEqual(response.status_code, 200, response.content[:400])
+            result = response.json()
+            self.assertEqual(result["source_receipt"], receipt)
+            self.assertFalse(result["nozzle_options"])
+            self.assertEqual([option["variant_quality_path"] for option in result["catalogue_nozzle_options"]],
+                             [f"{base}/petg/nozzle_0_{width}/elegoo_cc_petg_nozzle_0.{width}_layer_0.24.inst.cfg"
+                              for width in ("40", "60")])
+            self.assertFalse(output)
+        self.assertFalse(SliceJob.objects.exists())
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
+    @tag("signed_cura_cross_brand_nozzles")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_cross_brand_nozzle_discovery_preview_and_private_library(self):
         from scripts.check_cura_cross_brand_nozzles import POSES, PROFILES, witness
         from scripts.check_cura_nozzle_variant import MATERIAL, _cube_fixture

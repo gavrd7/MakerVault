@@ -47,6 +47,29 @@ class CuraResourceManifestTests(unittest.TestCase):
         entries = read_cura_resource_manifest(self.root, "5.14.0")
         self.assertEqual(len(entries), 3)
 
+    def test_indexes_native_nested_quality_at_the_same_bound_as_selectors(self):
+        from backend.core.slicer_cura_preview_contract import preview_nozzle_selection
+        from backend.core.slicer_cura_resources import validate_resource_path
+
+        relative = "quality/brand/model/material/nozzle/sample.inst.cfg"
+        excluded = (
+            relative.replace("/nozzle/", "/nozzle/extra/"),
+            relative.replace("quality/", "variants/"),
+        )
+        for path in (relative, *excluded):
+            location = self.resources / path
+            location.parent.mkdir(parents=True, exist_ok=True)
+            location.write_text("[general]\nname = Stock\n[metadata]\ntype = quality\n")
+        create_cura_resource_manifest(self.root, "5.14.0")
+        entries = read_cura_resource_manifest(self.root, "5.14.0")
+        self.assertIn(validate_resource_path(relative), entries)
+        self.assertTrue(set(excluded).isdisjoint(entries))
+        variant = "variants/brand/nozzle.inst.cfg"
+        self.assertEqual(preview_nozzle_selection(variant, relative)["variant_quality_path"], relative)
+        for path in (*excluded, relative.replace("/material/", "/../")):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                preview_nozzle_selection(variant, path)
+
     def test_skips_oversized_optional_images_without_approving_them(self):
         (self.resources / "images" / "fits.png").write_bytes(b"x" * MAX_ARTWORK_SOURCE_BYTES)
         (self.resources / "images" / "too_big.png").write_bytes(b"x" * (MAX_ARTWORK_SOURCE_BYTES + 1))
