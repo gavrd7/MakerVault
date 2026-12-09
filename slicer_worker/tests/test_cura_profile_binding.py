@@ -5,7 +5,9 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from slicer_worker.cura_profile_binding import _hotend_targets, bind_signed_cura_profiles
+from slicer_worker.cura_profile_binding import (
+    _NOZZLE_SURFACE_ALIASES, _hotend_targets, bind_signed_cura_profiles,
+)
 from slicer_worker.cura_runner import _checked_literal
 from slicer_worker.cura_resource_manifest import create_cura_resource_manifest
 from slicer_worker import cura_qualified_runner, cura_acceptance
@@ -143,7 +145,8 @@ top_bottom_thickness = =layer_height*5
                  "wall_line_width_0": "wall_line_width", "wall_line_width_x": "wall_line_width"}
         self.write("definitions/fdmprinter.def.json", {
             "version": 2, "name": "Base",
-            "settings": {**NATIVE, **{k: {"value": v} for k, v in alias.items()}},
+            "settings": {**NATIVE, "infill_sparse_density": {"default_value": 20},
+                         **{k: {"value": v} for k, v in (alias | _NOZZLE_SURFACE_ALIASES).items()}},
         })
         variant_contents = """[general]
 definition = model
@@ -171,11 +174,16 @@ material = generic_pla
         with self.assertRaisesRegex(WorkerError, "not qualified"):
             self.bind(**selectors)
         with patch.dict("slicer_worker.cura_profile_binding._NOZZLE_WITNESS",
-                        {("5.14.0", "model"): (variant, QUALITY, tool_quality, MATERIAL)}):
+                        {("5.14.0", "model", variant): (variant, QUALITY, tool_quality, MATERIAL)}):
             result = self.bind(**selectors)
             self.assertEqual({k: result.tools[0][k] for k in
                               ("machine_nozzle_size", "wall_line_width_0", "wall_line_width_x")},
                              {"machine_nozzle_size": .6, "wall_line_width_0": .6, "wall_line_width_x": .6})
+            self.assertEqual(result.tools[0]["infill_line_distance"], 9)
+            self.assertEqual(result.tools[0]["infill_pattern"], "cubic")
+            self.assertEqual(result.tools[0]["skin_line_width"], .6)
+            self.assertEqual(result.tools[0]["infill_line_width"], .6)
+            self.assertEqual(result.tools[0]["infill_sparse_thickness"], .12)
             self.assertEqual(result.sources["nozzle"]["sha256"],
                              hashlib.sha256(variant_file.read_bytes()).hexdigest())
             variant_file.write_text(variant_contents.replace("0.6\n", "0.8\n"))
@@ -189,6 +197,18 @@ material = generic_pla
                 self.seal()
                 with self.assertRaisesRegex(WorkerError, "unsupported setting precedence"):
                     self.bind(**selectors)
+            tool_file.write_text(tool_contents)
+            base = self.root / "resources/definitions/fdmprinter.def.json"
+            original = json.loads(base.read_text())
+            original["settings"]["skin_line_width"]["value"] = "line_width * 1.1"
+            self.write("definitions/fdmprinter.def.json", original)
+            self.seal()
+            with self.assertRaisesRegex(WorkerError, "unqualified skin or infill expressions"):
+                self.bind(**selectors)
+        with self.assertRaises(WorkerError):
+            _checked_literal("infill_pattern", "grid")
+        with self.assertRaises(WorkerError):
+            _checked_literal("infill_line_distance", -1)
         for width in ("0.6", True, 0, 3, float("nan")):
             with self.subTest(width=width), self.assertRaises(WorkerError):
                 _checked_literal("machine_nozzle_size", width)

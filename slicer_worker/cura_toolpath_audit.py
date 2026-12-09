@@ -28,7 +28,7 @@ _MAX_TOOLS = 16
 
 def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _support_tool=None,
                              _observe_object_wall=None, _observe_deposition_line=None, _observe_support=None,
-                             _observe_deposition=None):
+                             _observe_deposition=None, _observe_flow=None):
     """Report bounded per-tool deposition evidence, without running commands."""
     source = Path(path)
     if (source.is_symlink() or not source.is_file() or
@@ -38,6 +38,7 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _
     xy_absolute = True
     e_absolute = True
     pos = {b"X": 0.0, b"Y": 0.0}
+    z = 0.0
     last_e = {}
     counts = {}
     bounds = {}
@@ -45,7 +46,8 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _
     feature = b""
     mesh = None
     track_comments = any(value is not None for value in (
-        _observe_wall, _observe_tower, _support_tool, _observe_object_wall, _observe_support, _observe_deposition,
+        _observe_wall, _observe_tower, _support_tool, _observe_object_wall, _observe_support,
+        _observe_deposition, _observe_flow,
     ))
     with source.open("rb") as stream:
         for line_number, line in enumerate(stream, 1):
@@ -93,6 +95,8 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _
                     axis = m.group(1).upper()
                     if axis == b"E":
                         last_e[active] = value
+                    elif axis == b"Z":
+                        z = value
                     elif axis in pos:
                         pos[axis] = value
                 continue
@@ -105,6 +109,8 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _
                     raise WorkerError("Extreme Cura G-code coordinate.")
                 axes[m.group(1).upper()] = value
             old = dict(pos)
+            if b"Z" in axes:
+                z = axes[b"Z"] if xy_absolute else z + axes[b"Z"]
             for axis in (b"X", b"Y"):
                 if axis in axes:
                     pos[axis] = axes[axis] if xy_absolute else pos[axis] + axes[axis]
@@ -116,6 +122,8 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _
             last_e[active] = value if e_absolute else previous + value
             if delta <= 1e-8 or not any(abs(pos[axis] - old[axis]) > 1e-8 for axis in pos):
                 continue
+            if _observe_flow is not None:
+                _observe_flow(active, (old[b"X"], old[b"Y"]), (pos[b"X"], pos[b"Y"]), z, feature, delta)
             if _observe_deposition is not None:
                 _observe_deposition(active, old, pos, feature)
             if _observe_deposition_line is not None:

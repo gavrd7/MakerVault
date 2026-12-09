@@ -43,7 +43,8 @@ _SIMPLE_SETTINGS = frozenset({
     "magic_fuzzy_skin_enabled", "adaptive_layer_height_enabled",
     "adaptive_layer_height_variation", "prime_tower_enable",
     "prime_tower_position_x", "prime_tower_position_y",
-    "wall_line_width_0", "wall_line_width_x", "machine_nozzle_size",
+    "wall_line_width_0", "wall_line_width_x", "machine_nozzle_size", "skin_line_width",
+    "infill_line_width", "infill_sparse_thickness", "infill_pattern", "infill_line_distance",
 })
 # CuraEngine CLI supports a mesh-specific -s context after -l.
 # These native geometry roles are exploratory until real cutter and support
@@ -54,9 +55,14 @@ _MESH_FLAGS = frozenset({"cutting_mesh", "infill_mesh", "anti_overhang_mesh", "s
 def _checked_literal(key, value):
     if not isinstance(key, str) or key not in _SIMPLE_SETTINGS or not _SETTING.fullmatch(key):
         raise WorkerError("Unsupported Cura offline setting.")
-    if key in ("wall_line_width_0", "wall_line_width_x", "machine_nozzle_size") and (
-            type(value) not in (int, float) or not math.isfinite(value) or not .1 <= value <= 2):
-        raise WorkerError("Cura nozzle or shell width is outside the reviewed literal bounds.")
+    if key in ("wall_line_width_0", "wall_line_width_x", "machine_nozzle_size", "skin_line_width",
+               "infill_line_width", "infill_sparse_thickness", "infill_line_distance"):
+        lower, upper = ((0, 1000) if key == "infill_line_distance" else
+                        (.04, .8) if key == "infill_sparse_thickness" else (.1, 2))
+        if type(value) not in (int, float) or not math.isfinite(value) or not lower <= value <= upper:
+            raise WorkerError("Cura path width, spacing or height is outside the reviewed literal bounds.")
+    if key == "infill_pattern" and value not in ("lines", "cubic"):
+        raise WorkerError("Unsupported Cura nozzle witness infill pattern.")
     if type(value) is bool:
         literal = "true" if value else "false"
     elif type(value) in (int, float) and math.isfinite(value):

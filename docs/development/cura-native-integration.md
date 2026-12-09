@@ -1285,25 +1285,29 @@ profiles and does not qualify those other combinations, other nozzle
 variants, or sending G-code to a printer. K1 Max is not a substitute for
 K1 or K2.
 
-#### Signed non-default nozzle: offline shell evidence
+#### Signed non-default nozzle: offline shell, skin and infill evidence
 
-The isolated signed Cura 5.14.0 worker accepts an operator-only Ender-3
-witness for the native 0.6 mm nozzle resource, the matching 0.6 mm PLA
-tool quality, the independent Standard global process, and generic
-1.75 mm PLA. The tool quality contributes compatibility metadata, not
-unreviewed overrides. The bounded runner reads signed resource hashes
-and binds the exact nozzle diameter and its established shell aliases
-to T0; it does not set a nozzle from a user's free-form number.
+The isolated signed Cura 5.14.0 worker resolves the exact Ender-3
+0.4 and 0.6 mm nozzle resources with matching PLA tool qualities,
+the Standard global process and generic 1.75 mm PLA. The tool quality
+contributes compatibility metadata, not arbitrary setting overrides.
+The bounded runner binds the verified nozzle, shell, skin and infill
+widths to T0 and implements the matching signed formula for sparse
+infill pattern, spacing and layer thickness.
 
-In a real CuraEngine pair, the 20 mm cube's exterior centreline spans
-changed from 19.60 mm on the stock 0.4 mm default to 19.40 mm on the
-selected 0.6 mm nozzle in both axes. Model deposition used 0.20 mm
-layers with the same signed PLA startup targets. The candidate report
-binds both runs to the same source receipt, plus the exact nozzle and
-quality hashes. Wrong or incomplete selectors, arbitrary layer overrides
-and preview transport attempts fail before a slice is admitted.
+The same 20 mm cube gives exterior centreline spans of 19.60 and
+19.40 mm respectively. Model walls and sparse infill both use 0.20 mm
+layers. Long positive-extrusion skin and infill paths independently
+measure 0.40 and 0.60 mm equivalent width. Native skin spacing is
+0.40 and 0.60 mm, and cubic infill tracks are 6.00 and 9.00 mm apart
+at the same signed nominal 20% density. An unmodified legacy CLI
+control still produces its fallback grid with 2.00 mm spacing; it
+is not the reference for the two explicitly bound cubic profiles
+and is not changed by this pass. The signed source receipt and
+selected resource hashes remain in the operator report.
 
-This probes shell geometry only. Skin, sparse infill, support, adhesion
-and other nozzle-dependent settings still need native evidence before
-new nozzle selection is enabled through Workbench or SliceJobs. This is
-not printer submission or hardware qualification.
+Wrong or incomplete selectors, arbitrary layer overrides and preview
+transport attempts fail before nozzle selection is admitted. Support,
+adhesion and other nozzle-dependent paths still need native evidence
+before product selection is enabled through Workbench or SliceJobs.
+This is not printer submission or hardware qualification.

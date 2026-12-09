@@ -1,10 +1,12 @@
 """Compare a stock nozzle with an exact signed Cura variant, offline only."""
 import argparse
 import base64
+from collections import Counter, defaultdict
 import hashlib
 import json
 import math
 from pathlib import Path
+from statistics import median
 from tempfile import TemporaryDirectory
 
 from backend.core.slicer_preview import generated_preview
@@ -12,6 +14,7 @@ from scripts.check_cura_native_profiles import _cube_fixture, _startup_targets
 from slicer_worker import combined_service, cura_preview_service as worker
 from slicer_worker.cura_placed_plate import signed_cura_plate
 from slicer_worker.cura_qualified_runner import run_qualified_cura_offline
+from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
 from slicer_worker.cura_resource_manifest import read_cura_resource_manifest
 from slicer_worker.cura_version_store import read_qualified_cura_version
 from slicer_worker.runner import WorkerError
@@ -21,12 +24,64 @@ MACHINE = "creality_ender3"
 QUALITY = "quality/creality/base/base_global_standard.inst.cfg"
 VARIANT = "variants/creality/creality_ender3_0.6.inst.cfg"
 VARIANT_QUALITY = "quality/creality/base/base_0.6_PLA_standard.inst.cfg"
+STOCK_VARIANT = "variants/creality/creality_ender3_0.4.inst.cfg"
+STOCK_VARIANT_QUALITY = "quality/creality/base/base_0.4_PLA_standard.inst.cfg"
 MATERIAL = "materials/generic_pla_175.xml.fdm_material"
 
 
 def _require(condition, failure):
     if not condition:
         raise ValueError(failure)
+
+
+def _surface_paths(gcode_path, width, infill_spacing):
+    """Infer path widths from positive-E XY runs and measure parallel tracks."""
+    features = (b"SKIN", b"FILL")
+    filament_area = math.pi * (1.75 / 2) ** 2
+    widths = defaultdict(list)
+    intercepts = defaultdict(set)
+
+    def observe(tool, start, end, z, feature, extrusion):
+        dx, dy = end[0] - start[0], end[1] - start[1]
+        length = math.hypot(dx, dy)
+        # Skip the first-layer flow policy and short connectors. Keep each
+        # direction and layer separate so phases cannot look like tiny gaps.
+        if feature not in features or length < 4 or z < .6:
+            return
+        _require(tool == 0, "Unexpected tool in a single-nozzle path witness.")
+        angle = round(math.degrees(math.atan2(dy, dx) % math.pi), 1) % 180
+        radians = math.radians(angle)
+        intercept = -start[0] * math.sin(radians) + start[1] * math.cos(radians)
+        intercepts[feature, z, angle].add(round(intercept, 2))
+        widths[feature].append(extrusion * filament_area / (length * .2))
+
+    inspect_cura_gcode_tools(gcode_path, _observe_flow=observe)
+    separations = defaultdict(list)
+    for (feature, _z, _angle), values in intercepts.items():
+        ordered = sorted(values)
+        for a, b in zip(ordered, ordered[1:]):
+            if b - a > .1:  # Duplicate or nearly collinear clipped paths.
+                separations[feature].append(round(b - a, 2))
+    report = {}
+    for feature, target in ((b"SKIN", width), (b"FILL", infill_spacing)):
+        estimates, distances = widths[feature], separations[feature]
+        _require(len(estimates) >= 100 and len(distances) >= 100, f"Too few native {feature!r} paths.")
+        flow_matches = sum(abs(sample - width) <= .02 for sample in estimates)
+        distance_matches = sum(abs(sample - target) <= .03 for sample in distances)
+        _require(flow_matches >= .85 * len(estimates),
+                 f"{feature!r} positive-E width: expected {width}; median {median(estimates)}.")
+        _require(distance_matches >= .65 * len(distances),
+                 f"{feature!r} spacing: expected {target}; common gaps {Counter(distances).most_common(4)}.")
+        report[feature.decode().lower()] = {
+            "inferred_width_mm": round(median(estimates), 3),
+            "native_parallel_spacing_mm": round(median(distances), 3),
+            "flow_witnesses": len(estimates), "spacing_witnesses": len(distances),
+        }
+    layers = sorted({z for feature, z, _angle in intercepts if feature == b"FILL"})
+    _require(len(layers) >= 25
+             and all(math.isclose(b - a, .2, abs_tol=.001) for a, b in zip(layers, layers[1:])),
+             "Sparse infill did not deposit at the signed 0.2 mm layer interval.")
+    return report
 
 
 def _slice(store, receipt, index, plate, mesh, expected_width, **selectors):
@@ -36,18 +91,23 @@ def _slice(store, receipt, index, plate, mesh, expected_width, **selectors):
             store, VERSION, scratch, machine_id=MACHINE, quality_path=QUALITY,
             material_paths={0: MATERIAL}, timeout_seconds=45, **selectors,
         )
-        raw = (Path(scratch) / "output.gcode").read_bytes()
+        output = Path(scratch) / "output.gcode"
+        raw = output.read_bytes()
+        surfaces = _surface_paths(output, expected_width, 15 * expected_width if selectors else 2)
     sources = report["profile_sources"]
     _require(report["candidate_only"] is True and report["source_receipt_sha256"] == receipt,
              "Native output was not bound to the selected signed receipt.")
     for source, name in ((sources["quality"], QUALITY), (sources["materials"][0], MATERIAL)):
         _require(source["resource"] == name and source["sha256"] == index[name], "Wrong resource provenance.")
     if selectors:
+        variant, tool_quality = selectors["variant_path"], selectors["variant_quality_path"]
         _require(sources["nozzle"] == {
-            "resource": VARIANT, "sha256": index[VARIANT], "diameter_mm": .6,
-            "tool_quality_resource": VARIANT_QUALITY, "tool_quality_sha256": index[VARIANT_QUALITY],
+            "resource": variant, "sha256": index[variant], "diameter_mm": expected_width,
+            "tool_quality_resource": tool_quality, "tool_quality_sha256": index[tool_quality],
         }, "Wrong variant or variant quality provenance.")
-        _require(report["tool_settings"][0]["machine_nozzle_size"] == .6, "Wrong native tool setting.")
+        tool = report["tool_settings"][0]
+        _require(tool["machine_nozzle_size"] == expected_width and tool["infill_pattern"] == "cubic"
+                 and tool["infill_sparse_density"] == 20, "Wrong signed native tool or process settings.")
     else:
         _require("nozzle" not in sources and "machine_nozzle_size" not in report["tool_settings"][0],
                  "The stock control should use the unmodified signed machine default.")
@@ -73,7 +133,7 @@ def _slice(store, receipt, index, plate, mesh, expected_width, **selectors):
              f"Expected {expected_width} mm native shell geometry, got {widths}.")
     return {"widths_mm": widths, "spans_mm": spans, "first_layer_mm": layers[0],
             "regular_layer_mm": round(layers[1] - layers[0], 3), "gcode_sha256": hashlib.sha256(raw).hexdigest(),
-            "source_receipt_sha256": receipt, "profile_sources": sources}
+            "source_receipt_sha256": receipt, "profile_sources": sources, "surfaces": surfaces}
 
 
 def _reject(store, receipt, mesh):
@@ -122,12 +182,15 @@ def verify(store):
     index = read_cura_resource_manifest(runtime, VERSION)
     plate = signed_cura_plate(runtime, VERSION, MACHINE, receipt=receipt)
     mesh = _cube_fixture()
-    stock = _slice(store, receipt, index, plate, mesh, .4)
+    default = _slice(store, receipt, index, plate, mesh, .4)
+    stock = _slice(store, receipt, index, plate, mesh, .4, variant_path=STOCK_VARIANT,
+                   variant_quality_path=STOCK_VARIANT_QUALITY)
     variant = _slice(store, receipt, index, plate, mesh, .6, variant_path=VARIANT,
                      variant_quality_path=VARIANT_QUALITY)
-    _require(stock["gcode_sha256"] != variant["gcode_sha256"], "The nozzle change had no effect.")
-    return {"candidate_only": True, "scope": "signed-offline-nozzle-shell-witness",
-            "version": VERSION, "machine": MACHINE, "stock": stock, "variant": variant,
+    _require(len({case["gcode_sha256"] for case in (default, stock, variant)}) == 3,
+             "The signed nozzle or the cubic profile change had no effect.")
+    return {"candidate_only": True, "scope": "signed-offline-nozzle-surface-witness",
+            "version": VERSION, "machine": MACHINE, "default_cli": default, "stock": stock, "variant": variant,
             "rejects": _reject(store, receipt, mesh), "printer_submission_verified": False}
 
 

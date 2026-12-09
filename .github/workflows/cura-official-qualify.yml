@@ -277,7 +277,7 @@ jobs:
           timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
             scripts/check_cura_native_profiles.py --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-profile-matrix.json
-      - name: Measure signed Cura stock and non-default nozzle shell geometry
+      - name: Measure signed Cura stock and non-default nozzle wall, skin and infill geometry
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
           PYTHONPATH: .

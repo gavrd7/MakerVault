@@ -44,6 +44,19 @@ class CuraToolpathAuditTests(unittest.TestCase):
         self.assertEqual(result["deposition_moves"], {0: 3})
         self.assertEqual(result["deposition_bounds_xy"][0]["max"], [30, 10])
 
+    def test_flow_observer_reports_actual_feature_layer_and_positive_delta(self):
+        self.file.write_bytes(
+            b"G90\nM82\nG92 E0\nG0 Z0.4\n;TYPE:SKIN\nG1 X10 E.3\n"
+            b"G1 E.1\nG1 E.3\nG1 X11 E.2\n"
+            b"G92 Z0.5 E0\nG91\nM83\nG0 Z0.2\n;TYPE:FILL\nG1 Y2 E.15\n"
+        )
+        flows = []
+        inspect_cura_gcode_tools(self.file, _observe_flow=lambda *sample: flows.append(sample))
+        self.assertEqual(flows, [
+            (0, (0., 0.), (10., 0.), .4, b"SKIN", .3),
+            (0, (11., 0.), (11., 2.), .7, b"FILL", .15),
+        ])
+
     def test_comment_is_not_a_tool_command(self):
         result = self._inspect(
             b"; T1\nG0 X1 Y0\nG1 X2 Y0 E1 ;T1\nM104 T1 S210\n"

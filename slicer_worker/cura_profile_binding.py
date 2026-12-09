@@ -43,10 +43,16 @@ _PROCESS = {
 # list. Keep the exact resource identities together until the broader Cura
 # quality/variant/material stack and precedence are independently qualified.
 _NOZZLE_WITNESS = {
-    ("5.14.0", "creality_ender3"): (
+    ("5.14.0", "creality_ender3", "variants/creality/creality_ender3_0.6.inst.cfg"): (
         "variants/creality/creality_ender3_0.6.inst.cfg",
         "quality/creality/base/base_global_standard.inst.cfg",
         "quality/creality/base/base_0.6_PLA_standard.inst.cfg",
+        "materials/generic_pla_175.xml.fdm_material",
+    ),
+    ("5.14.0", "creality_ender3", "variants/creality/creality_ender3_0.4.inst.cfg"): (
+        "variants/creality/creality_ender3_0.4.inst.cfg",
+        "quality/creality/base/base_global_standard.inst.cfg",
+        "quality/creality/base/base_0.4_PLA_standard.inst.cfg",
         "materials/generic_pla_175.xml.fdm_material",
     ),
 }
@@ -191,9 +197,45 @@ def _process_literal(key, value, kind, *, neutral_shrinkage):
     return _literal(value, kind)
 
 
+# Match the specific signed expression graph. Do not interpret arbitrary
+# profiles: this implements only the authenticated cubic/lines branch.
+_NOZZLE_SURFACE_ALIASES = {
+    "skin_line_width": "line_width",
+    "infill_line_width": "line_width",
+    "infill_sparse_thickness": "resolveOrValue('layer_height')",
+    "infill_pattern": "'lines' if infill_sparse_density > 50 else 'cubic'",
+    "infill_line_distance": (
+        '0 if infill_sparse_density == 0 else (((infill_line_width * 100) / '
+        'infill_sparse_density) * (((4/3) - (1/3) * (infill_sparse_density / 100.0)) if '
+        "infill_pattern in ['honeycomb', 'octagon'] else (2 if infill_pattern == 'grid' else (3 "
+        "if infill_pattern in ['triangles', 'trihexagon', 'cubic', 'cubicsubdiv'] else (2 if "
+        "infill_pattern in ['tetrahedral', 'quarter_cubic'] else (1 if infill_pattern in "
+        "['cross', 'cross_3d'] else (1.6 if infill_pattern == 'lightning' else 1)))))))"
+    ),
+}
+
+
+def _nozzle_surface_settings(definitions, train, quality, diameter):
+    derived = _effective_properties(
+        definitions, train, (*_NOZZLE_SURFACE_ALIASES, "infill_sparse_density"),
+    )
+    density = _profile_number(_literal(derived.pop("infill_sparse_density", None), "float"), 0, 100)
+    if (derived != _NOZZLE_SURFACE_ALIASES or
+            not quality["values"].keys().isdisjoint((*derived, "infill_sparse_density"))):
+        raise WorkerError("The selected Cura nozzle needs unqualified skin or infill expressions.")
+    height = _profile_number(_literal(quality["values"].get("layer_height"), "float"), .04, .8)
+    pattern = "lines" if density > 50 else "cubic"
+    spacing = 0 if density == 0 else diameter * 100 / density * (1 if pattern == "lines" else 3)
+    return {
+        "skin_line_width": diameter, "infill_line_width": diameter,
+        "infill_sparse_thickness": height, "infill_pattern": pattern,
+        "infill_sparse_density": density, "infill_line_distance": spacing,
+    }
+
+
 def _bind_nozzle_witness(resources, index, version, machine_id, trains, definitions,
                          quality_path, quality, material_paths, variant_path, variant_quality_path):
-    expected = _NOZZLE_WITNESS.get((version, machine_id))
+    expected = _NOZZLE_WITNESS.get((version, machine_id, variant_path)) if isinstance(variant_path, str) else None
     selected = (variant_path, quality_path, variant_quality_path,
                 material_paths.get(0) if isinstance(material_paths, dict) else None)
     if expected is None or selected != expected or set(trains) != {"0"}:
@@ -217,7 +259,8 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
             or not quality["values"].keys().isdisjoint((*_SHELL_WIDTH_ALIASES, "machine_nozzle_size"))):
         raise WorkerError("The selected Cura nozzle needs unqualified shell width expressions.")
     return (
-        {"machine_nozzle_size": diameter, **dict.fromkeys(_SHELL_WIDTH_LEAVES, diameter)},
+        {"machine_nozzle_size": diameter, **dict.fromkeys(_SHELL_WIDTH_LEAVES, diameter),
+         **_nozzle_surface_settings(definitions, train, quality, diameter)},
         {"resource": variant_path, "sha256": index[variant_path], "diameter_mm": diameter,
          "tool_quality_resource": variant_quality_path, "tool_quality_sha256": index[variant_quality_path]},
     )
