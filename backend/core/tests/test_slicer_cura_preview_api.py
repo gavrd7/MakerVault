@@ -125,6 +125,25 @@ class CuraPreviewApiTests(TestCase):
         result = self.client.post(endpoint, identity, content_type="application/json")
         self.assertEqual(result.status_code, 422, result.content)
 
+    @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1"})
+    @patch("core.slicer_cura_preview_api.installer_request")
+    def test_placement_requires_signed_seam_capability_for_rounded_cutters(self, installer):
+        from core.slicer_cura_preview_contract import CURA_NEGATIVE_CUTTER_SHAPES
+
+        self.client.force_login(self.admin)
+        identity = {key: SELECTION[key] for key in ("version", "machine")}
+        bed = {"size_mm": [235, 235], "height_mm": 250, "center_origin": False,
+               "negative_cutter_limit": 2, "negative_cutter_shapes": list(CURA_NEGATIVE_CUTTER_SHAPES),
+               "brush_modes": ["seam", "support"], "seam_cutters": True, "rounded_seam_cutters": True}
+        installer.return_value = dict(identity, engine="cura", status="preview_only",
+                                      source_receipt_sha256="a" * 64, bed=bed)
+        endpoint = self.endpoint + "placement/"
+        self.assertEqual(self.client.post(endpoint, identity, content_type="application/json").status_code, 200)
+        for key in ("negative_cutter_shapes", "seam_cutters"):
+            with self.subTest(key=key):
+                installer.return_value["bed"] = {k: v for k, v in bed.items() if k != key}
+                self.assertEqual(self.client.post(endpoint, identity, content_type="application/json").status_code, 422)
+
     def plate_payload(self, *items):
         return dict(SELECTION, plate_objects=list(items))
 

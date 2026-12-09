@@ -1219,7 +1219,16 @@ the modifier, and a retained torus island. Workbench and SliceJob use
 the separate signed `rounded_cutters_infill` capability. Responses
 without it still allow only boxes and cylinders with regional infill.
 
-The larger mesh budget is bounded to 1,024 triangles per cutter;
-the regional modifier and painted requests keep their existing limits.
-Rounded cutters combined with painting, multiple models or dual tools
-are still unqualified. Printer upload and start remain disabled.
+For the signed Ender-3 and Ender-3 V2 Neo recipes, seam-only painting
+also works with the rounded shapes via the distinct `rounded_seam_cutters`
+capability. The private SliceJob witness reverses the paint from left
+to right on both shape pairs, measures the exterior starts through the
+cutting span, confirms empty cavities and the island inside the torus, then reopens
+the owner-only Library output. Straight cutters still use the legacy
+seam capability. Rounded cutters with seam plus infill, with support
+or colour, or on multiple models or dual tools remain unqualified.
+
+The larger mesh budget is bounded to 1,024 triangles per qualified
+cutter; the infill mesh, unqualified painted requests and overall
+request budget keep their existing limits. Printer upload and start
+remain disabled.

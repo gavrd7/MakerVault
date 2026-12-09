@@ -667,16 +667,34 @@ class CuraJobTests(TestCase):
         current = dict(old, negative_cutter_shapes=list(CURA_NEGATIVE_CUTTER_SHAPES))
         with self.assertRaisesRegex(ValueError, "shape is not qualified"):
             prepare_cura_volumes([sphere], [model], old)
-        for volumes, painted in (([sphere, infill], False), ([sphere], True)):
+        for volumes, mode in (([sphere, infill], None), ([sphere], "seam")):
             with self.assertRaisesRegex(ValueError, "shape is not qualified"):
-                prepare_cura_volumes(volumes, [model], current, brush=painted)
+                prepare_cura_volumes(volumes, [model], current, brush_mode=mode)
         mixed = dict(current, rounded_cutters_infill=True)
         rows, wire = prepare_cura_volumes([sphere, infill], [model], mixed)
         self.assertEqual(rows[0]["shape"], "sphere")
         self.assertGreater(len(wire["cutters"][0]), 84 + 50 * 96)
         self.assertEqual(wire["infill"][1], 80)
         with self.assertRaisesRegex(ValueError, "shape is not qualified"):
-            prepare_cura_volumes([sphere, infill], [model], mixed, brush=True)
+            prepare_cura_volumes([sphere, infill], [model], mixed, brush_mode="seam")
+
+    def test_rounded_cutter_seam_scope_requires_its_own_admission(self):
+        from core.slicer_cura_negative import prepare_cura_volumes
+        from core.slicer_cura_preview_contract import CURA_NEGATIVE_CUTTER_SHAPES
+
+        model = str(uuid.uuid4())
+        torus = dict(self.volume("negative", 0, 0), shape="torus")
+        infill = self.volume("modifier", 8, 0, settings={"sparse_infill_density": 80})
+        bed = dict(BED, negative_cutter_limit=2, infill_modifier=True, rounded_cutters_infill=True,
+                   negative_cutter_shapes=list(CURA_NEGATIVE_CUTTER_SHAPES), seam_cutters=True)
+        with self.assertRaisesRegex(ValueError, "shape is not qualified"):
+            prepare_cura_volumes([torus], [model], bed, brush_mode="seam")
+        bed["rounded_seam_cutters"] = True
+        _, wire = prepare_cura_volumes([torus], [model], bed, brush_mode="seam")
+        self.assertGreater(len(wire["cutters"][0]), 84 + 50 * 96)
+        for volumes, mode in (([torus], "support"), ([torus], "seam+support"), ([torus, infill], "seam")):
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "shape is not qualified"):
+                prepare_cura_volumes(volumes, [model], bed, brush_mode=mode)
 
     def painted_fixture(self, owner, *, seam_left=True, blocked=False):
         from core.slicer_paint_assets import store_paint
@@ -1451,6 +1469,70 @@ class CuraJobTests(TestCase):
                         self.assertGreater(measure(rows, -8, 8), 10)
                         sides.append((correct, len(starts)))
                     print(f"Signed Cura seam+cutters {machine} {label}: seam starts {sides}; cut witnesses empty")
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_rounded_cutters_and_seam_reopen_in_private_library(self):
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_brush_preview import MACHINES, POSITION
+        from scripts.check_cura_negative_preview import _deposition
+
+        intent = {"mode": "seam", "auto_supports": False}
+        pairs = (
+            (("sphere", -4, -3, 7, -4, 1.3, 4.2, 5.8), ("cone", 4, 3, 7, 4, 1.1, 3.8, 5.3)),
+            (("disc", -5, 3, 7, -5, 1.4, 4.2, 5.8), ("torus", 4, -3, 9, 6.7, .8, 4.5, 5.5)),
+        )
+        for machine in MACHINES:
+            recipe = dict(SELECTION, machine=machine)
+            with self.subTest(machine=machine), native_transport(recipe) as (receipt, plate, _):
+                models = {left: self.seam_cube(self.owner, left=left) for left in (True, False)}
+                cx, cy = plate.width / 2 + POSITION["x_mm"], plate.depth / 2 + POSITION["y_mm"]
+                self.assertIs(plate.public()["rounded_seam_cutters"], True)
+
+                def slice_model(left, volumes):
+                    job = self.create_and_start(
+                        plate_objects=[models[left]], cura_selection=recipe, brush=intent, source_receipt=receipt,
+                        **({"plate_volumes": volumes} if volumes else {}),
+                    )
+                    self.assertEqual(process_queued_job(job)["status"], "completed")
+                    asset = self.assert_library_roundtrip(job)
+                    self.assertEqual(asset.metadata["cura_brush_recipe"], intent)
+                    self.assertEqual(asset.metadata["cura_source_receipt"], receipt)
+                    self.assertIs(asset.metadata["printer_submission_verified"], False)
+                    self.assertEqual([v["shape"] for v in asset.metadata.get("cura_plate_volumes", [])],
+                                     [v["shape"] for v in volumes])
+                    with asset.file.storage.open(asset.file.name, "rb") as saved:
+                        preview = generated_preview(saved.read().decode())
+                    self.assertTrue(preview["complete"] and not preview["sampled"])
+                    self.assertFalse(preview["feature_counts"].get("SUPPORT"))
+                    return preview["segments"]
+
+                baseline = slice_model(True, [])
+                for pair in pairs:
+                    volumes = [
+                        dict(self.volume("negative", POSITION["x_mm"] + dx, POSITION["y_mm"] + dy,
+                                         width=width, depth=width, height=2.8 if shape == "disc" else 7),
+                             shape=shape, z_mm=5, rotation_xyz_deg=[0, 0, 30])
+                        for shape, dx, dy, width, *_ in pair
+                    ]
+                    witnesses = [((cx + wx, cy + dy), radius, lo, hi)
+                                 for _, _, dy, _, wx, radius, lo, hi in pair]
+                    for witness in witnesses:
+                        self.assertGreater(_deposition(baseline, *witness), 2, (machine, pair, witness))
+                    for left in (True, False):
+                        rows = slice_model(left, volumes)
+                        starts = {}
+                        for x, y, _x1, _y1, z, role, *_ in rows:
+                            if role == "WALL-OUTER" and 2.3 <= z <= 7.7 and max(abs(x-cx), abs(y-cy)) > 9:
+                                starts.setdefault(z, x)
+                        correct = sum(x < cx-7 if left else x > cx+7 for x in starts.values())
+                        self.assertGreater(len(starts), 35)
+                        self.assertGreater(correct, .85 * len(starts), (machine, pair, left))
+                        for witness in witnesses:
+                            self.assertLess(_deposition(rows, *witness), .01, (machine, pair, left, witness))
+                        if pair[1][0] == "torus":
+                            self.assertGreater(_deposition(rows, (cx + 4, cy - 3), .8, 4.5, 5.5), 1)
+                        self.assertGreater(_deposition(rows, (cx - 8, cy - 8), 1.2, 2.3, 7.7), 10)
+                        print(f"Signed Cura rounded seam {machine}: {correct}/{len(starts)} starts, empty cavities")
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_seam_cutters_and_infill_reopen_in_private_library(self):

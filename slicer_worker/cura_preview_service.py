@@ -105,7 +105,7 @@ def _decode(raw, model_limit):
         volumes = [*volumes, region["model"]]
     decoded = []
     remaining = model_limit
-    wide_cutter_budget = scope in (CUTTER_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE)
+    wide_cutter_budget = scope in (CUTTER_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE)
     for index, model in enumerate([*models, *volumes]):
         is_cutter = negative and len(models) <= index < len(models) + len(request["cutters"])
         face_limit = MAX_CURA_ROUNDED_CUTTER_FACES if is_cutter and wide_cutter_budget else MAX_CURA_CUTTER_FACES

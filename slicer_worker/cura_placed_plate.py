@@ -64,6 +64,7 @@ class CuraPlate:
     colour_support_companions_qualified: bool = False
     multi_model_colour_limit: int = 0
     rounded_cutters_infill_qualified: bool = False
+    rounded_seam_cutters_qualified: bool = False
 
     def public(self):
         # Use the same conservative bounds as placement admission. Only the
@@ -87,6 +88,7 @@ class CuraPlate:
                 **({"support_infill": True} if self.support_infill_qualified else {}),
                 **({"seam_support_infill": True} if self.seam_support_infill_qualified else {}),
                 **({"seam_cutters": True} if self.seam_cutters_qualified else {}),
+                **({"rounded_seam_cutters": True} if self.rounded_seam_cutters_qualified else {}),
                 **({"seam_cutters_infill": True} if self.seam_cutters_infill_qualified else {}),
                 **({"two_model_brush": True} if self.two_model_brush_qualified else {}),
                 **({"multi_model_brush_limit": self.multi_model_brush_limit} if self.multi_model_brush_limit else {}),
@@ -151,6 +153,12 @@ _ROUNDED_INFILL_NATIVE_PREVIEW = {
     ("5.14.0", machine): _CURA_514_SHA256
     for machine in ("creality_ender3", "creality_ender3v2neo", "anycubic_kobra",
                     "snapmaker2_A250", "creality_k1max")
+}
+
+
+_ROUNDED_SEAM_NATIVE_PREVIEW = {
+    ("5.14.0", machine): _CURA_514_SHA256
+    for machine in ("creality_ender3", "creality_ender3v2neo")
 }
 
 
@@ -270,6 +278,9 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
                      seam_support_infill_qualified=qualified_brush_infill,
                      seam_cutters_qualified=(brush_qualified and cutters_qualified and version == "5.14.0"
                                              and machine in ("creality_ender3", "creality_ender3v2neo")),
+                     rounded_seam_cutters_qualified=brush_qualified and cutters_qualified and _matches_appimage(
+                         runtime, receipt, _ROUNDED_SEAM_NATIVE_PREVIEW.get((version, machine)),
+                     ),
                      seam_cutters_infill_qualified=qualified_brush_infill and cutters_qualified,
                      two_model_brush_qualified=qualified_brush_infill,
                      multi_model_brush_limit=MAX_PLATE_MODELS if qualified_brush_infill else 0,

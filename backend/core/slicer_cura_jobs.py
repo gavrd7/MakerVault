@@ -64,10 +64,10 @@ def _volume_digest(wire):
     return hashlib.sha256(json.dumps(signature, sort_keys=True).encode("ascii")).hexdigest()
 
 
-def _prepare_job_volumes(volumes, rows, bed, *, brush=False):
+def _prepare_job_volumes(volumes, rows, bed, *, brush_mode=None):
     from .slicer_cura_negative import prepare_cura_volumes
 
-    return prepare_cura_volumes(volumes, [str(uuid.UUID(row["instance_id"])) for row in rows], bed, brush=brush)
+    return prepare_cura_volumes(volumes, [str(uuid.UUID(row["instance_id"])) for row in rows], bed, brush_mode=brush_mode)
 
 
 def _brush_intent(value, rows, *, colour=False):
@@ -186,7 +186,9 @@ def create_cura_draft(user, data):
         models, brush = _prepared_brush(user, rows, bed, intent, colour=colour)
     else:
         models = _prepared_models(user, rows, bed, dual=dual)
-    volumes, modifiers = _prepare_job_volumes(data["plate_volumes"], rows, bed, brush=painted) if edited else (None, {})
+    volumes, modifiers = _prepare_job_volumes(
+        data["plate_volumes"], rows, bed, brush_mode=intent["mode"] if intent is not None else None,
+    ) if edited else (None, {})
     if painted and len(rows) > 1:
         if edited or (tower is not None and not colour):
             raise ValueError("Multi-model Cura painting does not qualify with other edits.")
@@ -401,7 +403,9 @@ def execute_cura_job(job):
     if _model_digests(models) != private["prepared_sha256"]:
         raise ValueError("A Cura source model changed; create a new slice.")
     if mixed or private["scope"] == _VOLUME_SCOPE:
-        _, volumes = _prepare_job_volumes(job.settings["plate_volumes"], rows, bed, brush=mixed)
+        _, volumes = _prepare_job_volumes(
+            job.settings["plate_volumes"], rows, bed, brush_mode=private["brush"]["mode"] if mixed else None,
+        )
         if _volume_digest(volumes) != private["volume_sha256"]:
             raise ValueError("A Cura modifier changed; create a new slice.")
         expected_roles = ({"cutters", "infill"} if private["scope"] == _SEAM_MIXED_SCOPE

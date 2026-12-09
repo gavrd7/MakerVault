@@ -1240,7 +1240,12 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     const hasBrush = plateObjects.some(item => item.paint_asset_id ||
       ["seam_paint", "support_paint", "colour_paint", "fuzzy_skin_paint"]
         .some(key => hasCuraAnnotation(item, key)));
-    const baseShapesOnly = hasBrush || (curaInfillVolume && curaRecipe?.bed.rounded_cutters_infill !== true);
+    const seamOnly = plateObjects.some(item => hasCuraAnnotation(item, "seam_paint")) &&
+      !plateObjects.some(item => ["support_paint", "colour_paint", "fuzzy_skin_paint"]
+        .some(key => hasCuraAnnotation(item, key)));
+    const baseShapesOnly = hasBrush
+      ? !!curaInfillVolume || !seamOnly || curaRecipe?.bed.rounded_seam_cutters !== true
+      : !!curaInfillVolume && curaRecipe?.bed.rounded_cutters_infill !== true;
     const cutterShapes = baseShapesOnly
       ? baseCutterShapes : curaRecipe?.bed.negative_cutter_shapes || baseCutterShapes;
     const curaVolumesFitScope = !curaVolumes.length || (
@@ -1338,7 +1343,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       throw new Error("Cura does not support regional wall loops. Its volume roles add interior walls instead. Remove the wall override to slice this plate in Cura.");
     }
     if (!curaVolumesFitScope) {
-      throw new Error("Use one model and up to two negative cutters qualified for the selected Cura profiles. Rounded cutters with infill need a signed profile that qualifies the combination. Only box and cylinder cutters are qualified with seam paint.");
+      throw new Error("Use one model and up to two negative cutters qualified for the selected Cura profiles. Rounded cutters with infill need a signed profile that qualifies the combination. Rounded cutters with seam paint need separate signed qualification and cannot yet share a regional infill box.");
     }
     const brushModes = ["seam", "support", "colour"].filter(mode =>
       plateObjects.some(item => hasCuraAnnotation(item, mode + "_paint")));

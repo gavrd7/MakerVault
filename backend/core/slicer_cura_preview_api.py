@@ -65,7 +65,7 @@ def _approved_plate(identity):
                  "multi_model_colour_limit", "colour_pair_support", "colour_support_tower",
                  "colour_pair_support_tower", "multi_model_colour_support_limit",
                  "mixed_model_colour_support", "colour_plain_companions", "colour_support_companions"} if "tools" in bed
-                else {"negative_cutter_limit", "negative_cutter_shapes", "rounded_cutters_infill", "infill_modifier", "brush_modes", "seam_infill", "support_infill", "seam_support_infill", "seam_cutters", "seam_cutters_infill", "two_model_brush", "multi_model_brush_limit"}
+                else {"negative_cutter_limit", "negative_cutter_shapes", "rounded_cutters_infill", "rounded_seam_cutters", "infill_modifier", "brush_modes", "seam_infill", "support_infill", "seam_support_infill", "seam_cutters", "seam_cutters_infill", "two_model_brush", "multi_model_brush_limit"}
             )
             or ("multi_model_brush_limit" in bed and (
                     type(bed["multi_model_brush_limit"]) is not int
@@ -128,6 +128,9 @@ def _approved_plate(identity):
                     or bed["negative_cutter_shapes"] != list(CURA_NEGATIVE_CUTTER_SHAPES)))
             or ("rounded_cutters_infill" in bed and (
                     bed["rounded_cutters_infill"] is not True or bed.get("infill_modifier") is not True
+                    or bed.get("negative_cutter_shapes") != list(CURA_NEGATIVE_CUTTER_SHAPES)))
+            or ("rounded_seam_cutters" in bed and (
+                    bed["rounded_seam_cutters"] is not True or bed.get("seam_cutters") is not True
                     or bed.get("negative_cutter_shapes") != list(CURA_NEGATIVE_CUTTER_SHAPES)))
             or ("infill_modifier" in bed and bed["infill_modifier"] is not True)
             or not isinstance(bed["size_mm"], list) or len(bed["size_mm"]) != 2
@@ -734,7 +737,8 @@ def cura_slice_preview(request):
                         raise ValueError("Cura sparse infill requires a modifier volume.")
                     ids = [str(uuid.UUID(item["instance_id"])) for item in values["plate_objects"]]
                     _, modifiers = prepare_cura_volumes(
-                        [*negative, *([region] if region is not None else [])], ids, bed, brush=brush is not None,
+                        [*negative, *([region] if region is not None else [])], ids, bed,
+                        brush_mode=values["brush"]["mode"] if brush is not None else None,
                     )
             except ValueError as exc:
                 return JsonResponse({"error": str(exc)}, status=422)

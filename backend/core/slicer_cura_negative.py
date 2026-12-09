@@ -45,7 +45,7 @@ def cura_infill_region(volumes, bed):
     return _region_stl(volume, bed), preview_infill_density(settings["sparse_infill_density"])
 
 
-def prepare_cura_volumes(raw, printable_ids, bed, *, brush=False):
+def prepare_cura_volumes(raw, printable_ids, bed, *, brush_mode=None):
     """Canonicalise one single-tool plate's volumes for preview and SliceJob."""
     from .slicer_api import _validate_independent_plate_volumes
 
@@ -63,8 +63,10 @@ def prepare_cura_volumes(raw, printable_ids, bed, *, brush=False):
         raise ValueError("Infill modifiers require one model on a qualified single-tool Cura printer.")
     wire = {}
     if cutters:
-        # Painting still has separate, narrower native qualification.
-        base_shapes_only = brush or (regions and bed.get("rounded_cutters_infill") is not True)
+        if brush_mode is not None:
+            base_shapes_only = bool(regions) or brush_mode != "seam" or bed.get("rounded_seam_cutters") is not True
+        else:
+            base_shapes_only = regions and bed.get("rounded_cutters_infill") is not True
         shapes = CURA_BASE_CUTTER_SHAPES if base_shapes_only else bed.get(
             "negative_cutter_shapes", CURA_BASE_CUTTER_SHAPES,
         )
