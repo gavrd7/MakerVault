@@ -815,15 +815,24 @@ class CuraJobTests(TestCase):
         cube = self.make_asset(self.owner, "cross-brand-nozzle-cube.stl")
         parts = [dict(self.item(cube, x), y_mm=y) for x, y in POSES]
         completed = []
-        for machine, (quality, *_expected) in PROFILES.items():
+        for machine in ("artillery_sidewinder_x1", "sovol_sv06"):
+            quality = PROFILES[machine][0]
             recipe = dict(SELECTION, machine=machine, quality=quality, material=MATERIAL)
             with native_transport(recipe) as (receipt, _plate, output):
                 source = dict(recipe, source_receipt=receipt)
                 options = self.client.post("/api/printing/slicer/cura-preview/nozzles/", source,
                                            content_type="application/json")
                 self.assertEqual(options.status_code, 200, options.content[:400])
-                choices = options.json()["nozzle_options"]
-                self.assertEqual([choice["nozzle"]["diameter_mm"] for choice in choices], [.4, .6])
+                sizes = (.3, .6) if machine == "artillery_sidewinder_x1" else (.5, .6)
+                choices = [row for row in options.json()["nozzle_options"] if row["nozzle"]["diameter_mm"] in sizes]
+                self.assertEqual(tuple(choice["nozzle"]["diameter_mm"] for choice in choices), sizes)
+                unexecuted_material = ("generic_petg_175" if machine == "artillery_sidewinder_x1" else "generic_abs_175")
+                other = self.client.post("/api/printing/slicer/cura-preview/nozzles/",
+                                         dict(source, material=f"materials/{unexecuted_material}.xml.fdm_material"),
+                                         content_type="application/json")
+                self.assertEqual(other.status_code, 200, other.content)
+                self.assertFalse(other.json()["nozzle_options"])
+                self.assertTrue(other.json()["catalogue_nozzle_options"])
                 for choice in choices:
                     provenance = choice["nozzle"]
                     self.assertTrue(provenance["plain_only"])
@@ -877,9 +886,9 @@ class CuraJobTests(TestCase):
             self.assertEqual(options["Cache-Control"], "no-store")
             result = options.json()
             self.assertEqual((result["source_receipt"], result["selection"]), (receipt, recipe))
-            choices = result["nozzle_options"]
+            choices = [row for row in result["nozzle_options"] if row["nozzle"]["diameter_mm"] in (.4, .6)]
             self.assertEqual([row["nozzle"]["diameter_mm"] for row in choices], [.4, .6])
-            for override in ({"machine": "creality_ender3v2neo"},
+            for override in ({"machine": "anycubic_kobra"},
                              {"material": "materials/generic_petg_175.xml.fdm_material"},
                              {"quality": SELECTION["quality"]}):
                 mismatched = self.client.post(options_url, selection | override, content_type="application/json")

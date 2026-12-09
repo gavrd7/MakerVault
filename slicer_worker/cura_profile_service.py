@@ -100,7 +100,8 @@ def _read_installed_nozzle_recipes(root, payload):
         MAX_NOZZLE_OPTIONS, NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS, SHA256,
         preview_nozzle_provenance, preview_nozzle_recipe, preview_selection,
     )
-    from .cura_profile_binding import bind_signed_cura_profiles, qualified_cura_nozzle_selectors
+    from .cura_profile_binding import bind_signed_cura_profiles
+    from .cura_nozzle_catalogue import signed_nozzle_catalogue
     from .cura_runtime_lock import cura_runtime_lease
 
     listing = payload["action"] == "nozzle-options"
@@ -118,11 +119,12 @@ def _read_installed_nozzle_recipes(root, payload):
         result = {"engine": "cura", "status": "preview_only", "source_receipt_sha256": payload["receipt"],
                   "selection": recipe}
 
-        def bind(variant, tool_quality):
+        def bind(variant, tool_quality, catalogue=None):
             binding = bind_signed_cura_profiles(
                 runtime, version, recipe["machine"], 1, preserve_placement=True,
                 quality_path=recipe["quality"], material_paths={0: recipe["material"]},
-                variant_path=variant, variant_quality_path=tool_quality,
+                variant_path=variant, variant_quality_path=tool_quality, source_receipt=payload["receipt"],
+                _catalogue_options=catalogue,
             )
             return preview_nozzle_provenance(
                 {"variant_path": variant, "variant_quality_path": tool_quality}, binding.sources.get("nozzle"),
@@ -130,13 +132,22 @@ def _read_installed_nozzle_recipes(root, payload):
 
         if not listing:
             return {**result, "nozzle": bind(recipe["variant_path"], recipe["variant_quality_path"])}
-        selectors = qualified_cura_nozzle_selectors(version, recipe["machine"], recipe["quality"], recipe["material"],
-                                                   runtime=runtime)
-        if len(selectors) > MAX_NOZZLE_OPTIONS:
-            raise WorkerError("Too many qualified Cura nozzle options.")
-        options = [{"variant_path": variant, "variant_quality_path": tool_quality,
-                    "nozzle": bind(variant, tool_quality)} for variant, tool_quality in selectors]
-        return {**result, "options": sorted(options, key=lambda option: option["nozzle"]["diameter_mm"])}
+        from backend.core.slicer_cura_definitions import CuraDefinitionError
+        try:
+            catalogue = signed_nozzle_catalogue(runtime, version, recipe["machine"], recipe["quality"], recipe["material"])
+        except CuraDefinitionError as exc:
+            raise WorkerError("The signed Cura nozzle catalogue could not be resolved.") from exc
+        if len(catalogue) > MAX_NOZZLE_OPTIONS:
+            raise WorkerError("Too many matching Cura nozzle options.")
+        options, recognized = [], []
+        for row in catalogue:
+            try:
+                nozzle = bind(row["variant_path"], row["variant_quality_path"], catalogue)
+            except WorkerError:
+                recognized.append(row)
+            else:
+                options.append({**row, "nozzle": nozzle})
+        return {**result, "options": options, "catalogue_options": recognized}
 
 
 def read_installed_cura_profiles(engine_store, payload):

@@ -27,6 +27,7 @@ from slicer_worker.cura_version_store import read_qualified_cura_version
 PROFILES = {
     "artillery_sidewinder_x1": ("quality/artillery/artillery_global_standard.inst.cfg", 1.1, 15, (300, 300), 3),
     "sovol_sv06": ("quality/sovol/sovol_planetary_global_standard.inst.cfg", 1, 100 / 15, (220, 220), 2),
+    "creality_ender3v2neo": ("quality/creality/base/base_global_standard.inst.cfg", 1, 15, (230, 230), 2),
 }
 POSES = ((24, -23), (-43, 31))
 
@@ -134,8 +135,10 @@ def verify(store):
             catalogue = read_installed_cura_profiles(store.parent, {
                 **selection, "action": "nozzle-options", "engine": "cura", "receipt": receipt,
             })
-            options = catalogue["options"]
-            _require([item["nozzle"]["diameter_mm"] for item in options] == [.4, .6],
+            sizes = {"artillery_sidewinder_x1": (.3, .6), "sovol_sv06": (.5, .6),
+                     "creality_ender3v2neo": (.5,)}[machine]
+            options = [row for row in catalogue["options"] if row["nozzle"]["diameter_mm"] in sizes]
+            _require(tuple(item["nozzle"]["diameter_mm"] for item in options) == sizes,
                      f"Missing signed {machine} nozzle choices.")
             plate = signed_cura_plate(runtime, VERSION, machine, receipt=receipt)
             meshes = [base64.b64encode(build_placed_stl(
@@ -149,7 +152,7 @@ def verify(store):
                 _require(source["plain_only"] is True, "Advanced capabilities were not witnessed.")
                 selectors = {k: v for k, v in option.items() if k != "nozzle"}
                 cases[str(diameter)] = {"source": source}
-                for count in (1, 2):
+                for count in ((1,) if machine == "creality_ender3v2neo" else (1, 2)):
                     wire = dict(selection, **selectors, scope=NOZZLE_PLACED_SCOPE, receipt=receipt, models=meshes[:count])
                     status, report = request(wire)
                     _require(status == 200 and report["nozzle"] == source and report["receipt"] == receipt,
@@ -163,7 +166,8 @@ def verify(store):
                 status, report = request(dict(wire, scope=NOZZLE_CONTROLS_SCOPE,
                                               plate_controls={"adhesion": "brim", "auto_supports": False}))
                 _require(status == 422 and "gcode" not in report, "An unqualified advanced nozzle request sliced.")
-                wrong = options[1 if diameter == .4 else 0]["variant_quality_path"]
+                wrong = next(row["variant_quality_path"] for row in catalogue["options"]
+                             if row["nozzle"]["diameter_mm"] != diameter)
                 status, report = request(dict(wire, variant_quality_path=wrong))
                 _require(status == 422 and "gcode" not in report, "Mispaired nozzle and tool quality sliced.")
             results[machine] = cases

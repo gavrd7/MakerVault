@@ -719,7 +719,7 @@ def cura_preview_placement(request):
 @login_required
 @require_POST
 def cura_preview_nozzle_options(request):
-    """Advertise only signed and natively verified options for the selected receipt."""
+    """Separate recognised catalogue matches from executable choices for the same signed receipt."""
     from .slicer_cura_jobs import cura_jobs_enabled
 
     if not request.user.is_superuser:
@@ -741,12 +741,14 @@ def cura_preview_nozzle_options(request):
         reply = installer_request("POST", "/cura-profiles",
                                   {"action": "nozzle-options", "engine": "cura", "receipt": receipt, **recipe})
         choices = reply.get("options")
+        recognized = reply.get("catalogue_options", [])
         if (reply.get("engine") != "cura" or reply.get("status") != "preview_only"
                 or reply.get("selection") != recipe or reply.get("source_receipt_sha256") != receipt
-                or not isinstance(choices, list) or len(choices) > MAX_NOZZLE_OPTIONS):
+                or not isinstance(choices, list) or not isinstance(recognized, list)
+                or len(choices) + len(recognized) > MAX_NOZZLE_OPTIONS):
             raise ValueError("Invalid installed Cura nozzle options.")
         seen = set()
-        for choice in choices:
+        for choice in choices + recognized:
             if not isinstance(choice, dict) or set(choice) != {"variant_path", "variant_quality_path", "nozzle"}:
                 raise ValueError("Invalid installed Cura nozzle option.")
             selection = preview_nozzle_selection(choice["variant_path"], choice["variant_quality_path"])
@@ -759,7 +761,7 @@ def cura_preview_nozzle_options(request):
                                            "Check the installed version and choose the profiles again."}, status=422)
     else:
         response = JsonResponse({"engine": "cura", "preview_only": True, "source_receipt": receipt,
-                                 "selection": recipe, "nozzle_options": choices})
+                                 "selection": recipe, "nozzle_options": choices, "catalogue_nozzle_options": recognized})
     response["Cache-Control"] = "no-store"
     return response
 

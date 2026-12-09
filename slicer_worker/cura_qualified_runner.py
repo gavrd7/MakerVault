@@ -107,7 +107,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             runtime, version, machine_id, extruder_count,
             quality_path=quality_path, material_paths=material_paths,
             preserve_placement=_placed_models is not None,
-            **({"variant_path": variant_path, "variant_quality_path": variant_quality_path} if nozzle_witness else {}),
+            **({"variant_path": variant_path, "variant_quality_path": variant_quality_path,
+                "source_receipt": record["source_receipt_sha256"]} if nozzle_witness else {}),
         )
     plain_nozzle = bool(nozzle_witness and profile_binding.sources["nozzle"].get("plain_only"))
     if plain_nozzle and (adhesion is not None or supports is not None or _prepared_nozzle_brush is not None):

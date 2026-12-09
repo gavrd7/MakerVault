@@ -48,6 +48,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
     && selected?.version === version && quality?.version === version && material?.version === version
     && (!dual || material2?.version === version);
   const currentOptions = nozzleOptions?.key === nozzleKey ? nozzleOptions.choices : [];
+  const catalogueOptions = nozzleOptions?.key === nozzleKey ? (nozzleOptions.catalogue || []) : [];
   const selectedNozzlePath = nozzleChoice?.key === nozzleKey ? nozzleChoice.path : "";
   const chosenNozzle = currentOptions.find(item => item.variant_path === selectedNozzlePath);
   const nozzleUnavailable = !!selectedNozzlePath && !chosenNozzle;
@@ -80,7 +81,8 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
         method: "POST", signal: controller.signal, body: curaNozzleRequest(recipe, receipt),
       });
       if (!controller.signal.aborted) {
-        setNozzleOptions({key: nozzleKey, receipt, choices: checkedCuraNozzleOptions(result, recipe, receipt)});
+        setNozzleOptions({key: nozzleKey, receipt, choices: checkedCuraNozzleOptions(result, recipe, receipt),
+          catalogue: result.catalogue_nozzle_options || []});
       }
     }).catch(() => {
       // Optional signed variants must not break the legacy profile recipe.
@@ -342,17 +344,24 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
             onClick={() => setNozzleLookup({key: nozzleKey})}>Find signed Cura nozzles</button>
           {nozzleLookup?.key === nozzleKey && (nozzleOptions?.key !== nozzleKey
             ? <small role="status"> Checking the installed signed profiles…</small>
-            : !currentOptions.length && <small role="status">{nozzleOptions.failed
+            : !currentOptions.length && !catalogueOptions.length && <small role="status">{nozzleOptions.failed
               ? " Could not verify nozzle options. The existing default profile is still available."
-              : " No other signed nozzle options are qualified for these profiles."}</small>)}
+              : " No explicit signed nozzle and tool-quality matches were found for these profiles."}</small>)}
         </div>}
-        {(currentOptions.length > 0 || nozzleUnavailable) && <label>Signed Cura nozzle
+        {catalogueOptions.length > 0 && <small role="status">
+          The Cura catalogue recognises {catalogueOptions.map(option => `${option.nozzle.diameter_mm} mm`).join(", ")}
+          {" for these profiles, but MakerVault cannot slice those options yet."}
+        </small>}
+        {(currentOptions.length > 0 || catalogueOptions.length > 0 || nozzleUnavailable) && <label>Signed Cura nozzle
           <select value={selectedNozzlePath} disabled={busy || previewBusy}
             onChange={event => setNozzleChoice({key: nozzleKey, path: event.target.value})}>
             <option value="">Use the existing default nozzle profile</option>
             {nozzleUnavailable && <option value={selectedNozzlePath} disabled>Selected nozzle is no longer verified</option>}
             {currentOptions.map(option => <option key={option.variant_path} value={option.variant_path}>
               {option.nozzle.diameter_mm} mm
+            </option>)}
+            {catalogueOptions.map(option => <option key={option.variant_path} value={option.variant_path} disabled>
+              {option.nozzle.diameter_mm} mm (catalogue only)
             </option>)}
           </select>
         </label>}

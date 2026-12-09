@@ -14,6 +14,8 @@ on:
       - 'scripts/check_cura_nozzle_variant.py'
       - 'scripts/check_cura_cross_brand_nozzles.py'
       - 'slicer_worker/cura_profile_binding.py'
+      - 'slicer_worker/cura_nozzle_catalogue.py'
+      - 'slicer_worker/tests/test_cura_nozzle_catalogue.py'
       - 'slicer_worker/cura_profile_service.py'
       - 'scripts/check_cura_prepared_nozzle.py'
       - 'scripts/check_cura_nozzle_support_paint.py'
@@ -354,6 +356,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          MAKERVAULT_CURA_TEST_STORE=/tmp/mv-cura/cura-versions \
+            /tmp/mv-cura/profile-binding-venv/bin/python -m unittest -v slicer_worker.tests.test_cura_nozzle_catalogue
           timeout 220s /tmp/mv-cura/profile-binding-venv/bin/python \
             scripts/check_cura_cross_brand_nozzles.py --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-cross-brand-nozzles.json

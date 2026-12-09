@@ -73,6 +73,15 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
       : page).getByRole("button", {name}).click();
     await pick(recipe.quality, "Use as preview quality");
     await page.getByLabel("Profile category").selectOption("materials");
+    if (printerLabel === "Artillery Sidewinder X1 · Artillery") {
+      const catalogueOnlyMaterial = "materials/generic_petg_175.xml.fdm_material";
+      await search(catalogueOnlyMaterial);
+      await pick(catalogueOnlyMaterial, "Use as preview material");
+      await page.getByRole("button", {name: "Find signed Cura nozzles", exact: true}).click();
+      await page.getByText(/The Cura catalogue recognises.*MakerVault cannot slice/).waitFor();
+      const option = page.getByRole("option", {name: "0.3 mm (catalogue only)", exact: true});
+      assert.equal(await option.isDisabled(), true);
+    }
     await search(recipe.material);
     await pick(recipe.material, "Use as preview material");
     if (selectedNozzle !== null) {

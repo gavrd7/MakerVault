@@ -29,11 +29,13 @@ export function curaNozzleRequest(recipe, sourceReceipt) {
 export function checkedCuraNozzleOptions(reply, recipe, receipt) {
   if (!SHA.test(receipt || "") || reply?.engine !== "cura" || reply.preview_only !== true ||
       reply.source_receipt !== receipt || !PROFILE_KEYS.every(key => reply.selection?.[key] === recipe[key]) ||
-      !Array.isArray(reply.nozzle_options) || reply.nozzle_options.length > 16) {
+      !Array.isArray(reply.nozzle_options) ||
+      (reply.catalogue_nozzle_options != null && !Array.isArray(reply.catalogue_nozzle_options)) ||
+      reply.nozzle_options.length + (reply.catalogue_nozzle_options?.length || 0) > 16) {
     throw new Error("The signed Cura nozzle list no longer matches the selected profiles.");
   }
   const seen = new Set();
-  for (const value of reply.nozzle_options) {
+  for (const value of [...reply.nozzle_options, ...(reply.catalogue_nozzle_options || [])]) {
     if (!value || !OPTION_KEYS.every(key => typeof value[key] === "string" && value[key].length > 0) ||
         value.nozzle?.resource !== value.variant_path ||
         value.nozzle?.tool_quality_resource !== value.variant_quality_path ||

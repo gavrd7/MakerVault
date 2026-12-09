@@ -1513,3 +1513,28 @@ Painted models, modifiers and explicit support/adhesion changes are
 not qualified on these new nozzle recipes yet. The prior Ender-3
 scopes retain their capabilities and no other printer is silently used.
 Neither printer is qualified for submission by this change.
+
+#### Signed compatibility versus execution qualification
+
+Workbench lists explicit signed nozzle/material/quality ties separately
+from the combinations it can currently slice. The compatibility lookup
+uses exact single-train printer, nozzle and signed quality family
+relationships, matching material identity (including verified Generic
+diameter siblings where applicable), filament diameter and explicit
+hardware compatibility declarations. Neither filenames suggesting a size
+nor a catalogue match alone grant execution. No explicit match is not a
+claim that Cura cannot support the combination through some other
+precedence or fallback that MakerVault has not implemented.
+
+For the witnessed Cura 5.14.0 native engine, plain Generic 1.75 mm PLA
+plates use a bounded settings rule instead of requiring a tuple in a
+per-printer or per-diameter list. The verified rules check nozzle value,
+exact signed tool-quality match, native wall and surface expressions,
+model transforms, dimensions, adhesion and actual G-code. Representative
+Artillery, Sovol and Creality slices exercise the covered branches, while
+compatible profiles outside those rules remain visible as catalogue-only.
+Ender-3 advanced capabilities retain their separate exact qualifications;
+discovering a nozzle cannot grant painting, support overrides or printer
+submission. Workbench resume still requires the original receipt, profile
+selectors and signed hashes. A newly signed release may expose the same
+catalogue without becoming executable under prior native evidence.

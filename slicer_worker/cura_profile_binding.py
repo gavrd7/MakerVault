@@ -58,31 +58,7 @@ _NOZZLE_WITNESS = {
 }
 
 
-# Witness cohorts identify the tested machine and material/process stack.
-# For these cohorts the exact variant/tool-quality pairs are joined using
-# signed metadata, not constructed from a manufacturer name or a diameter.
-_PLAIN_NOZZLE_WITNESSES = {
-    ("5.14.0", "artillery_sidewinder_x1", "quality/artillery/artillery_global_standard.inst.cfg"): (.4, .6),
-    ("5.14.0", "sovol_sv06", "quality/sovol/sovol_planetary_global_standard.inst.cfg"): (.4, .6),
-}
 _GENERIC_PLA_175 = "materials/generic_pla_175.xml.fdm_material"
-
-
-def _plain_nozzle_diameters(version, machine, quality_path, material_path):
-    return _PLAIN_NOZZLE_WITNESSES.get((version, machine, quality_path), ()) if material_path == _GENERIC_PLA_175 else ()
-
-
-def qualified_cura_nozzle_selectors(version, machine, quality_path, material_path, *, runtime=None):
-    """Enumerate only recipes with measured native evidence; caller must still bind signed bytes."""
-    if runtime is not None and _plain_nozzle_diameters(version, machine, quality_path, material_path):
-        resources = Path(runtime) / "resources"
-        index = read_cura_resource_manifest(runtime, version)
-        return _plain_nozzle_selectors(resources, index, version, machine, quality_path, material_path)
-    return tuple(
-        (variant, tool_quality)
-        for (release, printer, _), (variant, quality, tool_quality, material) in _NOZZLE_WITNESS.items()
-        if (release, printer, quality, material) == (version, machine, quality_path, material_path)
-    )
 
 
 @dataclass(frozen=True)
@@ -403,46 +379,11 @@ _WALL_COUNT_EXPRESSION = (
 )
 
 
-def _plain_nozzle_selectors(resources, index, version, machine, quality_path, material_path):
-    diameters = _plain_nozzle_diameters(version, machine, quality_path, material_path)
-    if not diameters:
-        return ()
-    quality = parse_instance(_read_signed(resources, index, quality_path, 256 * 1024))
-    # The signed Cura distribution groups quality and variant definitions
-    # for these families in corresponding resource directories. Use that
-    # boundary to bound IO, then require exact content relationships.
-    namespace = quality_path.split("/")[1]
-    prefixes = f"variants/{namespace}/", f"quality/{namespace}/"
-    variants, tool_qualities = {}, {}
-    paths = sorted(path for path in index if path.startswith(prefixes) and path.endswith(".inst.cfg"))
-    if len(paths) > 1500:
-        raise WorkerError("The Cura nozzle catalogue exceeds its resource budget.")
-    for path in paths:
-        item = parse_instance(_read_signed(resources, index, path, 256 * 1024))
-        meta = item["metadata"]
-        if (path.startswith(prefixes[0]) and item["type"] == "variant" and item["definition"] == machine
-                and meta.get("hardware_type") == "nozzle" and set(item["values"]) == {"machine_nozzle_size"}):
-            diameter = _profile_number(_literal(item["values"]["machine_nozzle_size"], "float"), .1, 2)
-            if diameter in diameters:
-                variants.setdefault(item["name"], []).append((path, diameter))
-        elif (path.startswith(prefixes[1]) and item["type"] == "quality" and item["definition"] == quality["definition"]
-              and meta.get("quality_type") == quality["metadata"].get("quality_type")
-              and meta.get("material") == "generic_pla" and meta.get("variant") and not item["values"]):
-            tool_qualities.setdefault(meta["variant"], []).append(path)
-    pairs, used = [], set()
-    for name, choices in variants.items():
-        quals = tool_qualities.get(name, [])
-        if len(choices) == len(quals) == 1:
-            variant, diameter = choices[0]
-            if diameter in used:
-                raise WorkerError("Ambiguous Cura tool profiles for the same nozzle diameter.")
-            used.add(diameter)
-            pairs.append((variant, quals[0]))
-    return tuple(pairs)
-
-
 def _plain_nozzle_settings(definitions, train, quality, diameter):
     values = quality["values"]
+    if (set(values) - {*_PROCESS, "wall_thickness", "top_bottom_thickness", "support_interface_height"}
+            or values.get("support_enable", "False").lower() != "false"):
+        raise WorkerError("This matched Cura quality needs settings outside the supported plain-nozzle rules.")
     shells = _effective_properties(definitions, train, _SHELL_WIDTH_ALIASES)
     line = shells.pop("line_width")
     derived_aliases = {k: v for k, v in _SHELL_WIDTH_ALIASES.items() if k != "line_width"}
@@ -498,16 +439,30 @@ def _plain_nozzle_settings(definitions, train, quality, diameter):
 
 
 def _bind_nozzle_witness(resources, index, version, machine_id, trains, definitions,
-                         quality_path, quality, material_paths, variant_path, variant_quality_path):
+                         quality_path, quality, material_paths, variant_path, variant_quality_path, *,
+                         source_receipt, catalogue_options):
+    from .cura_nozzle_catalogue import signed_nozzle_catalogue
+    from .cura_placed_plate import _CURA_514_SHA256, _matches_appimage
+
+    material = material_paths.get(0)
     expected = _NOZZLE_WITNESS.get((version, machine_id, variant_path)) if isinstance(variant_path, str) else None
-    selected = (variant_path, quality_path, variant_quality_path,
-                material_paths.get(0) if isinstance(material_paths, dict) else None)
-    material = selected[-1]
-    plain = _plain_nozzle_diameters(version, machine_id, quality_path, material)
-    if (set(trains) != {"0"} or (selected != expected and
-            (not plain or (variant_path, variant_quality_path) not in
-             _plain_nozzle_selectors(resources, index, version, machine_id, quality_path, material)))):
-        raise WorkerError("This Cura nozzle, material and process combination is not qualified.")
+    selected = (variant_path, quality_path, variant_quality_path, material)
+    plain = selected != expected
+    if set(trains) != {"0"}:
+        raise WorkerError("This Cura nozzle selection does not match a supported tool topology.")
+    if plain:
+        # Qualify the exact engine and supported expression family, not
+        # specific printer names or every selectable diameter. Recognition
+        # alone (or a newer engine with identical XML) is never a grant.
+        if (material != _GENERIC_PLA_175 or version != "5.14.0"
+                or not _matches_appimage(resources.parent, source_receipt, _CURA_514_SHA256)):
+            raise WorkerError("This signed Cura combination is not qualified under the plain-nozzle rules for this release.")
+        if catalogue_options is None:
+            catalogue_options = signed_nozzle_catalogue(resources.parent, version, machine_id, quality_path,
+                                                         material, manifest=index)
+        if not any(row["variant_path"] == variant_path and row["variant_quality_path"] == variant_quality_path
+                   for row in catalogue_options):
+            raise WorkerError("The chosen Cura nozzle and quality are not a matched signed pair.")
     variant = parse_instance(_read_signed(resources, index, variant_path, 256 * 1024))
     tool_quality = parse_instance(_read_signed(resources, index, variant_quality_path, 256 * 1024))
     if (variant["type"] != "variant" or variant["definition"] != machine_id
@@ -525,6 +480,7 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
     provenance = {"resource": variant_path, "sha256": index[variant_path], "diameter_mm": diameter,
                   "tool_quality_resource": variant_quality_path, "tool_quality_sha256": index[variant_quality_path]}
     if plain:
+        _profile_number(diameter, .3, .6)
         settings, nozzle = _plain_nozzle_settings(definitions, train, quality, diameter)
         return settings, nozzle, {**provenance, "plain_only": True}
     expressions = _effective_properties(definitions, train, _SHELL_WIDTH_ALIASES)
@@ -542,7 +498,7 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
 
 
 def _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
-          preserve_placement, variant_path, variant_quality_path):
+          preserve_placement, variant_path, variant_quality_path, source_receipt, catalogue_options):
     root = Path(runtime)
     resources = root / "resources"
     index = read_cura_resource_manifest(root, version)
@@ -631,6 +587,7 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
         global_settings, nozzle_settings, nozzle_source = _bind_nozzle_witness(
             resources, index, version, machine_id, trains, definitions, quality_path, quality,
             material_paths, variant_path, variant_quality_path,
+            source_receipt=source_receipt, catalogue_options=catalogue_options,
         )
         tools[0].update(nozzle_settings)
         sources["nozzle"] = nozzle_source
@@ -654,10 +611,11 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
 
 def bind_signed_cura_profiles(runtime, version, machine_id, extruder_count, *,
                               quality_path=None, material_paths=None, preserve_placement=False,
-                              variant_path=None, variant_quality_path=None):
+                              variant_path=None, variant_quality_path=None,
+                              source_receipt=None, _catalogue_options=None):
     """Resolve the selected official assets, never fetch or accept preset bytes."""
     try:
         return _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
-                     preserve_placement, variant_path, variant_quality_path)
+                     preserve_placement, variant_path, variant_quality_path, source_receipt, _catalogue_options)
     except (CuraDefinitionError, OSError) as exc:
         raise WorkerError("Selected Cura profile cannot be resolved from the signed release.") from exc
