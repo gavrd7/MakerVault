@@ -186,6 +186,24 @@ class CuraPreviewTransportTests(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 preview._decode(json.dumps(dict(request, **changes)).encode(), preview.MAX_MODEL_BYTES)
 
+    def test_auto_blocker_cutter_requires_explicit_automatic_support_and_closed_scope(self):
+        request = {key: value for key, value in WIRE.items() if key != "model"}
+        request.update(scope=preview.AUTO_BLOCKER_CUTTER_SCOPE, models=[WIRE["model"]],
+                       cutters=[WIRE["model"]], brush={"uv": "YQ==", "png": "Yg==", "auto_supports": True})
+        selection, receipt, models = preview._decode(json.dumps(request).encode(), preview.MAX_MODEL_BYTES)
+        self.assertEqual((receipt, models), ("a" * 64, (STL,)))
+        self.assertEqual(selection["_cutter_brush"], "auto_blocker")
+        self.assertEqual(selection["_cutters"], (STL,))
+        self.assertIs(selection["_brush"][2], True)
+        for changes in ({"brush": dict(request["brush"], auto_supports=False)},
+                        {"brush": {"uv": "YQ==", "png": "Yg=="}},
+                        {"scope": preview.SUPPORT_CUTTER_PLACED_SCOPE},
+                        {"variant_path": "variants/creality/nozzle.inst.cfg"},
+                        {"cutters": [WIRE["model"]] * 2},
+                        {"infill": {"model": WIRE["model"], "density": 50}}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                preview._decode(json.dumps(dict(request, **changes)).encode(), preview.MAX_MODEL_BYTES)
+
     def test_explicit_nozzle_manual_support_cutter_binds_both_variant_resources(self):
         request = {key: value for key, value in WIRE.items() if key != "model"}
         request.update(scope=preview.NOZZLE_SUPPORT_CUTTER_SCOPE, models=[WIRE["model"]],

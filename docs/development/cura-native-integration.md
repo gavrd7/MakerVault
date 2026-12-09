@@ -2000,15 +2000,23 @@ Workbench-prepared support atlases and the existing native nonprinting cutter ro
   overlapping cuts preserve the same painted support behaviour.
 - With automatic supports on and a painted blocker above the cantilever, the blocker
   still leaves the original overhang free of support. The new stem cavity itself
-  receives 392 support segments on each profile. This is separate from manual paint
-  and cannot inherit its acceptance.
+  receives 392 support segments on each default profile. Signed 0.4 and 0.6 mm
+  explicit-nozzle recipes produced 208 and 184 support segments, again only inside
+  the cut cavity. No model extrusion remains in the cavity. Automatic blockers are
+  qualified separately from manual enforcers.
 
 The separate `manual_support_cutter` capability enables one native negative box and
 manual enforcer paint on the signed witness profiles. Both preview and normal SliceJob
 require automatic supports off, no blockers, and no regional infill or other paint
 mode. The baked cutter must be outside the painted surface's XY columns, including
 under the surface. A rejected case says what to change rather than dropping an edit.
-This scope uses the qualified default-nozzle recipe or a fully qualified signed
+With `auto_blocker_cutter`, the same disjoint box is also available when the user
+explicitly turns on automatic supports and paints blockers only. No supports are
+automatically enabled, mixed enforcers are not accepted on this route, and no
+model material is restored to the cut. The Workbench warns that generated support
+can occupy a newly carved cavity, as it can below other unsupported faces.
+
+Both scopes use the qualified default-nozzle recipe or a fully qualified signed
 explicit nozzle and tool quality (not a plain-only nozzle option). The explicit
 route independently matches the source receipt and retains the signed nozzle,
 mesh, atlas and cutter provenance in drafts and private Library output. Signed

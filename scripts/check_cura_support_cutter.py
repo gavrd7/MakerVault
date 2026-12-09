@@ -96,9 +96,7 @@ def prove(store, machine, *, nozzle=None):
     assert before > (50 if nozzle else 100) and after < .01, (before, after)
     evidence = {"disjoint": {"model_mm_before": round(before, 2), "model_mm_after": round(after, 2),
                              "unchanged_support_segments": original_support.total()}}
-    if nozzle is not None:
-        return evidence
-    if machine == MACHINES[0]:
+    if nozzle is None and machine == MACHINES[0]:
         edge, _ = _slice(store, machine, cutter=(4, 9))
         edge_support = _support(edge)
         before = _local_model(uncut, center, 4, 9)
@@ -110,8 +108,8 @@ def prove(store, machine, *, nozzle=None):
         evidence["overlap"] = {"model_mm_before": round(before, 2), "model_mm_after": round(after, 2),
                                "added_support_segments": added, "removed_support_segments": removed}
 
-    blocked, _ = _slice(store, machine, automatic=True)
-    cavity, _ = _slice(store, machine, automatic=True, cutter=(-7, 4))
+    blocked, _ = _slice(store, machine, automatic=True, nozzle=nozzle)
+    cavity, _ = _slice(store, machine, automatic=True, cutter=(-7, 4), nozzle=nozzle)
     assert not _support(blocked), "The painted automatic blocker failed without a cutter."
     cavity_support = _support(cavity)
     assert cavity_support.total() > 100, "Expected native auto support in the newly carved stem."
@@ -128,7 +126,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--store", type=Path, required=True)
     parser.add_argument("--explicit-nozzles", action="store_true",
-                        help="witness the disjoint enforcer on two exact signed Ender-3 nozzles")
+                        help="witness disjoint enforcers and blockers on two signed Ender-3 nozzles")
     args = parser.parse_args()
     if args.store.name != "cura-versions":
         parser.error("The store must be the cura-versions directory")

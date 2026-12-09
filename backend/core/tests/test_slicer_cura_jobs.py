@@ -3617,6 +3617,105 @@ class CuraJobTests(TestCase):
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_signed_auto_blocker_preserves_blocked_overhang_with_a_negative_box(self):
+        self._verify_signed_auto_blocker_cutter(explicit=False)
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_signed_explicit_nozzle_auto_blocker_preserves_painted_overhang(self):
+        self._verify_signed_auto_blocker_cutter(explicit=True)
+
+    def _verify_signed_auto_blocker_cutter(self, *, explicit):
+        from core.slicer_paint_assets import store_paint
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_brush_preview import MACHINES, POSITION, _brush, _cantilever, _stl
+        from scripts.check_cura_positive_modifier import VOLUME_WITNESS_SELECTIONS
+        from scripts.check_cura_support_cutter import _local_model, _support
+
+        machine = MACHINES[0]
+        quality, material = VOLUME_WITNESS_SELECTIONS[machine]
+        recipe = dict(SELECTION, machine=machine, quality=quality, material=material)
+        if explicit:
+            from scripts.check_cura_nozzle_variant import QUALITY, MATERIAL, VARIANT, VARIANT_QUALITY
+            recipe.update(quality=QUALITY, material=MATERIAL, variant_path=VARIANT,
+                          variant_quality_path=VARIANT_QUALITY)
+        faces = _cantilever()
+        self.raw = _stl(faces)
+        asset = self.make_asset(self.owner, "automatic-blocker-cutter.stl")
+        item = {**self.item(asset, POSITION["x_mm"]), **POSITION}
+        blocked, enforced = (dict(item, paint_asset_id=str(store_paint(
+            self.owner, asset.pk, {"support_paint": _brush(faces, {slot: (12, 13)})},
+        ).pk)) for slot in (1, 0))
+        cut = dict(self.volume("negative", POSITION["x_mm"] - 7, POSITION["y_mm"],
+                               width=3, height=6, depth=8), z_mm=4)
+        overlap = dict(cut, x_mm=POSITION["x_mm"] + 4, z_mm=9)
+        intent = {"mode": "support", "auto_supports": True}
+        url = "/api/printing/slicer/cura-preview/"
+
+        with native_transport(recipe) as (receipt, plate, native):
+            self.assertIs(plate.public()["auto_blocker_cutter"], True)
+            def preview(model, box=None, brush=intent):
+                return self.client.post(url, {
+                    **recipe, "plate_objects": [model], "brush": brush,
+                    **({"source_receipt": receipt} if explicit else {}),
+                    **({"negative_volumes": [box]} if box else {}),
+                }, content_type="application/json")
+
+            for model, box, brush in ((blocked, overlap, intent), (enforced, cut, intent),
+                                       (blocked, cut, dict(intent, auto_supports=False))):
+                result = preview(model, box, brush)
+                self.assertEqual(result.status_code, 422, result.content)
+                result = self.client.post(JOBS, self.payload(
+                    cura_selection=recipe, plate_objects=[model], brush=brush, plate_volumes=[box],
+                ), content_type="application/json")
+                self.assertEqual(result.status_code, 400, result.content)
+            if explicit:
+                infill = self.volume("modifier", POSITION["x_mm"], POSITION["y_mm"],
+                                     settings={"sparse_infill_density": 20})
+                invalid = self.client.post(JOBS, self.payload(
+                    cura_selection=recipe, source_receipt=receipt, plate_objects=[blocked],
+                    brush=intent, plate_volumes=[infill],
+                ), content_type="application/json")
+                self.assertEqual(invalid.status_code, 400, invalid.content)
+            self.assertFalse(SliceJob.objects.exists())
+            control = preview(blocked)
+            self.assertEqual(control.status_code, 200, control.content[:400])
+            uncut = generated_preview(native[-1].decode())
+            self.assertFalse(_support(uncut["segments"]))
+            result = preview(blocked, cut)
+            self.assertEqual(result.status_code, 200, result.content[:400])
+            self.assertEqual(result.json()["preview"]["cura_negative_cutter_count"], 1)
+            self.assertNotIn("gcode", result.json())
+            job = self.create_and_start(cura_selection=recipe, source_receipt=receipt, plate_objects=[blocked],
+                                        brush=intent, plate_volumes=[cut])
+            settings = SliceJob.objects.get(pk=job).settings["cura_offline"]
+            self.assertEqual(settings["scope"], "cura-offline-nozzle-auto-support-blocker-negative-job-v1"
+                             if explicit else "cura-offline-auto-support-blocker-negative-job-v1")
+            self.assertEqual(settings["brush"], intent)
+            self.assertEqual(process_queued_job(job)["status"], "completed")
+            gcode = self.assert_library_roundtrip(job)
+            self.assertEqual(gcode.metadata["cura_brush_recipe"], intent)
+            self.assertEqual(gcode.metadata["cura_source_receipt"], receipt)
+            if explicit:
+                self.assertEqual(gcode.metadata["cura_nozzle"]["diameter_mm"], .6)
+                self.assertEqual(gcode.metadata["cura_native_gcode_sha256"],
+                                 hashlib.sha256(native[-1]).hexdigest())
+            with gcode.file.storage.open(gcode.file.name, "rb") as file:
+                shown = file.read()
+            self.assertIn(native[-1], shown)
+            self.assertEqual(gcode.sha256, hashlib.sha256(shown).hexdigest())
+            paths = generated_preview(shown.decode())["segments"]
+            x, y = center = (plate.width / 2 + POSITION["x_mm"], plate.depth / 2 + POSITION["y_mm"])
+            self.assertGreater(_local_model(uncut["segments"], center, -7, 4), 50 if explicit else 100)
+            self.assertEqual(_local_model(paths, center, -7, 4), 0)
+            cavity_support = _support(paths)
+            self.assertGreater(cavity_support.total(), 100)
+            for x0, y0, x1, y1, z, *_ in cavity_support:
+                self.assertTrue(1 <= z <= 7)
+                self.assertTrue(all(x - 9 <= px <= x - 5 and abs(py - y) <= 4.5
+                                    for px, py in ((x0, y0), (x1, y1))))
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_manual_support_and_negative_box_reopen_in_private_library(self):
         self._verify_signed_manual_support_cutters(explicit=False)
 

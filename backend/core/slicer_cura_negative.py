@@ -47,7 +47,7 @@ def cura_infill_region(volumes, bed, *, shapes=CURA_INFILL_MODIFIER_SHAPES):
     return _region_stl(volume, bed), preview_infill_density(settings["sparse_infill_density"])
 
 
-def prepare_cura_volumes(raw, printable_ids, bed, *, brush_mode=None):
+def prepare_cura_volumes(raw, printable_ids, bed, *, brush_mode=None, automatic=False):
     """Canonicalise one single-tool plate's volumes for preview and SliceJob."""
     from .slicer_api import _validate_independent_plate_volumes
 
@@ -66,9 +66,10 @@ def prepare_cura_volumes(raw, printable_ids, bed, *, brush_mode=None):
     wire = {}
     if cutters:
         if brush_mode == "support":
-            if (bed.get("manual_support_cutter") is not True or regions or len(cutters) != 1
+            capability = "auto_blocker_cutter" if automatic else "manual_support_cutter"
+            if (bed.get(capability) is not True or regions or len(cutters) != 1
                     or cutters[0].get("shape") != "box"):
-                raise ValueError("Cura manual support paint qualifies with one disjoint negative box and no infill modifier.")
+                raise ValueError("Cura support paint requires a qualified scope with one disjoint negative box and no infill modifier.")
             wire["cutters"] = cura_cutter_stls(cutters, bed["size_mm"], shapes=("box",))
             return volumes, wire
         if brush_mode is not None:

@@ -50,6 +50,8 @@ NOZZLE_BRUSH_SCOPES = {
     "seam+support": NOZZLE_SEAM_SUPPORT_SCOPE,
 }
 CUTTER_PLACED_SCOPE = "cura-negative-placed-preview-v1"
+NOZZLE_AUTO_BLOCKER_CUTTER_SCOPE = "cura-nozzle-automatic-support-blocker-negative-placed-preview-v1"
+AUTO_BLOCKER_CUTTER_SCOPE = "cura-automatic-support-blocker-negative-placed-preview-v1"
 NOZZLE_SUPPORT_CUTTER_SCOPE = "cura-nozzle-manual-support-negative-placed-preview-v1"
 SUPPORT_CUTTER_PLACED_SCOPE = "cura-manual-support-negative-placed-preview-v1"
 SEAM_CUTTER_PLACED_SCOPE = "cura-seam-negative-placed-preview-v1"

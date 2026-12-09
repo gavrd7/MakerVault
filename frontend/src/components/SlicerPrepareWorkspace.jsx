@@ -1689,6 +1689,9 @@ export default function SlicerPrepareWorkspace({
               ? "Generate automatic supports as well (including models with no support mask; blockers apply)"
               : "Generate automatic supports as well (support blockers apply)"}
           </label>}
+        {curaPreviewMode.autoBlockerCutter && <small>
+          The blocker still applies to the painted area. Automatic support may fill a new cavity made by the negative box.
+        </small>}
         {curaPreviewMode.nozzle && (curaPreviewMode.plainNozzleControls || curaPreviewMode.nozzleSeamAuto ||
           (curaPreviewMode.nozzleBlocked && curaPreviewMode.autoSupports &&
            !objects.some(item => item.support_paint?.regions?.length))) && <label>

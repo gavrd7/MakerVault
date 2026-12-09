@@ -71,7 +71,7 @@ def _validate_channel_pixels(pixels, stride, mode, *, decoded=None):
 
 
 def validate_cura_brush_pair(model, uv, png, *, colour=False, require_single_semantic=False,
-                             require_semantic=False, allow_support_companion=False, _support_faces=None):
+                             require_semantic=False, allow_support_companion=False, _support_faces=None, _support_bit=32):
     """Accept only the fixed atlas format from MakerVault, never a supplied file path."""
     if (not isinstance(model, bytes) or len(model) < 84
             or not isinstance(uv, bytes) or not 4 < len(uv) <= MAX_CURA_BRUSH_UV
@@ -135,17 +135,16 @@ def validate_cura_brush_pair(model, uv, png, *, colour=False, require_single_sem
                     and ((_support_faces is None and not companion and not require_single_semantic and not require_semantic and mode not in ("extruder", "extruder+support", "seam+support"))
                          or _validate_channel_pixels(pixels, stride, mode, decoded=decoded))):
                 if decoded is not None:
-                    # Canonical atlas: every 4x4 tile is constant. A
-                    # blocker (64), even alongside enforcers, is a
-                    # different native intent, not an admitted enforcer.
+                    # Each tile must be canonical and use only the polarity
+                    # admitted by this separately qualified support scope.
                     for face in range(faces):
                         x, y = (face % columns * _TILE, face // columns * _TILE)
                         value = decoded[y][x]
-                        if value not in (0, 32) or any(
+                        if value not in (0, _support_bit) or any(
                                 row[x:x + _TILE] != bytes([value]) * _TILE
                                 for row in decoded[y:y + _TILE]):
-                            raise WorkerError("Cura cutter requires a canonical manual support-enforcer atlas.")
-                        if value == 32:
+                            raise WorkerError("Cura cutter requires a canonical single-polarity support atlas.")
+                        if value == _support_bit:
                             _support_faces.append(face)
                 return mode
             break
@@ -155,21 +154,22 @@ def validate_cura_brush_pair(model, uv, png, *, colour=False, require_single_sem
     raise WorkerError("Cura brush PNG is not a supported MakerVault atlas for this preview.")
 
 
-def validate_manual_support_cutter(model, uv, png, cutter):
-    """Qualify only canonical enforcers with a box outside every painted XY column.
+def validate_support_cutter(model, uv, png, cutter, *, automatic=False):
+    """Qualify separate enforcer/manual and blocker/automatic cutter scopes.
 
     STL and cutter are already baked into the same build-plate frame. A
     conservative AABB test deliberately does not infer native support paths
-    for a cutter in an enforcer column. All components repeat this check on
+    for a cutter in a painted column. All components repeat this check on
     the same prepared bytes; neither job metadata nor the UI is trusted.
     """
     painted_faces = []
+    paint = "automatic support blockers without enforcers" if automatic else "manual support enforcers without blockers"
     try:
-        validate_cura_brush_pair(model, uv, png, _support_faces=painted_faces)
+        validate_cura_brush_pair(model, uv, png, _support_faces=painted_faces, _support_bit=64 if automatic else 32)
     except WorkerError as exc:
-        raise ValueError("Cura needs manual support enforcers without blockers for this cutter.") from exc
+        raise ValueError(f"Cura needs {paint} for this cutter.") from exc
     if len(cutter) != 84 + 12 * 50 or not painted_faces:
-        raise ValueError("Cura needs one negative box and a manual support enforcer.")
+        raise ValueError(f"Cura needs one negative box and {paint}.")
     from math import isfinite
 
     def vertices(data, index):
