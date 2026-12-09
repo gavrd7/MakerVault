@@ -280,6 +280,36 @@ def _segment_intersects_rect(start, end, rect):
     return True
 
 
+def audit_cura_prepared_skirt(path, plate, line_width):
+    """Keep the native skirt's deposited bead on the signed bed, not just its centreline."""
+    from .cura_placed_plate import CuraPlacementError
+
+    ox, oy = (plate.width / 2, plate.depth / 2) if plate.centre_origin else (0, 0)
+    radius = line_width / 2
+    margin = max(radius - .005, 0)  # Cura's decimal coordinates are rounded.
+    exclusions = [(x0 - margin, y0 - margin, x1 + margin, y1 + margin)
+                  for x0, y0, x1, y1 in plate.exclusions]
+    moves = 0
+
+    def observe(tool, start, end, _z, feature, _flow):
+        nonlocal moves
+        if feature != b"SKIRT":
+            return
+        if tool != 0:
+            raise WorkerError("Unexpected Cura skirt tool for the signed nozzle.")
+        points = (start[0] + ox, start[1] + oy), (end[0] + ox, end[1] + oy)
+        if (any(not (margin <= x <= plate.width - margin and margin <= y <= plate.depth - margin)
+                for x, y in points)
+                or any(_segment_intersects_rect(*points, rect) for rect in exclusions)):
+            raise CuraPlacementError("Move the model so its signed Cura skirt clears the bed edge and exclusion zones.")
+        moves += 1
+
+    inspect_cura_gcode_tools(path, _observe_flow=observe)
+    if moves < 3:
+        raise CuraPlacementError("The prepared Cura plate has no verified room for its signed skirt.")
+    return moves
+
+
 def audit_cura_prime_tower(path, region, *, offsets, clear_support=False):
     """Verify native tower deposition for both tools in the requested footprint."""
     from backend.core.slicer_cura_preview_contract import CURA_TOWER_DIAMETER_MM

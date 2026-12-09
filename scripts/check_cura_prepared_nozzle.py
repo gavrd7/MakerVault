@@ -1,0 +1,152 @@
+"""Check receipt-bound signed Cura nozzle selection at the real worker endpoint."""
+import argparse
+import base64
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import secrets
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from backend.core.slicer_cura_preview_contract import PREVIEW_PATH
+from backend.core.slicer_placed_stl import build_placed_stl
+from backend.core.tests.cura_test_transport import loopback
+from scripts.check_cura_nozzle_variant import (
+    MACHINE, MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY, VARIANT, VARIANT_QUALITY, VERSION,
+    _cube_fixture, _require, _surface_paths,
+)
+from slicer_worker import combined_service, cura_preview_service as worker, service
+from slicer_worker.cura_placed_plate import signed_cura_plate
+from slicer_worker.cura_resource_manifest import read_cura_resource_manifest
+from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
+from slicer_worker.cura_version_store import read_qualified_cura_version
+
+
+def _native_witness(raw, width, centre):
+    points, skirt = [], []
+    layers = set()
+
+    def observe(tool, start, end, z, feature, extrusion):
+        _require(tool == 0, "A single-tool job changed tool.")
+        if feature == b"SKIRT":
+            skirt.extend((start, end))
+        if feature == b"WALL-OUTER":
+            layers.add(z)
+            if z == 1:
+                points.extend((start, end))
+
+    with TemporaryDirectory(prefix="makervault-cura-prepared-audit-") as scratch:
+        output = Path(scratch) / "native.gcode"
+        output.write_bytes(raw)
+        inspect_cura_gcode_tools(output, _observe_flow=observe)
+        surfaces = _surface_paths(output, width, 15 * width)
+    _require(len(points) >= 4 and len(skirt) >= 60, "Prepared placement lost its walls or skirt.")
+    xy = []
+    for i, expected in enumerate(centre):
+        extent = min(p[i] for p in points), max(p[i] for p in points)
+        _require(abs(sum(extent) / 2 - expected) < .015, f"Native engine moved the prepared part: {extent}.")
+        _require(abs(extent[1] - extent[0] - (20 - width)) < .03,
+                 f"Wrong wall span for the signed nozzle: {extent}")
+        xy.append([round(x, 3) for x in extent])
+    _require(len(layers) >= 30 and all(math.isclose(b - a, .2, abs_tol=.001)
+                                      for a, b in zip(sorted(layers), sorted(layers)[1:])),
+             "Prepared placement lost the signed 0.20 mm Standard process.")
+    return {"wall_bounds_mm": xy, "layers": len(layers), "surfaces": surfaces, "skirt_endpoints": len(skirt)}
+
+
+def verify(store):
+    if store.name != "cura-versions":
+        raise ValueError("Choose the isolated signed cura-versions test store.")
+    runtime, record = read_qualified_cura_version(store, VERSION)
+    receipt = record["source_receipt_sha256"]
+    plate = signed_cura_plate(runtime, VERSION, MACHINE, receipt=receipt)
+    manifest = read_cura_resource_manifest(runtime, VERSION)
+    x, y = 38, -34
+
+    def model_at(px, py):
+        placed = build_placed_stl([(dict(x_mm=px, y_mm=py, rotation_deg=0, scale_percent=100), _cube_fixture())],
+                                  bed_width=plate.width, bed_depth=plate.depth)
+        return base64.b64encode(placed).decode("ascii")
+
+    model = model_at(x, y)
+    wire = {"scope": worker.NOZZLE_PLACED_SCOPE, "version": VERSION, "machine": MACHINE,
+            "receipt": receipt, "quality": QUALITY, "material": MATERIAL, "models": [model]}
+    token = secrets.token_urlsafe(32)
+
+    class Handler(service.Handler):
+        def do_POST(self):
+            if self.path != PREVIEW_PATH:
+                return self._json(404, {"error": "Not found."})
+            combined_service.block_worker_outbound_connections()
+            return super().do_POST()
+
+    with (patch.object(combined_service, "INSTALLER_UID", os.geteuid()),
+          patch.object(worker, "WORKER_UID", os.geteuid()),
+          patch.object(worker, "ENGINE_STORE", store.parent),
+          patch.object(service, "CURA_PREVIEW_SANDBOXED", True),
+          patch.dict(os.environ, {worker.PREVIEW_OPT_IN: "1", "SLICER_WORKER_TOKEN": token}),
+          loopback(Handler) as origin):
+        def submit(request, auth=token):
+            req = Request(origin + PREVIEW_PATH, data=json.dumps(request).encode("utf-8"),
+                          headers={"Authorization": "Bearer " + auth, "Content-Type": "application/json"})
+            try:
+                with urlopen(req, timeout=90) as response:
+                    return response.status, json.load(response)
+            except HTTPError as exc:
+                with exc:
+                    return exc.code, json.load(exc)
+
+        results = {}
+        for width, variant, tool_quality in ((.4, STOCK_VARIANT, STOCK_VARIANT_QUALITY),
+                                             (.6, VARIANT, VARIANT_QUALITY)):
+            request = dict(wire, variant_path=variant, variant_quality_path=tool_quality)
+            status, result = submit(request)
+            _require(status == 200, f"Worker did not admit the signed nozzle: {status} {result}")
+            expected = {"resource": variant, "sha256": manifest[variant], "diameter_mm": width,
+                        "tool_quality_resource": tool_quality, "tool_quality_sha256": manifest[tool_quality]}
+            _require(result["scope"] == worker.NOZZLE_PLACED_SCOPE and result["preview_only"] is True
+                     and result["engine"] == "cura" and result["receipt"] == receipt
+                     and result["variant_path"] == variant and result["variant_quality_path"] == tool_quality
+                     and result["nozzle"] == expected, "Worker did not retain exact verified nozzle provenance.")
+            raw = base64.b64decode(result["gcode"], validate=True)
+            digest = hashlib.sha256(raw).hexdigest()
+            _require(digest == result["gcode_sha256"], "Worker native bytes changed on transport.")
+            evidence = _native_witness(raw, width, (plate.width / 2 + x, plate.depth / 2 + y))
+            results[str(width)] = {**evidence, "gcode_sha256": digest, "nozzle": expected}
+        cases = (
+            ("wrong_token", request, "wrong-token", 403),
+            ("mismatched_receipt", dict(request, receipt="0" * 64), token, 422),
+            ("mismatched_tool_quality", dict(request, variant_quality_path=STOCK_VARIANT_QUALITY), token, 422),
+            ("wrong_printer", dict(request, machine="creality_ender3v2neo"), token, 422),
+            ("unsupported_material", dict(request, material="materials/generic_petg_175.xml.fdm_material"), token, 422),
+            ("extra_model", dict(request, models=[model, model]), token, 422),
+            ("traversal", dict(request, variant_path="variants/../creality/test.inst.cfg"), token, 422),
+            ("legacy_scope_with_variant", dict(request, scope=worker.PLACED_SCOPE), token, 422),
+            ("arbitrary_setting", dict(request, supports=True), token, 422),
+        )
+        for name, candidate, auth, expected in cases:
+            status, result = submit(candidate, auth)
+            _require(status == expected and "gcode" not in result, f"Rejected nozzle scope produced output: {name}")
+        edge_checks = []
+        for name, coords in (("skirt_off_bed", (10.5 - plate.width / 2, 0)),
+                             ("skirt_in_signed_exclusion", (0, 20.5 - plate.depth / 2))):
+            status, result = submit(dict(request, models=[model_at(*coords)]))
+            _require(status == 422 and result == {"reason": "cura-plate-placement"},
+                     f"Native skirt did not fail closed at {name}: {status}")
+            edge_checks.append(name)
+        legacy_status, legacy = submit(dict(wire, scope=worker.PLACED_SCOPE))
+        _require(legacy_status == 200 and legacy["scope"] == worker.PLACED_SCOPE and "nozzle" not in legacy
+                 and legacy["gcode_sha256"] not in (case["gcode_sha256"] for case in results.values()),
+                 "Existing plain placement did not keep its original distinct contract.")
+    return {"machine": MACHINE, "receipt": receipt, "variants": results, "rejects": [case[0] for case in cases] + edge_checks,
+            "legacy_gcode_sha256": legacy["gcode_sha256"], "printer_submission_verified": False}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--store", type=Path, required=True)
+    print(json.dumps(verify(parser.parse_args().store.resolve()), sort_keys=True, indent=2))

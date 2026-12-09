@@ -17,7 +17,8 @@ def _hold_runtime_lease(run):
     def leased(store_root, version, *args, **kwargs):
         owner = None
         if kwargs.get("_preview_receipt") is not None:
-            if kwargs.get("variant_path") is not None or kwargs.get("variant_quality_path") is not None:
+            if (kwargs.get("_prepared_nozzle") is not True
+                    and (kwargs.get("variant_path") is not None or kwargs.get("variant_quality_path") is not None)):
                 raise WorkerError("The Cura nozzle witness is not admitted in preview requests.")
             from .combined_service import INSTALLER_UID
             owner = INSTALLER_UID
@@ -38,7 +39,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                prime_tower=None, prime_tower_xy=None,
                                timeout_seconds=300, quality_path=None,
                                material_paths=None, variant_path=None, variant_quality_path=None,
-                               _preview_receipt=None, _placed_models=None, _placed_tools=None,
+                               _preview_receipt=None, _prepared_nozzle=False, _placed_models=None, _placed_tools=None,
                                _placed_tower=None, _placed_cutters=(), _placed_infill=None, _placed_brush=None, _placed_colour=False,
                                _expected_infill_brush=None, _placed_model_brushes=None,
                                _expanded_model_brushes=False, _runtime_lease_fd=None):
@@ -57,16 +58,21 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             or record["status"] != "baseline_qualified"):
         raise WorkerError("Cura release has no offline candidate approval.")
     nozzle_witness = variant_path is not None or variant_quality_path is not None
+    if _prepared_nozzle is True and (
+            not nozzle_witness or _preview_receipt is None or not isinstance(_placed_models, tuple)
+            or len(_placed_models) != 1 or extruder_count != 1 or _placed_tools is not None
+            or adhesion is not None or supports is not None):
+        raise WorkerError("Cura nozzle preview needs a receipt-bound, unedited single-tool plate.")
     if nozzle_witness and ((adhesion is not None and adhesion not in ("skirt", "brim", "none"))
                            or (supports is not None and type(supports) is not bool)
-                           or _placed_models is not None
+                           or (_placed_models is not None and _prepared_nozzle is not True)
                            or any(option is not None for option in (
-                               layer_height, infill_density, wall_count, mesh_settings,
+                               layer_height, infill_density, wall_count, mesh_settings, _placed_tools, _expected_infill_brush,
                                tool_temperatures, tool_retractions, fuzzy_skin, adaptive_layers,
                                adaptive_variation, prime_tower, prime_tower_xy, _placed_tower,
                                _placed_infill, _placed_brush, _placed_model_brushes,
                            )) or _placed_cutters or _placed_colour or extra_models):
-        raise WorkerError("The Cura nozzle witness supports only an offline, unedited one-model fixture.")
+        raise WorkerError("The Cura nozzle witness supports only an unedited one-model fixture.")
     profile_binding = None
     if quality_path is not None or material_paths is not None or nozzle_witness:
         from .cura_profile_binding import bind_signed_cura_profiles
@@ -345,6 +351,12 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             or report.get("candidate_only") is not True):
         raise WorkerError("Installed Cura candidate did not complete normally.")
     evidence = {"brush_modes": brush_mode.split("+")} if brush_mode else {}
+    if _prepared_nozzle is True:
+        from .cura_toolpath_audit import audit_cura_prepared_skirt
+
+        evidence["nozzle_skirt_moves"] = audit_cura_prepared_skirt(
+            Path(scratch_root) / "output.gcode", plate, profile_binding.tools[0]["skirt_brim_line_width"],
+        )
     if colour_pair:
         from .cura_toolpath_audit import audit_cura_multi_model_colour_walls
         by_model = audit_cura_multi_model_colour_walls(

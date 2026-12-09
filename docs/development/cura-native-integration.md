@@ -1323,8 +1323,24 @@ and adhesion off has no auxiliary paths. These tests qualify normal
 support and skirt/brim/none separately for this exact offline stack;
 not trees, rafts, or arbitrary combinations with painting or modifiers.
 
-Wrong or incomplete selectors, arbitrary layer overrides and preview
-transport attempts still fail before nozzle selection is admitted.
-Next: verify a receipt-bound selection through the prepared worker and
-normal owner-bound SliceJob, reopened Library output and Workbench.
-This is not printer submission or hardware qualification.
+Wrong or incomplete selectors, arbitrary layer overrides and legacy
+preview scopes still reject nozzle settings. The new bounded worker
+scope accepts both signed selectors only for one prepared, unedited
+model, with the pinned installer receipt and the same verified runtime
+lease used for standard Cura jobs. The response reports both exact
+signed resource digests, the nozzle diameter and the result's G-code digest.
+No generic supports, adhesion, brushes, modifiers or tool overrides are
+accepted through this nozzle scope.
+
+The real authenticated loopback worker retained a cube at the requested
+X=155.5, Y=83.5 mm (rather than moving it to the plate centre). Its
+positive-extrusion paths measured 0.40/0.60 mm skin and infill widths,
+0.40/0.60 mm skin pitch and 6.00/9.00 mm sparse infill pitch on both signed
+variants. A separate legacy request still produced its normal output.
+Cura may clip a generated skirt to the bed edge even when the model fits.
+The worker checks skirt bead clearance against the signed printable area
+and refuses both this condition and a skirt in a signed exclusion strip.
+
+This worker-only qualification does not enable nozzle choices in the
+normal owner-bound queue, Library or Workbench. It is not printer
+submission or hardware qualification.

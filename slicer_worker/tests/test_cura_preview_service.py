@@ -137,6 +137,47 @@ class CuraPreviewTransportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "oversized"):
             preview._decode(json.dumps(wire).encode(), len(STL) + len(raw) + 1)
 
+    def test_nozzle_scope_requires_both_native_selectors_and_disallows_other_controls(self):
+        wire = {key: value for key, value in WIRE.items() if key != "model"}
+        wire.update(scope=preview.NOZZLE_PLACED_SCOPE, models=[WIRE["model"]],
+                    variant_path="variants/creality/creality_ender3_0.6.inst.cfg",
+                    variant_quality_path="quality/creality/base/base_0.6_PLA_standard.inst.cfg")
+        selection, receipt, models = preview._decode(json.dumps(wire).encode(), len(STL))
+        self.assertEqual((receipt, models), ("a" * 64, (STL,)))
+        self.assertEqual(selection["variant_quality_path"], wire["variant_quality_path"])
+        for bad in ({"scope": preview.PLACED_SCOPE}, {"supports": False}, {"material_2": wire["material"]},
+                    {"variant_path": "variants/./unsafe.inst.cfg"}, {"variant_quality_path": None},
+                    {"models": [WIRE["model"], WIRE["model"]]}, {"variant_quality_path": "quality/" + "a" * 241}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                preview._decode(json.dumps(wire | bad).encode(), 2 * len(STL))
+
+    @patch.object(preview, "run_qualified_cura_offline")
+    def test_prepared_nozzle_response_requires_exact_verified_result(self, run):
+        selectors = {"variant_path": "variants/model.inst.cfg",
+                     "variant_quality_path": "quality/model.inst.cfg"}
+        nozzle = {"resource": selectors["variant_path"], "sha256": "b" * 64, "diameter_mm": .6,
+                  "tool_quality_resource": selectors["variant_quality_path"], "tool_quality_sha256": "c" * 64}
+        source = nozzle
+
+        def native(_root, _version, scratch, **kwargs):
+            self.assertEqual(kwargs["_placed_models"], (STL,))
+            self.assertTrue(kwargs["_prepared_nozzle"])
+            self.assertEqual(kwargs["_preview_receipt"], "a" * 64)
+            self.assertEqual({key: kwargs[key] for key in selectors}, selectors)
+            payload = b";FLAVOR:Marlin"
+            (scratch / "output.gcode").write_bytes(payload)
+            return {"bytes": len(payload), "source_receipt_sha256": "a" * 64,
+                    "candidate_only": True, "profile_sources": {"nozzle": source}}
+
+        run.side_effect = native
+        expected = preview._slice(SELECTION | selectors, "a" * 64, (STL,))
+        self.assertEqual((expected["scope"], expected["nozzle"]), (preview.NOZZLE_PLACED_SCOPE, nozzle))
+        for change in ({"resource": "variants/other.inst.cfg"}, {"diameter_mm": float("nan")},
+                       {"tool_quality_resource": "quality/other.inst.cfg"}, {"sha256": None}, {"unknown": True}):
+            source = nozzle | change
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "lost signed profile provenance"):
+                preview._slice(SELECTION | selectors, "a" * 64, (STL,))
+
     def test_prepared_scope_is_distinct_and_bounds_all_model_bytes_together(self):
         from backend.core.slicer_cura_preview_contract import PLACED_SCOPE, MAX_PLATE_MODELS
         wire = {key:value for key,value in WIRE.items() if key != "model"}

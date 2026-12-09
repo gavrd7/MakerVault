@@ -25,6 +25,7 @@ MAX_RESPONSE_BYTES = 4 * ((MAX_GCODE_BYTES + 2) // 3) + 4096
 PREVIEW_PATH = "/v1/cura-preview"
 PREVIEW_SCOPE = "cura-preview-v1"
 PLACED_SCOPE = "cura-placed-preview-v1"
+NOZZLE_PLACED_SCOPE = "cura-nozzle-placed-preview-v1"
 CUTTER_PLACED_SCOPE = "cura-negative-placed-preview-v1"
 SEAM_CUTTER_PLACED_SCOPE = "cura-seam-negative-placed-preview-v1"
 SEAM_MIXED_PLACED_SCOPE = "cura-seam-negative-infill-placed-preview-v1"
@@ -52,6 +53,7 @@ PREVIEW_OPT_IN = "MAKERVAULT_CURA_PREVIEW_SLICING"
 SHA256 = re.compile(r"[0-9a-f]{64}")
 _VERSION = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}")
 _MACHINE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,119}")
+_VARIANT = re.compile(r"variants/(?:[A-Za-z0-9_.-]+/){0,3}[A-Za-z0-9_.-]+\.inst\.cfg")
 _QUALITY = re.compile(r"quality/(?:[A-Za-z0-9_.-]+/){0,3}[A-Za-z0-9_.-]+\.inst\.cfg")
 _MATERIAL = re.compile(r"materials/(?:[A-Za-z0-9_.-]+/){0,2}[A-Za-z0-9_.-]+\.xml\.fdm_material")
 
@@ -91,6 +93,29 @@ def preview_selection(version, machine, quality, material, *, material_2=None):
         # Native tool assignments, not profile paths, determine routing.
         second["material_2"] = material_2
     return {**identity, "quality": quality, "material": material, **second}
+
+
+def preview_nozzle_selection(variant, tool_quality):
+    """Validate selectors only; signed membership and compatibility are worker-checked."""
+    for path, pattern in ((variant, _VARIANT), (tool_quality, _QUALITY)):
+        if (not isinstance(path, str) or len(path) > 240 or not pattern.fullmatch(path)
+                or any(part in (".", "..") for part in path.split("/"))):
+            raise ValueError("Choose signed Cura nozzle and tool quality resources.")
+    return {"variant_path": variant, "variant_quality_path": tool_quality}
+
+
+def preview_nozzle_provenance(selection, source):
+    """Require the exact signed resource selectors and digest for both resources."""
+    if (not isinstance(source, dict)
+            or set(source) != {"resource", "sha256", "diameter_mm", "tool_quality_resource", "tool_quality_sha256"}
+            or source["resource"] != selection["variant_path"]
+            or source["tool_quality_resource"] != selection["variant_quality_path"]
+            or any(not isinstance(source[key], str) or not SHA256.fullmatch(source[key])
+                   for key in ("sha256", "tool_quality_sha256"))
+            or type(source["diameter_mm"]) not in (int, float)
+            or not .1 <= source["diameter_mm"] <= 2):
+        raise ValueError("Cura nozzle output lost signed profile provenance.")
+    return source
 
 
 def dual_model_tools(value, *, model_count=None, require_both=False):

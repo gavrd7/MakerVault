@@ -13,8 +13,8 @@ from backend.core.slicer_cura_preview_contract import (
     BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES, MAX_CURA_ROUNDED_CUTTER_FACES,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
-    PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, TWO_MODEL_BRUSH_SCOPE, MULTI_MODEL_BRUSH_SCOPE,
-    dual_model_tools, preview_infill_density, preview_selection, preview_tower_position,
+    NOZZLE_PLACED_SCOPE, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, TWO_MODEL_BRUSH_SCOPE, MULTI_MODEL_BRUSH_SCOPE,
+    dual_model_tools, preview_infill_density, preview_nozzle_provenance, preview_nozzle_selection, preview_selection, preview_tower_position,
 )
 
 from .combined_service import WORKER_UID
@@ -47,6 +47,7 @@ def _decode(raw, model_limit):
     if not isinstance(request, dict) or not isinstance(request.get("scope"), str):
         raise ValueError("Invalid Cura preview request.")
     scope = request.get("scope")
+    nozzle = scope == NOZZLE_PLACED_SCOPE
     dual = scope == DUAL_PLACED_SCOPE
     multi_brush = scope == MULTI_MODEL_BRUSH_SCOPE
     colour_pair = scope == COLOUR_PAIR_PLACED_SCOPE
@@ -58,10 +59,12 @@ def _decode(raw, model_limit):
     colour = scope == COLOUR_PLACED_SCOPE
     brush = infill_brush or seam_cutters or colour or scope == BRUSH_PLACED_SCOPE
     placed = model_brushes or infill_brush or seam_cutters or scope in (
-        PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE, INFILL_PLACED_SCOPE,
+        PLACED_SCOPE, NOZZLE_PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE, INFILL_PLACED_SCOPE,
         BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE,
     )
     fields = {"models", "material_2", "tools"} if dual else {"models"} if placed else {"model"}
+    if nozzle:
+        fields.update(("variant_path", "variant_quality_path"))
     if negative:
         fields.add("cutters")
     if infill:
@@ -87,6 +90,10 @@ def _decode(raw, model_limit):
     models = request["models"] if placed else [request["model"]]
     if not isinstance(models, list) or not 1 <= len(models) <= MAX_PLATE_MODELS:
         raise ValueError("Invalid Cura preview model count.")
+    if nozzle:
+        if len(models) != 1:
+            raise ValueError("The signed Cura nozzle scope requires one prepared model.")
+        selection.update(preview_nozzle_selection(request["variant_path"], request["variant_quality_path"]))
     if dual:
         selection["tools"] = dual_model_tools(
             request["tools"], model_count=len(models), require_both="prime_tower" in request,
@@ -182,6 +189,11 @@ def _slice(selection, receipt, stl):
     # This is a staging-only preview, not an admission path for massive or
     # remote-world CAD coordinates. Refuse them before launching the engine.
     placed = isinstance(stl, tuple)
+    nozzle = "variant_path" in selection or "variant_quality_path" in selection
+    nozzle_selection = (preview_nozzle_selection(selection.get("variant_path"), selection.get("variant_quality_path"))
+                        if nozzle else {})
+    if nozzle and (not placed or len(stl) != 1):
+        raise WorkerError("The signed Cura nozzle scope requires one prepared model.")
     dual = "tools" in selection
     cutters = selection.get("_cutters", ())
     infill = selection.get("_infill")
@@ -213,6 +225,7 @@ def _slice(selection, receipt, stl):
             **({"extruder_count": 2, "_placed_tools": tuple(selection["tools"]), "prime_tower": False}
                if dual else {}),
             _preview_receipt=receipt,
+            **({"_prepared_nozzle": True, **nozzle_selection} if nozzle else {}),
             **({"_placed_tower": selection["prime_tower"]} if "prime_tower" in selection else {}),
             **({"_placed_models": stl} if placed else {}),
             **({"_placed_cutters": cutters} if cutters else {}),
@@ -234,8 +247,13 @@ def _slice(selection, receipt, stl):
         if (not gcode or len(gcode) != report["bytes"]
                 or report["source_receipt_sha256"] != receipt or report["candidate_only"] is not True):
             raise WorkerError("Cura preview output lost source provenance.")
+        nozzle_provenance = {}
+        if nozzle:
+            source = preview_nozzle_provenance(selection, report.get("profile_sources", {}).get("nozzle"))
+            nozzle_provenance = {"nozzle": source}
         return {
-            "scope": (COLOUR_PAIR_PLACED_SCOPE if colour_pair
+            "scope": (NOZZLE_PLACED_SCOPE if nozzle
+                      else COLOUR_PAIR_PLACED_SCOPE if colour_pair
                       else MULTI_MODEL_BRUSH_SCOPE if multi_brush
                       else TWO_MODEL_BRUSH_SCOPE if model_brushes is not None
                       else SEAM_MIXED_PLACED_SCOPE if cutters and brush is not None and infill is not None
@@ -255,7 +273,7 @@ def _slice(selection, receipt, stl):
             **({key: report[key] for key in ("painted_tool_wall_moves", "placed_tool_offsets")} if colour else {}),
             **({"prime_tower_evidence": report["prime_tower_evidence"]} if "prime_tower" in selection else {}),
             "preview_only": True, "engine": "cura",
-            **selection, "receipt": receipt,
+            **nozzle_provenance, **selection, "receipt": receipt,
             "gcode_sha256": hashlib.sha256(gcode).hexdigest(),
             "gcode": base64.b64encode(gcode).decode("ascii"),
         }

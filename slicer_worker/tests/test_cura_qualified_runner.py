@@ -113,3 +113,21 @@ class CuraQualifiedRunnerTests(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["extra_models"], (("model_1.stl", 0),))
         self.assertTrue(run.call_args.kwargs["_preserve_placement"])
         self.assertEqual(convert.call_args.kwargs["remaining_faces"], 99_988)
+
+
+    @patch.object(tested, "run_staged_acceptance")
+    @patch.object(tested, "read_worker_cura_version")
+    def test_prepared_nozzle_never_admits_composed_effects_or_unscoped_transport(self, read, run):
+        read.return_value = (self.runtime, self.record)
+        selection = dict(machine_id="creality_ender3", variant_path="variants/ender.inst.cfg",
+                         variant_quality_path="quality/ender.inst.cfg",
+                         _placed_models=(b"one",), _preview_receipt=self.record["source_receipt_sha256"],
+                         _prepared_nozzle=True)
+        for bad in ({"_prepared_nozzle": False}, {"_placed_models": (b"one", b"two")},
+                    {"supports": False}, {"adhesion": "skirt"}, {"_placed_tools": (0,)},
+                    {"_placed_cutters": (b"cut",)}, {"_placed_brush": (b"uv", b"png", False)},
+                    {"_preview_receipt": "b" * 64}):
+            with self.subTest(bad=bad), self.assertRaises(WorkerError):
+                tested.run_qualified_cura_offline(self.root, "5.14.0", self.scratch, **(selection | bad))
+        run.assert_not_called()
+        self.assertFalse(self.scratch.exists())
