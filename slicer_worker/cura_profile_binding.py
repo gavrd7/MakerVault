@@ -114,7 +114,7 @@ _DIRECT_MINUS = re.compile(r"material_print_temperature ?- ?([0-9]{1,2})")
 _MINUS = re.compile(r"max\(-273\.15, material_print_temperature - ([0-9]{1,2})\)")
 
 
-def _effective_properties(machine_defs, train_defs, wanted):
+def _effective_properties(machine_defs, train_defs, wanted, *, cli_defaults=False):
     """Collect signed upstream setting declarations with inheritance, never eval."""
     result, overrides = {}, {}
     for definitions in (machine_defs, train_defs):
@@ -128,6 +128,8 @@ def _effective_properties(machine_defs, train_defs, wanted):
                     overrides.setdefault(key, {}).update(doc["overrides"][key])
     for key, values in overrides.items():
         result.setdefault(key, {}).update(values)
+    if cli_defaults:
+        return {key: row.get("default_value") for key, row in result.items()}
     return {key: row.get("value", row.get("default_value")) for key, row in result.items()}
 
 
@@ -219,6 +221,64 @@ _NOZZLE_SURFACE_ALIASES = {
 
 
 _NOZZLE_INFILL_ANGLES = "[0, 90] if infill_pattern == 'octagon' else [0, 60, 120] if infill_pattern == 'honeycomb' else [0] if infill_pattern == 'gyroid' else [ ]"
+
+
+class CuraExteriorSurfaceProfileError(WorkerError):
+    """The signed settings stack does not establish independent exterior skins."""
+
+
+def _nozzle_exterior_settings(definitions, train, quality, diameter, top, bottom):
+    from backend.core.slicer_cura_preview_contract import CURA_SURFACE_PATTERNS, CURA_TOP_SURFACE_PATTERNS
+
+    # Match the reviewed definition graph and mirror ordinary CLI skin parameters,
+    # not Uranium's unevaluated expressions or the special skin CLI defaults.
+    shared = {
+        "top_bottom_pattern": "lines", "top_bottom_pattern_0": "top_bottom_pattern",
+        "top_bottom_extruder_nr": "-1", "skin_line_width": "line_width",
+        "skin_angles": "[ ]", "skin_monotonic": False, "skin_material_flow": "material_flow",
+        "material_flow": 100, "speed_topbottom": "speed_print / 2",
+        "acceleration_topbottom": "acceleration_print", "jerk_topbottom": "jerk_print",
+        "top_bottom_skin_merge_distance": "line_width * 3.0",
+    }
+    result = {}
+    for side, mode, allowed in (("roofing", top, CURA_TOP_SURFACE_PATTERNS),
+                                ("flooring", bottom, CURA_SURFACE_PATTERNS)):
+        if mode is None:
+            continue
+        graph = {**shared, f"{side}_pattern": "top_bottom_pattern", f"{side}_layer_count": "0",
+                 f"{side}_monotonic": True, f"{side}_extruder_nr": "top_bottom_extruder_nr",
+                 f"{side}_line_width": "skin_line_width", f"{side}_angles": "skin_angles",
+                 f"{side}_material_flow": "skin_material_flow", f"speed_{side}": "speed_topbottom",
+                 f"acceleration_{side}": "acceleration_topbottom", f"jerk_{side}": "jerk_topbottom"}
+        if side == "roofing":
+            graph.update(roofing_expansion="0", material_delta_temperature_roofing=0)
+        # The special wall feeds/flows/accelerations must match the unchanged ordinary
+        # wall CLI literals. Do not emit different wall motion settings.
+        same_as_wall = {f"{feature}_{side}": feature for feature in (
+            "wall_0_material_flow", "wall_x_material_flow", "speed_wall_0", "speed_wall_x",
+            "acceleration_wall_0", "acceleration_wall_x", "jerk_wall_0", "jerk_wall_x")}
+        graph.update(same_as_wall)
+        defaults = _effective_properties(
+            definitions, train, (*graph, *same_as_wall.values()), cli_defaults=True,
+        )
+        if (mode not in allowed or _effective_properties(definitions, train, graph) != graph
+                or not quality["values"].keys().isdisjoint(graph.keys() | set(same_as_wall.values()))
+                or any(defaults[key] != defaults[base] for key, base in same_as_wall.items())
+                or any(defaults[key] != defaults[base] for key, base in (
+                    (f"acceleration_{side}", "acceleration_topbottom"), (f"jerk_{side}", "jerk_topbottom")))
+                or defaults[f"{side}_extruder_nr"] != "-1" or defaults[f"{side}_angles"] != "[ ]"
+                or defaults["skin_material_flow"] != 100):
+            raise CuraExteriorSurfaceProfileError("This signed Cura profile needs unqualified exterior skin settings.")
+        native = "lines" if mode == "monotonic_lines" else mode
+        result.update({f"{side}_pattern": native, f"{side}_layer_count": 1,
+                       f"{side}_monotonic": mode == "monotonic_lines", f"{side}_line_width": diameter,
+                       f"{side}_material_flow": 100,
+                       f"speed_{side}": _profile_number(defaults["speed_topbottom"], 1, 250)})
+        if side == "flooring":
+            # Native flooring skips the bed-contact layer; change only its own
+            # pattern selector rather than the shared internal solid fill selector.
+            result["top_bottom_pattern_0"] = native
+    return result
 
 
 class CuraInfillPatternProfileError(WorkerError):
@@ -649,7 +709,8 @@ def _plain_nozzle_settings(definitions, train, quality, diameter):
 def _bind_nozzle_witness(resources, index, version, machine_id, trains, definitions,
                          quality_path, quality, material_paths, variant_path, variant_quality_path, *,
                          source_receipt, catalogue_options, tree_supports=False, raft_adhesion=False, buildplate_supports=False,
-                         ironing_type=None, seam_position=None, sparse_infill_pattern=None):
+                         ironing_type=None, seam_position=None, sparse_infill_pattern=None,
+                         top_surface_pattern=None, bottom_surface_pattern=None):
     from .cura_nozzle_catalogue import signed_nozzle_catalogue
     from .cura_placed_plate import _CURA_514_SHA256, _matches_appimage
 
@@ -689,6 +750,8 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
     provenance = {"resource": variant_path, "sha256": index[variant_path], "diameter_mm": diameter,
                   "tool_quality_resource": variant_quality_path, "tool_quality_sha256": index[variant_quality_path]}
     if plain:
+        if top_surface_pattern is not None or bottom_surface_pattern is not None:
+            raise CuraExteriorSurfaceProfileError("This signed Cura nozzle is not qualified for exterior surfaces.")
         if sparse_infill_pattern is not None:
             raise CuraInfillPatternProfileError("This signed Cura nozzle is not qualified for sparse infill patterns.")
         if seam_position is not None:
@@ -716,12 +779,15 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
     surface = _nozzle_surface_settings(definitions, train, quality, diameter, sparse_infill_pattern)
     plate_pattern = {key: surface[key] for key in ("infill_pattern", "infill_angles", "infill_line_distance",
                                                     "infill_sparse_density")} if sparse_infill_pattern is not None else {}
+    exterior = _nozzle_exterior_settings(
+        definitions, train, quality, diameter, top_surface_pattern, bottom_surface_pattern,
+    )
     raft_overlap = {"layer_0_z_overlap": raft.pop("layer_0_z_overlap")} if raft else {}
     return (
-        {"adhesion_type": "skirt", **raft_overlap, **ironing, **seam, **plate_pattern,
+        {"adhesion_type": "skirt", **raft_overlap, **ironing, **seam, **plate_pattern, **exterior,
          **({"support_type": "buildplate"} if buildplate_supports else {})},
         {"machine_nozzle_size": diameter, **dict.fromkeys(_SHELL_WIDTH_LEAVES, diameter),
-         **surface,
+         **surface, **exterior,
          **_nozzle_adhesion_settings(definitions, train, quality, diameter),
          **raft, **ironing, **seam,
          **_nozzle_support_settings(definitions, train, quality, diameter, tree_supports=tree_supports,
@@ -732,7 +798,8 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
 
 def _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
           preserve_placement, variant_path, variant_quality_path, source_receipt, catalogue_options,
-          tree_supports=False, raft_adhesion=False, buildplate_supports=False, ironing_type=None, seam_position=None, sparse_infill_pattern=None):
+          tree_supports=False, raft_adhesion=False, buildplate_supports=False, ironing_type=None,
+          seam_position=None, sparse_infill_pattern=None, top_surface_pattern=None, bottom_surface_pattern=None):
     root = Path(runtime)
     resources = root / "resources"
     index = read_cura_resource_manifest(root, version)
@@ -824,6 +891,7 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
             source_receipt=source_receipt, catalogue_options=catalogue_options, tree_supports=tree_supports, raft_adhesion=raft_adhesion,
             buildplate_supports=buildplate_supports, ironing_type=ironing_type, seam_position=seam_position,
             sparse_infill_pattern=sparse_infill_pattern,
+            top_surface_pattern=top_surface_pattern, bottom_surface_pattern=bottom_surface_pattern,
         )
         tools[0].update(nozzle_settings)
         sources["nozzle"] = nozzle_source
@@ -849,11 +917,12 @@ def bind_signed_cura_profiles(runtime, version, machine_id, extruder_count, *,
                               quality_path=None, material_paths=None, preserve_placement=False,
                               variant_path=None, variant_quality_path=None,
                               source_receipt=None, _catalogue_options=None, _tree_supports=False, _raft_adhesion=False,
-                              _buildplate_supports=False, _ironing_type=None, _seam_position=None, _sparse_infill_pattern=None):
+                              _buildplate_supports=False, _ironing_type=None, _seam_position=None, _sparse_infill_pattern=None,
+                              _top_surface_pattern=None, _bottom_surface_pattern=None):
     """Resolve the selected official assets, never fetch or accept preset bytes."""
     try:
         return _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
                      preserve_placement, variant_path, variant_quality_path, source_receipt, _catalogue_options, _tree_supports, _raft_adhesion,
-                     _buildplate_supports, _ironing_type, _seam_position, _sparse_infill_pattern)
+                     _buildplate_supports, _ironing_type, _seam_position, _sparse_infill_pattern, _top_surface_pattern, _bottom_surface_pattern)
     except (CuraDefinitionError, OSError) as exc:
         raise WorkerError("Selected Cura profile cannot be resolved from the signed release.") from exc

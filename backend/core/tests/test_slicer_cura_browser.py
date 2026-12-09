@@ -95,6 +95,12 @@ class CuraLiveBrowserTests(LiveServerTestCase):
     def test_desktop_signed_nozzle_seam_adhesion(self):
         self.round_trip(mobile=False, nozzle=.4, nozzle_seam=True, model_adhesion="brim")
 
+    def test_mobile_signed_exterior_surfaces(self):
+        self.round_trip(mobile=True, nozzle=.4, plate_controls={
+            "adhesion": "none", "auto_supports": False,
+            "top_surface_pattern": "concentric", "bottom_surface_pattern": "concentric",
+        })
+
     def test_mobile_signed_infill_pattern(self):
         self.round_trip(mobile=True, nozzle=.4,
                         plate_controls={"adhesion": "none", "auto_supports": False, "sparse_infill_pattern": "grid"})
@@ -184,7 +190,12 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             seam_position = (plate_controls or {}).get("seam_position")
             ironing = (plate_controls or {}).get("ironing_type")
             infill_pattern = (plate_controls or {}).get("sparse_infill_pattern")
-            if infill_pattern:
+            exterior_surfaces = any(key in (plate_controls or {}) for key in ("top_surface_pattern", "bottom_surface_pattern"))
+            if exterior_surfaces:
+                from scripts.check_cura_nozzle_plate_controls import support_landing_fixture
+
+                raw, name = support_landing_fixture(), "native-exterior-skin-shelf.stl"
+            elif infill_pattern:
                 from scripts.check_cura_nozzle_plate_controls import infill_pattern_fixture
 
                 raw, name = infill_pattern_fixture(), "native-infill-pattern.stl"
@@ -265,7 +276,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             self.assertEqual(media_path.status_code, 200)
             self.assertEqual(b"".join(media_path.streaming_content), raw)
             scenario = "mobile" if mobile else "desktop"
-            if infill_pattern:
+            if exterior_surfaces:
+                scenario += "-exterior-surfaces"
+            elif infill_pattern:
                 scenario += "-infill-pattern"
             elif seam_position:
                 scenario += "-seam-position"
@@ -469,6 +482,20 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         walls = _walls(segments)
                         self.assertGreater(sum(a[0] > 117.5 and b[0] > 117.5 for _, _, a, b in walls),
                                            sum(a[0] < 117.5 and b[0] < 117.5 for _, _, a, b in walls))
+                    elif exterior_surfaces:
+                        from scripts.check_cura_nozzle_plate_controls import exterior_orientation, exterior_surface_paths
+
+                        self.assertEqual(job.settings["cura_offline"]["plate_controls"], plate_controls)
+                        self.assertEqual(persisted.settings["cura_offline"]["plate_controls"], plate_controls)
+                        self.assertEqual(job.output_asset.metadata["cura_plate_controls"], plate_controls)
+                        skins, _ = exterior_surface_paths(downloaded)
+                        for z in (.2, 3., 10.2, 13.):
+                            directions = exterior_orientation(skins[z])
+                            self.assertGreater(directions[0], 20, (z, directions))
+                            self.assertGreater(directions[90], 20, (z, directions))
+                        for z in (.4, 10.4, 12.8):
+                            directions = exterior_orientation(skins[z])
+                            self.assertGreater(directions[45] + directions[135], 20, (z, directions))
                     elif infill_pattern:
                         from scripts.check_cura_nozzle_plate_controls import infill_pattern_paths
 

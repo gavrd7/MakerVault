@@ -1,7 +1,8 @@
 """Portable Cura Workbench annotations, never executable configuration."""
 
 from .slicer_cura_preview_contract import (
-    CURA_IRONING_MODES, CURA_SEAM_POSITIONS, CURA_SPARSE_INFILL_PATTERNS, NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS, SHA256,
+    CURA_EXTERIOR_SURFACE_OPTIONS, CURA_IRONING_MODES, CURA_SEAM_POSITIONS, CURA_SPARSE_INFILL_PATTERNS,
+    NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS, SHA256,
     preview_nozzle_recipe, preview_selection, preview_tower_position,
 )
 
@@ -43,7 +44,11 @@ def project_recipe(value, plates):
         raise ValueError("Invalid Cura project plate options.")
     cleaned = {}
     for plate_id, entry in options.items():
-        allowed = {"tools", "swatches", "auto_supports", "prime_tower", "adhesion", "adaptive_layers", "support_structure", "support_placement", "ironing_type", "seam_position", "sparse_infill_pattern"}
+        allowed = {
+            "tools", "swatches", "auto_supports", "prime_tower", "adhesion", "adaptive_layers",
+            "support_structure", "support_placement", "ironing_type", "seam_position",
+            "sparse_infill_pattern", *CURA_EXTERIOR_SURFACE_OPTIONS,
+        }
         if not isinstance(entry, dict) or set(entry) - allowed:
             raise ValueError("Invalid Cura project plate options.")
         tools, swatches = entry.get("tools", {}), entry.get("swatches", {})
@@ -71,6 +76,12 @@ def project_recipe(value, plates):
         placement = entry.get("support_placement")
         if "support_placement" in entry and ("variant_path" not in selection or placement not in ("everywhere", "buildplate")):
             raise ValueError("Invalid signed Cura project support placement.")
+        surface_patterns = {}
+        for key, modes in CURA_EXTERIOR_SURFACE_OPTIONS.items():
+            if key in entry:
+                if "variant_path" not in selection or entry[key] not in modes:
+                    raise ValueError("Invalid Cura project exterior surface pattern.")
+                surface_patterns[key] = entry[key]
         pattern = entry.get("sparse_infill_pattern")
         if "sparse_infill_pattern" in entry and ("variant_path" not in selection or pattern not in CURA_SPARSE_INFILL_PATTERNS):
             raise ValueError("Invalid signed Cura project sparse infill pattern.")
@@ -82,6 +93,7 @@ def project_recipe(value, plates):
             raise ValueError("Invalid signed Cura project ironing.")
         cleaned[plate_id] = {"tools": tools, "swatches": swatches,
                              **({"sparse_infill_pattern": pattern} if "sparse_infill_pattern" in entry else {}),
+                             **surface_patterns,
                              **({"seam_position": seam} if "seam_position" in entry else {}),
                              **({"ironing_type": ironing} if "ironing_type" in entry else {}),
                              **({"support_placement": placement} if "support_placement" in entry else {}),

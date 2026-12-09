@@ -6,9 +6,9 @@ import unittest
 from unittest.mock import patch
 
 from slicer_worker.cura_profile_binding import (
-    CuraInfillPatternProfileError, CuraIroningProfileError, CuraSeamProfileError, CuraTreeProfileError,
+    CuraExteriorSurfaceProfileError, CuraInfillPatternProfileError, CuraIroningProfileError, CuraSeamProfileError, CuraTreeProfileError,
     _NOZZLE_INFILL_ANGLES, _NOZZLE_IRON_GRAPH, _NOZZLE_SEAM_GRAPH,
-    _nozzle_ironing_settings, _nozzle_seam_settings, _nozzle_surface_settings, nozzle_density_settings,
+    _nozzle_exterior_settings, _nozzle_ironing_settings, _nozzle_seam_settings, _nozzle_surface_settings, nozzle_density_settings,
     _NOZZLE_ADHESION_GRAPH, _NOZZLE_SUPPORT_GRAPH, _NOZZLE_SURFACE_ALIASES,
     _NOZZLE_TREE_GRAPH, _NOZZLE_RAFT_GRAPH, _nozzle_raft_settings, _qualified_nozzle_tree,
     _hotend_targets, bind_signed_cura_profiles,
@@ -83,6 +83,19 @@ top_bottom_thickness = =layer_height*5
     def bind(self, **kwargs):
         supplied = {"quality_path": QUALITY, "material_paths": {0: MATERIAL}, **kwargs}
         return bind_signed_cura_profiles(self.root, self.root.name, "model", 1, **supplied)
+
+    def test_exterior_intent_is_opt_in_and_cli_rejects_unbounded_literals(self):
+        self.assertEqual(_nozzle_exterior_settings({}, {}, {"values": {}}, .4, None, None), {})
+        for top, bottom in (("concentric", None), (None, "zigzag"), (None, "monotonic_lines")):
+            with self.subTest(top=top, bottom=bottom), self.assertRaises(CuraExteriorSurfaceProfileError):
+                _nozzle_exterior_settings({}, {}, {"values": {}}, .4, top, bottom)
+        for key, value in (("roofing_pattern", "triangle"), ("flooring_layer_count", True),
+                           ("flooring_monotonic", True), ("top_bottom_pattern_0", "monotonic_lines"),
+                           ("roofing_line_width", 3), ("flooring_material_flow", 110), ("speed_flooring", 0)):
+            with self.subTest(key=key, value=value), self.assertRaises(WorkerError):
+                _checked_literal(key, value)
+        self.assertEqual(_checked_literal("roofing_monotonic", True), "roofing_monotonic=true")
+        self.assertEqual(_checked_literal("top_bottom_pattern_0", "concentric"), "top_bottom_pattern_0=concentric")
 
     def test_signed_quality_and_exact_material_apply_in_separate_scopes(self):
         result = self.bind()

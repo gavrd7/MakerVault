@@ -296,7 +296,8 @@ class CuraJobTests(TestCase):
         plates = [{"id": "plate-a", "name": "Shell", "objects": [item], "volumes": []}]
         options = {"plate-a": {"auto_supports": True, "adhesion": "raft", "adaptive_layers": True,
                                "support_structure": "tree", "support_placement": "buildplate",
-                               "ironing_type": "topmost", "seam_position": "rear", "sparse_infill_pattern": "gyroid"}}
+                               "ironing_type": "topmost", "seam_position": "rear", "sparse_infill_pattern": "gyroid",
+                               "top_surface_pattern": "monotonic_lines", "bottom_surface_pattern": "concentric"}}
         exported = self.project_archive(plates, recipe, options=options)
         self.assertEqual(exported.status_code, 200, exported.content[:200])
         imported = self.import_archive(exported.content)
@@ -313,6 +314,8 @@ class CuraJobTests(TestCase):
         self.assertEqual(saved["ironing_type"], "topmost")
         self.assertEqual(saved["seam_position"], "rear")
         self.assertEqual(saved["sparse_infill_pattern"], "gyroid")
+        self.assertEqual((saved["top_surface_pattern"], saved["bottom_surface_pattern"]), ("monotonic_lines", "concentric"))
+        self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"bottom_surface_pattern": "monotonic_lines"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"sparse_infill_pattern": "adaptivecubic"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"seam_position": "aligned"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"ironing_type": "solid"}}).status_code, 422)
@@ -1275,6 +1278,106 @@ class CuraJobTests(TestCase):
         for value in (None, True, -1, .8, 101, float("inf"), float("nan"), "60"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 object_process_settings([{"process_overrides": {"sparse_infill_density": value}}], infill=True)
+
+    def test_cura_exterior_surface_controls_reject_shared_skin_or_native_settings(self):
+        from core.slicer_cura_preview_contract import CURA_SURFACE_PATTERNS, CURA_TOP_SURFACE_PATTERNS, validate_nozzle_plate_controls
+
+        for key, modes in (("top_surface_pattern", CURA_TOP_SURFACE_PATTERNS),
+                           ("bottom_surface_pattern", CURA_SURFACE_PATTERNS)):
+            for mode in modes:
+                settings = {"adhesion": "none", "auto_supports": False, key: mode}
+                self.assertEqual(validate_nozzle_plate_controls(settings, 1), settings)
+            for mode in ("rectilinear", None, True, [], {}):
+                with self.subTest(key=key, mode=mode), self.assertRaises(ValueError):
+                    validate_nozzle_plate_controls({"adhesion": "none", "auto_supports": False, key: mode}, 1)
+        for key, value in (("bottom_surface_pattern", "monotonic_lines"), ("roofing_layer_count", 20),
+                           ("top_bottom_pattern", "lines"), ("skin_monotonic", True)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate_nozzle_plate_controls({"adhesion": "none", "auto_supports": False, key: value}, 1)
+
+    @tag("signed_cura_workbench_controls")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_exterior_surface_patterns_preserve_internal_skin(self):
+        from scripts.check_cura_nozzle_plate_controls import (
+            exterior_orientation, exterior_surface_paths, ironing_terrace_fixture, support_landing_fixture,
+        )
+        from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
+
+        self.raw = support_landing_fixture()
+        asset = self.make_asset(self.owner, "external-skin-shelf.stl")
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL, variant_path=STOCK_VARIANT,
+                      variant_quality_path=STOCK_VARIANT_QUALITY)
+        with native_transport(recipe) as (receipt, _, _):
+            def native(top=None, bottom=None, model=asset):
+                controls = {"adhesion": "none", "auto_supports": False,
+                            **({"top_surface_pattern": top} if top else {}),
+                            **({"bottom_surface_pattern": bottom} if bottom else {})}
+                job = self.create_and_start(cura_selection=recipe, source_receipt=receipt,
+                                            plate_objects=[self.item(model, 0)], plate_controls=controls)
+                result = process_queued_job(job)
+                self.assertEqual(result["status"], "completed", (controls, result))
+                output = self.assert_library_roundtrip(job)
+                self.assertEqual(output.metadata["cura_plate_controls"], controls)
+                with output.file.storage.open(output.file.name, "rb") as stream:
+                    return exterior_surface_paths(stream.read())
+
+            plain, baseline = native()
+            roof, roof_shell = native(top="concentric")
+            floor, floor_shell = native(bottom="concentric")
+            both, both_shell = native(top="concentric", bottom="concentric")
+            top_z = (3., 13.)
+            bottom_z = (.2, 10.2)
+            subskin_z = (.4, 10.4, 12.8)
+            for states in (roof_shell, floor_shell, both_shell):
+                self.assertEqual(states.keys(), baseline.keys())
+                for key, amount in baseline.items():
+                    self.assertAlmostEqual(states[key], amount, delta=.03, msg=str(key))
+            for z in top_z + bottom_z + subskin_z:
+                orientations = [exterior_orientation(state[z]) for state in (plain, roof, floor, both)]
+                print("Signed Cura exterior orientations at Z", z, orientations, flush=True)
+                for index, changed in enumerate((False, z in top_z, z in bottom_z, z in top_z + bottom_z)):
+                    if changed:
+                        self.assertGreater(orientations[index][0], 20)
+                        self.assertGreater(orientations[index][90], 20)
+                        self.assertLess(orientations[index][45] + orientations[index][135], 5)
+                    else:
+                        self.assertEqual(orientations[index], orientations[0], (z, index))
+
+            zig, _ = native(top="zigzag", bottom="zigzag")
+            def joined(paths):
+                return sum(first[1] == second[0] for first, second in zip(paths, paths[1:]))
+
+            for z in top_z + bottom_z:
+                self.assertLess(joined(plain[z]), 10)
+                self.assertGreater(joined(zig[z]), 50, z)
+            for z in subskin_z:
+                self.assertEqual(exterior_orientation(zig[z]), exterior_orientation(plain[z]), z)
+                self.assertEqual(joined(zig[z]), joined(plain[z]), z)
+
+            # The terraces disambiguate lines that only happen to traverse in
+            # monotonic order on the more symmetric shelf fixture.
+            self.raw = ironing_terrace_fixture()
+            terraces = self.make_asset(self.owner, "external-skin-terraces.stl")
+            straight, _ = native(top="lines", model=terraces)
+            monotonic, _ = native(top="monotonic_lines", model=terraces)
+
+            def traversal(paths, z):
+                # Both terrace roofs use 135° lines. Their projection onto X+Y
+                # measures line order independently of alternating endpoint travel.
+                normal = [a[0] + a[1] for a, b, _ in paths[z]
+                          if abs(b[0] - a[0]) > 3 and abs(b[1] - a[1]) > 3]
+                return (sum(y - x > .1 for x, y in zip(normal, normal[1:])),
+                        sum(x - y > .1 for x, y in zip(normal, normal[1:])))
+
+            for z in (6., 12.):
+                straight_order, monotonic_order = traversal(straight, z), traversal(monotonic, z)
+                print("Signed straight vs monotonic travel order at Z", z, straight_order, monotonic_order, flush=True)
+                self.assertEqual(exterior_orientation(straight[z]), exterior_orientation(monotonic[z]))
+                self.assertLess(straight_order[0], 3)
+                self.assertGreater(straight_order[1], 35)
+                self.assertGreater(monotonic_order[0], 35)
+                self.assertLess(monotonic_order[1], 3)
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     def test_cura_sparse_infill_pattern_admits_only_native_choices(self):
         from core.slicer_cura_preview_contract import CURA_SPARSE_INFILL_PATTERNS, validate_nozzle_plate_controls

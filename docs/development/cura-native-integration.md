@@ -7,6 +7,25 @@ container staging or firmware qualification. Cura printer upload and start
 remain blocked. The dated sections below describe earlier design passes;
 their initial blockers are not the current status.
 
+### Native exterior top and bottom surface patterns
+
+On qualified plain single-tool plates with an explicit signed nozzle recipe,
+Top and Bottom independently offer Profile default, Lines, Concentric and Zig
+Zag. Top also offers native Monotonic Lines. Cura's native roofing pattern
+applies to exposed top skin. Bottom applies the native flooring pattern to
+raised undersides and the distinct first-layer selector to bed-contact skin.
+The shared top/bottom pattern, internal solid fill and unselected surfaces
+are not overridden. Cura classifies the actual exposure of the layer; faces
+that share one physical layer do not have two separate paths.
+
+The bridge checks the signed alias graph and keeps ordinary skin line width,
+flow and feed on the special surface paths. Choices stay bound to the draft
+recipe and receipt through preview, SliceJob, 3MF metadata and private Library
+reopen. Bottom Monotonic is not offered: the first layer uses Cura's shared
+skin monotonic flag, so enforcing the same order on bed-contact skin would
+also change ordinary internal skin. No other slicer's pattern is treated as
+a synonym.
+
 ### Native sparse infill patterns
 
 The reviewed signed single-tool explicit-nozzle Workbench route offers

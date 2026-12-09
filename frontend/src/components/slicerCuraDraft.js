@@ -1,4 +1,4 @@
-import {exactSavedCuraNozzle, isCuraSparseInfillPattern, MAX_CURA_NOZZLE_MODELS} from "./slicerCuraNozzle.js";
+import {curaExteriorPatterns, exactSavedCuraNozzle, isCuraSparseInfillPattern, MAX_CURA_NOZZLE_MODELS} from "./slicerCuraNozzle.js";
 import {curaSwatchKey} from "./slicerCuraColour.js";
 
 // Reapply routing only to the original instances on the exact signed recipe.
@@ -55,12 +55,14 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
   const controls = samePlainPlate && recipe.nozzle && !recipe.nozzle.plain_only &&
     ["skirt", "brim", "none", "raft"].includes(saved.plate_controls?.adhesion) &&
     typeof saved.plate_controls?.auto_supports === "boolean" ? saved.plate_controls : null;
+  const exterior = recipe.bed.object_walls === true ? curaExteriorPatterns(controls) : {};
   const paintedAdhesion = recipe.nozzle && !recipe.nozzle.plain_only && sameBrushModels &&
     (brush?.mode === "seam" ? brush.auto_supports === false :
       ["support", "seam+support"].includes(brush?.mode) && typeof brush.auto_supports === "boolean") &&
     ["brim", "none"].includes(saved.model_adhesion) ? saved.model_adhesion : null;
   return {tools, autoSupports: controls ? controls.auto_supports :
     (colourSupportPlate && sameColourPlate ? saved.brush : brush)?.auto_supports === true, swatches,
+    ...(Object.keys(exterior).length ? {exterior} : {}),
     ...(isCuraSparseInfillPattern(controls?.sparse_infill_pattern) && recipe.bed.object_walls === true
       ? {sparseInfillPattern: controls.sparse_infill_pattern} : {}),
     ...(["nearest", "rear", "random"].includes(controls?.seam_position) && recipe.bed.object_walls === true

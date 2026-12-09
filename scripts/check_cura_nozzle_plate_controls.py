@@ -56,6 +56,29 @@ def infill_pattern_paths(raw, centre_x=None):
     return dict(fill), dict(angles), dict(walls)
 
 
+def exterior_surface_paths(raw):
+    """Native SKIN paths by Z, with a separate control for walls and sparse fill."""
+    skins, surrounding = defaultdict(list), defaultdict(float)
+
+    def observe(tool, a, b, z, feature, extrusion):
+        length = math.hypot(b[0] - a[0], b[1] - a[1])
+        if feature == b"SKIN" and length > .02:
+            skins[z].append((a, b, round(extrusion / length, 5)))
+        elif feature in (b"WALL-INNER", b"WALL-OUTER", b"FILL"):
+            surrounding[z, feature] += length
+
+    with TemporaryDirectory(prefix="mv-cura-exterior-skin-audit-") as folder:
+        path = Path(folder) / "slice.gcode"
+        path.write_bytes(raw)
+        inspect_cura_gcode_tools(path, _observe_flow=observe)
+    return dict(skins), dict(surrounding)
+
+
+def exterior_orientation(segments):
+    return Counter(round(math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) % 180) % 180
+                   for a, b, _ in segments if math.hypot(b[0] - a[0], b[1] - a[1]) > 2)
+
+
 def seam_position_fixture():
     """A round watertight body so changes in start point aren't model corners."""
     ring = tuple((15 * math.cos(math.tau * i / 64), 15 * math.sin(math.tau * i / 64)) for i in range(64))

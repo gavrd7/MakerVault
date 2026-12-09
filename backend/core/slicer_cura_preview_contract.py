@@ -237,14 +237,26 @@ CURA_SPARSE_INFILL_PATTERNS = (
 )
 CURA_SEAM_POSITIONS = ("nearest", "rear", "random")
 CURA_IRONING_MODES = ("no ironing", "top", "topmost")
+CURA_SURFACE_PATTERNS = ("lines", "concentric", "zigzag")
+CURA_TOP_SURFACE_PATTERNS = (*CURA_SURFACE_PATTERNS, "monotonic_lines")
+CURA_EXTERIOR_SURFACE_OPTIONS = {
+    "top_surface_pattern": CURA_TOP_SURFACE_PATTERNS,
+    "bottom_surface_pattern": CURA_SURFACE_PATTERNS,
+}
+_NOZZLE_PLATE_OPTIONAL_CONTROLS = {
+    "adaptive_layers", "support_structure", "support_placement", "ironing_type", "seam_position",
+    "sparse_infill_pattern", *CURA_EXTERIOR_SURFACE_OPTIONS,
+}
 
 
 def validate_nozzle_plate_controls(controls, model_count):
     required = {"auto_supports", "adhesion"}
     if (not 1 <= model_count <= MAX_CURA_NOZZLE_MODELS or not isinstance(controls, dict)
-            or not required <= controls.keys() <= required | {"adaptive_layers", "support_structure", "support_placement", "ironing_type", "seam_position", "sparse_infill_pattern"}
+            or not required <= controls.keys() <= required | _NOZZLE_PLATE_OPTIONAL_CONTROLS
             or ("support_structure" in controls and controls["support_structure"] not in ("normal", "tree"))
             or ("support_placement" in controls and controls["support_placement"] not in ("everywhere", "buildplate"))
+            or any(key in controls and controls[key] not in patterns
+                   for key, patterns in CURA_EXTERIOR_SURFACE_OPTIONS.items())
             or ("sparse_infill_pattern" in controls
                 and controls["sparse_infill_pattern"] not in CURA_SPARSE_INFILL_PATTERNS)
             or ("seam_position" in controls and controls["seam_position"] not in CURA_SEAM_POSITIONS)

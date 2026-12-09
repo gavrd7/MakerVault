@@ -4,6 +4,18 @@ const PROFILE_KEYS = ["version", "machine", "quality", "material"];
 const SHA = /^[a-f0-9]{64}$/;
 
 export const MAX_CURA_NOZZLE_MODELS = 2;
+const sharedExteriorPatterns = Object.freeze({lines: "Lines", concentric: "Concentric", zigzag: "Zig Zag"});
+export const CURA_EXTERIOR_SURFACES = Object.freeze({
+  top_surface_pattern: {label: "Top surface pattern", options: {...sharedExteriorPatterns, monotonic_lines: "Monotonic Lines"}},
+  bottom_surface_pattern: {label: "Bottom surface pattern", options: sharedExteriorPatterns},
+});
+
+export function curaExteriorPatterns(controls) {
+  return Object.fromEntries(Object.entries(CURA_EXTERIOR_SURFACES)
+    .filter(([key, {options}]) => typeof controls?.[key] === "string" && Object.hasOwn(options, controls[key]))
+    .map(([key]) => [key, controls[key]]));
+}
+
 export const CURA_SPARSE_INFILL_PATTERNS = Object.freeze({
   lines: "Lines", grid: "Grid", triangles: "Triangles", cubic: "Cubic", trihexagon: "Tri-Hexagon",
   gyroid: "Gyroid", zigzag: "Zig Zag", concentric: "Concentric", cubicsubdiv: "Cubic Subdivision",

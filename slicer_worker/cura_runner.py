@@ -113,7 +113,15 @@ _NOZZLE_IRON_NUMBERS = {
     "ironing_inset": (0, 2), "speed_ironing": (1 / 3, 500 / 3),
 }
 _NOZZLE_SEAM_FLAGS = frozenset({"z_seam_relative", "z_seam_on_vertex", "layer_start_at_z_seam"})
-_NOZZLE_PATH_BOUNDS = {**_NOZZLE_ADHESION_BOUNDS, **_NOZZLE_SUPPORT_NUMBERS, **_NOZZLE_IRON_NUMBERS,
+_NOZZLE_EXTERIOR_PATTERNS = frozenset({"roofing_pattern", "flooring_pattern", "top_bottom_pattern_0"})
+_NOZZLE_EXTERIOR_FLAGS = frozenset({"roofing_monotonic", "flooring_monotonic"})
+_NOZZLE_EXTERIOR_BOUNDS = {
+    "roofing_layer_count": (1, 1), "flooring_layer_count": (1, 1),
+    "roofing_line_width": (.1, 2), "flooring_line_width": (.1, 2),
+    "roofing_material_flow": (100, 100), "flooring_material_flow": (100, 100),
+    "speed_roofing": (1, 250), "speed_flooring": (1, 250),
+}
+_NOZZLE_PATH_BOUNDS = {**_NOZZLE_EXTERIOR_BOUNDS, **_NOZZLE_ADHESION_BOUNDS, **_NOZZLE_SUPPORT_NUMBERS, **_NOZZLE_IRON_NUMBERS,
                        "z_seam_x": (0, 0), "z_seam_y": (10, 1000)}
 CURA_OBJECT_EXTERNAL_FUZZY = {
     "magic_fuzzy_skin_enabled": True,
@@ -122,7 +130,8 @@ CURA_OBJECT_EXTERNAL_FUZZY = {
     "magic_fuzzy_skin_point_dist": .8,
 }
 _SIMPLE_SETTINGS |= frozenset(CURA_OBJECT_EXTERNAL_FUZZY)
-_SIMPLE_SETTINGS |= frozenset(_NOZZLE_PATH_BOUNDS) | frozenset(_NOZZLE_ENUMS) | _NOZZLE_SUPPORT_FLAGS | _NOZZLE_IRON_FLAGS | _NOZZLE_SEAM_FLAGS
+_SIMPLE_SETTINGS |= (frozenset(_NOZZLE_PATH_BOUNDS) | frozenset(_NOZZLE_ENUMS) | _NOZZLE_SUPPORT_FLAGS
+                     | _NOZZLE_IRON_FLAGS | _NOZZLE_SEAM_FLAGS | _NOZZLE_EXTERIOR_FLAGS | _NOZZLE_EXTERIOR_PATTERNS)
 
 # CuraEngine CLI supports a mesh-specific -s context after -l.
 # These native geometry roles are exploratory until real cutter and support
@@ -157,6 +166,10 @@ def _checked_literal(key, value):
     if ((key in _NOZZLE_ENUMS and value not in _NOZZLE_ENUMS[key])
             or (key in _NOZZLE_SUPPORT_FLAGS and type(value) is not bool)):
         raise WorkerError("Unsupported Cura nozzle witness setting.")
+    if ((key in _NOZZLE_EXTERIOR_PATTERNS and value not in ("lines", "concentric", "zigzag"))
+            or (key in _NOZZLE_EXTERIOR_FLAGS and (type(value) is not bool
+                                                 or (key == "flooring_monotonic" and value)))):
+        raise WorkerError("Unsupported Cura native exterior surface literal.")
     if key == "infill_pattern" and value not in CURA_SPARSE_INFILL_PATTERNS:
         raise WorkerError("Unsupported Cura nozzle witness infill pattern.")
     if key == "infill_angles":

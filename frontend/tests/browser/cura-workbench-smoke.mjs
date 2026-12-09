@@ -120,6 +120,13 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     if ("support_structure" in plateControls) {
       await page.getByLabel("Support structure").selectOption(plateControls.support_structure);
     }
+    for (const [key, name] of [["top_surface_pattern", "Top surface pattern"], ["bottom_surface_pattern", "Bottom surface pattern"]]) {
+      if (key in plateControls) {
+        const selector = page.getByRole("combobox", {name, exact: true});
+        if (key === "bottom_surface_pattern") assert.equal(await selector.locator('option[value="monotonic_lines"]').count(), 0);
+        await selector.selectOption(plateControls[key]);
+      }
+    }
     if ("sparse_infill_pattern" in plateControls) {
       await page.getByRole("combobox", {name: "Sparse infill pattern", exact: true}).selectOption(plateControls.sparse_infill_pattern);
     }
@@ -242,6 +249,9 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
     if (await settings.isVisible()) await settings.click();
     assert.equal(await page.getByLabel("Model adhesion").inputValue(), plateControls.adhesion);
+    for (const [key, name] of [["top_surface_pattern", "Top surface pattern"], ["bottom_surface_pattern", "Bottom surface pattern"]]) {
+      if (key in plateControls) assert.equal(await page.getByRole("combobox", {name, exact: true}).inputValue(), plateControls[key]);
+    }
     if ("sparse_infill_pattern" in plateControls) {
       assert.equal(await page.getByRole("combobox", {name: "Sparse infill pattern", exact: true}).inputValue(), plateControls.sparse_infill_pattern);
     }
