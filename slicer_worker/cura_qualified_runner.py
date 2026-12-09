@@ -41,7 +41,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                prime_tower=None, prime_tower_xy=None,
                                timeout_seconds=300, quality_path=None,
                                material_paths=None, variant_path=None, variant_quality_path=None,
-                               _preview_receipt=None, _prepared_nozzle=False, _placed_models=None, _placed_tools=None,
+                               _preview_receipt=None, _prepared_nozzle=False, _prepared_nozzle_seam=False,
+                               _placed_models=None, _placed_tools=None,
                                _placed_tower=None, _placed_cutters=(), _placed_infill=None, _placed_brush=None, _placed_colour=False,
                                _expected_infill_brush=None, _placed_model_brushes=None,
                                _expanded_model_brushes=False, _runtime_lease_fd=None):
@@ -65,16 +66,20 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             or not 1 <= len(_placed_models) <= MAX_CURA_NOZZLE_MODELS or extruder_count != 1 or _placed_tools is not None
             or adhesion is not None or supports is not None):
         raise WorkerError("Cura nozzle preview needs a receipt-bound, unedited single-tool plate.")
-    if nozzle_witness and ((adhesion is not None and adhesion not in ("skirt", "brim", "none"))
+    if _prepared_nozzle_seam is True and (_prepared_nozzle is not True
+                                         or _placed_brush is None or len(_placed_models) != 1):
+        raise WorkerError("Signed Cura nozzle seam paint requires one prepared single-tool model.")
+    if nozzle_witness and (((_placed_brush is not None) != (_prepared_nozzle_seam is True))
+                           or (adhesion is not None and adhesion not in ("skirt", "brim", "none"))
                            or (supports is not None and type(supports) is not bool)
                            or (_placed_models is not None and _prepared_nozzle is not True)
                            or any(option is not None for option in (
                                layer_height, infill_density, wall_count, mesh_settings, _placed_tools, _expected_infill_brush,
                                tool_temperatures, tool_retractions, fuzzy_skin, adaptive_layers,
                                adaptive_variation, prime_tower, prime_tower_xy, _placed_tower,
-                               _placed_infill, _placed_brush, _placed_model_brushes,
+                               _placed_infill, _placed_model_brushes,
                            )) or _placed_cutters or _placed_colour or extra_models):
-        raise WorkerError("The Cura nozzle witness supports only unedited geometry.")
+        raise WorkerError("The Cura nozzle witness supports only plain models or its qualified seam scope.")
     profile_binding = None
     if quality_path is not None or material_paths is not None or nozzle_witness:
         from .cura_profile_binding import bind_signed_cura_profiles
@@ -187,6 +192,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 raise WorkerError("Cura brush preview is not qualified for this signed configuration.")
             uv, png, auto_supports = _placed_brush
             brush_mode = validate_cura_brush_pair(_placed_models[0], uv, png, colour=_placed_colour)
+            if _prepared_nozzle_seam is True and (brush_mode != "seam" or auto_supports):
+                raise WorkerError("Only seam paint without supports qualifies for this signed Cura nozzle.")
             if seam_cutters and (not plate.seam_cutters_qualified or brush_mode != "seam" or auto_supports
                     or (has_infill_modifier and not plate.seam_cutters_infill_qualified)):
                 raise WorkerError("Only seam paint is qualified with Cura negative cutters.")

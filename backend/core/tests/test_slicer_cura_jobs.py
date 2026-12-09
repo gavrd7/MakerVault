@@ -554,6 +554,70 @@ class CuraJobTests(TestCase):
     def test_real_signed_queue_and_library_over_authenticated_loopback_http(self):
         self.native_roundtrip(SELECTION)
 
+    @tag("signed_cura_nozzle_seam")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_signed_nozzle_seam_paint_previews_and_reopens_privately(self):
+        from core.slicer_paint_assets import store_paint
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_brush_preview import _brush, _cube, _seam_starts, _stl
+        from scripts.check_cura_nozzle_variant import (
+            QUALITY, MATERIAL, STOCK_VARIANT, STOCK_VARIANT_QUALITY, VARIANT, VARIANT_QUALITY,
+        )
+        from scripts.check_cura_prepared_nozzle import _native_witness
+
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL)
+        triangles = _cube()
+        self.raw = _stl(triangles)
+        cube = self.make_asset(self.owner, "signed-nozzle-seam.stl")
+        paint = store_paint(self.owner, cube.pk, {
+            "seam_paint": _brush(triangles, {0: (4, 5, 10, 11), 1: (6, 7, 8, 9)}),
+        })
+        body = dict(self.item(cube, 38), y_mm=-34, paint_asset_id=str(paint.pk))
+        brush = {"mode": "seam", "auto_supports": False}
+        centre = (155.5, 83.5)
+        cases = []
+        with native_transport(recipe) as (receipt, _plate, output):
+            for width, variant, quality in ((.4, STOCK_VARIANT, STOCK_VARIANT_QUALITY),
+                                             (.6, VARIANT, VARIANT_QUALITY)):
+                selection = dict(recipe, variant_path=variant, variant_quality_path=quality)
+                request = dict(selection, source_receipt=receipt, brush=brush, plate_objects=[body])
+                preview = self.client.post("/api/printing/slicer/cura-preview/", request, content_type="application/json")
+                self.assertEqual(preview.status_code, 200, preview.content[:400])
+                evidence = preview.json()["preview"]
+                self.assertEqual(evidence["cura_brush_modes"], ["seam"])
+                self.assertEqual(evidence["cura_nozzle"]["diameter_mm"], width)
+                self.assertEqual(_seam_starts(evidence, centre, minimum=40)["left"], 49 if width == .4 else 48)
+                job_id = self.create_and_start(cura_selection=selection, source_receipt=receipt,
+                                               brush=brush, plate_objects=[body])
+                self.assertEqual(process_queued_job(job_id)["status"], "completed")
+                cases.append((job_id, width, output[-1]))
+            for changed in (
+                {"brush": {"mode": "support", "auto_supports": False}},
+                {"brush": {"mode": "seam", "auto_supports": True}},
+                {"plate_objects": [body, dict(self.item(cube, -42), y_mm=12)]},
+                {"plate_volumes": [self.volume("negative", 38, -34)]},
+            ):
+                response = self.client.post(JOBS, self.payload(**({
+                    "cura_selection": selection, "source_receipt": receipt, "brush": brush,
+                    "plate_objects": [body],
+                } | changed)), content_type="application/json")
+                self.assertEqual(response.status_code, 400, response.content)
+            self.assertEqual(len(output), 4)
+        for job_id, width, raw in cases:
+            asset = self.assert_library_roundtrip(job_id)
+            self.assertEqual(asset.metadata["cura_brush_recipe"], brush)
+            self.assertEqual(asset.metadata["cura_native_gcode_sha256"], hashlib.sha256(raw).hexdigest())
+            self.assertEqual(asset.metadata["cura_nozzle"]["diameter_mm"], width)
+            saved = SliceJob.objects.get(pk=job_id)
+            self.assertEqual(saved.settings["cura_offline"]["scope"], "cura-offline-nozzle-seam-job-v1")
+            with asset.file.storage.open(asset.file.name, "rb") as store:
+                content = store.read()
+            starts = _seam_starts(generated_preview(content.decode("utf-8")), centre, minimum=40)
+            self.assertGreaterEqual(starts["left"], 48)
+            _native_witness(content, width, centre)
+            print(f"Signed Cura nozzle {width:g} seam-painted private output reopened: {dict(starts)}")
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
     @tag("signed_cura_nozzle_jobs")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_nozzle_options_and_transient_preview_share_the_same_installed_recipe(self):
@@ -618,7 +682,7 @@ class CuraJobTests(TestCase):
                 (dict(request, source_receipt="0" * 64), 422),
                 (dict(request, plate_objects=[self.item(self.other_asset, 0)]), 422),
                 (dict(request, plate_objects=[self.item(cube, -40), self.item(cube, 0), self.item(cube, 32)]), 400),
-                (dict(request, brush={"mode": "seam", "auto_supports": False}), 400),
+                (dict(request, brush={"mode": "support", "auto_supports": False}), 400),
             ):
                 self.assertEqual(self.client.post(preview_url, bad, content_type="application/json").status_code,
                                  expected)

@@ -74,7 +74,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
         self.round_trip(mobile=True)
 
     def test_desktop_signed_nozzle(self):
-        self.round_trip(mobile=False, nozzle=.4)
+        self.round_trip(mobile=False, nozzle=.4, nozzle_seam=True)
 
     def test_mobile_signed_nozzle(self):
         self.round_trip(mobile=True, nozzle=.6, nozzle_pair=True)
@@ -95,7 +95,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
         self.round_trip(mobile=False, painted=3)
 
     @patch.dict(os.environ, ENABLE)
-    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None, nozzle_pair=False):
+    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None, nozzle_pair=False, nozzle_seam=False):
         with TemporaryDirectory(prefix="mv-cura-browser-media-") as media, override_settings(MEDIA_ROOT=media, MEDIA_URL="/media/"):
             User = get_user_model()
             owner = User.objects.create_superuser(username="live-cura-owner")
@@ -113,7 +113,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
                               variant_path=variant, variant_quality_path=tool_quality)
                 raw, name = _cube_fixture(), "nozzle-cube.stl"
-            if painted:
+            if painted or nozzle_seam:
                 from core.slicer_paint_assets import store_paint
                 from scripts.check_cura_brush_preview import _brush, _cube, _stl
 
@@ -130,6 +130,11 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 positions = ((-44, -25), (47, 31)) if nozzle_pair else ((38, -34),)
                 parts = [dict(parts[i], x_mm=x, y_mm=y, rotation_deg=0) for i, (x, y) in enumerate(positions)]
             intent = {}
+            if nozzle_seam:
+                parts[0]["paint_asset_id"] = str(store_paint(owner, asset.pk, {
+                    "seam_paint": _brush(triangles, {0: (4, 5, 10, 11), 1: (6, 7, 8, 9)}),
+                }).pk)
+                intent = {"brush": {"mode": "seam", "auto_supports": False}}
             if painted:
                 left = {0: (4, 5, 10, 11), 1: (6, 7, 8, 9)}
                 for index, row in enumerate(parts):
@@ -273,6 +278,14 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                     self.assertEqual(persisted.settings["cura_offline"]["selection"], recipe)
                     self.assertEqual(job.output_asset.metadata["cura_nozzle"]["diameter_mm"], nozzle)
                     self.assertEqual(job.output_asset.metadata["cura_nozzle"], persisted.settings["cura_offline"]["nozzle"])
+                    if nozzle_seam:
+                        from core.slicer_preview import generated_preview
+                        from scripts.check_cura_brush_preview import _seam_starts
+
+                        self.assertEqual(job.output_asset.metadata["cura_brush_recipe"], intent["brush"])
+                        self.assertEqual(job.settings["cura_offline"]["scope"], "cura-offline-nozzle-seam-job-v1")
+                        starts = _seam_starts(generated_preview(downloaded.decode()), (155.5, 83.5), minimum=40)
+                        self.assertGreaterEqual(starts["left"], 48)
                     for part in parts:
                         _native_witness(downloaded, nozzle, (117.5 + part["x_mm"], 117.5 + part["y_mm"]),
                                         pair=nozzle_pair)

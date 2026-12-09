@@ -13,7 +13,7 @@ from backend.core.slicer_cura_preview_contract import (
     BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES, MAX_CURA_ROUNDED_CUTTER_FACES,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
-    MAX_CURA_NOZZLE_MODELS, NOZZLE_PLACED_SCOPE, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, TWO_MODEL_BRUSH_SCOPE, MULTI_MODEL_BRUSH_SCOPE,
+    MAX_CURA_NOZZLE_MODELS, NOZZLE_PLACED_SCOPE, NOZZLE_SEAM_SCOPE, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, TWO_MODEL_BRUSH_SCOPE, MULTI_MODEL_BRUSH_SCOPE,
     dual_model_tools, preview_infill_density, preview_nozzle_provenance, preview_nozzle_selection, preview_selection, preview_tower_position,
 )
 
@@ -47,7 +47,8 @@ def _decode(raw, model_limit):
     if not isinstance(request, dict) or not isinstance(request.get("scope"), str):
         raise ValueError("Invalid Cura preview request.")
     scope = request.get("scope")
-    nozzle = scope == NOZZLE_PLACED_SCOPE
+    nozzle_seam = scope == NOZZLE_SEAM_SCOPE
+    nozzle = scope == NOZZLE_PLACED_SCOPE or nozzle_seam
     dual = scope == DUAL_PLACED_SCOPE
     multi_brush = scope == MULTI_MODEL_BRUSH_SCOPE
     colour_pair = scope == COLOUR_PAIR_PLACED_SCOPE
@@ -57,9 +58,9 @@ def _decode(raw, model_limit):
     infill_brush = scope in _INFILL_SCOPES
     infill = infill_brush or scope in (INFILL_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE)
     colour = scope == COLOUR_PLACED_SCOPE
-    brush = infill_brush or seam_cutters or colour or scope == BRUSH_PLACED_SCOPE
+    brush = nozzle_seam or infill_brush or seam_cutters or colour or scope == BRUSH_PLACED_SCOPE
     placed = model_brushes or infill_brush or seam_cutters or scope in (
-        PLACED_SCOPE, NOZZLE_PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE, INFILL_PLACED_SCOPE,
+        PLACED_SCOPE, NOZZLE_PLACED_SCOPE, NOZZLE_SEAM_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE, INFILL_PLACED_SCOPE,
         BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE,
     )
     fields = {"models", "material_2", "tools"} if dual else {"models"} if placed else {"model"}
@@ -138,7 +139,7 @@ def _decode(raw, model_limit):
         if (len(models) != 1 or not isinstance(paint, dict)
                 or set(paint) not in ({"uv", "png"}, {"uv", "png", "auto_supports"})
                 or type(paint.get("auto_supports", False)) is not bool
-                or ((seam_cutters or scope == INFILL_BRUSH_SCOPES["seam"]) and paint.get("auto_supports"))
+                or ((nozzle_seam or seam_cutters or scope == INFILL_BRUSH_SCOPES["seam"]) and paint.get("auto_supports"))
                 or (colour and "auto_supports" in paint
                     and selection["material"] != selection["material_2"])):
             raise ValueError("Cura brush preview needs one model with a UV and PNG pair.")
@@ -198,6 +199,7 @@ def _slice(selection, receipt, stl):
     cutters = selection.get("_cutters", ())
     infill = selection.get("_infill")
     brush = selection.get("_brush")
+    nozzle_seam = nozzle and brush is not None
     multi_brush = "_multi_brushes" in selection
     colour_pair = "_colour_pair" in selection
     model_brushes = selection.get("_colour_pair", selection.get("_multi_brushes", selection.get("_two_brushes")))
@@ -226,6 +228,7 @@ def _slice(selection, receipt, stl):
                if dual else {}),
             _preview_receipt=receipt,
             **({"_prepared_nozzle": True, **nozzle_selection} if nozzle else {}),
+            **({"_prepared_nozzle_seam": True} if nozzle_seam else {}),
             **({"_placed_tower": selection["prime_tower"]} if "prime_tower" in selection else {}),
             **({"_placed_models": stl} if placed else {}),
             **({"_placed_cutters": cutters} if cutters else {}),
@@ -254,7 +257,7 @@ def _slice(selection, receipt, stl):
             if len(stl) > 1:
                 nozzle_provenance["nozzle_model_wall_moves"] = report["nozzle_model_wall_moves"]
         return {
-            "scope": (NOZZLE_PLACED_SCOPE if nozzle
+            "scope": (NOZZLE_SEAM_SCOPE if nozzle_seam else NOZZLE_PLACED_SCOPE if nozzle
                       else COLOUR_PAIR_PLACED_SCOPE if colour_pair
                       else MULTI_MODEL_BRUSH_SCOPE if multi_brush
                       else TWO_MODEL_BRUSH_SCOPE if model_brushes is not None

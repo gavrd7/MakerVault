@@ -1381,5 +1381,15 @@ without modifiers or added supports. On a two-model plate, the native
 worker audits T0 outer walls against each named prepared model and verifies
 that the generated skirt stays inside the signed printable area. Both
 nozzles have independent width, spacing and position witnesses on each
-body through the authenticated worker and private Library. No printer submission or hardware
+body through the authenticated worker and private Library.
+
+A separate signed nozzle seam scope qualifies MakerVault seam painting
+on one model, without added supports or modifiers. With the same
+off-centre cube, the left mask moved 49 of 50 (0.4 mm) and 48 of 50
+(0.6 mm) seam starts to the left. A right mask and the unpainted
+control retained 50 right-hand starts. The variants kept their source
+receipt and selector digests, 0.20 mm layers, native widths and skirt
+placement. Workbench saves and reopens the exact signed nozzle and brush
+recipe; support, fuzzy and colour paint and modifier compositions are
+not admitted through this seam scope. No printer submission or hardware
 qualification is granted.

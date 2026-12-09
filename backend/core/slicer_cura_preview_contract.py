@@ -26,6 +26,7 @@ PREVIEW_PATH = "/v1/cura-preview"
 PREVIEW_SCOPE = "cura-preview-v1"
 PLACED_SCOPE = "cura-placed-preview-v1"
 NOZZLE_PLACED_SCOPE = "cura-nozzle-placed-preview-v1"
+NOZZLE_SEAM_SCOPE = "cura-nozzle-seam-placed-preview-v1"
 CUTTER_PLACED_SCOPE = "cura-negative-placed-preview-v1"
 SEAM_CUTTER_PLACED_SCOPE = "cura-seam-negative-placed-preview-v1"
 SEAM_MIXED_PLACED_SCOPE = "cura-seam-negative-infill-placed-preview-v1"
@@ -115,6 +116,12 @@ def preview_nozzle_recipe(recipe):
         raise ValueError("Choose the exact signed Cura nozzle, tool quality and profiles.")
     return (preview_selection(*(recipe[key] for key in ("version", "machine", "quality", "material")))
             | preview_nozzle_selection(recipe["variant_path"], recipe["variant_quality_path"]))
+
+
+def validate_nozzle_seam_intent(brush, model_count):
+    if (model_count != 1 or not isinstance(brush, dict) or set(brush) != {"mode", "auto_supports"}
+            or brush["mode"] != "seam" or brush["auto_supports"] is not False):
+        raise ValueError("Only seam paint on one model without added supports qualifies for the signed Cura nozzle.")
 
 
 def preview_nozzle_provenance(selection, source):

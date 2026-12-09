@@ -3061,7 +3061,7 @@ export default function SlicerPrepareWorkspace({
           Cura {curaPreviewMode.version} · {curaPreviewMode.printer}{curaPreviewMode.nozzle &&
             ` · signed ${curaPreviewMode.nozzle.diameter_mm} mm nozzle`}. Preview only, using signed Cura profiles.
           {curaPreviewMode.nozzleBlocked &&
-            " This nozzle needs one or two unpainted models without modifiers or added supports. Choose the default profile to keep those edits."}
+            " This nozzle supports two plain models or one with seam paint, without modifiers or added supports. Choose the default profile to keep those edits."}
           <button type="button" className="secondary" disabled={busy} onClick={onExitCuraPreview}>Exit Cura preview</button>
         </p>}
         {curaDual && curaPreviewMode.towerWidth && <label className="slicerActionStatus">
