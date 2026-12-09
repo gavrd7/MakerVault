@@ -1,6 +1,7 @@
 """Measure signed Cura nozzle support paint in the real prepared worker."""
 import argparse
 import base64
+from collections import Counter
 import hashlib
 import json
 import math
@@ -13,7 +14,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from backend.core.slicer_cura_brush_regions import prepare_cura_brush_model
-from backend.core.slicer_cura_preview_contract import PREVIEW_PATH
+from backend.core.slicer_cura_preview_contract import NOZZLE_SEAM_SUPPORT_SCOPE, PREVIEW_PATH
 from backend.core.slicer_placed_stl import build_placed_stl
 from backend.core.tests.cura_test_transport import loopback
 from scripts.check_cura_brush_preview import _brush, _cantilever, _stl
@@ -31,8 +32,14 @@ def encode(data):
     return base64.b64encode(data).decode("ascii")
 
 
+SEAM_LEFT = {0: (18, 19), 1: (0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 14, 15)}
+SEAM_RIGHT = {slot ^ 1: faces for slot, faces in SEAM_LEFT.items()}
+
+
 def verify_support_paths(raw, width, enabled):
     model_segments = []
+    support_segments = []
+    first_outer = {}
     layers = set()
     skirt_layers = set()
     first_full_wall = []
@@ -43,8 +50,11 @@ def verify_support_paths(raw, width, enabled):
             model_segments.append((feature.decode("ascii"), z, *sorted((start, end))))
             if feature == b"WALL-OUTER":
                 layers.add(z)
+                first_outer.setdefault(z, start[0])
                 if z == 9:
                     first_full_wall.extend((start, end))
+        if feature == b"SUPPORT" or feature.startswith(b"SUPPORT-"):
+            support_segments.append((feature.decode("ascii"), z, *sorted((start, end))))
         if feature == b"SKIRT":
             skirt_layers.add(z)
 
@@ -63,10 +73,12 @@ def verify_support_paths(raw, width, enabled):
     _require(all(abs((lo + hi) / 2 - 127.5) < .015 and abs(hi - lo - (20 - width)) < .025
                  for lo, hi in limits), "Model width or placement changed.")
     return {**report, "native_model_wall_bounds_mm": limits, "layers": len(layers),
+            "seam_starts": dict(Counter("left" if x < 119.5 else "right" for x in first_outer.values())),
+            "support_geometry_sha256": hashlib.sha256(json.dumps(sorted(support_segments)).encode()).hexdigest(),
             "model_walls_sha256": hashlib.sha256(json.dumps(sorted(model_segments)).encode()).hexdigest()}
 
 
-def verify(store):
+def verify(store, *, combined=False):
     if store.name != "cura-versions":
         raise ValueError("Choose an isolated signed Cura version store.")
     runtime, record = read_qualified_cura_version(store, VERSION)
@@ -102,11 +114,23 @@ def verify(store):
                 with exc:
                     return exc.code, json.load(exc)
 
+        def sliced(wire, receipt, width, expected_modes, supported):
+            status, answer = request(wire)
+            _require(status == 200 and answer["scope"] == wire["scope"] and answer["receipt"] == receipt
+                     and answer["nozzle"]["diameter_mm"] == width and answer.get("brush_modes") == expected_modes
+                     and not {"brush", "_brush", "uv", "png"}.intersection(answer),
+                     f"Signed nozzle paint request failed for {width} mm: HTTP {status}")
+            raw = base64.b64decode(answer["gcode"], validate=True)
+            digest = hashlib.sha256(raw).hexdigest()
+            _require(digest == answer["gcode_sha256"], "Native support G-code lost its digest.")
+            return {**verify_support_paths(raw, width, supported), "gcode_sha256": digest}
+
         results = {}
         for width, variant, tool_quality in ((.4, STOCK_VARIANT, STOCK_VARIANT_QUALITY),
                                              (.6, VARIANT, VARIANT_QUALITY)):
             selected = dict(common, variant_path=variant, variant_quality_path=tool_quality)
             cases = {}
+            combined_cases = {}
             for label, mask, auto, supported in (
                 ("off", None, False, False), ("enforcer", {0: (12, 13)}, False, True),
                 ("automatic", {1: (8, 9)}, True, True), ("blocker", {1: (12, 13)}, True, False),
@@ -118,15 +142,25 @@ def verify(store):
                                                     tool_count=1, base_tool=0)
                     wire.update(scope=worker.NOZZLE_SUPPORT_SCOPE, models=[encode(side.stl)],
                                 brush={"uv": encode(side.uv), "png": encode(side.png), "auto_supports": auto})
-                status, answer = request(wire)
-                _require(status == 200 and answer["scope"] == wire["scope"] and answer["receipt"] == receipt
-                         and answer["nozzle"]["diameter_mm"] == width
-                         and answer.get("brush_modes") == (["support"] if mask is not None else None),
-                         f"The signed support paint request failed: {width} {label} {status}")
-                raw = base64.b64decode(answer["gcode"], validate=True)
-                digest = hashlib.sha256(raw).hexdigest()
-                _require(digest == answer["gcode_sha256"], "Native support G-code lost its digest.")
-                cases[label] = {**verify_support_paths(raw, width, supported), "gcode_sha256": digest}
+                cases[label] = sliced(wire, receipt, width, ["support"] if mask is not None else None, supported)
+                if not combined or mask is None:
+                    continue
+                related = {"support_only": cases[label]}
+                for direction, seam_mask in (("left", SEAM_LEFT), ("right", SEAM_RIGHT)):
+                    side = prepare_cura_brush_model(
+                        {**placement, "seam_paint": _brush(tri, seam_mask), "support_paint": _brush(tri, mask)},
+                        src, bed_width=plate.width, bed_depth=plate.depth, tool_count=1, base_tool=0,
+                    )
+                    combined_wire = dict(selected, scope=NOZZLE_SEAM_SUPPORT_SCOPE, models=[encode(side.stl)],
+                                         brush={"uv": encode(side.uv), "png": encode(side.png), "auto_supports": auto})
+                    related[direction] = sliced(combined_wire, receipt, width, ["seam", "support"], supported)
+                _require(related["left"]["seam_starts"].get("left", 0) >= 54
+                         and related["right"]["seam_starts"].get("right", 0) >= 54
+                         and related["support_only"]["seam_starts"].get("right", 0) >= 54,
+                         f"Mirrored cantilever paint did not steer the native seam: {width} {label}")
+                _require(len({e["support_geometry_sha256"] for e in related.values()}) == 1,
+                         f"Mirrored seam paint changed deposited support geometry: {width} {label}")
+                combined_cases[label] = related
             _require(cases["off"]["gcode_sha256"] == cases["blocker"]["gcode_sha256"],
                      "Blocking painted supports did not restore the exact supports-off output.")
             _require(cases["enforcer"]["gcode_sha256"] == cases["automatic"]["gcode_sha256"],
@@ -142,11 +176,19 @@ def verify(store):
                         dict(wire, scope=worker.NOZZLE_PLACED_SCOPE), dict(wire, models=wire["models"] * 2)):
                 status, reply = request(bad)
                 _require(status == 422 and "gcode" not in reply, "Unsupported nozzle brush scope emitted G-code.")
-            results[str(width)] = cases
+            if combined:
+                for bad in (dict(wire, scope=NOZZLE_SEAM_SUPPORT_SCOPE), wrong_mode | {"scope": NOZZLE_SEAM_SUPPORT_SCOPE},
+                            dict(combined_wire, scope=worker.NOZZLE_SUPPORT_SCOPE),
+                            dict(combined_wire, models=combined_wire["models"] * 2)):
+                    status, reply = request(bad)
+                    _require(status == 422 and "gcode" not in reply, "Wrong-mode or multi-model combined scope sliced.")
+            results[str(width)] = {"controls": cases, "combined": combined_cases} if combined else cases
     return {"machine": MACHINE, "receipt": receipt, "variants": results, "printer_submission_verified": False}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--store", required=True, type=Path)
-    print(json.dumps(verify(parser.parse_args().store.resolve()), indent=2, sort_keys=True))
+    parser.add_argument("--combined", action="store_true", help="Measure the independent seam and support effects.")
+    args = parser.parse_args()
+    print(json.dumps(verify(args.store.resolve(), combined=args.combined), indent=2, sort_keys=True))

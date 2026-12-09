@@ -28,7 +28,12 @@ PLACED_SCOPE = "cura-placed-preview-v1"
 NOZZLE_PLACED_SCOPE = "cura-nozzle-placed-preview-v1"
 NOZZLE_SEAM_SCOPE = "cura-nozzle-seam-placed-preview-v1"
 NOZZLE_SUPPORT_SCOPE = "cura-nozzle-support-placed-preview-v1"
-NOZZLE_BRUSH_SCOPES = {"seam": NOZZLE_SEAM_SCOPE, "support": NOZZLE_SUPPORT_SCOPE}
+NOZZLE_SEAM_SUPPORT_SCOPE = "cura-nozzle-seam-support-placed-preview-v1"
+NOZZLE_BRUSH_SCOPES = {
+    "seam": NOZZLE_SEAM_SCOPE,
+    "support": NOZZLE_SUPPORT_SCOPE,
+    "seam+support": NOZZLE_SEAM_SUPPORT_SCOPE,
+}
 CUTTER_PLACED_SCOPE = "cura-negative-placed-preview-v1"
 SEAM_CUTTER_PLACED_SCOPE = "cura-seam-negative-placed-preview-v1"
 SEAM_MIXED_PLACED_SCOPE = "cura-seam-negative-infill-placed-preview-v1"
@@ -125,7 +130,7 @@ def validate_nozzle_brush_intent(brush, model_count):
             or not isinstance(brush["mode"], str) or brush["mode"] not in NOZZLE_BRUSH_SCOPES
             or type(brush["auto_supports"]) is not bool
             or (brush["mode"] == "seam" and brush["auto_supports"])):
-        raise ValueError("Signed Cura nozzles qualify seam or support paint separately on one model.")
+        raise ValueError("Signed Cura nozzles qualify seam and support paint on one model.")
 
 
 def preview_nozzle_provenance(selection, source):

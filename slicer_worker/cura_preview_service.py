@@ -60,8 +60,8 @@ def _decode(raw, model_limit):
     infill = infill_brush or scope in (INFILL_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE)
     colour = scope == COLOUR_PLACED_SCOPE
     brush = nozzle_brush is not None or infill_brush or seam_cutters or colour or scope == BRUSH_PLACED_SCOPE
-    placed = model_brushes or infill_brush or seam_cutters or scope in (
-        PLACED_SCOPE, NOZZLE_PLACED_SCOPE, NOZZLE_SEAM_SCOPE, NOZZLE_SUPPORT_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE, INFILL_PLACED_SCOPE,
+    placed = nozzle_brush is not None or model_brushes or infill_brush or seam_cutters or scope in (
+        PLACED_SCOPE, NOZZLE_PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE, INFILL_PLACED_SCOPE,
         BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE,
     )
     fields = {"models", "material_2", "tools"} if dual else {"models"} if placed else {"model"}

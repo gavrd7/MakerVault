@@ -82,6 +82,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
     def test_mobile_signed_nozzle_support(self):
         self.round_trip(mobile=True, nozzle=.6, nozzle_support=True)
 
+    def test_mobile_signed_nozzle_combined(self):
+        self.round_trip(mobile=True, nozzle=.6, nozzle_support="seam+support")
+
     def test_desktop_batch(self):
         self.round_trip(mobile=False, batch=True)
 
@@ -139,10 +142,14 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 }).pk)
                 intent = {"brush": {"mode": "seam", "auto_supports": False}}
             if nozzle_support:
+                from scripts.check_cura_nozzle_support_paint import SEAM_LEFT
+
+                combined = nozzle_support == "seam+support"
                 parts[0]["paint_asset_id"] = str(store_paint(owner, asset.pk, {
                     "support_paint": _brush(triangles, {0: (12, 13)}),
+                    **({"seam_paint": _brush(triangles, SEAM_LEFT)} if combined else {}),
                 }).pk)
-                intent = {"brush": {"mode": "support", "auto_supports": False}}
+                intent = {"brush": {"mode": "seam+support" if combined else "support", "auto_supports": False}}
             if painted:
                 left = {0: (4, 5, 10, 11), 1: (6, 7, 8, 9)}
                 for index, row in enumerate(parts):
@@ -163,7 +170,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             self.assertEqual(b"".join(media_path.streaming_content), raw)
             scenario = "mobile" if mobile else "desktop"
             if nozzle is not None:
-                scenario += "-nozzle-support" if nozzle_support else "-nozzle"
+                scenario += "-nozzle-combined" if nozzle_support == "seam+support" else (
+                    "-nozzle-support" if nozzle_support else "-nozzle"
+                )
             elif archive:
                 scenario += "-archive"
             elif painted:
@@ -298,8 +307,11 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         from scripts.check_cura_nozzle_support_paint import verify_support_paths
 
                         self.assertEqual(job.output_asset.metadata["cura_brush_recipe"], intent["brush"])
-                        self.assertEqual(job.settings["cura_offline"]["scope"], "cura-offline-nozzle-support-job-v1")
-                        verify_support_paths(downloaded, nozzle, True)
+                        mode = intent["brush"]["mode"].replace("+", "-")
+                        self.assertEqual(job.settings["cura_offline"]["scope"], f"cura-offline-nozzle-{mode}-job-v1")
+                        witness = verify_support_paths(downloaded, nozzle, True)
+                        if nozzle_support == "seam+support":
+                            self.assertGreaterEqual(witness["seam_starts"].get("left", 0), 54)
                     else:
                         for part in parts:
                             _native_witness(downloaded, nozzle, (117.5 + part["x_mm"], 117.5 + part["y_mm"]),

@@ -1402,6 +1402,18 @@ support tracks were confined beneath the overhang at 2.00/3.00 mm pitch
 and measured 0.40/0.60 mm equivalent width; the support roof retained
 four 0.20 mm layers. Model walls, thickness and the signed skirt remained
 intact. The worker also checks support deposition and the skirt against
-the signed bed edges and exclusion areas. This does not qualify a combined
-seam-and-support atlas, other paint types, modifiers or physical printing.
-No printer submission or hardware qualification is granted.
+the signed bed edges and exclusion areas.
+
+A third, distinct nozzle brush scope qualifies one model with seam and
+support paint together on the same signed Cura 5.14.0 Ender-3 PLA Standard
+0.4/0.6 mm recipes. The native cantilever retained all sixty 0.20 mm
+layers. Mirrored seam masks moved 58 of 60 and 56 of 60 starts to the left,
+respectively, versus zero in both the opposite-mask and support-only
+controls. Either mask preserved the exact deposited support geometry for
+painted enforcers and for automatic supports (966/84 and 963/56 body/roof
+moves), while overhang blockers removed all support deposition with
+either seam mask. Checked through authenticated worker preview and normal
+owner-bound SliceJobs with original G-code in the private Library.
+This does not qualify other paint types, multi-model paint, extra modifiers
+or global adhesion overrides on these explicit nozzles. No printer
+submission or hardware qualification is granted.

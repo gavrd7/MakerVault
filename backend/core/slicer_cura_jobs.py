@@ -24,6 +24,7 @@ _NOZZLE_SCOPE = "cura-offline-nozzle-job-v1"
 _NOZZLE_BRUSH_JOB_SCOPES = {
     "seam": "cura-offline-nozzle-seam-job-v1",
     "support": "cura-offline-nozzle-support-job-v1",
+    "seam+support": "cura-offline-nozzle-seam-support-job-v1",
 }
 _VOLUME_SCOPE = "cura-offline-volume-job-v1"
 _BRUSH_SCOPE = "cura-offline-brush-job-v1"

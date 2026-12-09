@@ -302,15 +302,15 @@ jobs:
           timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
             scripts/check_cura_prepared_nozzle.py --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-prepared-nozzle.json
-      - name: Verify signed Cura nozzle support paint and positive extrusion
+      - name: Verify signed Cura single and combined nozzle paint and positive extrusion
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
           PYTHONPATH: .
         shell: bash
         run: |
           set -euo pipefail
-          timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
-            scripts/check_cura_nozzle_support_paint.py --store /tmp/mv-cura/cura-versions \
+          timeout 220s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_nozzle_support_paint.py --combined --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-nozzle-support-paint.json
       - name: Audit signed Cura firmware startup, toolpaths and shutdown (no printer traffic)
         if: ${{ env.CURA_VERSION == '5.14.0' }}
@@ -426,7 +426,7 @@ jobs:
             2>&1 | tee /tmp/mv-cura/native-cura-nozzle-seam-library-tests.txt
           grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-seam-library-tests.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-seam-library-tests.txt
-      - name: Verify signed Cura nozzle support paint and private Library reopen
+      - name: Verify signed Cura nozzle support and combined paint in the private Library
         if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
         env:
           DJANGO_DEBUG: '1'
@@ -441,7 +441,7 @@ jobs:
           timeout --kill-after=15s 240s "$py" -u backend/manage.py test \
             core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_support --verbosity 2 \
             2>&1 | tee /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
-          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
+          grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
       - name: Verify signed Cura rounded cutters, seam and infill in private jobs
         if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
@@ -1024,7 +1024,7 @@ jobs:
           timeout --kill-after=30s 1500s bash scripts/check_cura_container_staging.sh /tmp/mv-cura/cura-versions \
             2>&1 | tee /tmp/mv-cura/native-cura-container-staging.txt
           ! grep -Eq "opt-in (matched Cura container|signed Cura browser) test" /tmp/mv-cura/native-cura-container-staging.txt
-          for scenario in desktop mobile desktop-nozzle mobile-nozzle mobile-nozzle-support desktop-archive mobile-mixed-seam; do
+          for scenario in desktop mobile desktop-nozzle mobile-nozzle mobile-nozzle-support mobile-nozzle-combined desktop-archive mobile-mixed-seam; do
             grep -Fxq "Verified signed Cura browser scenario: $scenario" /tmp/mv-cura/native-cura-container-staging.txt
           done
       - name: Publish metadata-only qualification report

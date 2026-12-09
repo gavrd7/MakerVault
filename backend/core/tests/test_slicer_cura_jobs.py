@@ -557,9 +557,17 @@ class CuraJobTests(TestCase):
     @tag("signed_cura_nozzle_support")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_signed_nozzle_support_paint_enforces_blocks_and_reopens_privately(self):
+        self._signed_nozzle_support_roundtrip(combined=False)
+
+    @tag("signed_cura_nozzle_support")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_signed_nozzle_combined_paint_enforces_blocks_and_reopens_privately(self):
+        self._signed_nozzle_support_roundtrip(combined=True)
+
+    def _signed_nozzle_support_roundtrip(self, *, combined):
         from core.slicer_paint_assets import store_paint
         from scripts.check_cura_brush_preview import _brush, _cantilever, _stl
-        from scripts.check_cura_nozzle_support_paint import verify_support_paths
+        from scripts.check_cura_nozzle_support_paint import SEAM_LEFT, verify_support_paths
         from scripts.check_cura_nozzle_variant import (
             QUALITY, MATERIAL, STOCK_VARIANT, STOCK_VARIANT_QUALITY, VARIANT, VARIANT_QUALITY,
         )
@@ -568,6 +576,7 @@ class CuraJobTests(TestCase):
         triangles = _cantilever()
         self.raw = _stl(triangles)
         part = self.make_asset(self.owner, "signed-nozzle-support.stl")
+        mode = "seam+support" if combined else "support"
         completed = []
         with native_transport(recipe) as (receipt, _plate, native_output):
             for width, variant, tool_quality in ((.4, STOCK_VARIANT, STOCK_VARIANT_QUALITY),
@@ -576,14 +585,15 @@ class CuraJobTests(TestCase):
                 for auto, enabled in ((False, True), (True, False)):
                     asset = store_paint(self.owner, part.pk, {
                         "support_paint": _brush(triangles, {int(auto): (12, 13)}),
+                        **({"seam_paint": _brush(triangles, SEAM_LEFT)} if combined else {}),
                     })
                     item = dict(self.item(part, 10), y_mm=10, paint_asset_id=str(asset.pk))
-                    brush = {"mode": "support", "auto_supports": auto}
+                    brush = {"mode": mode, "auto_supports": auto}
                     request = dict(selection, source_receipt=receipt, brush=brush, plate_objects=[item])
                     result = self.client.post("/api/printing/slicer/cura-preview/", request, content_type="application/json")
                     self.assertEqual(result.status_code, 200, result.content[:400])
                     result = result.json()["preview"]
-                    self.assertEqual(result["cura_brush_modes"], ["support"])
+                    self.assertEqual(result["cura_brush_modes"], mode.split("+"))
                     if enabled:
                         self.assertGreater(result["feature_counts"].get("SUPPORT", 0), 100)
                     else:
@@ -594,13 +604,15 @@ class CuraJobTests(TestCase):
                     completed.append((job, width, brush, enabled, native_output[-1]))
         for job, width, brush, enabled, native in completed:
             self.assertEqual(SliceJob.objects.get(pk=job).settings["cura_offline"]["scope"],
-                             "cura-offline-nozzle-support-job-v1")
+                             f"cura-offline-nozzle-{mode.replace('+', '-')}-job-v1")
             asset = self.assert_library_roundtrip(job)
             self.assertEqual(asset.metadata["cura_brush_recipe"], brush)
             self.assertEqual(asset.metadata["cura_native_gcode_sha256"], hashlib.sha256(native).hexdigest())
             with asset.file.storage.open(asset.file.name, "rb") as saved:
                 evidence = verify_support_paths(saved.read(), width, enabled)
-            print(f"Signed Cura {width:g} nozzle support paint reopened: {evidence['support']}")
+            if combined:
+                self.assertGreaterEqual(evidence["seam_starts"].get("left", 0), 54)
+            print(f"Signed Cura {width:g} nozzle {mode} paint reopened: {evidence['support']}, {evidence['seam_starts']}")
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     @tag("signed_cura_nozzle_seam")
