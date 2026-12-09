@@ -1714,9 +1714,10 @@ export default function SlicerPrepareWorkspace({
           </select>
           {curaPreviewMode.supportPlacementBlocked && <small>Choose Everywhere to use this plate configuration.</small>}
         </label>}
-        {Object.entries(CURA_PLATE_PROCESS).map(([key, {label, min, max, step, nozzleBound}]) => {
+        {Object.entries(CURA_PLATE_PROCESS).map(([key, {label, min, max, step, nozzleBound, adhesion}]) => {
           const value = curaPreviewMode.process?.[key];
-          if (!curaPreviewMode.adaptiveAvailable && value == null) return null;
+          if ((!curaPreviewMode.adaptiveAvailable || (adhesion && adhesion !== curaPreviewMode.adhesion)) &&
+              value == null) return null;
           const maximum = nozzleBound && curaPreviewMode.nozzle
             ? Math.min(max, Number((.8 * curaPreviewMode.nozzle.diameter_mm).toFixed(5))) : max;
           return <label key={key}>
@@ -1732,6 +1733,7 @@ export default function SlicerPrepareWorkspace({
                   onCuraProcess?.(key, raw ? parsed : null);
                 }
               }} />
+            {adhesion && adhesion !== curaPreviewMode.adhesion && <small>Applies only to {adhesion}.</small>}
             {!curaPreviewMode.adaptiveAvailable && <small>Clear this value to use Profile default on this plate.</small>}
           </label>;
         })}

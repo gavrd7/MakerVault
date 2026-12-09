@@ -248,9 +248,13 @@ CURA_PLATE_SPEEDS = {
     "outer_wall_speed": (5, 150), "inner_wall_speed": (5, 150),
     "sparse_infill_speed": (5, 150), "travel_speed": (10, 300),
 }
+CURA_PLATE_SUPPORT_ADHESION = {
+    "support_threshold_angle": (0, 89), "support_top_z_distance": (0, 2),
+    "brim_width": (.1, 30), "skirt_distance": (0, 30),
+}
 CURA_PLATE_PROCESS_FIELDS = (
     "sparse_infill_density", "wall_loops", "top_shell_layers", "bottom_shell_layers",
-    *CURA_PLATE_HEIGHTS, *CURA_PLATE_SPEEDS,
+    "skirt_loops", *CURA_PLATE_HEIGHTS, *CURA_PLATE_SPEEDS, *CURA_PLATE_SUPPORT_ADHESION,
 )
 
 
@@ -262,13 +266,13 @@ def cura_plate_process_settings(controls):
         value = controls[key]
         if key == "sparse_infill_density":
             value = object_infill_density(value)
-        elif key in CURA_PLATE_HEIGHTS or key in CURA_PLATE_SPEEDS:
-            low, high = (.05, .8) if key in CURA_PLATE_HEIGHTS else CURA_PLATE_SPEEDS[key]
+        elif key in CURA_PLATE_HEIGHTS or key in CURA_PLATE_SPEEDS or key in CURA_PLATE_SUPPORT_ADHESION:
+            low, high = (.05, .8) if key in CURA_PLATE_HEIGHTS else (CURA_PLATE_SPEEDS | CURA_PLATE_SUPPORT_ADHESION)[key]
             if type(value) not in (int, float) or not low <= value <= high:
-                raise ValueError("Cura plate layer height or speed is outside the supported range.")
+                raise ValueError("Cura plate process value is outside the supported range.")
             value = round(float(value), 4)
         else:
-            low, high = (1, 12) if key == "wall_loops" else (0, 20)
+            low, high = (1, 12) if key == "wall_loops" else (1, 20) if key == "skirt_loops" else (0, 20)
             if type(value) is not int or not low <= value <= high:
                 raise ValueError("Cura plate wall and shell counts must be within the supported whole-number range.")
         result[key] = value

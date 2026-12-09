@@ -95,6 +95,12 @@ class CuraLiveBrowserTests(LiveServerTestCase):
     def test_desktop_signed_nozzle_seam_adhesion(self):
         self.round_trip(mobile=False, nozzle=.4, nozzle_seam=True, model_adhesion="brim")
 
+    def test_mobile_signed_plate_support_adhesion(self):
+        self.round_trip(mobile=True, nozzle=.4, plate_controls={
+            "adhesion": "brim", "auto_supports": False, "brim_width": 6,
+            "support_threshold_angle": 65, "support_top_z_distance": .6,
+        })
+
     def test_mobile_signed_plate_quality_speed(self):
         self.round_trip(mobile=True, nozzle=.4, plate_controls={
             "adhesion": "none", "auto_supports": False, "layer_height": .16, "initial_layer_print_height": .24,
@@ -205,7 +211,8 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             exterior_surfaces = any(key in (plate_controls or {}) for key in ("top_surface_pattern", "bottom_surface_pattern"))
             plate_process = "wall_loops" in (plate_controls or {})
             quality_speed = "layer_height" in (plate_controls or {})
-            if plate_process or quality_speed:
+            support_adhesion = "brim_width" in (plate_controls or {})
+            if plate_process or quality_speed or support_adhesion:
                 from scripts.check_cura_nozzle_plate_controls import infill_pattern_fixture
 
                 raw, name = infill_pattern_fixture(), "native-plate-process.stl"
@@ -294,7 +301,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             self.assertEqual(media_path.status_code, 200)
             self.assertEqual(b"".join(media_path.streaming_content), raw)
             scenario = "mobile" if mobile else "desktop"
-            if quality_speed:
+            if support_adhesion:
+                scenario += "-plate-support-adhesion"
+            elif quality_speed:
                 scenario += "-plate-quality-speed"
             elif plate_process:
                 scenario += "-plate-process"
@@ -504,6 +513,16 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         walls = _walls(segments)
                         self.assertGreater(sum(a[0] > 117.5 and b[0] > 117.5 for _, _, a, b in walls),
                                            sum(a[0] < 117.5 and b[0] < 117.5 for _, _, a, b in walls))
+                    elif support_adhesion:
+                        from scripts.check_cura_nozzle_plate_controls import support_and_adhesion_paths
+
+                        self.assertEqual(job.settings["cura_offline"]["plate_controls"], plate_controls)
+                        self.assertEqual(persisted.settings["cura_offline"]["plate_controls"], plate_controls)
+                        self.assertEqual(job.output_asset.metadata["cura_plate_controls"], plate_controls)
+                        deposition, support_z, brim_width, _ = support_and_adhesion_paths(downloaded)
+                        self.assertEqual(support_z, 0)
+                        self.assertGreater(deposition[b"SKIRT"], 1500)
+                        self.assertAlmostEqual(brim_width, 35.6, delta=.05)
                     elif quality_speed:
                         from scripts.check_cura_nozzle_plate_controls import layer_and_feed_paths
 

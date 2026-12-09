@@ -1294,7 +1294,9 @@ class CuraJobTests(TestCase):
                            ("wall_loops", 13), ("top_shell_layers", -1), ("bottom_shell_layers", 21),
                            ("initial_bottom_layers", 7), ("infill_line_distance", 1),
                            ("layer_height", .01), ("initial_layer_print_height", True),
-                           ("outer_wall_speed", float("inf")), ("travel_speed", 301)):
+                           ("outer_wall_speed", float("inf")), ("travel_speed", 301),
+                           ("support_threshold_angle", 90), ("support_top_z_distance", -1),
+                           ("skirt_loops", 0), ("skirt_distance", 31), ("brim_width", 0)):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 validate_nozzle_plate_controls(dict(base, **{key: value}), 1)
 
@@ -1407,6 +1409,60 @@ class CuraJobTests(TestCase):
             self.assertIsNone(SliceJob.objects.get(pk=rejected, owner=self.owner).output_asset_id)
             print("Signed main/first heights Z:", default[:4], main_only[:4], first_only[:4], combined[:4],
                   "feeds mm/s [outer, inner, fill, skin, travel] 37,43,47,30,131", flush=True)
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
+    @tag("signed_cura_workbench_controls")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_support_angle_gap_and_adhesion_process_settings(self):
+        from scripts.check_cura_nozzle_plate_controls import (
+            infill_pattern_fixture, sloped_support_fixture, support_and_adhesion_paths,
+        )
+        from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
+
+        self.raw = sloped_support_fixture()
+        slope = self.make_asset(self.owner, "native-support-slope.stl")
+        self.raw = infill_pattern_fixture()
+        box = self.make_asset(self.owner, "native-adhesion-box.stl")
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL, variant_path=STOCK_VARIANT,
+                      variant_quality_path=STOCK_VARIANT_QUALITY)
+        with native_transport(recipe) as (receipt, _, _):
+            def native(model, supports, adhesion, **settings):
+                controls = dict(settings, auto_supports=supports, adhesion=adhesion)
+                job = self.create_and_start(cura_selection=recipe, source_receipt=receipt,
+                                            plate_objects=[self.item(model, 0)], plate_controls=controls)
+                result = process_queued_job(job)
+                self.assertEqual(result["status"], "completed", (controls, result))
+                output = self.assert_library_roundtrip(job)
+                self.assertEqual(output.metadata["cura_plate_controls"], controls)
+                with output.file.storage.open(output.file.name, "rb") as stream:
+                    return support_and_adhesion_paths(stream.read())
+
+            short = native(slope, True, "none", support_threshold_angle=25, support_top_z_distance=.2)
+            long = native(slope, True, "none", support_threshold_angle=25, support_top_z_distance=.6)
+            steep = native(slope, True, "none", support_threshold_angle=65, support_top_z_distance=.2)
+            self.assertGreater(short[0][b"SUPPORT"], 5000)
+            self.assertGreater(short[0][b"SUPPORT-INTERFACE"], 500)
+            self.assertAlmostEqual(short[1] - long[1], .4, delta=.03)
+            self.assertFalse(steep[0])
+            self.assertAlmostEqual(short[3], steep[3], delta=.03)
+            self.assertAlmostEqual(short[3], long[3], delta=.03)
+            tree = native(slope, True, "none", support_structure="tree", support_threshold_angle=25,
+                          support_top_z_distance=.6)
+            self.assertGreater(tree[0][b"SUPPORT"], 1000)
+            self.assertAlmostEqual(tree[1], long[1], delta=.03)
+            self.assertAlmostEqual(tree[3], long[3], delta=.03)
+
+            skirt_one = native(box, False, "skirt", skirt_loops=1, skirt_distance=3)
+            skirt_three = native(box, False, "skirt", skirt_loops=3, skirt_distance=9)
+            brim_two = native(box, False, "brim", brim_width=2)
+            brim_six = native(box, False, "brim", brim_width=6)
+            self.assertGreater(skirt_three[0][b"SKIRT"], 2 * skirt_one[0][b"SKIRT"])
+            self.assertAlmostEqual(skirt_one[2], 30.4, delta=.03)
+            self.assertAlmostEqual(skirt_three[2], 44, delta=.03)
+            self.assertAlmostEqual(brim_six[2] - brim_two[2], 8, delta=.03)
+            self.assertAlmostEqual(brim_six[3], brim_two[3], delta=.03)
+            print("Signed support .2/.6 highest Z:", short[1], long[1], "skirt spans:", skirt_one[2], skirt_three[2],
+                  "brim spans:", brim_two[2], brim_six[2], flush=True)
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     def test_cura_exterior_surface_controls_reject_shared_skin_or_native_settings(self):

@@ -175,6 +175,39 @@ def ironing_paths(raw, split_x=None):
     return ironing, walls
 
 
+def sloped_support_fixture():
+    """A watertight prism with a 45-degree expanding wall."""
+    profile=((-17,0),(-5,0),(8,13),(8,18),(-17,18))
+    vertices=tuple((x,y,z) for y in (-10,10) for x,z in profile)
+    front=((0,1,2),(0,2,4),(2,3,4))
+    faces=list(front)+[(c+5,b+5,a+5) for a,b,c in front]
+    for i in range(5):
+        j=(i+1)%5;faces.extend(((j,i,i+5),(j,i+5,j+5)))
+    return _stl([[vertices[i] for i in face] for face in faces])
+
+def support_and_adhesion_paths(raw):
+    """Measure support coverage and brims/skirts without inferring from UI."""
+    length, support_z, skirt_x, walls = Counter(), set(), defaultdict(set), 0.
+    def observe(tool, a, b, z, feature, extrusion):
+        nonlocal walls
+        travel = math.hypot(a[0] - b[0], a[1] - b[1])
+        if feature.startswith(b"SUPPORT"):
+            length[feature] += travel
+            support_z.add(z)
+        if feature == b"SKIRT":
+            length[feature] += travel
+            skirt_x[z].update((a[0], b[0]))
+        if feature == b"WALL-OUTER":
+            walls += travel
+
+    with TemporaryDirectory(prefix="mv-cura-support-adhesion-audit-") as folder:
+        path = Path(folder) / "slice.gcode"
+        path.write_bytes(raw)
+        inspect_cura_gcode_tools(path, _observe_flow=observe)
+    first = skirt_x[min(skirt_x)] if skirt_x else None
+    return length, max(support_z, default=0), max(first) - min(first) if first else 0, walls
+
+
 def support_landing_fixture():
     """Watertight shelf cavity and a second overhang exposed to the bed."""
     axes = ((-28, -25, -7, -4, 4, 28), (-12, -9, 9, 12), (0, 3, 10, 13))

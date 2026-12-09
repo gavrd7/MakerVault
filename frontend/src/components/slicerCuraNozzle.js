@@ -15,6 +15,11 @@ export const CURA_PLATE_PROCESS = Object.freeze({
   inner_wall_speed: {label: "Inner wall speed (mm/s)", min: 5, max: 150, step: "any"},
   sparse_infill_speed: {label: "Sparse infill speed (mm/s)", min: 5, max: 150, step: "any"},
   travel_speed: {label: "Travel speed (mm/s)", min: 10, max: 300, step: "any"},
+  support_threshold_angle: {label: "Support overhang angle (°)", min: 0, max: 89, step: "any"},
+  support_top_z_distance: {label: "Top support gap (mm)", min: 0, max: 2, step: "any"},
+  skirt_loops: {label: "Skirt loops", min: 1, max: 20, step: 1, adhesion: "skirt"},
+  skirt_distance: {label: "Skirt distance (mm)", min: 0, max: 30, step: "any", adhesion: "skirt"},
+  brim_width: {label: "Brim width (mm)", min: .1, max: 30, step: "any", adhesion: "brim"},
 });
 
 export function curaPlateProcess(controls) {

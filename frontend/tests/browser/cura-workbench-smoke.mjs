@@ -17,6 +17,8 @@ const CURA_PLATE_INPUTS = [
   ["layer_height", "Layer height (mm)"], ["initial_layer_print_height", "First layer height (mm)"],
   ["outer_wall_speed", "Outer wall speed (mm/s)"], ["inner_wall_speed", "Inner wall speed (mm/s)"],
   ["sparse_infill_speed", "Sparse infill speed (mm/s)"], ["travel_speed", "Travel speed (mm/s)"],
+  ["support_threshold_angle", "Support overhang angle (°)"], ["support_top_z_distance", "Top support gap (mm)"],
+  ["skirt_loops", "Skirt loops"], ["skirt_distance", "Skirt distance (mm)"], ["brim_width", "Brim width (mm)"],
 ];
 
 const {chromium} = await import(process.env.MAKERVAULT_PLAYWRIGHT_MODULE || "playwright-core");
@@ -135,13 +137,6 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
         await selector.selectOption(plateControls[key]);
       }
     }
-    for (const [key, name] of CURA_PLATE_INPUTS) {
-      if (key in plateControls) {
-        const input = page.getByRole("spinbutton", {name, exact: true});
-        await input.fill(String(plateControls[key]));
-        await input.blur();
-      }
-    }
     if ("sparse_infill_pattern" in plateControls) {
       await page.getByRole("combobox", {name: "Sparse infill pattern", exact: true}).selectOption(plateControls.sparse_infill_pattern);
     }
@@ -161,6 +156,13 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     await page.getByLabel("Model adhesion").selectOption("skirt");
     if ("auto_supports" in plateControls) await page.getByLabel("Generate automatic supports").uncheck();
     await page.getByLabel("Model adhesion").selectOption(plateControls.adhesion);
+    for (const [key, name] of CURA_PLATE_INPUTS) {
+      if (key in plateControls) {
+        const input = page.getByRole("spinbutton", {name, exact: true});
+        await input.fill(String(plateControls[key]));
+        await input.blur();
+      }
+    }
     if ("auto_supports" in plateControls) {
       await page.getByLabel("Generate automatic supports").setChecked(plateControls.auto_supports);
     }

@@ -7,6 +7,19 @@ container staging or firmware qualification. Cura printer upload and start
 remain blocked. The dated sections below describe earlier design passes;
 their initial blockers are not the current status.
 
+### Native overhang support and adhesion dimensions
+
+Qualified plain signed-nozzle plates can set support overhang angle and top
+Z gap. Cura's normal supports and native trees use the selected angle and
+gap under their own placement rules and round clearances to layer steps.
+Setting support options does not enable supports. Skirt exposes loop count
+and distance; an explicit count disables Cura's extra prime-length loops.
+The profile's automatic priming is unchanged when the count is omitted.
+Brim width derives its track count from the signed line width. Inactive
+adhesion overrides are retained in drafts without changing the selected
+adhesion. The existing signed printer boundary audit still checks every
+generated support and adhesion path.
+
 ### Native uniform layer height and direct feed controls
 
 On the qualified plain signed-nozzle path, the normal layer height and the

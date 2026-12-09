@@ -343,22 +343,28 @@ _NOZZLE_ADHESION_GRAPH = {
 }
 
 
-def _nozzle_adhesion_settings(definitions, train, quality, diameter):
+def _nozzle_adhesion_settings(definitions, train, quality, diameter, process=None, adhesion_mode=None):
     derived = _effective_properties(definitions, train, _NOZZLE_ADHESION_GRAPH)
     if derived != _NOZZLE_ADHESION_GRAPH or not quality["values"].keys().isdisjoint(derived):
         raise WorkerError("The selected Cura nozzle needs unqualified skirt or brim settings.")
     factor = derived["initial_layer_line_width_factor"]
+    process = process or {}
+    gap = process.get("skirt_distance", derived["skirt_gap"]) if adhesion_mode == "skirt" else derived["skirt_gap"]
+    width = process.get("brim_width", derived["brim_width"]) if adhesion_mode == "brim" else derived["brim_width"]
+    exact_loops = adhesion_mode == "skirt" and "skirt_loops" in process
     return {
         "skirt_brim_line_width": diameter,
         "initial_layer_line_width_factor": factor,
-        "skirt_line_count": derived["skirt_line_count"],
-        "skirt_height": 3 if derived["skirt_gap"] > 0 else 1,
+        "skirt_line_count": process["skirt_loops"] if exact_loops else derived["skirt_line_count"],
+        "skirt_height": 3 if gap > 0 else 1,
         "brim_location": derived["brim_location"],
-        "skirt_gap": derived["skirt_gap"],
-        "skirt_brim_minimal_length": derived["skirt_brim_minimal_length"],
-        "brim_width": derived["brim_width"],
+        "skirt_gap": gap,
+        # Cura may otherwise add extra loops to reach its minimum prime length.
+        # Keep native automatic priming only for the profile's default count.
+        "skirt_brim_minimal_length": 0 if exact_loops else derived["skirt_brim_minimal_length"],
+        "brim_width": width,
         "brim_gap": derived["brim_gap"],
-        "brim_line_count": math.ceil(derived["brim_width"] / (diameter * factor / 100)),
+        "brim_line_count": math.ceil(width / (diameter * factor / 100)),
     }
 
 
@@ -593,7 +599,7 @@ def _qualified_nozzle_tree(definitions, train, quality, normal):
     }
 
 
-def _nozzle_support_settings(definitions, train, quality, diameter, *, tree_supports=False, buildplate_supports=False):
+def _nozzle_support_settings(definitions, train, quality, diameter, *, tree_supports=False, buildplate_supports=False, process=None):
     derived = _effective_properties(definitions, train, _NOZZLE_SUPPORT_GRAPH)
     values = quality["values"]
     key = "support_interface_height"
@@ -602,6 +608,7 @@ def _nozzle_support_settings(definitions, train, quality, diameter, *, tree_supp
         raise WorkerError("The selected Cura nozzle needs unqualified normal support settings.")
     layer = _profile_number(_literal(values.get("layer_height"), "float"), .04, .8)
     distance = layer if layer >= .16 else layer * 2
+    process = process or {}
     result = {
         "support_structure": "normal",
         "support_type": "buildplate" if buildplate_supports else "everywhere",
@@ -611,8 +618,8 @@ def _nozzle_support_settings(definitions, train, quality, diameter, *, tree_supp
         "support_line_distance": 5 * diameter,
         "support_initial_layer_line_distance": 5 * diameter,
         "support_infill_sparse_thickness": layer,
-        "support_angle": math.floor(math.degrees(math.atan(diameter / (2 * layer)))),
-        "support_top_distance": distance,
+        "support_angle": process.get("support_threshold_angle", math.floor(math.degrees(math.atan(diameter / (2 * layer))))),
+        "support_top_distance": process.get("support_top_z_distance", distance),
         "support_bottom_distance": 0 if buildplate_supports else distance,
         "support_xy_distance": 2 * diameter,
         "support_xy_distance_overhang": diameter,
@@ -775,7 +782,7 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
                          quality_path, quality, material_paths, variant_path, variant_quality_path, *,
                          source_receipt, catalogue_options, tree_supports=False, raft_adhesion=False, buildplate_supports=False,
                          ironing_type=None, seam_position=None, sparse_infill_pattern=None,
-                         top_surface_pattern=None, bottom_surface_pattern=None, plate_process=None):
+                         top_surface_pattern=None, bottom_surface_pattern=None, plate_process=None, adhesion_mode=None):
     from .cura_nozzle_catalogue import signed_nozzle_catalogue
     from .cura_placed_plate import _CURA_514_SHA256, _matches_appimage
 
@@ -866,10 +873,10 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
          **({"support_type": "buildplate"} if buildplate_supports else {})},
         {"machine_nozzle_size": diameter, **dict.fromkeys(_SHELL_WIDTH_LEAVES, diameter),
          **surface, **exterior, **counts, **heights, **speeds,
-         **_nozzle_adhesion_settings(definitions, train, quality, diameter),
+         **_nozzle_adhesion_settings(definitions, train, quality, diameter, process, adhesion_mode),
          **raft, **ironing, **seam,
          **_nozzle_support_settings(definitions, train, quality, diameter, tree_supports=tree_supports,
-                                    buildplate_supports=buildplate_supports)},
+                                    buildplate_supports=buildplate_supports, process=process)},
         provenance,
     )
 
@@ -877,7 +884,7 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
 def _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
           preserve_placement, variant_path, variant_quality_path, source_receipt, catalogue_options,
           tree_supports=False, raft_adhesion=False, buildplate_supports=False, ironing_type=None,
-          seam_position=None, sparse_infill_pattern=None, top_surface_pattern=None, bottom_surface_pattern=None, plate_process=None):
+          seam_position=None, sparse_infill_pattern=None, top_surface_pattern=None, bottom_surface_pattern=None, plate_process=None, adhesion_mode=None):
     root = Path(runtime)
     resources = root / "resources"
     index = read_cura_resource_manifest(root, version)
@@ -970,7 +977,7 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
             buildplate_supports=buildplate_supports, ironing_type=ironing_type, seam_position=seam_position,
             sparse_infill_pattern=sparse_infill_pattern,
             top_surface_pattern=top_surface_pattern, bottom_surface_pattern=bottom_surface_pattern,
-            plate_process=plate_process,
+            plate_process=plate_process, adhesion_mode=adhesion_mode,
         )
         tools[0].update(nozzle_settings)
         sources["nozzle"] = nozzle_source
@@ -997,12 +1004,12 @@ def bind_signed_cura_profiles(runtime, version, machine_id, extruder_count, *,
                               variant_path=None, variant_quality_path=None,
                               source_receipt=None, _catalogue_options=None, _tree_supports=False, _raft_adhesion=False,
                               _buildplate_supports=False, _ironing_type=None, _seam_position=None, _sparse_infill_pattern=None,
-                              _top_surface_pattern=None, _bottom_surface_pattern=None, _plate_process=None):
+                              _top_surface_pattern=None, _bottom_surface_pattern=None, _plate_process=None, _adhesion_mode=None):
     """Resolve the selected official assets, never fetch or accept preset bytes."""
     try:
         return _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
                      preserve_placement, variant_path, variant_quality_path, source_receipt, _catalogue_options, _tree_supports, _raft_adhesion,
                      _buildplate_supports, _ironing_type, _seam_position, _sparse_infill_pattern,
-                     _top_surface_pattern, _bottom_surface_pattern, _plate_process)
+                     _top_surface_pattern, _bottom_surface_pattern, _plate_process, _adhesion_mode)
     except (CuraDefinitionError, OSError) as exc:
         raise WorkerError("Selected Cura profile cannot be resolved from the signed release.") from exc

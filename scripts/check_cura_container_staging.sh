@@ -18,6 +18,7 @@ browser_cases=(
   mobile-object-walls:test_mobile_signed_object_walls
   mobile-adaptive-layers:test_mobile_signed_adaptive_layers
   mobile-tree-support:test_mobile_signed_tree_support
+  mobile-plate-support-adhesion:test_mobile_signed_plate_support_adhesion
   mobile-plate-quality-speed:test_mobile_signed_plate_quality_speed
   mobile-plate-process:test_mobile_signed_plate_process
   mobile-exterior-surfaces:test_mobile_signed_exterior_surfaces

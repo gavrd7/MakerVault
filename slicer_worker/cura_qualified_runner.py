@@ -145,7 +145,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             **({"_tree_supports": True} if support_structure == "tree" else {}),
             **({"_buildplate_supports": True} if support_placement == "buildplate" else {}),
             _top_surface_pattern=top_surface_pattern, _bottom_surface_pattern=bottom_surface_pattern,
-            _plate_process=plate_process,
+            _plate_process=plate_process, _adhesion_mode=adhesion,
             **({"_sparse_infill_pattern": sparse_infill_pattern} if sparse_infill_pattern is not None else {}),
             **({"_seam_position": seam_position} if seam_position is not None else {}),
             **({"_ironing_type": ironing_type} if ironing_type is not None else {}),
@@ -565,6 +565,18 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                if field in plate_process)
             if any(scope.get(key) != profile_binding.settings[key] for key in native_keys for scope in (settings, tool_settings)):
                 raise WorkerError("Cura did not use the requested native plate process settings.")
+            derived = {target for field, target in (("support_threshold_angle", "support_angle"),
+                                                    ("support_top_z_distance", "support_top_distance"))
+                       if field in plate_process}
+            if adhesion == "skirt":
+                if "skirt_distance" in plate_process:
+                    derived.update(("skirt_gap", "skirt_height"))
+                if "skirt_loops" in plate_process:
+                    derived.update(("skirt_line_count", "skirt_brim_minimal_length"))
+            if adhesion == "brim" and "brim_width" in plate_process:
+                derived.update(("brim_width", "brim_line_count"))
+            if any(tool_settings.get(key) != profile_binding.tools[0][key] for key in derived):
+                raise WorkerError("Cura did not use the requested native support or adhesion settings.")
         if sparse_infill_pattern is not None or "sparse_infill_density" in plate_process:
             expected = profile_binding.tools[0]
             for scope in (settings, tool_settings):
