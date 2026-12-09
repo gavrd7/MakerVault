@@ -1223,10 +1223,21 @@ For the signed Ender-3 and Ender-3 V2 Neo recipes, seam-only painting
 also works with the rounded shapes via the distinct `rounded_seam_cutters`
 capability. The private SliceJob witness reverses the paint from left
 to right on both shape pairs, measures the exterior starts through the
-cutting span, confirms empty cavities and the island inside the torus, then reopens
-the owner-only Library output. Straight cutters still use the legacy
-seam capability. Rounded cutters with seam plus infill, with support
-or colour, or on multiple models or dual tools remain unqualified.
+cutting span, confirms empty cavities and the island inside the torus,
+then reopens the owner-only Library output. Straight cutters still use
+the legacy seam capability.
+
+One box infill region can also be combined with seam and rounded
+cutters on these same two signed recipes. This uses the independent
+`rounded_seam_cutters_infill` capability. Signed queue/Library tests
+reverse the seam at 80%, check empty cavities at 0%, 80% and 100%,
+and compare extrusion inside and outside the region against inherited
+infill. The disc fixture retains Cura's native 0% boundary transition
+at Z=2.64 mm: two paths from outside the modifier are unchanged from
+the unpainted control. The sphere/cone fixture has no paths in the
+0% witness. G-code is not edited to hide the native transition.
+Support or colour painting with rounded cutters, and their
+use on multiple models or dual tools, remain unqualified.
 
 The larger mesh budget is bounded to 1,024 triangles per qualified
 cutter; the infill mesh, unqualified painted requests and overall

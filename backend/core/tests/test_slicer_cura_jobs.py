@@ -14,7 +14,7 @@ import requests
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import TestCase, tag
 
 from core.models import CuraRuntimeGate, FileAsset, Printer, PrinterGcodeSubmission, SliceJob
 from core.printer_gcode_submission import GcodeSubmissionError, submit
@@ -695,6 +695,12 @@ class CuraJobTests(TestCase):
         for volumes, mode in (([torus], "support"), ([torus], "seam+support"), ([torus, infill], "seam")):
             with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "shape is not qualified"):
                 prepare_cura_volumes(volumes, [model], bed, brush_mode=mode)
+        bed["rounded_seam_cutters_infill"] = True
+        _, wire = prepare_cura_volumes([torus, infill], [model], bed, brush_mode="seam")
+        self.assertGreater(len(wire["cutters"][0]), 84 + 50 * 96)
+        self.assertEqual(wire["infill"][1], 80)
+        with self.assertRaisesRegex(ValueError, "shape is not qualified"):
+            prepare_cura_volumes([torus, infill], [model], bed, brush_mode="seam+support")
 
     def painted_fixture(self, owner, *, seam_left=True, blocked=False):
         from core.slicer_paint_assets import store_paint
@@ -1472,9 +1478,18 @@ class CuraJobTests(TestCase):
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_rounded_cutters_and_seam_reopen_in_private_library(self):
+        self._assert_rounded_seam_library()
+
+    @tag("signed_cura_rounded_seam_infill")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_rounded_cutters_seam_and_infill_reopen_in_private_library(self):
+        self._assert_rounded_seam_library(mixed=True)
+
+    def _assert_rounded_seam_library(self, *, mixed=False):
         from core.slicer_preview import generated_preview
         from scripts.check_cura_brush_preview import MACHINES, POSITION
         from scripts.check_cura_negative_preview import _deposition
+        from scripts.check_cura_positive_modifier import _inside_length
 
         intent = {"mode": "seam", "auto_supports": False}
         pairs = (
@@ -1485,21 +1500,26 @@ class CuraJobTests(TestCase):
             recipe = dict(SELECTION, machine=machine)
             with self.subTest(machine=machine), native_transport(recipe) as (receipt, plate, _):
                 models = {left: self.seam_cube(self.owner, left=left) for left in (True, False)}
+                if mixed:
+                    models[None] = {key: val for key, val in models[True].items() if key != "paint_asset_id"}
                 cx, cy = plate.width / 2 + POSITION["x_mm"], plate.depth / 2 + POSITION["y_mm"]
-                self.assertIs(plate.public()["rounded_seam_cutters"], True)
+                self.assertIs(plate.public()["rounded_seam_cutters_infill" if mixed else "rounded_seam_cutters"], True)
 
                 def slice_model(left, volumes):
                     job = self.create_and_start(
-                        plate_objects=[models[left]], cura_selection=recipe, brush=intent, source_receipt=receipt,
+                        plate_objects=[models[left]], cura_selection=recipe, source_receipt=receipt,
+                        **({"brush": intent} if left is not None else {}),
                         **({"plate_volumes": volumes} if volumes else {}),
                     )
                     self.assertEqual(process_queued_job(job)["status"], "completed")
                     asset = self.assert_library_roundtrip(job)
-                    self.assertEqual(asset.metadata["cura_brush_recipe"], intent)
+                    self.assertEqual(asset.metadata.get("cura_brush_recipe"), intent if left is not None else None)
                     self.assertEqual(asset.metadata["cura_source_receipt"], receipt)
                     self.assertIs(asset.metadata["printer_submission_verified"], False)
-                    self.assertEqual([v["shape"] for v in asset.metadata.get("cura_plate_volumes", [])],
-                                     [v["shape"] for v in volumes])
+                    self.assertEqual(
+                        [(v["shape"], v["settings"]) for v in asset.metadata.get("cura_plate_volumes", [])],
+                        [(v["shape"], v["settings"]) for v in volumes],
+                    )
                     with asset.file.storage.open(asset.file.name, "rb") as saved:
                         preview = generated_preview(saved.read().decode())
                     self.assertTrue(preview["complete"] and not preview["sampled"])
@@ -1518,8 +1538,26 @@ class CuraJobTests(TestCase):
                                  for _, _, dy, _, wx, radius, lo, hi in pair]
                     for witness in witnesses:
                         self.assertGreater(_deposition(baseline, *witness), 2, (machine, pair, witness))
-                    for left in (True, False):
-                        rows = slice_model(left, volumes)
+                    cases = [(True, None), (False, None)] if not mixed else [
+                        (True, None), (True, 0), (True, 80), (False, 80), (True, 100),
+                    ]
+                    observed = {}
+
+                    def infill_paths(rows, dx, dy, width):
+                        x, y = cx + dx, cy + dy
+                        bounds = (x - width, y - width, x + width, y + width)
+                        return [row for row in rows if row[5] == "FILL" and 2.3 <= row[4] <= 7.7
+                                and _inside_length(row, bounds) > .001]
+
+                    def infill_at(rows, dx, dy, width):
+                        x, y = cx + dx, cy + dy
+                        bounds = (x - width, y - width, x + width, y + width)
+                        return sum(_inside_length(row, bounds) for row in infill_paths(rows, dx, dy, width))
+
+                    zero_paths = []
+                    for left, density in cases:
+                        edits = volumes + ([self.seam_infill_volume(density)] if density is not None else [])
+                        rows = slice_model(left, edits)
                         starts = {}
                         for x, y, _x1, _y1, z, role, *_ in rows:
                             if role == "WALL-OUTER" and 2.3 <= z <= 7.7 and max(abs(x-cx), abs(y-cy)) > 9:
@@ -1529,10 +1567,49 @@ class CuraJobTests(TestCase):
                         self.assertGreater(correct, .85 * len(starts), (machine, pair, left))
                         for witness in witnesses:
                             self.assertLess(_deposition(rows, *witness), .01, (machine, pair, left, witness))
-                        if pair[1][0] == "torus":
+                        if pair[1][0] == "torus" and density != 0:
                             self.assertGreater(_deposition(rows, (cx + 4, cy - 3), .8, 4.5, 5.5), 1)
                         self.assertGreater(_deposition(rows, (cx - 8, cy - 8), 1.2, 2.3, 7.7), 10)
-                        print(f"Signed Cura rounded seam {machine}: {correct}/{len(starts)} starts, empty cavities")
+                        if mixed:
+                            # For both pairs the positive-X cutter intersects the
+                            # modifier. Measure adjacent fill on its opposite Y
+                            # side and a separate stripe west of the modifier.
+                            dy = 4.5 if pair[1][0] == "torus" else -4.5
+                            observed[left, density] = (infill_at(rows, 4, dy, 1.3), infill_at(rows, -6, -6, 1.4))
+                            if density == 0:
+                                zero_paths = infill_paths(rows, 4, dy, 1.3)
+                        print(f"Signed Cura rounded seam {machine} {pair[0][0]}/{pair[1][0]} {left=} {density=}: "
+                              f"{correct}/{len(starts)} starts, empty cavities; infill {observed.get((left, density))}")
+                    if mixed:
+                        plain, outside = observed[True, None]
+                        self.assertGreater(plain, 30)
+                        self.assertGreater(outside, 20)
+                        if pair[0][0] == "disc":
+                            # Cura already emits an exterior transition on the
+                            # disc fixture at 0%, even without seam paint. Require
+                            # exactly the native unpainted paths and no closed
+                            # infill path of its own inside the modifier.
+                            control = slice_model(None, volumes + [self.seam_infill_volume(0)])
+                            reference = infill_paths(control, 4, 4.5, 1.3)
+
+                            def edges(paths):
+                                return sorted((row[4], *sorted((tuple(row[:2]), tuple(row[2:4]))))
+                                              for row in paths)
+
+                            self.assertEqual(edges(zero_paths), edges(reference))
+                            self.assertEqual({row[4] for row in zero_paths}, {2.64})
+                            for row in zero_paths:
+                                self.assertTrue(any(not (cx - .2 < x < cx + 7.8 and cy - 7 < y < cy + 7)
+                                                    for x, y in (row[:2], row[2:4])))
+                            print(f"Signed Cura rounded seam {machine}: native unpainted 0% boundary transition "
+                                  f"unchanged by paint ({observed[True, 0][0]:.3f} mm in witness)")
+                        else:
+                            self.assertLess(observed[True, 0][0], .01)
+                        self.assertGreater(observed[True, 80][0], 1.6 * plain)
+                        self.assertGreater(observed[True, 100][0], 1.1 * observed[True, 80][0])
+                        self.assertAlmostEqual(observed[False, 80][0], observed[True, 80][0], delta=.5)
+                        for _, untouched in observed.values():
+                            self.assertAlmostEqual(untouched, outside, delta=.5)
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_seam_cutters_and_infill_reopen_in_private_library(self):

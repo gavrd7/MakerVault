@@ -64,7 +64,8 @@ def prepare_cura_volumes(raw, printable_ids, bed, *, brush_mode=None):
     wire = {}
     if cutters:
         if brush_mode is not None:
-            base_shapes_only = bool(regions) or brush_mode != "seam" or bed.get("rounded_seam_cutters") is not True
+            capability = "rounded_seam_cutters_infill" if regions else "rounded_seam_cutters"
+            base_shapes_only = brush_mode != "seam" or bed.get(capability) is not True
         else:
             base_shapes_only = regions and bed.get("rounded_cutters_infill") is not True
         shapes = CURA_BASE_CUTTER_SHAPES if base_shapes_only else bed.get(

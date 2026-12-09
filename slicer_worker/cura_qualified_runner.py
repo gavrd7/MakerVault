@@ -277,8 +277,9 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             unpainted = _placed_brush is None and _placed_model_brushes is None
             wide_cutter_budget = (
                 (unpainted and (not has_infill_modifier or plate.rounded_cutters_infill_qualified))
-                or (seam_cutters and brush_mode == "seam" and not has_infill_modifier
-                    and plate.rounded_seam_cutters_qualified)
+                or (seam_cutters and brush_mode == "seam"
+                    and (plate.rounded_seam_cutters_infill_qualified if has_infill_modifier
+                         else plate.rounded_seam_cutters_qualified))
             )
             for index, raw in enumerate(raw_volumes, start=len(_placed_models)):
                 is_infill = has_infill_modifier and index == len(_placed_models) + len(raw_volumes) - 1

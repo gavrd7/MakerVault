@@ -144,6 +144,29 @@ class CuraPreviewApiTests(TestCase):
                 installer.return_value["bed"] = {k: v for k, v in bed.items() if k != key}
                 self.assertEqual(self.client.post(endpoint, identity, content_type="application/json").status_code, 422)
 
+    @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1"})
+    @patch("core.slicer_cura_preview_api.installer_request")
+    def test_placement_requires_all_prerequisites_for_rounded_seam_with_infill(self, installer):
+        from core.slicer_cura_preview_contract import CURA_NEGATIVE_CUTTER_SHAPES
+
+        self.client.force_login(self.admin)
+        identity = {key: SELECTION[key] for key in ("version", "machine")}
+        bed = {"size_mm": [235, 235], "height_mm": 250, "center_origin": False,
+               "negative_cutter_limit": 2, "negative_cutter_shapes": list(CURA_NEGATIVE_CUTTER_SHAPES),
+               "brush_modes": ["seam", "support"], "seam_cutters": True, "rounded_seam_cutters": True,
+               "infill_modifier": True, "rounded_cutters_infill": True, "seam_infill": True,
+               "seam_cutters_infill": True, "rounded_seam_cutters_infill": True}
+        installer.return_value = dict(identity, engine="cura", status="preview_only",
+                                      source_receipt_sha256="a" * 64, bed=bed)
+        endpoint = self.endpoint + "placement/"
+        response = self.client.post(endpoint, identity, content_type="application/json")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIs(response.json()["bed"]["rounded_seam_cutters_infill"], True)
+        for key in ("rounded_seam_cutters", "rounded_cutters_infill", "seam_cutters_infill"):
+            with self.subTest(key=key):
+                installer.return_value["bed"] = {k: v for k, v in bed.items() if k != key}
+                self.assertEqual(self.client.post(endpoint, identity, content_type="application/json").status_code, 422)
+
     def plate_payload(self, *items):
         return dict(SELECTION, plate_objects=list(items))
 

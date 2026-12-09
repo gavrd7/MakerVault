@@ -126,11 +126,13 @@ class CuraPreviewTransportTests(unittest.TestCase):
         size = len(STL) * 2 + len(raw)
         selection, _, _ = preview._decode(json.dumps(mixed).encode(), size)
         self.assertEqual(selection["_cutters"], (raw,))
-        for change in (
-                {"infill": dict(mixed["infill"], model=cutter), "cutters": [WIRE["model"]]},
-                {"scope": preview.SEAM_MIXED_PLACED_SCOPE, "brush": {"uv": "YQ==", "png": "Yg=="}}):
-            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "oversized"):
-                preview._decode(json.dumps(dict(mixed, **change)).encode(), size + 2)
+        triple = dict(mixed, scope=preview.SEAM_MIXED_PLACED_SCOPE, brush=seam["brush"])
+        triple_selection, _, _ = preview._decode(json.dumps(triple).encode(), size + 2)
+        self.assertEqual(triple_selection["_cutters"], (raw,))
+        for request in (mixed, triple):
+            oversized_infill = dict(request, infill=dict(mixed["infill"], model=cutter), cutters=[WIRE["model"]])
+            with self.subTest(scope=request["scope"]), self.assertRaisesRegex(ValueError, "oversized"):
+                preview._decode(json.dumps(oversized_infill).encode(), size + 2)
         wire["cutters"] = [base64.b64encode(raw + b"x").decode("ascii")]
         with self.assertRaisesRegex(ValueError, "oversized"):
             preview._decode(json.dumps(wire).encode(), len(STL) + len(raw) + 1)
