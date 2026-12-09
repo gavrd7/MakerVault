@@ -1370,7 +1370,12 @@ Both options have also been exercised via this authenticated application
 route against the signed runtime.
 
 Portable projects preserve both signed selector paths as advisory data.
-Placement-only draft resume does not authenticate them and must not
-silently substitute the legacy nozzle. The browser's normal selector
-and signed draft revalidation are the next gate, and are not yet enabled.
-No printer submission or hardware qualification is granted.
+The normal Workbench offers only the verified nozzle options for the
+exact selected signed profile stack. Choosing an option carries both
+selectors through preview, saving and slicing; a changed source cannot
+silently fall back. Signed draft resume rechecks both resource hashes
+and the original receipt before enabling slicing. Selecting the default
+profile explicitly retains the older Cura feature paths. The new
+explicit options are qualified for one unpainted model per plate without
+modifiers or added supports. No printer submission or hardware
+qualification is granted.

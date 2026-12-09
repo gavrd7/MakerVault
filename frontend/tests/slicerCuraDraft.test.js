@@ -178,3 +178,20 @@ test("a signed variant draft cannot resume from bed-only admission and silently 
     bed: {tools: 1, size_mm: [235, 235], offline_queue_available: true}};
   assert.throws(() => resumeCuraDraftRecipe(signed, placement), /exact signed Cura nozzle profile/);
 });
+
+test("a signed nozzle draft resumes only after both resource digests are revalidated", () => {
+  const signed = {...saved, selection: {...selection, material_2: undefined,
+    variant_path: "variants/vendor/nozzle.inst.cfg", variant_quality_path: "quality/vendor/tool.inst.cfg"}};
+  signed.nozzle = {resource: signed.selection.variant_path, tool_quality_resource: signed.selection.variant_quality_path,
+    sha256: "b".repeat(64), tool_quality_sha256: "c".repeat(64), diameter_mm: .6};
+  const choice = {...signed.selection, nozzle: signed.nozzle};
+  const placement = {engine: "cura", preview_only: true, version: selection.version,
+    machine: selection.machine, source_receipt: receipt,
+    bed: {tools: 1, size_mm: [235, 235], offline_queue_available: true}};
+  assert.deepEqual(resumeCuraDraftRecipe(signed, {...placement, verifiedNozzleOptions: [choice]}).nozzle, signed.nozzle);
+  for (const changed of [{sha256: "d".repeat(64)}, {tool_quality_sha256: "d".repeat(64)}, {diameter_mm: .4}]) {
+    assert.throws(() => resumeCuraDraftRecipe(signed, {
+      ...placement, verifiedNozzleOptions: [{...choice, nozzle: {...signed.nozzle, ...changed}}],
+    }), /exact signed Cura nozzle profile/);
+  }
+});

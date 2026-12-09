@@ -1659,6 +1659,7 @@ export default function SlicerPrepareWorkspace({
         <small>Profiles are read-only during preview.</small></div></div>
       <div className="slicerProcessQuickSelect">
         <strong>Quality</strong><span>{curaPreviewMode.qualityLabel}</span>
+        {curaPreviewMode.nozzle && <><strong>Signed nozzle</strong><span>{curaPreviewMode.nozzle.diameter_mm} mm</span></>}
         <strong>{curaDual ? "T0 material" : "Material"}</strong><span>{curaPreviewMode.materialLabel}</span>
         {curaDual && <><strong>T1 material</strong><span>{curaPreviewMode.material2Label}</span></>}
         <small>Edits for other slicer engines do not apply here.</small>
@@ -3057,7 +3058,10 @@ export default function SlicerPrepareWorkspace({
         </p>}
       <div className="settingsActions">
         {curaPreviewMode && <p className="slicerActionStatus" role="status">
-          Cura {curaPreviewMode.version} · {curaPreviewMode.printer}. Preview only, using signed Cura profiles.
+          Cura {curaPreviewMode.version} · {curaPreviewMode.printer}{curaPreviewMode.nozzle &&
+            ` · signed ${curaPreviewMode.nozzle.diameter_mm} mm nozzle`}. Preview only, using signed Cura profiles.
+          {curaPreviewMode.nozzleBlocked &&
+            " This nozzle needs one unpainted model without modifiers or added supports. Choose the default profile to keep those edits."}
           <button type="button" className="secondary" disabled={busy} onClick={onExitCuraPreview}>Exit Cura preview</button>
         </p>}
         {curaDual && curaPreviewMode.towerWidth && <label className="slicerActionStatus">
@@ -3129,7 +3133,7 @@ export default function SlicerPrepareWorkspace({
         )}
         <div className="slicerSliceSplit">
           <button type="button" className="primary"
-            disabled={curaProjectPending || (curaPreviewMode ? !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
+            disabled={curaProjectPending || (curaPreviewMode ? curaPreviewMode.nozzleBlocked || !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
               : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending)}
             onClick={onSlice}>{curaPreviewMode && !curaPreviewMode.queueAvailable ? "Slice Cura preview" : "Slice"}</button>
           {!curaProjectPending && (!curaPreviewMode || curaPreviewMode.batchAvailable) && <button type="button" aria-label="More slicing options"

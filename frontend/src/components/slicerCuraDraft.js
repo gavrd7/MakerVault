@@ -1,3 +1,4 @@
+import {exactSavedCuraNozzle} from "./slicerCuraNozzle.js";
 import {curaSwatchKey} from "./slicerCuraColour.js";
 
 // Reapply routing only to the original instances on the exact signed recipe.
@@ -57,10 +58,9 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
 export function resumeCuraDraftRecipe(saved, result) {
   const selection = saved?.selection;
   const {bed} = result || {};
-  // The placement response authenticates the bed, not a saved nozzle pair.
-  // Until Workbench carries verified nozzle recipes, refuse to turn a
-  // signed nozzle draft into an implicit default-nozzle slice.
-  if (selection && ("variant_path" in selection || "variant_quality_path" in selection)) {
+  const variant = selection && ("variant_path" in selection || "variant_quality_path" in selection);
+  const nozzle = variant && exactSavedCuraNozzle(saved, result?.verifiedNozzleOptions || []);
+  if (variant && !nozzle) {
     throw new Error("This draft needs its exact signed Cura nozzle profile. Your edits are intact.");
   }
   if (!selection || !/^[a-f0-9]{64}$/.test(saved.receipt || "") ||
@@ -73,7 +73,7 @@ export function resumeCuraDraftRecipe(saved, result) {
     throw new Error("The exact signed Cura profiles for this draft are not available. Your edits are intact. Choose signed Cura profiles to continue.");
   }
   return {
-    ...selection, bed, sourceReceipt: saved.receipt, printerLabel: selection.machine,
+    ...selection, ...(nozzle ? {nozzle} : {}), bed, sourceReceipt: saved.receipt, printerLabel: selection.machine,
     qualityLabel: selection.quality, materialLabel: selection.material,
     material2Label: selection.material_2 || null,
   };

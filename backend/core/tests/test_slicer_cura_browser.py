@@ -73,6 +73,12 @@ class CuraLiveBrowserTests(LiveServerTestCase):
     def test_mobile(self):
         self.round_trip(mobile=True)
 
+    def test_desktop_signed_nozzle(self):
+        self.round_trip(mobile=False, nozzle=.4)
+
+    def test_mobile_signed_nozzle(self):
+        self.round_trip(mobile=True, nozzle=.6)
+
     def test_desktop_batch(self):
         self.round_trip(mobile=False, batch=True)
 
@@ -89,7 +95,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
         self.round_trip(mobile=False, painted=3)
 
     @patch.dict(os.environ, ENABLE)
-    def round_trip(self, *, mobile, batch=False, archive=False, painted=False):
+    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None):
         with TemporaryDirectory(prefix="mv-cura-browser-media-") as media, override_settings(MEDIA_ROOT=media, MEDIA_URL="/media/"):
             User = get_user_model()
             owner = User.objects.create_superuser(username="live-cura-owner")
@@ -97,6 +103,16 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             printer = Printer.objects.create(owner=owner, name="Live test printer", model="Ender-3")
             raw = (ROOT / "slicer_worker/fixtures/tetrahedron.stl").read_bytes()
             name = "tetrahedron.stl"
+            recipe = SELECTION
+            if nozzle is not None:
+                from scripts.check_cura_nozzle_variant import (
+                    QUALITY, MATERIAL, STOCK_VARIANT, STOCK_VARIANT_QUALITY, VARIANT, VARIANT_QUALITY, _cube_fixture,
+                )
+
+                variant, tool_quality = (STOCK_VARIANT, STOCK_VARIANT_QUALITY) if nozzle == .4 else (VARIANT, VARIANT_QUALITY)
+                recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
+                              variant_path=variant, variant_quality_path=tool_quality)
+                raw, name = _cube_fixture(), "nozzle-cube.stl"
             if painted:
                 from core.slicer_paint_assets import store_paint
                 from scripts.check_cura_brush_preview import _brush, _cube, _stl
@@ -110,6 +126,8 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                  "rotation_deg": 17, "scale_percent": 100, "color": "#77aa99"}
                 for x in ((-45, 0, 45) if painted == 3 else (-45, 45))
             ]
+            if nozzle is not None:
+                parts = [dict(parts[0], x_mm=38, y_mm=-34, rotation_deg=0)]
             intent = {}
             if painted:
                 left = {0: (4, 5, 10, 11), 1: (6, 7, 8, 9)}
@@ -130,7 +148,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             self.assertEqual(media_path.status_code, 200)
             self.assertEqual(b"".join(media_path.streaming_content), raw)
             scenario = "mobile" if mobile else "desktop"
-            if archive:
+            if nozzle is not None:
+                scenario += "-nozzle"
+            elif archive:
                 scenario += "-archive"
             elif painted:
                 scenario += "-mixed-seam" if painted == 3 else "-two-seam"
@@ -142,11 +162,12 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 receipt = os.environ["MAKERVAULT_CURA_CONTAINER_RECEIPT"]
                 transport = nullcontext((receipt, None, None))
             else:
-                transport = native_transport(SELECTION, manager_status=True)
+                transport = native_transport(recipe, manager_status=True)
             with transport as (receipt, _bed, native_output):
                 created = self.client.post(JOBS, {
-                    "engine": "cura", "printer_id": str(printer.pk), "cura_selection": SELECTION,
+                    "engine": "cura", "printer_id": str(printer.pk), "cura_selection": recipe,
                     "plate_objects": parts, "plate_label": "Workbench plate", **intent,
+                    **({"source_receipt": receipt} if nozzle is not None else {}),
                 }, content_type="application/json")
                 self.assertEqual(created.status_code, 201, created.content)
                 draft = created.json()["job"]["id"]
@@ -164,7 +185,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 with consumer:
                     status, log = run_browser({
                         "origin": self.live_server_url, "draftId": draft, "mobile": mobile, "batch": batch,
-                        "archive": archive,
+                        "archive": archive, "nozzle": nozzle, "recipe": recipe,
                         "expectedStl": base64.b64encode(raw).decode("ascii"),
                         "sessionCookie": settings.SESSION_COOKIE_NAME,
                         "cookies": {
@@ -242,7 +263,16 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 self.assertEqual(hashlib.sha256(downloaded).hexdigest(), job.output_asset.sha256)
                 self.assertIs(job.output_asset.metadata["printer_submission_verified"], False)
                 self.assertIn(b";MESH:input", downloaded)
-                self.assertIn(b";MESH:model_1", downloaded)
+                if nozzle is None:
+                    self.assertIn(b";MESH:model_1", downloaded)
+                else:
+                    from scripts.check_cura_prepared_nozzle import _native_witness
+                    self.assertNotIn(b";MESH:model_1", downloaded)
+                    self.assertEqual(job.settings["cura_offline"]["selection"], recipe)
+                    self.assertEqual(persisted.settings["cura_offline"]["selection"], recipe)
+                    self.assertEqual(job.output_asset.metadata["cura_nozzle"]["diameter_mm"], nozzle)
+                    self.assertEqual(job.output_asset.metadata["cura_nozzle"], persisted.settings["cura_offline"]["nozzle"])
+                    _native_witness(downloaded, nozzle, (155.5, 83.5))
                 if native_output is None:
                     self.assertTrue(downloaded.lstrip().startswith(b"; thumbnail begin"))
                     prefix = downloaded[:downloaded.index(b";FLAVOR:Marlin")]

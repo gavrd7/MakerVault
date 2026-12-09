@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useRef, useState} from "react";
 import {apiFetch} from "../api";
+import {checkedCuraNozzleOptions, curaNozzleFields, curaNozzleOptionsPath, curaNozzleRequest} from "./slicerCuraNozzle";
 import {chooseCuraVersion, retainCuraMachineProfiles} from "./curaVersionSelection";
 
 const BASE = "/api/printing/slicer/official-cura-profiles/";
@@ -30,6 +31,13 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
   const [material, setMaterial] = useState(null);
   const [material2, setMaterial2] = useState(null);
   const [previewBusy, setPreviewBusy] = useState(false);
+  const [nozzleOptions, setNozzleOptions] = useState(null);
+  const [nozzleChoice, setNozzleChoice] = useState(null);
+  const [nozzleLookup, setNozzleLookup] = useState(null);
+  const machineId = selected?.definition_id;
+  const qualityPath = quality?.resource_path;
+  const materialPath = material?.resource_path;
+  const nozzleKey = JSON.stringify([version, machineId, qualityPath, materialPath]);
   const previewRequest = useRef(null);
   const searchGeneration = useRef(0);
   const searchRequest = useRef(null);
@@ -39,7 +47,47 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
   const profilesChosen = previewAllowed && (selected?.native_extruder_trains === 1 || dual)
     && selected?.version === version && quality?.version === version && material?.version === version
     && (!dual || material2?.version === version);
-  const canPreview = profilesChosen && !dual && onPreview && previewSource?.id;
+  const currentOptions = nozzleOptions?.key === nozzleKey ? nozzleOptions.choices : [];
+  const selectedNozzlePath = nozzleChoice?.key === nozzleKey ? nozzleChoice.path : "";
+  const chosenNozzle = currentOptions.find(item => item.variant_path === selectedNozzlePath);
+  const nozzleUnavailable = !!selectedNozzlePath && !chosenNozzle;
+  const canPreview = profilesChosen && !dual && !selectedNozzlePath && onPreview && previewSource?.id;
+
+  useEffect(() => {
+    setNozzleLookup(null);
+    setNozzleChoice(null);
+  }, [open, nozzleKey]);
+
+
+  useEffect(() => {
+    setNozzleOptions(null);
+    if (!open || !profilesChosen || dual || inventoryBusy || !onConfigurePlate ||
+        nozzleLookup?.key !== nozzleKey) return undefined;
+    const controller = new AbortController();
+    const identity = {version, machine: machineId};
+    const recipe = {...identity, quality: qualityPath, material: materialPath};
+    apiFetch("/api/printing/slicer/cura-preview/placement/", {
+      method: "POST", signal: controller.signal, body: identity,
+    }).then(async placement => {
+      const receipt = placement.source_receipt;
+      if (controller.signal.aborted) return;
+      if (placement.engine !== "cura" || placement.preview_only !== true ||
+          placement.version !== version || placement.machine !== machineId ||
+          !/^[a-f0-9]{64}$/.test(receipt || "") || placement.bed?.offline_queue_available !== true) {
+        throw new Error("Cura nozzle options need the exact installed source.");
+      }
+      const result = await apiFetch(curaNozzleOptionsPath, {
+        method: "POST", signal: controller.signal, body: curaNozzleRequest(recipe, receipt),
+      });
+      if (!controller.signal.aborted) {
+        setNozzleOptions({key: nozzleKey, receipt, choices: checkedCuraNozzleOptions(result, recipe, receipt)});
+      }
+    }).catch(() => {
+      // Optional signed variants must not break the legacy profile recipe.
+      if (!controller.signal.aborted) setNozzleOptions({key: nozzleKey, choices: [], failed: true});
+    });
+    return () => controller.abort();
+  }, [open, profilesChosen, dual, inventoryBusy, !!onConfigurePlate, nozzleLookup, nozzleKey]);
 
   useEffect(() => {
     if (!previewAllowed) previewRequest.current?.abort();
@@ -147,7 +195,8 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
   }, [version]);
 
   async function showPreview(preparePlate = false) {
-    if (!(preparePlate ? profilesChosen && onConfigurePlate : canPreview) || busy || previewRequest.current) return;
+    if (!(preparePlate ? profilesChosen && onConfigurePlate && !nozzleUnavailable : canPreview) ||
+        busy || previewRequest.current) return;
     const controller = new AbortController();
     previewRequest.current = controller;
     setPreviewBusy(true);
@@ -167,8 +216,12 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
             || !Array.isArray(result.bed?.size_mm) || result.bed.size_mm.length !== 2) {
           throw new Error("Could not verify Cura’s build volume.");
         }
+        if (chosenNozzle && (result.source_receipt !== nozzleOptions.receipt || result.bed.offline_queue_available !== true)) {
+          throw new Error("The signed Cura nozzle source changed. Choose the profiles again.");
+        }
         if (!controller.signal.aborted) onConfigurePlate({
-          ...selection, bed: result.bed, sourceReceipt: result.source_receipt, printerLabel: selected.name,
+          ...selection, ...(chosenNozzle ? {...curaNozzleFields(chosenNozzle), nozzle: chosenNozzle.nozzle} : {}),
+          bed: result.bed, sourceReceipt: result.source_receipt, printerLabel: selected.name,
           qualityLabel: quality.name || quality.resource_path,
           materialLabel: material.name || material.resource_path,
           material2Label: dual ? material2.name || material2.resource_path : null,
@@ -284,7 +337,27 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
             disabled={busy || previewBusy || material2?.resource_path === material.resource_path}
             onClick={() => setMaterial2(material)}>Use T0 material profile for T1</button>}
         </div>}
-        {onConfigurePlate && <button type="button" disabled={!profilesChosen || busy || previewBusy}
+        {profilesChosen && !dual && onConfigurePlate && <div>
+          <button type="button" className="secondary" disabled={busy || previewBusy}
+            onClick={() => setNozzleLookup({key: nozzleKey})}>Find signed Cura nozzles</button>
+          {nozzleLookup?.key === nozzleKey && (nozzleOptions?.key !== nozzleKey
+            ? <small role="status"> Checking the installed signed profiles…</small>
+            : !currentOptions.length && <small role="status">{nozzleOptions.failed
+              ? " Could not verify nozzle options. The existing default profile is still available."
+              : " No other signed nozzle options are qualified for these profiles."}</small>)}
+        </div>}
+        {(currentOptions.length > 0 || nozzleUnavailable) && <label>Signed Cura nozzle
+          <select value={selectedNozzlePath} disabled={busy || previewBusy}
+            onChange={event => setNozzleChoice({key: nozzleKey, path: event.target.value})}>
+            <option value="">Use the existing default nozzle profile</option>
+            {nozzleUnavailable && <option value={selectedNozzlePath} disabled>Selected nozzle is no longer verified</option>}
+            {currentOptions.map(option => <option key={option.variant_path} value={option.variant_path}>
+              {option.nozzle.diameter_mm} mm
+            </option>)}
+          </select>
+        </label>}
+        {chosenNozzle && <small>Use the prepared plate to preview or slice with this nozzle.</small>}
+        {onConfigurePlate && <button type="button" disabled={!profilesChosen || nozzleUnavailable || busy || previewBusy}
           onClick={() => showPreview(true)}>Use Cura for prepared plate</button>}
         {!dual && <button type="button" className="secondary" disabled={!canPreview || busy || previewBusy}
           onClick={() => showPreview(false)}>

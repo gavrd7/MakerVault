@@ -47,7 +47,7 @@ const gcodeReport = {cura_offline: true, preview: sample, analysis: {slicer_prev
 const engine = {key: "cura", label: "UltiMaker Cura", available: false};
 const approved = {version, status: "baseline_qualified", candidate_only: true, source_receipt_sha256: receipt};
 
-async function workbenchFlow(page, origin, live = false, batch = false, archive = false) {
+async function workbenchFlow(page, origin, live = false, batch = false, archive = false, selectedNozzle = null, recipe = selection) {
   await page.goto(origin + "/tests/browser/cura-workbench.html");
   await page.getByText(/Cura plate loaded/).waitFor();
   assert.equal(await page.getByRole("button", {name: "Slice", exact: true}).isDisabled(), true);
@@ -67,17 +67,22 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     await search(machine);
     await page.getByRole("button", {name: live ? "Creality Ender-3 / Ender-3 v2 · Creality3D" : "Ender-3 · Creality"}).click();
     await page.getByLabel("Profile category").selectOption("instances");
-    await search(quality);
+    await search(recipe.quality);
     const pick = (resource, name) => (live
       ? page.locator("li").filter({has: page.getByText(resource, {exact: true})})
       : page).getByRole("button", {name}).click();
-    await pick(quality, "Use as preview quality");
+    await pick(recipe.quality, "Use as preview quality");
     await page.getByLabel("Profile category").selectOption("materials");
-    await search(material);
-    await pick(material, "Use as preview material");
+    await search(recipe.material);
+    await pick(recipe.material, "Use as preview material");
+    if (selectedNozzle !== null) {
+      await page.getByRole("button", {name: "Find signed Cura nozzles", exact: true}).click();
+      await page.getByLabel("Signed Cura nozzle").selectOption({label: `${selectedNozzle} mm`});
+    }
     await page.getByRole("button", {name: "Use Cura for prepared plate"}).click();
   };
   await configure();
+  if (selectedNozzle !== null) await page.getByText(new RegExp(`signed ${selectedNozzle} mm nozzle`)).waitFor();
   if (batch) {
     const project = page.getByRole("group", {name: "Project build plates"});
     await project.getByRole("button", {name: "Add build plate"}).click();
@@ -141,6 +146,7 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
   }
   await resume.click();
   await page.getByText("Saved signed Cura profiles restored. Review the plate before slicing.", {exact: true}).first().waitFor();
+  if (selectedNozzle !== null) await page.getByText(new RegExp(`signed ${selectedNozzle} mm nozzle`)).waitFor();
   await page.getByRole("button", {name: "Slice", exact: true}).click();
   await page.getByRole("heading", {name: "Sliced G-code preview"}).waitFor({timeout: live ? 90_000 : 18_000});
   await page.getByText(/Saved Cura slice for inspection/).waitFor();
@@ -200,6 +206,10 @@ async function exercise(browser, origin, viewport, mobile) {
           items, total: 1, next_page: null});
       }
       if (p === "/api/printing/slicer/official-cura-artwork/") return route.fulfill({status: 404, json: {}});
+      if (p === "/api/printing/slicer/cura-preview/nozzles/" && method === "POST") {
+        const {source_receipt, ...recipe} = request.postDataJSON();
+        return json({engine: "cura", preview_only: true, source_receipt, selection: recipe, nozzle_options: []});
+      }
       if (p === "/api/printing/slicer/cura-preview/placement/" && method === "POST") {
         posts.push([p, request.postDataJSON()]);
         return json({engine: "cura", machine, version, preview_only: true, source_receipt: receipt,
@@ -326,14 +336,14 @@ async function exerciseLive(browser, origin, mobile) {
         return route.fulfill({response});
       }
       if (route.request().method() === "POST" && /^\/api\/printing\//.test(url.pathname)
-          && !/^\/api\/printing\/slicer\/(projects\/(?:export-cura|import)\/|paint-assets\/|cura-preview\/placement\/|jobs\/(?:[^/]+\/start\/)?)$/.test(url.pathname)) {
+          && !/^\/api\/printing\/slicer\/(projects\/(?:export-cura|import)\/|paint-assets\/|cura-preview\/(?:placement|nozzles)\/|jobs\/(?:[^/]+\/start\/)?)$/.test(url.pathname)) {
         attemptedPrinterRoutes.push(url.pathname);
         return route.abort();
       }
       return route.continue();
     });
     try {
-      await workbenchFlow(page, origin, true, live.batch, live.archive);
+      await workbenchFlow(page, origin, true, live.batch, live.archive, live.nozzle ?? null, live.recipe || selection);
     } catch (error) {
       console.error("Live Workbench alerts:", await page.getByRole("alert").allTextContents());
       console.error("Rejected API requests:", rejected);

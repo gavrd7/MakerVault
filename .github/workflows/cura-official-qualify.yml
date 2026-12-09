@@ -957,7 +957,7 @@ jobs:
           timeout --kill-after=30s 1500s bash scripts/check_cura_container_staging.sh /tmp/mv-cura/cura-versions \
             2>&1 | tee /tmp/mv-cura/native-cura-container-staging.txt
           ! grep -Eq "opt-in (matched Cura container|signed Cura browser) test" /tmp/mv-cura/native-cura-container-staging.txt
-          for scenario in desktop mobile desktop-archive mobile-mixed-seam; do
+          for scenario in desktop mobile desktop-nozzle mobile-nozzle desktop-archive mobile-mixed-seam; do
             grep -Fxq "Verified signed Cura browser scenario: $scenario" /tmp/mv-cura/native-cura-container-staging.txt
           done
       - name: Publish metadata-only qualification report

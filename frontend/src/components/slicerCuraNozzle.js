@@ -1,0 +1,50 @@
+const OPTION_KEYS = ["variant_path", "variant_quality_path"];
+const SOURCE_KEYS = ["resource", "tool_quality_resource", "sha256", "tool_quality_sha256", "diameter_mm"];
+const PROFILE_KEYS = ["version", "machine", "quality", "material"];
+const SHA = /^[a-f0-9]{64}$/;
+
+export const curaNozzleOptionsPath = "/api/printing/slicer/cura-preview/nozzles/";
+
+export function curaNozzleFields(recipe) {
+  const has = OPTION_KEYS.some(key => recipe?.[key] != null);
+  if (!has) return {};
+  if (!OPTION_KEYS.every(key => typeof recipe[key] === "string" && recipe[key].length > 0)) {
+    throw new Error("Both signed Cura nozzle selectors are required.");
+  }
+  return Object.fromEntries(OPTION_KEYS.map(key => [key, recipe[key]]));
+}
+
+export function sameCuraNozzle(a, b) {
+  return !!a && !!b && Number.isFinite(a.diameter_mm) &&
+    SHA.test(a.sha256 || "") && SHA.test(a.tool_quality_sha256 || "") &&
+    SOURCE_KEYS.every(key => a[key] === b[key]);
+}
+
+export function curaNozzleRequest(recipe, sourceReceipt) {
+  return {...Object.fromEntries(PROFILE_KEYS.map(key => [key, recipe[key]])), source_receipt: sourceReceipt};
+}
+
+export function checkedCuraNozzleOptions(reply, recipe, receipt) {
+  if (!SHA.test(receipt || "") || reply?.engine !== "cura" || reply.preview_only !== true ||
+      reply.source_receipt !== receipt || !PROFILE_KEYS.every(key => reply.selection?.[key] === recipe[key]) ||
+      !Array.isArray(reply.nozzle_options) || reply.nozzle_options.length > 16) {
+    throw new Error("The signed Cura nozzle list no longer matches the selected profiles.");
+  }
+  const seen = new Set();
+  for (const value of reply.nozzle_options) {
+    if (!value || !OPTION_KEYS.every(key => typeof value[key] === "string" && value[key].length > 0) ||
+        value.nozzle?.resource !== value.variant_path ||
+        value.nozzle?.tool_quality_resource !== value.variant_quality_path ||
+        !sameCuraNozzle(value.nozzle, value.nozzle) || value.nozzle.diameter_mm < .1 ||
+        value.nozzle.diameter_mm > 2 || seen.has(value.variant_path)) {
+      throw new Error("The signed Cura nozzle list is invalid.");
+    }
+    seen.add(value.variant_path);
+  }
+  return reply.nozzle_options;
+}
+
+export function exactSavedCuraNozzle(saved, options) {
+  return options.find(item => OPTION_KEYS.every(key => item[key] === saved.selection[key]) &&
+    sameCuraNozzle(item.nozzle, saved.nozzle))?.nozzle;
+}
