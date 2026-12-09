@@ -930,7 +930,7 @@ jobs:
             test_count: 9
           - suite: workbench-motion
             test_tag: signed_cura_workbench_motion
-            test_count: 13
+            test_count: 14
     env:
       CURA_VERSION: '5.14.0'
       TRUSTED_FINGERPRINT: '1889EAED2DB93BF7DFFB3CA6C1A1B91069C4AF59'
@@ -1203,6 +1203,8 @@ jobs:
             core.tests.test_slicer_cura_jobs --tag "$CURA_TEST_TAG" --verbosity 2 \
             2>&1 | tee /tmp/mv-cura/native-cura-workbench-controls.txt
           grep -q "^Ran ${CURA_TEST_COUNT} tests " /tmp/mv-cura/native-cura-workbench-controls.txt
+          # A matching count must also mean all cases passed without skips.
+          grep -qx 'OK' /tmp/mv-cura/native-cura-workbench-controls.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-workbench-controls.txt
       - name: Publish signed application qualification logs
         if: ${{ always() }}

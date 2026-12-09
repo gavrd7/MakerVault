@@ -1,11 +1,18 @@
 # Cura native integration — design and merge gates
 
-**Current status:** draft and opt-in. Isolated tests exercise officially signed
-Cura runtimes, Engine Manager lifecycle and owner-bound offline slices with
-private Library reopen. This does not complete feature parity, matched
-container staging or firmware qualification. Cura printer upload and start
-remain blocked. The dated sections below describe earlier design passes;
-their initial blockers are not the current status.
+**Current status:** draft and opt-in. Signed software tests cover Engine
+Manager lifecycle, representative cross-brand profile selection and native
+slicing, the shared desktop/mobile Workbench, and owner-bound SliceJobs
+with private Library reopen. Matched-container tests exercise the queue
+and browser separately from the signed lifecycle suite. The sections below
+identify exact supported scopes and native limits; older entries describe
+earlier design passes, not the current blocker list.
+
+**Not qualified for hardware:** Cura printer upload and start remain blocked.
+The verified 5.14.0 store has a K1 Max profile, not a separate K1 or K2
+profile. Do not substitute the K1 Max. Before review, check the qualification
+results for the exact draft head and distinguish software validation from
+firmware and physical printer approval.
 
 ### Edited STL plates use the shared Workbench
 
