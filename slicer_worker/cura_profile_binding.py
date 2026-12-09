@@ -39,6 +39,19 @@ _PROCESS = {
 }
 
 
+# An operator-only native witness, not a manufactured printer compatibility
+# list. Keep the exact resource identities together until the broader Cura
+# quality/variant/material stack and precedence are independently qualified.
+_NOZZLE_WITNESS = {
+    ("5.14.0", "creality_ender3"): (
+        "variants/creality/creality_ender3_0.6.inst.cfg",
+        "quality/creality/base/base_global_standard.inst.cfg",
+        "quality/creality/base/base_0.6_PLA_standard.inst.cfg",
+        "materials/generic_pla_175.xml.fdm_material",
+    ),
+}
+
+
 @dataclass(frozen=True)
 class CuraProfileBinding:
     settings: dict
@@ -178,8 +191,40 @@ def _process_literal(key, value, kind, *, neutral_shrinkage):
     return _literal(value, kind)
 
 
+def _bind_nozzle_witness(resources, index, version, machine_id, trains, definitions,
+                         quality_path, quality, material_paths, variant_path, variant_quality_path):
+    expected = _NOZZLE_WITNESS.get((version, machine_id))
+    selected = (variant_path, quality_path, variant_quality_path,
+                material_paths.get(0) if isinstance(material_paths, dict) else None)
+    if expected is None or selected != expected or set(trains) != {"0"}:
+        raise WorkerError("This Cura nozzle, material and process combination is not qualified.")
+    variant = parse_instance(_read_signed(resources, index, variant_path, 256 * 1024))
+    tool_quality = parse_instance(_read_signed(resources, index, variant_quality_path, 256 * 1024))
+    if (variant["type"] != "variant" or variant["definition"] != machine_id
+            or variant["metadata"].get("hardware_type") != "nozzle"
+            or set(variant["values"]) != {"machine_nozzle_size"}
+            or tool_quality["type"] != "quality" or tool_quality["definition"] != quality["definition"]
+            or tool_quality["metadata"].get("variant") != variant["name"]
+            or tool_quality["metadata"].get("material") != "generic_pla"
+            or tool_quality["metadata"].get("quality_type") != quality["metadata"].get("quality_type")
+            or quality["metadata"].get("global_quality", "").lower() != "true"
+            or tool_quality["values"]):
+        raise WorkerError("The signed Cura nozzle or quality needs unsupported setting precedence.")
+    diameter = _profile_number(_literal(variant["values"]["machine_nozzle_size"], "float"), .1, 2)
+    train = _lineage(resources, index, trains["0"], train=True)
+    expressions = _effective_properties(definitions, train, _SHELL_WIDTH_ALIASES)
+    if (expressions != _SHELL_WIDTH_ALIASES
+            or not quality["values"].keys().isdisjoint((*_SHELL_WIDTH_ALIASES, "machine_nozzle_size"))):
+        raise WorkerError("The selected Cura nozzle needs unqualified shell width expressions.")
+    return (
+        {"machine_nozzle_size": diameter, **dict.fromkeys(_SHELL_WIDTH_LEAVES, diameter)},
+        {"resource": variant_path, "sha256": index[variant_path], "diameter_mm": diameter,
+         "tool_quality_resource": variant_quality_path, "tool_quality_sha256": index[variant_quality_path]},
+    )
+
+
 def _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
-          preserve_placement):
+          preserve_placement, variant_path, variant_quality_path):
     root = Path(runtime)
     resources = root / "resources"
     index = read_cura_resource_manifest(root, version)
@@ -195,6 +240,7 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
         raise WorkerError("Profile-bound Cura fixture requires the exact native tool topology.")
     settings, tools, sources = {}, {}, {"machine": machine_id, "quality": None, "materials": {}}
     quality_has_width_override = False
+    quality = None
     if quality_path is not None:
         if not isinstance(quality_path, str) or not quality_path.startswith("quality/"):
             raise WorkerError("Select an official Cura quality for this printer.")
@@ -263,6 +309,13 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
             beds.add(_profile_number(values["material_bed_temperature"], 0, 150))
         sources["materials"][tool] = {"resource": material_path, "sha256": index[material_path],
                                        "exact_machine_match": material.exact_machine_match}
+    if variant_path is not None or variant_quality_path is not None:
+        nozzle_settings, nozzle_source = _bind_nozzle_witness(
+            resources, index, version, machine_id, trains, definitions, quality_path, quality,
+            material_paths, variant_path, variant_quality_path,
+        )
+        tools[0].update(nozzle_settings)
+        sources["nozzle"] = nozzle_source
     if len(beds) > 1:
         raise WorkerError("Selected Cura materials disagree on the one shared bed temperature.")
     if beds:
@@ -278,10 +331,11 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
 
 
 def bind_signed_cura_profiles(runtime, version, machine_id, extruder_count, *,
-                              quality_path=None, material_paths=None, preserve_placement=False):
+                              quality_path=None, material_paths=None, preserve_placement=False,
+                              variant_path=None, variant_quality_path=None):
     """Resolve the selected official assets, never fetch or accept preset bytes."""
     try:
         return _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
-                     preserve_placement)
+                     preserve_placement, variant_path, variant_quality_path)
     except (CuraDefinitionError, OSError) as exc:
         raise WorkerError("Selected Cura profile cannot be resolved from the signed release.") from exc

@@ -1284,3 +1284,26 @@ and multi-model brushes. The test applies only to the exact named
 profiles and does not qualify those other combinations, other nozzle
 variants, or sending G-code to a printer. K1 Max is not a substitute for
 K1 or K2.
+
+#### Signed non-default nozzle: offline shell evidence
+
+The isolated signed Cura 5.14.0 worker accepts an operator-only Ender-3
+witness for the native 0.6 mm nozzle resource, the matching 0.6 mm PLA
+tool quality, the independent Standard global process, and generic
+1.75 mm PLA. The tool quality contributes compatibility metadata, not
+unreviewed overrides. The bounded runner reads signed resource hashes
+and binds the exact nozzle diameter and its established shell aliases
+to T0; it does not set a nozzle from a user's free-form number.
+
+In a real CuraEngine pair, the 20 mm cube's exterior centreline spans
+changed from 19.60 mm on the stock 0.4 mm default to 19.40 mm on the
+selected 0.6 mm nozzle in both axes. Model deposition used 0.20 mm
+layers with the same signed PLA startup targets. The candidate report
+binds both runs to the same source receipt, plus the exact nozzle and
+quality hashes. Wrong or incomplete selectors, arbitrary layer overrides
+and preview transport attempts fail before a slice is admitted.
+
+This probes shell geometry only. Skin, sparse infill, support, adhesion
+and other nozzle-dependent settings still need native evidence before
+new nozzle selection is enabled through Workbench or SliceJobs. This is
+not printer submission or hardware qualification.

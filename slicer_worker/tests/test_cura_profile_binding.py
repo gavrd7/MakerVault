@@ -134,6 +134,65 @@ top_bottom_thickness = =layer_height*5
             with self.subTest(value=value), self.assertRaises(WorkerError):
                 _checked_literal("wall_line_width_0", value)
 
+    def test_nozzle_variant_requires_verified_literal_and_matching_tool_quality(self):
+        variant = "variants/model_0.6.inst.cfg"
+        tool_quality = "quality/test/model_0.6_PLA_super.inst.cfg"
+        q = self.root / "resources" / QUALITY
+        q.write_text(q.read_text().replace("type = quality", "type = quality\nquality_type = super"))
+        alias = {"line_width": "machine_nozzle_size", "wall_line_width": "line_width",
+                 "wall_line_width_0": "wall_line_width", "wall_line_width_x": "wall_line_width"}
+        self.write("definitions/fdmprinter.def.json", {
+            "version": 2, "name": "Base",
+            "settings": {**NATIVE, **{k: {"value": v} for k, v in alias.items()}},
+        })
+        variant_contents = """[general]
+definition = model
+name = 0.6mm Nozzle
+[metadata]
+hardware_type = nozzle
+type = variant
+[values]
+machine_nozzle_size = 0.6
+"""
+        variant_file = self.write(variant, variant_contents)
+        tool_contents = """[general]
+definition = model
+name = Super
+[metadata]
+type = quality
+quality_type = super
+variant = 0.6mm Nozzle
+material = generic_pla
+[values]
+"""
+        tool_file = self.write(tool_quality, tool_contents)
+        self.seal()
+        selectors = {"variant_path": variant, "variant_quality_path": tool_quality}
+        with self.assertRaisesRegex(WorkerError, "not qualified"):
+            self.bind(**selectors)
+        with patch.dict("slicer_worker.cura_profile_binding._NOZZLE_WITNESS",
+                        {("5.14.0", "model"): (variant, QUALITY, tool_quality, MATERIAL)}):
+            result = self.bind(**selectors)
+            self.assertEqual({k: result.tools[0][k] for k in
+                              ("machine_nozzle_size", "wall_line_width_0", "wall_line_width_x")},
+                             {"machine_nozzle_size": .6, "wall_line_width_0": .6, "wall_line_width_x": .6})
+            self.assertEqual(result.sources["nozzle"]["sha256"],
+                             hashlib.sha256(variant_file.read_bytes()).hexdigest())
+            variant_file.write_text(variant_contents.replace("0.6\n", "0.8\n"))
+            with self.assertRaisesRegex(WorkerError, "digest"):
+                self.bind(**selectors)
+            variant_file.write_text(variant_contents)
+            for text in (tool_contents.replace("super", "normal"),
+                         tool_contents.replace("generic_pla", "generic_abs"),
+                         tool_contents + "wall_line_width = 0.5\n"):
+                tool_file.write_text(text)
+                self.seal()
+                with self.assertRaisesRegex(WorkerError, "unsupported setting precedence"):
+                    self.bind(**selectors)
+        for width in ("0.6", True, 0, 3, float("nan")):
+            with self.subTest(width=width), self.assertRaises(WorkerError):
+                _checked_literal("machine_nozzle_size", width)
+
     def test_rejects_tampering_and_wrong_asset_path(self):
         with self.assertRaises(WorkerError):
             self.bind(quality_path="quality/../" + QUALITY)

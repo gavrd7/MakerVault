@@ -17,6 +17,8 @@ def _hold_runtime_lease(run):
     def leased(store_root, version, *args, **kwargs):
         owner = None
         if kwargs.get("_preview_receipt") is not None:
+            if kwargs.get("variant_path") is not None or kwargs.get("variant_quality_path") is not None:
+                raise WorkerError("The Cura nozzle witness is not admitted in preview requests.")
             from .combined_service import INSTALLER_UID
             owner = INSTALLER_UID
         with cura_runtime_lease(store_root, version, owner_uid=owner) as fd:
@@ -35,7 +37,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                adaptive_variation=None, adhesion=None,
                                prime_tower=None, prime_tower_xy=None,
                                timeout_seconds=300, quality_path=None,
-                               material_paths=None, _preview_receipt=None, _placed_models=None, _placed_tools=None,
+                               material_paths=None, variant_path=None, variant_quality_path=None,
+                               _preview_receipt=None, _placed_models=None, _placed_tools=None,
                                _placed_tower=None, _placed_cutters=(), _placed_infill=None, _placed_brush=None, _placed_colour=False,
                                _expected_infill_brush=None, _placed_model_brushes=None,
                                _expanded_model_brushes=False, _runtime_lease_fd=None):
@@ -53,13 +56,23 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     if (record["candidate_only"] is not True
             or record["status"] != "baseline_qualified"):
         raise WorkerError("Cura release has no offline candidate approval.")
+    nozzle_witness = variant_path is not None or variant_quality_path is not None
+    if nozzle_witness and (_placed_models is not None
+                           or any(option is not None for option in (
+                               layer_height, infill_density, wall_count, supports, mesh_settings,
+                               tool_temperatures, tool_retractions, fuzzy_skin, adaptive_layers,
+                               adaptive_variation, adhesion, prime_tower, prime_tower_xy, _placed_tower,
+                               _placed_infill, _placed_brush, _placed_model_brushes,
+                           )) or _placed_cutters or _placed_colour or extra_models):
+        raise WorkerError("The Cura nozzle witness supports only an offline, unedited one-model fixture.")
     profile_binding = None
-    if quality_path is not None or material_paths is not None:
+    if quality_path is not None or material_paths is not None or nozzle_witness:
         from .cura_profile_binding import bind_signed_cura_profiles
         profile_binding = bind_signed_cura_profiles(
             runtime, version, machine_id, extruder_count,
             quality_path=quality_path, material_paths=material_paths,
             preserve_placement=_placed_models is not None,
+            **({"variant_path": variant_path, "variant_quality_path": variant_quality_path} if nozzle_witness else {}),
         )
     if layer_height is None:
         layer_height = profile_binding.settings.get("layer_height") if profile_binding else None

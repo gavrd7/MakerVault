@@ -43,7 +43,7 @@ _SIMPLE_SETTINGS = frozenset({
     "magic_fuzzy_skin_enabled", "adaptive_layer_height_enabled",
     "adaptive_layer_height_variation", "prime_tower_enable",
     "prime_tower_position_x", "prime_tower_position_y",
-    "wall_line_width_0", "wall_line_width_x",
+    "wall_line_width_0", "wall_line_width_x", "machine_nozzle_size",
 })
 # CuraEngine CLI supports a mesh-specific -s context after -l.
 # These native geometry roles are exploratory until real cutter and support
@@ -54,9 +54,9 @@ _MESH_FLAGS = frozenset({"cutting_mesh", "infill_mesh", "anti_overhang_mesh", "s
 def _checked_literal(key, value):
     if not isinstance(key, str) or key not in _SIMPLE_SETTINGS or not _SETTING.fullmatch(key):
         raise WorkerError("Unsupported Cura offline setting.")
-    if key in ("wall_line_width_0", "wall_line_width_x") and (
+    if key in ("wall_line_width_0", "wall_line_width_x", "machine_nozzle_size") and (
             type(value) not in (int, float) or not math.isfinite(value) or not .1 <= value <= 2):
-        raise WorkerError("Cura shell width is outside the reviewed literal bounds.")
+        raise WorkerError("Cura nozzle or shell width is outside the reviewed literal bounds.")
     if type(value) is bool:
         literal = "true" if value else "false"
     elif type(value) in (int, float) and math.isfinite(value):

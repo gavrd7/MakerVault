@@ -277,6 +277,16 @@ jobs:
           timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
             scripts/check_cura_native_profiles.py --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-profile-matrix.json
+      - name: Measure signed Cura stock and non-default nozzle shell geometry
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_nozzle_variant.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-nozzle-variant.json
       - name: Audit signed Cura firmware startup, toolpaths and shutdown (no printer traffic)
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
@@ -937,6 +947,7 @@ jobs:
             /tmp/mv-cura/native-cura-multimodel-preview.json
             /tmp/mv-cura/native-cura-firmware-evidence.json
             /tmp/mv-cura/native-cura-profile-matrix.json
+            /tmp/mv-cura/native-cura-nozzle-variant.json
             /tmp/mv-cura/native-cura-library-tests.txt
             /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
             /tmp/mv-cura/native-cura-artwork-tests.txt
