@@ -367,11 +367,14 @@ def cura_offline_command(binary, workdir, resource_root, *,
         keys = overrides.keys()
         density_keys = {"infill_pattern", "infill_sparse_density", "infill_line_distance"}
         fuzzy_keys = keys & CURA_OBJECT_EXTERNAL_FUZZY.keys()
-        if not keys.isdisjoint({"wall_line_count", "support_enable", *density_keys, *fuzzy_keys}):
+        shell_keys = keys & {"top_layers", "bottom_layers", "initial_bottom_layers"}
+        if not keys.isdisjoint({"wall_line_count", "support_enable", *density_keys, *fuzzy_keys, *shell_keys}):
             walls = overrides.get("wall_line_count")
             density = overrides.get("infill_sparse_density")
             if (not _preserve_placement or extruder_count != 1 or _infill_region_density is not None
-                    or keys - {"wall_line_count", "support_enable"} - fuzzy_keys not in (set(), density_keys)
+                    or keys - {"wall_line_count", "support_enable"} - fuzzy_keys - shell_keys not in (set(), density_keys)
+                    or any(type(overrides[k]) is not int or not 0 <= overrides[k] <= 20 for k in shell_keys)
+                    or overrides.get("bottom_layers") != overrides.get("initial_bottom_layers")
                     or (fuzzy_keys and not (
                         overrides.get("magic_fuzzy_skin_enabled") is True and fuzzy_keys == CURA_OBJECT_EXTERNAL_FUZZY.keys()
                         and all(type(overrides[k]) is type(v) and overrides[k] == v for k, v in CURA_OBJECT_EXTERNAL_FUZZY.items())

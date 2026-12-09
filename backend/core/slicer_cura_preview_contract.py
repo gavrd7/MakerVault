@@ -128,14 +128,28 @@ def validate_object_fuzzy(values, count):
     return values
 
 
-def object_process_settings(items, *, walls=False, infill=False, support=False, fuzzy=False):
+def validate_object_shells(values, count):
+    allowed = {"top_shell_layers", "bottom_shell_layers"}
+    if (not isinstance(values, list) or not 1 <= count <= MAX_CURA_NOZZLE_MODELS
+            or len(values) != count or all(value is None for value in values)
+            or any(value is not None and (
+                not isinstance(value, dict) or not value or value.keys() - allowed
+                or any(type(layers) is not int or not 0 <= layers <= 20 for layers in value.values())
+            ) for value in values)):
+        raise ValueError("Cura object shells need explicit top or bottom counts from 0 to 20, or inherit.")
+    return values
+
+
+def object_process_settings(items, *, walls=False, infill=False, support=False, fuzzy=False, shells=False):
     # Array order is bound to placed model bytes and persisted with the receipt.
     if not isinstance(items, list) or any(not isinstance(row, dict) for row in items):
         return {}  # Geometry preparation rejects malformed rows.
     keys = ({"wall_loops"} if walls else set()) | ({"sparse_infill_density"} if infill else set())
     keys |= {"enable_support"} if support else set()
     keys |= {"fuzzy_skin"} if fuzzy else set()
-    counts, densities, supports, textures = [], [], [], []
+    shell_keys = {"top_shell_layers", "bottom_shell_layers"}
+    keys |= shell_keys if shells else set()
+    counts, densities, supports, textures, layers = [], [], [], [], []
     for row in items:
         value = row.get("process_overrides")
         if value is None:
@@ -157,7 +171,9 @@ def object_process_settings(items, *, walls=False, infill=False, support=False, 
         supports.append(None if enabled is None else enabled == "1")
         counts.append(count)
         densities.append(density)
+        layers.append({key: value[key] for key in sorted(value.keys() & shell_keys)} or None)
     return {
+        **({"object_shells": validate_object_shells(layers, len(items))} if any(v is not None for v in layers) else {}),
         **({"object_fuzzy": validate_object_fuzzy(textures, len(items))} if any(v is not None for v in textures) else {}),
         **({"object_support": validate_object_support(supports, len(items))} if any(v is not None for v in supports) else {}),
         **({"object_walls": validate_object_walls(counts, len(items))} if any(v is not None for v in counts) else {}),

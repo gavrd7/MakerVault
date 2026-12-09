@@ -17,7 +17,7 @@ from .slicer_cura_preview_contract import (
     BRUSH_PLACED_SCOPE, COLOUR_INFILL_UNQUALIFIED, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     CURA_INFILL_MODIFIER_SHAPES, CURA_NEGATIVE_CUTTER_SHAPES, MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, NOZZLE_PLACED_SCOPE, NOZZLE_BRUSH_SCOPES, PLACED_SCOPE,
     OBJECT_WALL_SCOPE, NOZZLE_OBJECT_WALL_SCOPE, NOZZLE_OBJECT_INFILL_SCOPE, NOZZLE_OBJECT_SUPPORT_SCOPE, NOZZLE_OBJECT_FUZZY_SCOPE,
-    object_process_settings, validate_object_walls, validate_object_infill, validate_object_support, validate_object_fuzzy,
+    object_process_settings, validate_object_shells, validate_object_walls, validate_object_infill, validate_object_support, validate_object_fuzzy,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
     PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, infill_brush_qualified, preview_machine, preview_selection, preview_tower_position,
@@ -164,7 +164,7 @@ def _approved_plate(identity):
     return receipt, bed
 
 
-def _prepared_models(user, items, bed, *, dual=False, object_walls=None, object_infill=None, object_support=None, object_fuzzy=None):
+def _prepared_models(user, items, bed, *, dual=False, object_walls=None, object_infill=None, object_support=None, object_fuzzy=None, object_shells=None):
     from .slicer_api import _draft_plate_settings, _uuid
     from .slicer_mesh import inspect_stl
     from .slicer_placed_stl import build_placed_stl
@@ -177,9 +177,10 @@ def _prepared_models(user, items, bed, *, dual=False, object_walls=None, object_
     fields = object_process_settings(items, walls=not dual and bed.get("object_walls") is True,
                                      infill=not dual and bed.get("object_walls") is True and object_infill is not None,
                                      support=not dual and bed.get("object_walls") is True and object_support is not None,
-                                     fuzzy=not dual and bed.get("object_walls") is True and object_fuzzy is not None)
+                                     fuzzy=not dual and bed.get("object_walls") is True and object_fuzzy is not None,
+                                     shells=not dual and bed.get("object_walls") is True and object_shells is not None)
     if fields != {key: val for key, val in (("object_walls", object_walls), ("object_infill", object_infill),
-                                           ("object_support", object_support), ("object_fuzzy", object_fuzzy)) if val is not None}:
+                                           ("object_support", object_support), ("object_fuzzy", object_fuzzy), ("object_shells", object_shells)) if val is not None}:
         raise ValueError("The Cura whole-object settings changed; create a new slice.")
     slots = set()
     for row in items:
@@ -488,7 +489,7 @@ class CuraPlateRejected(ValueError):
 
 
 def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brush=None,
-                       expected_nozzle=None, plate_controls=None, model_adhesion=None, object_walls=None, object_infill=None, object_support=None, object_fuzzy=None, _return_gcode=False):
+                       expected_nozzle=None, plate_controls=None, model_adhesion=None, object_walls=None, object_infill=None, object_support=None, object_fuzzy=None, object_shells=None, _return_gcode=False):
     # Require the exact paired worker image, the same configuration boundary
     # as native production jobs. The preview is not an active engine approval.
     image, digest = approved_worker_image()
@@ -507,7 +508,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             validate_nozzle_brush_intent({"mode": brush[2], "auto_supports": brush[3]}, len(raw))
         preview_nozzle_provenance(selection, expected_nozzle)
         if expected_nozzle.get("plain_only") and (brush is not None or plate_controls is not None or model_adhesion is not None
-                                                  or any(v is not None for v in (object_walls, object_infill, object_support, object_fuzzy))):
+                                                  or any(v is not None for v in (object_walls, object_infill, object_support, object_fuzzy, object_shells))):
             raise ValueError("This signed Cura nozzle qualifies for plain slicing with default native adhesion.")
     elif expected_nozzle is not None:
         raise ValueError("Missing signed Cura nozzle recipe.")
@@ -522,7 +523,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     dual = "tools" in selection
     if dual and not placed:
         raise ValueError("Dual-tool Cura preview requires prepared models.")
-    if any(v is not None for v in (object_walls, object_infill, object_support, object_fuzzy)):
+    if any(v is not None for v in (object_walls, object_infill, object_support, object_fuzzy, object_shells)):
         if not placed or dual or brush is not None or cutters or infill is not None:
             raise ValueError("Cura whole-object controls require an otherwise plain single-tool plate.")
         if object_walls is not None:
@@ -531,6 +532,10 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             if not nozzle:
                 raise ValueError("Cura object infill requires a qualified explicit signed nozzle.")
             object_infill = validate_object_infill(object_infill, len(raw))
+    if object_shells is not None:
+        if not nozzle:
+            raise ValueError("Cura object shells require a qualified explicit signed nozzle.")
+        object_shells = validate_object_shells(object_shells, len(raw))
     if object_fuzzy is not None:
         if not nozzle:
             raise ValueError("Cura object fuzzy skin requires a qualified explicit signed nozzle.")
@@ -606,6 +611,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
                           "png": base64.b64encode(brush[1]).decode("ascii"),
                           **({"auto_supports": brush[3]} if "support" in brush[2] or not colour else {})}
     payload = dict(selection, scope=scope, receipt=receipt, **files)
+    if object_shells is not None:
+        payload["object_shells"] = object_shells
     if object_fuzzy is not None:
         payload["object_fuzzy"] = object_fuzzy
     if object_support is not None:
@@ -672,6 +679,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
         raise ValueError("Invalid Cura preview result.")
     if nozzle and preview_nozzle_provenance(selection, data.get("nozzle")) != expected_nozzle:
         raise ValueError("The Cura worker returned a different signed nozzle recipe.")
+    if object_shells is not None and validate_object_shells(data.get("object_shells"), len(raw)) != object_shells:
+        raise ValueError("The Cura worker returned different whole-object shell counts.")
     if object_fuzzy is not None and validate_object_fuzzy(data.get("object_fuzzy"), len(raw)) != object_fuzzy:
         raise ValueError("The Cura worker returned a different object texture configuration.")
     if object_support is not None and validate_object_support(data.get("object_support"), len(raw)) != object_support:
@@ -690,6 +699,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             or hashlib.sha256(gcode).hexdigest() != data.get("gcode_sha256")):
         raise ValueError("Cura preview output integrity check failed.")
     preview = generated_preview(gcode.decode("utf-8", errors="strict"))
+    if object_shells is not None:
+        preview["cura_object_shells"] = object_shells
     if object_fuzzy is not None:
         preview["cura_object_fuzzy"] = object_fuzzy
     if object_support is not None:
@@ -953,7 +964,7 @@ def cura_slice_preview(request):
                     process_settings = object_process_settings(values["plate_objects"], walls=object_controls,
                                                                infill=object_controls and nozzle,
                                                                support=object_controls and nozzle,
-                                                               fuzzy=object_controls and nozzle)
+                                                               fuzzy=object_controls and nozzle, shells=object_controls and nozzle)
                     raw = _prepared_models(request.user, values["plate_objects"], bed, dual=dual, **process_settings)
                     modifiers.update(process_settings)
                 if "negative_volumes" in values or "infill_volume" in values:

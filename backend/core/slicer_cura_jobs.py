@@ -16,7 +16,7 @@ from .slicer_cura_preview_contract import (
     COLOUR_INFILL_UNQUALIFIED, CURA_TOWER_FOOTPRINT_MM, MAX_CURA_CUTTERS, MAX_PLATE_MODELS, PREVIEW_OPT_IN, SHA256,
     dual_model_tools, infill_brush_qualified, preview_selection, preview_tower_position,
     MAX_CURA_NOZZLE_MODELS, NOZZLE_RECIPE_FIELDS, preview_nozzle_provenance, preview_nozzle_recipe, validate_nozzle_brush_intent,
-    validate_nozzle_plate_controls, validate_nozzle_brush_adhesion, object_process_settings, validate_object_walls, validate_object_infill, validate_object_support, validate_object_fuzzy,
+    validate_nozzle_plate_controls, validate_nozzle_brush_adhesion, object_process_settings, validate_object_shells, validate_object_walls, validate_object_infill, validate_object_support, validate_object_fuzzy,
 )
 
 CURA_JOBS_OPT_IN = "MAKERVAULT_CURA_OFFLINE_JOBS"
@@ -223,7 +223,8 @@ def create_cura_draft(user, data):
                        and not (nozzle or {}).get("plain_only"))
     process_settings = object_process_settings(rows, walls=object_controls, infill=object_controls and nozzle is not None,
                                                support=object_controls and nozzle is not None,
-                                               fuzzy=object_controls and nozzle is not None)
+                                               fuzzy=object_controls and nozzle is not None,
+                                               shells=object_controls and nozzle is not None)
     if painted:
         models, brush = _prepared_brush(user, rows, bed, intent, colour=colour)
     else:
@@ -364,7 +365,7 @@ def validate_cura_job(job):
                      (brush_fields, brush_fields | {"prime_tower"}) if painted else
                      (identity | {"volume_sha256"},) if edited else
                      (identity, identity | {"tools"}, identity | {"tools", "prime_tower"}))
-    object_keys = (private.keys() & {"object_walls", "object_infill", "object_support", "object_fuzzy"}) if isinstance(private, dict) else set()
+    object_keys = (private.keys() & {"object_walls", "object_infill", "object_support", "object_fuzzy", "object_shells"}) if isinstance(private, dict) else set()
     if object_keys and ((scope == _SCOPE and object_keys == {"object_walls"}) or scope == _NOZZLE_SCOPE):
         valid_private = (identity | object_keys | ({"nozzle"} if nozzle_scope else set()),)
     elif nozzle_controls and object_keys:
@@ -388,10 +389,10 @@ def validate_cura_job(job):
     selection = _load_selection(private["selection"])
     row_settings = object_process_settings(rows, walls="object_walls" in object_keys,
                                            infill="object_infill" in object_keys, support="object_support" in object_keys,
-                                           fuzzy="object_fuzzy" in object_keys)
+                                           fuzzy="object_fuzzy" in object_keys, shells="object_shells" in object_keys)
     bound_settings = {}
     for key, validate in (("object_walls", validate_object_walls), ("object_infill", validate_object_infill),
-                          ("object_support", validate_object_support), ("object_fuzzy", validate_object_fuzzy)):
+                          ("object_support", validate_object_support), ("object_fuzzy", validate_object_fuzzy), ("object_shells", validate_object_shells)):
         if key in object_keys:
             bound_settings[key] = validate(private[key], len(rows))
     if row_settings != bound_settings or (object_keys and ("material_2" in selection or edited)):
@@ -503,7 +504,7 @@ def execute_cura_job(job):
             raise ValueError("Cura painting changed; create a new slice.")
         modifiers["brush"] = brush
     else:
-        process_settings = {key: private[key] for key in ("object_walls", "object_infill", "object_support", "object_fuzzy") if key in private}
+        process_settings = {key: private[key] for key in ("object_walls", "object_infill", "object_support", "object_fuzzy", "object_shells") if key in private}
         models = _prepared_models(job.owner, rows, bed, dual=dual, **process_settings)
         modifiers.update(process_settings)
     if _model_digests(models) != private["prepared_sha256"]:
@@ -531,6 +532,7 @@ def execute_cura_job(job):
         })
     return store_generated_gcode(job.pk, output, **({"cura_nozzle": expected_nozzle} if expected_nozzle is not None else {}),
                                  **({"cura_plate_controls": private["plate_controls"]} if "plate_controls" in private else {}),
+                                 **({"cura_object_shells": private["object_shells"]} if "object_shells" in private else {}),
                                  **({"cura_object_fuzzy": private["object_fuzzy"]} if "object_fuzzy" in private else {}),
                                  **({"cura_object_support": private["object_support"]} if "object_support" in private else {}),
                                  **({"cura_object_infill": private["object_infill"]} if "object_infill" in private else {}),

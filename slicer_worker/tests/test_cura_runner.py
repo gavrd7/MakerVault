@@ -284,6 +284,21 @@ class CuraRunnerTests(unittest.TestCase):
                     mesh_settings={"model_1.stl": invalid},
                 )
 
+    def test_printable_shell_counts_are_bounded_and_scoped_after_the_exact_mesh(self):
+        (self.scratch / "model_1.stl").write_bytes(_single_triangle())
+        counts = {"top_layers": 0, "bottom_layers": 2, "initial_bottom_layers": 2}
+        placed = {"_preserve_placement": True, "extra_models": (("model_1.stl", 0),)}
+        argv = self._command(**placed, mesh_settings={"model_1.stl": counts})
+        start = argv.index(str(self.scratch / "model_1.stl"))
+        for key, value in counts.items():
+            self.assertNotIn(f"{key}={value}", argv[:start])
+            self.assertIn(f"{key}={value}", argv[start:])
+        for invalid in ({"bottom_layers": 2}, {"initial_bottom_layers": 2},
+                        {"bottom_layers": 0, "initial_bottom_layers": 2},
+                        {"top_layers": True}, {"top_layers": 21}, {"top_layers": 0, "cutting_mesh": True}):
+            with self.subTest(invalid=invalid), self.assertRaises(WorkerError):
+                self._command(**placed, mesh_settings={"model_1.stl": invalid})
+
     def test_invalid_native_mesh_modifier_inputs_rejected(self):
         (self.scratch / "model_1.stl").write_bytes(_single_triangle())
         for modifiers in (

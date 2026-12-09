@@ -7,6 +7,16 @@ container staging or firmware qualification. Cura printer upload and start
 remain blocked. The dated sections below describe earlier design passes;
 their initial blockers are not the current status.
 
+### Whole-object native shell counts
+
+On the qualified plain signed-nozzle path, a printable object can inherit
+the plate or explicitly choose its top and bottom shell counts. Zero opens
+only the selected side on that object. MakerVault applies native mesh
+settings to the matching prepared instance; bottom includes Cura's initial
+bottom layers. This is not a regional shell modifier or a change to other
+objects. Drafts, project archives and private Library results retain the
+selected counts.
+
 ### Native support landing gap and top interface layers
 
 The bottom support gap applies only to support landing on a model. The

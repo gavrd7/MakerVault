@@ -67,7 +67,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                _placed_models=None, _placed_tools=None,
                                _placed_tower=None, _placed_cutters=(), _placed_infill=None, _placed_brush=None, _placed_colour=False,
                                _expected_infill_brush=None, _placed_model_brushes=None,
-                               _expanded_model_brushes=False, _object_walls=None, _object_infill=None, _object_support=None, _object_fuzzy=None, _runtime_lease_fd=None):
+                               _expanded_model_brushes=False, _object_walls=None, _object_infill=None, _object_support=None, _object_fuzzy=None, _object_shells=None, _runtime_lease_fd=None):
     """Slice a candidate fixture only when the store passes source admission.
 
     The version is selected by exact installed identity, not a binary path,
@@ -155,7 +155,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         )
     plain_nozzle = bool(nozzle_witness and profile_binding.sources["nozzle"].get("plain_only"))
     if plain_nozzle and (adhesion is not None or supports is not None or _prepared_nozzle_brush is not None
-                         or any(v is not None for v in (_object_walls, _object_infill, _object_support, _object_fuzzy))):
+                         or any(v is not None for v in (_object_walls, _object_infill, _object_support, _object_fuzzy, _object_shells))):
         raise WorkerError("This signed Cura nozzle qualifies only for plain plates with default native adhesion.")
     if layer_height is None:
         layer_height = profile_binding.settings.get("layer_height") if profile_binding else None
@@ -178,13 +178,17 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                     and not _placed_colour)
     if _expected_infill_brush is not None and not brush_infill:
         raise WorkerError("The Cura infill brush is missing its native modifier.")
-    if any(v is not None for v in (_object_walls, _object_infill, _object_support, _object_fuzzy)):
+    if any(v is not None for v in (_object_walls, _object_infill, _object_support, _object_fuzzy, _object_shells)):
         if (_preview_receipt is None or profile_binding is None or not isinstance(_placed_models, tuple)
                 or extruder_count != 1 or mesh_settings is not None or _placed_brush is not None
                 or model_brushes or has_volumes or _placed_tower is not None or _placed_tools is not None):
             raise WorkerError("Cura whole-object controls require a plain signed single-tool plate.")
-        from backend.core.slicer_cura_preview_contract import validate_object_infill, validate_object_walls, validate_object_support, validate_object_fuzzy
+        from backend.core.slicer_cura_preview_contract import validate_object_infill, validate_object_walls, validate_object_support, validate_object_fuzzy, validate_object_shells
         try:
+            if _object_shells is not None:
+                if not _prepared_nozzle:
+                    raise ValueError("Cura object shells require a qualified signed nozzle.")
+                _object_shells = validate_object_shells(_object_shells, len(_placed_models))
             if _object_walls is not None:
                 _object_walls = validate_object_walls(_object_walls, len(_placed_models))
             if _object_fuzzy is not None:
@@ -351,7 +355,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 raise WorkerError("Automatic supports require support paint on the multi-model Cura plate.")
             brush_mode = "+".join(sorted(modes))
             supports = automatic_supports
-        if any(v is not None for v in (_object_walls, _object_infill, _object_support, _object_fuzzy)):
+        if any(v is not None for v in (_object_walls, _object_infill, _object_support, _object_fuzzy, _object_shells)):
             if not plate.object_wall_qualified:
                 raise WorkerError("Whole-object settings are not qualified for this signed Cura runtime.")
             mesh_settings = {}
@@ -368,6 +372,12 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             name = f"model_{index}.stl" if index else "input.stl"
             if _object_walls is not None and _object_walls[index] is not None:
                 mesh_settings[name] = {"wall_line_count": _object_walls[index]}
+            if _object_shells is not None and (layers := _object_shells[index]) is not None:
+                mesh = mesh_settings.setdefault(name, {})
+                if "top_shell_layers" in layers:
+                    mesh["top_layers"] = layers["top_shell_layers"]
+                if "bottom_shell_layers" in layers:
+                    mesh["bottom_layers"] = mesh["initial_bottom_layers"] = layers["bottom_shell_layers"]
             if _object_infill is not None and _object_infill[index] is not None:
                 from .cura_profile_binding import nozzle_density_settings
                 derived = nozzle_density_settings(profile_binding.tools[0]["infill_line_width"],

@@ -1808,7 +1808,8 @@ export default function SlicerPrepareWorkspace({
         </label>}
         {(curaPreviewMode.objectWallAvailable || curaPreviewMode.objectSupportAvailable || objects.some(object =>
           object.process_overrides?.wall_loops != null || object.process_overrides?.sparse_infill_density != null ||
-            object.process_overrides?.enable_support != null || object.process_overrides?.fuzzy_skin != null)) &&
+            object.process_overrides?.enable_support != null || object.process_overrides?.fuzzy_skin != null ||
+            object.process_overrides?.top_shell_layers != null || object.process_overrides?.bottom_shell_layers != null)) &&
           <fieldset className="slicerObjectSettingsInfo">
             <legend>Whole-object settings</legend>
             {objects.map(item => <div key={item.instance_id}><label>
@@ -1844,6 +1845,21 @@ export default function SlicerPrepareWorkspace({
                   }
                 }} />
             </label>}
+            {[["top_shell_layers", "Top shell layers"], ["bottom_shell_layers", "Bottom shell layers"]]
+              .filter(([key]) => curaPreviewMode.objectInfillAvailable || item.process_overrides?.[key] != null)
+              .map(([key, label]) => <label key={key}>
+                <span>{label} · {itemName(item)}</span>
+                <select aria-label={label + " · " + itemName(item)}
+                  value={item.process_overrides?.[key] ?? ""} disabled={!canEdit || busy}
+                  onChange={event => {
+                    const count = event.target.value;
+                    updateCuraObjectSetting(item.instance_id, key, count === "" ? null : Number(count));
+                  }}>
+                  <option value="">Inherit plate setting</option>
+                  {Array.from({length: 21}, (_, count) => <option key={count} value={count}
+                    disabled={!curaPreviewMode.objectInfillAvailable}>{count}</option>)}
+                </select>
+              </label>)}
             {(curaPreviewMode.objectSupportAvailable || item.process_overrides?.enable_support != null) && <label>
               <span>Automatic supports · {itemName(item)}</span>
               <select aria-label={"Automatic supports · " + itemName(item)}

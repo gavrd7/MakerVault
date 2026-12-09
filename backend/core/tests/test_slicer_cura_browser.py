@@ -150,7 +150,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
 
     def test_mobile_signed_object_walls(self):
         self.round_trip(mobile=True, nozzle=.4, nozzle_pair=True, object_walls=5, object_infill=60, object_support="1",
-                        object_fuzzy="external")
+                        object_fuzzy="external", object_shells={"top_shell_layers": 0, "bottom_shell_layers": 2})
 
     def test_desktop_artillery_signed_nozzle(self):
         self.round_trip(mobile=False, nozzle=.6, nozzle_pair=True, cross_brand=True)
@@ -171,7 +171,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
         self.round_trip(mobile=False, painted=3)
 
     @patch.dict(os.environ, ENABLE)
-    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None, nozzle_pair=False, nozzle_seam=False, nozzle_support=False, plate_controls=None, model_adhesion=None, cross_brand=False, object_walls=None, object_infill=None, object_support=None, object_fuzzy=None):
+    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None, nozzle_pair=False, nozzle_seam=False, nozzle_support=False, plate_controls=None, model_adhesion=None, cross_brand=False, object_walls=None, object_infill=None, object_support=None, object_fuzzy=None, object_shells=None):
         with TemporaryDirectory(prefix="mv-cura-browser-media-") as media, override_settings(MEDIA_ROOT=media, MEDIA_URL="/media/"):
             User = get_user_model()
             owner = User.objects.create_superuser(username="live-cura-owner")
@@ -368,7 +368,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         "origin": self.live_server_url, "draftId": draft, "mobile": mobile, "batch": batch,
                         "archive": archive, "nozzle": nozzle, "recipe": recipe,
                         "printerLabel": "Artillery Sidewinder X1 · Artillery" if cross_brand else None,
-                        "objectWalls": object_walls, "objectInfill": object_infill, "objectSupport": object_support, "objectFuzzy": object_fuzzy,
+                        "objectWalls": object_walls, "objectInfill": object_infill, "objectSupport": object_support, "objectFuzzy": object_fuzzy, "objectShells": object_shells,
                         "plateControls": plate_controls or ({"adhesion": model_adhesion} if model_adhesion else None),
                         "expectedStl": base64.b64encode(raw).decode("ascii"),
                         **({"companionStl": base64.b64encode(cube_raw).decode("ascii")} if other_mesh is not None else {}),
@@ -427,6 +427,8 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 expected_draft = [dict(part, modifier_volumes=[]) for part in parts]
                 if object_walls is not None:
                     expected_draft[-1]["process_overrides"] = {"wall_loops": object_walls}
+                    if object_shells is not None:
+                        expected_draft[-1]["process_overrides"].update(object_shells)
                     if object_infill is not None:
                         expected_draft[-1]["process_overrides"]["sparse_infill_density"] = object_infill
                 if object_support is not None:
@@ -500,6 +502,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         self.assertEqual(job.output_asset.metadata["cura_object_walls"], [None, object_walls])
                         self.assertEqual(job.settings["cura_offline"]["object_walls"], [None, object_walls])
                         segments = generated_preview(downloaded.decode())["segments"]
+                        if object_shells is not None:
+                            self.assertEqual(job.output_asset.metadata["cura_object_shells"], [None, object_shells])
+                            self.assertEqual(job.settings["cura_offline"]["object_shells"], [None, object_shells])
                         if object_infill is not None:
                             self.assertEqual(job.output_asset.metadata["cura_object_infill"], [None, object_infill])
                             fill = [_fill(segments, (109.5 + r["x_mm"], 109.5 + r["y_mm"],

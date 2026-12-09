@@ -58,7 +58,7 @@ const gcodeReport = {cura_offline: true, preview: sample, analysis: {slicer_prev
 const engine = {key: "cura", label: "UltiMaker Cura", available: false};
 const approved = {version, status: "baseline_qualified", candidate_only: true, source_receipt_sha256: receipt};
 
-async function workbenchFlow(page, origin, live = false, batch = false, archive = false, selectedNozzle = null, recipe = selection, plateControls = null, printerLabel = null, objectWalls = null, objectInfill = null, objectSupport = null, objectFuzzy = null) {
+async function workbenchFlow(page, origin, live = false, batch = false, archive = false, selectedNozzle = null, recipe = selection, plateControls = null, printerLabel = null, objectWalls = null, objectInfill = null, objectSupport = null, objectFuzzy = null, objectShells = null) {
   await page.goto(origin + "/tests/browser/cura-workbench.html");
   await page.getByText(/Cura plate loaded/).waitFor();
   assert.equal(await page.getByRole("button", {name: "Slice", exact: true}).isDisabled(), true);
@@ -108,6 +108,9 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     if (await settings.isVisible()) await settings.click();
     const count = page.getByRole("combobox", {name: /^Wall loops ·/}).last();
     await count.selectOption(String(objectWalls));
+    for (const [key, label] of [["top_shell_layers", /^Top shell layers ·/], ["bottom_shell_layers", /^Bottom shell layers ·/]]) {
+      if (objectShells?.[key] != null) await page.getByRole("combobox", {name: label}).last().selectOption(String(objectShells[key]));
+    }
     if (objectInfill !== null) {
       const density = page.getByRole("spinbutton", {name: /^Sparse infill % ·/}).last();
       await density.fill(String(objectInfill));
@@ -251,6 +254,9 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     if (await settings.isVisible()) await settings.click();
     const count = page.getByRole("combobox", {name: /^Wall loops ·/}).last();
     assert.equal(await count.inputValue(), String(objectWalls));
+    for (const [key, label] of [["top_shell_layers", /^Top shell layers ·/], ["bottom_shell_layers", /^Bottom shell layers ·/]]) {
+      if (objectShells?.[key] != null) assert.equal(await page.getByRole("combobox", {name: label}).last().inputValue(), String(objectShells[key]));
+    }
     if (objectInfill !== null) {
       assert.equal(await page.getByRole("spinbutton", {name: /^Sparse infill % ·/}).last().inputValue(), String(objectInfill));
     }
@@ -493,7 +499,7 @@ async function exerciseLive(browser, origin, mobile) {
       return route.continue();
     });
     try {
-      await workbenchFlow(page, origin, true, live.batch, live.archive, live.nozzle ?? null, live.recipe || selection, live.plateControls, live.printerLabel, live.objectWalls ?? null, live.objectInfill ?? null, live.objectSupport ?? null, live.objectFuzzy ?? null);
+      await workbenchFlow(page, origin, true, live.batch, live.archive, live.nozzle ?? null, live.recipe || selection, live.plateControls, live.printerLabel, live.objectWalls ?? null, live.objectInfill ?? null, live.objectSupport ?? null, live.objectFuzzy ?? null, live.objectShells ?? null);
     } catch (error) {
       console.error("Live Workbench alerts:", await page.getByRole("alert").allTextContents());
       console.error("Rejected API requests:", rejected);

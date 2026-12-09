@@ -1443,6 +1443,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         if (key === "fuzzy_skin") return !objectSupportAvailable || !["external", "disabled_fuzzy"].includes(value);
         if (key === "enable_support") return !objectSupportAvailable || !["0", "1"].includes(value);
         if (key === "wall_loops") return !objectWallAvailable || !Number.isInteger(value) || value < 1 || value > 12;
+        if (["top_shell_layers", "bottom_shell_layers"].includes(key)) {
+          return !objectInfillAvailable || !Number.isInteger(value) || value < 0 || value > 20;
+        }
         if (key === "sparse_infill_density") {
           return !objectInfillAvailable || !Number.isFinite(value) || (value !== 0 && (value < 1 || value > 100));
         }

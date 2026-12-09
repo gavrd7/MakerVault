@@ -292,7 +292,7 @@ class CuraJobTests(TestCase):
     def test_cura_archive_keeps_both_advisory_nozzle_selectors_without_install_or_slicing(self, dispatch, approve):
         recipe = dict(SELECTION, variant_path="variants/vendor/nozzle.inst.cfg",
                       variant_quality_path="quality/vendor/pla.inst.cfg")
-        item = self.item(self.asset, 12)
+        item = dict(self.item(self.asset, 12), process_overrides={"top_shell_layers": 0, "bottom_shell_layers": 2})
         plates = [{"id": "plate-a", "name": "Shell", "objects": [item], "volumes": []}]
         options = {"plate-a": {"auto_supports": True, "adhesion": "raft", "adaptive_layers": True,
                                "support_structure": "tree", "support_placement": "buildplate",
@@ -306,6 +306,9 @@ class CuraJobTests(TestCase):
         self.assertEqual(imported.status_code, 201, imported.content)
         self.assertEqual(imported.json()["configuration"]["cura_project"]["selection"], recipe)
         self.assertEqual(imported.json()["configuration"]["cura_project"]["receipt"], RECEIPT)
+        [restored] = imported.json()["plates"][0]["objects"]
+        self.assertEqual(restored["instance_id"], item["instance_id"])
+        self.assertEqual(restored["process_overrides"], item["process_overrides"])
         self.assertEqual(self.project_archive(plates, dict(recipe, variant_quality_path=None)).status_code, 422)
         self.assertEqual(self.project_archive(plates, dict(recipe, material_2=recipe["material"])).status_code, 422)
         saved = imported.json()["configuration"]["cura_project"]["plate_options"]["plate-a"]
@@ -2337,6 +2340,75 @@ class CuraJobTests(TestCase):
             self.assertGreater(len(_walls(preview["segments"])), len(walls))
             print("Signed whole-object fill lengths:", {k: round(v[1], 2) for k, v in families.items()},
                   "unchanged walls", len(walls), flush=True)
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
+    def test_cura_object_shell_counts_require_exact_order_and_signed_scope(self):
+        from core.slicer_cura_preview_contract import object_process_settings, validate_object_shells
+
+        rows = [{}, {"process_overrides": {"top_shell_layers": 0, "bottom_shell_layers": 2}}]
+        self.assertEqual(object_process_settings(rows, shells=True),
+                         {"object_shells": [None, {"top_shell_layers": 0, "bottom_shell_layers": 2}]})
+        with self.assertRaises(ValueError):
+            object_process_settings(rows)
+        for bad in ([None], [None, None], [None, {}], [None, {"top_shell_layers": True}],
+                    [None, {"bottom_shell_layers": -1}], [None, {"top_shell_layers": 21}],
+                    [None, {"top_shell_layers": None}], [None, {"top_layers": 0}]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                validate_object_shells(bad, 2)
+
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_strength")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_object_shell_layers_change_only_the_selected_model(self):
+        from scripts.check_cura_nozzle_plate_controls import exterior_surface_paths, infill_pattern_fixture
+        from scripts.check_cura_nozzle_variant import STOCK_VARIANT, STOCK_VARIANT_QUALITY, QUALITY, MATERIAL
+
+        self.raw = infill_pattern_fixture()
+        model = self.make_asset(self.owner, "object-shell-test.stl")
+        left, right = self.item(model, -44), self.item(model, 44)
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
+                      variant_path=STOCK_VARIANT, variant_quality_path=STOCK_VARIANT_QUALITY)
+        controls = {"adhesion": "none", "auto_supports": False,
+                    "top_shell_layers": 2, "bottom_shell_layers": 7}
+        with native_transport(recipe) as (receipt, plate, _):
+            def native(shells=None):
+                rows = [left, dict(right, process_overrides=shells)] if shells else [left, right]
+                job = self.create_and_start(cura_selection=recipe, source_receipt=receipt,
+                                            plate_objects=rows, plate_controls=controls)
+                done = process_queued_job(job)
+                self.assertEqual(done["status"], "completed", (shells, done))
+                output = self.assert_library_roundtrip(job)
+                self.assertEqual(output.metadata.get("cura_object_shells"), [None, shells] if shells else None)
+                with output.file.storage.open(output.file.name, "rb") as file:
+                    skins, walls = exterior_surface_paths(file.read())
+                midpoint = plate.width / 2
+                return ({z: [p for p in paths if max(p[0][0], p[1][0]) < midpoint]
+                         for z, paths in skins.items()},
+                        sorted(z for z, paths in skins.items()
+                               if any(min(a[0], b[0]) > midpoint for a, b, _ in paths)),
+                        walls)
+
+            left_stock, stock, stock_walls = native()
+            self.assertEqual(stock, [.2, .4, .6, .8, 1., 1.2, 1.4, 7.8, 8.])
+            for edits, expected in (
+                ({"top_shell_layers": 0}, stock[:7]),
+                ({"bottom_shell_layers": 0}, stock[7:]),
+                ({"top_shell_layers": 4, "bottom_shell_layers": 2}, [.2, .4, 7.4, 7.6, 7.8, 8.]),
+            ):
+                left_skin, edit_z, walls = native(edits)
+                # Separate geometric coverage from E-coordinate rounding after retractions.
+                self.assertEqual({z for z, p in left_skin.items() if p}, {z for z, p in left_stock.items() if p})
+                for z, paths in left_stock.items():
+                    if not paths:
+                        continue
+                    original = sorted(paths)
+                    actual = sorted(left_skin[z])
+                    self.assertEqual([(a, b) for a, b, _ in actual], [(a, b) for a, b, _ in original])
+                    for (_, _, before), (_, _, after) in zip(original, actual, strict=True):
+                        self.assertAlmostEqual(before, after, delta=.0002)
+                self.assertEqual(edit_z, expected)
+                self.assertAlmostEqual(walls[4., b"WALL-OUTER"], stock_walls[4., b"WALL-OUTER"], delta=.03)
+            print("Signed whole-object shell Z (unedited):", stock, "paired mid walls:",
+                  stock_walls[4., b"WALL-OUTER"], flush=True)
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     @tag("signed_cura_workbench_controls", "signed_cura_workbench_strength")
