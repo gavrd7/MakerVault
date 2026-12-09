@@ -566,8 +566,11 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             if any(scope.get(key) != profile_binding.settings[key] for key in native_keys for scope in (settings, tool_settings)):
                 raise WorkerError("Cura did not use the requested native plate process settings.")
             derived = {target for field, target in (("support_threshold_angle", "support_angle"),
-                                                    ("support_top_z_distance", "support_top_distance"))
+                                                    ("support_top_z_distance", "support_top_distance"),
+                                                    ("support_bottom_z_distance", "support_bottom_distance"))
                        if field in plate_process}
+            if "support_interface_top_layers" in plate_process:
+                derived.update(("support_roof_enable", "support_roof_height"))
             if adhesion == "skirt":
                 if "skirt_distance" in plate_process:
                     derived.update(("skirt_gap", "skirt_height"))

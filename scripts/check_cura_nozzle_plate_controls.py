@@ -241,6 +241,20 @@ def support_landing_paths(segments, centre):
     return shelf, ground
 
 
+def support_interface_planes(segments, centre):
+    """Measure the separate cavity and bed-facing support deposits."""
+    x, y = centre
+    result = defaultdict(set)
+    for x0, y0, x1, y1, z, feature, *_ in segments:
+        if feature not in ("SUPPORT", "SUPPORT-INTERFACE"):
+            continue
+        if min(x0, x1) > x - 24.5 and max(x0, x1) < x - 8.5 and max(abs(y0 - y), abs(y1 - y)) < 8.5:
+            result["cavity", feature].add(round(z, 3))
+        if min(x0, x1) > x + 10 and max(abs(y0 - y), abs(y1 - y)) < 14:
+            result["bed", feature].add(round(z, 3))
+    return result
+
+
 def support_placement_wall_fingerprint(segments):
     """Per-layer shell extents and length, independent of seam split points."""
     layers = defaultdict(list)

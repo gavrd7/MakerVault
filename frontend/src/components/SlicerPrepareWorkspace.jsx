@@ -1714,7 +1714,7 @@ export default function SlicerPrepareWorkspace({
           </select>
           {curaPreviewMode.supportPlacementBlocked && <small>Choose Everywhere to use this plate configuration.</small>}
         </label>}
-        {Object.entries(CURA_PLATE_PROCESS).map(([key, {label, min, max, step, nozzleBound, adhesion}]) => {
+        {Object.entries(CURA_PLATE_PROCESS).map(([key, {label, min, max, step, nozzleBound, adhesion, modelLanding}]) => {
           const value = curaPreviewMode.process?.[key];
           if ((!curaPreviewMode.adaptiveAvailable || (adhesion && adhesion !== curaPreviewMode.adhesion)) &&
               value == null) return null;
@@ -1734,6 +1734,8 @@ export default function SlicerPrepareWorkspace({
                 }
               }} />
             {adhesion && adhesion !== curaPreviewMode.adhesion && <small>Applies only to {adhesion}.</small>}
+            {modelLanding && <small>Applies to supports that start on a model, not on the bed.</small>}
+            {key === "support_interface_top_layers" && <small>Uses Cura's nominal layer height. Zero disables only the top interface.</small>}
             {!curaPreviewMode.adaptiveAvailable && <small>Clear this value to use Profile default on this plate.</small>}
           </label>;
         })}

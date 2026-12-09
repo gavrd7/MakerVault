@@ -620,7 +620,7 @@ def _nozzle_support_settings(definitions, train, quality, diameter, *, tree_supp
         "support_infill_sparse_thickness": layer,
         "support_angle": process.get("support_threshold_angle", math.floor(math.degrees(math.atan(diameter / (2 * layer))))),
         "support_top_distance": process.get("support_top_z_distance", distance),
-        "support_bottom_distance": 0 if buildplate_supports else distance,
+        "support_bottom_distance": 0 if buildplate_supports else process.get("support_bottom_z_distance", distance),
         "support_xy_distance": 2 * diameter,
         "support_xy_distance_overhang": diameter,
         "support_offset": diameter + .4,
@@ -636,6 +636,9 @@ def _nozzle_support_settings(definitions, train, quality, diameter, *, tree_supp
             f"support_{side}_line_width": diameter,
             f"support_{side}_line_distance": 200 * diameter / derived["support_interface_density"],
         })
+    if "support_interface_top_layers" in process:
+        top_layers = process["support_interface_top_layers"]
+        result.update(support_roof_enable=top_layers > 0, support_roof_height=top_layers * layer)
     if tree_supports:
         # Cura's tree body uses its walls rather than the normal support
         # grid. Mesh-local enable can request trees even when the plate

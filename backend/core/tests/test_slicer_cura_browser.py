@@ -99,6 +99,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
         self.round_trip(mobile=True, nozzle=.4, plate_controls={
             "adhesion": "brim", "auto_supports": False, "brim_width": 6,
             "support_threshold_angle": 65, "support_top_z_distance": .6,
+            "support_bottom_z_distance": .4, "support_interface_top_layers": 6,
         })
 
     def test_mobile_signed_plate_quality_speed(self):

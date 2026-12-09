@@ -892,6 +892,7 @@ jobs:
           retention-days: 14
 
   qualify-signed-cura-application:
+    name: qualify-signed-cura-application (${{ matrix.suite }})
     if: ${{ (inputs.version || '5.14.0') == '5.14.0' }}
     runs-on: ubuntu-24.04
     # Application replay and the native witnesses exhausted the previous
@@ -907,7 +908,7 @@ jobs:
             test_count: 7
           - suite: workbench-motion
             test_tag: signed_cura_workbench_motion
-            test_count: 8
+            test_count: 9
     env:
       CURA_VERSION: '5.14.0'
       TRUSTED_FINGERPRINT: '1889EAED2DB93BF7DFFB3CA6C1A1B91069C4AF59'

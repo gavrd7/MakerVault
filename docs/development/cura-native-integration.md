@@ -7,6 +7,15 @@ container staging or firmware qualification. Cura printer upload and start
 remain blocked. The dated sections below describe earlier design passes;
 their initial blockers are not the current status.
 
+### Native support landing gap and top interface layers
+
+The bottom support gap applies only to support landing on a model. The
+native build-plate-only mode does not land support on models, and neither
+setting moves support that starts on the bed. Cura translates the selected
+top interface count to native interface height at the selected nominal
+layer height. Zero turns off only the top interface; omission retains the
+signed profile and does not enable supports.
+
 ### Native overhang support and adhesion dimensions
 
 Qualified plain signed-nozzle plates can set support overhang angle and top
