@@ -290,3 +290,11 @@ test("Cura validates and prepares every plate for one batch request", () => {
   assert.doesNotMatch(batch, /saveDraft\(/);
   assert.match(batch, /did not accept every plate/);
 });
+
+test("Cura explains and explicitly clears inherited directional flushing rather than translating it", () => {
+  assert.match(source, /if \(flushSettings\) \{\s*throw new Error\("Clear directional flushing for Cura/);
+  const workspace = fs.readFileSync(new URL("../src/components/SlicerPrepareWorkspace.jsx", import.meta.url), "utf8");
+  assert.match(workspace, /curaPreviewMode && flushSettings/);
+  assert.match(workspace, /onFlushSettingsChange\?\.\(null\)\}>Clear directional flushing for Cura/);
+  assert.match(workspace, /activeEngine === "cura" \? <p>Cura uses native per-tool purge minimum/);
+});

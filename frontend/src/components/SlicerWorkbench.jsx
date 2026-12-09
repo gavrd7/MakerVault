@@ -1576,12 +1576,14 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     if (colourBrush && curaTower?.enabled && !curaRecipe.bed.colour_tower) {
       throw new Error("Turn off the prime tower to preview Cura colour paint. That combination isn't qualified yet.");
     }
-    if (flushSettings ||
-        plateObjects.some(item => Number(item.z_mm || 0) !== 0 || item.paint_asset_id ||
+    if (flushSettings) {
+      throw new Error("Clear directional flushing for Cura before slicing. Native prime-tower controls are separate.");
+    }
+    if (plateObjects.some(item => Number(item.z_mm || 0) !== 0 || item.paint_asset_id ||
           item.modifier_volumes?.some(volume => volume.coordinate_space !== "world" ||
             !volumes.some(region => region.id === volume.id)) ||
           ["fuzzy_skin_paint", "variable_layer_profile"].some(key => hasCuraAnnotation(item, key)))) {
-      throw new Error("Cura preview does not support fuzzy paint, per-model layer bands, local modifiers, custom flushing, or elevated models.");
+      throw new Error("Cura preview does not support fuzzy paint, per-model layer bands, local modifiers, or elevated models.");
     } else if (brushMode && String(plateObjects[0].asset_id).startsWith("local:")) {
       throw new Error("Save the source model to Files before previewing Cura brush paint.");
     }

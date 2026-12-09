@@ -3012,7 +3012,8 @@ export default function SlicerPrepareWorkspace({
           </div>,document.body)}
           <p role="status">{materialMessage}</p>
           {slotOfficialError && <p role="alert">{slotOfficialError}</p>}
-          {activeEngine === "snapmakerorca" ? <div><p>Independent toolheads use native Prime volume and Enable prime tower in Process settings, not a shared-nozzle flushing matrix.</p>{flushSettings && <button type="button" disabled={!canEdit || busy} onClick={()=>onFlushSettingsChange?.(null)}>Clear incompatible flushing settings</button>}</div> :
+          {activeEngine === "cura" ? <p>Cura uses native per-tool purge minimum and wipe on a qualified prime tower. Directional flushing matrices are not equivalent.</p> :
+          activeEngine === "snapmakerorca" ? <div><p>Independent toolheads use native Prime volume and Enable prime tower in Process settings, not a shared-nozzle flushing matrix.</p>{flushSettings && <button type="button" disabled={!canEdit || busy} onClick={()=>onFlushSettingsChange?.(null)}>Clear incompatible flushing settings</button>}</div> :
           activeEngine === "anycubicslicernext" && anycubicTowerFlushShape ? <div>
             <p>Reviewed offline tower purge: set Prime tower width to 60 mm in Process settings, choose Enabled tower, explicitly enter the multiplier and both directional volumes (effective 80–260 mm³). Turn off Flush into infill, objects and support. Model/support purge is not included. Native output is independently audited before saving; firmware priming and physical printing remain unverified.</p>
             <SlicerFlushVolumes slots={liveMaterials.filter(slot => requiredMultiSlots.includes(String(slot.id)))} value={flushSettings}
@@ -3274,6 +3275,11 @@ export default function SlicerPrepareWorkspace({
             : " This nozzle supports two plain models or one with seam paint, support paint or both, without modifiers. Return adhesion to Skirt and disable automatic supports if they are blocking another edit.")}
           <button type="button" className="secondary" disabled={busy} onClick={onExitCuraPreview}>Exit Cura preview</button>
         </p>}
+        {curaPreviewMode && flushSettings && <div className="slicerActionStatus" role="status">
+          This plate has a directional flushing matrix from another engine. Cura can’t use it.
+          <button type="button" className="secondary" disabled={!canEdit || busy}
+            onClick={()=>onFlushSettingsChange?.(null)}>Clear directional flushing for Cura</button>
+        </div>}
         {curaDual && curaPreviewMode.towerWidth && <label className="slicerActionStatus">
           <input type="checkbox" checked={curaPreviewMode.towerEnabled} disabled={busy || !canEdit}
             onChange={event => onCuraTowerToggle?.(event.target.checked)} />
