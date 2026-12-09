@@ -89,6 +89,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             or adhesion is not None or supports is not None):
         raise WorkerError("Cura nozzle preview needs a receipt-bound, unedited single-tool plate.")
     support_structure = "normal"
+    support_placement = "everywhere"
     if _nozzle_plate_controls is not None:
         if (_prepared_nozzle is not True or _placed_brush is not None or _placed_model_brushes is not None
                 or not isinstance(_placed_models, tuple)):
@@ -99,6 +100,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             raise WorkerError(str(exc)) from exc
         supports, adhesion = controls["auto_supports"], controls["adhesion"]
         support_structure = controls.get("support_structure", "normal")
+        support_placement = controls.get("support_placement", "everywhere")
     if _prepared_nozzle_brush is not None and (
             _prepared_nozzle is not True or _prepared_nozzle_brush not in NOZZLE_BRUSH_SCOPES
             or _placed_brush is None or len(_placed_models) != 1):
@@ -130,6 +132,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             quality_path=quality_path, material_paths=material_paths,
             preserve_placement=_placed_models is not None,
             **({"_tree_supports": True} if support_structure == "tree" else {}),
+            **({"_buildplate_supports": True} if support_placement == "buildplate" else {}),
             **({"_raft_adhesion": True} if adhesion == "raft" and nozzle_witness else {}),
             **({"variant_path": variant_path, "variant_quality_path": variant_quality_path,
                 "source_receipt": record["source_receipt_sha256"]} if nozzle_witness else {}),
@@ -430,6 +433,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         bound_options["_preserve_placement"] = True
     if adhesion == "raft" and _nozzle_plate_controls is not None and not plate.object_wall_qualified:
         raise WorkerError("This signed Cura release has no raft adhesion qualification.")
+    if support_placement == "buildplate" and not plate.object_wall_qualified:
+        raise WorkerError("This signed Cura release has no build-plate-only support qualification.")
     if support_structure == "tree" and not plate.object_wall_qualified:
         from .cura_profile_binding import CuraTreeProfileError
 
@@ -504,6 +509,11 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
 
     if _nozzle_plate_controls is not None:
         settings = report["controls"]
+        tool_settings = report["tool_settings"].get(0, {})
+        if ("support_placement" in controls and
+                (tool_settings.get("support_type") != support_placement
+                 or (support_placement == "buildplate" and settings.get("support_type") != support_placement))):
+            raise WorkerError("Cura did not use the requested native support placement.")
         if (settings.get("adhesion_type") != adhesion or settings.get("support_enable") is not supports
                 or ("adaptive_layers" in controls and settings.get("adaptive_layer_height_enabled") is not adaptive_layers)
                 or (adaptive_layers and settings.get("adaptive_layer_height_variation") != adaptive_variation)

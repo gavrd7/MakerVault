@@ -294,7 +294,8 @@ class CuraJobTests(TestCase):
                       variant_quality_path="quality/vendor/pla.inst.cfg")
         item = self.item(self.asset, 12)
         plates = [{"id": "plate-a", "name": "Shell", "objects": [item], "volumes": []}]
-        options = {"plate-a": {"auto_supports": True, "adhesion": "raft", "adaptive_layers": True, "support_structure": "tree"}}
+        options = {"plate-a": {"auto_supports": True, "adhesion": "raft", "adaptive_layers": True,
+                               "support_structure": "tree", "support_placement": "buildplate"}}
         exported = self.project_archive(plates, recipe, options=options)
         self.assertEqual(exported.status_code, 200, exported.content[:200])
         imported = self.import_archive(exported.content)
@@ -307,6 +308,8 @@ class CuraJobTests(TestCase):
         self.assertEqual((saved["adhesion"], saved["auto_supports"]), ("raft", True))
         self.assertIs(saved["adaptive_layers"], True)
         self.assertEqual(saved["support_structure"], "tree")
+        self.assertEqual(saved["support_placement"], "buildplate")
+        self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"support_placement": "none"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"support_structure": "custom"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"adaptive_layers": 1}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, options=options).status_code, 422)
@@ -1263,6 +1266,80 @@ class CuraJobTests(TestCase):
         for value in (None, True, -1, .8, 101, float("inf"), float("nan"), "60"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 object_process_settings([{"process_overrides": {"sparse_infill_density": value}}], infill=True)
+
+    def test_cura_support_placement_is_a_bounded_plate_control(self):
+        from core.slicer_cura_preview_contract import validate_nozzle_plate_controls
+
+        base = {"adhesion": "none", "auto_supports": False}
+        for placement in ("everywhere", "buildplate"):
+            controls = dict(base, support_placement=placement)
+            self.assertEqual(validate_nozzle_plate_controls(controls, 1), controls)
+        for placement in (None, "none", {}, 1):
+            with self.subTest(placement=placement), self.assertRaises(ValueError):
+                validate_nozzle_plate_controls(dict(base, support_placement=placement), 1)
+        with self.assertRaises(ValueError):
+            validate_nozzle_plate_controls(dict(base, support_placement="buildplate", support_bottom_distance=0), 1)
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_support_placement_removes_only_model_landed_support(self):
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_nozzle_plate_controls import (
+            support_landing_fixture, support_landing_paths, support_placement_wall_fingerprint,
+        )
+        from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
+
+        self.raw = support_landing_fixture()
+        model = self.make_asset(self.owner, "native-support-placement.stl")
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
+                      variant_path=STOCK_VARIANT, variant_quality_path=STOCK_VARIANT_QUALITY)
+        with native_transport(recipe) as (receipt, plate, _):
+            cases = {}
+            identity = self.item(model, 0)
+            for structure in ("normal", "tree"):
+                for placement in ("everywhere", "buildplate"):
+                    controls = {"adhesion": "none", "auto_supports": True,
+                                "support_structure": structure, "support_placement": placement}
+                    job_id = self.create_and_start(cura_selection=recipe, source_receipt=receipt,
+                                                   plate_objects=[identity], plate_controls=controls)
+                    completed = process_queued_job(job_id)
+                    self.assertEqual(completed["status"], "completed", completed)
+                    asset = self.assert_library_roundtrip(job_id)
+                    self.assertEqual(asset.metadata["cura_plate_controls"], controls)
+                    with asset.file.storage.open(asset.file.name, "rb") as saved:
+                        preview = generated_preview(saved.read().decode())
+                    self.assertTrue(preview["complete"])
+                    self.assertFalse(preview["sampled"])
+                    paths = preview["segments"]
+                    cases[structure, placement] = support_landing_paths(paths, (plate.width / 2, plate.depth / 2))
+                    if placement == "everywhere":
+                        walls = support_placement_wall_fingerprint(paths)
+                        self.assertGreater(cases[structure, placement][0], 20)
+                    else:
+                        self.assertEqual(cases[structure, placement][0], 0)
+                        placed_walls = support_placement_wall_fingerprint(paths)
+                        self.assertEqual(placed_walls.keys(), walls.keys())
+                        for key, original in walls.items():
+                            changed = placed_walls[key]
+                            for a, b in zip(changed[:4], original[:4], strict=True):
+                                self.assertAlmostEqual(a, b, delta=.02, msg=f"{structure} {key} changed wall bounds")
+                            self.assertAlmostEqual(changed[4], original[4], delta=.25,
+                                                   msg=f"{structure} {key} changed the shell length")
+                    self.assertGreater(cases[structure, placement][1], 100)
+            self.assertEqual(cases["normal", "buildplate"][1], cases["normal", "everywhere"][1])
+            print("Signed Cura landing support moves (shelf, bed):", cases, flush=True)
+            # Retain independent per-object support enables when the global
+            # switch is off. The same build plate restriction must still hold.
+            response = self.client.post("/api/printing/slicer/cura-preview/", {
+                **recipe, "source_receipt": receipt,
+                "plate_controls": {"adhesion": "none", "auto_supports": False, "support_placement": "buildplate"},
+                "plate_objects": [dict(identity, process_overrides={"enable_support": "1"})],
+            }, content_type="application/json")
+            self.assertEqual(response.status_code, 200, response.content[:500])
+            preview = response.json()["preview"]
+            self.assertEqual(preview["cura_object_support"], [True])
+            self.assertEqual(support_landing_paths(preview["segments"], (plate.width / 2, plate.depth / 2)),
+                             cases["normal", "buildplate"])
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     def test_cura_raft_is_a_plate_style_not_a_paint_or_arbitrary_override(self):
         from core.slicer_cura_preview_contract import validate_nozzle_brush_adhesion, validate_nozzle_plate_controls

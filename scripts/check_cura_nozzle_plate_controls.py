@@ -4,6 +4,7 @@ import base64
 from collections import defaultdict
 import hashlib
 import json
+from itertools import product
 import math
 import os
 from pathlib import Path
@@ -26,6 +27,51 @@ from slicer_worker import combined_service, cura_preview_service as worker, serv
 from slicer_worker.cura_placed_plate import signed_cura_plate
 from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
 from slicer_worker.cura_version_store import read_qualified_cura_version
+
+
+def support_landing_fixture():
+    """Watertight shelf cavity and a second overhang exposed to the bed."""
+    axes = ((-28, -25, -7, -4, 4, 28), (-12, -9, 9, 12), (0, 3, 10, 13))
+    cells = {(i, j, k) for i, j, k in product(range(5), range(3), range(3))
+             if (i < 4 and (i, j, k) != (1, 1, 1)) or (i == 4 and k == 2)}
+    quads = ((0, (0, 4, 6, 2)), (0, (1, 3, 7, 5)), (1, (0, 1, 5, 4)), (1, (2, 6, 7, 3)),
+             (2, (0, 2, 3, 1)), (2, (4, 5, 7, 6)))
+    triangles = []
+    for cell in sorted(cells):
+        corners = tuple(tuple(axes[axis][cell[axis] + bit] for axis, bit in enumerate((i, j, k)))
+                        for k, j, i in product(range(2), repeat=3))
+        for side, (axis, face) in enumerate(quads):
+            neighbor = tuple(n + ((1 if side % 2 else -1) if a == axis else 0) for a, n in enumerate(cell))
+            if neighbor not in cells:
+                a, b, c, d = (corners[index] for index in face)
+                triangles.extend(((a, b, c), (a, c, d)))
+    return _stl(triangles)
+
+
+def support_landing_paths(segments, centre):
+    """Count extrusion in the sealed cavity and under the bed-facing bay."""
+    x, y = centre
+    shelf = ground = 0
+    for x0, y0, x1, y1, z, feature, *_ in segments:
+        if not feature.startswith("SUPPORT") or not 3.2 < z < 9.8:
+            continue
+        if all(abs(v - y) < 8.5 for v in (y0, y1)):
+            shelf += min(x0, x1) > x - 24.5 and max(x0, x1) < x - 8.5
+        if all(abs(v - y) < 14 for v in (y0, y1)):
+            ground += min(x0, x1) > x + 10
+    return shelf, ground
+
+
+def support_placement_wall_fingerprint(segments):
+    """Per-layer shell extents and length, independent of seam split points."""
+    layers = defaultdict(list)
+    for x0, y0, x1, y1, z, feature, *_ in segments:
+        if feature in ("WALL-OUTER", "WALL-INNER"):
+            layers[z, feature].append((x0, y0, x1, y1))
+    return {key: (min(min(a, c) for a, _, c, _ in paths), min(min(b, d) for _, b, _, d in paths),
+                  max(max(a, c) for a, _, c, _ in paths), max(max(b, d) for _, b, _, d in paths),
+                  sum(math.hypot(c - a, d - b) for a, b, c, d in paths))
+            for key, paths in layers.items()}
 
 
 def verify_paths(raw, width, adhesion, supported):

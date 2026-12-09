@@ -167,6 +167,9 @@ top_bottom_thickness = =layer_height*5
             self.assertEqual(settings["support_tree_tip_diameter"], 1.2)
             self.assertEqual(settings["support_tree_top_rate"], 30)
             self.assertEqual(settings["support_infill_rate"], 0)
+            self.assertEqual(settings["support_tree_rest_preference"], "graceful")
+            floor = _qualified_nozzle_tree({}, {}, {"values": {}}, dict(source, support_type="buildplate"))
+            self.assertEqual(floor["support_tree_rest_preference"], "buildplate")
             with self.assertRaises(CuraTreeProfileError):
                 _qualified_nozzle_tree({}, {}, {"values": {"support_tree_branch_diameter": "7"}}, source)
         with (patch("slicer_worker.cura_profile_binding._effective_properties",
@@ -232,6 +235,14 @@ material = generic_pla
             self.assertEqual(result.tools[0]["support_roof_pattern"], "grid")
             self.assertAlmostEqual(result.tools[0]["support_roof_height"], .48)
             self.assertAlmostEqual(result.tools[0]["support_bottom_distance"], .24)
+            floor = self.bind(**selectors, _buildplate_supports=True)
+            self.assertEqual(floor.settings["support_type"], "buildplate")
+            self.assertEqual(floor.tools[0]["support_type"], "buildplate")
+            self.assertEqual(floor.tools[0]["support_bottom_distance"], 0)
+            self.assertEqual(floor.tools[0]["support_top_distance"], result.tools[0]["support_top_distance"])
+            self.assertEqual(_checked_literal("support_type", "buildplate"), "support_type=buildplate")
+            with self.assertRaises(WorkerError):
+                _checked_literal("support_type", "arbitrary")
             self.assertNotIn("support_interface_height", result.sources["quality"]["not_mapped"])
             original_quality = q.read_text()
             for override, rejection in (

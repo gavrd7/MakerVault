@@ -94,6 +94,7 @@ _NOZZLE_SUPPORT_NUMBERS = {
 _NOZZLE_ENUMS = {
     "brim_location": ("outside",),
     "support_structure": ("normal", "tree"),
+    "support_type": ("everywhere", "buildplate"),
     "support_tree_rest_preference": ("graceful", "buildplate"),
     "support_pattern": ("zigzag",),
     "support_roof_pattern": ("grid",),

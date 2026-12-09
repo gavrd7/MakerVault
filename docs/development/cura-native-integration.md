@@ -1745,3 +1745,26 @@ first wall to 1.44 mm without moving its XY geometry. Normal/Tree support
 can additionally deposit above the raft. The reviewed overlap matters:
 the standalone default lowered the second model layer below the first;
 the derived 0.15 mm overlap restores the increasing native schedule.
+
+#### Native support placement: Everywhere or On build plate only
+
+On the reviewed signed explicit-nozzle single-tool Workbench route, choose
+which surfaces automatic supports may start on, independently of whether
+global or per-model supports are enabled and whether the structure is
+Normal or Tree. Everywhere is unchanged for existing plates and drafts.
+On build plate only binds Cura's native `support_type=buildplate` in both
+scene and tool scope, sets the signed model landing gap to zero for this
+mode, and derives the tree resting preference from that same placement.
+There is no pass that clips generated supports or substitutes paint
+blockers. Private drafts, owner-bound queue jobs, portable recipes and
+Library output metadata retain the choice. The existing native bed,
+exclusion and tool audits still apply.
+
+A signed sealed-cavity and outdoor-cantilever witness has both a shelf
+where Everywhere can deposit supports and a second overhang reachable
+directly from the bed. On build plate only removes support paths from the
+sealed cavity, retains bed-facing support and preserves the model walls in
+both Normal and Tree. An open shelf is not a valid negative control for
+Tree: real bed-rooted branches can reach around it. Painted placement
+semantics and other signed profile families are not broadened by this
+change. No firmware or printer submission is qualified here.

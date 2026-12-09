@@ -28,7 +28,10 @@ export function captureCuraProjectRecipe(plates, live, options, archived) {
     const adhesion = live ? (live.nozzle ? options.adhesion?.[plate.id] : null) : old?.adhesion;
     const adaptive = live ? (live.nozzle && options.adaptive?.[plate.id] === true) : old?.adaptive_layers;
     const tree = live ? (live.nozzle && options.supportStructure?.[plate.id] === "tree") : old?.support_structure === "tree";
+    const buildplate = live ? (live.nozzle && options.supportPlacement?.[plate.id] === "buildplate")
+      : old?.support_placement === "buildplate";
     plateOptions[plate.id] = {tools, swatches,
+      ...(buildplate ? {support_placement: "buildplate"} : {}),
       ...(tree ? {support_structure: "tree"} : {}),
       ...(adaptive === true ? {adaptive_layers: true} : {}),
       ...(adhesion && adhesion !== "skirt" ? {adhesion} : {}),
@@ -48,8 +51,12 @@ export function restoreCuraProjectOptions(saved, recipe, plates) {
   for (const plate of plates) {
     const entry = saved.plate_options[plate.id];
     if (!entry) continue;
-    if (entry.auto_supports && (recipe.bed.colour_support || recipe.bed.brush_modes?.includes("support"))) {
+    const plainSupport = recipe.nozzle && !recipe.nozzle.plain_only && recipe.bed.object_walls === true;
+    if (entry.auto_supports && (plainSupport || recipe.bed.colour_support || recipe.bed.brush_modes?.includes("support"))) {
       result.supports[plate.id] = true;
+    }
+    if (entry.support_placement === "buildplate" && recipe.nozzle && !recipe.nozzle.plain_only) {
+      (result.supportPlacement ||= {})[plate.id] = "buildplate";
     }
     if (entry.support_structure === "tree" && recipe.nozzle && !recipe.nozzle.plain_only) {
       (result.supportStructure ||= {})[plate.id] = "tree";

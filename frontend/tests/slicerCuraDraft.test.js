@@ -261,3 +261,16 @@ test("native tree support restores independently of automatic support enable", (
   assert.equal(restored.autoSupports, false);
   assert.equal(restoreCuraDraftOptions(draft, chosen, [model("replacement")]).supportStructure, undefined);
 });
+
+test("build-plate-only Cura supports restore independently of the plate switch", () => {
+  const picked = {...selection, material_2: undefined, variant_path: "variants/nozzle.inst.cfg",
+    variant_quality_path: "quality/tool.inst.cfg"};
+  const signed = {...picked, sourceReceipt: receipt, bed: {}, nozzle: {diameter_mm: .4}};
+  const draft = {selection: picked, receipt, instances: ["plain"],
+    plate_controls: {adhesion: "none", auto_supports: false, support_placement: "buildplate"}};
+  const restored = restoreCuraDraftOptions(draft, signed, [model("plain")]);
+  assert.equal(restored.supportPlacement, "buildplate");
+  assert.equal(restored.autoSupports, false);
+  assert.equal(restoreCuraDraftOptions(draft, signed, [model("replacement")]).supportPlacement, undefined);
+  assert.equal(restoreCuraDraftOptions(draft, {...signed, sourceReceipt: "b".repeat(64)}, [model("plain")]).supportPlacement, undefined);
+});

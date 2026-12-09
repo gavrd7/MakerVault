@@ -92,3 +92,15 @@ test("native tree support choice is advisory until the signed single-tool recipe
   assert.equal(restoreCuraProjectOptions(saved, {...signed, sourceReceipt: "b".repeat(64)}, plates).supportStructure, undefined);
   assert.equal(restoreCuraProjectOptions(saved, {...signed, nozzle: {plain_only: true}}, plates).supportStructure, undefined);
 });
+
+test("build-plate-only intent stays advisory until the exact signed nozzle is reselected", () => {
+  const signed = {...recipe, material_2: undefined, bed: {tools: 1},
+    variant_path: "variants/nozzle.inst.cfg", variant_quality_path: "quality/tool.inst.cfg", nozzle: {diameter_mm: .4}};
+  const chosen = {...options, supportPlacement: {"plate-one": "buildplate"}};
+  const saved = captureCuraProjectRecipe(plates, signed, chosen);
+  assert.equal(saved.plate_options["plate-one"].support_placement, "buildplate");
+  assert.equal(captureCuraProjectRecipe(plates, null, chosen, saved).plate_options["plate-one"].support_placement, "buildplate");
+  assert.deepEqual(restoreCuraProjectOptions(saved, signed, plates).supportPlacement, {"plate-one": "buildplate"});
+  assert.equal(restoreCuraProjectOptions(saved, {...signed, nozzle: {plain_only: true}}, plates).supportPlacement, undefined);
+  assert.equal(restoreCuraProjectOptions(saved, {...signed, sourceReceipt: "b".repeat(64)}, plates).supportPlacement, undefined);
+});

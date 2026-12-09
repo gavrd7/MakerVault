@@ -234,8 +234,9 @@ def validate_nozzle_brush_adhesion(value):
 def validate_nozzle_plate_controls(controls, model_count):
     required = {"auto_supports", "adhesion"}
     if (not 1 <= model_count <= MAX_CURA_NOZZLE_MODELS or not isinstance(controls, dict)
-            or not required <= controls.keys() <= required | {"adaptive_layers", "support_structure"}
+            or not required <= controls.keys() <= required | {"adaptive_layers", "support_structure", "support_placement"}
             or ("support_structure" in controls and controls["support_structure"] not in ("normal", "tree"))
+            or ("support_placement" in controls and controls["support_placement"] not in ("everywhere", "buildplate"))
             or ("adaptive_layers" in controls and type(controls["adaptive_layers"]) is not bool)
             or type(controls["auto_supports"]) is not bool
             or controls["adhesion"] not in ("skirt", "brim", "none", "raft")):

@@ -95,6 +95,10 @@ class CuraLiveBrowserTests(LiveServerTestCase):
     def test_desktop_signed_nozzle_seam_adhesion(self):
         self.round_trip(mobile=False, nozzle=.4, nozzle_seam=True, model_adhesion="brim")
 
+    def test_mobile_signed_support_placement(self):
+        self.round_trip(mobile=True, nozzle=.4,
+                        plate_controls={"adhesion": "none", "auto_supports": True, "support_placement": "buildplate"})
+
     def test_mobile_signed_raft(self):
         self.round_trip(mobile=True, nozzle=.4,
                         plate_controls={"adhesion": "raft", "auto_supports": False})
@@ -164,7 +168,12 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             adaptive = (plate_controls or {}).get("adaptive_layers") is True
             tree = (plate_controls or {}).get("support_structure") == "tree"
             raft = (plate_controls or {}).get("adhesion") == "raft"
-            if adaptive:
+            floor_support = (plate_controls or {}).get("support_placement") == "buildplate"
+            if floor_support:
+                from scripts.check_cura_nozzle_plate_controls import support_landing_fixture
+
+                raw, name = support_landing_fixture(), "native-support-placement.stl"
+            elif adaptive:
                 from scripts.check_cura_layer_schedule import _roof_fixture
 
                 raw, name = _roof_fixture(0, 0, taper=True), "native-adaptive-roof.stl"
@@ -229,7 +238,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             self.assertEqual(media_path.status_code, 200)
             self.assertEqual(b"".join(media_path.streaming_content), raw)
             scenario = "mobile" if mobile else "desktop"
-            if tree:
+            if floor_support:
+                scenario += "-support-placement"
+            elif tree:
                 scenario += "-tree-support"
             elif raft:
                 scenario += "-raft"
@@ -425,6 +436,20 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         walls = _walls(segments)
                         self.assertGreater(sum(a[0] > 117.5 and b[0] > 117.5 for _, _, a, b in walls),
                                            sum(a[0] < 117.5 and b[0] < 117.5 for _, _, a, b in walls))
+                    elif floor_support:
+                        from core.slicer_preview import generated_preview
+                        from scripts.check_cura_nozzle_plate_controls import support_landing_paths
+
+                        self.assertEqual(job.settings["cura_offline"]["plate_controls"], plate_controls)
+                        self.assertEqual(persisted.settings["cura_offline"]["plate_controls"], plate_controls)
+                        self.assertEqual(job.output_asset.metadata["cura_plate_controls"], plate_controls)
+                        preview = generated_preview(downloaded.decode())
+                        self.assertTrue(preview["complete"])
+                        self.assertFalse(preview["sampled"])
+                        shelf, bed = support_landing_paths(preview["segments"],
+                                                         (117.5 + parts[0]["x_mm"], 117.5 + parts[0]["y_mm"]))
+                        self.assertEqual(shelf, 0)
+                        self.assertGreater(bed, 100)
                     elif tree:
                         from core.slicer_preview import generated_preview
 
