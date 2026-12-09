@@ -47,6 +47,18 @@ def cura_infill_region(volumes, bed, *, shapes=CURA_INFILL_MODIFIER_SHAPES):
     return _region_stl(volume, bed), preview_infill_density(settings["sparse_infill_density"])
 
 
+def qualify_support_cutter(bed, models, brush, cutters, *, expected_mode=None):
+    from slicer_worker.cura_brush_sidecars import SUPPORT_CUTTER_CAPABILITIES, validate_support_cutter
+
+    if len(models) != 1 or len(cutters) != 1:
+        raise ValueError("Cura support paint needs one model and one negative box.")
+    mode = validate_support_cutter(models[0], *brush[:2], cutters[0],
+                                   automatic=brush[3], expected_mode=expected_mode)
+    if bed.get(SUPPORT_CUTTER_CAPABILITIES[mode]) is not True:
+        raise ValueError("This signed Cura runtime does not qualify this support paint and cutter scope.")
+    return mode
+
+
 def prepare_cura_volumes(raw, printable_ids, bed, *, brush_mode=None, automatic=False):
     """Canonicalise one single-tool plate's volumes for preview and SliceJob."""
     from .slicer_api import _validate_independent_plate_volumes
@@ -66,8 +78,9 @@ def prepare_cura_volumes(raw, printable_ids, bed, *, brush_mode=None, automatic=
     wire = {}
     if cutters:
         if brush_mode == "support":
-            capability = "auto_blocker_cutter" if automatic else "manual_support_cutter"
-            if (bed.get(capability) is not True or regions or len(cutters) != 1
+            capabilities = (("auto_blocker_cutter", "auto_enforcer_cutter") if automatic
+                            else ("manual_support_cutter",))
+            if (not any(bed.get(key) is True for key in capabilities) or regions or len(cutters) != 1
                     or cutters[0].get("shape") != "box"):
                 raise ValueError("Cura support paint requires a qualified scope with one disjoint negative box and no infill modifier.")
             wire["cutters"] = cura_cutter_stls(cutters, bed["size_mm"], shapes=("box",))

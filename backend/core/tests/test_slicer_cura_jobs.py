@@ -2149,7 +2149,11 @@ class CuraJobTests(TestCase):
                     observed = planes[bed] if control == "top" else {z for z in planes[cave] if z < 6}
                     expected = old_planes[bed] if control == "top" else {z for z in old_planes[cave] if z < 6}
                     self.assertEqual(observed, expected)
-                self.assertAlmostEqual(after["walls"], before["walls"], delta=.04)
+                # A support-density change can split model moves around travels.
+                # Rounded G-code coordinates can shift the sum by a few ppm
+                # without changing the wall geometry. Retain a 5 ppm bound.
+                wall_tolerance = before["walls"] * 5e-6
+                self.assertAlmostEqual(after["walls"], before["walls"], delta=wall_tolerance)
             print("Signed first layer wall flow:", normal_flow[.2], wide_flow[.2],
                   "brim spans:", size, "support floor: 0/1/4 with bed roof unchanged", flush=True)
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
@@ -3618,13 +3622,21 @@ class CuraJobTests(TestCase):
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_signed_auto_blocker_preserves_blocked_overhang_with_a_negative_box(self):
-        self._verify_signed_auto_blocker_cutter(explicit=False)
+        self._verify_signed_automatic_support_cutter(explicit=False)
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_signed_explicit_nozzle_auto_blocker_preserves_painted_overhang(self):
-        self._verify_signed_auto_blocker_cutter(explicit=True)
+        self._verify_signed_automatic_support_cutter(explicit=True)
 
-    def _verify_signed_auto_blocker_cutter(self, *, explicit):
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_signed_automatic_enforcer_survives_a_negative_box(self):
+        self._verify_signed_automatic_support_cutter(explicit=False, enforcer=True)
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_signed_nozzle_automatic_enforcer_survives_a_negative_box(self):
+        self._verify_signed_automatic_support_cutter(explicit=True, enforcer=True)
+
+    def _verify_signed_automatic_support_cutter(self, *, explicit, enforcer=False):
         from core.slicer_paint_assets import store_paint
         from core.slicer_preview import generated_preview
         from scripts.check_cura_brush_preview import MACHINES, POSITION, _brush, _cantilever, _stl
@@ -3640,11 +3652,15 @@ class CuraJobTests(TestCase):
                           variant_quality_path=VARIANT_QUALITY)
         faces = _cantilever()
         self.raw = _stl(faces)
-        asset = self.make_asset(self.owner, "automatic-blocker-cutter.stl")
+        asset = self.make_asset(self.owner, "automatic-support-cutter.stl")
         item = {**self.item(asset, POSITION["x_mm"]), **POSITION}
         blocked, enforced = (dict(item, paint_asset_id=str(store_paint(
             self.owner, asset.pk, {"support_paint": _brush(faces, {slot: (12, 13)})},
         ).pk)) for slot in (1, 0))
+        painted = enforced if enforcer else blocked
+        mixed = dict(item, paint_asset_id=str(store_paint(
+            self.owner, asset.pk, {"support_paint": _brush(faces, {0: (12,), 1: (13,)})},
+        ).pk))
         cut = dict(self.volume("negative", POSITION["x_mm"] - 7, POSITION["y_mm"],
                                width=3, height=6, depth=8), z_mm=4)
         overlap = dict(cut, x_mm=POSITION["x_mm"] + 4, z_mm=9)
@@ -3652,7 +3668,9 @@ class CuraJobTests(TestCase):
         url = "/api/printing/slicer/cura-preview/"
 
         with native_transport(recipe) as (receipt, plate, native):
-            self.assertIs(plate.public()["auto_blocker_cutter"], True)
+            polarity = "enforcer" if enforcer else "blocker"
+            self.assertIs(plate.public()[f"auto_{polarity}_cutter"], True)
+
             def preview(model, box=None, brush=intent):
                 return self.client.post(url, {
                     **recipe, "plate_objects": [model], "brush": brush,
@@ -3660,7 +3678,7 @@ class CuraJobTests(TestCase):
                     **({"negative_volumes": [box]} if box else {}),
                 }, content_type="application/json")
 
-            for model, box, brush in ((blocked, overlap, intent), (enforced, cut, intent),
+            for model, box, brush in ((painted, overlap, intent), (mixed, cut, intent),
                                        (blocked, cut, dict(intent, auto_supports=False))):
                 result = preview(model, box, brush)
                 self.assertEqual(result.status_code, 422, result.content)
@@ -3677,19 +3695,20 @@ class CuraJobTests(TestCase):
                 ), content_type="application/json")
                 self.assertEqual(invalid.status_code, 400, invalid.content)
             self.assertFalse(SliceJob.objects.exists())
-            control = preview(blocked)
+            control = preview(painted)
             self.assertEqual(control.status_code, 200, control.content[:400])
             uncut = generated_preview(native[-1].decode())
-            self.assertFalse(_support(uncut["segments"]))
-            result = preview(blocked, cut)
+            original_support = _support(uncut["segments"])
+            self.assertEqual(bool(original_support), enforcer)
+            result = preview(painted, cut)
             self.assertEqual(result.status_code, 200, result.content[:400])
             self.assertEqual(result.json()["preview"]["cura_negative_cutter_count"], 1)
             self.assertNotIn("gcode", result.json())
-            job = self.create_and_start(cura_selection=recipe, source_receipt=receipt, plate_objects=[blocked],
+            job = self.create_and_start(cura_selection=recipe, source_receipt=receipt, plate_objects=[painted],
                                         brush=intent, plate_volumes=[cut])
             settings = SliceJob.objects.get(pk=job).settings["cura_offline"]
-            self.assertEqual(settings["scope"], "cura-offline-nozzle-auto-support-blocker-negative-job-v1"
-                             if explicit else "cura-offline-auto-support-blocker-negative-job-v1")
+            nozzle_scope = "nozzle-" if explicit else ""
+            self.assertEqual(settings["scope"], f"cura-offline-{nozzle_scope}auto-support-{polarity}-negative-job-v1")
             self.assertEqual(settings["brush"], intent)
             self.assertEqual(process_queued_job(job)["status"], "completed")
             gcode = self.assert_library_roundtrip(job)
@@ -3707,7 +3726,9 @@ class CuraJobTests(TestCase):
             x, y = center = (plate.width / 2 + POSITION["x_mm"], plate.depth / 2 + POSITION["y_mm"])
             self.assertGreater(_local_model(uncut["segments"], center, -7, 4), 50 if explicit else 100)
             self.assertEqual(_local_model(paths, center, -7, 4), 0)
-            cavity_support = _support(paths)
+            cut_support = _support(paths)
+            self.assertFalse(original_support - cut_support)
+            cavity_support = cut_support - original_support
             self.assertGreater(cavity_support.total(), 100)
             for x0, y0, x1, y1, z, *_ in cavity_support:
                 self.assertTrue(1 <= z <= 7)
@@ -3770,13 +3791,14 @@ class CuraJobTests(TestCase):
                 ), content_type="application/json")
                 self.assertEqual(invalid_draft.status_code, 400, invalid_draft.content)
             for model, volume, brush in ((enforcer, overlap, intent), (blocker, cut, intent),
-                                         (enforcer, cut, dict(intent, auto_supports=True)),
+                                         (enforcer, cut, dict(intent, auto_supports=1)),
                                          (enforcer, dict(cut, shape="cylinder"), intent)):
                 with self.subTest(volume=volume, brush=brush, blocker=model == blocker):
                     response = self.client.post(preview_url, {
                         **recipe, **receipt_fields, "plate_objects": [model], "brush": brush, "negative_volumes": [volume],
                     }, content_type="application/json")
-                    self.assertEqual(response.status_code, 422, response.content)
+                    expected = 400 if explicit and type(brush["auto_supports"]) is not bool else 422
+                    self.assertEqual(response.status_code, expected, response.content)
                     result = self.client.post(JOBS, self.payload(
                         plate_objects=[model], cura_selection=recipe, brush=brush, plate_volumes=[volume], **receipt_fields,
                     ), content_type="application/json")

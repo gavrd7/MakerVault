@@ -2010,14 +2010,19 @@ manual enforcer paint on the signed witness profiles. Both preview and normal Sl
 require automatic supports off, no blockers, and no regional infill or other paint
 mode. The baked cutter must be outside the painted surface's XY columns, including
 under the surface. A rejected case says what to change rather than dropping an edit.
-With `auto_blocker_cutter`, the same disjoint box is also available when the user
-explicitly turns on automatic supports and paints blockers only. No supports are
-automatically enabled, mixed enforcers are not accepted on this route, and no
-model material is restored to the cut. The Workbench warns that generated support
-can occupy a newly carved cavity, as it can below other unsupported faces.
+With `auto_blocker_cutter` or `auto_enforcer_cutter`, the same disjoint
+box is available when the user explicitly enables automatic supports and uses one
+paint polarity. MakerVault validates the owned atlas to select its separate
+preview and immutable SliceJob scope; the worker checks that exact polarity
+again. No supports are implicitly enabled. All previously painted supports on
+the signed enforcer witnesses remain at the same coordinates, and new supports
+are confined to the new cavity. The Workbench explains that Cura may generate
+support in that cavity, but does not restore model material. Mixed polarity
+remains unavailable with the box: on the tested explicit nozzles, opposite
+brush roles on adjacent faces changed supports outside the cavity.
 
-Both scopes use the qualified default-nozzle recipe or a fully qualified signed
-explicit nozzle and tool quality (not a plain-only nozzle option). The explicit
+All three scopes use either the qualified default recipe or a fully qualified
+signed explicit nozzle and tool quality (not a plain-only nozzle option). The explicit
 route independently matches the source receipt and retains the signed nozzle,
 mesh, atlas and cutter provenance in drafts and private Library output. Signed
 Ender-3 generic PLA Standard 0.4 and 0.6 mm operator fixtures retain all painted

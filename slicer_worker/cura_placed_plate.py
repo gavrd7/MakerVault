@@ -70,6 +70,7 @@ class CuraPlate:
     object_wall_qualified: bool = False
     manual_support_cutter_qualified: bool = False
     auto_blocker_cutter_qualified: bool = False
+    auto_enforcer_cutter_qualified: bool = False
 
     def public(self):
         # Use the same conservative bounds as placement admission. Only the
@@ -95,6 +96,7 @@ class CuraPlate:
                 **({"support_infill": True} if self.support_infill_qualified else {}),
                 **({"seam_support_infill": True} if self.seam_support_infill_qualified else {}),
                 **({"auto_blocker_cutter": True} if self.auto_blocker_cutter_qualified else {}),
+                **({"auto_enforcer_cutter": True} if self.auto_enforcer_cutter_qualified else {}),
                 **({"manual_support_cutter": True} if self.manual_support_cutter_qualified else {}),
                 **({"seam_cutters": True} if self.seam_cutters_qualified else {}),
                 **({"rounded_seam_cutters": True} if self.rounded_seam_cutters_qualified else {}),
@@ -144,6 +146,10 @@ _MANUAL_SUPPORT_CUTTER_NATIVE = {
     for machine in ("creality_ender3", "creality_ender3v2neo")
 }
 _AUTO_BLOCKER_CUTTER_NATIVE = {
+    ("5.14.0", machine): _CURA_514_SHA256
+    for machine in ("creality_ender3", "creality_ender3v2neo")
+}
+_AUTO_ENFORCER_CUTTER_NATIVE = {
     ("5.14.0", machine): _CURA_514_SHA256
     for machine in ("creality_ender3", "creality_ender3v2neo")
 }
@@ -330,6 +336,9 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
                      manual_support_cutter_qualified=support_cutter,
                      auto_blocker_cutter_qualified=brush_qualified and cutters_qualified and _matches_appimage(
                          runtime, receipt, _AUTO_BLOCKER_CUTTER_NATIVE.get((version, machine)),
+                     ),
+                     auto_enforcer_cutter_qualified=brush_qualified and cutters_qualified and _matches_appimage(
+                         runtime, receipt, _AUTO_ENFORCER_CUTTER_NATIVE.get((version, machine)),
                      ),
                      rounded_seam_cutters_qualified=rounded_seam,
                      seam_cutters_infill_qualified=ender_brush_infill and cutters_qualified,

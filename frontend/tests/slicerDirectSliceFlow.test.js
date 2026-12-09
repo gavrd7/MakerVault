@@ -238,7 +238,7 @@ test("Cura exposes separate seam or support paint with one qualified infill modi
   assert.match(scoped, /activeCuraSingleBrushes\[0\] === "support" && curaRecipe\?\.bed.support_infill === true/);
   assert.match(scoped, /activeCuraSingleBrushes.length === 2 && curaRecipe\?\.bed.seam_support_infill === true/);
   assert.match(scoped, /!curaVolumes.length \|\| curaBrushInfill/);
-  assert.match(scoped, /!colourBrush && \(curaBrushInfill \|\| curaSeamCutters \|\| curaManualSupportCutter \|\| curaAutoBlockerCutter\)/);
+  assert.match(scoped, /!colourBrush && \(curaBrushInfill \|\| curaSeamCutters \|\| curaManualSupportCutter \|\| curaAutomaticSupportCutter\)/);
   assert.match(scoped, /plate_volumes: volumes/);
   assert.match(scoped, /infill_volume: infillVolume/);
 });
@@ -304,9 +304,11 @@ test("Cura admits only a separately qualified manual enforcer with one negative 
   assert.match(source, /\bcuraSeamCutters \|\| curaManualSupportCutter\b/);
 });
 
-test("Cura automatic support with a cutter requires a qualified blocker mask and warns about cavity support", () => {
+test("Cura automatic support with a cutter requires a qualified single-polarity mask and warns about cavity support", () => {
   const workspace = fs.readFileSync(new URL("../src/components/SlicerPrepareWorkspace.jsx", import.meta.url), "utf8");
   assert.match(source, /curaRecipe\?\.bed\.auto_blocker_cutter === true && !!curaAutoSupports\[plateId\]/);
   assert.match(source, /supportRegions\.every\(region => region\.slot === 1\)/);
+  assert.match(source, /curaRecipe\?\.bed\.auto_enforcer_cutter === true && !!curaAutoSupports\[plateId\]/);
+  assert.match(source, /supportRegions\.every\(region => region\.slot === 0\)/);
   assert.match(workspace, /Automatic support may fill a new cavity made by the negative box/);
 });

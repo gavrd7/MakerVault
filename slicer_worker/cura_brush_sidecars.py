@@ -71,7 +71,7 @@ def _validate_channel_pixels(pixels, stride, mode, *, decoded=None):
 
 
 def validate_cura_brush_pair(model, uv, png, *, colour=False, require_single_semantic=False,
-                             require_semantic=False, allow_support_companion=False, _support_faces=None, _support_bit=32):
+                             require_semantic=False, allow_support_companion=False, _support_faces=None):
     """Accept only the fixed atlas format from MakerVault, never a supplied file path."""
     if (not isinstance(model, bytes) or len(model) < 84
             or not isinstance(uv, bytes) or not 4 < len(uv) <= MAX_CURA_BRUSH_UV
@@ -135,17 +135,16 @@ def validate_cura_brush_pair(model, uv, png, *, colour=False, require_single_sem
                     and ((_support_faces is None and not companion and not require_single_semantic and not require_semantic and mode not in ("extruder", "extruder+support", "seam+support"))
                          or _validate_channel_pixels(pixels, stride, mode, decoded=decoded))):
                 if decoded is not None:
-                    # Each tile must be canonical and use only the polarity
-                    # admitted by this separately qualified support scope.
+                    # Each tile has one literal value; callers check the aggregate polarity.
                     for face in range(faces):
                         x, y = (face % columns * _TILE, face // columns * _TILE)
                         value = decoded[y][x]
-                        if value not in (0, _support_bit) or any(
+                        if value not in (0, 32, 64) or any(
                                 row[x:x + _TILE] != bytes([value]) * _TILE
                                 for row in decoded[y:y + _TILE]):
                             raise WorkerError("Cura cutter requires a canonical single-polarity support atlas.")
-                        if value == _support_bit:
-                            _support_faces.append(face)
+                        if value:
+                            _support_faces.append((face, value))
                 return mode
             break
         else:
@@ -154,8 +153,16 @@ def validate_cura_brush_pair(model, uv, png, *, colour=False, require_single_sem
     raise WorkerError("Cura brush PNG is not a supported MakerVault atlas for this preview.")
 
 
-def validate_support_cutter(model, uv, png, cutter, *, automatic=False):
-    """Qualify separate enforcer/manual and blocker/automatic cutter scopes.
+SUPPORT_CUTTER_CAPABILITIES = {
+    "support": "manual_support_cutter",
+    "auto_blocker": "auto_blocker_cutter",
+    "auto_enforcer": "auto_enforcer_cutter",
+}
+AUTOMATIC_CUTTER_MODES = ("auto_blocker", "auto_enforcer")
+
+
+def validate_support_cutter(model, uv, png, cutter, *, automatic=False, expected_mode=None):
+    """Classify the actual signed-scope atlas and check the disjoint box.
 
     STL and cutter are already baked into the same build-plate frame. A
     conservative AABB test deliberately does not infer native support paths
@@ -163,13 +170,23 @@ def validate_support_cutter(model, uv, png, cutter, *, automatic=False):
     the same prepared bytes; neither job metadata nor the UI is trusted.
     """
     painted_faces = []
-    paint = "automatic support blockers without enforcers" if automatic else "manual support enforcers without blockers"
+    paint = ("automatic support enforcers or blockers, not both" if automatic
+             else "manual support enforcers without blockers")
     try:
-        validate_cura_brush_pair(model, uv, png, _support_faces=painted_faces, _support_bit=64 if automatic else 32)
+        validate_cura_brush_pair(model, uv, png, _support_faces=painted_faces)
     except WorkerError as exc:
         raise ValueError(f"Cura needs {paint} for this cutter.") from exc
-    if len(cutter) != 84 + 12 * 50 or not painted_faces:
-        raise ValueError(f"Cura needs one negative box and {paint}.")
+    polarities = {bit for _, bit in painted_faces}
+    if polarities == {32}:
+        mode = "auto_enforcer" if automatic else "support"
+    elif automatic and polarities == {64}:
+        mode = "auto_blocker"
+    else:
+        raise ValueError(f"Cura needs {paint} for this cutter.")
+    if expected_mode is not None and mode != expected_mode:
+        raise ValueError("The Cura support atlas does not match the saved cutter scope.")
+    if len(cutter) != 84 + 12 * 50:
+        raise ValueError("Cura support paint needs one negative box.")
     from math import isfinite
 
     def vertices(data, index):
@@ -181,9 +198,10 @@ def validate_support_cutter(model, uv, png, cutter, *, automatic=False):
     if not all(map(isfinite, (*xs, *ys))):
         raise ValueError("Cura cutter placement is invalid.")
     min_x, max_x, min_y, max_y = min(xs), max(xs), min(ys), max(ys)
-    for index in painted_faces:
+    for index, _ in painted_faces:
         triangle = vertices(model, index)
         x, y = triangle[::3], triangle[1::3]
         if (not all(map(isfinite, (*x, *y))) or
                 not (max(x) < min_x or min(x) > max_x or max(y) < min_y or min(y) > max_y)):
             raise ValueError("Move the Cura negative box clear of the painted support area, including below it.")
+    return mode

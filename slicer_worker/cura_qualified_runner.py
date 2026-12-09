@@ -13,6 +13,7 @@ from backend.core.slicer_cura_preview_contract import (
     validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
 )
 
+from .cura_brush_sidecars import AUTOMATIC_CUTTER_MODES
 from .cura_version_store import read_qualified_cura_version, read_worker_cura_version
 from .cura_acceptance import run_staged_acceptance
 from .cura_runtime_lock import cura_runtime_lease
@@ -130,7 +131,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             adhesion = validate_nozzle_brush_adhesion(_nozzle_brush_adhesion)
         except ValueError as exc:
             raise WorkerError(str(exc)) from exc
-    nozzle_support_cutter = (_prepared_nozzle_brush == "support" and _expected_cutter_brush in ("support", "auto_blocker")
+    nozzle_support_cutter = (_prepared_nozzle_brush == "support" and _expected_cutter_brush in ("support", *AUTOMATIC_CUTTER_MODES)
                              and len(_placed_cutters) == 1 and _placed_brush is not None
                              and _nozzle_brush_adhesion is None)
     if nozzle_witness and (((_placed_brush is not None) != (_prepared_nozzle_brush is not None))
@@ -187,10 +188,10 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                     and not _placed_colour)
     painted_cutters = (_placed_brush is not None and bool(_placed_cutters)
                     and not _placed_colour)
-    support_cutter = _expected_cutter_brush in ("support", "auto_blocker")
-    auto_blocker_cutter = _expected_cutter_brush == "auto_blocker"
+    support_cutter = _expected_cutter_brush in ("support", *AUTOMATIC_CUTTER_MODES)
+    automatic_cutter = _expected_cutter_brush in AUTOMATIC_CUTTER_MODES
     seam_cutters = painted_cutters and not support_cutter
-    if _expected_cutter_brush is not None and (not painted_cutters or _expected_cutter_brush not in ("support", "seam", "auto_blocker")):
+    if _expected_cutter_brush is not None and (not painted_cutters or _expected_cutter_brush not in ("support", "seam", *AUTOMATIC_CUTTER_MODES)):
         raise WorkerError("The Cura painted cutter is missing its atlas or native cutter mesh.")
     if _expected_infill_brush is not None and not brush_infill:
         raise WorkerError("The Cura infill brush is missing its native modifier.")
@@ -303,15 +304,15 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 raise WorkerError("Cura brush preview is not qualified for this signed configuration.")
             uv, png, auto_supports = _placed_brush
             if support_cutter:
-                qualified_cutter = (plate.auto_blocker_cutter_qualified if auto_blocker_cutter
-                                    else plate.manual_support_cutter_qualified)
-                if (not qualified_cutter or auto_supports != auto_blocker_cutter
+                from .cura_brush_sidecars import SUPPORT_CUTTER_CAPABILITIES, validate_support_cutter
+
+                capability = SUPPORT_CUTTER_CAPABILITIES[_expected_cutter_brush]
+                if (not getattr(plate, capability + "_qualified") or auto_supports != automatic_cutter
                         or has_infill_modifier or len(_placed_cutters) != 1):
                     raise WorkerError("This Cura support mode does not qualify with the negative box.")
-                from .cura_brush_sidecars import validate_support_cutter
                 try:
                     validate_support_cutter(_placed_models[0], uv, png, _placed_cutters[0],
-                                            automatic=auto_blocker_cutter)
+                                            automatic=automatic_cutter, expected_mode=_expected_cutter_brush)
                 except ValueError as exc:
                     raise WorkerError(str(exc)) from exc
                 brush_mode = "support"

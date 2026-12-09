@@ -54,8 +54,15 @@ _SUPPORT_CUTTER_SCOPE = "cura-offline-manual-support-negative-job-v1"
 _NOZZLE_SUPPORT_CUTTER_SCOPE = "cura-offline-nozzle-manual-support-negative-job-v1"
 _AUTO_BLOCKER_CUTTER_SCOPE = "cura-offline-auto-support-blocker-negative-job-v1"
 _NOZZLE_AUTO_BLOCKER_CUTTER_SCOPE = "cura-offline-nozzle-auto-support-blocker-negative-job-v1"
-_AUTO_BLOCKER_CUTTER_SCOPES = (_AUTO_BLOCKER_CUTTER_SCOPE, _NOZZLE_AUTO_BLOCKER_CUTTER_SCOPE)
-_SUPPORT_CUTTER_SCOPES = (_SUPPORT_CUTTER_SCOPE, _NOZZLE_SUPPORT_CUTTER_SCOPE, *_AUTO_BLOCKER_CUTTER_SCOPES)
+_SUPPORT_CUTTER_JOB_SCOPES = {
+    "support": (_SUPPORT_CUTTER_SCOPE, _NOZZLE_SUPPORT_CUTTER_SCOPE),
+    "auto_blocker": (_AUTO_BLOCKER_CUTTER_SCOPE, _NOZZLE_AUTO_BLOCKER_CUTTER_SCOPE),
+    "auto_enforcer": ("cura-offline-auto-support-enforcer-negative-job-v1",
+                      "cura-offline-nozzle-auto-support-enforcer-negative-job-v1"),
+}
+_SUPPORT_CUTTER_MODES = {scope: mode for mode, scopes in _SUPPORT_CUTTER_JOB_SCOPES.items() for scope in scopes}
+_SUPPORT_CUTTER_SCOPES = tuple(_SUPPORT_CUTTER_MODES)
+_NOZZLE_SUPPORT_CUTTER_SCOPES = {exact for _, exact in _SUPPORT_CUTTER_JOB_SCOPES.values()}
 _BRUSH_VOLUME_SCOPES = (*_SUPPORT_CUTTER_SCOPES, *_SEAM_CUTTER_SCOPES, *_BRUSH_INFILL_SCOPES.values())
 _SINGLE_BRUSH_MODES = ("seam", "support", "seam+support")
 _COLOUR_BRUSH_MODES = ("colour", "colour+support")
@@ -259,13 +266,9 @@ def create_cura_draft(user, data):
         if set(modifiers) == {"cutters"} and mode == "seam" and bed.get("seam_cutters") is True:
             scope = _SEAM_CUTTER_SCOPE
         elif set(modifiers) == {"cutters"} and mode == "support":
-            from slicer_worker.cura_brush_sidecars import validate_support_cutter
-            automatic = intent["auto_supports"]
-            validate_support_cutter(models[0], *brush[:2], modifiers["cutters"][0], automatic=automatic)
-            if automatic:
-                scope = _NOZZLE_AUTO_BLOCKER_CUTTER_SCOPE if nozzle is not None else _AUTO_BLOCKER_CUTTER_SCOPE
-            else:
-                scope = _NOZZLE_SUPPORT_CUTTER_SCOPE if nozzle is not None else _SUPPORT_CUTTER_SCOPE
+            from .slicer_cura_negative import qualify_support_cutter
+            support_mode = qualify_support_cutter(bed, models, brush, modifiers["cutters"])
+            scope = _SUPPORT_CUTTER_JOB_SCOPES[support_mode][nozzle is not None]
         elif (set(modifiers) == {"cutters", "infill"} and mode == "seam"
               and bed.get("seam_cutters_infill") is True):
             scope = _SEAM_MIXED_SCOPE
@@ -378,7 +381,7 @@ def validate_cura_job(job):
     scope = private.get("scope") if isinstance(private, dict) else None
     nozzle_controls = scope == _NOZZLE_CONTROLS_JOB_SCOPE
     nozzle_brush_adhesion = scope in _NOZZLE_BRUSH_ADHESION_JOB_SCOPES.values()
-    nozzle_support_cutter = scope in (_NOZZLE_SUPPORT_CUTTER_SCOPE, _NOZZLE_AUTO_BLOCKER_CUTTER_SCOPE)
+    nozzle_support_cutter = scope in _NOZZLE_SUPPORT_CUTTER_SCOPES
     nozzle_painted = nozzle_support_cutter or nozzle_brush_adhesion or scope in _NOZZLE_BRUSH_JOB_SCOPES.values()
     nozzle_scope = scope == _NOZZLE_SCOPE or nozzle_controls or nozzle_painted
     painted = nozzle_painted or scope in (_BRUSH_SCOPE, *_MODEL_BRUSH_SCOPES, *_BRUSH_VOLUME_SCOPES)
@@ -466,7 +469,7 @@ def validate_cura_job(job):
             volumes = settings["plate_volumes"]
             mode = private["brush"]["mode"]
             if scope in _SUPPORT_CUTTER_SCOPES:
-                valid = (mode == "support" and private["brush"]["auto_supports"] == (scope in _AUTO_BLOCKER_CUTTER_SCOPES)
+                valid = (mode == "support" and private["brush"]["auto_supports"] == (_SUPPORT_CUTTER_MODES[scope] != "support")
                          and len(volumes) == 1 and isinstance(volumes[0], dict)
                          and volumes[0].get("kind") == "negative" and volumes[0].get("shape") == "box")
             elif private["scope"] in _SEAM_CUTTER_SCOPES:
@@ -526,11 +529,7 @@ def execute_cura_job(job):
             capability = "seam_cutters_infill" if private["scope"] == _SEAM_MIXED_SCOPE else "seam_cutters"
             if bed.get(capability) is not True:
                 raise ValueError("This signed Cura runtime no longer qualifies for these seam painting modifiers.")
-        elif private["scope"] in _SUPPORT_CUTTER_SCOPES:
-            capability = "auto_blocker_cutter" if private["scope"] in _AUTO_BLOCKER_CUTTER_SCOPES else "manual_support_cutter"
-            if bed.get(capability) is not True:
-                raise ValueError("This signed Cura runtime no longer qualifies this support paint and cutter scope.")
-        elif mixed and not infill_brush_qualified(bed, private["brush"]["mode"]):
+        elif mixed and private["scope"] not in _SUPPORT_CUTTER_SCOPES and not infill_brush_qualified(bed, private["brush"]["mode"]):
             raise ValueError("This signed Cura runtime no longer qualifies for painting with infill.")
         if dual:
             _check_cura_colour_brush_options(selection, bed, private["brush"]["mode"], model_count=len(rows))
@@ -557,9 +556,10 @@ def execute_cura_job(job):
         if mixed and set(volumes) != expected_roles:
             raise ValueError("The saved Cura painting and modifier roles no longer match.")
         if private["scope"] in _SUPPORT_CUTTER_SCOPES:
-            from slicer_worker.cura_brush_sidecars import validate_support_cutter
-            validate_support_cutter(models[0], *modifiers["brush"][:2], volumes["cutters"][0],
-                                    automatic=private["scope"] in _AUTO_BLOCKER_CUTTER_SCOPES)
+            from .slicer_cura_negative import qualify_support_cutter
+            modifiers["support_cutter_mode"] = qualify_support_cutter(
+                bed, models, modifiers["brush"], volumes["cutters"], expected_mode=_SUPPORT_CUTTER_MODES[private["scope"]],
+            )
         modifiers.update(volumes)
     try:
         output = _preview_on_worker(selection, receipt, models, _return_gcode=True, **modifiers)

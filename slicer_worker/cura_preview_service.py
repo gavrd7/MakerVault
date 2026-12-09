@@ -13,7 +13,7 @@ from backend.core.slicer_cura_preview_contract import (
     BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES, MAX_CURA_ROUNDED_CUTTER_FACES, MAX_CURA_INFILL_MODIFIER_FACES,
     OBJECT_WALL_SCOPE, NOZZLE_OBJECT_WALL_SCOPE, NOZZLE_OBJECT_INFILL_SCOPE, NOZZLE_OBJECT_SUPPORT_SCOPE, NOZZLE_OBJECT_FUZZY_SCOPE, validate_object_support, validate_object_fuzzy, validate_object_shells, validate_object_infill, validate_object_walls,
-    INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE, SUPPORT_CUTTER_PLACED_SCOPE, NOZZLE_SUPPORT_CUTTER_SCOPE, AUTO_BLOCKER_CUTTER_SCOPE, NOZZLE_AUTO_BLOCKER_CUTTER_SCOPE,
+    INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE, SUPPORT_CUTTER_PLACED_SCOPE, NOZZLE_SUPPORT_CUTTER_SCOPE, AUTO_BLOCKER_CUTTER_SCOPE, NOZZLE_AUTO_BLOCKER_CUTTER_SCOPE, SUPPORT_CUTTER_WIRE_SCOPES,
     MAX_CURA_NOZZLE_MODELS, NOZZLE_PLACED_SCOPE, NOZZLE_SEAM_SCOPE, NOZZLE_SUPPORT_SCOPE, NOZZLE_BRUSH_SCOPES, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, TWO_MODEL_BRUSH_SCOPE, MULTI_MODEL_BRUSH_SCOPE,
     NOZZLE_CONTROLS_SCOPE, NOZZLE_BRUSH_ADHESION_SCOPES, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
     dual_model_tools, preview_infill_density, preview_nozzle_provenance, preview_nozzle_selection, preview_selection, preview_tower_position,
@@ -58,7 +58,9 @@ def _decode(raw, model_limit):
         raise ValueError("Invalid Cura preview request.")
     scope = request.get("scope")
     nozzle_brush_adhesion = scope in _NOZZLE_BRUSH_ADHESION_MODES
-    nozzle_support_cutter = scope in (NOZZLE_SUPPORT_CUTTER_SCOPE, NOZZLE_AUTO_BLOCKER_CUTTER_SCOPE)
+    cutter_brush = next((mode for mode, scopes in SUPPORT_CUTTER_WIRE_SCOPES.items()
+                         if scope in scopes), None)
+    nozzle_support_cutter = cutter_brush is not None and scope == SUPPORT_CUTTER_WIRE_SCOPES[cutter_brush][1]
     nozzle_brush = "support" if nozzle_support_cutter else _NOZZLE_BRUSH_ADHESION_MODES.get(scope, _NOZZLE_BRUSH_MODES.get(scope))
     object_fuzzy = scope == NOZZLE_OBJECT_FUZZY_SCOPE
     object_support = scope == NOZZLE_OBJECT_SUPPORT_SCOPE or (object_fuzzy and "object_support" in request)
@@ -73,8 +75,8 @@ def _decode(raw, model_limit):
     colour_pair = scope == COLOUR_PAIR_PLACED_SCOPE
     model_brushes = multi_brush or colour_pair or scope == TWO_MODEL_BRUSH_SCOPE
     seam_cutters = scope in (SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE)
-    auto_blocker_cutter = scope in (AUTO_BLOCKER_CUTTER_SCOPE, NOZZLE_AUTO_BLOCKER_CUTTER_SCOPE)
-    support_cutter = nozzle_support_cutter or auto_blocker_cutter or scope == SUPPORT_CUTTER_PLACED_SCOPE
+    support_cutter = cutter_brush is not None
+    automatic_cutter = support_cutter and cutter_brush != "support"
     painted_cutter = seam_cutters or support_cutter
     negative = painted_cutter or scope in (CUTTER_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE)
     infill_brush = scope in _INFILL_SCOPES
@@ -191,8 +193,8 @@ def _decode(raw, model_limit):
         if (len(models) != 1 or not isinstance(paint, dict)
                 or set(paint) not in ({"uv", "png"}, {"uv", "png", "auto_supports"})
                 or type(paint.get("auto_supports", False)) is not bool
-                or (auto_blocker_cutter and paint.get("auto_supports") is not True)
-                or (((painted_cutter and not auto_blocker_cutter) or scope == INFILL_BRUSH_SCOPES["seam"])
+                or (automatic_cutter and paint.get("auto_supports") is not True)
+                or (((painted_cutter and not automatic_cutter) or scope == INFILL_BRUSH_SCOPES["seam"])
                     and paint.get("auto_supports"))
                 or (colour and "auto_supports" in paint
                     and selection["material"] != selection["material_2"])):
@@ -200,7 +202,7 @@ def _decode(raw, model_limit):
         pair, remaining = _decode_brush_pair(paint, remaining)
         selection["_brush"] = (*pair, paint.get("auto_supports", False))
         if painted_cutter:
-            selection["_cutter_brush"] = ("auto_blocker" if auto_blocker_cutter else "support" if support_cutter else "seam")
+            selection["_cutter_brush"] = cutter_brush or "seam"
         if nozzle_brush is not None:
             selection["_nozzle_brush"] = nozzle_brush
         if infill_brush:
@@ -331,8 +333,7 @@ def _slice(selection, receipt, stl):
             if len(stl) > 1:
                 nozzle_provenance["nozzle_model_wall_moves"] = report["nozzle_model_wall_moves"]
         return {
-            "scope": (NOZZLE_AUTO_BLOCKER_CUTTER_SCOPE if nozzle and cutter_brush == "auto_blocker"
-                      else NOZZLE_SUPPORT_CUTTER_SCOPE if nozzle and cutter_brush == "support"
+            "scope": (SUPPORT_CUTTER_WIRE_SCOPES[cutter_brush][bool(nozzle)] if cutter_brush in SUPPORT_CUTTER_WIRE_SCOPES
                       else NOZZLE_OBJECT_FUZZY_SCOPE if object_fuzzy is not None
                       else NOZZLE_OBJECT_SUPPORT_SCOPE if object_support is not None
                       else NOZZLE_CONTROLS_SCOPE if nozzle_controls is not None
@@ -343,8 +344,6 @@ def _slice(selection, receipt, stl):
                       else MULTI_MODEL_BRUSH_SCOPE if multi_brush
                       else TWO_MODEL_BRUSH_SCOPE if model_brushes is not None
                       else SEAM_MIXED_PLACED_SCOPE if cutters and brush is not None and infill is not None
-                      else AUTO_BLOCKER_CUTTER_SCOPE if cutter_brush == "auto_blocker"
-                      else SUPPORT_CUTTER_PLACED_SCOPE if cutter_brush == "support"
                       else SEAM_CUTTER_PLACED_SCOPE if cutters and brush is not None
                       else INFILL_BRUSH_SCOPES[infill_brush] if infill_brush
                       else COLOUR_PLACED_SCOPE if colour else BRUSH_PLACED_SCOPE if brush is not None

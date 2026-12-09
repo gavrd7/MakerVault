@@ -1,7 +1,7 @@
 """Operator-only signed Cura witness for support painting with a negative cutter.
 
-This runs the same prepared mesh and atlas through CuraEngine, without
-advertising the unqualified combination through Workbench or a SliceJob.
+This compares prepared meshes and atlases directly in CuraEngine. The
+separate signed application tests exercise Workbench and the private queue.
 """
 import argparse
 from collections import Counter
@@ -22,7 +22,7 @@ from slicer_worker.cura_runtime_lock import cura_runtime_lease
 from slicer_worker.cura_version_store import read_qualified_cura_version
 
 
-def _slice(store, machine, *, automatic=False, cutter=None, nozzle=None):
+def _slice(store, machine, *, automatic=False, slot=0, cutter=None, nozzle=None):
     with cura_runtime_lease(store, VERSION) as lease:
         runtime, qualification = read_qualified_cura_version(store, VERSION)
         receipt = qualification["source_receipt_sha256"]
@@ -40,7 +40,7 @@ def _slice(store, machine, *, automatic=False, cutter=None, nozzle=None):
         )
         faces = _cantilever()
         painted = prepare_cura_brush_model(
-            {**POSITION, "support_paint": _brush(faces, {int(automatic): (12, 13)})},
+            {**POSITION, "support_paint": _brush(faces, {slot: (12, 13)})},
             _stl(faces), bed_width=plate.width, bed_depth=plate.depth, tool_count=1, base_tool=0,
         )
         with TemporaryDirectory(prefix="cura-support-cutter-") as directory:
@@ -108,17 +108,24 @@ def prove(store, machine, *, nozzle=None):
         evidence["overlap"] = {"model_mm_before": round(before, 2), "model_mm_after": round(after, 2),
                                "added_support_segments": added, "removed_support_segments": removed}
 
-    blocked, _ = _slice(store, machine, automatic=True, nozzle=nozzle)
-    cavity, _ = _slice(store, machine, automatic=True, cutter=(-7, 4), nozzle=nozzle)
-    assert not _support(blocked), "The painted automatic blocker failed without a cutter."
-    cavity_support = _support(cavity)
-    assert cavity_support.total() > 100, "Expected native auto support in the newly carved stem."
-    x, y = center
-    for row in cavity_support:
-        x0, y0, x1, y1, z = row[:5]
-        assert 1 <= z <= 7 and all(x - 9 <= px <= x - 5 and abs(py - y) <= 4.5
-                                   for px, py in ((x0, y0), (x1, y1))), row
-    evidence["automatic_blocker"] = {"uncut_support_segments": 0, "new_cavity_support_segments": cavity_support.total()}
+    for slot, mode in ((0, "enforcer"), (1, "blocker")):
+        uncut_auto, _ = _slice(store, machine, automatic=True, slot=slot, nozzle=nozzle)
+        cut_auto, _ = _slice(store, machine, automatic=True, slot=slot, cutter=(-7, 4), nozzle=nozzle)
+        prior = _support(uncut_auto)
+        assert bool(prior) == (slot == 0), (mode, prior.total())
+        cut_support = _support(cut_auto)
+        assert not prior - cut_support, f"The cut changed existing automatic support with paint mode {mode}."
+        cavity_support = cut_support - prior
+        assert cavity_support.total() > 100, "Expected native auto support in the newly carved stem."
+        assert _local_model(uncut_auto, center, -7, 4) > (50 if nozzle else 100)
+        assert _local_model(cut_auto, center, -7, 4) < .01
+        x, y = center
+        for row in cavity_support:
+            x0, y0, x1, y1, z = row[:5]
+            assert 1 <= z <= 7 and all(x - 9 <= px <= x - 5 and abs(py - y) <= 4.5
+                                       for px, py in ((x0, y0), (x1, y1))), row
+        evidence[f"automatic_{mode}"] = {"uncut_support_segments": prior.total(),
+                                         "new_cavity_support_segments": cavity_support.total()}
     return evidence
 
 
