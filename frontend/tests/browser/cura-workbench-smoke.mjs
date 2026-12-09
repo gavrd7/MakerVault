@@ -146,6 +146,18 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     await dialog.getByRole("button", {name: "Preview G-code", exact: true}).nth(1).waitFor({timeout: 90_000});
     return;
   }
+  if (!live) {
+    // The proxy can return a successful but unreadable response. A missing
+    // acknowledgement is not a saved job and must not crash the Workbench
+    // or trigger a second POST automatically.
+    await page.route("**/slicer/jobs/", route => route.fulfill({
+      status: 200, body: "<html>Response unavailable</html>", contentType: "text/html",
+    }), {times: 1});
+    await page.getByRole("button", {name: "Save active Cura draft", exact: true}).click();
+    await page.getByRole("alert").filter({hasText: "could not confirm the Cura draft save"}).first().waitFor();
+    const draftDialog = page.getByRole("dialog", {name: "Saved slicing drafts"});
+    await draftDialog.getByRole("button", {name: "Close"}).click();
+  }
   await page.getByRole("button", {name: "Save active Cura draft", exact: true}).click();
   await page.getByRole("heading", {name: "Saved slicing drafts", exact: true}).waitFor();
   await page.getByRole("dialog", {name: "Saved slicing drafts"}).getByText(/Active Cura plate saved as a private draft/).waitFor();

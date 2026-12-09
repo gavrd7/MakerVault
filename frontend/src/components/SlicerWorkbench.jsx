@@ -1475,6 +1475,16 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         ...curaNozzleFields(curaRecipe)}};
   }
 
+  function isCuraJobReply(job) {
+    return job?.engine === "cura" && job.engine_version === curaRecipe.version
+      && typeof job.id === "string" && job.id.length > 0;
+  }
+
+  function unconfirmedCuraSave() {
+    setShowDrafts(true);
+    return new Error("MakerVault could not confirm the Cura draft save. Refresh Saved drafts before retrying.");
+  }
+
   async function submitCuraPlates({start}) {
     if (!curaRecipe?.bed.offline_queue_available || !canPrepare || busy) return;
     const plates = projectPlates.filter(plate => plate.objects.length || plate.volumes?.length);
@@ -1498,6 +1508,12 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       const result = await apiFetch("/api/printing/slicer/jobs/", {
         method: "POST", body: {...curaBatchIdentity(), plates: prepared, start},
       });
+      if (!Array.isArray(result?.jobs) || result.jobs.length !== prepared.length ||
+          !result.jobs.every(isCuraJobReply) || new Set(result.jobs.map(job => job.id)).size !== prepared.length ||
+          result.slicing_requested !== start || !Number.isInteger(result.dispatched) ||
+          result.dispatched < 0 || result.dispatched > prepared.length || (!start && result.dispatched !== 0)) {
+        throw unconfirmedCuraSave();
+      }
       setJobs(current => [...result.jobs, ...current]);
       awaitingSlicePreviewRef.current = null;
       setPreviewJobId(null);
@@ -1525,9 +1541,11 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         await prepareCuraPlate(activePlate, plateObjects, {queueRequired: draftOnly});
       if (curaQueuedSlice) {
         if (!form.printer_id) throw new Error("Choose an owned printer for the private Cura Library record.");
-        const {job} = await apiFetch("/api/printing/slicer/jobs/", {
+        const saved = await apiFetch("/api/printing/slicer/jobs/", {
           method: "POST", body: {...curaBatchIdentity(), ...draft},
         });
+        const job = saved?.job;
+        if (!isCuraJobReply(job) || job.status !== "draft") throw unconfirmedCuraSave();
         setJobs(current => [job, ...current]);
         if (draftOnly) {
           setShowDrafts(true);
@@ -1536,12 +1554,15 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         }
         try {
           const queued = await apiFetch("/api/printing/slicer/jobs/" + job.id + "/start/", {method: "POST", body: {}});
+          if (queued?.queued !== true || !isCuraJobReply(queued.job) || queued.job.id !== job.id) {
+            throw new Error("Refresh Saved drafts to check its status before retrying.");
+          }
           setJobs(current => current.map(entry => entry.id === job.id ? queued.job : entry));
           awaitingSlicePreviewRef.current = job.id;
           setPreviewJobId(null);
           setNotice("Cura slice queued. It will save to the private G-code Library; printer upload and start are disabled.");
         } catch (err) {
-          throw new Error("Cura draft saved, but slicing could not start: " + (err.message || "Queue unavailable."));
+          throw new Error("Cura draft saved, but slicing was not confirmed: " + (err.message || "Queue unavailable."));
         } finally {
           setShowDrafts(true);
         }
