@@ -1,4 +1,4 @@
-import {CURA_EXTERIOR_SURFACES, CURA_SPARSE_INFILL_PATTERNS} from "./slicerCuraNozzle.js";
+import {curaPlateProcess, CURA_PLATE_PROCESS, CURA_EXTERIOR_SURFACES, CURA_SPARSE_INFILL_PATTERNS} from "./slicerCuraNozzle.js";
 import {CURA_COLOUR_SWATCHES, curaPaintedSwatches} from "./slicerCuraColour.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -79,7 +79,7 @@ export default function SlicerPrepareWorkspace({
   processProfiles = [], onSelectProcessProfile, onResetProcessSettings,
   printerDetails, nozzleMm, selectedPlateType = "Native / profile default",
   localAssets = [], onLocalAssetsChange, onPlateIssuesChange, plateIssues = null,
-  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports, onCuraSupportStructure, onCuraSupportPlacement, onCuraSparseInfillPattern, onCuraExterior, onCuraSeamPosition, onCuraIroning, onCuraAdaptiveLayers, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
+  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports, onCuraSupportStructure, onCuraSupportPlacement, onCuraSparseInfillPattern, onCuraProcess, onCuraExterior, onCuraSeamPosition, onCuraIroning, onCuraAdaptiveLayers, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
 }) {
   const editorRef = useRef(null);
   const [sceneHeight, setSceneHeight] = useState(0);
@@ -1714,6 +1714,25 @@ export default function SlicerPrepareWorkspace({
           </select>
           {curaPreviewMode.supportPlacementBlocked && <small>Choose Everywhere to use this plate configuration.</small>}
         </label>}
+        {Object.entries(CURA_PLATE_PROCESS).map(([key, {label, min, max, step}]) => {
+          const value = curaPreviewMode.process?.[key];
+          if (!curaPreviewMode.adaptiveAvailable && value == null) return null;
+          return <label key={key}>
+            {label}
+            <input key={value ?? "profile-default"} aria-label={label} type="number" min={min} max={max}
+              step={step} placeholder="Profile default" defaultValue={value ?? ""} disabled={busy || !canEdit}
+              onBlur={event => {
+                const raw = event.currentTarget.value;
+                const parsed = curaPlateProcess({[key]: Number(raw)})[key];
+                if (event.currentTarget.validity.badInput || (raw && (parsed == null || !curaPreviewMode.adaptiveAvailable))) {
+                  event.currentTarget.value = value ?? "";
+                } else {
+                  onCuraProcess?.(key, raw ? parsed : null);
+                }
+              }} />
+            {!curaPreviewMode.adaptiveAvailable && <small>Clear this value to use Profile default on this plate.</small>}
+          </label>;
+        })}
         {Object.entries(CURA_EXTERIOR_SURFACES).map(([surface, {label, options}]) =>
           (curaPreviewMode.adaptiveAvailable || curaPreviewMode.exterior?.[surface]) && <label key={surface}>
             {label}

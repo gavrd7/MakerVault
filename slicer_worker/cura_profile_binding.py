@@ -302,7 +302,7 @@ def nozzle_density_settings(width, density, pattern=None):
     return {"infill_pattern": pattern, "infill_sparse_density": density, "infill_line_distance": spacing}
 
 
-def _nozzle_surface_settings(definitions, train, quality, diameter, pattern=None):
+def _nozzle_surface_settings(definitions, train, quality, diameter, pattern=None, density_override=None):
     derived = _effective_properties(
         definitions, train, (*_NOZZLE_SURFACE_ALIASES, "infill_sparse_density"),
     )
@@ -310,9 +310,11 @@ def _nozzle_surface_settings(definitions, train, quality, diameter, pattern=None
     if (derived != _NOZZLE_SURFACE_ALIASES or
             not quality["values"].keys().isdisjoint((*derived, "infill_sparse_density"))):
         raise WorkerError("The selected Cura nozzle needs unqualified skin or infill expressions.")
+    if density_override is not None:
+        density = density_override
     density_settings = nozzle_density_settings(diameter, density, pattern)
     angles = {}
-    if pattern is not None:
+    if pattern is not None or density_override is not None:
         if (_effective_properties(definitions, train, ("infill_angles",)).get("infill_angles") != _NOZZLE_INFILL_ANGLES
                 or "infill_angles" in quality["values"]):
             raise CuraInfillPatternProfileError("The selected signed Cura nozzle needs unqualified sparse infill angles.")
@@ -706,11 +708,38 @@ def _plain_nozzle_settings(definitions, train, quality, diameter):
     )
 
 
+class CuraPlateProcessProfileError(WorkerError):
+    """The signed recipe does not establish the selected plate override."""
+
+
+_NOZZLE_PLATE_COUNT_MAP = {
+    "wall_loops": ("wall_line_count",),
+    "top_shell_layers": ("top_layers",),
+    "bottom_shell_layers": ("bottom_layers", "initial_bottom_layers"),
+}
+_NOZZLE_PLATE_COUNT_GRAPH = {
+    "wall_line_count": "1 if magic_spiralize else max(1, round((wall_thickness - wall_line_width_0) / wall_line_width_x) + 1) if wall_thickness != 0 else 0",
+    "top_layers": "math.ceil(round(top_thickness / resolveOrValue('layer_height'), 4))",
+    "bottom_layers": "math.ceil(round(bottom_thickness / resolveOrValue('layer_height'), 4))",
+    "initial_bottom_layers": "max(0, int(round((bottom_thickness - layer_height_0) / resolveOrValue('layer_height'), 4) + 1))",
+}
+
+
+def _nozzle_plate_counts(definitions, train, quality, process):
+    result = {target: process[field] for field, targets in _NOZZLE_PLATE_COUNT_MAP.items()
+              if field in process for target in targets}
+    if result and (_effective_properties(definitions, train, result) !=
+                   {key: _NOZZLE_PLATE_COUNT_GRAPH[key] for key in result}
+                   or not quality["values"].keys().isdisjoint(result)):
+        raise CuraPlateProcessProfileError("The signed Cura profile needs unqualified wall or shell expressions.")
+    return result
+
+
 def _bind_nozzle_witness(resources, index, version, machine_id, trains, definitions,
                          quality_path, quality, material_paths, variant_path, variant_quality_path, *,
                          source_receipt, catalogue_options, tree_supports=False, raft_adhesion=False, buildplate_supports=False,
                          ironing_type=None, seam_position=None, sparse_infill_pattern=None,
-                         top_surface_pattern=None, bottom_surface_pattern=None):
+                         top_surface_pattern=None, bottom_surface_pattern=None, plate_process=None):
     from .cura_nozzle_catalogue import signed_nozzle_catalogue
     from .cura_placed_plate import _CURA_514_SHA256, _matches_appimage
 
@@ -750,6 +779,8 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
     provenance = {"resource": variant_path, "sha256": index[variant_path], "diameter_mm": diameter,
                   "tool_quality_resource": variant_quality_path, "tool_quality_sha256": index[variant_quality_path]}
     if plain:
+        if plate_process:
+            raise CuraPlateProcessProfileError("This signed Cura nozzle is not qualified for plate process overrides.")
         if top_surface_pattern is not None or bottom_surface_pattern is not None:
             raise CuraExteriorSurfaceProfileError("This signed Cura nozzle is not qualified for exterior surfaces.")
         if sparse_infill_pattern is not None:
@@ -776,18 +807,23 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
                if ironing_type is not None else {})
     seam = (_nozzle_seam_settings(definitions, train, quality, seam_position)
             if seam_position is not None else {})
-    surface = _nozzle_surface_settings(definitions, train, quality, diameter, sparse_infill_pattern)
+    from backend.core.slicer_cura_preview_contract import cura_plate_process_settings
+
+    process = cura_plate_process_settings(plate_process or {})
+    density = process.get("sparse_infill_density")
+    surface = _nozzle_surface_settings(definitions, train, quality, diameter, sparse_infill_pattern, density)
+    counts = _nozzle_plate_counts(definitions, train, quality, process)
     plate_pattern = {key: surface[key] for key in ("infill_pattern", "infill_angles", "infill_line_distance",
-                                                    "infill_sparse_density")} if sparse_infill_pattern is not None else {}
+                                                    "infill_sparse_density")} if sparse_infill_pattern is not None or density is not None else {}
     exterior = _nozzle_exterior_settings(
         definitions, train, quality, diameter, top_surface_pattern, bottom_surface_pattern,
     )
     raft_overlap = {"layer_0_z_overlap": raft.pop("layer_0_z_overlap")} if raft else {}
     return (
-        {"adhesion_type": "skirt", **raft_overlap, **ironing, **seam, **plate_pattern, **exterior,
+        {"adhesion_type": "skirt", **raft_overlap, **ironing, **seam, **plate_pattern, **exterior, **counts,
          **({"support_type": "buildplate"} if buildplate_supports else {})},
         {"machine_nozzle_size": diameter, **dict.fromkeys(_SHELL_WIDTH_LEAVES, diameter),
-         **surface, **exterior,
+         **surface, **exterior, **counts,
          **_nozzle_adhesion_settings(definitions, train, quality, diameter),
          **raft, **ironing, **seam,
          **_nozzle_support_settings(definitions, train, quality, diameter, tree_supports=tree_supports,
@@ -799,7 +835,7 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
 def _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
           preserve_placement, variant_path, variant_quality_path, source_receipt, catalogue_options,
           tree_supports=False, raft_adhesion=False, buildplate_supports=False, ironing_type=None,
-          seam_position=None, sparse_infill_pattern=None, top_surface_pattern=None, bottom_surface_pattern=None):
+          seam_position=None, sparse_infill_pattern=None, top_surface_pattern=None, bottom_surface_pattern=None, plate_process=None):
     root = Path(runtime)
     resources = root / "resources"
     index = read_cura_resource_manifest(root, version)
@@ -892,6 +928,7 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
             buildplate_supports=buildplate_supports, ironing_type=ironing_type, seam_position=seam_position,
             sparse_infill_pattern=sparse_infill_pattern,
             top_surface_pattern=top_surface_pattern, bottom_surface_pattern=bottom_surface_pattern,
+            plate_process=plate_process,
         )
         tools[0].update(nozzle_settings)
         sources["nozzle"] = nozzle_source
@@ -918,11 +955,12 @@ def bind_signed_cura_profiles(runtime, version, machine_id, extruder_count, *,
                               variant_path=None, variant_quality_path=None,
                               source_receipt=None, _catalogue_options=None, _tree_supports=False, _raft_adhesion=False,
                               _buildplate_supports=False, _ironing_type=None, _seam_position=None, _sparse_infill_pattern=None,
-                              _top_surface_pattern=None, _bottom_surface_pattern=None):
+                              _top_surface_pattern=None, _bottom_surface_pattern=None, _plate_process=None):
     """Resolve the selected official assets, never fetch or accept preset bytes."""
     try:
         return _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
                      preserve_placement, variant_path, variant_quality_path, source_receipt, _catalogue_options, _tree_supports, _raft_adhesion,
-                     _buildplate_supports, _ironing_type, _seam_position, _sparse_infill_pattern, _top_surface_pattern, _bottom_surface_pattern)
+                     _buildplate_supports, _ironing_type, _seam_position, _sparse_infill_pattern,
+                     _top_surface_pattern, _bottom_surface_pattern, _plate_process)
     except (CuraDefinitionError, OSError) as exc:
         raise WorkerError("Selected Cura profile cannot be resolved from the signed release.") from exc

@@ -95,6 +95,12 @@ class CuraLiveBrowserTests(LiveServerTestCase):
     def test_desktop_signed_nozzle_seam_adhesion(self):
         self.round_trip(mobile=False, nozzle=.4, nozzle_seam=True, model_adhesion="brim")
 
+    def test_mobile_signed_plate_process(self):
+        self.round_trip(mobile=True, nozzle=.4, plate_controls={
+            "adhesion": "none", "auto_supports": False, "sparse_infill_density": 70,
+            "wall_loops": 4, "top_shell_layers": 0, "bottom_shell_layers": 7, "sparse_infill_pattern": "grid",
+        })
+
     def test_mobile_signed_exterior_surfaces(self):
         self.round_trip(mobile=True, nozzle=.4, plate_controls={
             "adhesion": "none", "auto_supports": False,
@@ -191,7 +197,12 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             ironing = (plate_controls or {}).get("ironing_type")
             infill_pattern = (plate_controls or {}).get("sparse_infill_pattern")
             exterior_surfaces = any(key in (plate_controls or {}) for key in ("top_surface_pattern", "bottom_surface_pattern"))
-            if exterior_surfaces:
+            plate_process = "wall_loops" in (plate_controls or {})
+            if plate_process:
+                from scripts.check_cura_nozzle_plate_controls import infill_pattern_fixture
+
+                raw, name = infill_pattern_fixture(), "native-plate-process.stl"
+            elif exterior_surfaces:
                 from scripts.check_cura_nozzle_plate_controls import support_landing_fixture
 
                 raw, name = support_landing_fixture(), "native-exterior-skin-shelf.stl"
@@ -276,7 +287,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             self.assertEqual(media_path.status_code, 200)
             self.assertEqual(b"".join(media_path.streaming_content), raw)
             scenario = "mobile" if mobile else "desktop"
-            if exterior_surfaces:
+            if plate_process:
+                scenario += "-plate-process"
+            elif exterior_surfaces:
                 scenario += "-exterior-surfaces"
             elif infill_pattern:
                 scenario += "-infill-pattern"
@@ -482,6 +495,17 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         walls = _walls(segments)
                         self.assertGreater(sum(a[0] > 117.5 and b[0] > 117.5 for _, _, a, b in walls),
                                            sum(a[0] < 117.5 and b[0] < 117.5 for _, _, a, b in walls))
+                    elif plate_process:
+                        from scripts.check_cura_nozzle_plate_controls import exterior_surface_paths, infill_pattern_paths
+
+                        self.assertEqual(job.settings["cura_offline"]["plate_controls"], plate_controls)
+                        self.assertEqual(persisted.settings["cura_offline"]["plate_controls"], plate_controls)
+                        self.assertEqual(job.output_asset.metadata["cura_plate_controls"], plate_controls)
+                        _, directions, _ = infill_pattern_paths(downloaded)
+                        self.assertEqual(len(directions["right", 4.]), 2)
+                        skin, walls = exterior_surface_paths(downloaded)
+                        self.assertEqual(sorted(skin), [.2, .4, .6, .8, 1., 1.2, 1.4])
+                        self.assertGreater(walls[4., b"WALL-INNER"], 240)
                     elif exterior_surfaces:
                         from scripts.check_cura_nozzle_plate_controls import exterior_orientation, exterior_surface_paths
 

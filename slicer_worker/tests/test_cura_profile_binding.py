@@ -84,6 +84,14 @@ top_bottom_thickness = =layer_height*5
         supplied = {"quality_path": QUALITY, "material_paths": {0: MATERIAL}, **kwargs}
         return bind_signed_cura_profiles(self.root, self.root.name, "model", 1, **supplied)
 
+    def test_bounded_native_shell_counts_accept_zero_not_booleans_or_negative_counts(self):
+        for key in ("top_layers", "bottom_layers", "initial_bottom_layers"):
+            self.assertEqual(_checked_literal(key, 0), key + "=0")
+            self.assertEqual(_checked_literal(key, 7), key + "=7")
+            for invalid in (True, -1, 21, 7.0, "7"):
+                with self.subTest(key=key, invalid=invalid), self.assertRaises(WorkerError):
+                    _checked_literal(key, invalid)
+
     def test_exterior_intent_is_opt_in_and_cli_rejects_unbounded_literals(self):
         self.assertEqual(_nozzle_exterior_settings({}, {}, {"values": {}}, .4, None, None), {})
         for top, bottom in (("concentric", None), (None, "zigzag"), (None, "monotonic_lines")):

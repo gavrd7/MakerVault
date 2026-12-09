@@ -1,5 +1,5 @@
 import {curaPaintedSwatches, curaSwatchKey} from "./slicerCuraColour.js";
-import {curaExteriorPatterns, isCuraSparseInfillPattern} from "./slicerCuraNozzle.js";
+import {curaPlateProcess, curaExteriorPatterns, isCuraSparseInfillPattern} from "./slicerCuraNozzle.js";
 
 const SELECTION_KEYS = ["version", "machine", "quality", "material", "material_2", "variant_path", "variant_quality_path"];
 const isTool = value => value === 0 || value === 1;
@@ -35,7 +35,8 @@ export function captureCuraProjectRecipe(plates, live, options, archived) {
     const seam = live ? (live.nozzle ? options.seamPosition?.[plate.id] : null) : old?.seam_position;
     const pattern = live ? (live.nozzle ? options.sparseInfillPattern?.[plate.id] : null) : old?.sparse_infill_pattern;
     const exterior = live ? (live.nozzle ? options.exterior?.[plate.id] : null) : old;
-    plateOptions[plate.id] = {tools, swatches, ...curaExteriorPatterns(exterior),
+    const process = live ? (live.nozzle ? options.process?.[plate.id] : null) : old;
+    plateOptions[plate.id] = {tools, swatches, ...curaExteriorPatterns(exterior), ...curaPlateProcess(process),
       ...(isCuraSparseInfillPattern(pattern) ? {sparse_infill_pattern: pattern} : {}),
       ...(["nearest", "rear", "random"].includes(seam) ? {seam_position: seam} : {}),
       ...(["top", "topmost"].includes(ironing) ? {ironing_type: ironing} : {}),
@@ -63,6 +64,8 @@ export function restoreCuraProjectOptions(saved, recipe, plates) {
     if (entry.auto_supports && (plainSupport || recipe.bed.colour_support || recipe.bed.brush_modes?.includes("support"))) {
       result.supports[plate.id] = true;
     }
+    const process = curaPlateProcess(entry);
+    if (plainSupport && Object.keys(process).length) (result.process ||= {})[plate.id] = process;
     const exterior = curaExteriorPatterns(entry);
     if (plainSupport && Object.keys(exterior).length) (result.exterior ||= {})[plate.id] = exterior;
     if (isCuraSparseInfillPattern(entry.sparse_infill_pattern) && plainSupport) {

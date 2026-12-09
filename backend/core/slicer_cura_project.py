@@ -1,9 +1,9 @@
 """Portable Cura Workbench annotations, never executable configuration."""
 
 from .slicer_cura_preview_contract import (
-    CURA_EXTERIOR_SURFACE_OPTIONS, CURA_IRONING_MODES, CURA_SEAM_POSITIONS, CURA_SPARSE_INFILL_PATTERNS,
-    NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS, SHA256,
-    preview_nozzle_recipe, preview_selection, preview_tower_position,
+    CURA_EXTERIOR_SURFACE_OPTIONS, CURA_IRONING_MODES, CURA_PLATE_PROCESS_FIELDS, CURA_SEAM_POSITIONS,
+    CURA_SPARSE_INFILL_PATTERNS, NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS, SHA256,
+    cura_plate_process_settings, preview_nozzle_recipe, preview_selection, preview_tower_position,
 )
 
 
@@ -47,7 +47,7 @@ def project_recipe(value, plates):
         allowed = {
             "tools", "swatches", "auto_supports", "prime_tower", "adhesion", "adaptive_layers",
             "support_structure", "support_placement", "ironing_type", "seam_position",
-            "sparse_infill_pattern", *CURA_EXTERIOR_SURFACE_OPTIONS,
+            "sparse_infill_pattern", *CURA_EXTERIOR_SURFACE_OPTIONS, *CURA_PLATE_PROCESS_FIELDS,
         }
         if not isinstance(entry, dict) or set(entry) - allowed:
             raise ValueError("Invalid Cura project plate options.")
@@ -76,6 +76,9 @@ def project_recipe(value, plates):
         placement = entry.get("support_placement")
         if "support_placement" in entry and ("variant_path" not in selection or placement not in ("everywhere", "buildplate")):
             raise ValueError("Invalid signed Cura project support placement.")
+        process = cura_plate_process_settings(entry)
+        if process and "variant_path" not in selection:
+            raise ValueError("Cura plate process overrides need an explicit signed nozzle.")
         surface_patterns = {}
         for key, modes in CURA_EXTERIOR_SURFACE_OPTIONS.items():
             if key in entry:
@@ -93,7 +96,7 @@ def project_recipe(value, plates):
             raise ValueError("Invalid signed Cura project ironing.")
         cleaned[plate_id] = {"tools": tools, "swatches": swatches,
                              **({"sparse_infill_pattern": pattern} if "sparse_infill_pattern" in entry else {}),
-                             **surface_patterns,
+                             **surface_patterns, **process,
                              **({"seam_position": seam} if "seam_position" in entry else {}),
                              **({"ironing_type": ironing} if "ironing_type" in entry else {}),
                              **({"support_placement": placement} if "support_placement" in entry else {}),

@@ -243,9 +243,28 @@ CURA_EXTERIOR_SURFACE_OPTIONS = {
     "top_surface_pattern": CURA_TOP_SURFACE_PATTERNS,
     "bottom_surface_pattern": CURA_SURFACE_PATTERNS,
 }
+CURA_PLATE_PROCESS_FIELDS = ("sparse_infill_density", "wall_loops", "top_shell_layers", "bottom_shell_layers")
+
+
+def cura_plate_process_settings(controls):
+    result = {}
+    for key in CURA_PLATE_PROCESS_FIELDS:
+        if key not in controls:
+            continue
+        value = controls[key]
+        if key == "sparse_infill_density":
+            value = object_infill_density(value)
+        else:
+            low, high = (1, 12) if key == "wall_loops" else (0, 20)
+            if type(value) is not int or not low <= value <= high:
+                raise ValueError("Cura plate wall and shell counts must be within the supported whole-number range.")
+        result[key] = value
+    return result
+
+
 _NOZZLE_PLATE_OPTIONAL_CONTROLS = {
     "adaptive_layers", "support_structure", "support_placement", "ironing_type", "seam_position",
-    "sparse_infill_pattern", *CURA_EXTERIOR_SURFACE_OPTIONS,
+    "sparse_infill_pattern", *CURA_EXTERIOR_SURFACE_OPTIONS, *CURA_PLATE_PROCESS_FIELDS,
 }
 
 
@@ -265,7 +284,7 @@ def validate_nozzle_plate_controls(controls, model_count):
             or type(controls["auto_supports"]) is not bool
             or controls["adhesion"] not in ("skirt", "brim", "none", "raft")):
         raise ValueError("Choose only verified plate settings on one or two plain signed Cura models.")
-    return controls
+    return {**controls, **cura_plate_process_settings(controls)}
 
 
 def preview_nozzle_provenance(selection, source):

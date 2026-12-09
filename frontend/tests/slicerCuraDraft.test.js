@@ -324,3 +324,16 @@ test("native exterior skin choices restore independently, never a shared skin al
     bottom_surface_pattern: "monotonic_lines", top_bottom_pattern: "concentric"}}, signed, [model("plain")]).exterior,
   {top_surface_pattern: "monotonic_lines"});
 });
+
+test("Cura draft restores zero plate process overrides only on the original signed plate", () => {
+  const picked = {...selection, material_2: undefined, variant_path: "variants/nozzle.inst.cfg",
+    variant_quality_path: "quality/tool.inst.cfg"};
+  const signed = {...picked, sourceReceipt: receipt, bed: {object_walls: true}, nozzle: {diameter_mm: .4}};
+  const process = {sparse_infill_density: 0, wall_loops: 4, top_shell_layers: 0, bottom_shell_layers: 7};
+  const draft = {selection: picked, receipt, instances: ["plain"], plate_controls: {adhesion: "none", auto_supports: false, ...process}};
+  assert.deepEqual(restoreCuraDraftOptions(draft, signed, [model("plain")]).process, process);
+  assert.equal(restoreCuraDraftOptions(draft, signed, [model("replacement")]).process, undefined);
+  assert.equal(restoreCuraDraftOptions(draft, {...signed, sourceReceipt: "b".repeat(64)}, [model("plain")]).process, undefined);
+  assert.deepEqual(restoreCuraDraftOptions({...draft, plate_controls: {...draft.plate_controls, wall_loops: 0,
+    sparse_infill_density: .2, top_shell_layers: 3.5}}, signed, [model("plain")]).process, {bottom_shell_layers: 7});
+});

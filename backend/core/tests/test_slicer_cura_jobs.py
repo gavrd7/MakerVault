@@ -297,7 +297,8 @@ class CuraJobTests(TestCase):
         options = {"plate-a": {"auto_supports": True, "adhesion": "raft", "adaptive_layers": True,
                                "support_structure": "tree", "support_placement": "buildplate",
                                "ironing_type": "topmost", "seam_position": "rear", "sparse_infill_pattern": "gyroid",
-                               "top_surface_pattern": "monotonic_lines", "bottom_surface_pattern": "concentric"}}
+                               "top_surface_pattern": "monotonic_lines", "bottom_surface_pattern": "concentric",
+                               "sparse_infill_density": 0, "wall_loops": 4, "top_shell_layers": 0, "bottom_shell_layers": 7}}
         exported = self.project_archive(plates, recipe, options=options)
         self.assertEqual(exported.status_code, 200, exported.content[:200])
         imported = self.import_archive(exported.content)
@@ -314,6 +315,7 @@ class CuraJobTests(TestCase):
         self.assertEqual(saved["ironing_type"], "topmost")
         self.assertEqual(saved["seam_position"], "rear")
         self.assertEqual(saved["sparse_infill_pattern"], "gyroid")
+        self.assertEqual([saved[key] for key in ("sparse_infill_density", "wall_loops", "top_shell_layers", "bottom_shell_layers")], [0, 4, 0, 7])
         self.assertEqual((saved["top_surface_pattern"], saved["bottom_surface_pattern"]), ("monotonic_lines", "concentric"))
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"bottom_surface_pattern": "monotonic_lines"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"sparse_infill_pattern": "adaptivecubic"}}).status_code, 422)
@@ -1278,6 +1280,83 @@ class CuraJobTests(TestCase):
         for value in (None, True, -1, .8, 101, float("inf"), float("nan"), "60"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 object_process_settings([{"process_overrides": {"sparse_infill_density": value}}], infill=True)
+
+    def test_cura_plate_process_controls_validate_and_preserve_explicit_zero(self):
+        from core.slicer_cura_preview_contract import validate_nozzle_plate_controls
+
+        base = {"adhesion": "none", "auto_supports": False}
+        self.assertEqual(validate_nozzle_plate_controls(base, 2), base)
+        selected = dict(base, wall_loops=4, top_shell_layers=0, bottom_shell_layers=7, sparse_infill_density=0)
+        self.assertEqual(validate_nozzle_plate_controls(selected, 2), selected)
+        self.assertEqual(validate_nozzle_plate_controls(dict(base, sparse_infill_density=12.12346), 1)["sparse_infill_density"], 12.1235)
+        for key, value in (("sparse_infill_density", float("nan")), ("sparse_infill_density", .2),
+                           ("sparse_infill_density", True), ("wall_loops", 0), ("wall_loops", 4.0),
+                           ("wall_loops", 13), ("top_shell_layers", -1), ("bottom_shell_layers", 21),
+                           ("initial_bottom_layers", 7), ("infill_line_distance", 1)):
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                validate_nozzle_plate_controls(dict(base, **{key: value}), 1)
+
+    @tag("signed_cura_workbench_controls")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_plate_density_and_shell_counts_preserve_object_precedence(self):
+        from scripts.check_cura_nozzle_plate_controls import exterior_surface_paths, infill_pattern_fixture, infill_pattern_paths
+        from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
+
+        self.raw = infill_pattern_fixture()
+        model = self.make_asset(self.owner, "native-plate-process.stl")
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL, variant_path=STOCK_VARIANT,
+                      variant_quality_path=STOCK_VARIANT_QUALITY)
+        single = [self.item(model, 0)]
+        mid = ("right", 4.)
+        with native_transport(recipe) as (receipt, plate, _):
+            def native(rows=single, **settings):
+                controls = {"adhesion": "none", "auto_supports": False, **settings}
+                job = self.create_and_start(cura_selection=recipe, source_receipt=receipt,
+                                            plate_objects=rows, plate_controls=controls)
+                result = process_queued_job(job)
+                self.assertEqual(result["status"], "completed", (controls, result))
+                output = self.assert_library_roundtrip(job)
+                self.assertEqual(output.metadata["cura_plate_controls"], controls)
+                with output.file.storage.open(output.file.name, "rb") as stream:
+                    raw = stream.read()
+                return infill_pattern_paths(raw, plate.width / 2 if len(rows) == 2 else None), exterior_surface_paths(raw)
+
+            (default_fill, default_directions, _), (default_skin, default_walls) = native()
+            (zero_fill, _, _), (zero_skin, zero_walls) = native(sparse_infill_density=0)
+            self.assertFalse(zero_fill)
+            self.assertEqual(zero_skin.keys(), default_skin.keys())
+            self.assertAlmostEqual(zero_walls[4., b"WALL-OUTER"], default_walls[4., b"WALL-OUTER"], delta=.03)
+            (dense_fill, dense_directions, _), _ = native(sparse_infill_density=70)
+            self.assertEqual(len(default_directions[mid]), 3)
+            self.assertEqual(len(dense_directions[mid]), 1)
+            self.assertGreater(dense_fill[mid], 2 * default_fill[mid])
+
+            inherited = self.item(model, 44)
+            overridden = dict(self.item(model, -44), process_overrides={"sparse_infill_density": 0, "wall_loops": 2})
+            (grid_fill, grid_directions, grid_walls), (_, pair_walls) = native(
+                [overridden, inherited], sparse_infill_density=70, sparse_infill_pattern="grid", wall_loops=4)
+            self.assertFalse(any(side == "left" for side, _ in grid_fill))
+            self.assertEqual(len(grid_directions[mid]), 2)
+            self.assertGreater(grid_fill[mid], 2 * default_fill[mid])
+            self.assertAlmostEqual(grid_walls["left", 4.], grid_walls["right", 4.], delta=.03)
+            # Compared with two default two-wall objects, only the inheriting one adds walls.
+            self.assertGreater(pair_walls[4., b"WALL-INNER"], 3.5 * default_walls[4., b"WALL-INNER"])
+            self.assertLess(pair_walls[4., b"WALL-INNER"], 4.3 * default_walls[4., b"WALL-INNER"])
+
+            _, (closed, closed_walls) = native(top_shell_layers=2, bottom_shell_layers=7)
+            self.assertEqual(sorted(z for z in closed if z > 4), [7.8, 8.])
+            self.assertEqual(sorted(z for z in closed if z < 4), [.2, .4, .6, .8, 1., 1.2, 1.4])
+            _, (no_top, no_top_walls) = native(top_shell_layers=0)
+            _, (no_bottom, no_bottom_walls) = native(bottom_shell_layers=0)
+            self.assertEqual(set(no_top), {z for z in default_skin if z < 4})
+            self.assertEqual(set(no_bottom), {z for z in default_skin if z > 4})
+            for walls in (closed_walls, no_top_walls, no_bottom_walls):
+                self.assertAlmostEqual(walls[4., b"WALL-OUTER"], default_walls[4., b"WALL-OUTER"], delta=.03)
+                self.assertAlmostEqual(walls[4., b"WALL-INNER"], default_walls[4., b"WALL-INNER"], delta=.03)
+            print("Signed plate density, Z4 mm: default", default_fill[mid], "70% Lines",
+                  dense_fill[mid], "70% Grid with 0% local", grid_fill[mid],
+                  "paired inner walls mm", pair_walls[4., b"WALL-INNER"], "skin Z", sorted(closed), flush=True)
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     def test_cura_exterior_surface_controls_reject_shared_skin_or_native_settings(self):
         from core.slicer_cura_preview_contract import CURA_SURFACE_PATTERNS, CURA_TOP_SURFACE_PATTERNS, validate_nozzle_plate_controls

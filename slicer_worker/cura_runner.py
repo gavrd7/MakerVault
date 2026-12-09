@@ -50,8 +50,9 @@ _SIMPLE_SETTINGS = frozenset({
 })
 _NOZZLE_ADHESION_BOUNDS = {
     "skirt_brim_line_width": (.1, 2),
-    "top_layers": (1, 20),
-    "bottom_layers": (1, 20),
+    "top_layers": (0, 20),
+    "bottom_layers": (0, 20),
+    "initial_bottom_layers": (0, 20),
     "initial_layer_line_width_factor": (1, 200),
     "skirt_line_count": (0, 20),
     "skirt_height": (1, 20),

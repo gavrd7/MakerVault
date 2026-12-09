@@ -11,6 +11,11 @@ import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {createServer} from "vite";
 
+const CURA_PLATE_INPUTS = [
+  ["sparse_infill_density", "Plate sparse infill (%)"], ["wall_loops", "Plate wall loops"],
+  ["top_shell_layers", "Top shell layers"], ["bottom_shell_layers", "Bottom shell layers"],
+];
+
 const {chromium} = await import(process.env.MAKERVAULT_PLAYWRIGHT_MODULE || "playwright-core");
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const stl = await readFile(new URL("../../../slicer_worker/fixtures/tetrahedron.stl", import.meta.url));
@@ -125,6 +130,13 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
         const selector = page.getByRole("combobox", {name, exact: true});
         if (key === "bottom_surface_pattern") assert.equal(await selector.locator('option[value="monotonic_lines"]').count(), 0);
         await selector.selectOption(plateControls[key]);
+      }
+    }
+    for (const [key, name] of CURA_PLATE_INPUTS) {
+      if (key in plateControls) {
+        const input = page.getByRole("spinbutton", {name, exact: true});
+        await input.fill(String(plateControls[key]));
+        await input.blur();
       }
     }
     if ("sparse_infill_pattern" in plateControls) {
@@ -251,6 +263,9 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     assert.equal(await page.getByLabel("Model adhesion").inputValue(), plateControls.adhesion);
     for (const [key, name] of [["top_surface_pattern", "Top surface pattern"], ["bottom_surface_pattern", "Bottom surface pattern"]]) {
       if (key in plateControls) assert.equal(await page.getByRole("combobox", {name, exact: true}).inputValue(), plateControls[key]);
+    }
+    for (const [key, name] of CURA_PLATE_INPUTS) {
+      if (key in plateControls) assert.equal(await page.getByRole("spinbutton", {name, exact: true}).inputValue(), String(plateControls[key]));
     }
     if ("sparse_infill_pattern" in plateControls) {
       assert.equal(await page.getByRole("combobox", {name: "Sparse infill pattern", exact: true}).inputValue(), plateControls.sparse_infill_pattern);

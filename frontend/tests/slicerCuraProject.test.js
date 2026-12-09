@@ -158,3 +158,15 @@ test("native Cura top and bottom skin patterns are portable and isolated by plat
   assert.equal(restoreCuraProjectOptions(saved, {...signed, nozzle: {plain_only: true}}, plates).exterior, undefined);
   assert.equal(restoreCuraProjectOptions(saved, {...signed, sourceReceipt: "b".repeat(64)}, plates).exterior, undefined);
 });
+
+test("Cura portable process values are per-plate and preserve explicit zero", () => {
+  const signed = {...recipe, material_2: undefined, bed: {tools: 1, object_walls: true},
+    variant_path: "variants/nozzle.inst.cfg", variant_quality_path: "quality/tool.inst.cfg", nozzle: {diameter_mm: .4}};
+  const process = {"plate-one": {sparse_infill_density: 0, wall_loops: 4, top_shell_layers: 0, bottom_shell_layers: 7}};
+  const saved = captureCuraProjectRecipe(plates, signed, {...options, process});
+  assert.equal(saved.plate_options["plate-one"].top_shell_layers, 0);
+  assert.equal(saved.plate_options["plate-two"].top_shell_layers, undefined);
+  assert.deepEqual(restoreCuraProjectOptions(saved, signed, plates).process, process);
+  assert.equal(captureCuraProjectRecipe(plates, null, options, saved).plate_options["plate-one"].sparse_infill_density, 0);
+  assert.equal(restoreCuraProjectOptions(saved, {...signed, nozzle: {plain_only: true}}, plates).process, undefined);
+});

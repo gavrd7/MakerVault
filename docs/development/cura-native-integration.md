@@ -7,6 +7,24 @@ container staging or firmware qualification. Cura printer upload and start
 remain blocked. The dated sections below describe earlier design passes;
 their initial blockers are not the current status.
 
+### Native plate density, walls and shell layers
+
+The qualified plain single-tool Workbench exposes plate-wide sparse infill
+density, wall loops and independent top/bottom shell layer counts. Empty
+overrides preserve the signed recipe's existing settings. Density binds both
+native spacing and the selected pattern; without an explicit pattern the
+signed Cubic/Lines transition still occurs above 50%. An object's wall or
+density override takes precedence over the plate. Zero density, zero top
+layers and zero bottom layers are explicit choices, not defaults. Bottom
+shell count controls both Cura's raised-underneath and bed-contact layer
+counts; it does not change the selected number of top layers.
+
+The prepared preview, private draft, portable 3MF recipe and owner-bound
+queued Library result retain the choices. Signed output checks confirm that
+a 70% Grid plate may contain an object with no infill and that top and bottom
+can be changed independently without altering the mid-layer walls. These
+controls do not expand painting, regional modifier or printer-print scope.
+
 ### Native exterior top and bottom surface patterns
 
 On qualified plain single-tool plates with an explicit signed nozzle recipe,

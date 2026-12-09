@@ -92,6 +92,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     support_placement = "everywhere"
     ironing_type = seam_position = sparse_infill_pattern = None
     top_surface_pattern = bottom_surface_pattern = None
+    plate_process = {}
     if _nozzle_plate_controls is not None:
         if (_prepared_nozzle is not True or _placed_brush is not None or _placed_model_brushes is not None
                 or not isinstance(_placed_models, tuple)):
@@ -106,6 +107,9 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         ironing_type = controls.get("ironing_type")
         seam_position = controls.get("seam_position")
         sparse_infill_pattern = controls.get("sparse_infill_pattern")
+        from backend.core.slicer_cura_preview_contract import cura_plate_process_settings
+
+        plate_process = cura_plate_process_settings(controls)
         top_surface_pattern = controls.get("top_surface_pattern")
         bottom_surface_pattern = controls.get("bottom_surface_pattern")
     if _prepared_nozzle_brush is not None and (
@@ -141,6 +145,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             **({"_tree_supports": True} if support_structure == "tree" else {}),
             **({"_buildplate_supports": True} if support_placement == "buildplate" else {}),
             _top_surface_pattern=top_surface_pattern, _bottom_surface_pattern=bottom_surface_pattern,
+            _plate_process=plate_process,
             **({"_sparse_infill_pattern": sparse_infill_pattern} if sparse_infill_pattern is not None else {}),
             **({"_seam_position": seam_position} if seam_position is not None else {}),
             **({"_ironing_type": ironing_type} if ironing_type is not None else {}),
@@ -447,6 +452,10 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         from .cura_profile_binding import CuraExteriorSurfaceProfileError
 
         raise CuraExteriorSurfaceProfileError("This signed Cura plate has no exterior surface qualification.")
+    if plate_process and not plate.object_wall_qualified:
+        from .cura_profile_binding import CuraPlateProcessProfileError
+
+        raise CuraPlateProcessProfileError("This signed Cura plate has no plate process qualification.")
     if sparse_infill_pattern is not None and not plate.object_wall_qualified:
         from .cura_profile_binding import CuraInfillPatternProfileError
 
@@ -547,10 +556,17 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             keys = expected.keys() & (_NOZZLE_EXTERIOR_PATTERNS | _NOZZLE_EXTERIOR_FLAGS | _NOZZLE_EXTERIOR_BOUNDS.keys())
             if any(scope.get(key) != expected[key] for scope in (settings, tool_settings) for key in keys):
                 raise WorkerError("Cura did not use the requested native exterior surface settings.")
-        if sparse_infill_pattern is not None:
+        if plate_process:
+            from .cura_profile_binding import _NOZZLE_PLATE_COUNT_MAP
+
+            counts = (target for field, targets in _NOZZLE_PLATE_COUNT_MAP.items()
+                      if field in plate_process for target in targets)
+            if any(scope.get(key) != profile_binding.settings[key] for key in counts for scope in (settings, tool_settings)):
+                raise WorkerError("Cura did not use the requested native wall or shell counts.")
+        if sparse_infill_pattern is not None or "sparse_infill_density" in plate_process:
             expected = profile_binding.tools[0]
             for scope in (settings, tool_settings):
-                if (scope.get("infill_pattern") != sparse_infill_pattern
+                if (scope.get("infill_pattern") != expected["infill_pattern"]
                         or any(scope.get(key) != expected[key] for key in ("infill_angles", "infill_line_distance",
                                                                          "infill_sparse_density"))):
                     raise WorkerError("Cura did not use the requested native sparse infill pattern.")
