@@ -1272,7 +1272,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       curaNegativeVolumes.length + (curaInfillVolume ? 1 : 0) === curaVolumes.length &&
       (!curaNegativeVolumes.length || (curaNegativeVolumes.length <= (curaRecipe?.bed.negative_cutter_limit || 0) &&
         curaNegativeVolumes.every(volume => cutterShapes.includes(volume.shape)))) &&
-      (!curaInfillVolume || (curaRecipe?.bed.infill_modifier && curaInfillVolume.shape === "box" &&
+      (!curaInfillVolume || (curaRecipe?.bed.infill_modifier &&
+        (curaRecipe.bed.infill_modifier_shapes ?? ["box"]).includes(curaInfillVolume.shape) &&
         Object.keys(curaInfillVolume.settings || {}).join() === "sparse_infill_density"))
     );
 
@@ -1402,7 +1403,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     }
     if (brushMode && !curaMultiModelBrush && !curaMultiModelColour && (plateObjects.length !== 1 || (volumes.length && !(!colourBrush && (curaBrushInfill || curaSeamCutters))) || !qualifiedBrush ||
         !brushModes.every(mode => plateObjects[0][mode + "_paint"]?.regions?.length))) {
-      throw new Error("This Cura combination isn't qualified for the selected printer. Use a qualified seam or support plate, with the models separated. Qualified seam and support paint can share one infill box; only seam paint is qualified with cutters.");
+      throw new Error("This Cura combination isn't qualified for the selected printer. Use a qualified seam or support plate, with the models separated. Qualified seam and support paint can share one infill modifier; only seam paint is qualified with cutters.");
     }
     if (colourSupport && curaRecipe.material !== curaRecipe.material_2) {
       throw new Error("To combine Cura colour and support paint, choose the same signed material profile for both tools.");

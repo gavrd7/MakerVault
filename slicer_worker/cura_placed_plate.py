@@ -8,7 +8,7 @@ import struct
 
 from backend.core.slicer_cura_preview_contract import (
     CURA_TOWER_BASE_RADIUS_MM, CURA_TOWER_DIAMETER_MM, CURA_TOWER_FOOTPRINT_MM,
-    CURA_NEGATIVE_CUTTER_SHAPES, MAX_CURA_CUTTERS, MAX_PLATE_MODELS, preview_tower_position,
+    CURA_INFILL_MODIFIER_SHAPES, CURA_NEGATIVE_CUTTER_SHAPES, MAX_CURA_CUTTERS, MAX_PLATE_MODELS, preview_tower_position,
 )
 from backend.core.slicer_cura_definitions import CuraDefinitionError, resolve_machine_definition
 from backend.core.slicer_cura_settings_preview import _literal
@@ -83,7 +83,8 @@ class CuraPlate:
                 **({"negative_cutter_limit": MAX_CURA_CUTTERS,
                     "negative_cutter_shapes": list(CURA_NEGATIVE_CUTTER_SHAPES)} if self.cutters_qualified else {}),
                 **({"rounded_cutters_infill": True} if self.rounded_cutters_infill_qualified else {}),
-                **({"infill_modifier": True} if self.infill_qualified else {}),
+                **({"infill_modifier": True,
+                    "infill_modifier_shapes": list(CURA_INFILL_MODIFIER_SHAPES)} if self.infill_qualified else {}),
                 **({"brush_modes": ["seam", "support"]} if self.brush_qualified else {}),
                 **({"seam_infill": True} if self.seam_infill_qualified else {}),
                 **({"support_infill": True} if self.support_infill_qualified else {}),

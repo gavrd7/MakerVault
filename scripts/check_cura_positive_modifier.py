@@ -69,7 +69,7 @@ def _walls(segments):
                   for row in segments if row[5] in MODEL_WALLS)
 
 
-def _preview(machine, receipt, plate, region_density=None):
+def _preview(machine, receipt, plate, region_density=None, *, shape="box"):
     # The wire carries the already posed printable in corner coordinates.
     # The modifier goes through the shared independent-volume converter.
     x, y = CENTER[0] + plate.width / 2, CENTER[1] + plate.depth / 2
@@ -80,7 +80,7 @@ def _preview(machine, receipt, plate, region_density=None):
             "models": [base64.b64encode(printable).decode("ascii")]}
     if region_density is not None:
         region = dict(x_mm=CENTER[0] + 8, y_mm=CENTER[1], z_mm=6, width_mm=16,
-                      depth_mm=18, height_mm=7, shape="box", kind="modifier",
+                      depth_mm=18, height_mm=7, shape=shape, kind="modifier",
                       coordinate_space="world", rotation_xyz_deg=[0, 0, 0],
                       scale_xyz_percent=[100, 100, 100],
                       settings={"sparse_infill_density": region_density})
@@ -125,16 +125,62 @@ def _prove_machine(runtime, receipt, machine):
     }, "unchanged_wall_segments": len(_walls(base))}
 
 
+def prove_stock_shapes(runtime, receipt):
+    """One signed reference profile, one model, observable shape boundaries."""
+    from backend.core.slicer_cura_preview_contract import CURA_INFILL_MODIFIER_SHAPES
+
+    machine = MACHINES[0]
+    plate = signed_cura_plate(runtime, VERSION, machine, receipt=receipt)
+    x, y = (CENTER[0] + plate.width / 2 + 8, CENTER[1] + plate.depth / 2)
+
+    def field(dx, dy, radius, heights=(5.6, 6.2)):
+        return ((x + dx - radius, y + dy - radius, x + dx + radius, y + dy + radius), heights)
+
+    base = _preview(machine, receipt, plate)
+    shape_controls = {
+        "box": (field(0, 0, 2.5), ()),
+        "cylinder": (field(0, 0, 2.5), (field(6.9, 7.7, .9),)),
+        "disc": (field(0, 0, 2.5), (field(6.9, 7.7, .9),)),
+        "sphere": (field(0, 0, 2.5), (field(6.9, 7.7, .9), field(6.25, 0, .8, (8.6, 9.1)))),
+        "cone": (field(0, 0, 2.5, (3.6, 4.6)), (field(6, 0, 1.3),)),
+        "torus": (field(6, 0, 1.3), (field(0, 0, .9, (4.8, 7.0)),)),
+    }
+    outside = (field(-17, 0, 3), field(0, 0, 2.5, (1, 2.2)), field(0, 0, 2.5, (9.8, 11.2)))
+    witnesses = {}
+    walls = _walls(base)
+    for shape in CURA_INFILL_MODIFIER_SHAPES:
+        target, untouched = shape_controls[shape]
+        baseline = _fill(base, *target)
+        assert baseline > 10, (shape, baseline)
+        lengths = {"baseline_mm": round(baseline, 2)}
+        for density in (0, 100):
+            paths = _preview(machine, receipt, plate, density, shape=shape)
+            deposition = _fill(paths, *target)
+            assert deposition < .01 if density == 0 else deposition > 1.75 * baseline, (shape, density, deposition)
+            assert _walls(paths) == walls, (shape, "Infill changed the native exterior/interior wall paths")
+            for control in (*outside, *untouched):
+                original = _fill(base, *control)
+                assert original > 10 and abs(_fill(paths, *control) - original) < 1, (shape, density, control)
+            lengths[f"density_{density}_mm"] = round(deposition, 2)
+        if shape == "cylinder":
+            upper_side = field(6.25, 0, .8, (8.6, 9.1))
+            assert _fill(base, *upper_side) > 10 and _fill(paths, *upper_side) > 1.5 * _fill(base, *upper_side)
+        witnesses[shape] = lengths
+    return {"receipt": receipt, "wall_segments_unchanged": len(walls), "shape_witnesses": witnesses}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--store", type=Path, required=True)
+    parser.add_argument("--stock-shapes", action="store_true")
     args = parser.parse_args()
     combined_service.block_worker_outbound_connections()
     runtime, qualification = read_qualified_cura_version(args.store, VERSION)
     with (patch.object(combined_service, "INSTALLER_UID", os.geteuid()),
           patch.object(worker, "ENGINE_STORE", args.store.parent)):
-        result = {machine: _prove_machine(runtime, qualification["source_receipt_sha256"], machine)
-                  for machine in VOLUME_WITNESS_SELECTIONS}
+        receipt = qualification["source_receipt_sha256"]
+        result = (prove_stock_shapes(runtime, receipt) if args.stock_shapes else
+                  {machine: _prove_machine(runtime, receipt, machine) for machine in VOLUME_WITNESS_SELECTIONS})
     print(json.dumps(result, sort_keys=True))
 
 

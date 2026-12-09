@@ -11,7 +11,7 @@ import tempfile
 from backend.core.slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_REQUEST_BYTES,
     BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
-    MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES, MAX_CURA_ROUNDED_CUTTER_FACES,
+    MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES, MAX_CURA_ROUNDED_CUTTER_FACES, MAX_CURA_INFILL_MODIFIER_FACES,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
     MAX_CURA_NOZZLE_MODELS, NOZZLE_PLACED_SCOPE, NOZZLE_SEAM_SCOPE, NOZZLE_SUPPORT_SCOPE, NOZZLE_BRUSH_SCOPES, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, TWO_MODEL_BRUSH_SCOPE, MULTI_MODEL_BRUSH_SCOPE,
     NOZZLE_CONTROLS_SCOPE, NOZZLE_BRUSH_ADHESION_SCOPES, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
@@ -131,7 +131,9 @@ def _decode(raw, model_limit):
     )
     for index, model in enumerate([*models, *volumes]):
         is_cutter = negative and len(models) <= index < len(models) + len(request["cutters"])
-        face_limit = MAX_CURA_ROUNDED_CUTTER_FACES if is_cutter and wide_cutter_budget else MAX_CURA_CUTTER_FACES
+        is_infill = infill and index == len(models) + len(volumes) - 1
+        face_limit = (MAX_CURA_INFILL_MODIFIER_FACES if is_infill else
+                      MAX_CURA_ROUNDED_CUTTER_FACES if is_cutter and wide_cutter_budget else MAX_CURA_CUTTER_FACES)
         limit = min(remaining, 84 + 50 * face_limit) if index >= len(models) else remaining
         if not isinstance(model, str) or not 0 < len(model) <= 4 * ((limit + 2) // 3):
             raise ValueError("Invalid or oversized Cura preview model.")

@@ -15,7 +15,7 @@ from .models import FileAsset
 from .slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_RESPONSE_BYTES,
     BRUSH_PLACED_SCOPE, COLOUR_INFILL_UNQUALIFIED, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
-    CURA_NEGATIVE_CUTTER_SHAPES, MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, NOZZLE_PLACED_SCOPE, NOZZLE_BRUSH_SCOPES, PLACED_SCOPE,
+    CURA_INFILL_MODIFIER_SHAPES, CURA_NEGATIVE_CUTTER_SHAPES, MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, NOZZLE_PLACED_SCOPE, NOZZLE_BRUSH_SCOPES, PLACED_SCOPE,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
     PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, infill_brush_qualified, preview_machine, preview_selection, preview_tower_position,
@@ -78,7 +78,7 @@ def _approved_plate(identity):
                  "multi_model_colour_limit", "colour_pair_support", "colour_support_tower",
                  "colour_pair_support_tower", "multi_model_colour_support_limit",
                  "mixed_model_colour_support", "colour_plain_companions", "colour_support_companions"} if "tools" in bed
-                else {"negative_cutter_limit", "negative_cutter_shapes", "rounded_cutters_infill", "rounded_seam_cutters", "rounded_seam_cutters_infill", "infill_modifier", "brush_modes", "seam_infill", "support_infill", "seam_support_infill", "seam_cutters", "seam_cutters_infill", "two_model_brush", "multi_model_brush_limit"}
+                else {"negative_cutter_limit", "negative_cutter_shapes", "rounded_cutters_infill", "rounded_seam_cutters", "rounded_seam_cutters_infill", "infill_modifier", "infill_modifier_shapes", "brush_modes", "seam_infill", "support_infill", "seam_support_infill", "seam_cutters", "seam_cutters_infill", "two_model_brush", "multi_model_brush_limit"}
             )
             or ("multi_model_brush_limit" in bed and (
                     type(bed["multi_model_brush_limit"]) is not int
@@ -149,6 +149,9 @@ def _approved_plate(identity):
                     bed["rounded_seam_cutters_infill"] is not True or bed.get("seam_cutters_infill") is not True
                     or bed.get("rounded_seam_cutters") is not True or bed.get("rounded_cutters_infill") is not True))
             or ("infill_modifier" in bed and bed["infill_modifier"] is not True)
+            or ("infill_modifier_shapes" in bed and (
+                    bed.get("infill_modifier") is not True
+                    or bed["infill_modifier_shapes"] != list(CURA_INFILL_MODIFIER_SHAPES)))
             or not isinstance(bed["size_mm"], list) or len(bed["size_mm"]) != 2
             or type(bed["center_origin"]) is not bool
             or any(type(dim) not in (int, float) or not math.isfinite(dim) or not 1 <= dim <= 1000
@@ -588,7 +591,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             raise CuraPlateRejected("This Cura slice exceeds the output size limit. Try fewer models per plate.")
         if cutters and infill is not None and isinstance(data, dict) and data.get("reason") == "cura-volume-placement":
             raise CuraPlateRejected(
-                "Keep every Cura cutter and infill box inside the bed and overlapping the model. "
+                "Keep every Cura cutter and infill modifier inside the bed and overlapping the model. "
                 "The cutters must leave printable geometry."
             )
         if cutters and isinstance(data, dict) and data.get("reason") == "cura-volume-placement":

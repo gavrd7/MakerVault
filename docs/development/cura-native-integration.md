@@ -1593,3 +1593,22 @@ fixture checks that it lies under the overhang, not around the model foot.
 A combined seam/support blocker with None and automatic supports enabled
 must leave no support or adhesion paths while keeping the painted seam.
 This is capability-based evidence, not a printer/nozzle permutation matrix.
+
+#### Regional sparse infill uses the selected native primitive
+
+The signed Cura regional infill capability now accepts the same closed
+box, cylinder, disc, sphere, cone and torus shapes as the Workbench editor.
+The shape is passed as a non-printing infill mesh, not its bounding box.
+The signed bed capability identifies the exact shapes; an older bed
+response remains box-only. One editable sparse-infill volume still uses
+the existing placement, overlap, brush and negative-cutter rules.
+Regional wall-count overrides are not mapped to this control.
+
+Signed reference tests check 0% and 100% infill and untouched regions on
+one representative plate for all six distinct shapes. The sphere's tapered
+upper region, cone taper and torus hole remain distinct from neighboring
+affected areas. All 800 exterior/interior wall segments remain unchanged.
+A torus also survives the normal authenticated queue and private Library
+reopen with its hole preserved; a painted cylinder case checks the existing
+seam/support workflow. Geometry remains within a separate 1,024-triangle
+infill budget and the shared total model-byte and triangle bounds.

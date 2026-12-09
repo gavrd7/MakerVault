@@ -3003,7 +3003,7 @@ export default function SlicerPrepareWorkspace({
               ? "Cura can slice up to " + curaPreviewMode.multiModelBrushLimit + " separated models with seam or support painting. Plain models can share the plate; other brushes and modifiers are not qualified on these plates."
               : curaPreviewMode.twoModelBrush
               ? "Cura can slice two separated models with one seam or support brush on each. Other brushes and modifiers are not qualified on those two-model plates."
-              : "Cura can combine seam and support brushes on one model without colour, fuzzy paint or modifiers. On qualified profiles, seam or support alone can also use one infill box. Seam alone can use negative cutters instead.") :
+              : "Cura can combine seam and support brushes on one model without colour, fuzzy paint or modifiers. On qualified profiles, seam or support alone can also use one regional infill modifier. Seam alone can use negative cutters instead.") :
               activeEngine==="snapmakerorca"
               ? "Paint seam enforcers or blockers on an upright, unscaled model. MakerVault checks the perimeter starts against the painted regions after slicing."
               : "Seam painting is an experimental offline native test. For Creality 7.3.x use one upright, unscaled colour-painted CFS model with two assigned filaments. Verify extrusion starts follow painted enforcer/blocker regions; generated G-code is not print-approved."}

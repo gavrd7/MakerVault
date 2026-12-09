@@ -108,8 +108,10 @@ class CuraPreviewTransportTests(unittest.TestCase):
             preview._slice(SELECTION, "a" * 64, invalid)
         native.assert_not_called()
 
-    def test_larger_primitive_budget_is_reserved_for_qualified_cutter_scopes(self):
-        from backend.core.slicer_cura_preview_contract import MAX_CURA_ROUNDED_CUTTER_FACES, MIXED_VOLUME_PLACED_SCOPE
+    def test_larger_primitive_budgets_remain_independent_and_bounded(self):
+        from backend.core.slicer_cura_preview_contract import (
+            MAX_CURA_INFILL_MODIFIER_FACES, MAX_CURA_ROUNDED_CUTTER_FACES, MIXED_VOLUME_PLACED_SCOPE,
+        )
 
         raw = b"x" * (84 + 50 * MAX_CURA_ROUNDED_CUTTER_FACES)
         cutter = base64.b64encode(raw).decode("ascii")
@@ -130,9 +132,16 @@ class CuraPreviewTransportTests(unittest.TestCase):
         triple_selection, _, _ = preview._decode(json.dumps(triple).encode(), size + 2)
         self.assertEqual(triple_selection["_cutters"], (raw,))
         for request in (mixed, triple):
-            oversized_infill = dict(request, infill=dict(mixed["infill"], model=cutter), cutters=[WIRE["model"]])
+            infill_mesh = b"m" * (84 + 50 * MAX_CURA_INFILL_MODIFIER_FACES)
+            current = dict(request, infill=dict(mixed["infill"], model=base64.b64encode(infill_mesh).decode("ascii")),
+                           cutters=[WIRE["model"]])
+            exact_budget = 2 * len(STL) + 2 + len(infill_mesh)
+            selected, _, _ = preview._decode(json.dumps(current).encode(), exact_budget)
+            self.assertEqual(selected["_infill"], (infill_mesh, 80))
+            oversized_infill = dict(current, infill=dict(current["infill"],
+                                    model=base64.b64encode(infill_mesh + b"x").decode("ascii")))
             with self.subTest(scope=request["scope"]), self.assertRaisesRegex(ValueError, "oversized"):
-                preview._decode(json.dumps(oversized_infill).encode(), size + 2)
+                preview._decode(json.dumps(oversized_infill).encode(), exact_budget + 1)
         wire["cutters"] = [base64.b64encode(raw + b"x").decode("ascii")]
         with self.assertRaisesRegex(ValueError, "oversized"):
             preview._decode(json.dumps(wire).encode(), len(STL) + len(raw) + 1)

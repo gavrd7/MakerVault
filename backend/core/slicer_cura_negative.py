@@ -1,8 +1,10 @@
-"""Translate the Workbench's non-printing world volumes into bounded STL cutters."""
+"""Translate the Workbench's non-printing world volumes into bounded STL meshes."""
 import math
 import struct
 
-from .slicer_cura_preview_contract import CURA_BASE_CUTTER_SHAPES, MAX_CURA_CUTTERS, preview_infill_density
+from .slicer_cura_preview_contract import (
+    CURA_BASE_CUTTER_SHAPES, CURA_INFILL_MODIFIER_SHAPES, MAX_CURA_CUTTERS, preview_infill_density,
+)
 from .slicer_modifier_3mf import negative_primitive_faces
 
 def _region_stl(volume, bed):
@@ -31,17 +33,17 @@ def cura_cutter_stls(volumes, bed, *, shapes=CURA_BASE_CUTTER_SHAPES):
     return tuple(_region_stl(volume, bed) for volume in volumes)
 
 
-def cura_infill_region(volumes, bed):
-    """One independent box may override only the shared sparse-infill control."""
+def cura_infill_region(volumes, bed, *, shapes=CURA_INFILL_MODIFIER_SHAPES):
+    """One independent closed primitive overrides only sparse infill density."""
     if len(volumes) != 1:
-        raise ValueError("Cura preview supports one box infill modifier.")
+        raise ValueError("Cura preview supports one regional infill modifier.")
     volume, = volumes
     settings = volume.get("settings", {})
     if "wall_loops" in settings:
         raise ValueError("Cura does not support regional wall loops. Its volume roles add interior walls instead.")
-    if (volume.get("kind") != "modifier" or volume.get("shape") != "box"
+    if (volume.get("kind") != "modifier" or volume.get("shape") not in shapes
             or volume.get("coordinate_space") != "world" or set(settings) != {"sparse_infill_density"}):
-        raise ValueError("Cura preview supports only sparse infill density on a box modifier.")
+        raise ValueError("Cura preview supports only sparse infill density on a qualified closed modifier.")
     return _region_stl(volume, bed), preview_infill_density(settings["sparse_infill_density"])
 
 
@@ -73,5 +75,5 @@ def prepare_cura_volumes(raw, printable_ids, bed, *, brush_mode=None):
         )
         wire["cutters"] = cura_cutter_stls(cutters, bed["size_mm"], shapes=shapes)
     if regions:
-        wire["infill"] = cura_infill_region(regions, bed["size_mm"])
+        wire["infill"] = cura_infill_region(regions, bed["size_mm"], shapes=bed.get("infill_modifier_shapes", ("box",)))
     return volumes, wire

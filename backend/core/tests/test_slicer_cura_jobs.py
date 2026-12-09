@@ -1232,6 +1232,42 @@ class CuraJobTests(TestCase):
                 self.assertAlmostEqual(*untouched, delta=1)
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_torus_infill_reopens_with_its_hole_and_model_walls(self):
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_negative_preview import _solid_source
+        from scripts.check_cura_positive_modifier import CENTER, MACHINES, MATERIAL, QUALITY, _fill, _walls
+
+        self.raw = _solid_source()
+        model = dict(self.item(self.make_asset(self.owner, "torus-infill-control.stl"), CENTER[0]), y_mm=CENTER[1])
+        recipe = dict(SELECTION, machine=MACHINES[0], quality=QUALITY, material=MATERIAL)
+        region = dict(id=str(uuid.uuid4()), kind="modifier", shape="torus", coordinate_space="world",
+                      x_mm=CENTER[0] + 8, y_mm=CENTER[1], z_mm=6, width_mm=16, depth_mm=18,
+                      height_mm=7, rotation_xyz_deg=[0, 0, 0], scale_xyz_percent=[100] * 3,
+                      settings={"sparse_infill_density": 0})
+        with native_transport(recipe) as (receipt, plate, _native):
+            common = dict(cura_selection=recipe, source_receipt=receipt, plate_objects=[model])
+            evidence = []
+            for modifiers in ({}, {"plate_volumes": [region]}):
+                job = self.create_and_start(**common, **modifiers)
+                self.assertEqual(process_queued_job(job)["status"], "completed")
+                output = self.assert_library_roundtrip(job)
+                if modifiers:
+                    self.assertEqual(output.metadata["cura_plate_volumes"][0]["shape"], "torus")
+                    self.assertEqual(output.metadata["cura_plate_volumes"][0]["settings"], {"sparse_infill_density": 0})
+                with output.file.storage.open(output.file.name, "rb") as native:
+                    evidence.append(generated_preview(native.read().decode())["segments"])
+            x, y = CENTER[0] + plate.width / 2 + 8, CENTER[1] + plate.depth / 2
+        stock, torus = evidence
+        hole = (x - .9, y - .9, x + .9, y + .9)
+        ring = (x + 4.7, y - 1.3, x + 7.3, y + 1.3)
+        self.assertGreater(_fill(stock, hole, (4.8, 7)), 10)
+        self.assertAlmostEqual(_fill(stock, hole, (4.8, 7)), _fill(torus, hole, (4.8, 7)), delta=1)
+        self.assertGreater(_fill(stock, ring, (5.6, 6.2)), 10)
+        self.assertLess(_fill(torus, ring, (5.6, 6.2)), .01)
+        self.assertEqual(_walls(stock), _walls(torus))
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_rounded_cutters_and_infill_reopen_in_private_library(self):
         from core.slicer_preview import generated_preview
         from scripts.check_cura_negative_preview import MODEL, _deposition, _solid_source
@@ -1516,7 +1552,7 @@ class CuraJobTests(TestCase):
                             options["plate_volumes"] = [dict(self.volume(
                                 "modifier", POSITION["x_mm"] - 7, POSITION["y_mm"],
                                 width=5, depth=7, height=7, settings={"sparse_infill_density": density},
-                            ), z_mm=5)]
+                            ), z_mm=5, shape=("cylinder" if machine == "creality_ender3" and density == 0 else "box"))]
                         job_id = self.create_and_start(plate_objects=[models[(left, blocked)]], brush=intent,
                                                        cura_selection=recipe, **options)
                         self.assertEqual(process_queued_job(job_id)["status"], "completed")
