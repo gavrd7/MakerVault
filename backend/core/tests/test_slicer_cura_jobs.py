@@ -1300,7 +1300,7 @@ class CuraJobTests(TestCase):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 validate_nozzle_plate_controls(dict(base, **{key: value}), 1)
 
-    @tag("signed_cura_workbench_controls")
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_strength")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_plate_density_and_shell_counts_preserve_object_precedence(self):
         from scripts.check_cura_nozzle_plate_controls import exterior_surface_paths, infill_pattern_fixture, infill_pattern_paths
@@ -1362,7 +1362,7 @@ class CuraJobTests(TestCase):
                   "paired inner walls mm", pair_walls[4., b"WALL-INNER"], "skin Z", sorted(closed), flush=True)
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
-    @tag("signed_cura_workbench_controls")
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_motion")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_plate_heights_and_feed_controls_change_only_selected_motion(self):
         from scripts.check_cura_nozzle_plate_controls import infill_pattern_fixture, layer_and_feed_paths
@@ -1411,7 +1411,7 @@ class CuraJobTests(TestCase):
                   "feeds mm/s [outer, inner, fill, skin, travel] 37,43,47,30,131", flush=True)
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
-    @tag("signed_cura_workbench_controls")
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_motion")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_support_angle_gap_and_adhesion_process_settings(self):
         from scripts.check_cura_nozzle_plate_controls import (
@@ -1481,7 +1481,7 @@ class CuraJobTests(TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 validate_nozzle_plate_controls({"adhesion": "none", "auto_supports": False, key: value}, 1)
 
-    @tag("signed_cura_workbench_controls")
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_strength")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_exterior_surface_patterns_preserve_internal_skin(self):
         from scripts.check_cura_nozzle_plate_controls import (
@@ -1579,7 +1579,7 @@ class CuraJobTests(TestCase):
             with self.subTest(unsafe=unsafe), self.assertRaises(ValueError):
                 validate_nozzle_plate_controls(dict(base, sparse_infill_pattern="grid", **unsafe), 2)
 
-    @tag("signed_cura_workbench_controls")
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_strength")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_sparse_infill_patterns_and_local_density(self):
         from core.slicer_cura_preview_contract import CURA_SPARSE_INFILL_PATTERNS
@@ -1650,7 +1650,7 @@ class CuraJobTests(TestCase):
             with self.subTest(unsafe=unsafe), self.assertRaises(ValueError):
                 validate_nozzle_plate_controls(dict(base, seam_position="rear", **unsafe), 2)
 
-    @tag("signed_cura_workbench_controls")
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_motion")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_seam_positions_keep_model_relative_rear_and_wall_geometry(self):
         from collections import Counter
@@ -1721,7 +1721,7 @@ class CuraJobTests(TestCase):
         with self.assertRaises(ValueError):
             validate_nozzle_plate_controls(dict(base, ironing_type="top", ironing_flow=100), 1)
 
-    @tag("signed_cura_workbench_controls")
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_strength")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_ironing_is_per_model_top_surface_not_plate_highest_or_solid_layers(self):
         from scripts.check_cura_nozzle_plate_controls import ironing_paths, ironing_terrace_fixture
@@ -1775,7 +1775,7 @@ class CuraJobTests(TestCase):
         with self.assertRaises(ValueError):
             validate_nozzle_plate_controls(dict(base, support_placement="buildplate", support_bottom_distance=0), 1)
 
-    @tag("signed_cura_workbench_controls")
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_motion")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_support_placement_removes_only_model_landed_support(self):
         from core.slicer_preview import generated_preview
@@ -1847,7 +1847,7 @@ class CuraJobTests(TestCase):
         with self.assertRaises(ValueError):
             validate_nozzle_plate_controls(dict(controls, raft_margin=0), 1)
 
-    @tag("signed_cura_workbench_controls")
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_motion")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_raft_is_independent_of_model_support(self):
         from core.slicer_preview import generated_preview
@@ -1907,7 +1907,7 @@ class CuraJobTests(TestCase):
         with self.assertRaises(ValueError):
             validate_nozzle_plate_controls(dict(base, support_structure="tree", support_tree_tip_diameter=3), 2)
 
-    @tag("signed_cura_workbench_controls")
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_motion")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_tree_support_is_native_and_keeps_local_support_off(self):
         from math import atan2, hypot
@@ -1989,7 +1989,7 @@ class CuraJobTests(TestCase):
             with self.subTest(unexpected=unexpected), self.assertRaises(ValueError):
                 validate_nozzle_plate_controls(dict(last_recipe, **unexpected), 2)
 
-    @tag("signed_cura_workbench_controls")
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_motion")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_adaptive_layers_use_a_shared_geometry_driven_schedule(self):
         from scripts.check_cura_layer_schedule import CENTERS, _increments, _roof_fixture, _wall_heights
@@ -2049,7 +2049,7 @@ class CuraJobTests(TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 validate_object_fuzzy(invalid, 2)
 
-    @tag("signed_cura_workbench_controls")
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_strength")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_object_fuzzy_preserves_hole_and_neighbour(self):
         from core.slicer_preview import generated_preview
@@ -2143,7 +2143,7 @@ class CuraJobTests(TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 validate_object_support(invalid, 2)
 
-    @tag("signed_cura_workbench_controls")
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_motion")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_object_support_obeys_local_on_off_and_global_inherit(self):
         from math import hypot
@@ -2226,7 +2226,7 @@ class CuraJobTests(TestCase):
                   "unchanged walls", len(fingerprints["baseline"][1]), flush=True)
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
-    @tag("signed_cura_workbench_controls")
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_strength")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_whole_object_infill_keeps_other_model_and_wall_geometry(self):
         from core.slicer_preview import generated_preview
@@ -2277,7 +2277,7 @@ class CuraJobTests(TestCase):
                   "unchanged walls", len(walls), flush=True)
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
-    @tag("signed_cura_workbench_controls")
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_strength")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_whole_object_walls_keep_untouched_model_and_private_library(self):
         from core.slicer_preview import generated_preview
