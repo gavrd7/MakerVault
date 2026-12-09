@@ -274,9 +274,11 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             raw_volumes = (*_placed_cutters, _placed_infill[0]) if has_infill_modifier else _placed_cutters
             if has_infill_modifier:
                 bound_options["_infill_region_density"] = preview_infill_density(_placed_infill[1])
-            face_limit = (MAX_CURA_ROUNDED_CUTTER_FACES if _placed_cutters and not has_infill_modifier
-                          and _placed_brush is None and _placed_model_brushes is None else MAX_CURA_CUTTER_FACES)
+            wide_cutter_budget = (_placed_brush is None and _placed_model_brushes is None
+                                  and (not has_infill_modifier or plate.rounded_cutters_infill_qualified))
             for index, raw in enumerate(raw_volumes, start=len(_placed_models)):
+                is_infill = has_infill_modifier and index == len(_placed_models) + len(raw_volumes) - 1
+                face_limit = MAX_CURA_ROUNDED_CUTTER_FACES if wide_cutter_budget and not is_infill else MAX_CURA_CUTTER_FACES
                 xyz = []
                 try:
                     transformed, faces = native_placed_stl(
@@ -285,7 +287,6 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                     )
                 except CuraPlacementError as exc:
                     raise CuraVolumePlacementError("The Cura volume does not fit the signed bed.") from exc
-                is_infill = has_infill_modifier and index == len(_placed_models) + len(raw_volumes) - 1
                 check_volume_overlap(xyz[0], model_xyz[0], infill=is_infill)
                 remaining -= faces
                 name = f"model_{index}.stl"

@@ -63,8 +63,9 @@ def prepare_cura_volumes(raw, printable_ids, bed, *, brush=False):
         raise ValueError("Infill modifiers require one model on a qualified single-tool Cura printer.")
     wire = {}
     if cutters:
-        # Keep newly qualified primitives out of mixed brush/infill jobs.
-        shapes = CURA_BASE_CUTTER_SHAPES if regions or brush else bed.get(
+        # Painting still has separate, narrower native qualification.
+        base_shapes_only = brush or (regions and bed.get("rounded_cutters_infill") is not True)
+        shapes = CURA_BASE_CUTTER_SHAPES if base_shapes_only else bed.get(
             "negative_cutter_shapes", CURA_BASE_CUTTER_SHAPES,
         )
         wire["cutters"] = cura_cutter_stls(cutters, bed["size_mm"], shapes=shapes)

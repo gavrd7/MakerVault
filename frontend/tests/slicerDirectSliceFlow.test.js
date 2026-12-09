@@ -242,6 +242,11 @@ test("Cura exposes separate seam or support paint with one qualified infill modi
   assert.match(scoped, /infill_volume: infillVolume/);
 });
 
+test("Cura admits rounded cutters with infill only under the signed mixed capability", () => {
+  assert.match(source, /const baseShapesOnly = hasBrush \|\| \(curaInfillVolume && curaRecipe\?\.bed.rounded_cutters_infill !== true\)/);
+  assert.match(source, /curaNegativeVolumes.every\(volume => cutterShapes.includes\(volume.shape\)\)/);
+});
+
 test("Cura exposes negative cutters only with qualified seam-only painting", () => {
   const scoped = source.slice(source.indexOf("const curaSeamCutters"), source.indexOf("async function saveDraft"));
   assert.match(scoped, /curaVolumesFitScope && curaNegativeVolumes.length > 0/);

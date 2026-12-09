@@ -1211,9 +1211,15 @@ the intended cross-section, intact deposition above and below it, and
 preservation of the island inside a torus. The private SliceJob path
 saves and reopens the curved-cavity toolpaths and cutter recipe.
 
-The larger mesh budget applies only to one-model standalone cutters,
-and remains bounded to two primitives and 1,024 triangles per cutter.
-Earlier installer responses without an explicit shape list continue
-to allow only boxes and cylinders. Combining a new shape with paint,
-regional infill, multiple models or dual tools is not qualified by
-these witnesses. Printer upload and start remain disabled.
+One regional box infill modifier may also be combined with the two
+cutters on the same signed profiles. Overlapping sphere/cone and
+disc/torus pairs are checked at 0%, 80% and 100%: no deposition inside
+the cavities, increasing infill beside them, unchanged infill outside
+the modifier, and a retained torus island. Workbench and SliceJob use
+the separate signed `rounded_cutters_infill` capability. Responses
+without it still allow only boxes and cylinders with regional infill.
+
+The larger mesh budget is bounded to 1,024 triangles per cutter;
+the regional modifier and painted requests keep their existing limits.
+Rounded cutters combined with painting, multiple models or dual tools
+are still unqualified. Printer upload and start remain disabled.

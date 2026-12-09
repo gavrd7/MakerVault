@@ -63,6 +63,7 @@ class CuraPlate:
     colour_plain_companions_qualified: bool = False
     colour_support_companions_qualified: bool = False
     multi_model_colour_limit: int = 0
+    rounded_cutters_infill_qualified: bool = False
 
     def public(self):
         # Use the same conservative bounds as placement admission. Only the
@@ -79,6 +80,7 @@ class CuraPlate:
                 **({"tower_width_mm": CURA_TOWER_FOOTPRINT_MM} if self.tower_qualified else {}),
                 **({"negative_cutter_limit": MAX_CURA_CUTTERS,
                     "negative_cutter_shapes": list(CURA_NEGATIVE_CUTTER_SHAPES)} if self.cutters_qualified else {}),
+                **({"rounded_cutters_infill": True} if self.rounded_cutters_infill_qualified else {}),
                 **({"infill_modifier": True} if self.infill_qualified else {}),
                 **({"brush_modes": ["seam", "support"]} if self.brush_qualified else {}),
                 **({"seam_infill": True} if self.seam_infill_qualified else {}),
@@ -137,6 +139,15 @@ _NEGATIVE_NATIVE_PREVIEW = {
 
 
 _INFILL_NATIVE_PREVIEW = {
+    ("5.14.0", machine): _CURA_514_SHA256
+    for machine in ("creality_ender3", "creality_ender3v2neo", "anycubic_kobra",
+                    "snapmaker2_A250", "creality_k1max")
+}
+
+
+# Mixed rounded geometry is qualified separately. Future additions to
+# either standalone capability do not imply that the combination works.
+_ROUNDED_INFILL_NATIVE_PREVIEW = {
     ("5.14.0", machine): _CURA_514_SHA256
     for machine in ("creality_ender3", "creality_ender3v2neo", "anycubic_kobra",
                     "snapmaker2_A250", "creality_k1max")
@@ -251,6 +262,9 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
                      offsets, tower_qualified, cutters_qualified, infill_qualified, brush_qualified,
                      colour_qualified, colour_tower,
                      colour_qualified and version == "5.14.0" and machine == "ultimaker_s5",
+                     rounded_cutters_infill_qualified=cutters_qualified and infill_qualified and _matches_appimage(
+                         runtime, receipt, _ROUNDED_INFILL_NATIVE_PREVIEW.get((version, machine)),
+                     ),
                      seam_infill_qualified=qualified_brush_infill,
                      support_infill_qualified=qualified_brush_infill,
                      seam_support_infill_qualified=qualified_brush_infill,

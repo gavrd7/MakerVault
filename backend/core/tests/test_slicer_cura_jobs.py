@@ -624,11 +624,11 @@ class CuraJobTests(TestCase):
                 self.assertAlmostEqual(*untouched, delta=1)
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
-    def test_real_signed_rounded_cutters_reopen_in_private_library(self):
+    def test_real_signed_rounded_cutters_and_infill_reopen_in_private_library(self):
         from core.slicer_preview import generated_preview
         from scripts.check_cura_negative_preview import MODEL, _deposition, _solid_source
         from scripts.check_cura_positive_modifier import VOLUME_WITNESS_SELECTIONS
-        from scripts.check_cura_rounded_cutters import rounded_pairs, rounded_witnesses
+        from scripts.check_cura_rounded_cutters import infill_witness, region, rounded_pairs, rounded_witnesses
 
         self.raw = _solid_source()
         part = dict(self.item(self.make_asset(self.owner, "curved-cavity.stl"), MODEL[0]), y_mm=MODEL[1])
@@ -639,21 +639,24 @@ class CuraJobTests(TestCase):
                 x, y = MODEL[0] + plate.width / 2, MODEL[1] + plate.depth / 2
                 for pair in rounded_pairs():
                     volumes = [dict(volume, id=str(uuid.uuid4())) for volume in pair]
+                    volumes.append(dict(region(80), id=str(uuid.uuid4())))
                     job = self.create_and_start(plate_objects=[part], cura_selection=recipe,
                                                 source_receipt=receipt, plate_volumes=volumes)
                     self.assertEqual(process_queued_job(job)["status"], "completed")
                     asset = self.assert_library_roundtrip(job)
+                    self.assertEqual(asset.metadata["cura_plate_volumes"][-1]["settings"], {"sparse_infill_density": 80})
                     self.assertEqual([v["shape"] for v in asset.metadata["cura_plate_volumes"]],
                                      [volume["shape"] for volume in volumes])
                     with asset.file.storage.open(asset.file.name, "rb") as stored:
                         result = generated_preview(stored.read().decode())
                     self.assertTrue(result["complete"] and not result["sampled"])
-                    for volume in volumes:
+                    self.assertGreater(infill_witness(result["segments"], x, y), 30)
+                    for volume in pair:
                         self.assertLess(_deposition(result["segments"], *rounded_witnesses(x, y)[volume["shape"]]), .01)
                     if pair[1]["shape"] == "torus":
                         self.assertGreater(_deposition(result["segments"], (x + 8, y), 2, 5.0, 6.8), 1)
 
-    def test_new_cutter_shapes_require_explicit_admission_and_cannot_mix(self):
+    def test_new_cutter_shapes_require_explicit_admission_for_infill_and_reject_paint(self):
         from core.slicer_cura_negative import prepare_cura_volumes
         from core.slicer_cura_preview_contract import CURA_NEGATIVE_CUTTER_SHAPES
 
@@ -667,9 +670,13 @@ class CuraJobTests(TestCase):
         for volumes, painted in (([sphere, infill], False), ([sphere], True)):
             with self.assertRaisesRegex(ValueError, "shape is not qualified"):
                 prepare_cura_volumes(volumes, [model], current, brush=painted)
-        rows, wire = prepare_cura_volumes([sphere], [model], current)
+        mixed = dict(current, rounded_cutters_infill=True)
+        rows, wire = prepare_cura_volumes([sphere, infill], [model], mixed)
         self.assertEqual(rows[0]["shape"], "sphere")
         self.assertGreater(len(wire["cutters"][0]), 84 + 50 * 96)
+        self.assertEqual(wire["infill"][1], 80)
+        with self.assertRaisesRegex(ValueError, "shape is not qualified"):
+            prepare_cura_volumes([sphere, infill], [model], mixed, brush=True)
 
     def painted_fixture(self, owner, *, seam_left=True, blocked=False):
         from core.slicer_paint_assets import store_paint

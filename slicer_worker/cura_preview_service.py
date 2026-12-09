@@ -105,8 +105,10 @@ def _decode(raw, model_limit):
         volumes = [*volumes, region["model"]]
     decoded = []
     remaining = model_limit
-    face_limit = MAX_CURA_ROUNDED_CUTTER_FACES if scope == CUTTER_PLACED_SCOPE else MAX_CURA_CUTTER_FACES
+    wide_cutter_budget = scope in (CUTTER_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE)
     for index, model in enumerate([*models, *volumes]):
+        is_cutter = negative and len(models) <= index < len(models) + len(request["cutters"])
+        face_limit = MAX_CURA_ROUNDED_CUTTER_FACES if is_cutter and wide_cutter_budget else MAX_CURA_CUTTER_FACES
         limit = min(remaining, 84 + 50 * face_limit) if index >= len(models) else remaining
         if not isinstance(model, str) or not 0 < len(model) <= 4 * ((limit + 2) // 3):
             raise ValueError("Invalid or oversized Cura preview model.")

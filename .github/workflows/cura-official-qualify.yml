@@ -361,15 +361,15 @@ jobs:
           timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
             scripts/check_cura_negative_preview.py --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-negative-preview.json
-      - name: Verify spheres, cones, discs and tori subtract native cavities
+      - name: Verify rounded negative cutters and their overlap with regional infill
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
           PYTHONPATH: .
         shell: bash
         run: |
           set -euo pipefail
-          timeout 240s /tmp/mv-cura/profile-binding-venv/bin/python \
-            scripts/check_cura_rounded_cutters.py --store /tmp/mv-cura/cura-versions \
+          timeout 300s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_rounded_cutters.py --mixed --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-rounded-cutters.json
       - name: Verify native box infill modifiers preserve exterior walls
         if: ${{ env.CURA_VERSION == '5.14.0' }}
