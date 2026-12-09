@@ -18,7 +18,7 @@ from .slicer_cura_preview_contract import (
     CURA_INFILL_MODIFIER_SHAPES, CURA_NEGATIVE_CUTTER_SHAPES, MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, NOZZLE_PLACED_SCOPE, NOZZLE_BRUSH_SCOPES, PLACED_SCOPE,
     OBJECT_WALL_SCOPE, NOZZLE_OBJECT_WALL_SCOPE, NOZZLE_OBJECT_INFILL_SCOPE, NOZZLE_OBJECT_SUPPORT_SCOPE, NOZZLE_OBJECT_FUZZY_SCOPE,
     object_process_settings, validate_object_shells, validate_object_walls, validate_object_infill, validate_object_support, validate_object_fuzzy,
-    INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
+    INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE, SUPPORT_CUTTER_PLACED_SCOPE,
     PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, infill_brush_qualified, preview_machine, preview_selection, preview_tower_position,
     MAX_CURA_NOZZLE_MODELS, MAX_NOZZLE_OPTIONS, NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS,
@@ -80,7 +80,7 @@ def _approved_plate(identity):
                  "multi_model_colour_limit", "colour_pair_support", "colour_support_tower",
                  "colour_pair_support_tower", "multi_model_colour_support_limit",
                  "mixed_model_colour_support", "colour_plain_companions", "colour_support_companions"} if "tools" in bed
-                else {"negative_cutter_limit", "negative_cutter_shapes", "rounded_cutters_infill", "rounded_seam_cutters", "rounded_seam_cutters_infill", "infill_modifier", "infill_modifier_shapes", "object_walls", "brush_modes", "seam_infill", "support_infill", "seam_support_infill", "seam_cutters", "seam_cutters_infill", "two_model_brush", "multi_model_brush_limit"}
+                else {"negative_cutter_limit", "negative_cutter_shapes", "rounded_cutters_infill", "rounded_seam_cutters", "rounded_seam_cutters_infill", "infill_modifier", "infill_modifier_shapes", "object_walls", "brush_modes", "seam_infill", "support_infill", "seam_support_infill", "seam_cutters", "seam_cutters_infill", "manual_support_cutter", "two_model_brush", "multi_model_brush_limit"}
             )
             or ("multi_model_brush_limit" in bed and (
                     type(bed["multi_model_brush_limit"]) is not int
@@ -93,6 +93,9 @@ def _approved_plate(identity):
             or ("brush_modes" in bed and bed["brush_modes"] != ["seam", "support"])
             or ("seam_infill" in bed and (bed["seam_infill"] is not True
                     or bed.get("infill_modifier") is not True or "seam" not in bed.get("brush_modes", ())))
+            or ("manual_support_cutter" in bed and (
+                bed["manual_support_cutter"] is not True or "support" not in bed.get("brush_modes", ())
+                or bed.get("negative_cutter_limit") != MAX_CURA_CUTTERS))
             or ("seam_cutters" in bed and (bed["seam_cutters"] is not True
                     or bed.get("negative_cutter_limit") != MAX_CURA_CUTTERS
                     or "seam" not in bed.get("brush_modes", ())))
@@ -565,7 +568,9 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
                      or ("material_2" in selection and not colour_pair)):
         raise ValueError("This Cura multi-model painting combination is not qualified.")
     if brush is not None and (not placed or dual or (len(raw) != 1 and not multi_brush)
-                              or (cutters and (brush[2] != "seam" or brush[3]))
+                              or (cutters and (brush[3] or not (
+                                  brush[2] == "seam" or (brush[2] == "support" and len(cutters) == 1
+                                                         and infill is None and not nozzle))))
                               or colour != ("material_2" in selection)
                               or (brush_infill and (brush[2] not in INFILL_BRUSH_SCOPES
                                                     or (brush[2] == "seam" and brush[3])))):
@@ -576,6 +581,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
              NOZZLE_OBJECT_INFILL_SCOPE if object_infill is not None else
              (NOZZLE_OBJECT_WALL_SCOPE if nozzle else OBJECT_WALL_SCOPE) if object_walls is not None else
              NOZZLE_BRUSH_ADHESION_SCOPES[brush[2]] if model_adhesion is not None else NOZZLE_BRUSH_SCOPES[brush[2]] if nozzle and brush is not None else NOZZLE_PLACED_SCOPE if nozzle else COLOUR_PAIR_PLACED_SCOPE if colour_pair else MULTI_MODEL_BRUSH_SCOPE if multi_brush else SEAM_MIXED_PLACED_SCOPE if brush_infill and cutters
+             else SUPPORT_CUTTER_PLACED_SCOPE if brush is not None and cutters and brush[2] == "support"
              else SEAM_CUTTER_PLACED_SCOPE if brush is not None and cutters
              else INFILL_BRUSH_SCOPES[brush[2]] if brush_infill
              else COLOUR_PLACED_SCOPE if colour else BRUSH_PLACED_SCOPE if brush is not None
@@ -945,11 +951,16 @@ def cura_slice_preview(request):
                 if "brush" in values:
                     if colour and "infill_volume" in values:
                         raise ValueError(COLOUR_INFILL_UNQUALIFIED)
-                    if "negative_volumes" in values and (
-                            bed.get("seam_cutters_infill" if "infill_volume" in values else "seam_cutters") is not True
-                            or not isinstance(values["brush"], dict)
-                            or values["brush"].get("mode") != "seam"):
-                        raise ValueError("Only seam paint is qualified with negative cutters on this Cura profile.")
+                    if "negative_volumes" in values:
+                        paint = values["brush"]
+                        mode = paint.get("mode") if isinstance(paint, dict) else None
+                        mixed = "infill_volume" in values
+                        if not ((mode == "seam" and bed.get(
+                                "seam_cutters_infill" if mixed else "seam_cutters") is True) or (
+                                mode == "support" and not nozzle and not mixed
+                                and paint.get("auto_supports") is False
+                                and bed.get("manual_support_cutter") is True)):
+                            raise ValueError("This Cura profile does not qualify the paint and negative cutter combination.")
                     if "infill_volume" in values and (
                             not isinstance(values["brush"], dict)
                             or not infill_brush_qualified(bed, values["brush"].get("mode"))):
@@ -987,6 +998,9 @@ def cura_slice_preview(request):
                         [*negative, *([region] if region is not None else [])], ids, bed,
                         brush_mode=values["brush"]["mode"] if brush is not None else None,
                     )
+                    if brush and brush[2] == "support" and negative:
+                        from slicer_worker.cura_brush_sidecars import validate_manual_support_cutter
+                        validate_manual_support_cutter(raw[0], *brush[:2], modifiers["cutters"][0])
             except ValueError as exc:
                 return JsonResponse({"error": str(exc)}, status=422)
         else:

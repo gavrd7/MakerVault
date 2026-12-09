@@ -238,7 +238,7 @@ test("Cura exposes separate seam or support paint with one qualified infill modi
   assert.match(scoped, /activeCuraSingleBrushes\[0\] === "support" && curaRecipe\?\.bed.support_infill === true/);
   assert.match(scoped, /activeCuraSingleBrushes.length === 2 && curaRecipe\?\.bed.seam_support_infill === true/);
   assert.match(scoped, /!curaVolumes.length \|\| curaBrushInfill/);
-  assert.match(scoped, /!colourBrush && \(curaBrushInfill \|\| curaSeamCutters\)/);
+  assert.match(scoped, /!colourBrush && \(curaBrushInfill \|\| curaSeamCutters \|\| curaManualSupportCutter\)/);
   assert.match(scoped, /plate_volumes: volumes/);
   assert.match(scoped, /infill_volume: infillVolume/);
 });
@@ -297,4 +297,9 @@ test("Cura explains and explicitly clears inherited directional flushing rather 
   assert.match(workspace, /curaPreviewMode && flushSettings/);
   assert.match(workspace, /onFlushSettingsChange\?\.\(null\)\}>Clear directional flushing for Cura/);
   assert.match(workspace, /activeEngine === "cura" \? <p>Cura uses native per-tool purge minimum/);
+});
+
+test("Cura admits only a separately qualified manual enforcer with one negative box", () => {
+  assert.match(source, /const curaManualSupportCutter = curaVolumesFitScope && !curaRecipe\?\.nozzle &&\s*curaRecipe\?\.bed\.manual_support_cutter === true && !curaAutoSupports\[plateId\] &&\s*curaVolumes\.length === 1 && curaNegativeVolumes\[0\]\?\.shape === "box"/);
+  assert.match(source, /\bcuraSeamCutters \|\| curaManualSupportCutter\b/);
 });

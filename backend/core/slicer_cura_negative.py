@@ -65,6 +65,12 @@ def prepare_cura_volumes(raw, printable_ids, bed, *, brush_mode=None):
         raise ValueError("Infill modifiers require one model on a qualified single-tool Cura printer.")
     wire = {}
     if cutters:
+        if brush_mode == "support":
+            if (bed.get("manual_support_cutter") is not True or regions or len(cutters) != 1
+                    or cutters[0].get("shape") != "box"):
+                raise ValueError("Cura manual support paint qualifies with one disjoint negative box and no infill modifier.")
+            wire["cutters"] = cura_cutter_stls(cutters, bed["size_mm"], shapes=("box",))
+            return volumes, wire
         if brush_mode is not None:
             capability = "rounded_seam_cutters_infill" if regions else "rounded_seam_cutters"
             base_shapes_only = brush_mode != "seam" or bed.get(capability) is not True

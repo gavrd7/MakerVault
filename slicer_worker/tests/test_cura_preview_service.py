@@ -169,6 +169,23 @@ class CuraPreviewTransportTests(unittest.TestCase):
             preview._slice(SELECTION, "a" * 64, invalid)
         native.assert_not_called()
 
+    def test_manual_support_cutter_wire_is_distinct_and_has_no_auto_or_other_edits(self):
+        request = {key: value for key, value in WIRE.items() if key != "model"}
+        request.update(scope=preview.SUPPORT_CUTTER_PLACED_SCOPE, models=[WIRE["model"]],
+                       cutters=[WIRE["model"]], brush={"uv": "YQ==", "png": "Yg=="})
+        selection, receipt, models = preview._decode(json.dumps(request).encode(), preview.MAX_MODEL_BYTES)
+        self.assertEqual((receipt, models), ("a" * 64, (STL,)))
+        self.assertEqual(selection["_cutter_brush"], "support")
+        self.assertEqual(selection["_cutters"], (STL,))
+        for changes in ({"cutters": [WIRE["model"]] * 2},
+                        {"brush": dict(request["brush"], auto_supports=True)},
+                        {"variant_path": "variants/creality/nozzle.inst.cfg"},
+                        {"infill": {"model": WIRE["model"], "density": 100}},
+                        {"material_2": SELECTION["material"]},
+                        {"models": [WIRE["model"]] * 2}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                preview._decode(json.dumps(dict(request, **changes)).encode(), preview.MAX_MODEL_BYTES)
+
     def test_larger_primitive_budgets_remain_independent_and_bounded(self):
         from backend.core.slicer_cura_preview_contract import (
             MAX_CURA_INFILL_MODIFIER_FACES, MAX_CURA_ROUNDED_CUTTER_FACES, MIXED_VOLUME_PLACED_SCOPE,

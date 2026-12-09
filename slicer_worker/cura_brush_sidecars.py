@@ -17,7 +17,7 @@ _ALLOWED_BITS = {
 _TEXT_PREFIX = b"Description\0"
 
 
-def _validate_channel_pixels(pixels, stride, mode):
+def _validate_channel_pixels(pixels, stride, mode, *, decoded=None):
     # Decode only bounded RGB rows. Every texel must use the declared bits
     # and each admitted channel must have at least one non-default value.
     previous = bytearray(stride - 1)
@@ -64,12 +64,14 @@ def _validate_channel_pixels(pixels, stride, mode):
                         or support > (0 if mode == "seam" else 2)):
                     return False
                 used |= int(bool(seam)) | (int(bool(support)) << 1)
+        if decoded is not None:
+            decoded.append(current[2::3])
         previous = current
     return used == {"extruder": 1, "seam": 1, "support": 2}.get(mode, 3)
 
 
 def validate_cura_brush_pair(model, uv, png, *, colour=False, require_single_semantic=False,
-                             require_semantic=False, allow_support_companion=False):
+                             require_semantic=False, allow_support_companion=False, _support_faces=None):
     """Accept only the fixed atlas format from MakerVault, never a supplied file path."""
     if (not isinstance(model, bytes) or len(model) < 84
             or not isinstance(uv, bytes) or not 4 < len(uv) <= MAX_CURA_BRUSH_UV
@@ -125,13 +127,63 @@ def validate_cura_brush_pair(model, uv, png, *, colour=False, require_single_sem
                 pixels = codec.decompress(b"".join(idat), limit + 1)
             except zlib.error:
                 break
+            if _support_faces is not None and mode != "support":
+                break
+            decoded = [] if _support_faces is not None else None
             if (len(pixels) == limit and codec.eof and not codec.unconsumed_tail
                     and not codec.unused_data and all(v <= 4 for v in pixels[::stride])
-                    and ((not companion and not require_single_semantic and not require_semantic and mode not in ("extruder", "extruder+support", "seam+support"))
-                         or _validate_channel_pixels(pixels, stride, mode))):
+                    and ((_support_faces is None and not companion and not require_single_semantic and not require_semantic and mode not in ("extruder", "extruder+support", "seam+support"))
+                         or _validate_channel_pixels(pixels, stride, mode, decoded=decoded))):
+                if decoded is not None:
+                    # Canonical atlas: every 4x4 tile is constant. A
+                    # blocker (64), even alongside enforcers, is a
+                    # different native intent, not an admitted enforcer.
+                    for face in range(faces):
+                        x, y = (face % columns * _TILE, face // columns * _TILE)
+                        value = decoded[y][x]
+                        if value not in (0, 32) or any(
+                                row[x:x + _TILE] != bytes([value]) * _TILE
+                                for row in decoded[y:y + _TILE]):
+                            raise WorkerError("Cura cutter requires a canonical manual support-enforcer atlas.")
+                        if value == 32:
+                            _support_faces.append(face)
                 return mode
             break
         else:
             break
         cursor = end
     raise WorkerError("Cura brush PNG is not a supported MakerVault atlas for this preview.")
+
+
+def validate_manual_support_cutter(model, uv, png, cutter):
+    """Qualify only canonical enforcers with a box outside every painted XY column.
+
+    STL and cutter are already baked into the same build-plate frame. A
+    conservative AABB test deliberately does not infer native support paths
+    for a cutter in an enforcer column. All components repeat this check on
+    the same prepared bytes; neither job metadata nor the UI is trusted.
+    """
+    painted_faces = []
+    try:
+        validate_cura_brush_pair(model, uv, png, _support_faces=painted_faces)
+    except WorkerError as exc:
+        raise ValueError("Cura needs manual support enforcers without blockers for this cutter.") from exc
+    if len(cutter) != 84 + 12 * 50 or not painted_faces:
+        raise ValueError("Cura needs one negative box and a manual support enforcer.")
+    from math import isfinite
+
+    def vertices(data, index):
+        return struct.unpack_from("<9f", data, 84 + index * 50 + 12)
+
+    coords = [vertices(cutter, index) for index in range(12)]
+    xs = [x for triangle in coords for x in triangle[::3]]
+    ys = [y for triangle in coords for y in triangle[1::3]]
+    if not all(map(isfinite, (*xs, *ys))):
+        raise ValueError("Cura cutter placement is invalid.")
+    min_x, max_x, min_y, max_y = min(xs), max(xs), min(ys), max(ys)
+    for index in painted_faces:
+        triangle = vertices(model, index)
+        x, y = triangle[::3], triangle[1::3]
+        if (not all(map(isfinite, (*x, *y))) or
+                not (max(x) < min_x or min(x) > max_x or max(y) < min_y or min(y) > max_y)):
+            raise ValueError("Move the Cura negative box clear of the painted support area, including below it.")

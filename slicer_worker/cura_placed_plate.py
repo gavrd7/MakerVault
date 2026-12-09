@@ -68,6 +68,7 @@ class CuraPlate:
     rounded_seam_cutters_infill_qualified: bool = False
 
     object_wall_qualified: bool = False
+    manual_support_cutter_qualified: bool = False
 
     def public(self):
         # Use the same conservative bounds as placement admission. Only the
@@ -92,6 +93,7 @@ class CuraPlate:
                 **({"seam_infill": True} if self.seam_infill_qualified else {}),
                 **({"support_infill": True} if self.support_infill_qualified else {}),
                 **({"seam_support_infill": True} if self.seam_support_infill_qualified else {}),
+                **({"manual_support_cutter": True} if self.manual_support_cutter_qualified else {}),
                 **({"seam_cutters": True} if self.seam_cutters_qualified else {}),
                 **({"rounded_seam_cutters": True} if self.rounded_seam_cutters_qualified else {}),
                 **({"rounded_seam_cutters_infill": True} if self.rounded_seam_cutters_infill_qualified else {}),
@@ -135,6 +137,10 @@ def _areas(value, width, depth):
 # Only exact signed builds and printers with verified native spatial
 # deposition qualify. Related printer names and newer versions do not inherit it.
 _CURA_514_SHA256 = "988a2a67cce7ee7b9b9a843aad65ec4754d2ceb0a72e70eeaf884b995b75990f"
+_MANUAL_SUPPORT_CUTTER_NATIVE = {
+    ("5.14.0", machine): _CURA_514_SHA256
+    for machine in ("creality_ender3", "creality_ender3v2neo")
+}
 _DUAL_NATIVE_PREVIEW = {
     ("5.14.0", machine): _CURA_514_SHA256
     for machine in ("ultimaker_s3", "ultimaker_s5", "ultimaker_s7", "ultimaker_s8", "ultimaker3", "ultimaker3_extended")
@@ -292,6 +298,9 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
         modes = ()
     seam_cutters = (brush_qualified and cutters_qualified and version == "5.14.0"
                     and machine in ("creality_ender3", "creality_ender3v2neo"))
+    support_cutter = brush_qualified and cutters_qualified and _matches_appimage(
+        runtime, receipt, _MANUAL_SUPPORT_CUTTER_NATIVE.get((version, machine)),
+    )
     rounded_infill = cutters_qualified and infill_qualified and _matches_appimage(
         runtime, receipt, _ROUNDED_INFILL_NATIVE_PREVIEW.get((version, machine)),
     )
@@ -312,6 +321,7 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
                      support_infill_qualified=ender_brush_infill or "support" in modes,
                      seam_support_infill_qualified=ender_brush_infill or "seam+support" in modes,
                      seam_cutters_qualified=seam_cutters,
+                     manual_support_cutter_qualified=support_cutter,
                      rounded_seam_cutters_qualified=rounded_seam,
                      seam_cutters_infill_qualified=ender_brush_infill and cutters_qualified,
                      rounded_seam_cutters_infill_qualified=rounded_seam_infill,

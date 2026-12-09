@@ -50,6 +50,7 @@ NOZZLE_BRUSH_SCOPES = {
     "seam+support": NOZZLE_SEAM_SUPPORT_SCOPE,
 }
 CUTTER_PLACED_SCOPE = "cura-negative-placed-preview-v1"
+SUPPORT_CUTTER_PLACED_SCOPE = "cura-manual-support-negative-placed-preview-v1"
 SEAM_CUTTER_PLACED_SCOPE = "cura-seam-negative-placed-preview-v1"
 SEAM_MIXED_PLACED_SCOPE = "cura-seam-negative-infill-placed-preview-v1"
 INFILL_PLACED_SCOPE = "cura-infill-placed-preview-v1"

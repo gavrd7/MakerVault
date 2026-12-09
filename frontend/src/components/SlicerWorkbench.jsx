@@ -1359,8 +1359,12 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     const curaSeamCutters = curaVolumesFitScope && curaNegativeVolumes.length > 0 &&
       (curaInfillVolume ? curaRecipe?.bed.seam_cutters_infill === true : curaRecipe?.bed.seam_cutters === true) &&
       activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes[0] === "seam";
+    const curaManualSupportCutter = curaVolumesFitScope && !curaRecipe?.nozzle &&
+      curaRecipe?.bed.manual_support_cutter === true && !curaAutoSupports[plateId] &&
+      curaVolumes.length === 1 && curaNegativeVolumes[0]?.shape === "box" &&
+      activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes[0] === "support";
     const curaQueuedBrush = activeCuraSingleBrushes.length > 0 && plateObjects.length === 1 &&
-      (curaRecipe?.bed.tools ?? 1) === 1 && (!curaVolumes.length || curaBrushInfill || curaSeamCutters) && !curaTower?.enabled &&
+      (curaRecipe?.bed.tools ?? 1) === 1 && (!curaVolumes.length || curaBrushInfill || curaSeamCutters || curaManualSupportCutter) && !curaTower?.enabled &&
       !otherCuraAnnotations.some(key => hasCuraAnnotation(plateObjects[0], key)) &&
       activeCuraSingleBrushes.every(mode => curaRecipe?.bed.brush_modes?.includes(mode) &&
         plateObjects[0][mode + "_paint"]?.regions?.length);
@@ -1481,7 +1485,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         ![...otherCuraAnnotations, "support_paint", "seam_paint"].some(key => hasCuraAnnotation(item, key))));
 
     return {curaVolumesFitScope, curaNegativeVolumes, curaInfillVolume,
-      curaBrushInfill, curaSeamCutters, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked, plateControls, plainNozzleControls, nozzleAdhesionAvailable, modelAdhesion, nozzleSeamAuto, objectWallAvailable, objectInfillAvailable, objectSupportAvailable, adaptiveAvailable, adaptiveBlocked, treeSupportBlocked, supportPlacementBlocked, ironingBlocked, seamPositionBlocked, sparseInfillPatternBlocked, exteriorBlocked, processBlocked, objectOverridesBlocked};
+      curaBrushInfill, curaSeamCutters, curaManualSupportCutter, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked, plateControls, plainNozzleControls, nozzleAdhesionAvailable, modelAdhesion, nozzleSeamAuto, objectWallAvailable, objectInfillAvailable, objectSupportAvailable, adaptiveAvailable, adaptiveBlocked, treeSupportBlocked, supportPlacementBlocked, ironingBlocked, seamPositionBlocked, sparseInfillPatternBlocked, exteriorBlocked, processBlocked, objectOverridesBlocked};
   }
 
   const {curaQueuedSlice, nozzleBlocked, plainNozzleControls, nozzleAdhesionAvailable, nozzleSeamAuto, objectWallAvailable, objectInfillAvailable, objectSupportAvailable, adaptiveAvailable, adaptiveBlocked, treeSupportBlocked, supportPlacementBlocked, ironingBlocked, seamPositionBlocked, sparseInfillPatternBlocked, exteriorBlocked, processBlocked, objectOverridesBlocked} = curaPlateAdmission(plateObjects, activePlate?.volumes || [], curaTower);
@@ -1490,7 +1494,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     const volumes = plate.volumes || [];
     const curaTower = curaTowers[plate.id];
     const {curaVolumesFitScope, curaNegativeVolumes: negativeVolumes, curaInfillVolume: infillVolume,
-      curaBrushInfill, curaSeamCutters, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked, plateControls, modelAdhesion, nozzleSeamAuto, objectOverridesBlocked, adaptiveBlocked, treeSupportBlocked, supportPlacementBlocked, ironingBlocked, seamPositionBlocked, sparseInfillPatternBlocked, exteriorBlocked, processBlocked} = curaPlateAdmission(plateObjects, volumes, curaTower, plate.id);
+      curaBrushInfill, curaSeamCutters, curaManualSupportCutter, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked, plateControls, modelAdhesion, nozzleSeamAuto, objectOverridesBlocked, adaptiveBlocked, treeSupportBlocked, supportPlacementBlocked, ironingBlocked, seamPositionBlocked, sparseInfillPatternBlocked, exteriorBlocked, processBlocked} = curaPlateAdmission(plateObjects, volumes, curaTower, plate.id);
     if (objectOverridesBlocked) {
       throw new Error("Reset unsupported object settings or return to a qualifying plain single-tool Cura plate.");
     }
@@ -1550,9 +1554,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     if (colourBrush && plateObjects.length > 1 && curaRecipe.bed.colour_pair && !curaMultiModelColour) {
       throw new Error("Use the same signed material on both tools and no modifiers. Adding support paint requires a qualified plate, whose support masks must match the signed profile. Towers also require the signed combination.");
     }
-    if (brushMode && !curaMultiModelBrush && !curaMultiModelColour && (plateObjects.length !== 1 || (volumes.length && !(!colourBrush && (curaBrushInfill || curaSeamCutters))) || !qualifiedBrush ||
+    if (brushMode && !curaMultiModelBrush && !curaMultiModelColour && (plateObjects.length !== 1 || (volumes.length && !(!colourBrush && (curaBrushInfill || curaSeamCutters || curaManualSupportCutter))) || !qualifiedBrush ||
         !brushModes.every(mode => plateObjects[0][mode + "_paint"]?.regions?.length))) {
-      throw new Error("This Cura combination isn't qualified for the selected printer. Use a qualified seam or support plate, with the models separated. Qualified seam and support paint can share one infill modifier; only seam paint is qualified with cutters.");
+      throw new Error("This Cura combination isn't qualified for the selected printer. Use a qualified seam or support plate, with the models separated. Qualified seam and support paint can share one infill modifier; a qualified manual support enforcer can use one negative box away from the painted surface, with automatic supports off.");
     }
     if (colourSupport && curaRecipe.material !== curaRecipe.material_2) {
       throw new Error("To combine Cura colour and support paint, choose the same signed material profile for both tools.");

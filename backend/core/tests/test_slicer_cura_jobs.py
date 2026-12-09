@@ -2812,7 +2812,9 @@ class CuraJobTests(TestCase):
         bed["rounded_seam_cutters"] = True
         _, wire = prepare_cura_volumes([torus], [model], bed, brush_mode="seam")
         self.assertGreater(len(wire["cutters"][0]), 84 + 50 * 96)
-        for volumes, mode in (([torus], "support"), ([torus], "seam+support"), ([torus, infill], "seam")):
+        with self.assertRaisesRegex(ValueError, "one disjoint negative box"):
+            prepare_cura_volumes([torus], [model], dict(bed, manual_support_cutter=True), brush_mode="support")
+        for volumes, mode in (([torus], "seam+support"), ([torus, infill], "seam")):
             with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "shape is not qualified"):
                 prepare_cura_volumes(volumes, [model], bed, brush_mode=mode)
         bed["rounded_seam_cutters_infill"] = True
@@ -3541,6 +3543,91 @@ class CuraJobTests(TestCase):
                                 self.assertGreater(infill[0], baseline[2][0] * 1.5)
                             print(f"Signed Cura support+infill {machine} {label} {density}%: "
                                   f"{len(supports)} support segments; infill witnesses {[round(v, 2) for v in infill]}")
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_manual_support_and_negative_box_reopen_in_private_library(self):
+        from core.slicer_paint_assets import store_paint
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_brush_preview import MACHINES, POSITION, _brush, _cantilever, _stl
+        from scripts.check_cura_positive_modifier import VOLUME_WITNESS_SELECTIONS
+        from scripts.check_cura_support_cutter import _local_model, _support
+
+        machine = MACHINES[0]
+        quality, material = VOLUME_WITNESS_SELECTIONS[machine]
+        recipe = dict(SELECTION, machine=machine, quality=quality, material=material)
+        triangles = _cantilever()
+        self.raw = _stl(triangles)
+        asset = self.make_asset(self.owner, "support-cutter-cantilever.stl")
+        item = {**self.item(asset, POSITION["x_mm"]), **POSITION}
+        enforcer, blocker = (
+            dict(item, paint_asset_id=str(store_paint(
+                self.owner, asset.pk, {"support_paint": _brush(triangles, {slot: (12, 13)})},
+            ).pk)) for slot in (0, 1)
+        )
+        intent = {"mode": "support", "auto_supports": False}
+        cut = dict(self.volume("negative", POSITION["x_mm"] - 7, POSITION["y_mm"],
+                               width=3, depth=8, height=6), z_mm=4)
+        overlap = dict(cut, x_mm=POSITION["x_mm"] + 4, z_mm=9)
+        preview_url = "/api/printing/slicer/cura-preview/"
+
+        with native_transport(recipe) as (receipt, plate, native_output):
+            self.assertIs(plate.public()["manual_support_cutter"], True)
+            center = (plate.width / 2 + POSITION["x_mm"], plate.depth / 2 + POSITION["y_mm"])
+            for model, volume, brush in ((enforcer, overlap, intent), (blocker, cut, intent),
+                                         (enforcer, cut, dict(intent, auto_supports=True)),
+                                         (enforcer, dict(cut, shape="cylinder"), intent)):
+                with self.subTest(volume=volume, brush=brush, blocker=model == blocker):
+                    response = self.client.post(preview_url, {
+                        **recipe, "plate_objects": [model], "brush": brush, "negative_volumes": [volume],
+                    }, content_type="application/json")
+                    self.assertEqual(response.status_code, 422, response.content)
+                    result = self.client.post(JOBS, self.payload(
+                        plate_objects=[model], cura_selection=recipe, brush=brush, plate_volumes=[volume],
+                    ), content_type="application/json")
+                    self.assertEqual(result.status_code, 400, result.content)
+            self.assertFalse(SliceJob.objects.exists())
+            response = self.client.post(preview_url, {
+                **recipe, "plate_objects": [enforcer], "brush": intent, "negative_volumes": [cut],
+            }, content_type="application/json")
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(response.json()["preview"]["cura_brush_modes"], ["support"])
+            self.assertEqual(response.json()["preview"]["cura_negative_cutter_count"], 1)
+            self.assertNotIn("gcode", response.json())
+            runs = []
+            for volumes in ([], [cut]):
+                saved = self.client.post(JOBS, self.payload(
+                    cura_selection=recipe, plate_objects=[enforcer], brush=intent,
+                    **({"plate_volumes": volumes} if volumes else {}),
+                ), content_type="application/json")
+                self.assertEqual(saved.status_code, 201, saved.content)
+                job_id = saved.json()["job"]["id"]
+                detail = self.client.get(JOBS + job_id + "/")
+                self.assertEqual(detail.status_code, 200, detail.content)
+                self.assertEqual(detail.json()["job"]["status"], "draft")
+                self.assertTrue(detail.json()["job"]["can_slice"])
+                with patch("core.tasks.execute_slice_job_task.apply_async") as enqueue:
+                    started = self.client.post(JOBS + job_id + "/start/", {}, content_type="application/json")
+                self.assertEqual(started.status_code, 202, started.content)
+                enqueue.assert_called_once()
+                self.assertEqual(process_queued_job(job_id)["status"], "completed")
+                output = self.assert_library_roundtrip(job_id)
+                self.assertEqual(output.metadata["cura_source_receipt"], receipt)
+                self.assertEqual(output.metadata["cura_brush_recipe"], intent)
+                self.assertEqual([row["id"] for row in output.metadata.get("cura_plate_volumes", [])],
+                                 [row["id"] for row in volumes])
+                with output.file.storage.open(output.file.name, "rb") as saved:
+                    stored = saved.read()
+                self.assertIn(native_output[-1], stored)
+                self.assertEqual(output.sha256, hashlib.sha256(stored).hexdigest())
+                preview = generated_preview(stored.decode())
+                self.assertTrue(preview["complete"])
+                self.assertFalse(preview["sampled"])
+                runs.append(preview["segments"])
+            original, carved = runs
+            self.assertGreater(_support(original).total(), 100)
+            self.assertEqual(_support(original), _support(carved))
+            self.assertGreater(_local_model(original, center, -7, 4), 100)
+            self.assertLess(_local_model(carved, center, -7, 4), .01)
 
     @patch("core.slicer_cura_preview_api._approved_plate", return_value=(
         RECEIPT, dict(BED, brush_modes=["seam", "support"], infill_modifier=True,

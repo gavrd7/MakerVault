@@ -2003,5 +2003,12 @@ Workbench-prepared support atlases and the existing native nonprinting cutter ro
   receives 392 support segments on each profile. This is separate from manual paint
   and cannot inherit its acceptance.
 
-The fixture records native behavior only. It does not change Workbench, preview or
-queue admission, and does not qualify any printer submission.
+The separate `manual_support_cutter` capability enables one native negative box and
+manual enforcer paint on the signed witness profiles. Both preview and normal SliceJob
+require automatic supports off, no blockers, and no regional infill or other paint
+mode. The baked cutter must be outside the painted surface's XY columns, including
+under the surface. A rejected case says what to change rather than dropping an edit.
+This scope uses the qualified default-nozzle recipe; explicit variant recipes and
+additional shapes require their own witnesses. Drafts and private Library results
+retain the separate recipe, atlas and cutter provenance. None of these paths qualify
+printer submission.

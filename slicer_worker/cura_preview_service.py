@@ -13,7 +13,7 @@ from backend.core.slicer_cura_preview_contract import (
     BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES, MAX_CURA_ROUNDED_CUTTER_FACES, MAX_CURA_INFILL_MODIFIER_FACES,
     OBJECT_WALL_SCOPE, NOZZLE_OBJECT_WALL_SCOPE, NOZZLE_OBJECT_INFILL_SCOPE, NOZZLE_OBJECT_SUPPORT_SCOPE, NOZZLE_OBJECT_FUZZY_SCOPE, validate_object_support, validate_object_fuzzy, validate_object_shells, validate_object_infill, validate_object_walls,
-    INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
+    INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE, SUPPORT_CUTTER_PLACED_SCOPE,
     MAX_CURA_NOZZLE_MODELS, NOZZLE_PLACED_SCOPE, NOZZLE_SEAM_SCOPE, NOZZLE_SUPPORT_SCOPE, NOZZLE_BRUSH_SCOPES, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, TWO_MODEL_BRUSH_SCOPE, MULTI_MODEL_BRUSH_SCOPE,
     NOZZLE_CONTROLS_SCOPE, NOZZLE_BRUSH_ADHESION_SCOPES, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
     dual_model_tools, preview_infill_density, preview_nozzle_provenance, preview_nozzle_selection, preview_selection, preview_tower_position,
@@ -71,12 +71,14 @@ def _decode(raw, model_limit):
     colour_pair = scope == COLOUR_PAIR_PLACED_SCOPE
     model_brushes = multi_brush or colour_pair or scope == TWO_MODEL_BRUSH_SCOPE
     seam_cutters = scope in (SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE)
-    negative = seam_cutters or scope in (CUTTER_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE)
+    support_cutter = scope == SUPPORT_CUTTER_PLACED_SCOPE
+    painted_cutter = seam_cutters or support_cutter
+    negative = painted_cutter or scope in (CUTTER_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE)
     infill_brush = scope in _INFILL_SCOPES
     infill = infill_brush or scope in (INFILL_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE)
     colour = scope == COLOUR_PLACED_SCOPE
-    brush = nozzle_brush is not None or infill_brush or seam_cutters or colour or scope == BRUSH_PLACED_SCOPE
-    placed = object_fuzzy or object_support or object_infill or object_walls or nozzle_controls or nozzle_brush is not None or model_brushes or infill_brush or seam_cutters or scope in (
+    brush = nozzle_brush is not None or infill_brush or painted_cutter or colour or scope == BRUSH_PLACED_SCOPE
+    placed = object_fuzzy or object_support or object_infill or object_walls or nozzle_controls or nozzle_brush is not None or model_brushes or infill_brush or painted_cutter or scope in (
         PLACED_SCOPE, NOZZLE_PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE, INFILL_PLACED_SCOPE,
         BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE,
     )
@@ -148,7 +150,7 @@ def _decode(raw, model_limit):
         selection["prime_tower"] = preview_tower_position(request["prime_tower"])
     volumes = request["cutters"] if negative else []
     if negative and (len(models) != 1 or not isinstance(volumes, list)
-                     or not 1 <= len(volumes) <= MAX_CURA_CUTTERS):
+                     or not 1 <= len(volumes) <= (1 if support_cutter else MAX_CURA_CUTTERS)):
         raise ValueError("Cura negative preview requires one model and a bounded cutter list.")
     if infill:
         region = request["infill"]
@@ -186,12 +188,14 @@ def _decode(raw, model_limit):
         if (len(models) != 1 or not isinstance(paint, dict)
                 or set(paint) not in ({"uv", "png"}, {"uv", "png", "auto_supports"})
                 or type(paint.get("auto_supports", False)) is not bool
-                or ((seam_cutters or scope == INFILL_BRUSH_SCOPES["seam"]) and paint.get("auto_supports"))
+                or ((painted_cutter or scope == INFILL_BRUSH_SCOPES["seam"]) and paint.get("auto_supports"))
                 or (colour and "auto_supports" in paint
                     and selection["material"] != selection["material_2"])):
             raise ValueError("Cura brush preview needs one model with a UV and PNG pair.")
         pair, remaining = _decode_brush_pair(paint, remaining)
         selection["_brush"] = (*pair, paint.get("auto_supports", False))
+        if painted_cutter:
+            selection["_cutter_brush"] = "support" if support_cutter else "seam"
         if nozzle_brush is not None:
             selection["_nozzle_brush"] = nozzle_brush
         if infill_brush:
@@ -260,8 +264,9 @@ def _slice(selection, receipt, stl):
     colour_pair = "_colour_pair" in selection
     model_brushes = selection.get("_colour_pair", selection.get("_multi_brushes", selection.get("_two_brushes")))
     infill_brush = selection.get("_infill_brush")
+    cutter_brush = selection.get("_cutter_brush")
     colour = colour_pair or (brush is not None and "material_2" in selection)
-    selection = {key: value for key, value in selection.items() if key not in ("_object_shells", "_object_fuzzy", "_object_support", "_object_infill", "_object_walls", "_cutters", "_infill", "_brush", "_infill_brush", "_two_brushes", "_multi_brushes", "_colour_pair", "_nozzle_brush", "_nozzle_plate_controls", "_nozzle_brush_adhesion")}
+    selection = {key: value for key, value in selection.items() if key not in ("_object_shells", "_object_fuzzy", "_object_support", "_object_infill", "_object_walls", "_cutters", "_infill", "_brush", "_infill_brush", "_cutter_brush", "_two_brushes", "_multi_brushes", "_colour_pair", "_nozzle_brush", "_nozzle_plate_controls", "_nozzle_brush_adhesion")}
     if dual and not placed:
         raise WorkerError("Dual-tool Cura preview requires a prepared plate.")
     materials = {0: selection["material"]}
@@ -299,6 +304,7 @@ def _slice(selection, receipt, stl):
             **({"_placed_model_brushes": model_brushes, "_expanded_model_brushes": multi_brush}
                if model_brushes is not None else {}),
             **({"_placed_brush": brush} if brush is not None else {}),
+            **({"_expected_cutter_brush": cutter_brush} if cutter_brush else {}),
             **({"_expected_infill_brush": infill_brush} if infill_brush else {}),
             **({"extruder_count": 2, "_placed_colour": True} if colour else {}),
         )
@@ -330,6 +336,7 @@ def _slice(selection, receipt, stl):
                       else MULTI_MODEL_BRUSH_SCOPE if multi_brush
                       else TWO_MODEL_BRUSH_SCOPE if model_brushes is not None
                       else SEAM_MIXED_PLACED_SCOPE if cutters and brush is not None and infill is not None
+                      else SUPPORT_CUTTER_PLACED_SCOPE if cutter_brush == "support"
                       else SEAM_CUTTER_PLACED_SCOPE if cutters and brush is not None
                       else INFILL_BRUSH_SCOPES[infill_brush] if infill_brush
                       else COLOUR_PLACED_SCOPE if colour else BRUSH_PLACED_SCOPE if brush is not None

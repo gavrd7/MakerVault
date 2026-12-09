@@ -68,7 +68,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                _nozzle_plate_controls=None, _nozzle_brush_adhesion=None,
                                _placed_models=None, _placed_tools=None,
                                _placed_tower=None, _placed_cutters=(), _placed_infill=None, _placed_brush=None, _placed_colour=False,
-                               _expected_infill_brush=None, _placed_model_brushes=None,
+                               _expected_infill_brush=None, _expected_cutter_brush=None, _placed_model_brushes=None,
                                _expanded_model_brushes=False, _object_walls=None, _object_infill=None, _object_support=None, _object_fuzzy=None, _object_shells=None, _runtime_lease_fd=None):
     """Slice a candidate fixture only when the store passes source admission.
 
@@ -177,8 +177,12 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     has_volumes = bool(_placed_cutters) or has_infill_modifier
     brush_infill = (_placed_brush is not None and has_infill_modifier and not _placed_cutters
                     and not _placed_colour)
-    seam_cutters = (_placed_brush is not None and bool(_placed_cutters)
+    painted_cutters = (_placed_brush is not None and bool(_placed_cutters)
                     and not _placed_colour)
+    manual_support_cutter = _expected_cutter_brush == "support"
+    seam_cutters = painted_cutters and not manual_support_cutter
+    if _expected_cutter_brush is not None and (not painted_cutters or _expected_cutter_brush not in ("support", "seam")):
+        raise WorkerError("The Cura painted cutter is missing its atlas or native cutter mesh.")
     if _expected_infill_brush is not None and not brush_infill:
         raise WorkerError("The Cura infill brush is missing its native modifier.")
     if any(v is not None for v in (_object_walls, _object_infill, _object_support, _object_fuzzy, _object_shells)):
@@ -216,7 +220,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     if _placed_colour and _placed_brush is None and not colour_pair:
         raise WorkerError("Cura colour preview needs a generated brush atlas.")
     if _placed_brush is not None and (
-            _placed_models is None or (has_volumes and not (brush_infill or seam_cutters))
+            _placed_models is None or (has_volumes and not (brush_infill or painted_cutters))
             or extruder_count != (2 if _placed_colour else 1) or mesh_settings
             or (_placed_tower is not None and not _placed_colour) or prime_tower or supports is not None
             or fuzzy_skin or adaptive_layers):
@@ -289,7 +293,18 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                     or type(_placed_brush[2]) is not bool):
                 raise WorkerError("Cura brush preview is not qualified for this signed configuration.")
             uv, png, auto_supports = _placed_brush
-            brush_mode = validate_cura_brush_pair(_placed_models[0], uv, png, colour=_placed_colour)
+            if manual_support_cutter:
+                if (not plate.manual_support_cutter_qualified or auto_supports
+                        or has_infill_modifier or len(_placed_cutters) != 1):
+                    raise WorkerError("Cura manual support paint only qualifies with one disjoint negative box.")
+                from .cura_brush_sidecars import validate_manual_support_cutter
+                try:
+                    validate_manual_support_cutter(_placed_models[0], uv, png, _placed_cutters[0])
+                except ValueError as exc:
+                    raise WorkerError(str(exc)) from exc
+                brush_mode = "support"
+            else:
+                brush_mode = validate_cura_brush_pair(_placed_models[0], uv, png, colour=_placed_colour)
             if _prepared_nozzle_brush is not None and brush_mode != _prepared_nozzle_brush:
                 raise WorkerError("The brush atlas does not match the qualified Cura nozzle paint mode.")
             if seam_cutters and (not plate.seam_cutters_qualified or brush_mode != "seam" or auto_supports
