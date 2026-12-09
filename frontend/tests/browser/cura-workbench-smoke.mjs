@@ -14,6 +14,9 @@ import {createServer} from "vite";
 const CURA_PLATE_INPUTS = [
   ["sparse_infill_density", "Plate sparse infill (%)"],
   ["sparse_infill_width_percent", "Sparse infill line width (% of nozzle)"], ["wall_loops", "Plate wall loops"],
+  ["outer_wall_width_percent", "Outer wall line width (% of nozzle)"],
+  ["inner_wall_width_percent", "Inner wall line width (% of nozzle)"],
+  ["skin_width_percent", "Solid skin line width (% of nozzle)"],
   ["top_shell_layers", "Top shell layers"], ["bottom_shell_layers", "Bottom shell layers"],
   ["layer_height", "Layer height (mm)"], ["initial_layer_print_height", "First layer height (mm)"],
   ["outer_wall_speed", "Outer wall speed (mm/s)"], ["inner_wall_speed", "Inner wall speed (mm/s)"],

@@ -301,7 +301,8 @@ class CuraJobTests(TestCase):
                                "sparse_infill_density": 0, "wall_loops": 4, "top_shell_layers": 0, "bottom_shell_layers": 7,
                                "support_bottom_z_distance": .4, "support_interface_top_layers": 0,
                                "support_interface_bottom_layers": 0, "initial_layer_width_percent": 125,
-                               "sparse_infill_width_percent": 125}}
+                               "sparse_infill_width_percent": 125, "outer_wall_width_percent": 125,
+                               "inner_wall_width_percent": 105, "skin_width_percent": 95}}
         exported = self.project_archive(plates, recipe, options=options)
         self.assertEqual(exported.status_code, 200, exported.content[:200])
         imported = self.import_archive(exported.content)
@@ -326,6 +327,8 @@ class CuraJobTests(TestCase):
         self.assertEqual((saved["support_bottom_z_distance"], saved["support_interface_top_layers"]), (.4, 0))
         self.assertEqual((saved["support_interface_bottom_layers"], saved["initial_layer_width_percent"]), (0, 125))
         self.assertEqual(saved["sparse_infill_width_percent"], 125)
+        self.assertEqual([saved[k] for k in ("outer_wall_width_percent", "inner_wall_width_percent", "skin_width_percent")],
+                         [125, 105, 95])
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"bottom_surface_pattern": "monotonic_lines"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"sparse_infill_pattern": "adaptivecubic"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"seam_position": "aligned"}}).status_code, 422)
@@ -1311,7 +1314,9 @@ class CuraJobTests(TestCase):
                            ("support_interface_top_layers", True), ("support_interface_top_layers", 1.5),
                            ("support_interface_bottom_layers", False), ("support_interface_bottom_layers", 11),
                            ("initial_layer_width_percent", 151), ("sparse_infill_width_percent", 74),
-                           ("sparse_infill_width_percent", 151), ("sparse_infill_width_percent", True)):
+                           ("sparse_infill_width_percent", 151), ("sparse_infill_width_percent", True),
+                           ("outer_wall_width_percent", 151), ("inner_wall_width_percent", False),
+                           ("skin_width_percent", float("inf"))):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 validate_nozzle_plate_controls(dict(base, **{key: value}), 1)
 
@@ -1395,6 +1400,47 @@ class CuraJobTests(TestCase):
             print("Signed plate density, Z4 mm: default", default_fill[mid], "70% Lines",
                   dense_fill[mid], "70% Grid with 0% local", grid_fill[mid],
                   "paired inner walls mm", pair_walls[4., b"WALL-INNER"], "skin Z", sorted(closed), flush=True)
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_motion")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_native_wall_skin_widths_apply_independently(self):
+        from scripts.check_cura_nozzle_plate_controls import infill_pattern_fixture, long_deposition_flow
+        from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
+
+        self.raw = infill_pattern_fixture()
+        model = self.make_asset(self.owner, "native-independent-wall-and-skin-width.stl")
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
+                      variant_path=STOCK_VARIANT, variant_quality_path=STOCK_VARIANT_QUALITY)
+        roles = (b"WALL-OUTER", b"WALL-INNER", b"SKIN")
+        with native_transport(recipe) as (receipt, _, _):
+            def run(**settings):
+                controls = {"adhesion": "none", "auto_supports": False, **settings}
+                job_id = self.create_and_start(cura_selection=recipe, source_receipt=receipt,
+                                               plate_objects=[self.item(model, 0)], plate_controls=controls)
+                outcome = process_queued_job(job_id)
+                self.assertEqual(outcome["status"], "completed", (controls, outcome))
+                output = self.assert_library_roundtrip(job_id)
+                self.assertEqual(output.metadata["cura_plate_controls"], controls)
+                with output.file.storage.open(output.file.name, "rb") as stream:
+                    raw = stream.read()
+                return long_deposition_flow(raw, 1., roles), long_deposition_flow(raw, 4., {b"FILL"})[b"FILL"]
+
+            default, fill = run()
+            for parameter, feature in zip(("outer_wall_width_percent", "inner_wall_width_percent", "skin_width_percent"),
+                                          roles, strict=True):
+                chosen, current_fill = run(**{parameter: 125})
+                self.assertEqual(set(chosen), set(roles))
+                for key in roles:
+                    self.assertAlmostEqual(chosen[key] / default[key], 1.25 if key == feature else 1, delta=.002)
+                self.assertAlmostEqual(current_fill / fill, 1, delta=.002)
+                print("Signed scoped path width", parameter, default, chosen, flush=True)
+            merged, current_fill = run(outer_wall_width_percent=125, inner_wall_width_percent=112.5,
+                                       skin_width_percent=125, ironing_type="top", top_surface_pattern="lines",
+                                       bottom_surface_pattern="zigzag")
+            for key, factor in zip(roles, (1.25, 1.125, 1.25), strict=True):
+                self.assertAlmostEqual(merged[key] / default[key], factor, delta=.002)
+            self.assertAlmostEqual(current_fill / fill, 1, delta=.002)
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     @tag("signed_cura_workbench_controls", "signed_cura_workbench_motion")

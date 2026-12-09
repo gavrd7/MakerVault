@@ -258,7 +258,10 @@ CURA_EXTERIOR_SURFACE_OPTIONS = {
     "top_surface_pattern": CURA_TOP_SURFACE_PATTERNS,
     "bottom_surface_pattern": CURA_SURFACE_PATTERNS,
 }
-CURA_PLATE_WIDTHS = {"sparse_infill_width_percent": (75, 150)}
+CURA_PLATE_WIDTHS = {
+    key: (75, 150) for key in ("sparse_infill_width_percent", "outer_wall_width_percent",
+                               "inner_wall_width_percent", "skin_width_percent")
+}
 CURA_PLATE_HEIGHTS = ("layer_height", "initial_layer_print_height")
 CURA_PLATE_SPEEDS = {
     "outer_wall_speed": (5, 150), "inner_wall_speed": (5, 150),

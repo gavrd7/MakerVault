@@ -581,12 +581,16 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             if any(scope.get(key) != expected[key] for scope in (settings, tool_settings) for key in keys):
                 raise WorkerError("Cura did not use the requested native exterior surface settings.")
         if plate_process:
-            from .cura_profile_binding import _NOZZLE_PLATE_COUNT_MAP, _NOZZLE_PLATE_HEIGHT_MAP, _NOZZLE_PLATE_SPEED_MAP
+            from .cura_profile_binding import (
+                _NOZZLE_PLATE_COUNT_MAP, _NOZZLE_PLATE_HEIGHT_MAP, _NOZZLE_PLATE_SPEED_MAP, _NOZZLE_PLATE_WIDTH_MAP,
+            )
 
             native_keys = {target for field, targets in _NOZZLE_PLATE_COUNT_MAP.items()
                            if field in plate_process for target in targets}
-            native_keys.update(target for field, target in (_NOZZLE_PLATE_HEIGHT_MAP | _NOZZLE_PLATE_SPEED_MAP).items()
+            native_keys.update(target for field, target in (_NOZZLE_PLATE_HEIGHT_MAP | _NOZZLE_PLATE_SPEED_MAP | _NOZZLE_PLATE_WIDTH_MAP).items()
                                if field in plate_process)
+            if "skin_width_percent" in plate_process:
+                native_keys.update(("roofing_line_width", "flooring_line_width"))
             if any(scope.get(key) != profile_binding.settings[key] for key in native_keys for scope in (settings, tool_settings)):
                 raise WorkerError("Cura did not use the requested native plate process settings.")
             derived = {target for field, target in (("support_threshold_angle", "support_angle"),
@@ -597,6 +601,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 derived.update(("support_roof_enable", "support_roof_height"))
             if "support_interface_bottom_layers" in plate_process:
                 derived.update(("support_bottom_enable", "support_bottom_height"))
+            if "outer_wall_width_percent" in plate_process:
+                derived.update(("support_xy_distance", "support_xy_distance_overhang"))
             if "initial_layer_width_percent" in plate_process:
                 derived.update(("initial_layer_line_width_factor", "brim_line_count", "support_brim_line_count"))
             if adhesion == "skirt":
@@ -627,7 +633,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         if ironing_type is not None:
             for scope in (settings, tool_settings):
                 if (scope.get("ironing_enabled") is not (ironing_type != "no ironing")
-                        or scope.get("ironing_only_highest_layer") is not (ironing_type == "topmost")):
+                        or scope.get("ironing_only_highest_layer") is not (ironing_type == "topmost")
+                        or scope.get("ironing_inset") != profile_binding.settings["ironing_inset"]):
                     raise WorkerError("Cura did not use the requested native ironing mode.")
         if ("support_placement" in controls and
                 (tool_settings.get("support_type") != support_placement

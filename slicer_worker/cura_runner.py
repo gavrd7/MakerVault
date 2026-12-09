@@ -47,6 +47,7 @@ _SIMPLE_SETTINGS = frozenset({
     "prime_tower_position_x", "prime_tower_position_y",
     "prime_tower_min_volume", "prime_tower_wipe_enabled",
     "wall_line_width_0", "wall_line_width_x", "machine_nozzle_size", "skin_line_width",
+    "roofing_line_width", "flooring_line_width",
     "infill_line_width", "infill_sparse_thickness", "infill_pattern", "infill_line_distance", "infill_angles",
 })
 _NOZZLE_ADHESION_BOUNDS = {
@@ -156,7 +157,7 @@ def _checked_literal(key, value):
     if key == "prime_tower_wipe_enabled" and type(value) is not bool:
         raise WorkerError("Invalid Cura prime tower wipe.")
     if key in ("wall_line_width_0", "wall_line_width_x", "machine_nozzle_size", "skin_line_width",
-               "infill_line_width", "infill_sparse_thickness", "infill_line_distance"):
+               "roofing_line_width", "flooring_line_width", "infill_line_width", "infill_sparse_thickness", "infill_line_distance"):
         lower, upper = ((0, 1000) if key == "infill_line_distance" else
                         (.04, .8) if key == "infill_sparse_thickness" else (.1, 2))
         if type(value) not in (int, float) or not math.isfinite(value) or not lower <= value <= upper:

@@ -429,7 +429,7 @@ _NOZZLE_IRON_GRAPH = {
 }
 
 
-def _nozzle_ironing_settings(definitions, train, quality, diameter, ironing_type):
+def _nozzle_ironing_settings(definitions, train, quality, diameter, ironing_type, *, widths=None):
     from backend.core.slicer_cura_preview_contract import CURA_IRONING_MODES
 
     values = quality["values"]
@@ -439,12 +439,15 @@ def _nozzle_ironing_settings(definitions, train, quality, diameter, ironing_type
         raise CuraIroningProfileError("The selected signed Cura nozzle needs unqualified ironing settings.")
     speed = _literal(values["speed_print"], "float") if "speed_print" in values else actual["speed_print"]
     speed = _profile_number(speed, 1, 500)
+    widths = widths or {}
+    outer = widths.get("wall_line_width_0", diameter)
+    skin = widths.get("skin_line_width", diameter)
     return {
         "ironing_enabled": ironing_type != "no ironing",
         "ironing_only_highest_layer": ironing_type == "topmost",
         "ironing_pattern": actual["ironing_pattern"], "ironing_monotonic": actual["ironing_monotonic"],
         "ironing_line_spacing": actual["ironing_line_spacing"], "ironing_flow": actual["ironing_flow"],
-        "ironing_inset": diameter / 2 + diameter * (1.0 - actual["ironing_flow"] / 100) / 2,
+        "ironing_inset": outer / 2 + skin * (1.0 - actual["ironing_flow"] / 100) / 2,
         "speed_ironing": speed / 2 * 20 / 30,
     }
 
@@ -600,7 +603,8 @@ def _qualified_nozzle_tree(definitions, train, quality, normal):
     }
 
 
-def _nozzle_support_settings(definitions, train, quality, diameter, *, tree_supports=False, buildplate_supports=False, process=None):
+def _nozzle_support_settings(definitions, train, quality, diameter, *, tree_supports=False,
+                             buildplate_supports=False, process=None, outer_wall_width=None):
     derived = _effective_properties(definitions, train, _NOZZLE_SUPPORT_GRAPH)
     values = quality["values"]
     key = "support_interface_height"
@@ -610,6 +614,7 @@ def _nozzle_support_settings(definitions, train, quality, diameter, *, tree_supp
     layer = _profile_number(_literal(values.get("layer_height"), "float"), .04, .8)
     distance = layer if layer >= .16 else layer * 2
     process = process or {}
+    outer_width = diameter if outer_wall_width is None else outer_wall_width
     result = {
         "support_structure": "normal",
         "support_type": "buildplate" if buildplate_supports else "everywhere",
@@ -622,8 +627,8 @@ def _nozzle_support_settings(definitions, train, quality, diameter, *, tree_supp
         "support_angle": process.get("support_threshold_angle", math.floor(math.degrees(math.atan(diameter / (2 * layer))))),
         "support_top_distance": process.get("support_top_z_distance", distance),
         "support_bottom_distance": 0 if buildplate_supports else process.get("support_bottom_z_distance", distance),
-        "support_xy_distance": 2 * diameter,
-        "support_xy_distance_overhang": diameter,
+        "support_xy_distance": 2 * outer_width,
+        "support_xy_distance_overhang": outer_width,
         "support_offset": diameter + .4,
         "support_wall_count": 0,
         "support_brim_enable": True,
@@ -788,6 +793,13 @@ def _nozzle_plate_motion(definitions, train, quality, diameter, process, exterio
     return heights, speeds
 
 
+_NOZZLE_PLATE_WIDTH_MAP = {
+    "outer_wall_width_percent": "wall_line_width_0",
+    "inner_wall_width_percent": "wall_line_width_x",
+    "skin_width_percent": "skin_line_width",
+}
+
+
 def _bind_nozzle_witness(resources, index, version, machine_id, trains, definitions,
                          quality_path, quality, material_paths, variant_path, variant_quality_path, *,
                          source_receipt, catalogue_options, tree_supports=False, raft_adhesion=False, buildplate_supports=False,
@@ -867,7 +879,15 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
     if heights:
         quality = {**quality, "values": {**quality["values"], **{key: str(value) for key, value in heights.items()}}}
     raft = _nozzle_raft_settings(definitions, train, quality, diameter) if raft_adhesion else {}
-    ironing = (_nozzle_ironing_settings(definitions, train, quality, diameter, ironing_type)
+    widths = {target: diameter * process[field] / 100 for field, target in _NOZZLE_PLATE_WIDTH_MAP.items()
+              if field in process}
+    if "skin_line_width" in widths:
+        aliases = dict.fromkeys(("roofing_line_width", "flooring_line_width"), "skin_line_width")
+        if (_effective_properties(definitions, train, aliases) != aliases
+                or not quality["values"].keys().isdisjoint(aliases)):
+            raise CuraPlateProcessProfileError("The signed Cura profile needs unqualified skin-width expressions.")
+        widths.update(dict.fromkeys(aliases, widths["skin_line_width"]))
+    ironing = (_nozzle_ironing_settings(definitions, train, quality, diameter, ironing_type, widths=widths)
                if ironing_type is not None else {})
     seam = (_nozzle_seam_settings(definitions, train, quality, seam_position)
             if seam_position is not None else {})
@@ -880,14 +900,15 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
                      if sparse_infill_pattern is not None or density is not None or sparse_width is not None else {})
     raft_overlap = {"layer_0_z_overlap": raft.pop("layer_0_z_overlap")} if raft else {}
     return (
-        {"adhesion_type": "skirt", **raft_overlap, **ironing, **seam, **plate_pattern, **exterior, **counts, **heights, **speeds,
+        {"adhesion_type": "skirt", **raft_overlap, **ironing, **seam, **plate_pattern, **exterior, **counts, **heights, **speeds, **widths,
          **({"support_type": "buildplate"} if buildplate_supports else {})},
         {"machine_nozzle_size": diameter, **dict.fromkeys(_SHELL_WIDTH_LEAVES, diameter),
-         **surface, **exterior, **counts, **heights, **speeds,
+         **surface, **exterior, **counts, **heights, **speeds, **widths,
          **_nozzle_adhesion_settings(definitions, train, quality, diameter, process, adhesion_mode),
          **raft, **ironing, **seam,
          **_nozzle_support_settings(definitions, train, quality, diameter, tree_supports=tree_supports,
-                                    buildplate_supports=buildplate_supports, process=process)},
+                                    buildplate_supports=buildplate_supports, process=process,
+                                    outer_wall_width=widths.get("wall_line_width_0"))},
         provenance,
     )
 

@@ -111,6 +111,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             "adhesion": "none", "auto_supports": False, "layer_height": .16, "initial_layer_print_height": .24,
             "outer_wall_speed": 37, "inner_wall_speed": 43, "sparse_infill_speed": 47, "travel_speed": 131,
             "initial_layer_speed": 17, "initial_layer_travel_speed": 87,
+            "outer_wall_width_percent": 125, "inner_wall_width_percent": 115, "skin_width_percent": 110,
         })
 
     def test_mobile_signed_plate_process(self):

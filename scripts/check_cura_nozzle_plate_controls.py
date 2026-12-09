@@ -156,6 +156,23 @@ def startup_feeds(raw):
     return feeds, travels
 
 
+def long_deposition_flow(raw, z, features):
+    """Observe material extrusion per mm of long straight paths in one native layer."""
+    from statistics import median
+    samples = defaultdict(list)
+
+    def observe(_tool, a, b, height, feature, extrusion):
+        length = math.hypot(b[0] - a[0], b[1] - a[1])
+        if abs(height - z) < .001 and feature in features and length > 8:
+            samples[feature].append(extrusion / length)
+
+    with TemporaryDirectory(prefix="mv-cura-width-roles-") as folder:
+        path = Path(folder) / "slice.gcode"
+        path.write_bytes(raw)
+        inspect_cura_gcode_tools(path, _observe_flow=observe)
+    return {key: median(values) for key, values in samples.items()}
+
+
 def long_wall_flow(raw):
     """Extrusion per mm of long outer wall on each printed layer."""
     from statistics import median

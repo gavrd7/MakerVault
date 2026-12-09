@@ -7,6 +7,16 @@ container staging or firmware qualification. Cura printer upload and start
 remain blocked. The dated sections below describe earlier design passes;
 their initial blockers are not the current status.
 
+### Native wall and solid skin line widths
+
+The qualified explicit-nozzle process can independently set outer-wall,
+inner-wall and Cura solid skin widths as percentages of the nozzle.
+Solid skin is Cura's shared skin role, not an internal-solid-only selector.
+The native roofing and flooring widths follow the skin width where the
+signed definitions alias them. Support clearance and ironing inset follow
+the corresponding revised walls and skin rather than silently using the
+profile's original widths. Sparse infill and its density remain separate.
+
 ### Native sparse infill line width
 
 The qualified explicit-nozzle Workbench process can set sparse infill line width
