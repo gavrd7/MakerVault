@@ -1356,6 +1356,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     const objectInfillAvailable = objectWallAvailable && !!curaRecipe?.nozzle;
     const objectOverridesBlocked = plateObjects.some(item => Object.entries(item.process_overrides || {})
       .some(([key, value]) => {
+        if (key === "fuzzy_skin") return !objectSupportAvailable || !["external", "disabled_fuzzy"].includes(value);
         if (key === "enable_support") return !objectSupportAvailable || !["0", "1"].includes(value);
         if (key === "wall_loops") return !objectWallAvailable || !Number.isInteger(value) || value < 1 || value > 12;
         if (key === "sparse_infill_density") {

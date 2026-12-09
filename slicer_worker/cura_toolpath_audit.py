@@ -280,7 +280,8 @@ def _segment_intersects_rect(start, end, rect):
     return True
 
 
-def audit_cura_prepared_nozzle(path, plate, line_width, model_bounds, *, adhesion="skirt", supports=None):
+def audit_cura_prepared_nozzle(path, plate, line_width, model_bounds, *, adhesion="skirt", supports=None,
+                               object_texture_mm=None):
     """Check native placed bodies independently and keep the skirt bead on the signed bed."""
     from .cura_placed_plate import CuraPlacementError
 
@@ -293,6 +294,12 @@ def audit_cura_prepared_nozzle(path, plate, line_width, model_bounds, *, adhesio
     by_name = {b"INPUT" if index == 0 else f"MODEL_{index}".encode(): index
                for index in range(len(model_bounds))}
     walls = [0] * len(model_bounds)
+    if object_texture_mm is None:
+        object_texture_mm = [0] * len(model_bounds)
+
+    def on_bed(points):
+        return (all(margin <= x <= plate.width - margin and margin <= y <= plate.depth - margin for x, y in points)
+                and not any(_segment_intersects_rect(*points, rect) for rect in exclusions))
 
     def wall(mesh, tool, start, end):
         # The model context keeps close, non-intersecting parts distinct
@@ -301,9 +308,13 @@ def audit_cura_prepared_nozzle(path, plate, line_width, model_bounds, *, adhesio
             raise CuraPlacementError("Cura did not preserve the prepared model and tool identities.")
         index = by_name[mesh]
         x0, y0, x1, y1 = model_bounds[index]
-        if not all(x0 - .05 <= pt[b"X"] <= x1 + .05 and y0 - .05 <= pt[b"Y"] <= y1 + .05
-                   for pt in (start, end)):
+        texture = object_texture_mm[index]
+        tolerance = .05 + texture
+        if not all(x0 - tolerance <= pt[b"X"] <= x1 + tolerance
+                   and y0 - tolerance <= pt[b"Y"] <= y1 + tolerance for pt in (start, end)):
             raise CuraPlacementError("A model's Cura walls do not match its prepared position.")
+        if texture and not on_bed(tuple((pt[b"X"] + ox, pt[b"Y"] + oy) for pt in (start, end))):
+            raise CuraPlacementError("Move the textured model so its Cura walls clear the bed edge and exclusion zones.")
         walls[index] += 1
 
     def observe(tool, start, end, _z, feature, _flow):
@@ -316,9 +327,7 @@ def audit_cura_prepared_nozzle(path, plate, line_width, model_bounds, *, adhesio
         if tool != 0:
             raise WorkerError("Unexpected Cura adhesion or support tool for the signed nozzle.")
         points = (start[0] + ox, start[1] + oy), (end[0] + ox, end[1] + oy)
-        if (any(not (margin <= x <= plate.width - margin and margin <= y <= plate.depth - margin)
-                for x, y in points)
-                or any(_segment_intersects_rect(*points, rect) for rect in exclusions)):
+        if not on_bed(points):
             raise CuraPlacementError("Move the model so its signed Cura skirt and supports clear the bed edge and exclusion zones.")
         moves += int(skirt)
         support_moves += int(not skirt)

@@ -1260,6 +1260,99 @@ class CuraJobTests(TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 object_process_settings([{"process_overrides": {"sparse_infill_density": value}}], infill=True)
 
+    def test_cura_fuzzy_object_requires_explicit_external_or_off_not_paint(self):
+        from core.slicer_cura_preview_contract import object_process_settings, validate_object_fuzzy
+
+        rows = [{"process_overrides": {"fuzzy_skin": "external"}}, {}]
+        self.assertEqual(object_process_settings(rows, fuzzy=True), {"object_fuzzy": [True, None]})
+        self.assertEqual(object_process_settings([{}, {"process_overrides": {"fuzzy_skin": "disabled_fuzzy"}}], fuzzy=True),
+                         {"object_fuzzy": [None, False]})
+        with self.assertRaises(ValueError):
+            object_process_settings(rows)
+        for invalid in ("none", "all", "hole", True, None, {}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                object_process_settings([{"process_overrides": {"fuzzy_skin": invalid}}], fuzzy=True)
+        for invalid in ([None, None], [1, None], [None, "external"]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                validate_object_fuzzy(invalid, 2)
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_object_fuzzy_preserves_hole_and_neighbour(self):
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_brush_preview import _stl
+        from scripts.check_cura_fuzzy_modifier import _metric
+        from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
+        from scripts.check_cura_positive_modifier import _box_stl, _walls
+
+        vertices = [(x * radius, y * radius, z)
+                    for z in (0, 12) for radius in (17, 8) for x, y in ((-1,-1),(1,-1),(1,1),(-1,1))]
+        faces = []
+        for j in range(4):
+            k = (j + 1) % 4
+            for a,b,c,d in ((j,k,k+8,j+8), (k+4,j+4,j+12,k+12),
+                            (k,j,j+4,k+4),(j+8,k+8,k+12,j+12)):
+                faces += [(a,b,c),(a,c,d)]
+        self.raw = _stl([[vertices[index] for index in face] for face in faces])
+        left = self.item(self.make_asset(self.owner, "texture-ring.stl"), -39)
+        self.raw = _box_stl((0, 0, 6), (18, 18, 12))
+        right = self.item(self.make_asset(self.owner, "smooth-companion.stl"), 40)
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
+                      variant_path=STOCK_VARIANT, variant_quality_path=STOCK_VARIANT_QUALITY)
+        with native_transport(recipe) as (receipt, plate, _):
+            cx, cy = plate.width / 2, plate.depth / 2
+            results = []
+            for enabled in (False, True):
+                rows = [dict(left, process_overrides={"fuzzy_skin": "external" if enabled else "disabled_fuzzy"}), right]
+                job_id = self.create_and_start(cura_selection=recipe, source_receipt=receipt, plate_objects=rows)
+                completed = process_queued_job(job_id)
+                self.assertEqual(completed["status"], "completed", completed)
+                stored = self.assert_library_roundtrip(job_id)
+                self.assertEqual(stored.metadata["cura_object_fuzzy"], [enabled, None])
+                with stored.file.storage.open(stored.file.name, "rb") as source:
+                    preview = generated_preview(source.read().decode())
+                self.assertTrue(preview["complete"])
+                self.assertFalse(preview["sampled"])
+                results.append(preview["segments"])
+            smooth, textured = results
+            target_x = cx - 39
+            witnesses = [(target_x - 17, "left"), (target_x + 17, "right")]
+            rough = {}
+            for x, name in witnesses:
+                extract = lambda rows: _metric(
+                    [r for r in rows if r[5] == "WALL-OUTER" and 3 <= r[4] <= 9], x, cy, (-5, -2, 0, 2, 5))
+                baseline, changed = extract(smooth), extract(textured)
+                self.assertGreater(len(baseline), 100)
+                self.assertAlmostEqual(max(baseline), min(baseline), delta=.015)
+                rough[name] = sum(.07 <= abs(v - baseline[0]) <= .32 for v in changed)
+                self.assertGreater(rough[name], 30)
+            inner = lambda rows: [r for r in _walls(rows) if all(abs(x-target_x) < 12 and abs(y-cy) < 12
+                                                                       for x,y in r[2:])]
+            neighbour = lambda rows: [r for r in _walls(rows) if min(r[2][0], r[3][0]) > cx]
+            self.assertGreater(len(inner(smooth)), 100)
+            self.assertGreater(len(neighbour(smooth)), 100)
+            # Cura may split the straight hole wall at a slightly different
+            # seam point (a few microns) after planning a textured exterior.
+            # Compare the actual face crossings in every layer on both axes.
+            hole = {}
+            for axis in (0, 1):
+                for side in (-1, 1):
+                    x, y = (target_x, cy) if axis == 0 else (cy, target_x)
+                    def samples(rows):
+                        paths = [r for r in rows if r[5] == "WALL-OUTER" and 3 <= r[4] <= 9]
+                        if axis:
+                            paths = [(b, a, d, c, *rest) for a,b,c,d,*rest in paths]
+                        return sorted(_metric(paths, x + 8 * side, y, (-5, -2, 0, 2, 5)))
+                    baseline, changed = samples(smooth), samples(textured)
+                    self.assertGreater(len(baseline), 100)
+                    self.assertEqual(len(baseline), len(changed))
+                    delta = max(abs(a - b) for a,b in zip(baseline, changed, strict=True))
+                    self.assertLessEqual(delta, .015)
+                    hole[axis, side] = (len(changed), round(delta, 4))
+            self.assertEqual(neighbour(smooth), neighbour(textured))
+            print("Native fuzzy exterior crossings:", rough, "hole crossing counts and max deltas", hole,
+                  "unchanged companion walls", len(neighbour(smooth)), flush=True)
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
     def test_cura_support_toggle_is_not_confused_with_inherit(self):
         from core.slicer_cura_preview_contract import object_process_settings, validate_object_support
 

@@ -75,6 +75,30 @@ class CuraToolpathAuditTests(unittest.TestCase):
                 self.file.write_bytes(invalid)
                 audit_cura_prepared_nozzle(self.file, plate, .6, boxes)
 
+    def test_external_texture_bounds_apply_only_to_its_own_mesh_and_not_exclusions(self):
+        plate = CuraPlate(50, 50, 50, False, ((0, 0, 50, 3),))
+        boxes = ((7, 4, 16, 16), (20, 20, 29, 29))
+        raw = (b"G90\nM83\n;MESH:input\n;TYPE:WALL-OUTER\nG0 X6.8 Y3.8\nG1 X15 E1\nG1 Y15 E1\nG1 X8 E1\n"
+               b";MESH:model_1\n;TYPE:WALL-OUTER\nG0 X21 Y21\nG1 X28 E1\nG1 Y28 E1\nG1 X21 E1\n")
+        self.file.write_bytes(raw)
+        self.assertEqual(audit_cura_prepared_nozzle(self.file, plate, .6, boxes, adhesion="none",
+                                                   object_texture_mm=[.3, 0]), [3, 3])
+        for altered, limits in (
+            (raw, [0, .3]),
+            (raw.replace(b"X21 Y21", b"X19.8 Y21"), [.3, 0]),
+            (raw.replace(b"X6.8 Y3.8", b"X6.6 Y3.8"), [.3, 0]),
+        ):
+            with self.subTest(altered=altered), self.assertRaises(CuraPlacementError):
+                self.file.write_bytes(altered)
+                audit_cura_prepared_nozzle(self.file, plate, .6, boxes, adhesion="none", object_texture_mm=limits)
+        # A wall may be within the allowed texture displacement yet still
+        # put the deposited bead into an exclusion or off the physical bed.
+        for centre in (.2, 3.2):
+            with self.subTest(centre=centre), self.assertRaises(CuraPlacementError):
+                self.file.write_bytes(raw.replace(b"Y3.8", f"Y{centre}".encode()))
+                audit_cura_prepared_nozzle(self.file, plate, .6, ((7, centre + .1, 16, 16), boxes[1]),
+                                           adhesion="none", object_texture_mm=[.3, 0])
+
     def test_signed_nozzle_support_beads_stay_inside_the_signed_bed(self):
         plate = CuraPlate(50, 50, 50, False, ((0, 0, 50, 3),))
         prefix = (b"G90\nM83\n;TYPE:SKIRT\nG0 X5 Y5\nG1 X24 E1\nG1 Y24 E1\nG1 X5 E1\n"

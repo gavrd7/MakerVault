@@ -1706,7 +1706,7 @@ export default function SlicerPrepareWorkspace({
         </label>}
         {(curaPreviewMode.objectWallAvailable || curaPreviewMode.objectSupportAvailable || objects.some(object =>
           object.process_overrides?.wall_loops != null || object.process_overrides?.sparse_infill_density != null ||
-            object.process_overrides?.enable_support != null)) &&
+            object.process_overrides?.enable_support != null || object.process_overrides?.fuzzy_skin != null)) &&
           <fieldset className="slicerObjectSettingsInfo">
             <legend>Whole-object settings</legend>
             {objects.map(item => <div key={item.instance_id}><label>
@@ -1751,7 +1751,18 @@ export default function SlicerPrepareWorkspace({
                 <option value="1" disabled={!curaPreviewMode.objectSupportAvailable}>On</option>
                 <option value="0" disabled={!curaPreviewMode.objectSupportAvailable}>Off</option>
               </select>
+            </label>}
+            {(curaPreviewMode.objectSupportAvailable || item.process_overrides?.fuzzy_skin != null) && <label>
+              <span>Fuzzy skin · {itemName(item)}</span>
+              <select aria-label={"Fuzzy skin · " + itemName(item)}
+                value={item.process_overrides?.fuzzy_skin ?? ""} disabled={!canEdit || busy}
+                onChange={event => updateCuraObjectSetting(item.instance_id, "fuzzy_skin", event.target.value || null)}>
+                <option value="">Inherit Cura profile</option>
+                <option value="disabled_fuzzy" disabled={!curaPreviewMode.objectSupportAvailable}>Off</option>
+                <option value="external" disabled={!curaPreviewMode.objectSupportAvailable}>External walls</option>
+              </select>
             </label>}</div>)}
+            <small>Fuzzy skin textures the whole model exterior. Cura does not support the selective brush.</small>
             <small>Applies to the entire model, not a modifier region. Object infill needs a signed nozzle.</small>
           </fieldset>}
         <button type="button" onClick={onChangeProfiles} disabled={busy}>Choose signed Cura profiles</button>

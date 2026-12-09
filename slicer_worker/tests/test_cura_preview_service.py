@@ -89,6 +89,19 @@ class CuraPreviewTransportTests(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 preview._decode(json.dumps(dict(request, **changes)).encode(), preview.MAX_MODEL_BYTES)
 
+    def test_object_fuzzy_requires_native_nozzle_scope_and_strict_choices(self):
+        request = {key: value for key, value in WIRE.items() if key != "model"}
+        request.update(scope=preview.NOZZLE_OBJECT_FUZZY_SCOPE, models=[WIRE["model"]] * 2,
+                       object_fuzzy=[True, None], object_support=[None, False],
+                       variant_path="variants/creality/creality_ender3_0.4.inst.cfg",
+                       variant_quality_path="quality/creality/base/base_0.4_PLA_standard.inst.cfg")
+        decoded, _, _ = preview._decode(json.dumps(request).encode(), preview.MAX_MODEL_BYTES)
+        self.assertEqual(decoded["_object_fuzzy"], [True, None])
+        for changes in ({"scope": preview.NOZZLE_OBJECT_SUPPORT_SCOPE}, {"object_fuzzy": [1, None]},
+                        {"object_fuzzy": [None, None]}, {"object_fuzzy": [True]}, {"brush": {}}, {"cutters": []}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                preview._decode(json.dumps(dict(request, **changes)).encode(), preview.MAX_MODEL_BYTES)
+
     def test_object_support_wire_keeps_false_and_inherit_distinct(self):
         request = {key: value for key, value in WIRE.items() if key != "model"}
         request.update(scope=preview.NOZZLE_OBJECT_SUPPORT_SCOPE, models=[WIRE["model"]] * 2,

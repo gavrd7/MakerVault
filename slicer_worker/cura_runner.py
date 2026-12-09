@@ -86,6 +86,13 @@ _NOZZLE_ENUMS = {
 }
 _NOZZLE_SUPPORT_FLAGS = frozenset({"support_roof_enable", "support_bottom_enable", "support_brim_enable"})
 _NOZZLE_PATH_BOUNDS = {**_NOZZLE_ADHESION_BOUNDS, **_NOZZLE_SUPPORT_NUMBERS}
+CURA_OBJECT_EXTERNAL_FUZZY = {
+    "magic_fuzzy_skin_enabled": True,
+    "magic_fuzzy_skin_outside_only": True,
+    "magic_fuzzy_skin_thickness": .3,
+    "magic_fuzzy_skin_point_dist": .8,
+}
+_SIMPLE_SETTINGS |= frozenset(CURA_OBJECT_EXTERNAL_FUZZY)
 _SIMPLE_SETTINGS |= frozenset(_NOZZLE_PATH_BOUNDS) | frozenset(_NOZZLE_ENUMS) | _NOZZLE_SUPPORT_FLAGS
 
 # CuraEngine CLI supports a mesh-specific -s context after -l.
@@ -103,6 +110,10 @@ def _checked_literal(key, value):
                         (.04, .8) if key == "infill_sparse_thickness" else (.1, 2))
         if type(value) not in (int, float) or not math.isfinite(value) or not lower <= value <= upper:
             raise WorkerError("Cura path width, spacing or height is outside the reviewed literal bounds.")
+    if key in CURA_OBJECT_EXTERNAL_FUZZY and (
+            (type(value) is not bool if key == "magic_fuzzy_skin_enabled" else
+             type(value) is not type(CURA_OBJECT_EXTERNAL_FUZZY[key]) or value != CURA_OBJECT_EXTERNAL_FUZZY[key])):
+        raise WorkerError("Unsupported Cura external fuzzy-skin literal.")
     if key in _NOZZLE_PATH_BOUNDS:
         lower, upper = _NOZZLE_PATH_BOUNDS[key]
         is_count = key.endswith(("_count", "_layers")) or key == "skirt_height"
@@ -299,11 +310,17 @@ def cura_offline_command(binary, workdir, resource_root, *,
             raise WorkerError("Unsupported Cura native per-mesh settings.")
         keys = overrides.keys()
         density_keys = {"infill_pattern", "infill_sparse_density", "infill_line_distance"}
-        if not keys.isdisjoint({"wall_line_count", "support_enable", *density_keys}):
+        fuzzy_keys = keys & CURA_OBJECT_EXTERNAL_FUZZY.keys()
+        if not keys.isdisjoint({"wall_line_count", "support_enable", *density_keys, *fuzzy_keys}):
             walls = overrides.get("wall_line_count")
             density = overrides.get("infill_sparse_density")
             if (not _preserve_placement or extruder_count != 1 or _infill_region_density is not None
-                    or keys - {"wall_line_count", "support_enable"} not in (set(), density_keys)
+                    or keys - {"wall_line_count", "support_enable"} - fuzzy_keys not in (set(), density_keys)
+                    or (fuzzy_keys and not (
+                        overrides.get("magic_fuzzy_skin_enabled") is True and fuzzy_keys == CURA_OBJECT_EXTERNAL_FUZZY.keys()
+                        and all(type(overrides[k]) is type(v) and overrides[k] == v for k, v in CURA_OBJECT_EXTERNAL_FUZZY.items())
+                        or fuzzy_keys == {"magic_fuzzy_skin_enabled"} and overrides["magic_fuzzy_skin_enabled"] is False
+                    ))
                     or ("support_enable" in keys and type(overrides["support_enable"]) is not bool)
                     or ("wall_line_count" in keys and (type(walls) is not int or not 1 <= walls <= 12))
                     or (density_keys <= keys and (

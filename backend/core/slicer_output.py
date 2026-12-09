@@ -86,7 +86,7 @@ def generated_slice_name(job):
 
 def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fallback=True,
                           cura_visualisation=None, cura_nozzle=None, cura_plate_controls=None, cura_model_adhesion=None,
-                          cura_object_walls=None, cura_object_infill=None, cura_object_support=None):
+                          cura_object_walls=None, cura_object_infill=None, cura_object_support=None, cura_object_fuzzy=None):
     """Called by the approved worker dispatcher after a verified slice result.
 
     Idempotence: only an owned, running job with no existing output is accepted.
@@ -126,6 +126,8 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                     raise SlicerOutputError("Cura plate controls changed before saving the output.")
                 if cura_model_adhesion != provenance.get("model_adhesion"):
                     raise SlicerOutputError("Cura model adhesion changed before saving the output.")
+                if cura_object_fuzzy != provenance.get("object_fuzzy"):
+                    raise SlicerOutputError("Cura object fuzzy skin changed before saving the output.")
                 if cura_object_support != provenance.get("object_support"):
                     raise SlicerOutputError("Cura object supports changed before saving the output.")
                 if cura_object_infill != provenance.get("object_infill"):
@@ -214,6 +216,7 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                             "cura_brush_sha256": provenance["brush_sha256"]}
                            if "brush_sha256" in provenance else {}),
                         **({"cura_plate_controls": cura_plate_controls} if cura_plate_controls is not None else {}),
+                        **({"cura_object_fuzzy": cura_object_fuzzy} if cura_object_fuzzy is not None else {}),
                         **({"cura_object_support": cura_object_support} if cura_object_support is not None else {}),
                         **({"cura_object_infill": cura_object_infill} if cura_object_infill is not None else {}),
                         **({"cura_object_walls": cura_object_walls} if cura_object_walls is not None else {}),

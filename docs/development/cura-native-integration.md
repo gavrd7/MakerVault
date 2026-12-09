@@ -1663,3 +1663,22 @@ unchanged model's walls are compared against the stock slice. One
 additional preview checks that object support, walls and density can
 share the same Cura mesh context. This does not qualify tree supports,
 raft, combinations with painting or regional tools, or printer submission.
+
+#### Native external fuzzy skin for a whole object
+
+A plain single-tool plate with a qualified explicit signed nozzle can
+texture the external walls of one model while leaving a companion smooth.
+This is the native per-mesh fuzzy skin switch with outside-only enabled,
+using Cura's 0.30 mm displacement and 0.80 mm point spacing. Workbench's
+whole-object settings are separate from the selective fuzzy brush; the
+brush remains unavailable. The signed geometry audit allows the known
+texture displacement only on that model's outer walls and continues
+checking signed bed edges and exclusions for each textured wall path.
+
+A representative signed hollow model checks that the exterior actually
+becomes textured, that the four walls of the hole retain their contour,
+and that the companion's wall toolpaths do not change. Off and External
+are preserved through the owner-bound queue and private Library. The
+mobile draft witness also restores fuzzy skin alongside the existing
+per-model walls, infill and supports. This does not qualify hole-only,
+custom texture styles, or selective painting.

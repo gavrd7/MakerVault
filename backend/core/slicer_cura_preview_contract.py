@@ -29,6 +29,7 @@ PREVIEW_SCOPE = "cura-preview-v1"
 PLACED_SCOPE = "cura-placed-preview-v1"
 OBJECT_WALL_SCOPE = "cura-object-wall-preview-v1"
 NOZZLE_OBJECT_WALL_SCOPE = "cura-nozzle-object-wall-preview-v1"
+NOZZLE_OBJECT_FUZZY_SCOPE = "cura-nozzle-object-fuzzy-preview-v1"
 NOZZLE_OBJECT_SUPPORT_SCOPE = "cura-nozzle-object-support-preview-v1"
 NOZZLE_OBJECT_INFILL_SCOPE = "cura-nozzle-object-infill-preview-v1"
 
@@ -119,13 +120,22 @@ def validate_object_support(values, count):
     return values
 
 
-def object_process_settings(items, *, walls=False, infill=False, support=False):
+def validate_object_fuzzy(values, count):
+    if (not isinstance(values, list) or not 1 <= count <= MAX_CURA_NOZZLE_MODELS
+            or len(values) != count or all(value is None for value in values)
+            or any(value is not None and type(value) is not bool for value in values)):
+        raise ValueError("Cura object fuzzy skin needs one external, off or inherit choice per model.")
+    return values
+
+
+def object_process_settings(items, *, walls=False, infill=False, support=False, fuzzy=False):
     # Array order is bound to placed model bytes and persisted with the receipt.
     if not isinstance(items, list) or any(not isinstance(row, dict) for row in items):
         return {}  # Geometry preparation rejects malformed rows.
     keys = ({"wall_loops"} if walls else set()) | ({"sparse_infill_density"} if infill else set())
     keys |= {"enable_support"} if support else set()
-    counts, densities, supports = [], [], []
+    keys |= {"fuzzy_skin"} if fuzzy else set()
+    counts, densities, supports, textures = [], [], [], []
     for row in items:
         value = row.get("process_overrides")
         if value is None:
@@ -140,10 +150,15 @@ def object_process_settings(items, *, walls=False, infill=False, support=False):
         enabled = value.get("enable_support")
         if "enable_support" in value and enabled not in ("0", "1"):
             raise ValueError("Cura object supports must be On, Off or inherited.")
+        texture = value.get("fuzzy_skin")
+        if "fuzzy_skin" in value and texture not in ("external", "disabled_fuzzy"):
+            raise ValueError("Cura whole-object fuzzy skin supports external texture or Off, not painted regions.")
+        textures.append(None if texture is None else texture == "external")
         supports.append(None if enabled is None else enabled == "1")
         counts.append(count)
         densities.append(density)
     return {
+        **({"object_fuzzy": validate_object_fuzzy(textures, len(items))} if any(v is not None for v in textures) else {}),
         **({"object_support": validate_object_support(supports, len(items))} if any(v is not None for v in supports) else {}),
         **({"object_walls": validate_object_walls(counts, len(items))} if any(v is not None for v in counts) else {}),
         **({"object_infill": validate_object_infill(densities, len(items))} if any(v is not None for v in densities) else {}),
