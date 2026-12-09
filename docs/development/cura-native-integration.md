@@ -1463,3 +1463,25 @@ material/nozzle receipt and selected plate options. Workbench restores
 them to the same models and the same freshly verified signed recipe.
 Painted plates and modifiers do not silently reuse this plain-plate
 scope. No printer submission is granted.
+
+#### Native model brim and no adhesion with a signed seam mask
+
+One seam-painted prepared model using the signed Ender-3 Cura 5.14.0
+0.4/0.6 mm PLA Standard nozzle selections can choose native Brim or None.
+The default Skirt uses the existing seam scope; the explicit choices use
+a separate authenticated worker and SliceJob scope. An exact seam-only atlas
+is required and the worker checks real auxiliary and wall deposition.
+The original seam recipe, selected adhesion and signed source survive
+preview, Workbench draft reopen, owner-bound SliceJob and Library save.
+G-code toolpaths are not rewritten.
+
+Mirrored masks on the off-centre cube steered 49/50 seam starts left on
+0.4 mm and 48/50 on 0.6 mm for all three adhesion choices. Opposite and
+unpainted controls stayed 50/50 right. For each adhesion choice the
+measured deposited adhesion geometry was identical across the masks
+and no support paths were emitted. Brim had 20/14 native first-layer
+tracks, Skirt had three tracks over three layers, and None had no
+adhesion tracks. The named wall bounds, 0.20 mm layer schedule, surface
+widths and regional pitch stayed consistent. Support-paint and compound
+adhesion combinations beyond this scope still need native evidence;
+printer submission remains disabled.

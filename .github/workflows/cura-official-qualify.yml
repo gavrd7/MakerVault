@@ -14,6 +14,7 @@ on:
       - 'scripts/check_cura_nozzle_variant.py'
       - 'scripts/check_cura_prepared_nozzle.py'
       - 'scripts/check_cura_nozzle_support_paint.py'
+      - 'scripts/check_cura_nozzle_seam_adhesion.py'
       - 'scripts/check_cura_nozzle_plate_controls.py'
       - 'slicer_worker/cura_qualified_runner.py'
       - 'slicer_worker/cura_toolpath_audit.py'
@@ -333,6 +334,16 @@ jobs:
           timeout 220s /tmp/mv-cura/profile-binding-venv/bin/python \
             scripts/check_cura_nozzle_plate_controls.py --pair --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-nozzle-pair-controls.json
+      - name: Verify native Brim and None retain signed Cura seam paint
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 230s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_nozzle_seam_adhesion.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-nozzle-seam-adhesion.json
       - name: Audit signed Cura firmware startup, toolpaths and shutdown (no printer traffic)
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
@@ -394,7 +405,7 @@ jobs:
             --exclude-tag signed_cura_extended_brush_infill --exclude-tag signed_cura_nozzle_jobs \
             --exclude-tag signed_cura_large_paint_plates --exclude-tag signed_cura_nozzle_seam \
             --exclude-tag signed_cura_nozzle_support --exclude-tag signed_cura_nozzle_plate_controls \
-            --exclude-tag signed_cura_nozzle_pair_controls --verbosity 2 \
+            --exclude-tag signed_cura_nozzle_pair_controls --exclude-tag signed_cura_nozzle_seam_adhesion --verbosity 2 \
             2>&1 | tee /tmp/mv-cura/native-cura-library-tests.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-library-tests.txt
       - name: Verify signed Cura large painted plates and private Library reopen
@@ -499,6 +510,23 @@ jobs:
             2>&1 | tee /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
           grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
+      - name: Verify signed Cura seam and adhesion in private Library jobs
+        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 230s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_seam_adhesion --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
+          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
       - name: Verify signed Cura rounded cutters, seam and infill in private jobs
         if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
         env:
@@ -1080,7 +1108,7 @@ jobs:
           timeout --kill-after=30s 1500s bash scripts/check_cura_container_staging.sh /tmp/mv-cura/cura-versions \
             2>&1 | tee /tmp/mv-cura/native-cura-container-staging.txt
           ! grep -Eq "opt-in (matched Cura container|signed Cura browser) test" /tmp/mv-cura/native-cura-container-staging.txt
-          for scenario in desktop mobile desktop-nozzle mobile-nozzle mobile-nozzle-support mobile-nozzle-combined mobile-nozzle-controls mobile-nozzle-pair-controls desktop-archive mobile-mixed-seam; do
+          for scenario in desktop mobile desktop-nozzle desktop-nozzle-seam-adhesion mobile-nozzle mobile-nozzle-support mobile-nozzle-combined mobile-nozzle-controls mobile-nozzle-pair-controls desktop-archive mobile-mixed-seam; do
             grep -Fxq "Verified signed Cura browser scenario: $scenario" /tmp/mv-cura/native-cura-container-staging.txt
           done
       - name: Publish metadata-only qualification report
@@ -1103,6 +1131,8 @@ jobs:
             /tmp/mv-cura/native-cura-large-paint-library-tests.txt
             /tmp/mv-cura/native-cura-nozzle-library-tests.txt
             /tmp/mv-cura/native-cura-nozzle-seam-library-tests.txt
+            /tmp/mv-cura/native-cura-nozzle-seam-adhesion.json
+            /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
             /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
             /tmp/mv-cura/native-cura-nozzle-support-paint.json
             /tmp/mv-cura/native-cura-nozzle-plate-controls.json

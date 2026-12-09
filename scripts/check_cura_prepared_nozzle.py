@@ -29,7 +29,7 @@ from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
 from slicer_worker.cura_version_store import read_qualified_cura_version
 
 
-def _native_witness(raw, width, centre, *, pair=False):
+def _native_witness(raw, width, centre, *, pair=False, require_skirt=True):
     points, skirt = [], []
     layers = set()
     cx, cy = centre
@@ -51,7 +51,7 @@ def _native_witness(raw, width, centre, *, pair=False):
         output.write_bytes(raw)
         inspect_cura_gcode_tools(output, _observe_flow=observe)
         surfaces = _surface_paths(output, width, 15 * width, region=region if pair else None)
-    _require(len(points) >= 4 and len(skirt) >= 30, "Prepared placement lost its walls or skirt.")
+    _require(len(points) >= 4 and (not require_skirt or len(skirt) >= 30), "Prepared placement lost its walls or skirt.")
     xy = []
     for i, expected in enumerate(centre):
         extent = min(p[i] for p in points), max(p[i] for p in points)

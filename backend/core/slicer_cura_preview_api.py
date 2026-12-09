@@ -20,8 +20,8 @@ from .slicer_cura_preview_contract import (
     PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, infill_brush_qualified, preview_machine, preview_selection, preview_tower_position,
     MAX_CURA_NOZZLE_MODELS, MAX_NOZZLE_OPTIONS, NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS,
-    NOZZLE_CONTROLS_SCOPE, preview_nozzle_provenance, preview_nozzle_recipe, preview_nozzle_selection,
-    validate_nozzle_brush_intent, validate_nozzle_plate_controls,
+    NOZZLE_CONTROLS_SCOPE, NOZZLE_SEAM_ADHESION_SCOPE, preview_nozzle_provenance, preview_nozzle_recipe, preview_nozzle_selection,
+    validate_nozzle_brush_intent, validate_nozzle_plate_controls, validate_nozzle_seam_adhesion,
 )
 from .slicer_engine_installer_client import installer_request
 from .slicer_execution import _read_owned_file, approved_worker_image
@@ -471,7 +471,7 @@ class CuraPlateRejected(ValueError):
 
 
 def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brush=None,
-                       expected_nozzle=None, plate_controls=None, _return_gcode=False):
+                       expected_nozzle=None, plate_controls=None, model_adhesion=None, _return_gcode=False):
     # Require the exact paired worker image, the same configuration boundary
     # as native production jobs. The preview is not an active engine approval.
     image, digest = approved_worker_image()
@@ -495,6 +495,10 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
         if not nozzle or brush is not None:
             raise ValueError("Cura plate controls require one plain signed nozzle model.")
         plate_controls = validate_nozzle_plate_controls(plate_controls, len(raw))
+    if model_adhesion is not None:
+        if not nozzle or brush is None or brush[2] != "seam" or brush[3]:
+            raise ValueError("Signed Cura model adhesion with painting currently requires seam-only paint.")
+        model_adhesion = validate_nozzle_seam_adhesion(model_adhesion)
     dual = "tools" in selection
     if dual and not placed:
         raise ValueError("Dual-tool Cura preview requires prepared models.")
@@ -524,7 +528,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
                               or (brush_infill and (brush[2] not in INFILL_BRUSH_SCOPES
                                                     or (brush[2] == "seam" and brush[3])))):
         raise ValueError("This Cura brush and modifier combination is not qualified.")
-    scope = (NOZZLE_CONTROLS_SCOPE if plate_controls is not None else NOZZLE_BRUSH_SCOPES[brush[2]] if nozzle and brush is not None else NOZZLE_PLACED_SCOPE if nozzle else COLOUR_PAIR_PLACED_SCOPE if colour_pair else MULTI_MODEL_BRUSH_SCOPE if multi_brush else SEAM_MIXED_PLACED_SCOPE if brush_infill and cutters
+    scope = (NOZZLE_CONTROLS_SCOPE if plate_controls is not None else
+             NOZZLE_SEAM_ADHESION_SCOPE if model_adhesion is not None else NOZZLE_BRUSH_SCOPES[brush[2]] if nozzle and brush is not None else NOZZLE_PLACED_SCOPE if nozzle else COLOUR_PAIR_PLACED_SCOPE if colour_pair else MULTI_MODEL_BRUSH_SCOPE if multi_brush else SEAM_MIXED_PLACED_SCOPE if brush_infill and cutters
              else SEAM_CUTTER_PLACED_SCOPE if brush is not None and cutters
              else INFILL_BRUSH_SCOPES[brush[2]] if brush_infill
              else COLOUR_PLACED_SCOPE if colour else BRUSH_PLACED_SCOPE if brush is not None
@@ -562,6 +567,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     payload = dict(selection, scope=scope, receipt=receipt, **files)
     if plate_controls is not None:
         payload["plate_controls"] = plate_controls
+    if model_adhesion is not None:
+        payload["model_adhesion"] = model_adhesion
     with _session() as session, session.post(
             url + PREVIEW_PATH, json=payload, headers={"Authorization": "Bearer " + token},
             timeout=(3, 85), allow_redirects=False, stream=True) as response:
@@ -605,6 +612,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     if (plate_controls is not None and validate_nozzle_plate_controls(data.get("plate_controls"), len(raw))
             != plate_controls):
         raise ValueError("The Cura worker did not confirm the requested plate controls.")
+    if model_adhesion is not None and data.get("model_adhesion") != model_adhesion:
+        raise ValueError("The Cura worker did not confirm the requested model adhesion.")
     gcode = base64.b64decode(data["gcode"], validate=True)
     if (not 0 < len(gcode) <= MAX_GCODE_BYTES or b"\0" in gcode
             or hashlib.sha256(gcode).hexdigest() != data.get("gcode_sha256")):
@@ -612,6 +621,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     preview = generated_preview(gcode.decode("utf-8", errors="strict"))
     if plate_controls is not None:
         preview["cura_plate_controls"] = plate_controls
+    if model_adhesion is not None:
+        preview["cura_model_adhesion"] = model_adhesion
     if nozzle:
         preview["cura_nozzle"] = data["nozzle"]
         if len(raw) > 1:
@@ -766,6 +777,7 @@ def cura_slice_preview(request):
         if not isinstance(values, dict) or set(values) not in (
                 NOZZLE_RECIPE_FIELDS | {"plate_objects", "source_receipt"},
                 NOZZLE_RECIPE_FIELDS | {"plate_objects", "source_receipt", "brush"},
+                NOZZLE_RECIPE_FIELDS | {"plate_objects", "source_receipt", "brush", "model_adhesion"},
                 NOZZLE_RECIPE_FIELDS | {"plate_objects", "source_receipt", "plate_controls"},
                 fields | {"asset_id"}, fields | {"plate_objects"},
                 fields | {"plate_objects", "negative_volumes", "infill_volume"},
@@ -789,6 +801,10 @@ def cura_slice_preview(request):
                 raise ValueError("The signed Cura nozzle preview requires up to two prepared models and its exact source.")
             if "brush" in values:
                 validate_nozzle_brush_intent(values["brush"], len(values["plate_objects"]))
+            if "model_adhesion" in values:
+                validate_nozzle_seam_adhesion(values["model_adhesion"])
+                if values["brush"]["mode"] != "seam":
+                    raise ValueError("Signed Cura model adhesion with painting currently requires seam-only paint.")
             selection = preview_nozzle_recipe({key: values[key] for key in NOZZLE_RECIPE_FIELDS})
         asset_id = uuid.UUID(values["asset_id"]) if "asset_id" in values else None
         colour = "material_2" in values and "brush" in values
@@ -815,6 +831,8 @@ def cura_slice_preview(request):
                         modifiers["plate_controls"] = validate_nozzle_plate_controls(
                             values["plate_controls"], len(values["plate_objects"]),
                         )
+                if "model_adhesion" in values:
+                    modifiers["model_adhesion"] = values["model_adhesion"]
                 if dual:
                     selection["tools"] = _ordered_tool_assignments(
                         values["plate_objects"], values["tool_assignments"], require_both="prime_tower" in values,

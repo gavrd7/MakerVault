@@ -1683,13 +1683,13 @@ export default function SlicerPrepareWorkspace({
             onChange={event => onCuraAutoSupports?.(event.target.checked)} />
           Generate normal automatic supports
         </label>}
-        {curaPreviewMode.nozzle && (curaPreviewMode.plainNozzleControls || curaPreviewMode.adhesion !== "skirt") && <label>
+        {curaPreviewMode.nozzle && (curaPreviewMode.nozzleAdhesionAvailable || curaPreviewMode.adhesion !== "skirt") && <label>
           Model adhesion
           <select value={curaPreviewMode.adhesion} disabled={busy || !canEdit}
             onChange={event => onCuraAdhesion?.(event.target.value)}>
             <option value="skirt">Skirt</option>
-            <option value="brim" disabled={!curaPreviewMode.plainNozzleControls}>Brim</option>
-            <option value="none" disabled={!curaPreviewMode.plainNozzleControls}>None</option>
+            <option value="brim" disabled={!curaPreviewMode.nozzleAdhesionAvailable}>Brim</option>
+            <option value="none" disabled={!curaPreviewMode.nozzleAdhesionAvailable}>None</option>
           </select>
         </label>}
         <button type="button" onClick={onChangeProfiles} disabled={busy}>Choose signed Cura profiles</button>

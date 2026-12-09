@@ -92,6 +92,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
         self.round_trip(mobile=True, nozzle=.6, nozzle_pair=True,
                         plate_controls={"adhesion": "brim", "auto_supports": True})
 
+    def test_desktop_signed_nozzle_seam_adhesion(self):
+        self.round_trip(mobile=False, nozzle=.4, nozzle_seam=True, model_adhesion="brim")
+
     def test_desktop_batch(self):
         self.round_trip(mobile=False, batch=True)
 
@@ -108,7 +111,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
         self.round_trip(mobile=False, painted=3)
 
     @patch.dict(os.environ, ENABLE)
-    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None, nozzle_pair=False, nozzle_seam=False, nozzle_support=False, plate_controls=None):
+    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None, nozzle_pair=False, nozzle_seam=False, nozzle_support=False, plate_controls=None, model_adhesion=None):
         with TemporaryDirectory(prefix="mv-cura-browser-media-") as media, override_settings(MEDIA_ROOT=media, MEDIA_URL="/media/"):
             User = get_user_model()
             owner = User.objects.create_superuser(username="live-cura-owner")
@@ -161,6 +164,8 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                     "seam_paint": _brush(triangles, {0: (4, 5, 10, 11), 1: (6, 7, 8, 9)}),
                 }).pk)
                 intent = {"brush": {"mode": "seam", "auto_supports": False}}
+                if model_adhesion is not None:
+                    intent["model_adhesion"] = model_adhesion
             if nozzle_support:
                 from scripts.check_cura_nozzle_support_paint import SEAM_LEFT
 
@@ -190,7 +195,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             self.assertEqual(b"".join(media_path.streaming_content), raw)
             scenario = "mobile" if mobile else "desktop"
             if nozzle is not None:
-                scenario += "-nozzle-combined" if nozzle_support == "seam+support" else (
+                scenario += "-nozzle-seam-adhesion" if model_adhesion else "-nozzle-combined" if nozzle_support == "seam+support" else (
                     "-nozzle-support" if nozzle_support else "-nozzle-pair-controls" if nozzle_pair and plate_controls
                     else "-nozzle-controls" if plate_controls else "-nozzle"
                 )
@@ -229,7 +234,8 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 with consumer:
                     status, log = run_browser({
                         "origin": self.live_server_url, "draftId": draft, "mobile": mobile, "batch": batch,
-                        "archive": archive, "nozzle": nozzle, "recipe": recipe, "plateControls": plate_controls,
+                        "archive": archive, "nozzle": nozzle, "recipe": recipe,
+                        "plateControls": plate_controls or ({"adhesion": model_adhesion} if model_adhesion else None),
                         "expectedStl": base64.b64encode(raw).decode("ascii"),
                         **({"companionStl": base64.b64encode(cube_raw).decode("ascii")} if other_mesh is not None else {}),
                         "sessionCookie": settings.SESSION_COOKIE_NAME,
@@ -322,7 +328,14 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         from scripts.check_cura_brush_preview import _seam_starts
 
                         self.assertEqual(job.output_asset.metadata["cura_brush_recipe"], intent["brush"])
-                        self.assertEqual(job.settings["cura_offline"]["scope"], "cura-offline-nozzle-seam-job-v1")
+                        scope = "cura-offline-nozzle-seam-adhesion-job-v1" if model_adhesion else "cura-offline-nozzle-seam-job-v1"
+                        self.assertEqual(job.settings["cura_offline"]["scope"], scope)
+                        if model_adhesion:
+                            from scripts.check_cura_nozzle_seam_adhesion import verify_seam_adhesion
+
+                            self.assertEqual(job.output_asset.metadata["cura_model_adhesion"], model_adhesion)
+                            self.assertEqual(job.settings["cura_offline"]["model_adhesion"], model_adhesion)
+                            verify_seam_adhesion(downloaded, nozzle, model_adhesion)
                         starts = _seam_starts(generated_preview(downloaded.decode()), (155.5, 83.5), minimum=40)
                         self.assertGreaterEqual(starts["left"], 48)
                     if nozzle_support:

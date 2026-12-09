@@ -27,6 +27,7 @@ PREVIEW_SCOPE = "cura-preview-v1"
 PLACED_SCOPE = "cura-placed-preview-v1"
 NOZZLE_PLACED_SCOPE = "cura-nozzle-placed-preview-v1"
 NOZZLE_SEAM_SCOPE = "cura-nozzle-seam-placed-preview-v1"
+NOZZLE_SEAM_ADHESION_SCOPE = "cura-nozzle-seam-adhesion-preview-v1"
 NOZZLE_SUPPORT_SCOPE = "cura-nozzle-support-placed-preview-v1"
 NOZZLE_SEAM_SUPPORT_SCOPE = "cura-nozzle-seam-support-placed-preview-v1"
 NOZZLE_CONTROLS_SCOPE = "cura-nozzle-plate-controls-preview-v1"
@@ -132,6 +133,12 @@ def validate_nozzle_brush_intent(brush, model_count):
             or type(brush["auto_supports"]) is not bool
             or (brush["mode"] == "seam" and brush["auto_supports"])):
         raise ValueError("Signed Cura nozzles qualify seam and support paint on one model.")
+
+
+def validate_nozzle_seam_adhesion(value):
+    if value not in ("brim", "none"):
+        raise ValueError("Choose native Brim or None for the signed Cura seam plate.")
+    return value
 
 
 def validate_nozzle_plate_controls(controls, model_count):

@@ -1338,13 +1338,17 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       plateObjects.length <= MAX_CURA_NOZZLE_MODELS && !curaVolumes.length && !curaTower?.enabled &&
       !activeCuraSingleBrushes.length && plateObjects.every(item => !item.paint_asset_id &&
         !otherCuraAnnotations.some(key => hasCuraAnnotation(item, key)));
+    const nozzleSeamAdhesion = !!curaRecipe?.nozzle && nozzleBrush && !curaVolumes.length &&
+      activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes[0] === "seam";
+    const nozzleAdhesionAvailable = plainNozzleControls || nozzleSeamAdhesion;
     const adhesion = curaAdhesion[plateId] || "skirt";
     const autoSupports = !!curaAutoSupports[plateId];
     const plateControls = plainNozzleControls && (autoSupports || adhesion !== "skirt") ?
       {adhesion, auto_supports: autoSupports} : null;
+    const modelAdhesion = nozzleSeamAdhesion && adhesion !== "skirt" ? adhesion : null;
     const nozzleBlocked = !!curaRecipe?.nozzle && (!plateObjects.length || plateObjects.length > MAX_CURA_NOZZLE_MODELS || !!curaVolumes.length ||
       !!curaTower?.enabled || (autoSupports && !nozzleSupport && !plainNozzleControls) ||
-      (adhesion !== "skirt" && !plainNozzleControls) || plateObjects.some(item =>
+      (adhesion !== "skirt" && !nozzleAdhesionAvailable) || plateObjects.some(item =>
         (!nozzleBrush && (item.paint_asset_id || hasCuraAnnotation(item, "seam_paint") || hasCuraAnnotation(item, "support_paint"))) ||
         item.modifier_volumes?.length || Object.keys(item.process_overrides || {}).length || Number(item.z_mm || 0) !== 0 ||
         ["colour_paint", "fuzzy_skin_paint", "variable_layer_profile"]
@@ -1355,16 +1359,16 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         ![...otherCuraAnnotations, "support_paint", "seam_paint"].some(key => hasCuraAnnotation(item, key))));
 
     return {curaVolumesFitScope, curaNegativeVolumes, curaInfillVolume,
-      curaBrushInfill, curaSeamCutters, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked, plateControls, plainNozzleControls};
+      curaBrushInfill, curaSeamCutters, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked, plateControls, plainNozzleControls, nozzleAdhesionAvailable, modelAdhesion};
   }
 
-  const {curaQueuedSlice, nozzleBlocked, plainNozzleControls} = curaPlateAdmission(plateObjects, activePlate?.volumes || [], curaTower);
+  const {curaQueuedSlice, nozzleBlocked, plainNozzleControls, nozzleAdhesionAvailable} = curaPlateAdmission(plateObjects, activePlate?.volumes || [], curaTower);
 
   async function prepareCuraPlate(plate, plateObjects, {queueRequired = false} = {}) {
     const volumes = plate.volumes || [];
     const curaTower = curaTowers[plate.id];
     const {curaVolumesFitScope, curaNegativeVolumes: negativeVolumes, curaInfillVolume: infillVolume,
-      curaBrushInfill, curaSeamCutters, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked, plateControls} = curaPlateAdmission(plateObjects, volumes, curaTower, plate.id);
+      curaBrushInfill, curaSeamCutters, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked, plateControls, modelAdhesion} = curaPlateAdmission(plateObjects, volumes, curaTower, plate.id);
     if (nozzleBlocked) {
       throw new Error("This signed Cura nozzle is qualified for two plain models or one with seam paint, support paint or both, without modifiers. Return adhesion to Skirt and disable automatic supports if they are blocking another edit.");
     }
@@ -1456,6 +1460,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       plate_objects: printableModels, ...(volumes.length ? {plate_volumes: volumes} : {}),
       ...(brush ? {brush} : {}),
       ...(plateControls ? {plate_controls: plateControls} : {}),
+      ...(modelAdhesion ? {model_adhesion: modelAdhesion} : {}),
       ...(dual && !colourBrush ? {tool_assignments: assignments} : {}),
       ...(curaTower?.enabled ? {prime_tower: curaTower.position} : {})};
     return {draft, negativeVolumes, infillVolume, dual, colourBrush};
@@ -1547,6 +1552,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           ...(infillVolume ? {infill_volume: infillVolume} : {}),
           ...(draft.brush ? {brush: draft.brush} : {}),
           ...(draft.plate_controls ? {plate_controls: draft.plate_controls} : {}),
+          ...(draft.model_adhesion ? {model_adhesion: draft.model_adhesion} : {}),
           ...(dual && !colourBrush ? {tool_assignments: draft.tool_assignments} : {}),
           ...(draft.prime_tower ? {prime_tower: draft.prime_tower} : {})},
       });
@@ -1561,6 +1567,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       if (draft.plate_controls && (result.preview.cura_plate_controls?.adhesion !== draft.plate_controls.adhesion ||
           result.preview.cura_plate_controls?.auto_supports !== draft.plate_controls.auto_supports)) {
         throw new Error("The Cura preview did not retain the selected plate settings.");
+      }
+      if (draft.model_adhesion && result.preview.cura_model_adhesion !== draft.model_adhesion) {
+        throw new Error("The Cura preview did not retain the selected model adhesion.");
       }
       setCuraPreview(result.preview);
       setProfileModal("cura-preview");
@@ -2560,7 +2569,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       curaPreviewMode={curaRecipe ? {version: curaRecipe.version, printer: curaRecipe.printerLabel,
         tools: curaRecipe.bed.tools ?? 1, material: curaRecipe.material, material2: curaRecipe.material_2,
         towerWidth: curaTowerWidth, towerEnabled: !!curaTower?.enabled,
-        nozzle: curaRecipe.nozzle, nozzleBlocked, plainNozzleControls, adhesion: curaAdhesion[activePlateId] || "skirt",
+        nozzle: curaRecipe.nozzle, nozzleBlocked, plainNozzleControls, nozzleAdhesionAvailable, adhesion: curaAdhesion[activePlateId] || "skirt",
         queueAvailable: curaQueuedSlice, batchAvailable: curaRecipe.bed.offline_queue_available, qualityLabel: curaRecipe.qualityLabel, materialLabel: curaRecipe.materialLabel,
         material2Label: curaRecipe.material2Label, brushModes: curaRecipe.bed.brush_modes || (curaRecipe.bed.colour_support ? ["support"] : []),
         autoSupports: !!curaAutoSupports[activePlateId], colourBrush: !!curaRecipe.bed.colour_brush,

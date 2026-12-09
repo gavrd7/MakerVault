@@ -55,9 +55,11 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
   const controls = samePlainPlate && recipe.nozzle &&
     ["skirt", "brim", "none"].includes(saved.plate_controls?.adhesion) &&
     typeof saved.plate_controls?.auto_supports === "boolean" ? saved.plate_controls : null;
+  const seamAdhesion = recipe.nozzle && sameBrushModels && brush?.mode === "seam" &&
+    brush.auto_supports === false && ["brim", "none"].includes(saved.model_adhesion) ? saved.model_adhesion : null;
   return {tools, autoSupports: controls ? controls.auto_supports :
     (colourSupportPlate && sameColourPlate ? saved.brush : brush)?.auto_supports === true, swatches,
-    ...(controls ? {adhesion: controls.adhesion} : {}),
+    ...(controls || seamAdhesion ? {adhesion: controls?.adhesion ?? seamAdhesion} : {}),
     tower: hasTower && saved.prime_tower ? saved.prime_tower : null};
 }
 

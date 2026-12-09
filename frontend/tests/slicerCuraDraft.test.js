@@ -217,3 +217,16 @@ test("signed Cura plain pair restores one plate setting to the same two bodies",
   assert.equal(restoreCuraDraftOptions(draft, signed, [model("cantilever"), model("replacement")]).autoSupports, false);
   assert.equal(restoreCuraDraftOptions(draft, signed, [model("cantilever"), model("cantilever")]).autoSupports, false);
 });
+
+test("signed seam draft restores native brim only to its original model and nozzle", () => {
+  const selection = {version: "5.14.0", variant_path: "variants/nozzle.inst.cfg", variant_quality_path: "quality/tool.inst.cfg"};
+  const signed = {...selection, sourceReceipt: receipt, nozzle: {diameter_mm: .4}, bed: {}};
+  const draft = {selection, receipt, instances: ["painted"], brush: {mode: "seam", auto_supports: false},
+    model_adhesion: "brim"};
+  assert.deepEqual(restoreCuraDraftOptions(draft, signed, [model("painted")]),
+    {tools: {}, autoSupports: false, swatches: {}, adhesion: "brim", tower: null});
+  assert.equal(restoreCuraDraftOptions(draft, signed, [model("replacement")]).adhesion, undefined);
+  assert.equal(restoreCuraDraftOptions(draft, {...signed, nozzle: null}, [model("painted")]).adhesion, undefined);
+  assert.equal(restoreCuraDraftOptions({...draft, brush: {mode: "seam+support", auto_supports: false}},
+    signed, [model("painted")]).adhesion, undefined);
+});
