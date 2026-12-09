@@ -26,15 +26,19 @@ from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
 from slicer_worker.cura_version_store import read_qualified_cura_version
 
 
-def _native_witness(raw, width, centre):
+def _native_witness(raw, width, centre, *, pair=False):
     points, skirt = [], []
     layers = set()
+    cx, cy = centre
+    region = (cx - 10.05, cy - 10.05, cx + 10.05, cy + 10.05)
 
     def observe(tool, start, end, z, feature, extrusion):
         _require(tool == 0, "A single-tool job changed tool.")
-        if feature == b"SKIRT":
+        if feature == b"SKIRT" and (not pair or all(
+                abs(x - cx) <= 23 and abs(y - cy) <= 23 for x, y in (start, end))):
             skirt.extend((start, end))
-        if feature == b"WALL-OUTER":
+        if feature == b"WALL-OUTER" and (not pair or all(
+                region[0] <= x <= region[2] and region[1] <= y <= region[3] for x, y in (start, end))):
             layers.add(z)
             if z == 1:
                 points.extend((start, end))
@@ -43,7 +47,7 @@ def _native_witness(raw, width, centre):
         output = Path(scratch) / "native.gcode"
         output.write_bytes(raw)
         inspect_cura_gcode_tools(output, _observe_flow=observe)
-        surfaces = _surface_paths(output, width, 15 * width)
+        surfaces = _surface_paths(output, width, 15 * width, region=region if pair else None)
     _require(len(points) >= 4 and len(skirt) >= 60, "Prepared placement lost its walls or skirt.")
     xy = []
     for i, expected in enumerate(centre):
@@ -117,13 +121,28 @@ def verify(store):
             _require(digest == result["gcode_sha256"], "Worker native bytes changed on transport.")
             evidence = _native_witness(raw, width, (plate.width / 2 + x, plate.depth / 2 + y))
             results[str(width)] = {**evidence, "gcode_sha256": digest, "nozzle": expected}
+            pair_positions = ((-44, -25), (47, 31))
+            status, pair = submit(dict(request, models=[model_at(*xy) for xy in pair_positions]))
+            _require(status == 200, f"Signed pair did not slice: {status} {str(pair)[:250]}")
+            counts = pair.get("nozzle_model_wall_moves", [])
+            _require(len(counts) == 2 and min(counts) >= 100 and pair["nozzle"] == expected,
+                     "The signed pair lacks distinct per-model native wall evidence.")
+            raw_pair = base64.b64decode(pair["gcode"], validate=True)
+            pair_digest = hashlib.sha256(raw_pair).hexdigest()
+            _require(pair["gcode_sha256"] == pair_digest and pair["receipt"] == receipt,
+                     "Prepared pair lost signed provenance or G-code integrity.")
+            results[str(width)]["pair"] = {
+                "wall_moves": counts, "gcode_sha256": pair_digest,
+                "models": [_native_witness(raw_pair, width, (plate.width / 2 + px, plate.depth / 2 + py), pair=True)
+                           for px, py in pair_positions],
+            }
         cases = (
             ("wrong_token", request, "wrong-token", 403),
             ("mismatched_receipt", dict(request, receipt="0" * 64), token, 422),
             ("mismatched_tool_quality", dict(request, variant_quality_path=STOCK_VARIANT_QUALITY), token, 422),
             ("wrong_printer", dict(request, machine="creality_ender3v2neo"), token, 422),
             ("unsupported_material", dict(request, material="materials/generic_petg_175.xml.fdm_material"), token, 422),
-            ("extra_model", dict(request, models=[model, model]), token, 422),
+            ("too_many_models", dict(request, models=[model, model, model]), token, 422),
             ("traversal", dict(request, variant_path="variants/../creality/test.inst.cfg"), token, 422),
             ("legacy_scope_with_variant", dict(request, scope=worker.PLACED_SCOPE), token, 422),
             ("arbitrary_setting", dict(request, supports=True), token, 422),

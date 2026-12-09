@@ -107,6 +107,7 @@ def preview_nozzle_selection(variant, tool_quality):
 NOZZLE_PROFILE_FIELDS = frozenset({"version", "machine", "quality", "material"})
 NOZZLE_RECIPE_FIELDS = NOZZLE_PROFILE_FIELDS | {"variant_path", "variant_quality_path"}
 MAX_NOZZLE_OPTIONS = 16
+MAX_CURA_NOZZLE_MODELS = 2
 
 
 def preview_nozzle_recipe(recipe):

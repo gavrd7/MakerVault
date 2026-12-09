@@ -604,15 +604,25 @@ class CuraJobTests(TestCase):
                 evidence = _native_witness(native_output[-1], source["diameter_mm"],
                                            (plate.width / 2 + 38, plate.depth / 2 - 34))
                 print(f"Signed Cura Workbench preview {source['diameter_mm']:g} kept {evidence['wall_bounds_mm']}.")
+                pair_xy = ((-44, -25), (47, 31))
+                pair_request = dict(request, plate_objects=[dict(self.item(cube, x), y_mm=y) for x, y in pair_xy])
+                pair = self.client.post(preview_url, pair_request, content_type="application/json")
+                self.assertEqual(pair.status_code, 200, pair.content[:450])
+                walls = pair.json()["preview"]["cura_nozzle_model_wall_moves"]
+                self.assertEqual(len(walls), 2)
+                self.assertGreaterEqual(min(walls), 100)
+                for x, y in pair_xy:
+                    _native_witness(native_output[-1], source["diameter_mm"],
+                                    (plate.width / 2 + x, plate.depth / 2 + y), pair=True)
             for bad, expected in (
                 (dict(request, source_receipt="0" * 64), 422),
                 (dict(request, plate_objects=[self.item(self.other_asset, 0)]), 422),
-                (dict(request, plate_objects=[self.item(cube, 0), self.item(cube, 32)]), 400),
+                (dict(request, plate_objects=[self.item(cube, -40), self.item(cube, 0), self.item(cube, 32)]), 400),
                 (dict(request, brush={"mode": "seam", "auto_supports": False}), 400),
             ):
                 self.assertEqual(self.client.post(preview_url, bad, content_type="application/json").status_code,
                                  expected)
-            self.assertEqual(len(native_output), 2)
+            self.assertEqual(len(native_output), 4)
         self.assertEqual(FileAsset.objects.count(), assets_before)
         self.assertFalse(SliceJob.objects.exists())
 
@@ -650,7 +660,12 @@ class CuraJobTests(TestCase):
                     self.assertEqual(row.settings["cura_offline"]["nozzle"], expected)
                     self.assertEqual(process_queued_job(job_id)["status"], "completed")
                     completed.append((job_id, width, selection, expected, native_output[-1]))
-            self.assertEqual(len(native_output), 2)
+                    pair_items = [dict(self.item(cube, px), y_mm=py) for px, py in ((-44, -25), (47, 31))]
+                    pair_job = self.create_and_start(plate_objects=pair_items, cura_selection=selection,
+                                                     source_receipt=receipt)
+                    self.assertEqual(process_queued_job(pair_job)["status"], "completed")
+                    completed.append((pair_job, width, selection, expected, native_output[-1]))
+            self.assertEqual(len(native_output), 4)
             unsafe = self.create_and_start(
                 plate_objects=[self.item(cube, 10.5 - plate.width / 2)],
                 cura_selection=selection, source_receipt=receipt,
@@ -663,7 +678,7 @@ class CuraJobTests(TestCase):
                 {"cura_selection": dict(selection, variant_quality_path=STOCK_VARIANT_QUALITY)},
                 {"source_receipt": "0" * 64},
                 {"plate_objects": [self.item(self.other_asset, 0)]},
-                {"plate_objects": [self.item(cube, 0), self.item(cube, 32)]},
+                {"plate_objects": [self.item(cube, -40), self.item(cube, 0), self.item(cube, 32)]},
             ):
                 attempt = self.client.post(JOBS, self.payload(**({
                     "cura_selection": selection, "source_receipt": receipt, "plate_objects": [self.item(cube, 0)],
@@ -682,12 +697,17 @@ class CuraJobTests(TestCase):
                 self.assertEqual(asset.metadata["cura_source_receipt"], receipt)
                 self.assertEqual(asset.metadata["cura_native_gcode_sha256"], hashlib.sha256(native).hexdigest())
                 with asset.file.storage.open(asset.file.name, "rb") as saved:
-                    evidence = _native_witness(saved.read(), width, (plate.width / 2 + 38, plate.depth / 2 - 34))
+                    output_bytes = saved.read()
+                rows = SliceJob.objects.get(pk=job_id).settings["plate_objects"]
+                pair = len(rows) == 2
+                evidence = [_native_witness(output_bytes, width,
+                                            (plate.width / 2 + row["x_mm"], plate.depth / 2 + row["y_mm"]), pair=pair)
+                            for row in rows]
                 for action in ("upload", "print"):
                     with self.assertRaisesRegex(GcodeSubmissionError, "not been qualified"):
                         submit(MagicMock(), self.owner, {"confirmed": True, "request_id": str(uuid.uuid4()),
                                "source": "makervault", "action": action, "file_asset_id": str(asset.pk)})
-                print(f"Signed private Cura {width:g} nozzle saved {evidence['wall_bounds_mm']} at 0.20 mm layers.")
+                print(f"Signed private Cura {width:g} nozzle saved {[row['wall_bounds_mm'] for row in evidence]} at 0.20 mm layers.")
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     @patch("core.slicer_cura_preview_api._preview_on_worker")
@@ -1205,6 +1225,7 @@ class CuraJobTests(TestCase):
         self.assertFalse(SliceJob.objects.exists())
         dispatch.assert_not_called()
 
+    @tag("signed_cura_large_paint_plates")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_two_seam_models_keep_independent_masks_in_preview_and_library(self):
         from collections import Counter
@@ -1245,6 +1266,7 @@ class CuraJobTests(TestCase):
                     self.assertEqual(native[-1], native[-2])
                     print(f"Signed {machine} two-model Cura seam witnesses: {[dict(row) for row in report]}")
 
+    @tag("signed_cura_large_paint_plates")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_two_support_or_mixed_models_keep_local_effects_in_private_library(self):
         from core.slicer_paint_assets import store_paint
@@ -1323,6 +1345,7 @@ class CuraJobTests(TestCase):
         self.assertEqual(saved["brush_sha256"], _brush_digest(legacy_pair))
         self.assertEqual(validate_cura_job(job)[1]["scope"], saved["scope"])
 
+    @tag("signed_cura_large_paint_plates")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_three_and_twelve_model_plates_keep_combined_and_plain_models_separate(self):
         from core.slicer_paint_assets import store_paint
@@ -2372,6 +2395,7 @@ class CuraJobTests(TestCase):
                 witness(native[-1], plate, positions, slots, height_scale, automatic, colours)
                 print(f"Signed S5 {count} colour and support masks, mixed={mixed}, plain={plain}, support_companions={support_companions}, tower={tower}: {checked}")
 
+    @tag("signed_cura_large_paint_plates")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_s5_larger_colour_plates_stay_model_local_and_private(self):
         from tempfile import TemporaryDirectory

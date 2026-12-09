@@ -123,7 +123,7 @@ class CuraQualifiedRunnerTests(unittest.TestCase):
                          variant_quality_path="quality/ender.inst.cfg",
                          _placed_models=(b"one",), _preview_receipt=self.record["source_receipt_sha256"],
                          _prepared_nozzle=True)
-        for bad in ({"_prepared_nozzle": False}, {"_placed_models": (b"one", b"two")},
+        for bad in ({"_prepared_nozzle": False}, {"_placed_models": (b"one", b"two", b"three")},
                     {"supports": False}, {"adhesion": "skirt"}, {"_placed_tools": (0,)},
                     {"_placed_cutters": (b"cut",)}, {"_placed_brush": (b"uv", b"png", False)},
                     {"_preview_receipt": "b" * 64}):

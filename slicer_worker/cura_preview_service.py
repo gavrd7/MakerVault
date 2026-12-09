@@ -13,7 +13,7 @@ from backend.core.slicer_cura_preview_contract import (
     BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES, MAX_CURA_ROUNDED_CUTTER_FACES,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
-    NOZZLE_PLACED_SCOPE, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, TWO_MODEL_BRUSH_SCOPE, MULTI_MODEL_BRUSH_SCOPE,
+    MAX_CURA_NOZZLE_MODELS, NOZZLE_PLACED_SCOPE, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, TWO_MODEL_BRUSH_SCOPE, MULTI_MODEL_BRUSH_SCOPE,
     dual_model_tools, preview_infill_density, preview_nozzle_provenance, preview_nozzle_selection, preview_selection, preview_tower_position,
 )
 
@@ -91,8 +91,8 @@ def _decode(raw, model_limit):
     if not isinstance(models, list) or not 1 <= len(models) <= MAX_PLATE_MODELS:
         raise ValueError("Invalid Cura preview model count.")
     if nozzle:
-        if len(models) != 1:
-            raise ValueError("The signed Cura nozzle scope requires one prepared model.")
+        if len(models) > MAX_CURA_NOZZLE_MODELS:
+            raise ValueError("The signed Cura nozzle scope supports up to two prepared models.")
         selection.update(preview_nozzle_selection(request["variant_path"], request["variant_quality_path"]))
     if dual:
         selection["tools"] = dual_model_tools(
@@ -192,8 +192,8 @@ def _slice(selection, receipt, stl):
     nozzle = "variant_path" in selection or "variant_quality_path" in selection
     nozzle_selection = (preview_nozzle_selection(selection.get("variant_path"), selection.get("variant_quality_path"))
                         if nozzle else {})
-    if nozzle and (not placed or len(stl) != 1):
-        raise WorkerError("The signed Cura nozzle scope requires one prepared model.")
+    if nozzle and (not placed or not 1 <= len(stl) <= MAX_CURA_NOZZLE_MODELS):
+        raise WorkerError("The signed Cura nozzle scope supports up to two prepared models.")
     dual = "tools" in selection
     cutters = selection.get("_cutters", ())
     infill = selection.get("_infill")
@@ -251,6 +251,8 @@ def _slice(selection, receipt, stl):
         if nozzle:
             source = preview_nozzle_provenance(selection, report.get("profile_sources", {}).get("nozzle"))
             nozzle_provenance = {"nozzle": source}
+            if len(stl) > 1:
+                nozzle_provenance["nozzle_model_wall_moves"] = report["nozzle_model_wall_moves"]
         return {
             "scope": (NOZZLE_PLACED_SCOPE if nozzle
                       else COLOUR_PAIR_PLACED_SCOPE if colour_pair

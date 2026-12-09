@@ -17,7 +17,7 @@ import SlicerBedTypePicker from "./SlicerBedTypePicker";
 import {separatePaintedPlates, restorePaintedPlates} from "./slicerPaintAssets.js";
 import {CURA_COLOUR_SWATCHES, curaPaintedSwatches, curaSwatchKey} from "./slicerCuraColour.js";
 import {captureCuraProjectRecipe, restoreCuraProjectOptions} from "./slicerCuraProject.js";
-import {checkedCuraNozzleOptions, curaNozzleFields, curaNozzleOptionsPath, curaNozzleRequest, sameCuraNozzle} from "./slicerCuraNozzle.js";
+import {MAX_CURA_NOZZLE_MODELS, checkedCuraNozzleOptions, curaNozzleFields, curaNozzleOptionsPath, curaNozzleRequest, sameCuraNozzle} from "./slicerCuraNozzle.js";
 import {restoreCuraDraftOptions, resumeCuraDraftRecipe} from "./slicerCuraDraft.js";
 import {ORCA_PLATE_TYPES,plateOptions} from "./slicerPlateOptions";
 import { engineCompatibilityIssues } from "./slicerEngineCompatibility";
@@ -1325,7 +1325,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         curaRecipe.material === curaRecipe.material_2 &&
         (!curaTower?.enabled || curaRecipe.bed.colour_support_tower))));
 
-    const nozzleBlocked = !!curaRecipe?.nozzle && (plateObjects.length !== 1 || !!curaVolumes.length ||
+    const nozzleBlocked = !!curaRecipe?.nozzle && (!plateObjects.length || plateObjects.length > MAX_CURA_NOZZLE_MODELS || !!curaVolumes.length ||
       !!curaTower?.enabled || !!curaAutoSupports[plateId] || plateObjects.some(item =>
         item.paint_asset_id || item.modifier_volumes?.length || Object.keys(item.process_overrides || {}).length || Number(item.z_mm || 0) !== 0 ||
         ["seam_paint", "support_paint", "colour_paint", "fuzzy_skin_paint", "variable_layer_profile"]
@@ -1347,7 +1347,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     const {curaVolumesFitScope, curaNegativeVolumes: negativeVolumes, curaInfillVolume: infillVolume,
       curaBrushInfill, curaSeamCutters, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked} = curaPlateAdmission(plateObjects, volumes, curaTower, plate.id);
     if (nozzleBlocked) {
-      throw new Error("This signed Cura nozzle is qualified for one unpainted model without modifiers or added supports. Choose the default profile to keep those edits.");
+      throw new Error("This signed Cura nozzle is qualified for up to two unpainted models without modifiers or added supports. Choose the default profile to keep those edits.");
     }
     if (!plateObjects.length || plateObjects.length > 12) {
       throw new Error("Cura preview supports one to twelve saved STL models on the active plate.");

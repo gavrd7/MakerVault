@@ -35,7 +35,7 @@ def _require(condition, failure):
         raise ValueError(failure)
 
 
-def _surface_paths(gcode_path, width, infill_spacing):
+def _surface_paths(gcode_path, width, infill_spacing, *, region=None):
     """Infer path widths from positive-E XY runs and measure parallel tracks."""
     features = (b"SKIN", b"FILL")
     filament_area = math.pi * (1.75 / 2) ** 2
@@ -48,6 +48,9 @@ def _surface_paths(gcode_path, width, infill_spacing):
         # Skip the first-layer flow policy and short connectors. Keep each
         # direction and layer separate so phases cannot look like tiny gaps.
         if feature not in features or length < 4 or z < .6:
+            return
+        if region is not None and not all(region[0] <= x <= region[2] and region[1] <= y <= region[3]
+                                         for x, y in (start, end)):
             return
         _require(tool == 0, "Unexpected tool in a single-nozzle path witness.")
         angle = round(math.degrees(math.atan2(dy, dx) % math.pi), 1) % 180

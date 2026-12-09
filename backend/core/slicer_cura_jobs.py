@@ -15,7 +15,7 @@ from .models import FileAsset, Printer, SliceJob
 from .slicer_cura_preview_contract import (
     COLOUR_INFILL_UNQUALIFIED, CURA_TOWER_FOOTPRINT_MM, MAX_CURA_CUTTERS, MAX_PLATE_MODELS, PREVIEW_OPT_IN, SHA256,
     dual_model_tools, infill_brush_qualified, preview_selection, preview_tower_position,
-    NOZZLE_RECIPE_FIELDS, preview_nozzle_provenance, preview_nozzle_recipe,
+    MAX_CURA_NOZZLE_MODELS, NOZZLE_RECIPE_FIELDS, preview_nozzle_provenance, preview_nozzle_recipe,
 )
 
 CURA_JOBS_OPT_IN = "MAKERVAULT_CURA_OFFLINE_JOBS"
@@ -165,10 +165,10 @@ def create_cura_draft(user, data):
     painted = "brush" in data
     nozzle = None
     if "variant_path" in selection:
-        if (expected_receipt is None or not isinstance(rows, list) or len(rows) != 1
+        if (expected_receipt is None or not isinstance(rows, list) or not 1 <= len(rows) <= MAX_CURA_NOZZLE_MODELS
                 or edited or painted or "tool_assignments" in data or "prime_tower" in data
                 or bed.get("tools", 1) != 1):
-            raise ValueError("Choose one unedited model and the exact signed Cura nozzle source again.")
+            raise ValueError("Choose up to two unedited models and the exact signed Cura nozzle source again.")
         nozzle = _approved_nozzle(selection, receipt)
     colour = painted and dual
     assign_tools = dual and not colour
@@ -335,7 +335,7 @@ def validate_cura_job(job):
             or any(not isinstance(value, str) or not SHA256.fullmatch(value) for value in private["prepared_sha256"])):
         raise ValueError("Invalid saved Cura SliceJob.")
     selection = _load_selection(private["selection"])
-    if ("variant_path" in selection) != nozzle_scope or (nozzle_scope and (len(rows) != 1 or edited)):
+    if ("variant_path" in selection) != nozzle_scope or (nozzle_scope and (len(rows) > MAX_CURA_NOZZLE_MODELS or edited)):
         raise ValueError("Invalid saved Cura nozzle plate.")
     diameter = Decimal("0.40")
     if nozzle_scope:

@@ -280,8 +280,8 @@ def _segment_intersects_rect(start, end, rect):
     return True
 
 
-def audit_cura_prepared_skirt(path, plate, line_width):
-    """Keep the native skirt's deposited bead on the signed bed, not just its centreline."""
+def audit_cura_prepared_nozzle(path, plate, line_width, model_bounds):
+    """Check native placed bodies independently and keep the skirt bead on the signed bed."""
     from .cura_placed_plate import CuraPlacementError
 
     ox, oy = (plate.width / 2, plate.depth / 2) if plate.centre_origin else (0, 0)
@@ -290,6 +290,21 @@ def audit_cura_prepared_skirt(path, plate, line_width):
     exclusions = [(x0 - margin, y0 - margin, x1 + margin, y1 + margin)
                   for x0, y0, x1, y1 in plate.exclusions]
     moves = 0
+    by_name = {b"INPUT" if index == 0 else f"MODEL_{index}".encode(): index
+               for index in range(len(model_bounds))}
+    walls = [0] * len(model_bounds)
+
+    def wall(mesh, tool, start, end):
+        # The model context keeps close, non-intersecting parts distinct
+        # without imposing a new clearance for our audit.
+        if mesh not in by_name or tool != 0:
+            raise CuraPlacementError("Cura did not preserve the prepared model and tool identities.")
+        index = by_name[mesh]
+        x0, y0, x1, y1 = model_bounds[index]
+        if not all(x0 - .05 <= pt[b"X"] <= x1 + .05 and y0 - .05 <= pt[b"Y"] <= y1 + .05
+                   for pt in (start, end)):
+            raise CuraPlacementError("A model's Cura walls do not match its prepared position.")
+        walls[index] += 1
 
     def observe(tool, start, end, _z, feature, _flow):
         nonlocal moves
@@ -304,10 +319,12 @@ def audit_cura_prepared_skirt(path, plate, line_width):
             raise CuraPlacementError("Move the model so its signed Cura skirt clears the bed edge and exclusion zones.")
         moves += 1
 
-    inspect_cura_gcode_tools(path, _observe_flow=observe)
+    report = inspect_cura_gcode_tools(path, _observe_flow=observe, _observe_object_wall=wall)
     if moves < 3:
         raise CuraPlacementError("The prepared Cura plate has no verified room for its signed skirt.")
-    return moves
+    if any(count < 3 for count in walls) or set(report["deposition_moves"]) != {0}:
+        raise CuraPlacementError("Cura did not produce verified T0 walls for every prepared model.")
+    return walls
 
 
 def audit_cura_prime_tower(path, region, *, offsets, clear_support=False):

@@ -1325,8 +1325,8 @@ not trees, rafts, or arbitrary combinations with painting or modifiers.
 
 Wrong or incomplete selectors, arbitrary layer overrides and legacy
 preview scopes still reject nozzle settings. The new bounded worker
-scope accepts both signed selectors only for one prepared, unedited
-model, with the pinned installer receipt and the same verified runtime
+scope accepts both signed selectors for one or two prepared, unedited
+models, with the pinned installer receipt and the same verified runtime
 lease used for standard Cura jobs. The response reports both exact
 signed resource digests, the nozzle diameter and the result's G-code digest.
 No generic supports, adhesion, brushes, modifiers or tool overrides are
@@ -1364,7 +1364,7 @@ only recipes in the native qualification table that it can still bind
 to the exact signed files. An unmatched stack returns an empty list;
 a stale receipt or an unverifiable signed resource fails closed.
 The prepared preview POST accepts that same source receipt and the two
-option selectors on exactly one owned, unedited model. It returns a
+option selectors on one or two owned, unedited models. It returns a
 visualisation and the verified nozzle identity, never G-code or a job.
 Both options have also been exercised via this authenticated application
 route against the signed runtime.
@@ -1376,6 +1376,10 @@ selectors through preview, saving and slicing; a changed source cannot
 silently fall back. Signed draft resume rechecks both resource hashes
 and the original receipt before enabling slicing. Selecting the default
 profile explicitly retains the older Cura feature paths. The new
-explicit options are qualified for one unpainted model per plate without
-modifiers or added supports. No printer submission or hardware
+explicit options are qualified for up to two unpainted models per plate
+without modifiers or added supports. On a two-model plate, the native
+worker audits T0 outer walls against each named prepared model and verifies
+that the generated skirt stays inside the signed printable area. Both
+nozzles have independent width, spacing and position witnesses on each
+body through the authenticated worker and private Library. No printer submission or hardware
 qualification is granted.

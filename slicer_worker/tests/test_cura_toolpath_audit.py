@@ -3,7 +3,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
+from slicer_worker.cura_placed_plate import CuraPlate, CuraPlacementError
+from slicer_worker.cura_toolpath_audit import audit_cura_prepared_nozzle, inspect_cura_gcode_tools
 from slicer_worker.runner import WorkerError
 
 
@@ -56,6 +57,23 @@ class CuraToolpathAuditTests(unittest.TestCase):
             (0, (0., 0.), (10., 0.), .4, b"SKIN", .3),
             (0, (11., 0.), (11., 2.), .7, b"FILL", .15),
         ])
+
+    def test_signed_nozzle_audits_each_named_body_and_the_skirt(self):
+        plate = CuraPlate(50, 50, 50, False, ((0, 0, 50, 3),))
+        boxes = ((7, 7, 16, 16), (20, 20, 29, 29))
+        raw = (b"G90\nM83\n;TYPE:SKIRT\nG0 X5 Y5\nG1 X35 E1\nG1 Y35 E1\nG1 X5 E1\n"
+               b";MESH:input\n;TYPE:WALL-OUTER\nG0 X8 Y8\nG1 X15 E1\nG1 Y15 E1\nG1 X8 E1\n"
+               b";MESH:model_1\n;TYPE:WALL-OUTER\nG0 X21 Y21\nG1 X28 E1\nG1 Y28 E1\nG1 X21 E1\n")
+        self.file.write_bytes(raw)
+        self.assertEqual(audit_cura_prepared_nozzle(self.file, plate, .6, boxes), [3, 3])
+        for invalid in (raw.replace(b";MESH:model_1", b";MESH:input"),
+                        raw.replace(b"G0 X21 Y21", b"G0 X18 Y21"),
+                        raw.replace(b"G0 X5 Y5", b"G0 X0 Y5"),
+                        raw.replace(b"G0 X5 Y5", b"G0 X5 Y3.1"),
+                        raw[:raw.index(b";MESH:model_1")]):
+            with self.subTest(invalid=invalid), self.assertRaises(CuraPlacementError):
+                self.file.write_bytes(invalid)
+                audit_cura_prepared_nozzle(self.file, plate, .6, boxes)
 
     def test_comment_is_not_a_tool_command(self):
         result = self._inspect(

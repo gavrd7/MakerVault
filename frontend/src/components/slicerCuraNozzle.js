@@ -3,6 +3,7 @@ const SOURCE_KEYS = ["resource", "tool_quality_resource", "sha256", "tool_qualit
 const PROFILE_KEYS = ["version", "machine", "quality", "material"];
 const SHA = /^[a-f0-9]{64}$/;
 
+export const MAX_CURA_NOZZLE_MODELS = 2;
 export const curaNozzleOptionsPath = "/api/printing/slicer/cura-preview/nozzles/";
 
 export function curaNozzleFields(recipe) {

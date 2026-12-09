@@ -6,6 +6,8 @@ runtime instead of a manually selected executable or an arbitrary path.
 from functools import wraps
 from pathlib import Path
 
+from backend.core.slicer_cura_preview_contract import MAX_CURA_NOZZLE_MODELS
+
 from .cura_version_store import read_qualified_cura_version, read_worker_cura_version
 from .cura_acceptance import run_staged_acceptance
 from .cura_runtime_lock import cura_runtime_lease
@@ -60,7 +62,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     nozzle_witness = variant_path is not None or variant_quality_path is not None
     if _prepared_nozzle is True and (
             not nozzle_witness or _preview_receipt is None or not isinstance(_placed_models, tuple)
-            or len(_placed_models) != 1 or extruder_count != 1 or _placed_tools is not None
+            or not 1 <= len(_placed_models) <= MAX_CURA_NOZZLE_MODELS or extruder_count != 1 or _placed_tools is not None
             or adhesion is not None or supports is not None):
         raise WorkerError("Cura nozzle preview needs a receipt-bound, unedited single-tool plate.")
     if nozzle_witness and ((adhesion is not None and adhesion not in ("skirt", "brim", "none"))
@@ -72,7 +74,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                adaptive_variation, prime_tower, prime_tower_xy, _placed_tower,
                                _placed_infill, _placed_brush, _placed_model_brushes,
                            )) or _placed_cutters or _placed_colour or extra_models):
-        raise WorkerError("The Cura nozzle witness supports only an unedited one-model fixture.")
+        raise WorkerError("The Cura nozzle witness supports only unedited geometry.")
     profile_binding = None
     if quality_path is not None or material_paths is not None or nozzle_witness:
         from .cura_profile_binding import bind_signed_cura_profiles
@@ -256,7 +258,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         trailing = []
         for index, raw in enumerate(_placed_models):
             transformed, faces = native_placed_stl(
-                plate, raw, remaining_faces=remaining, xy_bounds=bounds if dual or model_brushes else None,
+                plate, raw, remaining_faces=remaining, xy_bounds=bounds if dual or model_brushes or _prepared_nozzle is True else None,
                 xyz_bounds=model_xyz if has_volumes else None,
             )
             remaining -= faces
@@ -352,10 +354,10 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         raise WorkerError("Installed Cura candidate did not complete normally.")
     evidence = {"brush_modes": brush_mode.split("+")} if brush_mode else {}
     if _prepared_nozzle is True:
-        from .cura_toolpath_audit import audit_cura_prepared_skirt
+        from .cura_toolpath_audit import audit_cura_prepared_nozzle
 
-        evidence["nozzle_skirt_moves"] = audit_cura_prepared_skirt(
-            Path(scratch_root) / "output.gcode", plate, profile_binding.tools[0]["skirt_brim_line_width"],
+        evidence["nozzle_model_wall_moves"] = audit_cura_prepared_nozzle(
+            Path(scratch_root) / "output.gcode", plate, profile_binding.tools[0]["skirt_brim_line_width"], bounds,
         )
     if colour_pair:
         from .cura_toolpath_audit import audit_cura_multi_model_colour_walls

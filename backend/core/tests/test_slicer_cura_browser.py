@@ -77,7 +77,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
         self.round_trip(mobile=False, nozzle=.4)
 
     def test_mobile_signed_nozzle(self):
-        self.round_trip(mobile=True, nozzle=.6)
+        self.round_trip(mobile=True, nozzle=.6, nozzle_pair=True)
 
     def test_desktop_batch(self):
         self.round_trip(mobile=False, batch=True)
@@ -95,7 +95,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
         self.round_trip(mobile=False, painted=3)
 
     @patch.dict(os.environ, ENABLE)
-    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None):
+    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None, nozzle_pair=False):
         with TemporaryDirectory(prefix="mv-cura-browser-media-") as media, override_settings(MEDIA_ROOT=media, MEDIA_URL="/media/"):
             User = get_user_model()
             owner = User.objects.create_superuser(username="live-cura-owner")
@@ -127,7 +127,8 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 for x in ((-45, 0, 45) if painted == 3 else (-45, 45))
             ]
             if nozzle is not None:
-                parts = [dict(parts[0], x_mm=38, y_mm=-34, rotation_deg=0)]
+                positions = ((-44, -25), (47, 31)) if nozzle_pair else ((38, -34),)
+                parts = [dict(parts[i], x_mm=x, y_mm=y, rotation_deg=0) for i, (x, y) in enumerate(positions)]
             intent = {}
             if painted:
                 left = {0: (4, 5, 10, 11), 1: (6, 7, 8, 9)}
@@ -267,12 +268,14 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                     self.assertIn(b";MESH:model_1", downloaded)
                 else:
                     from scripts.check_cura_prepared_nozzle import _native_witness
-                    self.assertNotIn(b";MESH:model_1", downloaded)
+                    self.assertEqual(b";MESH:model_1" in downloaded, nozzle_pair)
                     self.assertEqual(job.settings["cura_offline"]["selection"], recipe)
                     self.assertEqual(persisted.settings["cura_offline"]["selection"], recipe)
                     self.assertEqual(job.output_asset.metadata["cura_nozzle"]["diameter_mm"], nozzle)
                     self.assertEqual(job.output_asset.metadata["cura_nozzle"], persisted.settings["cura_offline"]["nozzle"])
-                    _native_witness(downloaded, nozzle, (155.5, 83.5))
+                    for part in parts:
+                        _native_witness(downloaded, nozzle, (117.5 + part["x_mm"], 117.5 + part["y_mm"]),
+                                        pair=nozzle_pair)
                 if native_output is None:
                     self.assertTrue(downloaded.lstrip().startswith(b"; thumbnail begin"))
                     prefix = downloaded[:downloaded.index(b";FLAVOR:Marlin")]

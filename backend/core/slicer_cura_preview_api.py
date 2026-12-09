@@ -19,7 +19,7 @@ from .slicer_cura_preview_contract import (
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
     PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, infill_brush_qualified, preview_machine, preview_selection, preview_tower_position,
-    MAX_NOZZLE_OPTIONS, NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS,
+    MAX_CURA_NOZZLE_MODELS, MAX_NOZZLE_OPTIONS, NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS,
     preview_nozzle_provenance, preview_nozzle_recipe, preview_nozzle_selection,
 )
 from .slicer_engine_installer_client import installer_request
@@ -483,8 +483,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     nozzle = "variant_path" in selection or "variant_quality_path" in selection
     if nozzle:
         selection = preview_nozzle_recipe(selection)
-        if not placed or len(raw) != 1 or cutters or infill is not None or brush is not None:
-            raise ValueError("Choose one unedited model for the signed Cura nozzle recipe.")
+        if not placed or not 1 <= len(raw) <= MAX_CURA_NOZZLE_MODELS or cutters or infill is not None or brush is not None:
+            raise ValueError("Choose up to two unedited models for the signed Cura nozzle recipe.")
         preview_nozzle_provenance(selection, expected_nozzle)
     elif expected_nozzle is not None:
         raise ValueError("Missing signed Cura nozzle recipe.")
@@ -600,6 +600,12 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     preview = generated_preview(gcode.decode("utf-8", errors="strict"))
     if nozzle:
         preview["cura_nozzle"] = data["nozzle"]
+        if len(raw) > 1:
+            walls = data.get("nozzle_model_wall_moves")
+            if (not isinstance(walls, list) or len(walls) != len(raw) or any(
+                    type(count) is not int or not 3 <= count <= MAX_GCODE_BYTES for count in walls)):
+                raise ValueError("Cura did not confirm wall deposition on every prepared nozzle model.")
+            preview["cura_nozzle_model_wall_moves"] = walls
     if cutters:
         count = data.get("negative_cutter_count")
         if type(count) is not int or count != len(cutters):
@@ -762,8 +768,9 @@ def cura_slice_preview(request):
         nozzle = "variant_path" in values
         if nozzle:
             if (not isinstance(values["source_receipt"], str) or not SHA256.fullmatch(values["source_receipt"])
-                    or not isinstance(values["plate_objects"], list) or len(values["plate_objects"]) != 1):
-                raise ValueError("The signed Cura nozzle preview requires one prepared model and its exact source.")
+                    or not isinstance(values["plate_objects"], list)
+                    or not 1 <= len(values["plate_objects"]) <= MAX_CURA_NOZZLE_MODELS):
+                raise ValueError("The signed Cura nozzle preview requires up to two prepared models and its exact source.")
             selection = preview_nozzle_recipe({key: values[key] for key in NOZZLE_RECIPE_FIELDS})
         asset_id = uuid.UUID(values["asset_id"]) if "asset_id" in values else None
         colour = "material_2" in values and "brush" in values

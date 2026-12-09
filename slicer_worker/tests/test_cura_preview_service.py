@@ -147,7 +147,7 @@ class CuraPreviewTransportTests(unittest.TestCase):
         self.assertEqual(selection["variant_quality_path"], wire["variant_quality_path"])
         for bad in ({"scope": preview.PLACED_SCOPE}, {"supports": False}, {"material_2": wire["material"]},
                     {"variant_path": "variants/./unsafe.inst.cfg"}, {"variant_quality_path": None},
-                    {"models": [WIRE["model"], WIRE["model"]]}, {"variant_quality_path": "quality/" + "a" * 241}):
+                    {"models": [WIRE["model"]] * 3}, {"variant_quality_path": "quality/" + "a" * 241}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 preview._decode(json.dumps(wire | bad).encode(), 2 * len(STL))
 
