@@ -39,7 +39,7 @@ _PROCESS = {
 }
 
 
-# An operator-only native witness, not a manufactured printer compatibility
+# A native qualification table, not a manufactured printer compatibility
 # list. Keep the exact resource identities together until the broader Cura
 # quality/variant/material stack and precedence are independently qualified.
 _NOZZLE_WITNESS = {
@@ -56,6 +56,15 @@ _NOZZLE_WITNESS = {
         "materials/generic_pla_175.xml.fdm_material",
     ),
 }
+
+
+def qualified_cura_nozzle_selectors(version, machine, quality_path, material_path):
+    """Enumerate only recipes with measured native evidence; caller must still bind signed bytes."""
+    return tuple(
+        (variant, tool_quality)
+        for (release, printer, _), (variant, quality, tool_quality, material) in _NOZZLE_WITNESS.items()
+        if (release, printer, quality, material) == (version, machine, quality_path, material_path)
+    )
 
 
 @dataclass(frozen=True)

@@ -6,7 +6,7 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
   const empty = {tools: {}, autoSupports: false, swatches: {}, tower: null};
   if (!saved?.selection || !/^[a-f0-9]{64}$/.test(saved.receipt || "") ||
       saved.receipt !== recipe.sourceReceipt ||
-      !["version", "machine", "quality", "material", "material_2"]
+      !["version", "machine", "quality", "material", "material_2", "variant_path", "variant_quality_path"]
         .every(key => recipe[key] === saved.selection[key])) return empty;
 
   const instances = saved.instances || [];
@@ -57,6 +57,12 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
 export function resumeCuraDraftRecipe(saved, result) {
   const selection = saved?.selection;
   const {bed} = result || {};
+  // The placement response authenticates the bed, not a saved nozzle pair.
+  // Until Workbench carries verified nozzle recipes, refuse to turn a
+  // signed nozzle draft into an implicit default-nozzle slice.
+  if (selection && ("variant_path" in selection || "variant_quality_path" in selection)) {
+    throw new Error("This draft needs its exact signed Cura nozzle profile. Your edits are intact.");
+  }
   if (!selection || !/^[a-f0-9]{64}$/.test(saved.receipt || "") ||
       result?.engine !== "cura" || result.preview_only !== true ||
       result.version !== selection.version || result.machine !== selection.machine ||

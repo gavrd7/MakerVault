@@ -41,6 +41,34 @@ class CuraPreviewApiTests(TestCase):
         payload.update(changes)
         return self.client.post(self.endpoint, payload, content_type="application/json")
 
+    @patch("core.slicer_cura_preview_api.installer_request")
+    def test_nozzle_listing_is_opt_in_bounded_and_checks_installer_identity(self, installer):
+        url = "/api/printing/slicer/cura-preview/nozzles/"
+        recipe = dict(SELECTION)
+        payload = dict(recipe, source_receipt="a" * 64)
+        option = {"variant_path": "variants/vendor/nozzle.inst.cfg", "variant_quality_path": "quality/tool.inst.cfg"}
+        option["nozzle"] = {"resource": option["variant_path"], "sha256": "b" * 64, "diameter_mm": .6,
+                            "tool_quality_resource": option["variant_quality_path"], "tool_quality_sha256": "c" * 64}
+        good = {"engine": "cura", "status": "preview_only", "selection": recipe,
+                "source_receipt_sha256": "a" * 64, "options": [option]}
+        installer.return_value = good
+        self.client.force_login(self.admin)
+        with patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1", "MAKERVAULT_CURA_OFFLINE_JOBS": "0"}):
+            self.assertEqual(self.client.post(url, payload, content_type="application/json").status_code, 404)
+        installer.assert_not_called()
+        with patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1", "MAKERVAULT_CURA_OFFLINE_JOBS": "1"}):
+            for bad in (dict(payload, source_receipt="bad"), dict(payload, nozzle_mm=.6)):
+                self.assertEqual(self.client.post(url, bad, content_type="application/json").status_code, 400)
+            installer.assert_not_called()
+            response = self.client.post(url, payload, content_type="application/json")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response["Cache-Control"], "no-store")
+            self.assertEqual(response.json()["nozzle_options"], [option])
+            for bad in ({"source_receipt_sha256": "d" * 64}, {"selection": {}}, {"options": [option] * 2},
+                        {"options": [dict(option, nozzle=dict(option["nozzle"], sha256=None))]}):
+                installer.return_value = good | bad
+                self.assertEqual(self.client.post(url, payload, content_type="application/json").status_code, 422)
+
     @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1"})
     @patch("core.slicer_cura_preview_api._preview_on_worker")
     def test_user_and_asset_ownership_are_checked_before_execution(self, worker):

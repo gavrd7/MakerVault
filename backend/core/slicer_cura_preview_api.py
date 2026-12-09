@@ -19,7 +19,8 @@ from .slicer_cura_preview_contract import (
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
     PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, infill_brush_qualified, preview_machine, preview_selection, preview_tower_position,
-    preview_nozzle_provenance, preview_nozzle_recipe,
+    MAX_NOZZLE_OPTIONS, NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS,
+    preview_nozzle_provenance, preview_nozzle_recipe, preview_nozzle_selection,
 )
 from .slicer_engine_installer_client import installer_request
 from .slicer_execution import _read_owned_file, approved_worker_image
@@ -684,6 +685,54 @@ def cura_preview_placement(request):
 
 @login_required
 @require_POST
+def cura_preview_nozzle_options(request):
+    """Advertise only signed and natively verified options for the selected receipt."""
+    from .slicer_cura_jobs import cura_jobs_enabled
+
+    if not request.user.is_superuser:
+        return JsonResponse({"error": "Administrator access required."}, status=403)
+    if not cura_jobs_enabled():
+        return JsonResponse({"error": "Cura nozzle selection is not enabled."}, status=404)
+    try:
+        if request.content_type != "application/json" or len(request.body) > 2048:
+            raise ValueError("Invalid Cura nozzle option request.")
+        value = json.loads(request.body)
+        if (not isinstance(value, dict) or set(value) != NOZZLE_PROFILE_FIELDS | {"source_receipt"}
+                or not isinstance(value["source_receipt"], str) or not SHA256.fullmatch(value["source_receipt"])):
+            raise ValueError("Choose exact signed Cura profiles and their source.")
+        recipe = preview_selection(*(value[key] for key in ("version", "machine", "quality", "material")))
+        receipt = value["source_receipt"]
+    except (ValueError, TypeError, RecursionError):
+        return JsonResponse({"error": "Choose exact signed Cura profiles and their source."}, status=400)
+    try:
+        reply = installer_request("POST", "/cura-profiles",
+                                  {"action": "nozzle-options", "engine": "cura", "receipt": receipt, **recipe})
+        choices = reply.get("options")
+        if (reply.get("engine") != "cura" or reply.get("status") != "preview_only"
+                or reply.get("selection") != recipe or reply.get("source_receipt_sha256") != receipt
+                or not isinstance(choices, list) or len(choices) > MAX_NOZZLE_OPTIONS):
+            raise ValueError("Invalid installed Cura nozzle options.")
+        seen = set()
+        for choice in choices:
+            if not isinstance(choice, dict) or set(choice) != {"variant_path", "variant_quality_path", "nozzle"}:
+                raise ValueError("Invalid installed Cura nozzle option.")
+            selection = preview_nozzle_selection(choice["variant_path"], choice["variant_quality_path"])
+            preview_nozzle_provenance(selection, choice["nozzle"])
+            if choice["variant_path"] in seen:
+                raise ValueError("Duplicate installed Cura nozzle option.")
+            seen.add(choice["variant_path"])
+    except (ValueError, OSError, TypeError, RecursionError):
+        response = JsonResponse({"error": "Could not verify nozzle options for the selected Cura source. "
+                                           "Check the installed version and choose the profiles again."}, status=422)
+    else:
+        response = JsonResponse({"engine": "cura", "preview_only": True, "source_receipt": receipt,
+                                 "selection": recipe, "nozzle_options": choices})
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+@login_required
+@require_POST
 def cura_slice_preview(request):
     if not request.user.is_superuser:
         return JsonResponse({"error": "Administrator access required."}, status=403)
@@ -695,6 +744,7 @@ def cura_slice_preview(request):
         values = json.loads(request.body)
         fields = {"version", "machine", "quality", "material"}
         if not isinstance(values, dict) or set(values) not in (
+                NOZZLE_RECIPE_FIELDS | {"plate_objects", "source_receipt"},
                 fields | {"asset_id"}, fields | {"plate_objects"},
                 fields | {"plate_objects", "negative_volumes", "infill_volume"},
                 fields | {"plate_objects", "negative_volumes"},
@@ -709,13 +759,20 @@ def cura_slice_preview(request):
                 fields | {"plate_objects", "material_2", "tool_assignments"},
                 fields | {"plate_objects", "material_2", "tool_assignments", "prime_tower"}):
             raise ValueError("Invalid Cura preview input.")
+        nozzle = "variant_path" in values
+        if nozzle:
+            if (not isinstance(values["source_receipt"], str) or not SHA256.fullmatch(values["source_receipt"])
+                    or not isinstance(values["plate_objects"], list) or len(values["plate_objects"]) != 1):
+                raise ValueError("The signed Cura nozzle preview requires one prepared model and its exact source.")
+            selection = preview_nozzle_recipe({key: values[key] for key in NOZZLE_RECIPE_FIELDS})
         asset_id = uuid.UUID(values["asset_id"]) if "asset_id" in values else None
         colour = "material_2" in values and "brush" in values
         dual = "material_2" in values and not colour
         if (dual or colour) and values["material_2"] is None:
             raise ValueError("Choose a second signed Cura material.")
-        selection = preview_selection(*(values[key] for key in ("version", "machine", "quality", "material")),
-                                      material_2=values.get("material_2"))
+        if not nozzle:
+            selection = preview_selection(*(values[key] for key in ("version", "machine", "quality", "material")),
+                                          material_2=values.get("material_2"))
     except (ValueError, TypeError, AttributeError, RecursionError):
         return JsonResponse({"error": "Select a saved STL and exact official Cura profiles."}, status=400)
     bed, modifiers, brush = None, {}, None
@@ -725,6 +782,10 @@ def cura_slice_preview(request):
             try:
                 if bed.get("tools", 1) != (2 if dual or colour else 1):
                     raise ValueError("Choose the material count supported by the signed Cura configuration.")
+                if nozzle:
+                    if receipt != values["source_receipt"]:
+                        raise ValueError("The signed Cura source changed. Choose the version and profiles again.")
+                    modifiers["expected_nozzle"] = _approved_nozzle(selection, receipt)
                 if dual:
                     selection["tools"] = _ordered_tool_assignments(
                         values["plate_objects"], values["tool_assignments"], require_both="prime_tower" in values,
@@ -792,6 +853,7 @@ def cura_slice_preview(request):
     # Only a read-only visualisation leaves the app. Do not create FileAsset,
     # SliceJob or Library records and do not return a printable G-code file.
     response = JsonResponse({"preview_only": True, "engine": "cura", "preview": preview,
-                             **({"bed": bed} if bed is not None else {})})
+                             **({"bed": bed} if bed is not None else {}),
+                             **({"source_receipt": receipt} if nozzle else {})})
     response["Cache-Control"] = "no-store"
     return response

@@ -1,6 +1,9 @@
 """Portable Cura Workbench annotations, never executable configuration."""
 
-from .slicer_cura_preview_contract import SHA256, preview_selection, preview_tower_position
+from .slicer_cura_preview_contract import (
+    NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS, SHA256,
+    preview_nozzle_recipe, preview_selection, preview_tower_position,
+)
 
 
 def project_bed_size(value):
@@ -20,15 +23,16 @@ def project_recipe(value, plates):
     if not isinstance(value, dict) or set(value) != fields:
         raise ValueError("Invalid Cura project recipe.")
     receipt, selection = value["receipt"], value["selection"]
-    required = {"version", "machine", "quality", "material"}
+    required = NOZZLE_PROFILE_FIELDS
     if (not isinstance(receipt, str) or not SHA256.fullmatch(receipt)
             or not isinstance(selection, dict)
-            or set(selection) not in (required, required | {"material_2"})
+            or set(selection) not in (required, required | {"material_2"}, NOZZLE_RECIPE_FIELDS)
             or ("material_2" in selection and selection["material_2"] is None)):
         raise ValueError("Invalid Cura project source.")
-    selection = preview_selection(selection["version"], selection["machine"],
-                                  selection["quality"], selection["material"],
-                                  material_2=selection.get("material_2"))
+    selection = (preview_nozzle_recipe(selection) if "variant_path" in selection else
+                 preview_selection(selection["version"], selection["machine"],
+                                   selection["quality"], selection["material"],
+                                   material_2=selection.get("material_2")))
     models = {plate["id"]: {row["instance_id"]: row for row in plate["objects"]}
               for plate in plates}
     all_ids = [instance for model_ids in models.values() for instance in model_ids]

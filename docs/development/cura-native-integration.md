@@ -1355,5 +1355,22 @@ Both signed Ender-3 nozzle jobs completed and reopened by their owner even
 without a live installer connection, keeping the actual native paths at
 their requested position. A model that fit but generated an unsafe skirt
 failed without an output. Changed recipes, ownership violations and runtime
-leases do not trigger fallback. The normal Workbench selector is not yet
-enabled; no printer submission or hardware qualification is granted.
+leases do not trigger fallback.
+
+Workbench can request candidate nozzle options with a POST to
+`/api/printing/slicer/cura-preview/nozzles/` using the selected version,
+machine, quality, material and source receipt. The installer advertises
+only recipes in the native qualification table that it can still bind
+to the exact signed files. An unmatched stack returns an empty list;
+a stale receipt or an unverifiable signed resource fails closed.
+The prepared preview POST accepts that same source receipt and the two
+option selectors on exactly one owned, unedited model. It returns a
+visualisation and the verified nozzle identity, never G-code or a job.
+Both options have also been exercised via this authenticated application
+route against the signed runtime.
+
+Portable projects preserve both signed selector paths as advisory data.
+Placement-only draft resume does not authenticate them and must not
+silently substitute the legacy nozzle. The browser's normal selector
+and signed draft revalidation are the next gate, and are not yet enabled.
+No printer submission or hardware qualification is granted.

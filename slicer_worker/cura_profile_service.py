@@ -95,6 +95,49 @@ def _index_machine(runtime, manifest, machine_id, parsed, resolved):
     return result
 
 
+def _read_installed_nozzle_recipes(root, payload):
+    from backend.core.slicer_cura_preview_contract import (
+        MAX_NOZZLE_OPTIONS, NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS, SHA256,
+        preview_nozzle_provenance, preview_nozzle_recipe, preview_selection,
+    )
+    from .cura_profile_binding import bind_signed_cura_profiles, qualified_cura_nozzle_selectors
+    from .cura_runtime_lock import cura_runtime_lease
+
+    listing = payload["action"] == "nozzle-options"
+    fields = NOZZLE_PROFILE_FIELDS if listing else NOZZLE_RECIPE_FIELDS
+    if (set(payload) != fields | {"action", "engine", "receipt"}
+            or not isinstance(payload["receipt"], str) or not SHA256.fullmatch(payload["receipt"])):
+        raise WorkerError("Invalid Cura installed nozzle selector.")
+    recipe = (preview_selection(*(payload[key] for key in ("version", "machine", "quality", "material")))
+              if listing else preview_nozzle_recipe({key: payload[key] for key in fields}))
+    version = recipe["version"]
+    with cura_runtime_lease(root, version):
+        runtime, report = read_qualified_cura_version(root, version)
+        if report["source_receipt_sha256"] != payload["receipt"] or report["candidate_only"] is not True:
+            raise WorkerError("The installed Cura recipe source has changed.")
+        result = {"engine": "cura", "status": "preview_only", "source_receipt_sha256": payload["receipt"],
+                  "selection": recipe}
+
+        def bind(variant, tool_quality):
+            binding = bind_signed_cura_profiles(
+                runtime, version, recipe["machine"], 1, preserve_placement=True,
+                quality_path=recipe["quality"], material_paths={0: recipe["material"]},
+                variant_path=variant, variant_quality_path=tool_quality,
+            )
+            return preview_nozzle_provenance(
+                {"variant_path": variant, "variant_quality_path": tool_quality}, binding.sources.get("nozzle"),
+            )
+
+        if not listing:
+            return {**result, "nozzle": bind(recipe["variant_path"], recipe["variant_quality_path"])}
+        selectors = qualified_cura_nozzle_selectors(version, recipe["machine"], recipe["quality"], recipe["material"])
+        if len(selectors) > MAX_NOZZLE_OPTIONS:
+            raise WorkerError("Too many qualified Cura nozzle options.")
+        options = [{"variant_path": variant, "variant_quality_path": tool_quality,
+                    "nozzle": bind(variant, tool_quality)} for variant, tool_quality in selectors]
+        return {**result, "options": sorted(options, key=lambda option: option["nozzle"]["diameter_mm"])}
+
+
 def read_installed_cura_profiles(engine_store, payload):
     """Handle bounded preview-only selectors for authenticated installer IPC."""
     if not isinstance(payload, dict) or payload.get("engine") != "cura":
@@ -120,30 +163,8 @@ def read_installed_cura_profiles(engine_store, payload):
         else:
             selection = read_cura_preview_selection(root)
         return {"engine": "cura", "status": "preview_only", "selection": selection}
-    if payload.get("action") == "nozzle-recipe":
-        from backend.core.slicer_cura_preview_contract import (
-            NOZZLE_RECIPE_FIELDS, SHA256, preview_nozzle_provenance, preview_nozzle_recipe,
-        )
-        from .cura_profile_binding import bind_signed_cura_profiles
-        from .cura_runtime_lock import cura_runtime_lease
-
-        if (set(payload) != NOZZLE_RECIPE_FIELDS | {"action", "engine", "receipt"}
-                or not isinstance(payload["receipt"], str) or not SHA256.fullmatch(payload["receipt"])):
-            raise WorkerError("Invalid Cura installed nozzle selector.")
-        recipe = preview_nozzle_recipe({key: payload[key] for key in NOZZLE_RECIPE_FIELDS})
-        version = recipe["version"]
-        with cura_runtime_lease(root, version):
-            runtime, report = read_qualified_cura_version(root, version)
-            if report["source_receipt_sha256"] != payload["receipt"] or report["candidate_only"] is not True:
-                raise WorkerError("The installed Cura recipe source has changed.")
-            binding = bind_signed_cura_profiles(
-                runtime, version, recipe["machine"], 1, preserve_placement=True,
-                quality_path=recipe["quality"], material_paths={0: recipe["material"]},
-                variant_path=recipe["variant_path"], variant_quality_path=recipe["variant_quality_path"],
-            )
-            source = preview_nozzle_provenance(recipe, binding.sources.get("nozzle"))
-            return {"engine": "cura", "status": "preview_only", "source_receipt_sha256": payload["receipt"],
-                    "selection": recipe, "nozzle": source}
+    if payload.get("action") in ("nozzle-recipe", "nozzle-options"):
+        return _read_installed_nozzle_recipes(root, payload)
     if payload.get("action") == "placement":
         from backend.core.slicer_cura_preview_contract import preview_machine
         from .cura_placed_plate import signed_cura_plate

@@ -169,3 +169,12 @@ test("Cura draft resume fails closed after removal, receipt change, or admission
     assert.throws(() => resumeCuraDraftRecipe(saved, candidate), /Your edits are intact/);
   }
 });
+
+test("a signed variant draft cannot resume from bed-only admission and silently select the default nozzle", () => {
+  const signed = {...saved, selection: {...selection, material_2: undefined,
+    variant_path: "variants/vendor/nozzle.inst.cfg", variant_quality_path: "quality/vendor/tool.inst.cfg"}};
+  const placement = {engine: "cura", preview_only: true, version: selection.version,
+    machine: selection.machine, source_receipt: receipt,
+    bed: {tools: 1, size_mm: [235, 235], offline_queue_available: true}};
+  assert.throws(() => resumeCuraDraftRecipe(signed, placement), /exact signed Cura nozzle profile/);
+});

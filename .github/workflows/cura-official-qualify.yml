@@ -374,7 +374,7 @@ jobs:
           timeout --kill-after=15s 240s "$py" -u backend/manage.py test \
             core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_jobs --verbosity 2 \
             2>&1 | tee /tmp/mv-cura/native-cura-nozzle-library-tests.txt
-          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-library-tests.txt
+          grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-nozzle-library-tests.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-library-tests.txt
       - name: Verify signed Cura rounded cutters, seam and infill in private jobs
         if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}

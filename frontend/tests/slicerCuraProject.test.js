@@ -34,3 +34,15 @@ test("reselecting changed receipt or profile doesn't reactivate archived options
       {matched: false, tools: {}, swatches: {}, supports: {}, towers: {}});
   }
 });
+
+test("a Cura archive keeps both exact signed nozzle selectors and cannot match the legacy recipe", () => {
+  const single = {...recipe, bed: {tools: 1}, material_2: undefined,
+    variant_path: "variants/vendor/nozzle.inst.cfg", variant_quality_path: "quality/vendor/tool.inst.cfg"};
+  const saved = captureCuraProjectRecipe(plates, single, options);
+  assert.equal(saved.selection.variant_path, single.variant_path);
+  assert.equal(saved.selection.variant_quality_path, single.variant_quality_path);
+  assert.equal(restoreCuraProjectOptions(saved, single, plates).matched, true);
+  for (const changed of [{variant_path: undefined}, {variant_quality_path: "quality/other.inst.cfg"}]) {
+    assert.equal(restoreCuraProjectOptions(saved, {...single, ...changed}, plates).matched, false);
+  }
+});

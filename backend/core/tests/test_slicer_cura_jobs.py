@@ -287,6 +287,25 @@ class CuraJobTests(TestCase):
         dispatch.assert_not_called()
         placement.assert_not_called()
 
+    @patch("core.slicer_cura_preview_api._approved_nozzle")
+    @patch("core.tasks.execute_slice_job_task.apply_async")
+    def test_cura_archive_keeps_both_advisory_nozzle_selectors_without_install_or_slicing(self, dispatch, approve):
+        recipe = dict(SELECTION, variant_path="variants/vendor/nozzle.inst.cfg",
+                      variant_quality_path="quality/vendor/pla.inst.cfg")
+        item = self.item(self.asset, 12)
+        plates = [{"id": "plate-a", "name": "Shell", "objects": [item], "volumes": []}]
+        exported = self.project_archive(plates, recipe)
+        self.assertEqual(exported.status_code, 200, exported.content[:200])
+        imported = self.import_archive(exported.content)
+        self.assertEqual(imported.status_code, 201, imported.content)
+        self.assertEqual(imported.json()["configuration"]["cura_project"]["selection"], recipe)
+        self.assertEqual(imported.json()["configuration"]["cura_project"]["receipt"], RECEIPT)
+        self.assertEqual(self.project_archive(plates, dict(recipe, variant_quality_path=None)).status_code, 422)
+        self.assertEqual(self.project_archive(plates, dict(recipe, material_2=recipe["material"])).status_code, 422)
+        self.assertFalse(SliceJob.objects.exists())
+        dispatch.assert_not_called()
+        approve.assert_not_called()
+
     @patch("core.tasks.execute_slice_job_task.apply_async")
     def test_cura_archive_rejects_unbound_sidecar_and_invalid_tool_references(self, dispatch):
         model = self.item(self.asset, 0)
@@ -534,6 +553,68 @@ class CuraJobTests(TestCase):
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_queue_and_library_over_authenticated_loopback_http(self):
         self.native_roundtrip(SELECTION)
+
+    @tag("signed_cura_nozzle_jobs")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_nozzle_options_and_transient_preview_share_the_same_installed_recipe(self):
+        from scripts.check_cura_nozzle_variant import QUALITY, MATERIAL, _cube_fixture
+        from scripts.check_cura_prepared_nozzle import _native_witness
+        from slicer_worker.cura_resource_manifest import read_cura_resource_manifest
+        from slicer_worker.cura_version_store import read_qualified_cura_version
+
+        options_url = "/api/printing/slicer/cura-preview/nozzles/"
+        preview_url = "/api/printing/slicer/cura-preview/"
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL)
+        store = Path(os.environ["MAKERVAULT_CURA_TEST_STORE"])
+        runtime, _ = read_qualified_cura_version(store, SELECTION["version"])
+        manifest = read_cura_resource_manifest(runtime, SELECTION["version"])
+        self.raw = _cube_fixture()
+        cube = self.make_asset(self.owner, "preview-nozzle-cube.stl")
+        assets_before = FileAsset.objects.count()
+        with native_transport(recipe) as (receipt, plate, native_output):
+            selection = dict(recipe, source_receipt=receipt)
+            options = self.client.post(options_url, selection, content_type="application/json")
+            self.assertEqual(options.status_code, 200, options.content)
+            self.assertEqual(options["Cache-Control"], "no-store")
+            result = options.json()
+            self.assertEqual((result["source_receipt"], result["selection"]), (receipt, recipe))
+            choices = result["nozzle_options"]
+            self.assertEqual([row["nozzle"]["diameter_mm"] for row in choices], [.4, .6])
+            for override in ({"machine": "creality_ender3v2neo"},
+                             {"material": "materials/generic_petg_175.xml.fdm_material"},
+                             {"quality": SELECTION["quality"]}):
+                mismatched = self.client.post(options_url, selection | override, content_type="application/json")
+                self.assertEqual(mismatched.status_code, 200, mismatched.content)
+                self.assertEqual(mismatched.json()["nozzle_options"], [])
+            stale = self.client.post(options_url, dict(selection, source_receipt="0" * 64),
+                                     content_type="application/json")
+            self.assertEqual(stale.status_code, 422, stale.content)
+            for choice in choices:
+                source = choice["nozzle"]
+                self.assertEqual(source["sha256"], manifest[choice["variant_path"]])
+                self.assertEqual(source["tool_quality_sha256"], manifest[choice["variant_quality_path"]])
+                request = {**selection, **{k: v for k, v in choice.items() if k != "nozzle"},
+                           "plate_objects": [dict(self.item(cube, 38), y_mm=-34)]}
+                result = self.client.post(preview_url, request, content_type="application/json")
+                self.assertEqual(result.status_code, 200, result.content[:400])
+                self.assertEqual(result["Cache-Control"], "no-store")
+                self.assertEqual(result.json()["source_receipt"], receipt)
+                self.assertEqual(result.json()["preview"]["cura_nozzle"], source)
+                self.assertNotIn("gcode", result.json())
+                evidence = _native_witness(native_output[-1], source["diameter_mm"],
+                                           (plate.width / 2 + 38, plate.depth / 2 - 34))
+                print(f"Signed Cura Workbench preview {source['diameter_mm']:g} kept {evidence['wall_bounds_mm']}.")
+            for bad, expected in (
+                (dict(request, source_receipt="0" * 64), 422),
+                (dict(request, plate_objects=[self.item(self.other_asset, 0)]), 422),
+                (dict(request, plate_objects=[self.item(cube, 0), self.item(cube, 32)]), 400),
+                (dict(request, brush={"mode": "seam", "auto_supports": False}), 400),
+            ):
+                self.assertEqual(self.client.post(preview_url, bad, content_type="application/json").status_code,
+                                 expected)
+            self.assertEqual(len(native_output), 2)
+        self.assertEqual(FileAsset.objects.count(), assets_before)
+        self.assertFalse(SliceJob.objects.exists())
 
     @tag("signed_cura_nozzle_jobs")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")

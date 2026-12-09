@@ -1,6 +1,6 @@
 import {curaPaintedSwatches, curaSwatchKey} from "./slicerCuraColour.js";
 
-const SELECTION_KEYS = ["version", "machine", "quality", "material", "material_2"];
+const SELECTION_KEYS = ["version", "machine", "quality", "material", "material_2", "variant_path", "variant_quality_path"];
 const isTool = value => value === 0 || value === 1;
 
 // Plate options live in a non-executable archive manifest, not in a SliceJob.
