@@ -95,6 +95,10 @@ class CuraLiveBrowserTests(LiveServerTestCase):
     def test_desktop_signed_nozzle_seam_adhesion(self):
         self.round_trip(mobile=False, nozzle=.4, nozzle_seam=True, model_adhesion="brim")
 
+    def test_mobile_signed_infill_pattern(self):
+        self.round_trip(mobile=True, nozzle=.4,
+                        plate_controls={"adhesion": "none", "auto_supports": False, "sparse_infill_pattern": "grid"})
+
     def test_mobile_signed_seam_position(self):
         self.round_trip(mobile=True, nozzle=.4,
                         plate_controls={"adhesion": "none", "auto_supports": False, "seam_position": "rear"})
@@ -179,7 +183,12 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             floor_support = (plate_controls or {}).get("support_placement") == "buildplate"
             seam_position = (plate_controls or {}).get("seam_position")
             ironing = (plate_controls or {}).get("ironing_type")
-            if seam_position:
+            infill_pattern = (plate_controls or {}).get("sparse_infill_pattern")
+            if infill_pattern:
+                from scripts.check_cura_nozzle_plate_controls import infill_pattern_fixture
+
+                raw, name = infill_pattern_fixture(), "native-infill-pattern.stl"
+            elif seam_position:
                 from scripts.check_cura_nozzle_plate_controls import seam_position_fixture
 
                 raw, name = seam_position_fixture(), "native-seam-cylinder.stl"
@@ -256,7 +265,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             self.assertEqual(media_path.status_code, 200)
             self.assertEqual(b"".join(media_path.streaming_content), raw)
             scenario = "mobile" if mobile else "desktop"
-            if seam_position:
+            if infill_pattern:
+                scenario += "-infill-pattern"
+            elif seam_position:
                 scenario += "-seam-position"
             elif ironing:
                 scenario += "-ironing"
@@ -458,6 +469,16 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         walls = _walls(segments)
                         self.assertGreater(sum(a[0] > 117.5 and b[0] > 117.5 for _, _, a, b in walls),
                                            sum(a[0] < 117.5 and b[0] < 117.5 for _, _, a, b in walls))
+                    elif infill_pattern:
+                        from scripts.check_cura_nozzle_plate_controls import infill_pattern_paths
+
+                        self.assertEqual(job.settings["cura_offline"]["plate_controls"], plate_controls)
+                        self.assertEqual(persisted.settings["cura_offline"]["plate_controls"], plate_controls)
+                        self.assertEqual(job.output_asset.metadata["cura_plate_controls"], plate_controls)
+                        fill, directions, walls = infill_pattern_paths(downloaded)
+                        self.assertGreater(len(fill), 14)
+                        self.assertEqual(len(directions["right", 4.]), 2)
+                        self.assertTrue(walls)
                     elif seam_position:
                         from scripts.check_cura_nozzle_plate_controls import seam_position_paths
 

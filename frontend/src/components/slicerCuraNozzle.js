@@ -4,6 +4,13 @@ const PROFILE_KEYS = ["version", "machine", "quality", "material"];
 const SHA = /^[a-f0-9]{64}$/;
 
 export const MAX_CURA_NOZZLE_MODELS = 2;
+export const CURA_SPARSE_INFILL_PATTERNS = Object.freeze({
+  lines: "Lines", grid: "Grid", triangles: "Triangles", cubic: "Cubic", trihexagon: "Tri-Hexagon",
+  gyroid: "Gyroid", zigzag: "Zig Zag", concentric: "Concentric", cubicsubdiv: "Cubic Subdivision",
+  quarter_cubic: "Quarter Cubic", lightning: "Lightning", honeycomb: "Honeycomb",
+});
+export const isCuraSparseInfillPattern = value =>
+  typeof value === "string" && Object.hasOwn(CURA_SPARSE_INFILL_PATTERNS, value);
 export const curaNozzleOptionsPath = "/api/printing/slicer/cura-preview/nozzles/";
 
 export function curaNozzleFields(recipe) {

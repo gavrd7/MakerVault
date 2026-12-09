@@ -90,7 +90,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         raise WorkerError("Cura nozzle preview needs a receipt-bound, unedited single-tool plate.")
     support_structure = "normal"
     support_placement = "everywhere"
-    ironing_type = seam_position = None
+    ironing_type = seam_position = sparse_infill_pattern = None
     if _nozzle_plate_controls is not None:
         if (_prepared_nozzle is not True or _placed_brush is not None or _placed_model_brushes is not None
                 or not isinstance(_placed_models, tuple)):
@@ -104,6 +104,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         support_placement = controls.get("support_placement", "everywhere")
         ironing_type = controls.get("ironing_type")
         seam_position = controls.get("seam_position")
+        sparse_infill_pattern = controls.get("sparse_infill_pattern")
     if _prepared_nozzle_brush is not None and (
             _prepared_nozzle is not True or _prepared_nozzle_brush not in NOZZLE_BRUSH_SCOPES
             or _placed_brush is None or len(_placed_models) != 1):
@@ -136,6 +137,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             preserve_placement=_placed_models is not None,
             **({"_tree_supports": True} if support_structure == "tree" else {}),
             **({"_buildplate_supports": True} if support_placement == "buildplate" else {}),
+            **({"_sparse_infill_pattern": sparse_infill_pattern} if sparse_infill_pattern is not None else {}),
             **({"_seam_position": seam_position} if seam_position is not None else {}),
             **({"_ironing_type": ironing_type} if ironing_type is not None else {}),
             **({"_raft_adhesion": True} if adhesion == "raft" and nozzle_witness else {}),
@@ -359,7 +361,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 mesh_settings[name] = {"wall_line_count": _object_walls[index]}
             if _object_infill is not None and _object_infill[index] is not None:
                 from .cura_profile_binding import nozzle_density_settings
-                derived = nozzle_density_settings(profile_binding.tools[0]["infill_line_width"], _object_infill[index])
+                derived = nozzle_density_settings(profile_binding.tools[0]["infill_line_width"],
+                                                  _object_infill[index], sparse_infill_pattern)
                 mesh_settings.setdefault(name, {}).update(derived)
             if _object_support is not None and _object_support[index] is not None:
                 mesh_settings.setdefault(name, {})["support_enable"] = _object_support[index]
@@ -436,6 +439,10 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                     output.write(payload)
         extra_models = tuple(trailing)
         bound_options["_preserve_placement"] = True
+    if sparse_infill_pattern is not None and not plate.object_wall_qualified:
+        from .cura_profile_binding import CuraInfillPatternProfileError
+
+        raise CuraInfillPatternProfileError("This signed Cura plate has no sparse infill pattern qualification.")
     if seam_position is not None:
         from .cura_profile_binding import CuraSeamProfileError
 
@@ -525,6 +532,13 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     if _nozzle_plate_controls is not None:
         settings = report["controls"]
         tool_settings = report["tool_settings"].get(0, {})
+        if sparse_infill_pattern is not None:
+            expected = profile_binding.tools[0]
+            for scope in (settings, tool_settings):
+                if (scope.get("infill_pattern") != sparse_infill_pattern
+                        or any(scope.get(key) != expected[key] for key in ("infill_angles", "infill_line_distance",
+                                                                         "infill_sparse_density"))):
+                    raise WorkerError("Cura did not use the requested native sparse infill pattern.")
         if seam_position is not None:
             from .cura_profile_binding import _NOZZLE_SEAM_TYPES
 

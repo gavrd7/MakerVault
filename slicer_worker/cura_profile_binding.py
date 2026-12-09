@@ -218,14 +218,31 @@ _NOZZLE_SURFACE_ALIASES = {
 }
 
 
-def nozzle_density_settings(width, density):
-    # Mirroring the exact signed cubic/lines expression checked below.
-    pattern = "lines" if density > 50 else "cubic"
-    spacing = 0 if density == 0 else width * 100 / density * (1 if pattern == "lines" else 3)
+_NOZZLE_INFILL_ANGLES = "[0, 90] if infill_pattern == 'octagon' else [0, 60, 120] if infill_pattern == 'honeycomb' else [0] if infill_pattern == 'gyroid' else [ ]"
+
+
+class CuraInfillPatternProfileError(WorkerError):
+    """The signed setting stack does not establish this native infill pattern."""
+
+
+def nozzle_density_settings(width, density, pattern=None):
+    from backend.core.slicer_cura_preview_contract import CURA_SPARSE_INFILL_PATTERNS
+
+    # Exact bounded cases of the signed spacing law, never evaluate expressions.
+    if pattern is None:
+        pattern = "lines" if density > 50 else "cubic"
+    if pattern not in CURA_SPARSE_INFILL_PATTERNS:
+        raise CuraInfillPatternProfileError("Unsupported Cura sparse infill pattern.")
+    multiplier = (3 if pattern in ("cubic", "triangles", "trihexagon", "cubicsubdiv")
+                  else 2 if pattern in ("grid", "quarter_cubic")
+                  else 1.6 if pattern == "lightning"
+                  else (4 / 3) - (1 / 3) * (density / 100.0) if pattern == "honeycomb"
+                  else 1)
+    spacing = 0 if density == 0 else width * 100 / density * multiplier
     return {"infill_pattern": pattern, "infill_sparse_density": density, "infill_line_distance": spacing}
 
 
-def _nozzle_surface_settings(definitions, train, quality, diameter):
+def _nozzle_surface_settings(definitions, train, quality, diameter, pattern=None):
     derived = _effective_properties(
         definitions, train, (*_NOZZLE_SURFACE_ALIASES, "infill_sparse_density"),
     )
@@ -233,10 +250,17 @@ def _nozzle_surface_settings(definitions, train, quality, diameter):
     if (derived != _NOZZLE_SURFACE_ALIASES or
             not quality["values"].keys().isdisjoint((*derived, "infill_sparse_density"))):
         raise WorkerError("The selected Cura nozzle needs unqualified skin or infill expressions.")
+    density_settings = nozzle_density_settings(diameter, density, pattern)
+    angles = {}
+    if pattern is not None:
+        if (_effective_properties(definitions, train, ("infill_angles",)).get("infill_angles") != _NOZZLE_INFILL_ANGLES
+                or "infill_angles" in quality["values"]):
+            raise CuraInfillPatternProfileError("The selected signed Cura nozzle needs unqualified sparse infill angles.")
+        angles["infill_angles"] = {"honeycomb": "[0,60,120]", "gyroid": "[0]"}.get(pattern, "[]")
     height = _profile_number(_literal(quality["values"].get("layer_height"), "float"), .04, .8)
     return {
         "skin_line_width": diameter, "infill_line_width": diameter,
-        "infill_sparse_thickness": height, **nozzle_density_settings(diameter, density),
+        "infill_sparse_thickness": height, **density_settings, **angles,
     }
 
 
@@ -625,7 +649,7 @@ def _plain_nozzle_settings(definitions, train, quality, diameter):
 def _bind_nozzle_witness(resources, index, version, machine_id, trains, definitions,
                          quality_path, quality, material_paths, variant_path, variant_quality_path, *,
                          source_receipt, catalogue_options, tree_supports=False, raft_adhesion=False, buildplate_supports=False,
-                         ironing_type=None, seam_position=None):
+                         ironing_type=None, seam_position=None, sparse_infill_pattern=None):
     from .cura_nozzle_catalogue import signed_nozzle_catalogue
     from .cura_placed_plate import _CURA_514_SHA256, _matches_appimage
 
@@ -665,6 +689,8 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
     provenance = {"resource": variant_path, "sha256": index[variant_path], "diameter_mm": diameter,
                   "tool_quality_resource": variant_quality_path, "tool_quality_sha256": index[variant_quality_path]}
     if plain:
+        if sparse_infill_pattern is not None:
+            raise CuraInfillPatternProfileError("This signed Cura nozzle is not qualified for sparse infill patterns.")
         if seam_position is not None:
             raise CuraSeamProfileError("This signed Cura nozzle is not qualified for seam position.")
         if ironing_type is not None:
@@ -687,12 +713,15 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
                if ironing_type is not None else {})
     seam = (_nozzle_seam_settings(definitions, train, quality, seam_position)
             if seam_position is not None else {})
+    surface = _nozzle_surface_settings(definitions, train, quality, diameter, sparse_infill_pattern)
+    plate_pattern = {key: surface[key] for key in ("infill_pattern", "infill_angles", "infill_line_distance",
+                                                    "infill_sparse_density")} if sparse_infill_pattern is not None else {}
     raft_overlap = {"layer_0_z_overlap": raft.pop("layer_0_z_overlap")} if raft else {}
     return (
-        {"adhesion_type": "skirt", **raft_overlap, **ironing, **seam,
+        {"adhesion_type": "skirt", **raft_overlap, **ironing, **seam, **plate_pattern,
          **({"support_type": "buildplate"} if buildplate_supports else {})},
         {"machine_nozzle_size": diameter, **dict.fromkeys(_SHELL_WIDTH_LEAVES, diameter),
-         **_nozzle_surface_settings(definitions, train, quality, diameter),
+         **surface,
          **_nozzle_adhesion_settings(definitions, train, quality, diameter),
          **raft, **ironing, **seam,
          **_nozzle_support_settings(definitions, train, quality, diameter, tree_supports=tree_supports,
@@ -703,7 +732,7 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
 
 def _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
           preserve_placement, variant_path, variant_quality_path, source_receipt, catalogue_options,
-          tree_supports=False, raft_adhesion=False, buildplate_supports=False, ironing_type=None, seam_position=None):
+          tree_supports=False, raft_adhesion=False, buildplate_supports=False, ironing_type=None, seam_position=None, sparse_infill_pattern=None):
     root = Path(runtime)
     resources = root / "resources"
     index = read_cura_resource_manifest(root, version)
@@ -794,6 +823,7 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
             material_paths, variant_path, variant_quality_path,
             source_receipt=source_receipt, catalogue_options=catalogue_options, tree_supports=tree_supports, raft_adhesion=raft_adhesion,
             buildplate_supports=buildplate_supports, ironing_type=ironing_type, seam_position=seam_position,
+            sparse_infill_pattern=sparse_infill_pattern,
         )
         tools[0].update(nozzle_settings)
         sources["nozzle"] = nozzle_source
@@ -819,11 +849,11 @@ def bind_signed_cura_profiles(runtime, version, machine_id, extruder_count, *,
                               quality_path=None, material_paths=None, preserve_placement=False,
                               variant_path=None, variant_quality_path=None,
                               source_receipt=None, _catalogue_options=None, _tree_supports=False, _raft_adhesion=False,
-                              _buildplate_supports=False, _ironing_type=None, _seam_position=None):
+                              _buildplate_supports=False, _ironing_type=None, _seam_position=None, _sparse_infill_pattern=None):
     """Resolve the selected official assets, never fetch or accept preset bytes."""
     try:
         return _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
                      preserve_placement, variant_path, variant_quality_path, source_receipt, _catalogue_options, _tree_supports, _raft_adhesion,
-                     _buildplate_supports, _ironing_type, _seam_position)
+                     _buildplate_supports, _ironing_type, _seam_position, _sparse_infill_pattern)
     except (CuraDefinitionError, OSError) as exc:
         raise WorkerError("Selected Cura profile cannot be resolved from the signed release.") from exc

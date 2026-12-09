@@ -1,3 +1,4 @@
+import {CURA_SPARSE_INFILL_PATTERNS} from "./slicerCuraNozzle.js";
 import {CURA_COLOUR_SWATCHES, curaPaintedSwatches} from "./slicerCuraColour.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -78,7 +79,7 @@ export default function SlicerPrepareWorkspace({
   processProfiles = [], onSelectProcessProfile, onResetProcessSettings,
   printerDetails, nozzleMm, selectedPlateType = "Native / profile default",
   localAssets = [], onLocalAssetsChange, onPlateIssuesChange, plateIssues = null,
-  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports, onCuraSupportStructure, onCuraSupportPlacement, onCuraSeamPosition, onCuraIroning, onCuraAdaptiveLayers, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
+  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports, onCuraSupportStructure, onCuraSupportPlacement, onCuraSparseInfillPattern, onCuraSeamPosition, onCuraIroning, onCuraAdaptiveLayers, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
 }) {
   const editorRef = useRef(null);
   const [sceneHeight, setSceneHeight] = useState(0);
@@ -1712,6 +1713,16 @@ export default function SlicerPrepareWorkspace({
             <option value="buildplate" disabled={!curaPreviewMode.adaptiveAvailable}>On build plate only</option>
           </select>
           {curaPreviewMode.supportPlacementBlocked && <small>Choose Everywhere to use this plate configuration.</small>}
+        </label>}
+        {(curaPreviewMode.adaptiveAvailable || curaPreviewMode.sparseInfillPatternBlocked) && <label>
+          Sparse infill pattern
+          <select aria-label="Sparse infill pattern" value={curaPreviewMode.sparseInfillPattern} disabled={busy || !canEdit}
+            onChange={event => onCuraSparseInfillPattern?.(event.target.value)}>
+            <option value="">Profile default</option>
+            {Object.entries(CURA_SPARSE_INFILL_PATTERNS).map(([value, label]) =>
+              <option key={value} value={value} disabled={!curaPreviewMode.adaptiveAvailable}>{label}</option>)}
+          </select>
+          {curaPreviewMode.sparseInfillPatternBlocked && <small>Choose Profile default to use this Cura configuration.</small>}
         </label>}
         {(curaPreviewMode.adaptiveAvailable || curaPreviewMode.seamPositionBlocked) && <label>
           Seam position

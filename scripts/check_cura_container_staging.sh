@@ -18,6 +18,7 @@ browser_cases=(
   mobile-object-walls:test_mobile_signed_object_walls
   mobile-adaptive-layers:test_mobile_signed_adaptive_layers
   mobile-tree-support:test_mobile_signed_tree_support
+  mobile-infill-pattern:test_mobile_signed_infill_pattern
   mobile-seam-position:test_mobile_signed_seam_position
   mobile-ironing:test_mobile_signed_ironing
   mobile-support-placement:test_mobile_signed_support_placement

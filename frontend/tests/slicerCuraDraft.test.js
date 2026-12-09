@@ -298,3 +298,15 @@ test("only the exact signed draft restores a supported seam choice", () => {
   assert.equal(restoreCuraDraftOptions(draft, {...signed, sourceReceipt: "b".repeat(64)}, [model("plain")]).seamPosition, undefined);
   assert.equal(restoreCuraDraftOptions({...draft, plate_controls: {...controls, seam_position: "aligned"}}, signed, [model("plain")]).seamPosition, undefined);
 });
+
+test("only the exact signed receipt restores a bounded Cura sparse infill pattern", () => {
+  const picked = {...selection, material_2: undefined, variant_path: "variants/nozzle.inst.cfg",
+    variant_quality_path: "quality/tool.inst.cfg"};
+  const signed = {...picked, sourceReceipt: receipt, bed: {object_walls: true}, nozzle: {diameter_mm: .4}};
+  const controls = {adhesion: "none", auto_supports: false, sparse_infill_pattern: "honeycomb"};
+  const draft = {selection: picked, receipt, instances: ["plain"], plate_controls: controls};
+  assert.equal(restoreCuraDraftOptions(draft, signed, [model("plain")]).sparseInfillPattern, "honeycomb");
+  assert.equal(restoreCuraDraftOptions(draft, signed, [model("replacement")]).sparseInfillPattern, undefined);
+  assert.equal(restoreCuraDraftOptions(draft, {...signed, sourceReceipt: "b".repeat(64)}, [model("plain")]).sparseInfillPattern, undefined);
+  assert.equal(restoreCuraDraftOptions({...draft, plate_controls: {...controls, sparse_infill_pattern: "octagramspiral"}}, signed, [model("plain")]).sparseInfillPattern, undefined);
+});

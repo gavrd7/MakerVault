@@ -296,7 +296,7 @@ class CuraJobTests(TestCase):
         plates = [{"id": "plate-a", "name": "Shell", "objects": [item], "volumes": []}]
         options = {"plate-a": {"auto_supports": True, "adhesion": "raft", "adaptive_layers": True,
                                "support_structure": "tree", "support_placement": "buildplate",
-                               "ironing_type": "topmost", "seam_position": "rear"}}
+                               "ironing_type": "topmost", "seam_position": "rear", "sparse_infill_pattern": "gyroid"}}
         exported = self.project_archive(plates, recipe, options=options)
         self.assertEqual(exported.status_code, 200, exported.content[:200])
         imported = self.import_archive(exported.content)
@@ -312,6 +312,8 @@ class CuraJobTests(TestCase):
         self.assertEqual(saved["support_placement"], "buildplate")
         self.assertEqual(saved["ironing_type"], "topmost")
         self.assertEqual(saved["seam_position"], "rear")
+        self.assertEqual(saved["sparse_infill_pattern"], "gyroid")
+        self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"sparse_infill_pattern": "adaptivecubic"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"seam_position": "aligned"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"ironing_type": "solid"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"support_placement": "none"}}).status_code, 422)
@@ -1273,6 +1275,77 @@ class CuraJobTests(TestCase):
         for value in (None, True, -1, .8, 101, float("inf"), float("nan"), "60"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 object_process_settings([{"process_overrides": {"sparse_infill_density": value}}], infill=True)
+
+    def test_cura_sparse_infill_pattern_admits_only_native_choices(self):
+        from core.slicer_cura_preview_contract import CURA_SPARSE_INFILL_PATTERNS, validate_nozzle_plate_controls
+
+        base = {"adhesion": "none", "auto_supports": False}
+        for mode in CURA_SPARSE_INFILL_PATTERNS:
+            controls = dict(base, sparse_infill_pattern=mode)
+            self.assertEqual(validate_nozzle_plate_controls(controls, 2), controls)
+        for mode in (None, "adaptivecubic", "rectilinear", True, {}, ["gyroid"]):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                validate_nozzle_plate_controls(dict(base, sparse_infill_pattern=mode), 2)
+        for unsafe in ({"infill_angles": "[0]"}, {"infill_line_distance": 0}):
+            with self.subTest(unsafe=unsafe), self.assertRaises(ValueError):
+                validate_nozzle_plate_controls(dict(base, sparse_infill_pattern="grid", **unsafe), 2)
+
+    @tag("signed_cura_workbench_controls")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_sparse_infill_patterns_and_local_density(self):
+        from core.slicer_cura_preview_contract import CURA_SPARSE_INFILL_PATTERNS
+        from scripts.check_cura_nozzle_plate_controls import infill_pattern_fixture, infill_pattern_paths
+        from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
+
+        self.raw = infill_pattern_fixture()
+        model = self.make_asset(self.owner, "native-infill-pattern.stl")
+        base = {"adhesion": "none", "auto_supports": False}
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
+                      variant_path=STOCK_VARIANT, variant_quality_path=STOCK_VARIANT_QUALITY)
+        samples = {}
+        with native_transport(recipe) as (receipt, plate, _):
+            def signed(pattern, models, paired=False):
+                controls = dict(base, **({"sparse_infill_pattern": pattern} if pattern else {}))
+                job = self.create_and_start(cura_selection=recipe, source_receipt=receipt,
+                                            plate_objects=models, plate_controls=controls)
+                result = process_queued_job(job)
+                self.assertEqual(result["status"], "completed", (pattern, result))
+                asset = self.assert_library_roundtrip(job)
+                self.assertEqual(asset.metadata["cura_plate_controls"], controls)
+                with asset.file.storage.open(asset.file.name, "rb") as file:
+                    return infill_pattern_paths(file.read(), plate.width / 2 if paired else None)
+
+            single = [self.item(model, 0)]
+            for mode in (None, *CURA_SPARSE_INFILL_PATTERNS):
+                samples[mode] = signed(mode, single)
+                fill, angles, walls = samples[mode]
+                self.assertGreater(len(fill), 14, mode)
+                self.assertEqual(walls.keys(), samples[None][2].keys())
+                for key, length in walls.items():
+                    self.assertAlmostEqual(length, samples[None][2][key], delta=.02, msg=str((mode, key)))
+            self.assertEqual(samples[None], samples["cubic"], "Profile default no longer uses the signed cubic pattern")
+            fingerprints = {mode: tuple((key, round(length, 1), len(samples[mode][1][key]))
+                                        for key, length in sorted(samples[mode][0].items()))
+                            for mode in CURA_SPARSE_INFILL_PATTERNS}
+            self.assertEqual(len(set(fingerprints.values())), len(CURA_SPARSE_INFILL_PATTERNS))
+            central = ("right", 4.)
+            for mode, expected in (("lines", 1), ("grid", 2), ("triangles", 3), ("cubic", 3)):
+                self.assertEqual(len(samples[mode][1][central]), expected, mode)
+            self.assertGreater(len(samples["gyroid"][1][central]), 10)
+            self.assertLess(sum(samples["lightning"][0].values()), .8 * sum(samples["grid"][0].values()))
+            off = dict(self.item(model, 44), process_overrides={"sparse_infill_density": 0})
+            dense = dict(self.item(model, -44), process_overrides={"sparse_infill_density": 70})
+            paths, directions, shell = signed("grid", [dense, off], paired=True)
+            self.assertFalse(any(side == "right" for side, _ in paths))
+            self.assertGreater(len([z for side, z in paths if side == "left"]), 14)
+            self.assertEqual(len(directions["left", 4.]), 2, "Local 70% must use Grid rather than default Lines")
+            self.assertEqual({side for side, z in shell}, {"left", "right"})
+            self.assertGreater(paths["left", 4.], 2 * samples["grid"][0][central])
+            print("Signed sparse infill per pattern (mm):",
+                  {mode: round(sum(samples[mode][0].values()), 1) for mode in CURA_SPARSE_INFILL_PATTERNS},
+                  "combined local Grid at 70% / 0%, Z4:", round(paths["left", 4.], 1), paths.get(("right", 4.), 0),
+                  flush=True)
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     def test_cura_seam_position_is_bounded_and_separate_from_brush(self):
         from core.slicer_cura_preview_contract import validate_nozzle_plate_controls

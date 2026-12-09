@@ -1,4 +1,5 @@
 import {curaPaintedSwatches, curaSwatchKey} from "./slicerCuraColour.js";
+import {isCuraSparseInfillPattern} from "./slicerCuraNozzle.js";
 
 const SELECTION_KEYS = ["version", "machine", "quality", "material", "material_2", "variant_path", "variant_quality_path"];
 const isTool = value => value === 0 || value === 1;
@@ -32,7 +33,9 @@ export function captureCuraProjectRecipe(plates, live, options, archived) {
       : old?.support_placement === "buildplate";
     const ironing = live ? (live.nozzle ? options.ironing?.[plate.id] : null) : old?.ironing_type;
     const seam = live ? (live.nozzle ? options.seamPosition?.[plate.id] : null) : old?.seam_position;
+    const pattern = live ? (live.nozzle ? options.sparseInfillPattern?.[plate.id] : null) : old?.sparse_infill_pattern;
     plateOptions[plate.id] = {tools, swatches,
+      ...(isCuraSparseInfillPattern(pattern) ? {sparse_infill_pattern: pattern} : {}),
       ...(["nearest", "rear", "random"].includes(seam) ? {seam_position: seam} : {}),
       ...(["top", "topmost"].includes(ironing) ? {ironing_type: ironing} : {}),
       ...(buildplate ? {support_placement: "buildplate"} : {}),
@@ -58,6 +61,9 @@ export function restoreCuraProjectOptions(saved, recipe, plates) {
     const plainSupport = recipe.nozzle && !recipe.nozzle.plain_only && recipe.bed.object_walls === true;
     if (entry.auto_supports && (plainSupport || recipe.bed.colour_support || recipe.bed.brush_modes?.includes("support"))) {
       result.supports[plate.id] = true;
+    }
+    if (isCuraSparseInfillPattern(entry.sparse_infill_pattern) && plainSupport) {
+      (result.sparseInfillPattern ||= {})[plate.id] = entry.sparse_infill_pattern;
     }
     if (["nearest", "rear", "random"].includes(entry.seam_position) && plainSupport) {
       (result.seamPosition ||= {})[plate.id] = entry.seam_position;

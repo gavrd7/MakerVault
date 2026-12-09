@@ -16,6 +16,8 @@ import re
 import signal
 import subprocess
 
+from backend.core.slicer_cura_preview_contract import CURA_SPARSE_INFILL_PATTERNS
+
 from .runner import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, DEFAULT_TIMEOUT_SECONDS,
     MAX_NATIVE_SLICE_TIMEOUT_SECONDS, WorkerError, _output_path, _regular_file,
@@ -44,7 +46,7 @@ _SIMPLE_SETTINGS = frozenset({
     "adaptive_layer_height_variation", "prime_tower_enable",
     "prime_tower_position_x", "prime_tower_position_y",
     "wall_line_width_0", "wall_line_width_x", "machine_nozzle_size", "skin_line_width",
-    "infill_line_width", "infill_sparse_thickness", "infill_pattern", "infill_line_distance",
+    "infill_line_width", "infill_sparse_thickness", "infill_pattern", "infill_line_distance", "infill_angles",
 })
 _NOZZLE_ADHESION_BOUNDS = {
     "skirt_brim_line_width": (.1, 2),
@@ -155,8 +157,12 @@ def _checked_literal(key, value):
     if ((key in _NOZZLE_ENUMS and value not in _NOZZLE_ENUMS[key])
             or (key in _NOZZLE_SUPPORT_FLAGS and type(value) is not bool)):
         raise WorkerError("Unsupported Cura nozzle witness setting.")
-    if key == "infill_pattern" and value not in ("lines", "cubic"):
+    if key == "infill_pattern" and value not in CURA_SPARSE_INFILL_PATTERNS:
         raise WorkerError("Unsupported Cura nozzle witness infill pattern.")
+    if key == "infill_angles":
+        if value not in ("[]", "[0]", "[0,60,120]"):
+            raise WorkerError("Unsupported Cura nozzle witness infill angles.")
+        return key + "=" + value
     if type(value) is bool:
         literal = "true" if value else "false"
     elif type(value) in (int, float) and math.isfinite(value):

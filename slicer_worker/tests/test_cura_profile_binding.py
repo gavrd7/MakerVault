@@ -6,8 +6,9 @@ import unittest
 from unittest.mock import patch
 
 from slicer_worker.cura_profile_binding import (
-    CuraIroningProfileError, CuraSeamProfileError, CuraTreeProfileError,
-    _NOZZLE_IRON_GRAPH, _NOZZLE_SEAM_GRAPH, _nozzle_ironing_settings, _nozzle_seam_settings,
+    CuraInfillPatternProfileError, CuraIroningProfileError, CuraSeamProfileError, CuraTreeProfileError,
+    _NOZZLE_INFILL_ANGLES, _NOZZLE_IRON_GRAPH, _NOZZLE_SEAM_GRAPH,
+    _nozzle_ironing_settings, _nozzle_seam_settings, _nozzle_surface_settings, nozzle_density_settings,
     _NOZZLE_ADHESION_GRAPH, _NOZZLE_SUPPORT_GRAPH, _NOZZLE_SURFACE_ALIASES,
     _NOZZLE_TREE_GRAPH, _NOZZLE_RAFT_GRAPH, _nozzle_raft_settings, _qualified_nozzle_tree,
     _hotend_targets, bind_signed_cura_profiles,
@@ -139,6 +140,38 @@ top_bottom_thickness = =layer_height*5
         for value in (True, "0.5", "machine_nozzle_size", .01, 2.1, float("inf")):
             with self.subTest(value=value), self.assertRaises(WorkerError):
                 _checked_literal("wall_line_width_0", value)
+
+    def test_sparse_infill_keeps_signed_angles_and_per_model_density_law(self):
+        graph = {**_NOZZLE_SURFACE_ALIASES, "infill_sparse_density": 20, "infill_angles": _NOZZLE_INFILL_ANGLES}
+        def effective(_, __, keys):
+            return {k: graph[k] for k in keys}
+
+        profile = {"values": {"layer_height": "0.2"}}
+        with patch("slicer_worker.cura_profile_binding._effective_properties", side_effect=effective):
+            for mode, spacing, angles in (("cubic", 6, "[]"), ("lines", 2, "[]"), ("grid", 4, "[]"),
+                                          ("gyroid", 2, "[0]"), ("honeycomb", 2.5333333, "[0,60,120]"),
+                                          ("lightning", 3.2, "[]"), ("quarter_cubic", 4, "[]")):
+                with self.subTest(mode=mode):
+                    values = _nozzle_surface_settings({}, {}, profile, .4, mode)
+                    self.assertEqual(values["infill_pattern"], mode)
+                    self.assertAlmostEqual(values["infill_line_distance"], spacing)
+                    self.assertEqual(_checked_literal("infill_angles", values["infill_angles"]), "infill_angles=" + angles)
+                    self.assertEqual(nozzle_density_settings(.4, 0, mode)["infill_line_distance"], 0)
+                    self.assertEqual(nozzle_density_settings(.4, 70, mode)["infill_pattern"], mode)
+            default = _nozzle_surface_settings({}, {}, profile, .4)
+            self.assertEqual(default["infill_pattern"], "cubic")
+            self.assertNotIn("infill_angles", default)
+            self.assertEqual(nozzle_density_settings(.4, 70)["infill_pattern"], "lines")
+            with self.assertRaises(CuraInfillPatternProfileError):
+                _nozzle_surface_settings({}, {}, {"values": {**profile["values"], "infill_angles": "[90]"}}, .4, "grid")
+            graph["infill_angles"] = "[180]"
+            with self.assertRaises(CuraInfillPatternProfileError):
+                _nozzle_surface_settings({}, {}, profile, .4, "grid")
+        for invalid in ("[90]", "[0,60,120] -s", "[0, 60, 120]", [0], None):
+            with self.subTest(invalid=invalid), self.assertRaises(WorkerError):
+                _checked_literal("infill_angles", invalid)
+        with self.assertRaises(CuraInfillPatternProfileError):
+            nozzle_density_settings(.4, 20, "adaptivecubic")
 
     def test_plain_seam_modes_use_signed_model_relative_rear_and_never_approximate_aligned(self):
         graph = {**_NOZZLE_SEAM_GRAPH, "machine_depth": 260}
@@ -330,7 +363,7 @@ material = generic_pla
             with self.assertRaisesRegex(WorkerError, "unqualified skin or infill expressions"):
                 self.bind(**selectors)
         with self.assertRaises(WorkerError):
-            _checked_literal("infill_pattern", "grid")
+            _checked_literal("infill_pattern", "cross_3d")
         with self.assertRaises(WorkerError):
             _checked_literal("infill_line_distance", -1)
         self.assertEqual(_checked_literal("support_structure", "tree"), "support_structure=tree")

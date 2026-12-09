@@ -7,6 +7,23 @@ container staging or firmware qualification. Cura printer upload and start
 remain blocked. The dated sections below describe earlier design passes;
 their initial blockers are not the current status.
 
+### Native sparse infill patterns
+
+The reviewed signed single-tool explicit-nozzle Workbench route offers
+Profile default and native Lines, Grid, Triangles, Cubic, Tri-Hexagon,
+Gyroid, Zig Zag, Concentric, Cubic Subdivision, Quarter Cubic, Lightning
+and Honeycomb. Names keep their native Cura meanings. The bridge checks
+signed spacing and orientation expressions and resolves only the
+listed patterns; the profile-default cubic/lines choice remains unchanged.
+A local density override retains the selected pattern and derives its own
+spacing; 0% remains empty. No raw Cura angles or spacing are accepted.
+
+The authenticated preview, owner-bound queue and drafts, portable plate
+recipe, and private Library retain the choice. One signed solid-box
+fixture measures native fill and unchanged model shells for all the
+listed patterns; a two-model 70%/0% witness checks local density
+composition. Painting and regional infill modifier scopes are unchanged.
+
 ### Native seam position
 
 The reviewed signed single-tool explicit-nozzle Workbench route offers

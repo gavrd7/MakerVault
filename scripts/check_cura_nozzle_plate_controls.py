@@ -29,6 +29,33 @@ from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
 from slicer_worker.cura_version_store import read_qualified_cura_version
 
 
+def infill_pattern_fixture():
+    from scripts.check_cura_positive_modifier import _box_stl
+
+    return bytes(_box_stl((0, 0, 4), (24, 22, 8)))
+
+
+def infill_pattern_paths(raw, centre_x=None):
+    """Native internal deposition and independent wall lengths by layer."""
+    fill, angles, walls = defaultdict(float), defaultdict(Counter), defaultdict(float)
+
+    def observe(tool, a, b, z, feature, extrusion):
+        key = ("right" if centre_x is None or (a[0] + b[0]) / 2 >= centre_x else "left", z)
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        distance = math.hypot(dx, dy)
+        if feature == b"FILL" and distance > .01:
+            fill[key] += distance
+            angles[key][round(math.degrees(math.atan2(dy, dx)) % 180) % 180] += 1
+        elif feature == b"WALL-OUTER":
+            walls[key] += distance
+
+    with TemporaryDirectory(prefix="mv-cura-infill-pattern-audit-") as folder:
+        path = Path(folder) / "slice.gcode"
+        path.write_bytes(raw)
+        inspect_cura_gcode_tools(path, _observe_flow=observe)
+    return dict(fill), dict(angles), dict(walls)
+
+
 def seam_position_fixture():
     """A round watertight body so changes in start point aren't model corners."""
     ring = tuple((15 * math.cos(math.tau * i / 64), 15 * math.sin(math.tau * i / 64)) for i in range(64))

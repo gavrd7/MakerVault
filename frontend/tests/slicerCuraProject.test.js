@@ -130,3 +130,16 @@ test("Cura seam position is per plate, advisory and does not remap Aligned", () 
   assert.equal(restoreCuraProjectOptions(saved, {...signed, nozzle: {plain_only: true}}, plates).seamPosition, undefined);
   assert.equal(restoreCuraProjectOptions(saved, {...signed, sourceReceipt: "b".repeat(64)}, plates).seamPosition, undefined);
 });
+
+test("Cura sparse infill uses the explicit native pattern and does not approximate foreign names", () => {
+  const signed = {...recipe, material_2: undefined, bed: {tools: 1, object_walls: true},
+    variant_path: "variants/nozzle.inst.cfg", variant_quality_path: "quality/tool.inst.cfg", nozzle: {diameter_mm: .4}};
+  const chosen = {...options, sparseInfillPattern: {"plate-one": "cubicsubdiv", "plate-two": "adaptivecubic"}};
+  const saved = captureCuraProjectRecipe(plates, signed, chosen);
+  assert.equal(saved.plate_options["plate-one"].sparse_infill_pattern, "cubicsubdiv");
+  assert.equal(saved.plate_options["plate-two"].sparse_infill_pattern, undefined);
+  assert.deepEqual(restoreCuraProjectOptions(saved, signed, plates).sparseInfillPattern, {"plate-one": "cubicsubdiv"});
+  assert.equal(captureCuraProjectRecipe(plates, null, options, saved).plate_options["plate-one"].sparse_infill_pattern, "cubicsubdiv");
+  assert.equal(restoreCuraProjectOptions(saved, {...signed, nozzle: {plain_only: true}}, plates).sparseInfillPattern, undefined);
+  assert.equal(restoreCuraProjectOptions(saved, {...signed, sourceReceipt: "b".repeat(64)}, plates).sparseInfillPattern, undefined);
+});
