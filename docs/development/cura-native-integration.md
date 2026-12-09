@@ -1442,3 +1442,24 @@ on each fixture and each signed nozzle were checked for actual deposition.
 All original plain and painted scopes retain their own behavior. This does
 not qualify automatic supports/adhesion with paint, more than one model,
 other modifiers, trees, rafts or physical printer submission.
+
+#### Signed normal supports and adhesion on a plain two-model plate
+
+The same plate-controls contract now accepts two plain, separated models
+on both signed nozzle recipes. The acceptance fixture pairs a cantilever
+with a cube elsewhere on the bed. It inspects each model's named T0 outer
+walls and 0.20 mm layer sequence, and verifies that only the cantilever
+has deposited normal supports. Cura's Skirt is one outline around the
+plate's first-layer footprints, not one outline per mesh; its three
+tracks extend to both outer ends and surround the supports when active.
+Brim follows each model base on layer one. None removes model adhesion
+but preserves the separately generated support brim when needed. With
+both controls off neither auxiliary feature deposits. The worker still
+rejects an auxiliary path crossing the signed printable area; the native
+control places one otherwise-fitting body too close to the edge.
+
+Immediate preview and owner-bound SliceJobs keep both model identities,
+material/nozzle receipt and selected plate options. Workbench restores
+them to the same models and the same freshly verified signed recipe.
+Painted plates and modifiers do not silently reuse this plain-plate
+scope. No printer submission is granted.

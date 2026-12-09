@@ -1,12 +1,15 @@
 """Measure native Cura plate controls over the signed prepared worker HTTP route."""
 import argparse
 import base64
+from collections import defaultdict
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import secrets
 from tempfile import TemporaryDirectory
+from threading import Event
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -21,6 +24,7 @@ from scripts.check_cura_nozzle_variant import (
 )
 from slicer_worker import combined_service, cura_preview_service as worker, service
 from slicer_worker.cura_placed_plate import signed_cura_plate
+from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
 from slicer_worker.cura_version_store import read_qualified_cura_version
 
 
@@ -31,25 +35,114 @@ def verify_paths(raw, width, adhesion, supported):
         return _auxiliary_paths(path, width, adhesion, supported)
 
 
-def verify(store):
+CANTILEVER_POSE = {"x_mm": 10, "y_mm": 10, "rotation_deg": 0, "scale_percent": 100}
+PAIR_CUBE_POSE = {**CANTILEVER_POSE, "x_mm": -48, "y_mm": -53}
+PAIR_CENTRES = ((127.5, 127.5), (69.5, 64.5))
+
+
+def verify_pair_paths(raw, width, adhesion, supported):
+    """Attribute both real model and adhesion geometry on a separated plate."""
+    walls = defaultdict(list)
+    pads = []
+    wall_z = None
+
+    def wall(name, tool, start, end):
+        _require(name in (b"INPUT", b"MODEL_1") and tool == 0, "The pair lost a named T0 model.")
+        walls[name].append((start[b"X"], start[b"Y"], end[b"X"], end[b"Y"], wall_z))
+
+    def flow(tool, a, b, z, feature, extrusion):
+        nonlocal wall_z
+        if feature == b"WALL-OUTER":
+            wall_z = z  # This callback precedes the named wall observer for the same move.
+        if feature == b"SKIRT":
+            _require(tool == 0, "An adhesion path used another tool.")
+            pads.append((a, b, z, extrusion))
+
+    with TemporaryDirectory(prefix="makervault-cura-nozzle-plain-pair-") as tmp:
+        path = Path(tmp) / "pair.gcode"
+        path.write_bytes(raw)
+        aux = _auxiliary_paths(path, width, adhesion, supported, support_only=True)
+        inspect_cura_gcode_tools(path, _observe_flow=flow, _observe_object_wall=wall)
+
+    def crossings_at(y, z):
+        return sorted({round(a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]), 3)
+                       for a, b, layer, _ in pads if layer == z and min(a[1], b[1]) <= y < max(a[1], b[1])})
+
+    model_report = []
+    for name, (x, y), count in zip((b"INPUT", b"MODEL_1"), PAIR_CENTRES, (60, 50), strict=True):
+        moves = walls[name]
+        layers = sorted({move[4] for move in moves})
+        _require(len(layers) == count and all(abs(b - a - .2) < .001 for a, b in zip(layers, layers[1:])),
+                 f"The named model lost normal Cura layers: {name!r} {layers}")
+        xs = [a for row in moves for a in (row[0], row[2])]
+        ys = [a for row in moves for a in (row[1], row[3])]
+        bounds = [[min(xs), max(xs)], [min(ys), max(ys)]]
+        _require(all(abs((lo + hi) / 2 - c) < .015 and abs(hi - lo - (20 - width)) < .025
+                     for (lo, hi), c in zip(bounds, (x, y), strict=True)), f"The named model moved: {name!r} {bounds}")
+        model_report.append({"model": name.decode(), "wall_moves": len(moves), "layers": count, "bounds_mm": bounds})
+        if adhesion == "brim":
+            # Brim follows each base. Check each model's outward face,
+            # away from the cantilever's overhang/support footprint.
+            left = bounds[0][0]
+            coords = [cx for cx in crossings_at(y, .2) if left - 14 < cx < left]
+            tracks = math.ceil(8 / width)
+            gaps = [b - a for a, b in zip(coords, coords[1:])]
+            _require(len(coords) == tracks and abs(left - coords[-1] - width) < .035
+                     and all(abs(gap - width) < .025 for gap in gaps),
+                     f"Wrong adhesion on a named Cura model: {name!r} {coords}")
+            model_report[-1]["model_brim"] = {"tracks": tracks, "pitch_mm": round(sum(gaps) / len(gaps), 3)}
+    if adhesion == "brim":
+        _require({row[2] for row in pads} == {.2}, "Cura brim left the first layer.")
+    if adhesion == "skirt":
+        # Cura emits one shared skirt around the first-layer footprints,
+        # not a separate outline around each object's entire XY extent.
+        # Verify its outer ends independently, including when it extends
+        # to cover the normal supports next to the cantilever.
+        _require({row[2] for row in pads} == {.2, .4, .6}, "Native skirt lost its three layers.")
+        end_tracks = [crossings_at(PAIR_CENTRES[1][1], .2)[:3], crossings_at(PAIR_CENTRES[0][1], .2)[-3:]]
+        for tracks in end_tracks:
+            _require(len(tracks) == 3 and all(abs(b - a - width) < .025 for a, b in zip(tracks, tracks[1:])),
+                     f"Wrong native skirt spacing: {end_tracks}.")
+        right_foot = max(x for move in walls[b"INPUT"] if move[4] == .2 for x in (move[0], move[2]))
+        left_foot = model_report[1]["bounds_mm"][0][0]
+        _require(9.8 <= left_foot - end_tracks[0][-1] <= 10.8 and end_tracks[1][0] - right_foot >= 9.8,
+                 f"Native skirt no longer surrounds both model bases: {end_tracks}")
+        aux["shared_skirt"] = {"first_layer_x_crossings_mm": end_tracks, "layers_mm": [.2, .4, .6]}
+    if adhesion == "none":
+        if supported:
+            _require(len(pads) > 20 and all(z == .2 and 124 < p[0] < 139 and 115 < p[1] < 140
+                                            for a, b, z, _ in pads for p in (a, b)),
+                     "No-adhesion pair left anything other than the support's own first-layer brim.")
+            aux["support_brim_paths"] = len(pads)
+        else:
+            _require(not pads, "Supports-off/adhesion-off pair still emitted auxiliary paths.")
+    return {**aux, "named_models": model_report}
+
+
+def verify(store, *, pair=False):
     if store.name != "cura-versions":
         raise ValueError("Choose an isolated signed Cura version store.")
     runtime, record = read_qualified_cura_version(store, VERSION)
     receipt = record["source_receipt_sha256"]
     plate = signed_cura_plate(runtime, VERSION, MACHINE, receipt=receipt)
-    placement = {"x_mm": 10, "y_mm": 10, "rotation_deg": 0, "scale_percent": 100}
-    payloads = {
-        label: base64.b64encode(build_placed_stl([(placement, stl)], bed_width=plate.width, bed_depth=plate.depth)).decode()
-        for label, stl in (("cube", _cube_fixture()), ("cantilever", _stl(_cantilever())))
-    }
+    def prepared(pose, mesh):
+        return base64.b64encode(build_placed_stl([(pose, mesh)], bed_width=plate.width, bed_depth=plate.depth)).decode()
+
+    cantilever = prepared(CANTILEVER_POSE, _stl(_cantilever()))
+    payloads = ({"pair": [cantilever, prepared(PAIR_CUBE_POSE, _cube_fixture())]} if pair else
+                {"cube": [prepared(CANTILEVER_POSE, _cube_fixture())], "cantilever": [cantilever]})
     token = secrets.token_urlsafe(32)
+    finished = Event()
 
     class Handler(service.Handler):
         def do_POST(self):
             if self.path != PREVIEW_PATH:
                 return self._json(404, {"error": "Not found."})
-            combined_service.block_worker_outbound_connections()
-            return super().do_POST()
+            try:
+                combined_service.block_worker_outbound_connections()
+                return super().do_POST()
+            finally:
+                finished.set()
 
     with (patch.object(combined_service, "INSTALLER_UID", os.geteuid()),
           patch.object(worker, "WORKER_UID", os.geteuid()),
@@ -58,6 +151,7 @@ def verify(store):
           patch.dict(os.environ, {worker.PREVIEW_OPT_IN: "1", "SLICER_WORKER_TOKEN": token}),
           loopback(Handler) as origin):
         def request(payload):
+            finished.clear()
             req = Request(origin + PREVIEW_PATH, data=json.dumps(payload).encode(),
                           headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
             try:
@@ -66,19 +160,23 @@ def verify(store):
             except HTTPError as exc:
                 with exc:
                     return exc.code, json.load(exc)
+            finally:
+                # The HTTP bytes can arrive just before the handler releases
+                # its worker slot. Await full handler return between fixtures.
+                _require(finished.wait(5), "Signed control test handler did not finish.")
 
         results = {}
         for width, variant, tool_quality in ((.4, STOCK_VARIANT, STOCK_VARIANT_QUALITY), (.6, VARIANT, VARIANT_QUALITY)):
             selected = {"version": VERSION, "machine": MACHINE, "receipt": receipt, "quality": QUALITY,
                         "material": MATERIAL, "variant_path": variant, "variant_quality_path": tool_quality}
             witnesses = {}
-            for label, mesh in payloads.items():
-                status, baseline = request(dict(selected, models=[mesh], scope=NOZZLE_PLACED_SCOPE))
+            for label, meshes in payloads.items():
+                status, baseline = request(dict(selected, models=meshes, scope=NOZZLE_PLACED_SCOPE))
                 _require(status == 200 and "plate_controls" not in baseline, f"Legacy nozzle control failed ({status}).")
                 for adhesion in ("skirt", "brim", "none"):
                     for auto in (False, True):
                         controls = {"adhesion": adhesion, "auto_supports": auto}
-                        wire = dict(selected, scope=NOZZLE_CONTROLS_SCOPE, models=[mesh], plate_controls=controls)
+                        wire = dict(selected, scope=NOZZLE_CONTROLS_SCOPE, models=meshes, plate_controls=controls)
                         status, answer = request(wire)
                         _require(status == 200 and answer["scope"] == NOZZLE_CONTROLS_SCOPE
                                  and answer["receipt"] == receipt and answer["plate_controls"] == controls
@@ -89,14 +187,28 @@ def verify(store):
                         _require(digest == answer["gcode_sha256"], "Native G-code digest changed.")
                         if adhesion == "skirt" and not auto:
                             _require(digest == baseline["gcode_sha256"], "Explicit skirt and supports-off changed signed defaults.")
-                        report = verify_paths(raw, width, adhesion, auto and label == "cantilever")
+                        if pair:
+                            walls = answer.get("nozzle_model_wall_moves")
+                            _require(isinstance(walls, list) and len(walls) == 2 and min(walls) >= 150,
+                                     "Worker did not certify both named models.")
+                            report = verify_pair_paths(raw, width, adhesion, auto)
+                            _require(walls == [model["wall_moves"] for model in report["named_models"]],
+                                     "Named model acceptance counts diverged from the G-code.")
+                        else:
+                            report = verify_paths(raw, width, adhesion, auto and label == "cantilever")
                         witnesses[f"{label}-{adhesion}-{auto}"] = {**report, "gcode_sha256": digest}
-            for bad in (dict(wire, scope=NOZZLE_PLACED_SCOPE), dict(wire, models=wire["models"] * 2),
+            for bad in (dict(wire, scope=NOZZLE_PLACED_SCOPE), dict(wire, models=[wire["models"][0]] * 3),
                         dict(wire, brush={}), dict(wire, cutters=[]),
                         dict(wire, plate_controls={"adhesion": "raft", "auto_supports": True}),
                         dict(wire, plate_controls={"adhesion": "skirt", "auto_supports": 1})):
                 status, result = request(bad)
                 _require(status == 422 and "gcode" not in result, f"Out-of-scope options returned G-code: HTTP {status}")
+            if pair:
+                edge_model = prepared({**PAIR_CUBE_POSE, "x_mm": 10.5 - plate.width / 2}, _cube_fixture())
+                status, result = request(dict(selected, scope=NOZZLE_CONTROLS_SCOPE, models=[cantilever, edge_model],
+                                              plate_controls={"adhesion": "skirt", "auto_supports": True}))
+                _require(status == 422 and result.get("reason") == "cura-plate-placement" and "gcode" not in result,
+                         f"Pair whose skirt clips the signed bed did not fail placement: HTTP {status} {result.get('reason')}")
             results[str(width)] = witnesses
     return {"machine": MACHINE, "receipt": receipt, "variants": results, "printer_submission_verified": False}
 
@@ -104,4 +216,6 @@ def verify(store):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--store", required=True, type=Path)
-    print(json.dumps(verify(parser.parse_args().store.resolve()), indent=2, sort_keys=True))
+    parser.add_argument("--pair", action="store_true", help="Verify two separated native models.")
+    args = parser.parse_args()
+    print(json.dumps(verify(args.store.resolve(), pair=args.pair), indent=2, sort_keys=True))

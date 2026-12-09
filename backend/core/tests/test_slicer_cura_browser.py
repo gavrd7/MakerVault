@@ -88,6 +88,10 @@ class CuraLiveBrowserTests(LiveServerTestCase):
     def test_mobile_signed_nozzle_plate_controls(self):
         self.round_trip(mobile=True, nozzle=.6, plate_controls={"adhesion": "none", "auto_supports": True})
 
+    def test_mobile_signed_nozzle_pair_controls(self):
+        self.round_trip(mobile=True, nozzle=.6, nozzle_pair=True,
+                        plate_controls={"adhesion": "brim", "auto_supports": True})
+
     def test_desktop_batch(self):
         self.round_trip(mobile=False, batch=True)
 
@@ -133,6 +137,14 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 raw, name = _stl(_cantilever()), "plain-cantilever.stl"
             asset = FileAsset(owner=owner, name=name, category="mesh", metadata={"extension": ".stl", "original_name": name})
             asset.file.save(asset.name, ContentFile(raw))
+            other_mesh = None
+            if nozzle_pair and plate_controls is not None:
+                from scripts.check_cura_nozzle_plate_controls import CANTILEVER_POSE, PAIR_CUBE_POSE
+
+                cube_raw = _cube_fixture()
+                other_mesh = FileAsset(owner=owner, name="separated-cube.stl", category="mesh",
+                                       metadata={"extension": ".stl", "original_name": "separated-cube.stl"})
+                other_mesh.file.save(other_mesh.name, ContentFile(cube_raw))
             parts = [
                 {"asset_id": str(asset.pk), "instance_id": str(uuid.uuid4()), "x_mm": x, "y_mm": -12,
                  "rotation_deg": 17, "scale_percent": 100, "color": "#77aa99"}
@@ -141,6 +153,8 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             if nozzle is not None:
                 positions = ((-44, -25), (47, 31)) if nozzle_pair else ((10, 10),) if nozzle_support or plate_controls else ((38, -34),)
                 parts = [dict(parts[i], x_mm=x, y_mm=y, rotation_deg=0) for i, (x, y) in enumerate(positions)]
+            if other_mesh is not None:
+                parts = [dict(parts[0], **CANTILEVER_POSE), dict(parts[1], **PAIR_CUBE_POSE, asset_id=str(other_mesh.pk))]
             intent = {"plate_controls": plate_controls} if plate_controls is not None else {}
             if nozzle_seam:
                 parts[0]["paint_asset_id"] = str(store_paint(owner, asset.pk, {
@@ -177,7 +191,8 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             scenario = "mobile" if mobile else "desktop"
             if nozzle is not None:
                 scenario += "-nozzle-combined" if nozzle_support == "seam+support" else (
-                    "-nozzle-support" if nozzle_support else "-nozzle-controls" if plate_controls else "-nozzle"
+                    "-nozzle-support" if nozzle_support else "-nozzle-pair-controls" if nozzle_pair and plate_controls
+                    else "-nozzle-controls" if plate_controls else "-nozzle"
                 )
             elif archive:
                 scenario += "-archive"
@@ -216,6 +231,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         "origin": self.live_server_url, "draftId": draft, "mobile": mobile, "batch": batch,
                         "archive": archive, "nozzle": nozzle, "recipe": recipe, "plateControls": plate_controls,
                         "expectedStl": base64.b64encode(raw).decode("ascii"),
+                        **({"companionStl": base64.b64encode(cube_raw).decode("ascii")} if other_mesh is not None else {}),
                         "sessionCookie": settings.SESSION_COOKIE_NAME,
                         "cookies": {
                             settings.SESSION_COOKIE_NAME: self.client.cookies[settings.SESSION_COOKIE_NAME].value,
@@ -319,11 +335,12 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         if nozzle_support == "seam+support":
                             self.assertGreaterEqual(witness["seam_starts"].get("left", 0), 54)
                     elif plate_controls:
-                        from scripts.check_cura_nozzle_plate_controls import verify_paths
+                        from scripts.check_cura_nozzle_plate_controls import verify_pair_paths, verify_paths
 
                         self.assertEqual(job.settings["cura_offline"]["plate_controls"], plate_controls)
                         self.assertEqual(job.output_asset.metadata["cura_plate_controls"], plate_controls)
-                        verify_paths(downloaded, nozzle, plate_controls["adhesion"], plate_controls["auto_supports"])
+                        verify = verify_pair_paths if nozzle_pair else verify_paths
+                        verify(downloaded, nozzle, plate_controls["adhesion"], plate_controls["auto_supports"])
                     else:
                         for part in parts:
                             _native_witness(downloaded, nozzle, (117.5 + part["x_mm"], 117.5 + part["y_mm"]),

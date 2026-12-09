@@ -562,30 +562,49 @@ class CuraJobTests(TestCase):
     @tag("signed_cura_nozzle_plate_controls")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_signed_nozzle_plate_controls_preview_and_private_reopen(self):
+        self._signed_nozzle_plate_controls_roundtrip(pair=False)
+
+    @tag("signed_cura_nozzle_pair_controls")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_signed_nozzle_pair_controls_preview_and_private_reopen(self):
+        self._signed_nozzle_plate_controls_roundtrip(pair=True)
+
+    def _signed_nozzle_plate_controls_roundtrip(self, *, pair):
         from scripts.check_cura_brush_preview import _cantilever, _stl
-        from scripts.check_cura_nozzle_plate_controls import verify_paths
+        from scripts.check_cura_nozzle_plate_controls import PAIR_CUBE_POSE, verify_pair_paths, verify_paths
         from scripts.check_cura_nozzle_variant import (
-            MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY, VARIANT, VARIANT_QUALITY,
+            MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY, VARIANT, VARIANT_QUALITY, _cube_fixture,
         )
 
         recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL)
         self.raw = _stl(_cantilever())
         model = dict(self.item(self.make_asset(self.owner, "plain-cantilever.stl"), 10), y_mm=10)
+        models = [model]
+        if pair:
+            self.raw = _cube_fixture()
+            cube = self.make_asset(self.owner, "separated-cube.stl")
+            models.append(dict(self.item(cube, PAIR_CUBE_POSE["x_mm"]), **PAIR_CUBE_POSE))
         completed = []
         with native_transport(recipe) as (receipt, _plate, native_output):
             for width, variant, tool in ((.4, STOCK_VARIANT, STOCK_VARIANT_QUALITY), (.6, VARIANT, VARIANT_QUALITY)):
                 selection = dict(recipe, variant_path=variant, variant_quality_path=tool)
-                for adhesion, support in (("brim", False), ("none", True), ("none", False)):
+                cases = (("brim", True), ("skirt", True), ("none", True)) if pair else (
+                    ("brim", False), ("none", True), ("none", False),
+                )
+                for adhesion, support in cases:
                     controls = {"adhesion": adhesion, "auto_supports": support}
                     result = self.client.post("/api/printing/slicer/cura-preview/", dict(
-                        selection, source_receipt=receipt, plate_objects=[model], plate_controls=controls,
+                        selection, source_receipt=receipt, plate_objects=models, plate_controls=controls,
                     ), content_type="application/json")
                     self.assertEqual(result.status_code, 200, result.content[:500])
                     preview = result.json()["preview"]
                     self.assertEqual(preview["cura_plate_controls"], controls)
                     self.assertEqual(preview["feature_counts"].get("SUPPORT", 0) > 0, support)
+                    if pair:
+                        self.assertEqual(len(preview["cura_nozzle_model_wall_moves"]), 2)
+                        self.assertGreaterEqual(min(preview["cura_nozzle_model_wall_moves"]), 150)
                     job_id = self.create_and_start(cura_selection=selection, source_receipt=receipt,
-                                                   plate_objects=[model], plate_controls=controls)
+                                                   plate_objects=models, plate_controls=controls)
                     self.assertEqual(process_queued_job(job_id)["status"], "completed")
                     completed.append((job_id, width, controls, native_output[-1]))
         for job_id, width, controls, raw in completed:
@@ -596,7 +615,8 @@ class CuraJobTests(TestCase):
             self.assertEqual(asset.metadata["cura_plate_controls"], controls)
             self.assertEqual(asset.metadata["cura_native_gcode_sha256"], hashlib.sha256(raw).hexdigest())
             with asset.file.storage.open(asset.file.name, "rb") as file:
-                report = verify_paths(file.read(), width, controls["adhesion"], controls["auto_supports"])
+                verify = verify_pair_paths if pair else verify_paths
+                report = verify(file.read(), width, controls["adhesion"], controls["auto_supports"])
             print(f"Signed plain Cura {width:g} mm {controls} reopened: {report}")
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
 

@@ -370,8 +370,12 @@ async function exerciseLive(browser, origin, mobile) {
     }
     assert.equal(jobStarts.length, live.batch ? 0 : 1, "batch uses one separate API request for all queued work");
     assert.ok(mediaResponses.length > 0, "the Workbench loads the owner’s STL over HTTP");
+    const expectedMeshes = [live.expectedStl, live.companionStl].filter(Boolean).map(data => Buffer.from(data, "base64"));
     for (const body of mediaResponses) {
-      assert.deepEqual(body, Buffer.from(live.expectedStl, "base64"), "the Workbench receives decrypted STL bytes");
+      assert.ok(expectedMeshes.some(expected => expected.equals(body)), "the Workbench receives decrypted STL bytes");
+    }
+    for (const mesh of expectedMeshes) {
+      assert.ok(mediaResponses.some(body => body.equals(mesh)), "both distinct prepared meshes are loaded");
     }
     if (!live.batch) {
       assert.ok(inspections.length >= 2, "inspect the native preview and independently reopen it in the Library");

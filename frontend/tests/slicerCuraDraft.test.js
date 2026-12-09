@@ -206,3 +206,14 @@ test("plain Cura nozzle controls resume only on the original verified signed dra
   assert.equal(restoreCuraDraftOptions(draft, signed, [model("replaced")]).adhesion, undefined);
   assert.equal(restoreCuraDraftOptions(draft, {...signed, sourceReceipt: "b".repeat(64)}, [model("plain")]).autoSupports, false);
 });
+
+test("signed Cura plain pair restores one plate setting to the same two bodies", () => {
+  const selection = {version: "5.14.0", variant_path: "variants/nozzle.inst.cfg", variant_quality_path: "quality/tool.inst.cfg"};
+  const signed = {...selection, sourceReceipt: receipt, nozzle: {diameter_mm: .6}, bed: {}};
+  const draft = {selection, receipt, instances: ["cantilever", "cube"], plate_controls: {adhesion: "brim", auto_supports: true}};
+  assert.deepEqual(restoreCuraDraftOptions(draft, signed, [model("cube"), model("cantilever")]),
+    {tools: {}, autoSupports: true, swatches: {}, adhesion: "brim", tower: null});
+  assert.equal(restoreCuraDraftOptions(draft, signed, [model("cantilever")]).adhesion, undefined);
+  assert.equal(restoreCuraDraftOptions(draft, signed, [model("cantilever"), model("replacement")]).autoSupports, false);
+  assert.equal(restoreCuraDraftOptions(draft, signed, [model("cantilever"), model("cantilever")]).autoSupports, false);
+});

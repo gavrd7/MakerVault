@@ -1334,10 +1334,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
 
     const nozzleBrush = curaQueuedBrush;
     const nozzleSupport = nozzleBrush && activeCuraSingleBrushes.includes("support");
-    const plainNozzleControls = !!curaRecipe?.nozzle && plateObjects.length === 1 &&
-      !curaVolumes.length && !curaTower?.enabled && !activeCuraSingleBrushes.length &&
-      !plateObjects[0].paint_asset_id &&
-      !otherCuraAnnotations.some(key => hasCuraAnnotation(plateObjects[0], key));
+    const plainNozzleControls = !!curaRecipe?.nozzle && plateObjects.length > 0 &&
+      plateObjects.length <= MAX_CURA_NOZZLE_MODELS && !curaVolumes.length && !curaTower?.enabled &&
+      !activeCuraSingleBrushes.length && plateObjects.every(item => !item.paint_asset_id &&
+        !otherCuraAnnotations.some(key => hasCuraAnnotation(item, key)));
     const adhesion = curaAdhesion[plateId] || "skirt";
     const autoSupports = !!curaAutoSupports[plateId];
     const plateControls = plainNozzleControls && (autoSupports || adhesion !== "skirt") ?

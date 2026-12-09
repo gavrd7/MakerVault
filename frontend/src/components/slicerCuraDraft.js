@@ -1,4 +1,4 @@
-import {exactSavedCuraNozzle} from "./slicerCuraNozzle.js";
+import {exactSavedCuraNozzle, MAX_CURA_NOZZLE_MODELS} from "./slicerCuraNozzle.js";
 import {curaSwatchKey} from "./slicerCuraColour.js";
 
 // Reapply routing only to the original instances on the exact signed recipe.
@@ -49,7 +49,10 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
     ? (colourSupportPlate ? recipe.bed.colour_pair_support_tower === true : recipe.bed.colour_pair_tower === true)
     : brush ? (brush.mode === "colour+support" ? recipe.bed.colour_support_tower === true : recipe.bed.colour_tower)
       : completeDualPlate);
-  const controls = sameBrushModels && recipe.nozzle &&
+  const samePlainPlate = objects.length > 0 && objects.length <= MAX_CURA_NOZZLE_MODELS &&
+    instances.length === objects.length && new Set(instances).size === instances.length &&
+    current.size === objects.length && instances.every(id => current.has(id));
+  const controls = samePlainPlate && recipe.nozzle &&
     ["skirt", "brim", "none"].includes(saved.plate_controls?.adhesion) &&
     typeof saved.plate_controls?.auto_supports === "boolean" ? saved.plate_controls : null;
   return {tools, autoSupports: controls ? controls.auto_supports :

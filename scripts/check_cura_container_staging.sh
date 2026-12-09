@@ -115,14 +115,15 @@ docker run -d --name "$app" --network "$network" --user 911:911 --entrypoint pyt
     core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_signed_nozzle_combined \
     core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_signed_nozzle_support \
     core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_signed_nozzle_plate_controls \
+    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_signed_nozzle_pair_controls \
     core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_desktop_project_archive \
     core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_mixed_painted_and_plain_plate --noinput -v 2 >/dev/null
 
 # Browser joins only the app's network namespace, so Vite and the Django
 # test server use their normal loopback-only setup. The runner passes exactly
-# the nine known test payloads over stdin; there are no public listeners,
+# the ten known test payloads over stdin; there are no public listeners,
 # Docker sockets mounted into test containers, or production credentials.
-for viewport in desktop mobile desktop-nozzle mobile-nozzle mobile-nozzle-combined mobile-nozzle-support mobile-nozzle-controls desktop-archive mobile-mixed-seam; do
+for viewport in desktop mobile desktop-nozzle mobile-nozzle mobile-nozzle-combined mobile-nozzle-support mobile-nozzle-controls mobile-nozzle-pair-controls desktop-archive mobile-mixed-seam; do
   request="$exchange/requests/$viewport.json"
   deadline=$((SECONDS + 480))
   while [[ ! -f $request ]]; do

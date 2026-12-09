@@ -135,11 +135,11 @@ def validate_nozzle_brush_intent(brush, model_count):
 
 
 def validate_nozzle_plate_controls(controls, model_count):
-    if (model_count != 1 or not isinstance(controls, dict)
+    if (not 1 <= model_count <= MAX_CURA_NOZZLE_MODELS or not isinstance(controls, dict)
             or set(controls) != {"auto_supports", "adhesion"}
             or type(controls["auto_supports"]) is not bool
             or controls["adhesion"] not in ("skirt", "brim", "none")):
-        raise ValueError("Choose skirt, brim or no adhesion and optional normal supports on one plain signed Cura model.")
+        raise ValueError("Choose skirt, brim or no adhesion and optional normal supports on one or two plain signed Cura models.")
     return controls
 
 
