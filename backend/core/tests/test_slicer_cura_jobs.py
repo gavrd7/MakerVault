@@ -857,6 +857,23 @@ class CuraJobTests(TestCase):
     def test_real_signed_kobra_combined_brushes_and_infill(self):
         self._assert_signed_combined_brush_infill(("anycubic_kobra",))
 
+    @tag("signed_cura_extended_brush_infill")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_a250_brush_infill_modes(self):
+        self._assert_signed_brush_infill_modes("snapmaker2_A250")
+
+    @tag("signed_cura_extended_brush_infill")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_k1_max_brush_infill_modes(self):
+        self._assert_signed_brush_infill_modes("creality_k1max")
+
+    def _assert_signed_brush_infill_modes(self, machine):
+        for mode, check in (("seam", self._assert_signed_seam_infill),
+                            ("support", self._assert_signed_support_infill),
+                            ("seam+support", self._assert_signed_combined_brush_infill)):
+            with self.subTest(machine=machine, mode=mode):
+                check((machine,))
+
     def _assert_signed_combined_brush_infill(self, machines):
         from core.slicer_preview import generated_preview
         from scripts.check_cura_brush_preview import BRUSH_LAYER_HEIGHT_MM, POSITION
@@ -867,7 +884,7 @@ class CuraJobTests(TestCase):
             recipe = dict(SELECTION, machine=machine, quality=quality, material=material)
             with self.subTest(machine=machine), native_transport(recipe) as (receipt, plate, _):
                 layer_height = BRUSH_LAYER_HEIGHT_MM[machine]
-                if machine == "anycubic_kobra":
+                if machine not in ("creality_ender3", "creality_ender3v2neo"):
                     self.assertTrue(plate.seam_infill_qualified)
                     self.assertTrue(plate.support_infill_qualified)
                     self.assertTrue(plate.seam_support_infill_qualified)

@@ -1262,19 +1262,25 @@ variants, painting with modifiers, or multi-model brushes on those printers. K1 
 separate signed machine and not a substitute for K1 or K2. No printer
 transfer or starting is enabled by this evidence.
 
-#### Kobra single-model painting with regional infill
+#### Single-model painting with regional infill across signed profiles
 
-A separate composition witness extends the signed Cura 5.14.0 Anycubic
-Kobra to one regional box infill modifier with seam paint, support
-paint or both together. The native queue fixtures use the official
-0.20 mm Kobra PLA process and generic PLA material. The painted cube
-changes exterior seam sides at the same density. The cantilever checks
-manual support, automatic support and a blocker on the actual overhang.
-The compared 0% and 80% cases change infill inside the region without
-changing adjacent infill or matching support paths. The owner can reopen
-the native output and exact edit intent in the private Library.
+On signed Cura 5.14.0, one regional box infill modifier can be used with
+seam paint, support paint, or both together on the Anycubic Kobra,
+Snapmaker 2.0 A250, and Creality K1 Max as well as the two Ender profiles.
+The new composition witnesses use the official Kobra 0.20 mm PLA
+process and generic PLA, A250 0.24 mm Fast and generic PLA, and K1 Max
+0.12 mm Super Quality with Eryone PLA. The painted cube changes seam
+side at the same density. The cantilever checks manual support, automatic
+support and a blocker on the actual overhang.
 
-This is independent of cutter/paint and multi-model brush capabilities.
-It is not evidence for those combinations, other Kobra models or printer
-submission. A250 and K1 Max retain their standalone paint and volume
-capabilities until this composition is verified on those exact profiles.
+The owner-bound job tests compare inherited, 0%, and 80% regional infill
+with unchanged adjacent infill and support toolpaths. The seam-only cube
+also compares 100% and reverses both seam sides at 80%. The private
+Library reopens the native preview and exact paint, region and signed
+receipt; the transient preview does not create a Library asset.
+
+The worker advertises these compositions independently from cutter/paint
+and multi-model brushes. The test applies only to the exact named
+profiles and does not qualify those other combinations, other nozzle
+variants, or sending G-code to a printer. K1 Max is not a substitute for
+K1 or K2.

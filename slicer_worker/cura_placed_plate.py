@@ -177,13 +177,13 @@ _BRUSH_NATIVE_PREVIEW = {
 }
 
 
-# New brush/infill witnesses certify each composition independently from
-# brush-only, multi-model, and cutters. All three cases currently
-# come from the signed single-tool Kobra with the official PLA process.
+# Certify each composition separately from brush-only, multi-model and
+# cutter capabilities. An installed build must match the native witness.
 _BRUSH_INFILL_NATIVE_PREVIEW = {
     ("5.14.0", "anycubic_kobra"): (_CURA_514_SHA256, frozenset({"seam", "support", "seam+support"})),
+    ("5.14.0", "snapmaker2_A250"): (_CURA_514_SHA256, frozenset({"seam", "support", "seam+support"})),
+    ("5.14.0", "creality_k1max"): (_CURA_514_SHA256, frozenset({"seam", "support", "seam+support"})),
 }
-
 
 _COLOUR_NATIVE_PREVIEW = {
     ("5.14.0", machine): _CURA_514_SHA256
