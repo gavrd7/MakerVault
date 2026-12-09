@@ -12,7 +12,7 @@ from backend.core.slicer_cura_preview_contract import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_REQUEST_BYTES,
     BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES, MAX_CURA_ROUNDED_CUTTER_FACES, MAX_CURA_INFILL_MODIFIER_FACES,
-    OBJECT_WALL_SCOPE, NOZZLE_OBJECT_WALL_SCOPE, NOZZLE_OBJECT_INFILL_SCOPE, validate_object_infill, validate_object_walls,
+    OBJECT_WALL_SCOPE, NOZZLE_OBJECT_WALL_SCOPE, NOZZLE_OBJECT_INFILL_SCOPE, NOZZLE_OBJECT_SUPPORT_SCOPE, validate_object_support, validate_object_infill, validate_object_walls,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE,
     MAX_CURA_NOZZLE_MODELS, NOZZLE_PLACED_SCOPE, NOZZLE_SEAM_SCOPE, NOZZLE_SUPPORT_SCOPE, NOZZLE_BRUSH_SCOPES, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, TWO_MODEL_BRUSH_SCOPE, MULTI_MODEL_BRUSH_SCOPE,
     NOZZLE_CONTROLS_SCOPE, NOZZLE_BRUSH_ADHESION_SCOPES, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
@@ -53,10 +53,12 @@ def _decode(raw, model_limit):
     scope = request.get("scope")
     nozzle_brush_adhesion = scope in _NOZZLE_BRUSH_ADHESION_MODES
     nozzle_brush = _NOZZLE_BRUSH_ADHESION_MODES.get(scope, _NOZZLE_BRUSH_MODES.get(scope))
-    nozzle_controls = scope == NOZZLE_CONTROLS_SCOPE
-    object_infill = scope == NOZZLE_OBJECT_INFILL_SCOPE
-    object_walls = scope in (OBJECT_WALL_SCOPE, NOZZLE_OBJECT_WALL_SCOPE) or (object_infill and "object_walls" in request)
-    nozzle = object_infill or scope in (NOZZLE_PLACED_SCOPE, NOZZLE_OBJECT_WALL_SCOPE) or nozzle_brush is not None or nozzle_controls
+    object_support = scope == NOZZLE_OBJECT_SUPPORT_SCOPE
+    nozzle_controls = scope == NOZZLE_CONTROLS_SCOPE or (object_support and "plate_controls" in request)
+    object_infill = scope == NOZZLE_OBJECT_INFILL_SCOPE or ((object_support or nozzle_controls) and "object_infill" in request)
+    object_walls = scope in (OBJECT_WALL_SCOPE, NOZZLE_OBJECT_WALL_SCOPE) or (
+        (object_infill or object_support or nozzle_controls) and "object_walls" in request)
+    nozzle = object_support or object_infill or scope in (NOZZLE_PLACED_SCOPE, NOZZLE_OBJECT_WALL_SCOPE) or nozzle_brush is not None or nozzle_controls
     dual = scope == DUAL_PLACED_SCOPE
     multi_brush = scope == MULTI_MODEL_BRUSH_SCOPE
     colour_pair = scope == COLOUR_PAIR_PLACED_SCOPE
@@ -67,13 +69,15 @@ def _decode(raw, model_limit):
     infill = infill_brush or scope in (INFILL_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE)
     colour = scope == COLOUR_PLACED_SCOPE
     brush = nozzle_brush is not None or infill_brush or seam_cutters or colour or scope == BRUSH_PLACED_SCOPE
-    placed = object_infill or object_walls or nozzle_controls or nozzle_brush is not None or model_brushes or infill_brush or seam_cutters or scope in (
+    placed = object_support or object_infill or object_walls or nozzle_controls or nozzle_brush is not None or model_brushes or infill_brush or seam_cutters or scope in (
         PLACED_SCOPE, NOZZLE_PLACED_SCOPE, DUAL_PLACED_SCOPE, CUTTER_PLACED_SCOPE, INFILL_PLACED_SCOPE,
         BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE,
     )
     fields = {"models", "material_2", "tools"} if dual else {"models"} if placed else {"model"}
     if nozzle:
         fields.update(("variant_path", "variant_quality_path"))
+    if object_support:
+        fields.add("object_support")
     if object_infill:
         fields.add("object_infill")
     if object_walls:
@@ -111,6 +115,8 @@ def _decode(raw, model_limit):
         if len(models) > MAX_CURA_NOZZLE_MODELS:
             raise ValueError("The signed Cura nozzle scope supports up to two prepared models.")
         selection.update(preview_nozzle_selection(request["variant_path"], request["variant_quality_path"]))
+    if object_support:
+        selection["_object_support"] = validate_object_support(request["object_support"], len(models))
     if object_infill:
         selection["_object_infill"] = validate_object_infill(request["object_infill"], len(models))
     if object_walls:
@@ -228,6 +234,7 @@ def _slice(selection, receipt, stl):
     infill = selection.get("_infill")
     brush = selection.get("_brush")
     nozzle_brush = selection.get("_nozzle_brush")
+    object_support = selection.get("_object_support")
     object_infill = selection.get("_object_infill")
     object_walls = selection.get("_object_walls")
     nozzle_controls = selection.get("_nozzle_plate_controls")
@@ -237,7 +244,7 @@ def _slice(selection, receipt, stl):
     model_brushes = selection.get("_colour_pair", selection.get("_multi_brushes", selection.get("_two_brushes")))
     infill_brush = selection.get("_infill_brush")
     colour = colour_pair or (brush is not None and "material_2" in selection)
-    selection = {key: value for key, value in selection.items() if key not in ("_object_infill", "_object_walls", "_cutters", "_infill", "_brush", "_infill_brush", "_two_brushes", "_multi_brushes", "_colour_pair", "_nozzle_brush", "_nozzle_plate_controls", "_nozzle_brush_adhesion")}
+    selection = {key: value for key, value in selection.items() if key not in ("_object_support", "_object_infill", "_object_walls", "_cutters", "_infill", "_brush", "_infill_brush", "_two_brushes", "_multi_brushes", "_colour_pair", "_nozzle_brush", "_nozzle_plate_controls", "_nozzle_brush_adhesion")}
     if dual and not placed:
         raise WorkerError("Dual-tool Cura preview requires a prepared plate.")
     materials = {0: selection["material"]}
@@ -259,6 +266,7 @@ def _slice(selection, receipt, stl):
             **({"extruder_count": 2, "_placed_tools": tuple(selection["tools"]), "prime_tower": False}
                if dual else {}),
             _preview_receipt=receipt,
+            **({"_object_support": object_support} if object_support is not None else {}),
             **({"_object_infill": object_infill} if object_infill is not None else {}),
             **({"_object_walls": object_walls} if object_walls is not None else {}),
             **({"_prepared_nozzle": True, **nozzle_selection} if nozzle else {}),
@@ -293,9 +301,10 @@ def _slice(selection, receipt, stl):
             if len(stl) > 1:
                 nozzle_provenance["nozzle_model_wall_moves"] = report["nozzle_model_wall_moves"]
         return {
-            "scope": (NOZZLE_OBJECT_INFILL_SCOPE if object_infill is not None
-                      else (NOZZLE_OBJECT_WALL_SCOPE if nozzle else OBJECT_WALL_SCOPE) if object_walls is not None
+            "scope": (NOZZLE_OBJECT_SUPPORT_SCOPE if object_support is not None
                       else NOZZLE_CONTROLS_SCOPE if nozzle_controls is not None
+                      else NOZZLE_OBJECT_INFILL_SCOPE if object_infill is not None
+                      else (NOZZLE_OBJECT_WALL_SCOPE if nozzle else OBJECT_WALL_SCOPE) if object_walls is not None
                       else NOZZLE_BRUSH_ADHESION_SCOPES[nozzle_brush] if nozzle_brush_adhesion is not None else NOZZLE_BRUSH_SCOPES[nozzle_brush] if nozzle_brush is not None else NOZZLE_PLACED_SCOPE if nozzle
                       else COLOUR_PAIR_PLACED_SCOPE if colour_pair
                       else MULTI_MODEL_BRUSH_SCOPE if multi_brush
@@ -317,6 +326,7 @@ def _slice(selection, receipt, stl):
             **({key: report[key] for key in ("painted_tool_wall_moves", "placed_tool_offsets")} if colour else {}),
             **({"prime_tower_evidence": report["prime_tower_evidence"]} if "prime_tower" in selection else {}),
             "preview_only": True, "engine": "cura",
+            **({"object_support": report["object_support"]} if object_support is not None else {}),
             **({"object_infill": object_infill} if object_infill is not None else {}),
             **({"object_walls": object_walls} if object_walls is not None else {}),
             **({"plate_controls": report["nozzle_plate_controls"]} if nozzle_controls is not None else {}),

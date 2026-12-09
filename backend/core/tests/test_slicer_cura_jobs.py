@@ -1260,6 +1260,104 @@ class CuraJobTests(TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 object_process_settings([{"process_overrides": {"sparse_infill_density": value}}], infill=True)
 
+    def test_cura_support_toggle_is_not_confused_with_inherit(self):
+        from core.slicer_cura_preview_contract import object_process_settings, validate_object_support
+
+        rows = [{"process_overrides": {"enable_support": "0"}}, {},
+                {"process_overrides": {"enable_support": "1"}}]
+        self.assertEqual(object_process_settings(rows[:2], support=True), {"object_support": [False, None]})
+        self.assertEqual(object_process_settings(rows[1:], support=True), {"object_support": [None, True]})
+        for invalid in (True, 1, None, [], {}, "yes"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                object_process_settings([{"process_overrides": {"enable_support": invalid}}], support=True)
+        with self.assertRaises(ValueError):
+            object_process_settings(rows[:2])
+        for invalid in ([None, None], [None, "1"], [None, 1], [False]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                validate_object_support(invalid, 2)
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_object_support_obeys_local_on_off_and_global_inherit(self):
+        from math import hypot
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_brush_preview import _cantilever, _stl
+        from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
+        from scripts.check_cura_positive_modifier import _walls
+
+        self.raw = _stl(_cantilever())
+        asset = self.make_asset(self.owner, "object-support-cantilever.stl")
+        left, right = self.item(asset, -40), self.item(asset, 40)
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
+                      variant_path=STOCK_VARIANT, variant_quality_path=STOCK_VARIANT_QUALITY)
+        with native_transport(recipe) as (receipt, plate, _):
+            split = plate.width / 2
+
+            def support_lengths(segments):
+                lengths = [0.0, 0.0]
+                for x0, y0, x1, y1, _, feature, *_ in segments:
+                    if feature.startswith("SUPPORT"):
+                        self.assertEqual(x0 > split, x1 > split)
+                        lengths[x0 > split] += hypot(x1 - x0, y1 - y0)
+                return lengths
+
+            fingerprints = {}
+            for name, rows, controls, support in (
+                ("baseline", [left, right], {}, None),
+                ("on", [left, dict(right, process_overrides={"enable_support": "1"})], {}, [None, True]),
+                ("off", [dict(left, process_overrides={"enable_support": "0"}), right],
+                 {"plate_controls": {"auto_supports": True, "adhesion": "brim"}}, [False, None]),
+                ("brim", [dict(left, process_overrides={"wall_loops": 4, "sparse_infill_density": 0}), right],
+                 {"plate_controls": {"auto_supports": True, "adhesion": "brim"}}, None),
+            ):
+                job_id = self.create_and_start(cura_selection=recipe, source_receipt=receipt, plate_objects=rows, **controls)
+                self.assertEqual(process_queued_job(job_id)["status"], "completed")
+                result = self.assert_library_roundtrip(job_id)
+                self.assertEqual(result.metadata.get("cura_object_support"), support)
+                self.assertEqual(result.metadata.get("cura_plate_controls"), controls.get("plate_controls"))
+                if name == "brim":
+                    self.assertEqual(result.metadata["cura_object_walls"], [4, None])
+                    self.assertEqual(result.metadata["cura_object_infill"], [0, None])
+                if support is not None:
+                    self.assertEqual(SliceJob.objects.get(pk=job_id).settings["cura_offline"]["object_support"], support)
+                with result.file.storage.open(result.file.name, "rb") as stored:
+                    preview = generated_preview(stored.read().decode())
+                self.assertTrue(preview["complete"])
+                self.assertFalse(preview["sampled"])
+                fingerprints[name] = (support_lengths(preview["segments"]), _walls(preview["segments"]))
+            self.assertEqual(fingerprints["baseline"][0], [0, 0])
+            for name in ("on", "off"):
+                support, walls = fingerprints[name]
+                self.assertEqual(support[0], 0)
+                self.assertGreater(support[1], 100)
+                self.assertEqual(walls, fingerprints["baseline"][1])
+            brim_support, brim_walls = fingerprints["brim"]
+            self.assertGreater(min(brim_support), 100)
+            self.assertGreater(sum(a[0] < split and b[0] < split for _, _, a, b in brim_walls),
+                               sum(a[0] < split and b[0] < split for _, _, a, b in fingerprints["baseline"][1]))
+            self.assertEqual([row for row in brim_walls if row[2][0] > split],
+                             [row for row in fingerprints["baseline"][1] if row[2][0] > split])
+
+            # One composition verifies that the support leaf remains local when
+            # the same mesh also has native wall and sparse-infill overrides.
+            response = self.client.post("/api/printing/slicer/cura-preview/", {
+                **recipe, "source_receipt": receipt, "plate_objects": [
+                    dict(left, process_overrides={"wall_loops": 4, "enable_support": "1", "sparse_infill_density": 0}),
+                    right,
+                ],
+            }, content_type="application/json")
+            self.assertEqual(response.status_code, 200, response.content[:500])
+            checked = response.json()["preview"]
+            self.assertEqual(checked["cura_object_support"], [True, None])
+            self.assertEqual(checked["cura_object_infill"], [0, None])
+            self.assertEqual(checked["cura_object_walls"], [4, None])
+            measured = support_lengths(checked["segments"])
+            self.assertGreater(measured[0], 100)
+            self.assertEqual(measured[1], 0)
+            print("Signed object supports:", {k: [round(n, 2) for n in v[0]] for k, v in fingerprints.items()},
+                  "combined", [round(n, 2) for n in measured],
+                  "unchanged walls", len(fingerprints["baseline"][1]), flush=True)
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_whole_object_infill_keeps_other_model_and_wall_geometry(self):
         from core.slicer_preview import generated_preview

@@ -299,11 +299,12 @@ def cura_offline_command(binary, workdir, resource_root, *,
             raise WorkerError("Unsupported Cura native per-mesh settings.")
         keys = overrides.keys()
         density_keys = {"infill_pattern", "infill_sparse_density", "infill_line_distance"}
-        if not keys.isdisjoint({"wall_line_count", *density_keys}):
+        if not keys.isdisjoint({"wall_line_count", "support_enable", *density_keys}):
             walls = overrides.get("wall_line_count")
             density = overrides.get("infill_sparse_density")
             if (not _preserve_placement or extruder_count != 1 or _infill_region_density is not None
-                    or keys - {"wall_line_count"} not in (set(), density_keys)
+                    or keys - {"wall_line_count", "support_enable"} not in (set(), density_keys)
+                    or ("support_enable" in keys and type(overrides["support_enable"]) is not bool)
                     or ("wall_line_count" in keys and (type(walls) is not int or not 1 <= walls <= 12))
                     or (density_keys <= keys and (
                         type(density) not in (int, float) or not (density == 0 or 1 <= density <= 100)))):

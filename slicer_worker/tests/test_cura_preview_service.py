@@ -89,6 +89,25 @@ class CuraPreviewTransportTests(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 preview._decode(json.dumps(dict(request, **changes)).encode(), preview.MAX_MODEL_BYTES)
 
+    def test_object_support_wire_keeps_false_and_inherit_distinct(self):
+        request = {key: value for key, value in WIRE.items() if key != "model"}
+        request.update(scope=preview.NOZZLE_OBJECT_SUPPORT_SCOPE, models=[WIRE["model"]] * 2,
+                       object_support=[None, False], object_walls=[4, None], object_infill=[0, None],
+                       plate_controls={"auto_supports": True, "adhesion": "brim"},
+                       variant_path="variants/creality/creality_ender3_0.4.inst.cfg",
+                       variant_quality_path="quality/creality/base/base_0.4_PLA_standard.inst.cfg")
+        selected, _, models = preview._decode(json.dumps(request).encode(), preview.MAX_MODEL_BYTES)
+        self.assertEqual(selected["_object_support"], [None, False])
+        self.assertEqual(selected["_object_walls"], [4, None])
+        self.assertEqual(selected["_object_infill"], [0, None])
+        self.assertEqual(selected["_nozzle_plate_controls"], request["plate_controls"])
+        self.assertEqual(models, (STL, STL))
+        for changes in ({"object_support": [None, None]}, {"object_support": [0, None]},
+                        {"object_support": [True]}, {"variant_path": None}, {"brush": {}},
+                        {"scope": preview.NOZZLE_CONTROLS_SCOPE}, {"cutters": []}, {"model_adhesion": "brim"}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                preview._decode(json.dumps(dict(request, **changes)).encode(), preview.MAX_MODEL_BYTES)
+
     @patch.object(preview, "_slice")
     def test_preview_shares_the_worker_slot_and_slot_recovers_after_failure(self, native):
         slot = BoundedSemaphore(1)

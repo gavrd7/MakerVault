@@ -1704,8 +1704,9 @@ export default function SlicerPrepareWorkspace({
             <option value="none" disabled={!curaPreviewMode.nozzleAdhesionAvailable}>None</option>
           </select>
         </label>}
-        {(curaPreviewMode.objectWallAvailable || objects.some(object =>
-          object.process_overrides?.wall_loops != null || object.process_overrides?.sparse_infill_density != null)) &&
+        {(curaPreviewMode.objectWallAvailable || curaPreviewMode.objectSupportAvailable || objects.some(object =>
+          object.process_overrides?.wall_loops != null || object.process_overrides?.sparse_infill_density != null ||
+            object.process_overrides?.enable_support != null)) &&
           <fieldset className="slicerObjectSettingsInfo">
             <legend>Whole-object settings</legend>
             {objects.map(item => <div key={item.instance_id}><label>
@@ -1740,6 +1741,16 @@ export default function SlicerPrepareWorkspace({
                     event.target.value = item.process_overrides?.sparse_infill_density ?? "";
                   }
                 }} />
+            </label>}
+            {(curaPreviewMode.objectSupportAvailable || item.process_overrides?.enable_support != null) && <label>
+              <span>Automatic supports · {itemName(item)}</span>
+              <select aria-label={"Automatic supports · " + itemName(item)}
+                value={item.process_overrides?.enable_support ?? ""} disabled={!canEdit || busy}
+                onChange={event => updateCuraObjectSetting(item.instance_id, "enable_support", event.target.value || null)}>
+                <option value="">Inherit plate setting</option>
+                <option value="1" disabled={!curaPreviewMode.objectSupportAvailable}>On</option>
+                <option value="0" disabled={!curaPreviewMode.objectSupportAvailable}>Off</option>
+              </select>
             </label>}</div>)}
             <small>Applies to the entire model, not a modifier region. Object infill needs a signed nozzle.</small>
           </fieldset>}

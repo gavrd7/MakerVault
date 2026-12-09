@@ -47,7 +47,7 @@ const gcodeReport = {cura_offline: true, preview: sample, analysis: {slicer_prev
 const engine = {key: "cura", label: "UltiMaker Cura", available: false};
 const approved = {version, status: "baseline_qualified", candidate_only: true, source_receipt_sha256: receipt};
 
-async function workbenchFlow(page, origin, live = false, batch = false, archive = false, selectedNozzle = null, recipe = selection, plateControls = null, printerLabel = null, objectWalls = null, objectInfill = null) {
+async function workbenchFlow(page, origin, live = false, batch = false, archive = false, selectedNozzle = null, recipe = selection, plateControls = null, printerLabel = null, objectWalls = null, objectInfill = null, objectSupport = null) {
   await page.goto(origin + "/tests/browser/cura-workbench.html");
   await page.getByText(/Cura plate loaded/).waitFor();
   assert.equal(await page.getByRole("button", {name: "Slice", exact: true}).isDisabled(), true);
@@ -101,6 +101,9 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
       const density = page.getByRole("spinbutton", {name: /^Sparse infill % ·/}).last();
       await density.fill(String(objectInfill));
       await density.blur();
+    }
+    if (objectSupport !== null) {
+      await page.getByRole("combobox", {name: /^Automatic supports ·/}).last().selectOption(objectSupport);
     }
     const build = page.getByRole("tab", {name: "Build", exact: true});
     if (await build.isVisible()) await build.click();
@@ -200,6 +203,9 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     assert.equal(await count.inputValue(), String(objectWalls));
     if (objectInfill !== null) {
       assert.equal(await page.getByRole("spinbutton", {name: /^Sparse infill % ·/}).last().inputValue(), String(objectInfill));
+    }
+    if (objectSupport !== null) {
+      assert.equal(await page.getByRole("combobox", {name: /^Automatic supports ·/}).last().inputValue(), objectSupport);
     }
     const build = page.getByRole("tab", {name: "Build", exact: true});
     if (await build.isVisible()) await build.click();
@@ -410,7 +416,7 @@ async function exerciseLive(browser, origin, mobile) {
       return route.continue();
     });
     try {
-      await workbenchFlow(page, origin, true, live.batch, live.archive, live.nozzle ?? null, live.recipe || selection, live.plateControls, live.printerLabel, live.objectWalls ?? null, live.objectInfill ?? null);
+      await workbenchFlow(page, origin, true, live.batch, live.archive, live.nozzle ?? null, live.recipe || selection, live.plateControls, live.printerLabel, live.objectWalls ?? null, live.objectInfill ?? null, live.objectSupport ?? null);
     } catch (error) {
       console.error("Live Workbench alerts:", await page.getByRole("alert").allTextContents());
       console.error("Rejected API requests:", rejected);

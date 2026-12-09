@@ -265,6 +265,25 @@ class CuraRunnerTests(unittest.TestCase):
             self.assertIn(f"infill_pattern={pattern}", argv[idx:])
             self.assertIn(f"infill_line_distance={distance}", argv[idx:])
 
+    def test_printable_object_support_uses_only_its_mesh_context(self):
+        (self.scratch / "model_1.stl").write_bytes(_single_triangle())
+        argv = self._command(
+            _preserve_placement=True, extra_models=(("model_1.stl", 0),),
+            mesh_settings={"model_1.stl": {"support_enable": False, "wall_line_count": 4}},
+        )
+        start = argv.index(str(self.scratch / "model_1.stl"))
+        self.assertNotIn("support_enable=false", argv[:start])
+        self.assertIn("support_enable=false", argv[start:])
+        self.assertIn("wall_line_count=4", argv[start:])
+        for invalid in ({"support_enable": "false"}, {"support_enable": 0},
+                        {"support_enable": True, "cutting_mesh": True},
+                        {"support_enable": True, "support_structure": "tree"}):
+            with self.subTest(invalid=invalid), self.assertRaises(WorkerError):
+                self._command(
+                    _preserve_placement=True, extra_models=(("model_1.stl", 0),),
+                    mesh_settings={"model_1.stl": invalid},
+                )
+
     def test_invalid_native_mesh_modifier_inputs_rejected(self):
         (self.scratch / "model_1.stl").write_bytes(_single_triangle())
         for modifiers in (

@@ -1643,3 +1643,23 @@ A torus also survives the normal authenticated queue and private Library
 reopen with its hole preserved; a painted cylinder case checks the existing
 seam/support workflow. Geometry remains within a separate 1,024-triangle
 infill budget and the shared total model-byte and triangle bounds.
+
+#### Whole-object settings and normal automatic supports
+
+On plain single-tool plates with an explicit signed nozzle and the
+reviewed normal-support graph, each model can inherit the plate's setting,
+enable automatic supports, or turn them off. This changes the native
+`support_enable` setting on that printable mesh, not an auxiliary support
+volume. It works with plate-level Skirt, Brim or None and with the
+already-qualified whole-model wall count and sparse infill. The model
+order and explicit On/Off values are bound to the signed preview receipt,
+saved in Workbench drafts and revalidated by the queued job; private
+Library G-code preserves the selected controls without rewriting it.
+
+An authenticated two-cantilever witness checks actual support extrusion:
+plate off and one model on, plate on and one model off, and inherited
+supports with Brim plus wall/infill overrides on just one object. The
+unchanged model's walls are compared against the stock slice. One
+additional preview checks that object support, walls and density can
+share the same Cura mesh context. This does not qualify tree supports,
+raft, combinations with painting or regional tools, or printer submission.

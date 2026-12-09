@@ -96,7 +96,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
         self.round_trip(mobile=False, nozzle=.4, nozzle_seam=True, model_adhesion="brim")
 
     def test_mobile_signed_object_walls(self):
-        self.round_trip(mobile=True, nozzle=.4, nozzle_pair=True, object_walls=5, object_infill=60)
+        self.round_trip(mobile=True, nozzle=.4, nozzle_pair=True, object_walls=5, object_infill=60, object_support="1")
 
     def test_desktop_artillery_signed_nozzle(self):
         self.round_trip(mobile=False, nozzle=.6, nozzle_pair=True, cross_brand=True)
@@ -117,7 +117,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
         self.round_trip(mobile=False, painted=3)
 
     @patch.dict(os.environ, ENABLE)
-    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None, nozzle_pair=False, nozzle_seam=False, nozzle_support=False, plate_controls=None, model_adhesion=None, cross_brand=False, object_walls=None, object_infill=None):
+    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None, nozzle_pair=False, nozzle_seam=False, nozzle_support=False, plate_controls=None, model_adhesion=None, cross_brand=False, object_walls=None, object_infill=None, object_support=None):
         with TemporaryDirectory(prefix="mv-cura-browser-media-") as media, override_settings(MEDIA_ROOT=media, MEDIA_URL="/media/"):
             User = get_user_model()
             owner = User.objects.create_superuser(username="live-cura-owner")
@@ -253,7 +253,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         "origin": self.live_server_url, "draftId": draft, "mobile": mobile, "batch": batch,
                         "archive": archive, "nozzle": nozzle, "recipe": recipe,
                         "printerLabel": "Artillery Sidewinder X1 · Artillery" if cross_brand else None,
-                        "objectWalls": object_walls, "objectInfill": object_infill,
+                        "objectWalls": object_walls, "objectInfill": object_infill, "objectSupport": object_support,
                         "plateControls": plate_controls or ({"adhesion": model_adhesion} if model_adhesion else None),
                         "expectedStl": base64.b64encode(raw).decode("ascii"),
                         **({"companionStl": base64.b64encode(cube_raw).decode("ascii")} if other_mesh is not None else {}),
@@ -314,6 +314,8 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                     expected_draft[-1]["process_overrides"] = {"wall_loops": object_walls}
                     if object_infill is not None:
                         expected_draft[-1]["process_overrides"]["sparse_infill_density"] = object_infill
+                if object_support is not None:
+                    expected_draft[-1]["process_overrides"]["enable_support"] = object_support
                 self.assertEqual(persisted.settings["plate_objects"], expected_draft)
                 self.assertEqual(drafts.get(pk=draft).settings["plate_objects"], parts)
                 job = SliceJob.objects.get(pk=job_id, owner=owner)
@@ -386,6 +388,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                             fill = [_fill(segments, (109.5 + r["x_mm"], 109.5 + r["y_mm"],
                                                      125.5 + r["x_mm"], 125.5 + r["y_mm"])) for r in parts]
                             self.assertGreater(fill[1], fill[0] * 1.7)
+                        if object_support is not None:
+                            self.assertEqual(job.output_asset.metadata["cura_object_support"], [None, object_support == "1"])
+                            self.assertEqual(job.settings["cura_offline"]["object_support"], [None, object_support == "1"])
                         walls = _walls(segments)
                         self.assertGreater(sum(a[0] > 117.5 and b[0] > 117.5 for _, _, a, b in walls),
                                            sum(a[0] < 117.5 and b[0] < 117.5 for _, _, a, b in walls))

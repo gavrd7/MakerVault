@@ -48,7 +48,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                _placed_models=None, _placed_tools=None,
                                _placed_tower=None, _placed_cutters=(), _placed_infill=None, _placed_brush=None, _placed_colour=False,
                                _expected_infill_brush=None, _placed_model_brushes=None,
-                               _expanded_model_brushes=False, _object_walls=None, _object_infill=None, _runtime_lease_fd=None):
+                               _expanded_model_brushes=False, _object_walls=None, _object_infill=None, _object_support=None, _runtime_lease_fd=None):
     """Slice a candidate fixture only when the store passes source admission.
 
     The version is selected by exact installed identity, not a binary path,
@@ -111,7 +111,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 "source_receipt": record["source_receipt_sha256"]} if nozzle_witness else {}),
         )
     plain_nozzle = bool(nozzle_witness and profile_binding.sources["nozzle"].get("plain_only"))
-    if plain_nozzle and (adhesion is not None or supports is not None or _prepared_nozzle_brush is not None or _object_walls is not None):
+    if plain_nozzle and (adhesion is not None or supports is not None or _prepared_nozzle_brush is not None
+                         or any(v is not None for v in (_object_walls, _object_infill, _object_support))):
         raise WorkerError("This signed Cura nozzle qualifies only for plain plates with default native adhesion.")
     if layer_height is None:
         layer_height = profile_binding.settings.get("layer_height") if profile_binding else None
@@ -134,16 +135,19 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                     and not _placed_colour)
     if _expected_infill_brush is not None and not brush_infill:
         raise WorkerError("The Cura infill brush is missing its native modifier.")
-    if _object_walls is not None or _object_infill is not None:
+    if any(v is not None for v in (_object_walls, _object_infill, _object_support)):
         if (_preview_receipt is None or profile_binding is None or not isinstance(_placed_models, tuple)
                 or extruder_count != 1 or mesh_settings is not None or _placed_brush is not None
-                or model_brushes or has_volumes or _placed_tower is not None or _placed_tools is not None
-                or _nozzle_plate_controls is not None):
+                or model_brushes or has_volumes or _placed_tower is not None or _placed_tools is not None):
             raise WorkerError("Cura whole-object controls require a plain signed single-tool plate.")
-        from backend.core.slicer_cura_preview_contract import validate_object_infill, validate_object_walls
+        from backend.core.slicer_cura_preview_contract import validate_object_infill, validate_object_walls, validate_object_support
         try:
             if _object_walls is not None:
                 _object_walls = validate_object_walls(_object_walls, len(_placed_models))
+            if _object_support is not None:
+                if not _prepared_nozzle or plain_nozzle or profile_binding.tools[0].get("support_structure") != "normal":
+                    raise ValueError("Cura object supports need an exact signed nozzle with qualified normal supports.")
+                _object_support = validate_object_support(_object_support, len(_placed_models))
             if _object_infill is not None:
                 if not _prepared_nozzle or plain_nozzle:
                     raise ValueError("Cura object infill needs an exact signed nozzle with qualified infill formulas.")
@@ -300,9 +304,9 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 raise WorkerError("Automatic supports require support paint on the multi-model Cura plate.")
             brush_mode = "+".join(sorted(modes))
             supports = automatic_supports
-        if _object_walls is not None or _object_infill is not None:
+        if any(v is not None for v in (_object_walls, _object_infill, _object_support)):
             if not plate.object_wall_qualified:
-                raise WorkerError("Object wall loops are not qualified for this signed Cura runtime.")
+                raise WorkerError("Whole-object settings are not qualified for this signed Cura runtime.")
             mesh_settings = {}
         bounds, model_xyz = [], []
         scratch = Path(scratch_root)
@@ -321,6 +325,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 from .cura_profile_binding import nozzle_density_settings
                 derived = nozzle_density_settings(profile_binding.tools[0]["infill_line_width"], _object_infill[index])
                 mesh_settings.setdefault(name, {}).update(derived)
+            if _object_support is not None and _object_support[index] is not None:
+                mesh_settings.setdefault(name, {})["support_enable"] = _object_support[index]
             with (scratch / name).open("xb") as output:
                 output.write(transformed)
             if model_brushes and brush_pairs[index] is not None:
@@ -415,17 +421,25 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     if _prepared_nozzle is True:
         from .cura_toolpath_audit import audit_cura_prepared_nozzle
 
+        audit_options = {}
+        if _nozzle_plate_controls is not None or _nozzle_brush_adhesion is not None:
+            # A support atlas can enforce deposition even with auto support off.
+            audit_options = {"adhesion": adhesion, "supports": None if (
+                _nozzle_brush_adhesion is not None and "support" in brush_mode.split("+")
+            ) else supports}
+        if _object_support is not None:
+            default_support = supports if supports is not None else profile_binding.settings.get("support_enable", False)
+            # Cura may join support islands for nearby models. Keep the existing
+            # signed-bed/support-tool audit, but only assert no supports if every
+            # printable mesh's effective setting is off.
+            audit_options["supports"] = any(default_support if value is None else value for value in _object_support)
+            evidence["object_support"] = _object_support
         evidence["nozzle_model_wall_moves"] = audit_cura_prepared_nozzle(
             Path(scratch_root) / "output.gcode", plate,
             profile_binding.tools[0]["skirt_brim_line_width"] * (
                 profile_binding.tools[0]["initial_layer_line_width_factor"] / 100 if plain_nozzle else 1
             ), bounds,
-            # An atlas can enforce support even if automatic supports are
-            # off. Keep geometry auditing without treating that as a contradiction.
-            **({"adhesion": adhesion, "supports": None if (
-                    _nozzle_brush_adhesion is not None and "support" in brush_mode.split("+")
-                ) else supports}
-               if _nozzle_plate_controls is not None or _nozzle_brush_adhesion is not None else {}),
+            **audit_options,
         )
 
     if _nozzle_plate_controls is not None:
