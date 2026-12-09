@@ -1,6 +1,36 @@
 #!/usr/bin/env bash
 # Run only on a disposable Docker runner. No host ports or production mounts.
 set -euo pipefail
+# Django runs the explicit methods in order. Use the same schedule to consume
+# handoffs and to verify result markers, so the browser cannot wait on a
+# later test while Django is waiting on the current test.
+browser_cases=(
+  desktop:test_desktop
+  mobile:test_mobile
+  desktop-nozzle:test_desktop_signed_nozzle
+  desktop-nozzle-seam-adhesion:test_desktop_signed_nozzle_seam_adhesion
+  desktop-artillery-nozzle:test_desktop_artillery_signed_nozzle
+  mobile-nozzle:test_mobile_signed_nozzle
+  mobile-nozzle-combined:test_mobile_signed_nozzle_combined
+  mobile-nozzle-support:test_mobile_signed_nozzle_support
+  mobile-nozzle-controls:test_mobile_signed_nozzle_plate_controls
+  mobile-nozzle-pair-controls:test_mobile_signed_nozzle_pair_controls
+  mobile-object-walls:test_mobile_signed_object_walls
+  mobile-adaptive-layers:test_mobile_signed_adaptive_layers
+  mobile-tree-support:test_mobile_signed_tree_support
+  mobile-support-placement:test_mobile_signed_support_placement
+  mobile-raft:test_mobile_signed_raft
+  desktop-archive:test_desktop_project_archive
+  mobile-mixed-seam:test_mobile_mixed_painted_and_plain_plate
+)
+if [[ ${1-} == --list-browser-scenarios ]]; then
+  printf '%s\n' "${browser_cases[@]%%:*}"
+  exit 0
+fi
+browser_tests=()
+for case_spec in "${browser_cases[@]}"; do
+  browser_tests+=("core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.${case_spec#*:}")
+done
 runtime=$(realpath "${1:?supply the qualified Cura 5.14.0 store (cura-versions)}")
 [[ -d $runtime/5.14.0/5.14.0 && -s $runtime/5.14.0/qualification.json ]]
 receipt=$(sha256sum "$runtime/5.14.0/5.14.0/source-receipt.json" | cut -d ' ' -f 1)
@@ -108,29 +138,14 @@ docker run -d --name "$app" --network "$network" --user 911:911 --entrypoint pyt
   -e MAKERVAULT_CURA_PREVIEW_SLICING=1 -e MAKERVAULT_CURA_OFFLINE_JOBS=1 \
   -e MAKERVAULT_CURA_CONTAINER_ACCEPTANCE=1 -e MAKERVAULT_CURA_CONTAINER_RECEIPT="$receipt" \
   "$prefix-app:ci" /app/backend/manage.py test core.tests.test_cura_container_staging \
-    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_desktop \
-    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile \
-    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_desktop_signed_nozzle \
-    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_desktop_signed_nozzle_seam_adhesion \
-    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_desktop_artillery_signed_nozzle \
-    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_signed_nozzle \
-    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_signed_nozzle_combined \
-    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_signed_nozzle_support \
-    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_signed_nozzle_plate_controls \
-    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_signed_nozzle_pair_controls \
-    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_signed_object_walls \
-    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_signed_adaptive_layers \
-    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_signed_support_placement \
-    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_signed_raft \
-    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_signed_tree_support \
-    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_desktop_project_archive \
-    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_mixed_painted_and_plain_plate --noinput -v 2 >/dev/null
+    "${browser_tests[@]}" --noinput -v 2 >/dev/null
 
 # Browser joins only the app's network namespace, so Vite and the Django
 # test server use their normal loopback-only setup. The runner passes exactly
-# the fifteen known test payloads over stdin; there are no public listeners,
+# the known test payloads over stdin; there are no public listeners,
 # Docker sockets mounted into test containers, or production credentials.
-for viewport in desktop mobile desktop-nozzle desktop-nozzle-seam-adhesion desktop-artillery-nozzle mobile-nozzle mobile-nozzle-combined mobile-nozzle-support mobile-nozzle-controls mobile-nozzle-pair-controls mobile-object-walls mobile-adaptive-layers mobile-tree-support mobile-support-placement mobile-raft desktop-archive mobile-mixed-seam; do
+for case_spec in "${browser_cases[@]}"; do
+  viewport=${case_spec%%:*}
   request="$exchange/requests/$viewport.json"
   deadline=$((SECONDS + 480))
   while [[ ! -f $request ]]; do

@@ -245,7 +245,8 @@ def verify(store, *, pair=False):
                         witnesses[f"{label}-{adhesion}-{auto}"] = {**report, "gcode_sha256": digest}
             for bad in (dict(wire, scope=NOZZLE_PLACED_SCOPE), dict(wire, models=[wire["models"][0]] * 3),
                         dict(wire, brush={}), dict(wire, cutters=[]),
-                        dict(wire, plate_controls={"adhesion": "raft", "auto_supports": True}),
+                        dict(wire, plate_controls={"adhesion": "raft", "auto_supports": True, "raft_margin": 0}),
+                        dict(wire, plate_controls={"adhesion": "unknown", "auto_supports": True}),
                         dict(wire, plate_controls={"adhesion": "skirt", "auto_supports": 1})):
                 status, result = request(bad)
                 _require(status == 422 and "gcode" not in result, f"Out-of-scope options returned G-code: HTTP {status}")
