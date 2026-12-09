@@ -631,6 +631,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             result.extend(chunk)
     data = json.loads(result)
     if response.status_code == 422:
+        if isinstance(data, dict) and data.get("reason") == "cura-adaptive-profile":
+            raise CuraPlateRejected("Automatic adaptive layers need a qualified Cura profile with room to vary its layer height. Choose another signed quality or turn adaptive layers off.")
         if isinstance(data, dict) and data.get("reason") == "cura-output-budget":
             raise CuraPlateRejected("This Cura slice exceeds the output size limit. Try fewer models per plate.")
         if cutters and infill is not None and isinstance(data, dict) and data.get("reason") == "cura-volume-placement":

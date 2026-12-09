@@ -237,3 +237,15 @@ test("signed paint draft restores native adhesion only to its original model and
   assert.equal(restoreCuraDraftOptions(draft, {...signed, nozzle: {...signed.nozzle, plain_only: true}},
     [model("painted")]).adhesion, undefined);
 });
+
+test("automatic adaptive layers restore only for the same signed single-tool plate", () => {
+  const chosen = {...recipe, material_2: undefined, nozzle: {diameter_mm: .4},
+    variant_path: "variants/nozzle.inst.cfg", variant_quality_path: "quality/tool.inst.cfg"};
+  const draft = {selection: {...selection, material_2: undefined,
+    variant_path: chosen.variant_path, variant_quality_path: chosen.variant_quality_path},
+    receipt, instances: ["left"], plate_controls: {adhesion: "none", auto_supports: false, adaptive_layers: true}};
+  assert.equal(restoreCuraDraftOptions(draft, chosen, [model("left")]).adaptiveLayers, true);
+  assert.equal(restoreCuraDraftOptions(draft, {...chosen, nozzle: {plain_only: true}}, [model("left")]).adaptiveLayers, undefined);
+  assert.equal(restoreCuraDraftOptions(draft, chosen, [model("right")]).adaptiveLayers, undefined);
+  assert.equal(restoreCuraDraftOptions(draft, {...chosen, sourceReceipt: "b".repeat(64)}, [model("left")]).adaptiveLayers, undefined);
+});

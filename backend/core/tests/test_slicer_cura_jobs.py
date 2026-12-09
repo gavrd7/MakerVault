@@ -294,7 +294,7 @@ class CuraJobTests(TestCase):
                       variant_quality_path="quality/vendor/pla.inst.cfg")
         item = self.item(self.asset, 12)
         plates = [{"id": "plate-a", "name": "Shell", "objects": [item], "volumes": []}]
-        options = {"plate-a": {"auto_supports": True, "adhesion": "none"}}
+        options = {"plate-a": {"auto_supports": True, "adhesion": "none", "adaptive_layers": True}}
         exported = self.project_archive(plates, recipe, options=options)
         self.assertEqual(exported.status_code, 200, exported.content[:200])
         imported = self.import_archive(exported.content)
@@ -305,6 +305,8 @@ class CuraJobTests(TestCase):
         self.assertEqual(self.project_archive(plates, dict(recipe, material_2=recipe["material"])).status_code, 422)
         saved = imported.json()["configuration"]["cura_project"]["plate_options"]["plate-a"]
         self.assertEqual((saved["adhesion"], saved["auto_supports"]), ("none", True))
+        self.assertIs(saved["adaptive_layers"], True)
+        self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"adaptive_layers": 1}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, options=options).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"adhesion": "raft"}}).status_code, 422)
         self.assertFalse(SliceJob.objects.exists())
@@ -1259,6 +1261,62 @@ class CuraJobTests(TestCase):
         for value in (None, True, -1, .8, 101, float("inf"), float("nan"), "60"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 object_process_settings([{"process_overrides": {"sparse_infill_density": value}}], infill=True)
+
+    def test_cura_adaptive_plate_controls_are_strict_and_opt_in(self):
+        from core.slicer_cura_preview_contract import validate_nozzle_plate_controls
+
+        last_recipe = {"adhesion": "skirt", "auto_supports": False}
+        self.assertEqual(validate_nozzle_plate_controls(last_recipe, 2), last_recipe)
+        for requested in (True, False):
+            current = dict(last_recipe, adaptive_layers=requested)
+            self.assertEqual(validate_nozzle_plate_controls(current, 2), current)
+        for unexpected in ({"adaptive_layers": 1}, {"adaptive_layers": "true"}, {"adaptive_layers": None},
+                           {"adaptive_layer_height_variation": .02}, {"adaptive_layers": True, "layer_bands": []}):
+            with self.subTest(unexpected=unexpected), self.assertRaises(ValueError):
+                validate_nozzle_plate_controls(dict(last_recipe, **unexpected), 2)
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_adaptive_layers_use_a_shared_geometry_driven_schedule(self):
+        from scripts.check_cura_layer_schedule import CENTERS, _increments, _roof_fixture, _wall_heights
+        from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
+
+        parts = []
+        for index, (x, y) in enumerate(CENTERS):
+            self.raw = _roof_fixture(0, 0, taper=bool(index))
+            asset = self.make_asset(self.owner, f"adaptive-shared-{index}.stl")
+            parts.append(dict(self.item(asset, x), y_mm=y))
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
+                      variant_path=STOCK_VARIANT, variant_quality_path=STOCK_VARIANT_QUALITY)
+        with native_transport(recipe) as (receipt, plate, _):
+            results = {}
+            for enabled in (False, True):
+                controls = {"adhesion": "none", "auto_supports": False, "adaptive_layers": enabled}
+                job_id = self.create_and_start(cura_selection=recipe, source_receipt=receipt, plate_objects=parts,
+                                               plate_controls=controls)
+                complete = process_queued_job(job_id)
+                self.assertEqual(complete["status"], "completed", complete)
+                asset = self.assert_library_roundtrip(job_id)
+                self.assertEqual(asset.metadata["cura_plate_controls"], controls)
+                with asset.file.storage.open(asset.file.name, "rb") as source:
+                    deposited = _wall_heights(source.read().decode(), plate)
+                self.assertEqual(deposited[0], deposited[1])
+                results[enabled] = deposited[0]
+            self.assertEqual(set(_increments(results[False])), {.2})
+            varied = _increments(results[True])
+            self.assertGreater(len(varied), 1)
+            self.assertTrue(all(.12 <= h <= .28 for h in varied))
+            slope = _increments(results[True], (7, 10.5))
+            straight = _increments(results[True], (1, 5.5))
+            self.assertLess(min(slope), max(straight))
+            self.assertLess(max(slope), max(straight))
+            response = self.client.post("/api/printing/slicer/cura-preview/", {
+                **recipe, "source_receipt": receipt, "plate_objects": parts, "plate_controls": controls,
+            }, content_type="application/json")
+            self.assertEqual(response.status_code, 200, response.content[:500])
+            self.assertEqual(response.json()["preview"]["cura_plate_controls"], controls)
+            print("Signed adaptive shared Z:", sorted(varied.items()), "slope", dict(slope),
+                  "straight", dict(straight), flush=True)
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     def test_cura_fuzzy_object_requires_explicit_external_or_off_not_paint(self):
         from core.slicer_cura_preview_contract import object_process_settings, validate_object_fuzzy

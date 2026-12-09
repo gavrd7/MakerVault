@@ -114,6 +114,9 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
   if (plateControls) {
     const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
     if (await settings.isVisible()) await settings.click();
+    if ("adaptive_layers" in plateControls) {
+      await page.getByLabel("Automatic adaptive layers").setChecked(plateControls.adaptive_layers);
+    }
     await page.getByLabel("Model adhesion").selectOption("skirt");
     if ("auto_supports" in plateControls) await page.getByLabel("Generate normal automatic supports").uncheck();
     await page.getByLabel("Model adhesion").selectOption(plateControls.adhesion);
@@ -220,6 +223,9 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
     if (await settings.isVisible()) await settings.click();
     assert.equal(await page.getByLabel("Model adhesion").inputValue(), plateControls.adhesion);
+    if ("adaptive_layers" in plateControls) {
+      assert.equal(await page.getByLabel("Automatic adaptive layers").isChecked(), plateControls.adaptive_layers);
+    }
     if ("auto_supports" in plateControls) {
       assert.equal(await page.getByLabel("Generate normal automatic supports").isChecked(), plateControls.auto_supports);
     }

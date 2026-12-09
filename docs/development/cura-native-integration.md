@@ -1682,3 +1682,23 @@ are preserved through the owner-bound queue and private Library. The
 mobile draft witness also restores fuzzy skin alongside the existing
 per-model walls, infill and supports. This does not qualify hole-only,
 custom texture styles, or selective painting.
+
+#### Automatic adaptive layers for the entire Cura plate
+
+A plain single-tool plate with an explicit qualified signed nozzle can
+opt in to Cura's native, geometry-driven layer schedule. The toggle is
+off by default and belongs to the plate. Its symmetric variation stays
+within 0.04 mm to 80% of that nozzle diameter, with up to 0.08 mm each
+side of the selected quality's nominal height in native 0.01 mm steps.
+The app does not accept custom overrides of the variation or transform
+MakerVault's explicit per-model layer bands into a different feature.
+
+The same signed receipt and requested switch are checked in Workbench
+preview, private drafts, the owner-bound queue and Library. Portable
+project archives keep the toggle as advisory intent; only the exact
+reselected signed recipe restores it. A signed taper and straight
+companion share the same deposited Z heights in both fixed and adaptive
+modes. In the reference run the slope used 0.19 mm increments and the
+straight region reached 0.28 mm, versus a fixed 0.20 mm schedule. A mobile
+Workbench witness edits, restores and slices the separate adaptive
+setting. This does not enable printer submission or local layer bands.

@@ -95,6 +95,10 @@ class CuraLiveBrowserTests(LiveServerTestCase):
     def test_desktop_signed_nozzle_seam_adhesion(self):
         self.round_trip(mobile=False, nozzle=.4, nozzle_seam=True, model_adhesion="brim")
 
+    def test_mobile_signed_adaptive_layers(self):
+        self.round_trip(mobile=True, nozzle=.4,
+                        plate_controls={"adhesion": "none", "auto_supports": False, "adaptive_layers": True})
+
     def test_mobile_signed_object_walls(self):
         self.round_trip(mobile=True, nozzle=.4, nozzle_pair=True, object_walls=5, object_infill=60, object_support="1",
                         object_fuzzy="external")
@@ -149,7 +153,12 @@ class CuraLiveBrowserTests(LiveServerTestCase):
 
                 triangles = _cantilever() if nozzle_support else _cube()
                 raw, name = _stl(triangles), "painted-cube.stl"
-            if plate_controls is not None:
+            adaptive = (plate_controls or {}).get("adaptive_layers") is True
+            if adaptive:
+                from scripts.check_cura_layer_schedule import _roof_fixture
+
+                raw, name = _roof_fixture(0, 0, taper=True), "native-adaptive-roof.stl"
+            elif plate_controls is not None:
                 from scripts.check_cura_brush_preview import _cantilever, _stl
                 raw, name = _stl(_cantilever()), "plain-cantilever.stl"
             asset = FileAsset(owner=owner, name=name, category="mesh", metadata={"extension": ".stl", "original_name": name})
@@ -210,7 +219,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             self.assertEqual(media_path.status_code, 200)
             self.assertEqual(b"".join(media_path.streaming_content), raw)
             scenario = "mobile" if mobile else "desktop"
-            if object_walls is not None:
+            if adaptive:
+                scenario += "-adaptive-layers"
+            elif object_walls is not None:
                 scenario += "-object-walls"
             elif nozzle is not None:
                 scenario += "-artillery-nozzle" if cross_brand else "-nozzle-seam-adhesion" if model_adhesion and nozzle_seam else "-nozzle-combined" if nozzle_support == "seam+support" else (
@@ -400,6 +411,20 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         walls = _walls(segments)
                         self.assertGreater(sum(a[0] > 117.5 and b[0] > 117.5 for _, _, a, b in walls),
                                            sum(a[0] < 117.5 and b[0] < 117.5 for _, _, a, b in walls))
+                    elif adaptive:
+                        from core.slicer_preview import generated_preview
+                        from scripts.check_cura_layer_schedule import _increments
+
+                        self.assertEqual(job.settings["cura_offline"]["plate_controls"], plate_controls)
+                        self.assertEqual(persisted.settings["cura_offline"]["plate_controls"], plate_controls)
+                        self.assertEqual(job.output_asset.metadata["cura_plate_controls"], plate_controls)
+                        preview = generated_preview(downloaded.decode())
+                        self.assertTrue(preview["complete"])
+                        self.assertFalse(preview["sampled"])
+                        z = sorted({r[4] for r in preview["segments"] if r[5] == "WALL-OUTER"})
+                        varied = _increments(z)
+                        self.assertGreater(len(varied), 1)
+                        self.assertTrue(all(.12 <= h <= .28 for h in varied))
                     elif plate_controls:
                         from scripts.check_cura_nozzle_plate_controls import verify_pair_paths, verify_paths
 

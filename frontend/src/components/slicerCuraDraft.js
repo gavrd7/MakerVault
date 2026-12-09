@@ -52,7 +52,7 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
   const samePlainPlate = objects.length > 0 && objects.length <= MAX_CURA_NOZZLE_MODELS &&
     instances.length === objects.length && new Set(instances).size === instances.length &&
     current.size === objects.length && instances.every(id => current.has(id));
-  const controls = samePlainPlate && recipe.nozzle &&
+  const controls = samePlainPlate && recipe.nozzle && !recipe.nozzle.plain_only &&
     ["skirt", "brim", "none"].includes(saved.plate_controls?.adhesion) &&
     typeof saved.plate_controls?.auto_supports === "boolean" ? saved.plate_controls : null;
   const paintedAdhesion = recipe.nozzle && !recipe.nozzle.plain_only && sameBrushModels &&
@@ -61,6 +61,7 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
     ["brim", "none"].includes(saved.model_adhesion) ? saved.model_adhesion : null;
   return {tools, autoSupports: controls ? controls.auto_supports :
     (colourSupportPlate && sameColourPlate ? saved.brush : brush)?.auto_supports === true, swatches,
+    ...(controls?.adaptive_layers === true ? {adaptiveLayers: true} : {}),
     ...(controls || paintedAdhesion ? {adhesion: controls?.adhesion ?? paintedAdhesion} : {}),
     tower: hasTower && saved.prime_tower ? saved.prime_tower : null};
 }

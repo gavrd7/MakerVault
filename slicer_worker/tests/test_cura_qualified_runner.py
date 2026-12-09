@@ -27,6 +27,16 @@ class CuraQualifiedRunnerTests(unittest.TestCase):
             "source_receipt_sha256": "a" * 64,
         }
 
+    def test_adaptive_variation_is_bounded_by_nominal_and_nozzle(self):
+        for layer, nozzle, expected in ((.2, .4, .08), (.27, .4, .05), (.06, .4, .02), (.18, .3, .06)):
+            variation = tested.adaptive_schedule_variation(layer, nozzle)
+            self.assertEqual(variation, expected)
+            self.assertGreaterEqual(layer - variation, .04 - 1e-10)
+            self.assertLessEqual(layer + variation, nozzle * .8 + 1e-10)
+        for layer, nozzle in ((.04, .4), (.32, .4), (.04, .05), (True, .4), (.2, float("inf"))):
+            with self.subTest(layer=layer, nozzle=nozzle), self.assertRaises(tested.CuraAdaptiveProfileError):
+                tested.adaptive_schedule_variation(layer, nozzle)
+
     @patch.object(tested, "run_staged_acceptance")
     @patch.object(tested, "read_qualified_cura_version")
     def test_offline_run_is_pre_and_post_verified(self, read, run):

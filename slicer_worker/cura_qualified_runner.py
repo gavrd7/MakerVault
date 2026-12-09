@@ -4,6 +4,7 @@ Neither this runner nor the preview transport qualifies printer submission. This
 runtime instead of a manually selected executable or an arbitrary path.
 """
 from functools import wraps
+import math
 from pathlib import Path
 
 from backend.core.slicer_cura_preview_contract import (
@@ -14,6 +15,24 @@ from .cura_version_store import read_qualified_cura_version, read_worker_cura_ve
 from .cura_acceptance import run_staged_acceptance
 from .cura_runtime_lock import cura_runtime_lease
 from .runner import WorkerError
+
+
+class CuraAdaptiveProfileError(WorkerError):
+    """The exact signed setup cannot support a bounded adaptive schedule."""
+
+
+def adaptive_schedule_variation(nominal, nozzle):
+    """Use full native 0.01 mm steps without crossing the signed nozzle bounds."""
+    # Cura's symmetric variation is capped by the nozzle layer-height
+    # ceiling. Limit the native control to 0.08 mm in either direction.
+    if (type(nominal) not in (int, float) or type(nozzle) not in (int, float)
+            or not math.isfinite(nominal) or not math.isfinite(nozzle) or nozzle <= 0):
+        raise CuraAdaptiveProfileError("Invalid signed Cura adaptive layer height.")
+    limit = min(.08, nominal - .04, .8 * nozzle - nominal)
+    steps = math.floor((limit + 1e-10) / .01)
+    if steps < 1:
+        raise CuraAdaptiveProfileError("The signed layer height leaves no room for adaptive variation.")
+    return steps / 100
 
 
 def _hold_runtime_lease(run):
@@ -404,6 +423,12 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                     output.write(payload)
         extra_models = tuple(trailing)
         bound_options["_preserve_placement"] = True
+    if _nozzle_plate_controls is not None and "adaptive_layers" in controls:
+        adaptive_layers = controls["adaptive_layers"]
+        if adaptive_layers:
+            if not plate.object_wall_qualified:
+                raise CuraAdaptiveProfileError("This signed Cura release has no adaptive-layer qualification.")
+            adaptive_variation = adaptive_schedule_variation(layer_height, profile_binding.tools[0]["machine_nozzle_size"])
     report = run_staged_acceptance(
         runtime, Path(scratch_root), machine_id=machine_id,
         layer_height=layer_height, extruder_count=extruder_count,
@@ -458,6 +483,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     if _nozzle_plate_controls is not None:
         settings = report["controls"]
         if (settings.get("adhesion_type") != adhesion or settings.get("support_enable") is not supports
+                or ("adaptive_layers" in controls and settings.get("adaptive_layer_height_enabled") is not adaptive_layers)
+                or (adaptive_layers and settings.get("adaptive_layer_height_variation") != adaptive_variation)
                 or (supports and report["tool_settings"].get(0, {}).get("support_structure") != "normal")):
             raise WorkerError("Cura did not use the requested native plate controls.")
         evidence["nozzle_plate_controls"] = controls

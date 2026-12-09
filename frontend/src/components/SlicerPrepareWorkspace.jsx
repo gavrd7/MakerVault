@@ -78,7 +78,7 @@ export default function SlicerPrepareWorkspace({
   processProfiles = [], onSelectProcessProfile, onResetProcessSettings,
   printerDetails, nozzleMm, selectedPlateType = "Native / profile default",
   localAssets = [], onLocalAssetsChange, onPlateIssuesChange, plateIssues = null,
-  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
+  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports, onCuraAdaptiveLayers, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
 }) {
   const editorRef = useRef(null);
   const [sceneHeight, setSceneHeight] = useState(0);
@@ -1695,6 +1695,16 @@ export default function SlicerPrepareWorkspace({
             onChange={event => onCuraAutoSupports?.(event.target.checked)} />
           Generate normal automatic supports
         </label>}
+        {(curaPreviewMode.adaptiveAvailable || curaPreviewMode.adaptiveLayers) && <>
+          <label>
+            <input type="checkbox" checked={curaPreviewMode.adaptiveLayers}
+              disabled={busy || !canEdit || (!curaPreviewMode.adaptiveAvailable && !curaPreviewMode.adaptiveLayers)}
+              onChange={event => onCuraAdaptiveLayers?.(event.target.checked)} />
+            Automatic adaptive layers
+          </label>
+          <small>Cura chooses one geometry-driven layer schedule for the whole plate. This does not use per-model layer bands.</small>
+          {curaPreviewMode.adaptiveBlocked && <small>Turn off adaptive layers to use this plate configuration.</small>}
+        </>}
         {curaPreviewMode.nozzle && (curaPreviewMode.nozzleAdhesionAvailable || curaPreviewMode.adhesion !== "skirt") && <label>
           Model adhesion
           <select value={curaPreviewMode.adhesion} disabled={busy || !canEdit}
