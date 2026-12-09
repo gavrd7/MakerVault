@@ -1547,3 +1547,14 @@ only the two 0.4 mm nozzles. Their distinct authored names remain visible
 even when diameters coincide. These matches are catalogue-only; the
 plain executor still requires an independent global quality and no recipe,
 job or printer admission is inferred from recognition.
+
+#### Signed CI evidence is split by boundary
+
+The signed runtime and matched-container checks run separately from the
+full authenticated Django queue and Library replay. Each job prepares an
+independent, signature-verified official runtime and provenance-bound
+baseline through the same staging action. The lifecycle job still runs
+independently with PostgreSQL and Redis. Native and matched-browser evidence
+remains in the qualification report; the application-qualification artifact
+carries the signed receipt digest and queue/Library logs. A pass in one job
+does not waive a failure or timeout in another.

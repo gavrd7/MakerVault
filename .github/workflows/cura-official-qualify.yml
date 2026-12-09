@@ -7,6 +7,7 @@ on:
     branches: [feature/cura-native-integration]
     paths:
       - '.github/workflows/cura-official-qualify.yml'
+      - '.github/actions/stage-signed-cura/action.yml'
       - 'backend/core/tests/test_slicer_cura_native_artwork.py'
       - 'backend/core/tests/test_slicer_cura_jobs.py'
       - 'backend/core/tests/test_cura_signed_lifecycle.py'
@@ -50,7 +51,7 @@ permissions:
 jobs:
   qualify-official-cura:
     runs-on: ubuntu-24.04
-    # The 10-minute signed mixed-edit stage has its own bound in addition to the existing suite.
+    # Native and matched-container checks are independent of the full Django replay.
     timeout-minutes: 70
     env:
       CURA_VERSION: ${{ inputs.version || '5.14.0' }}
@@ -59,98 +60,13 @@ jobs:
       TRUSTED_FINGERPRINT: '1889EAED2DB93BF7DFFB3CA6C1A1B91069C4AF59'
     steps:
       - uses: actions/checkout@v4
-      - name: Validate version and fetch exact official asset pair
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$CURA_VERSION" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]
-          mkdir -p /tmp/mv-cura
-          base="https://github.com/Ultimaker/Cura/releases/download/$CURA_VERSION/UltiMaker-Cura-$CURA_VERSION-linux-X64.AppImage"
-          curl --fail --location --retry 3 --max-time 900 -o /tmp/mv-cura/cura.AppImage "$base"
-          curl --fail --location --retry 3 --max-time 90 -o /tmp/mv-cura/cura.AppImage.asc "$base.asc"
-          size=$(stat -c %s /tmp/mv-cura/cura.AppImage)
-          test "$size" -gt 1000000
-          test "$size" -le 1073741824
-          test "$(stat -c %s /tmp/mv-cura/cura.AppImage.asc)" -le 65536
-      - name: Fetch independently documented signer and verify detached signature
-        shell: bash
-        run: |
-          set -euo pipefail
-          export GNUPGHOME=$(mktemp -d)
-          chmod 0700 "$GNUPGHOME"
-          timeout 90s gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys "$TRUSTED_FINGERPRINT"
-          actual=$(gpg --batch --with-colons --fingerprint "$TRUSTED_FINGERPRINT" | awk -F: '$1=="fpr" { print $10; exit }')
-          test "$actual" = "$TRUSTED_FINGERPRINT"
-          gpg --batch --export "$TRUSTED_FINGERPRINT" > /tmp/mv-cura/trusted.gpg
-          test -s /tmp/mv-cura/trusted.gpg
-          gpgv --status-fd 1 --keyring /tmp/mv-cura/trusted.gpg /tmp/mv-cura/cura.AppImage.asc /tmp/mv-cura/cura.AppImage > /tmp/mv-cura/status.txt
-          grep -Fq "[GNUPG:] VALIDSIG $TRUSTED_FINGERPRINT " /tmp/mv-cura/status.txt
-          test "$(grep -c '^\[GNUPG:\] VALIDSIG ' /tmp/mv-cura/status.txt)" -eq 1
-          sha256sum /tmp/mv-cura/cura.AppImage | sed 's# /tmp/mv-cura/.*#  official-cura.AppImage#' > /tmp/mv-cura/image-sha256.txt
-      - name: Inspect verified AppImage runtime and resource definitions
-        shell: bash
-        run: |
-          set -euo pipefail
-          chmod 0500 /tmp/mv-cura/cura.AppImage
-          cd /tmp/mv-cura
-          timeout 180s ./cura.AppImage --appimage-extract >/dev/null
-          test -d squashfs-root
-          find squashfs-root -type f -name CuraEngine -print > /tmp/mv-cura/engines.txt
-          find squashfs-root -type f -name fdmprinter.def.json -print > /tmp/mv-cura/definitions.txt
-          test -s /tmp/mv-cura/engines.txt
-          test -s /tmp/mv-cura/definitions.txt
-          while IFS= read -r file; do sha256sum "$file"; done < /tmp/mv-cura/engines.txt > /tmp/mv-cura/engines-sha256.txt
-          while IFS= read -r file; do sha256sum "$file"; done < /tmp/mv-cura/definitions.txt > /tmp/mv-cura/definitions-sha256.txt
-      - name: Qualify minimal signed CuraEngine installer staging without desktop/UI symlinks
-        id: signed-stage
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/mv-cura/installer-qualification
-          python3 - <<'PY'
-          from os import environ
-          from pathlib import Path
-          from slicer_worker.cura_official_stage import prepare_official_cura_staging
-          from slicer_worker.cura_runtime_manifest import read_staged_cura_runtime
-          from slicer_worker.cura_resource_manifest import read_cura_resource_manifest
-          sha = Path("/tmp/mv-cura/image-sha256.txt").read_text().split()[0]
-          root = prepare_official_cura_staging(
-              version=environ["CURA_VERSION"],
-              appimage=Path("/tmp/mv-cura/cura.AppImage"),
-              signature=Path("/tmp/mv-cura/cura.AppImage.asc"),
-              trusted_keyring=Path("/tmp/mv-cura/trusted.gpg"),
-              expected_appimage_sha256=sha,
-              destination=Path("/tmp/mv-cura/installer-qualification") / environ["CURA_VERSION"],
-          )
-          candidate = read_staged_cura_runtime(root)
-          assert candidate.loader_mode == "system-elf"
-          assert candidate.version == environ["CURA_VERSION"]
-          assert "libArcus.so" in candidate.library_hashes
-          resource_files = read_cura_resource_manifest(root, candidate.version)
-          assert any(path.startswith("quality/") for path in resource_files)
-          assert any(path.startswith("materials/") for path in resource_files)
-          assert any(path.startswith("images/") for path in resource_files)
-          print("Signed Cura resource catalogue:", len(resource_files), "verified candidates")
-
-          print("Authentic Cura staging contract:", root, candidate.version,
-                candidate.machine_id, candidate.binary_sha256)
-          PY
-      - name: Require provenance-bound baseline from the minimal installer runtime
+      - name: Prepare exact official signed Cura and baseline
         id: minimal-runtime-baseline
-        shell: bash
-        run: |
-          set -euo pipefail
-          runtime="/tmp/mv-cura/installer-qualification/$CURA_VERSION"
-          # The trusted installer has just created this directory. Retain the
-          # digest outside it before handing the runtime to the slice worker.
-          sha256sum "$runtime/source-receipt.json" | cut -d ' ' -f 1 > /tmp/mv-cura/source-receipt-sha256.txt
-          cp "$runtime/source-receipt.json" /tmp/mv-cura/source-receipt.json
-          mkdir /tmp/mv-cura/baseline-scratch
-          python3 -m slicer_worker.cura_runtime_qualification \
-            --runtime "$runtime" --version "$CURA_VERSION" \
-            --receipt-sha256 "$(cat /tmp/mv-cura/source-receipt-sha256.txt)" \
-            --scratch-parent /tmp/mv-cura/baseline-scratch \
-            | tee /tmp/mv-cura/minimal-runtime-baseline.json
+        uses: ./.github/actions/stage-signed-cura
+        with:
+          version: ${{ env.CURA_VERSION }}
+          trusted_fingerprint: ${{ env.TRUSTED_FINGERPRINT }}
+          inspect_archive: 'true'
       - name: Verify signed process and material in the shared preview
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         shell: bash
@@ -173,13 +89,6 @@ jobs:
           base = Path("/tmp/mv-cura")
           version = os.environ["CURA_VERSION"]
           store = base / "cura-versions"
-          store.mkdir(mode=0o700)
-          entry = store / version
-          entry.mkdir(mode=0o700)
-          # Reuse the authenticated release and independently retained
-          # baseline. No second download or changes to the original runtime.
-          shutil.copytree(base / "installer-qualification" / version, entry / version)
-          shutil.copyfile(base / "minimal-runtime-baseline.json", entry / "qualification.json")
           block_worker_outbound_connections()
           results = {}
           for quality, first_z in (("super", 0.12), ("draft", 0.32)):
@@ -389,247 +298,6 @@ jobs:
         run: |
           /tmp/mv-cura/profile-binding-venv/bin/python -m unittest -v \
             slicer_worker.tests.test_cura_runtime_lock slicer_worker.tests.test_cura_qualified_runner
-      - name: Prepare the signed application test environment
-        id: signed-app-test-env
-        if: ${{ env.CURA_VERSION == '5.14.0' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          /tmp/mv-cura/profile-binding-venv/bin/python -m pip install -q -r requirements.txt
-          cat > /tmp/mv-cura/cura_native_ci_settings.py <<'PY'
-          from makervault.settings import *
-          DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
-          MEDIA_ROOT = "/tmp/mv-cura/private-library-test"
-          PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
-          PY
-          test -s "/tmp/mv-cura/cura-versions/$CURA_VERSION/qualification.json"
-      - name: Verify queued Cura output and Library reopen over authenticated loopback HTTP
-        if: ${{ steps.signed-app-test-env.outcome == 'success' }}
-        env:
-          DJANGO_DEBUG: '1'
-          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
-          PYTHONPATH: .:backend:/tmp/mv-cura
-          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
-        shell: bash
-        run: |
-          set -euo pipefail
-          py=/tmp/mv-cura/profile-binding-venv/bin/python
-          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
-          # Larger signed painted plates run separately. Keep per-slice deadlines unchanged.
-          timeout --kill-after=15s 2100s "$py" -u backend/manage.py test \
-            core.tests.test_slicer_cura_jobs --exclude-tag signed_cura_rounded_seam_infill \
-            --exclude-tag signed_cura_cross_brand_paint --exclude-tag signed_cura_kobra_brush_infill \
-            --exclude-tag signed_cura_extended_brush_infill --exclude-tag signed_cura_nozzle_jobs \
-            --exclude-tag signed_cura_large_paint_plates --exclude-tag signed_cura_nozzle_seam \
-            --exclude-tag signed_cura_nozzle_support --exclude-tag signed_cura_nozzle_plate_controls \
-            --exclude-tag signed_cura_nozzle_pair_controls --exclude-tag signed_cura_nozzle_seam_adhesion \
-            --exclude-tag signed_cura_cross_brand_nozzles --verbosity 2 \
-            2>&1 | tee /tmp/mv-cura/native-cura-library-tests.txt
-          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-library-tests.txt
-      - name: Verify signed Cura large painted plates and private Library reopen
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
-        env:
-          DJANGO_DEBUG: '1'
-          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
-          PYTHONPATH: .:backend:/tmp/mv-cura
-          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
-        shell: bash
-        run: |
-          set -euo pipefail
-          py=/tmp/mv-cura/profile-binding-venv/bin/python
-          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
-          timeout --kill-after=15s 1200s "$py" -u backend/manage.py test \
-            core.tests.test_slicer_cura_jobs --tag signed_cura_large_paint_plates --verbosity 2 \
-            2>&1 | tee /tmp/mv-cura/native-cura-large-paint-library-tests.txt
-          grep -q '^Ran 4 tests ' /tmp/mv-cura/native-cura-large-paint-library-tests.txt
-          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-large-paint-library-tests.txt
-      - name: Verify signed Cura nozzle SliceJobs and private Library reopen
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
-        env:
-          DJANGO_DEBUG: '1'
-          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
-          PYTHONPATH: .:backend:/tmp/mv-cura
-          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
-        shell: bash
-        run: |
-          set -euo pipefail
-          py=/tmp/mv-cura/profile-binding-venv/bin/python
-          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
-          timeout --kill-after=15s 240s "$py" -u backend/manage.py test \
-            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_jobs --verbosity 2 \
-            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-library-tests.txt
-          grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-nozzle-library-tests.txt
-          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-library-tests.txt
-      - name: Verify signed Cura nozzle seam paint and private Library reopen
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
-        env:
-          DJANGO_DEBUG: '1'
-          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
-          PYTHONPATH: .:backend:/tmp/mv-cura
-          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
-        shell: bash
-        run: |
-          set -euo pipefail
-          py=/tmp/mv-cura/profile-binding-venv/bin/python
-          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
-          timeout --kill-after=15s 240s "$py" -u backend/manage.py test \
-            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_seam --verbosity 2 \
-            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-seam-library-tests.txt
-          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-seam-library-tests.txt
-          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-seam-library-tests.txt
-      - name: Verify signed Cura nozzle support and combined paint in the private Library
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
-        env:
-          DJANGO_DEBUG: '1'
-          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
-          PYTHONPATH: .:backend:/tmp/mv-cura
-          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
-        shell: bash
-        run: |
-          set -euo pipefail
-          py=/tmp/mv-cura/profile-binding-venv/bin/python
-          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
-          timeout --kill-after=15s 240s "$py" -u backend/manage.py test \
-            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_support --verbosity 2 \
-            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
-          grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
-          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
-      - name: Verify signed Cura plain plate controls and private Library reopen
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
-        env:
-          DJANGO_DEBUG: '1'
-          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
-          PYTHONPATH: .:backend:/tmp/mv-cura
-          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
-        shell: bash
-        run: |
-          set -euo pipefail
-          py=/tmp/mv-cura/profile-binding-venv/bin/python
-          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
-          timeout --kill-after=15s 240s "$py" -u backend/manage.py test \
-            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_plate_controls --verbosity 2 \
-            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-plate-controls-library.txt
-          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-plate-controls-library.txt
-          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-plate-controls-library.txt
-      - name: Verify signed two-model plate controls and private Library reopen
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
-        env:
-          DJANGO_DEBUG: '1'
-          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
-          PYTHONPATH: .:backend:/tmp/mv-cura
-          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
-        shell: bash
-        run: |
-          set -euo pipefail
-          py=/tmp/mv-cura/profile-binding-venv/bin/python
-          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
-          timeout --kill-after=15s 240s "$py" -u backend/manage.py test \
-            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_pair_controls --verbosity 2 \
-            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
-          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
-          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
-      - name: Verify signed Cura seam and adhesion in private Library jobs
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
-        env:
-          DJANGO_DEBUG: '1'
-          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
-          PYTHONPATH: .:backend:/tmp/mv-cura
-          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
-        shell: bash
-        run: |
-          set -euo pipefail
-          py=/tmp/mv-cura/profile-binding-venv/bin/python
-          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
-          timeout --kill-after=15s 230s "$py" -u backend/manage.py test \
-            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_seam_adhesion --verbosity 2 \
-            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
-          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
-          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
-      - name: Verify two cross-brand signed nozzle families through Workbench and private Library
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
-        env:
-          DJANGO_DEBUG: '1'
-          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
-          PYTHONPATH: .:backend:/tmp/mv-cura
-          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
-        shell: bash
-        run: |
-          set -euo pipefail
-          py=/tmp/mv-cura/profile-binding-venv/bin/python
-          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
-          timeout --kill-after=15s 230s "$py" -u backend/manage.py test \
-            core.tests.test_slicer_cura_jobs --tag signed_cura_cross_brand_nozzles --verbosity 2 \
-            2>&1 | tee /tmp/mv-cura/native-cura-cross-brand-nozzles-library.txt
-          grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-cross-brand-nozzles-library.txt
-          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-cross-brand-nozzles-library.txt
-      - name: Verify signed Cura rounded cutters, seam and infill in private jobs
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
-        env:
-          DJANGO_DEBUG: '1'
-          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
-          PYTHONPATH: .:backend:/tmp/mv-cura
-          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
-        shell: bash
-        run: |
-          set -euo pipefail
-          py=/tmp/mv-cura/profile-binding-venv/bin/python
-          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
-          timeout --kill-after=15s 600s "$py" -u backend/manage.py test \
-            core.tests.test_slicer_cura_jobs --tag signed_cura_rounded_seam_infill --verbosity 2 \
-            2>&1 | tee /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
-          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
-          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
-      - name: Verify signed Cura cross-brand brush and Kobra infill jobs and Library reopen
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
-        env:
-          DJANGO_DEBUG: '1'
-          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
-          PYTHONPATH: .:backend:/tmp/mv-cura
-          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
-        shell: bash
-        run: |
-          set -euo pipefail
-          py=/tmp/mv-cura/profile-binding-venv/bin/python
-          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
-          timeout --kill-after=15s 600s "$py" -u backend/manage.py test \
-            core.tests.test_slicer_cura_jobs --tag signed_cura_cross_brand_paint \
-            --tag signed_cura_kobra_brush_infill --verbosity 2 \
-            2>&1 | tee /tmp/mv-cura/native-cura-cross-brand-brush-jobs.txt
-          grep -q '^Ran 4 tests ' /tmp/mv-cura/native-cura-cross-brand-brush-jobs.txt
-          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-cross-brand-brush-jobs.txt
-      - name: Verify signed Cura A250 and K1 Max brush and infill in private jobs
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
-        env:
-          DJANGO_DEBUG: '1'
-          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
-          PYTHONPATH: .:backend:/tmp/mv-cura
-          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
-        shell: bash
-        run: |
-          set -euo pipefail
-          py=/tmp/mv-cura/profile-binding-venv/bin/python
-          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
-          timeout --kill-after=15s 750s "$py" -u backend/manage.py test \
-            core.tests.test_slicer_cura_jobs --tag signed_cura_extended_brush_infill --verbosity 2 \
-            2>&1 | tee /tmp/mv-cura/native-cura-extended-brush-infill.txt
-          grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-extended-brush-infill.txt
-          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-extended-brush-infill.txt
-      - name: Verify authenticated signed Cura artwork and procedural fallback
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
-        env:
-          DJANGO_DEBUG: '1'
-          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
-          PYTHONPATH: .:backend:/tmp/mv-cura
-          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
-        shell: bash
-        run: |
-          set -euo pipefail
-          py=/tmp/mv-cura/profile-binding-venv/bin/python
-          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
-          timeout --kill-after=10s 180s "$py" -u backend/manage.py test \
-            core.tests.test_slicer_cura_native_artwork.SignedCuraArtworkTests --verbosity 2 \
-            2>&1 | tee /tmp/mv-cura/native-cura-artwork-tests.txt
-          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-artwork-tests.txt
       - name: Verify native negative-volume subtraction in the Workbench preview
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
@@ -1140,7 +808,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout --kill-after=30s 1500s bash scripts/check_cura_container_staging.sh /tmp/mv-cura/cura-versions \
+          # Include image builds and all twelve browsers in the outer budget.
+          # The staging harness still limits each browser independently.
+          timeout --kill-after=30s 1950s bash scripts/check_cura_container_staging.sh /tmp/mv-cura/cura-versions \
             2>&1 | tee /tmp/mv-cura/native-cura-container-staging.txt
           ! grep -Eq "opt-in (matched Cura container|signed Cura browser) test" /tmp/mv-cura/native-cura-container-staging.txt
           for scenario in desktop mobile desktop-nozzle desktop-nozzle-seam-adhesion desktop-artillery-nozzle mobile-nozzle mobile-nozzle-support mobile-nozzle-combined mobile-nozzle-controls mobile-nozzle-pair-controls desktop-archive mobile-mixed-seam; do
@@ -1162,30 +832,17 @@ jobs:
             /tmp/mv-cura/native-cura-profile-matrix.json
             /tmp/mv-cura/native-cura-nozzle-variant.json
             /tmp/mv-cura/native-cura-cross-brand-nozzles.json
-            /tmp/mv-cura/native-cura-cross-brand-nozzles-library.txt
             /tmp/mv-cura/native-cura-prepared-nozzle.json
-            /tmp/mv-cura/native-cura-library-tests.txt
-            /tmp/mv-cura/native-cura-large-paint-library-tests.txt
-            /tmp/mv-cura/native-cura-nozzle-library-tests.txt
-            /tmp/mv-cura/native-cura-nozzle-seam-library-tests.txt
             /tmp/mv-cura/native-cura-nozzle-seam-adhesion.json
-            /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
-            /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
             /tmp/mv-cura/native-cura-nozzle-support-paint.json
             /tmp/mv-cura/native-cura-nozzle-plate-controls.json
-            /tmp/mv-cura/native-cura-nozzle-plate-controls-library.txt
             /tmp/mv-cura/native-cura-nozzle-pair-controls.json
-            /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
-            /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
-            /tmp/mv-cura/native-cura-artwork-tests.txt
             /tmp/mv-cura/native-cura-container-staging.txt
             /tmp/mv-cura/native-cura-negative-preview.json
             /tmp/mv-cura/native-cura-rounded-cutters.json
             /tmp/mv-cura/native-cura-brush-preview.txt
             /tmp/mv-cura/native-cura-brush-worker.json
             /tmp/mv-cura/native-cura-cross-brand-brush.json
-            /tmp/mv-cura/native-cura-cross-brand-brush-jobs.txt
-            /tmp/mv-cura/native-cura-extended-brush-infill.txt
             /tmp/mv-cura/native-cura-layer-schedule.json
             /tmp/mv-cura/native-cura-colour-worker.json
             /tmp/mv-cura/native-cura-fuzzy-limit.json
@@ -1218,6 +875,288 @@ jobs:
             /tmp/mv-cura/native-cutting-mesh.json
             /tmp/mv-cura/native-cutting-tool-evidence.json
             /tmp/mv-cura/native-cli.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  qualify-signed-cura-application:
+    if: ${{ (inputs.version || '5.14.0') == '5.14.0' }}
+    runs-on: ubuntu-24.04
+    # Application replay and the native witnesses exhausted the previous
+    # 70-minute shared job. Keep app replays separately bounded.
+    timeout-minutes: 85
+    env:
+      CURA_VERSION: '5.14.0'
+      TRUSTED_FINGERPRINT: '1889EAED2DB93BF7DFFB3CA6C1A1B91069C4AF59'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare independent exact official signed Cura and baseline
+        uses: ./.github/actions/stage-signed-cura
+        with:
+          version: ${{ env.CURA_VERSION }}
+          trusted_fingerprint: ${{ env.TRUSTED_FINGERPRINT }}
+      - name: Prepare the signed application test environment
+        id: signed-app-test-env
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/mv-cura/profile-binding-venv
+          /tmp/mv-cura/profile-binding-venv/bin/python -m pip install -q -r requirements.txt
+          cat > /tmp/mv-cura/cura_native_ci_settings.py <<'PY'
+          from makervault.settings import *
+          DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
+          MEDIA_ROOT = "/tmp/mv-cura/private-library-test"
+          PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+          PY
+          test -s "/tmp/mv-cura/cura-versions/$CURA_VERSION/qualification.json"
+      - name: Verify queued Cura output and Library reopen over authenticated loopback HTTP
+        if: ${{ steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          # Larger signed painted plates run separately. Keep per-slice deadlines unchanged.
+          timeout --kill-after=15s 2100s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --exclude-tag signed_cura_rounded_seam_infill \
+            --exclude-tag signed_cura_cross_brand_paint --exclude-tag signed_cura_kobra_brush_infill \
+            --exclude-tag signed_cura_extended_brush_infill --exclude-tag signed_cura_nozzle_jobs \
+            --exclude-tag signed_cura_large_paint_plates --exclude-tag signed_cura_nozzle_seam \
+            --exclude-tag signed_cura_nozzle_support --exclude-tag signed_cura_nozzle_plate_controls \
+            --exclude-tag signed_cura_nozzle_pair_controls --exclude-tag signed_cura_nozzle_seam_adhesion \
+            --exclude-tag signed_cura_cross_brand_nozzles --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-library-tests.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-library-tests.txt
+      - name: Verify signed Cura large painted plates and private Library reopen
+        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 1200s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_large_paint_plates --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-large-paint-library-tests.txt
+          grep -q '^Ran 4 tests ' /tmp/mv-cura/native-cura-large-paint-library-tests.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-large-paint-library-tests.txt
+      - name: Verify signed Cura nozzle SliceJobs and private Library reopen
+        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 240s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_jobs --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-library-tests.txt
+          grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-nozzle-library-tests.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-library-tests.txt
+      - name: Verify signed Cura nozzle seam paint and private Library reopen
+        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 240s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_seam --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-seam-library-tests.txt
+          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-seam-library-tests.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-seam-library-tests.txt
+      - name: Verify signed Cura nozzle support and combined paint in the private Library
+        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 240s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_support --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
+          grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
+      - name: Verify signed Cura plain plate controls and private Library reopen
+        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 240s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_plate_controls --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-plate-controls-library.txt
+          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-plate-controls-library.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-plate-controls-library.txt
+      - name: Verify signed two-model plate controls and private Library reopen
+        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 240s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_pair_controls --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
+          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
+      - name: Verify signed Cura seam and adhesion in private Library jobs
+        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 230s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_seam_adhesion --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
+          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
+      - name: Verify two cross-brand signed nozzle families through Workbench and private Library
+        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 230s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_cross_brand_nozzles --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-cross-brand-nozzles-library.txt
+          grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-cross-brand-nozzles-library.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-cross-brand-nozzles-library.txt
+      - name: Verify signed Cura rounded cutters, seam and infill in private jobs
+        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 600s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_rounded_seam_infill --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
+          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
+      - name: Verify signed Cura cross-brand brush and Kobra infill jobs and Library reopen
+        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 600s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_cross_brand_paint \
+            --tag signed_cura_kobra_brush_infill --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-cross-brand-brush-jobs.txt
+          grep -q '^Ran 4 tests ' /tmp/mv-cura/native-cura-cross-brand-brush-jobs.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-cross-brand-brush-jobs.txt
+      - name: Verify signed Cura A250 and K1 Max brush and infill in private jobs
+        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 750s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_extended_brush_infill --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-extended-brush-infill.txt
+          grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-extended-brush-infill.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-extended-brush-infill.txt
+      - name: Verify authenticated signed Cura artwork and procedural fallback
+        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=10s 180s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_native_artwork.SignedCuraArtworkTests --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-artwork-tests.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-artwork-tests.txt
+      - name: Publish signed application qualification logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cura-official-${{ env.CURA_VERSION }}-application-qualification
+          path: |
+            /tmp/mv-cura/status.txt
+            /tmp/mv-cura/source-receipt-sha256.txt
+            /tmp/mv-cura/native-cura-artwork-tests.txt
+            /tmp/mv-cura/native-cura-cross-brand-brush-jobs.txt
+            /tmp/mv-cura/native-cura-cross-brand-nozzles-library.txt
+            /tmp/mv-cura/native-cura-extended-brush-infill.txt
+            /tmp/mv-cura/native-cura-large-paint-library-tests.txt
+            /tmp/mv-cura/native-cura-library-tests.txt
+            /tmp/mv-cura/native-cura-nozzle-library-tests.txt
+            /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
+            /tmp/mv-cura/native-cura-nozzle-plate-controls-library.txt
+            /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
+            /tmp/mv-cura/native-cura-nozzle-seam-library-tests.txt
+            /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
+            /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
           if-no-files-found: warn
           retention-days: 14
 
