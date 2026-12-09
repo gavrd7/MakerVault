@@ -186,6 +186,25 @@ class CuraPreviewTransportTests(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 preview._decode(json.dumps(dict(request, **changes)).encode(), preview.MAX_MODEL_BYTES)
 
+    def test_explicit_nozzle_manual_support_cutter_binds_both_variant_resources(self):
+        request = {key: value for key, value in WIRE.items() if key != "model"}
+        request.update(scope=preview.NOZZLE_SUPPORT_CUTTER_SCOPE, models=[WIRE["model"]],
+                       cutters=[WIRE["model"]], brush={"uv": "YQ==", "png": "Yg=="},
+                       variant_path="variants/creality/creality_ender3_0.6.inst.cfg",
+                       variant_quality_path="quality/creality/base/base_0.6_PLA_standard.inst.cfg")
+        selection, receipt, models = preview._decode(json.dumps(request).encode(), preview.MAX_MODEL_BYTES)
+        self.assertEqual((receipt, models), ("a" * 64, (STL,)))
+        self.assertEqual(selection["_cutter_brush"], "support")
+        self.assertEqual(selection["_nozzle_brush"], "support")
+        self.assertEqual(selection["variant_path"], request["variant_path"])
+        self.assertEqual(selection["variant_quality_path"], request["variant_quality_path"])
+        for changes in ({"variant_path": None}, {"variant_quality_path": None},
+                        {"brush": dict(request["brush"], auto_supports=True)},
+                        {"model_adhesion": "brim"}, {"plate_controls": {}},
+                        {"scope": preview.NOZZLE_SUPPORT_SCOPE}, {"scope": preview.SUPPORT_CUTTER_PLACED_SCOPE}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                preview._decode(json.dumps(dict(request, **changes)).encode(), preview.MAX_MODEL_BYTES)
+
     def test_larger_primitive_budgets_remain_independent_and_bounded(self):
         from backend.core.slicer_cura_preview_contract import (
             MAX_CURA_INFILL_MODIFIER_FACES, MAX_CURA_ROUNDED_CUTTER_FACES, MIXED_VOLUME_PLACED_SCOPE,

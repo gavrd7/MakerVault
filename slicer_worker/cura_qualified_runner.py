@@ -125,6 +125,9 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             adhesion = validate_nozzle_brush_adhesion(_nozzle_brush_adhesion)
         except ValueError as exc:
             raise WorkerError(str(exc)) from exc
+    nozzle_support_cutter = (_prepared_nozzle_brush == "support" and _expected_cutter_brush == "support"
+                             and len(_placed_cutters) == 1 and _placed_brush is not None
+                             and _nozzle_brush_adhesion is None)
     if nozzle_witness and (((_placed_brush is not None) != (_prepared_nozzle_brush is not None))
                            or (adhesion is not None and adhesion not in ("skirt", "brim", "none")
                                and not (adhesion == "raft" and _nozzle_plate_controls is not None))
@@ -135,7 +138,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                tool_temperatures, tool_retractions, fuzzy_skin, adaptive_layers,
                                adaptive_variation, prime_tower, prime_tower_xy, _placed_tower,
                                _placed_infill, _placed_model_brushes,
-                           )) or _placed_cutters or _placed_colour or extra_models):
+                           )) or (_placed_cutters and not nozzle_support_cutter) or _placed_colour or extra_models):
         raise WorkerError("The Cura nozzle witness supports only plain models or its qualified brush scopes.")
     profile_binding = None
     if quality_path is not None or material_paths is not None or nozzle_witness:

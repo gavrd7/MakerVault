@@ -13,7 +13,7 @@ from backend.core.slicer_cura_preview_contract import (
     BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES, MAX_CURA_ROUNDED_CUTTER_FACES, MAX_CURA_INFILL_MODIFIER_FACES,
     OBJECT_WALL_SCOPE, NOZZLE_OBJECT_WALL_SCOPE, NOZZLE_OBJECT_INFILL_SCOPE, NOZZLE_OBJECT_SUPPORT_SCOPE, NOZZLE_OBJECT_FUZZY_SCOPE, validate_object_support, validate_object_fuzzy, validate_object_shells, validate_object_infill, validate_object_walls,
-    INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE, SUPPORT_CUTTER_PLACED_SCOPE,
+    INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE, SUPPORT_CUTTER_PLACED_SCOPE, NOZZLE_SUPPORT_CUTTER_SCOPE,
     MAX_CURA_NOZZLE_MODELS, NOZZLE_PLACED_SCOPE, NOZZLE_SEAM_SCOPE, NOZZLE_SUPPORT_SCOPE, NOZZLE_BRUSH_SCOPES, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, TWO_MODEL_BRUSH_SCOPE, MULTI_MODEL_BRUSH_SCOPE,
     NOZZLE_CONTROLS_SCOPE, NOZZLE_BRUSH_ADHESION_SCOPES, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
     dual_model_tools, preview_infill_density, preview_nozzle_provenance, preview_nozzle_selection, preview_selection, preview_tower_position,
@@ -57,7 +57,8 @@ def _decode(raw, model_limit):
         raise ValueError("Invalid Cura preview request.")
     scope = request.get("scope")
     nozzle_brush_adhesion = scope in _NOZZLE_BRUSH_ADHESION_MODES
-    nozzle_brush = _NOZZLE_BRUSH_ADHESION_MODES.get(scope, _NOZZLE_BRUSH_MODES.get(scope))
+    nozzle_support_cutter = scope == NOZZLE_SUPPORT_CUTTER_SCOPE
+    nozzle_brush = "support" if nozzle_support_cutter else _NOZZLE_BRUSH_ADHESION_MODES.get(scope, _NOZZLE_BRUSH_MODES.get(scope))
     object_fuzzy = scope == NOZZLE_OBJECT_FUZZY_SCOPE
     object_support = scope == NOZZLE_OBJECT_SUPPORT_SCOPE or (object_fuzzy and "object_support" in request)
     nozzle_controls = scope == NOZZLE_CONTROLS_SCOPE or ((object_fuzzy or object_support) and "plate_controls" in request)
@@ -71,7 +72,7 @@ def _decode(raw, model_limit):
     colour_pair = scope == COLOUR_PAIR_PLACED_SCOPE
     model_brushes = multi_brush or colour_pair or scope == TWO_MODEL_BRUSH_SCOPE
     seam_cutters = scope in (SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE)
-    support_cutter = scope == SUPPORT_CUTTER_PLACED_SCOPE
+    support_cutter = nozzle_support_cutter or scope == SUPPORT_CUTTER_PLACED_SCOPE
     painted_cutter = seam_cutters or support_cutter
     negative = painted_cutter or scope in (CUTTER_PLACED_SCOPE, MIXED_VOLUME_PLACED_SCOPE)
     infill_brush = scope in _INFILL_SCOPES
@@ -326,7 +327,8 @@ def _slice(selection, receipt, stl):
             if len(stl) > 1:
                 nozzle_provenance["nozzle_model_wall_moves"] = report["nozzle_model_wall_moves"]
         return {
-            "scope": (NOZZLE_OBJECT_FUZZY_SCOPE if object_fuzzy is not None
+            "scope": (NOZZLE_SUPPORT_CUTTER_SCOPE if nozzle and cutter_brush == "support"
+                      else NOZZLE_OBJECT_FUZZY_SCOPE if object_fuzzy is not None
                       else NOZZLE_OBJECT_SUPPORT_SCOPE if object_support is not None
                       else NOZZLE_CONTROLS_SCOPE if nozzle_controls is not None
                       else NOZZLE_OBJECT_INFILL_SCOPE if object_infill is not None

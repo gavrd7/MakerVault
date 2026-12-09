@@ -22,16 +22,21 @@ from slicer_worker.cura_runtime_lock import cura_runtime_lease
 from slicer_worker.cura_version_store import read_qualified_cura_version
 
 
-def _slice(store, machine, *, automatic=False, cutter=None):
+def _slice(store, machine, *, automatic=False, cutter=None, nozzle=None):
     with cura_runtime_lease(store, VERSION) as lease:
         runtime, qualification = read_qualified_cura_version(store, VERSION)
         receipt = qualification["source_receipt_sha256"]
         plate = signed_cura_plate(runtime, VERSION, machine, receipt=receipt)
         assert plate.tools == 1 and not plate.centre_origin
         quality, material = VOLUME_WITNESS_SELECTIONS[machine]
+        variants = {}
+        if nozzle is not None:
+            quality, material, variant, tool_quality = nozzle
+            variants = {"variant_path": variant, "variant_quality_path": tool_quality,
+                        "source_receipt": receipt}
         binding = bind_signed_cura_profiles(
             runtime, VERSION, machine, 1, quality_path=quality,
-            material_paths={0: material}, preserve_placement=True,
+            material_paths={0: material}, preserve_placement=True, **variants,
         )
         faces = _cantilever()
         painted = prepare_cura_brush_model(
@@ -78,17 +83,21 @@ def _local_model(paths, center, dx, z):
                and z - 2 <= row[4] <= z + 2)
 
 
-def prove(store, machine):
-    uncut, center = _slice(store, machine)
-    stem, _ = _slice(store, machine, cutter=(-7, 4))
+def prove(store, machine, *, nozzle=None):
+    uncut, center = _slice(store, machine, nozzle=nozzle)
+    stem, _ = _slice(store, machine, cutter=(-7, 4), nozzle=nozzle)
     original_support = _support(uncut)
     assert original_support.total() > 100
     assert _support(stem) == original_support, "The disjoint cut changed the painted support paths."
     before = _local_model(uncut, center, -7, 4)
     after = _local_model(stem, center, -7, 4)
-    assert before > 100 and after < .01, (before, after)
+    # The coarser explicit profile has fewer layers/deposition in the same
+    # cavity. Still require a meaningful positive control and zero output.
+    assert before > (50 if nozzle else 100) and after < .01, (before, after)
     evidence = {"disjoint": {"model_mm_before": round(before, 2), "model_mm_after": round(after, 2),
                              "unchanged_support_segments": original_support.total()}}
+    if nozzle is not None:
+        return evidence
     if machine == MACHINES[0]:
         edge, _ = _slice(store, machine, cutter=(4, 9))
         edge_support = _support(edge)
@@ -118,12 +127,23 @@ def prove(store, machine):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--store", type=Path, required=True)
+    parser.add_argument("--explicit-nozzles", action="store_true",
+                        help="witness the disjoint enforcer on two exact signed Ender-3 nozzles")
     args = parser.parse_args()
     if args.store.name != "cura-versions":
         parser.error("The store must be the cura-versions directory")
     block_worker_outbound_connections()
     store = args.store.absolute()
-    print(json.dumps({machine: prove(store, machine) for machine in MACHINES}, sort_keys=True))
+    if args.explicit_nozzles:
+        from scripts.check_cura_nozzle_variant import (
+            MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY, VARIANT, VARIANT_QUALITY,
+        )
+        results = {width: prove(store, MACHINES[0], nozzle=(QUALITY, MATERIAL, variant, tool_quality))
+                   for width, variant, tool_quality in (("0.4", STOCK_VARIANT, STOCK_VARIANT_QUALITY),
+                                                         ("0.6", VARIANT, VARIANT_QUALITY))}
+    else:
+        results = {machine: prove(store, machine) for machine in MACHINES}
+    print(json.dumps(results, sort_keys=True))
 
 
 if __name__ == "__main__":

@@ -300,6 +300,6 @@ test("Cura explains and explicitly clears inherited directional flushing rather 
 });
 
 test("Cura admits only a separately qualified manual enforcer with one negative box", () => {
-  assert.match(source, /const curaManualSupportCutter = curaVolumesFitScope && !curaRecipe\?\.nozzle &&\s*curaRecipe\?\.bed\.manual_support_cutter === true && !curaAutoSupports\[plateId\] &&\s*curaVolumes\.length === 1 && curaNegativeVolumes\[0\]\?\.shape === "box"/);
+  assert.match(source, /const curaManualSupportCutter = curaVolumesFitScope && curaRecipe\?\.nozzle\?\.plain_only !== true &&\s*curaRecipe\?\.bed\.manual_support_cutter === true && !curaAutoSupports\[plateId\] &&\s*curaVolumes\.length === 1 && curaNegativeVolumes\[0\]\?\.shape === "box"/);
   assert.match(source, /\bcuraSeamCutters \|\| curaManualSupportCutter\b/);
 });

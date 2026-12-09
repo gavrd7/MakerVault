@@ -3546,6 +3546,13 @@ class CuraJobTests(TestCase):
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_manual_support_and_negative_box_reopen_in_private_library(self):
+        self._verify_signed_manual_support_cutters(explicit=False)
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_explicit_nozzle_manual_support_cutter_is_receipt_bound_and_reopens(self):
+        self._verify_signed_manual_support_cutters(explicit=True)
+
+    def _verify_signed_manual_support_cutters(self, *, explicit):
         from core.slicer_paint_assets import store_paint
         from core.slicer_preview import generated_preview
         from scripts.check_cura_brush_preview import MACHINES, POSITION, _brush, _cantilever, _stl
@@ -3555,6 +3562,12 @@ class CuraJobTests(TestCase):
         machine = MACHINES[0]
         quality, material = VOLUME_WITNESS_SELECTIONS[machine]
         recipe = dict(SELECTION, machine=machine, quality=quality, material=material)
+        diameter = .6
+        if explicit:
+            from scripts.check_cura_nozzle_variant import QUALITY, MATERIAL, VARIANT, VARIANT_QUALITY
+
+            recipe.update(quality=QUALITY, material=MATERIAL, variant_path=VARIANT,
+                          variant_quality_path=VARIANT_QUALITY)
         triangles = _cantilever()
         self.raw = _stl(triangles)
         asset = self.make_asset(self.owner, "support-cutter-cantilever.stl")
@@ -3573,31 +3586,46 @@ class CuraJobTests(TestCase):
         with native_transport(recipe) as (receipt, plate, native_output):
             self.assertIs(plate.public()["manual_support_cutter"], True)
             center = (plate.width / 2 + POSITION["x_mm"], plate.depth / 2 + POSITION["y_mm"])
+            receipt_fields = {"source_receipt": receipt} if explicit else {}
+            if explicit:
+                invalid_request = self.client.post(preview_url, {
+                    **recipe, "source_receipt": "0" * 64, "plate_objects": [enforcer],
+                    "brush": intent, "negative_volumes": [cut],
+                }, content_type="application/json")
+                self.assertEqual(invalid_request.status_code, 422, invalid_request.content)
+                invalid_draft = self.client.post(JOBS, self.payload(
+                    cura_selection=recipe, source_receipt="0" * 64, plate_objects=[enforcer],
+                    brush=intent, plate_volumes=[cut],
+                ), content_type="application/json")
+                self.assertEqual(invalid_draft.status_code, 400, invalid_draft.content)
             for model, volume, brush in ((enforcer, overlap, intent), (blocker, cut, intent),
                                          (enforcer, cut, dict(intent, auto_supports=True)),
                                          (enforcer, dict(cut, shape="cylinder"), intent)):
                 with self.subTest(volume=volume, brush=brush, blocker=model == blocker):
                     response = self.client.post(preview_url, {
-                        **recipe, "plate_objects": [model], "brush": brush, "negative_volumes": [volume],
+                        **recipe, **receipt_fields, "plate_objects": [model], "brush": brush, "negative_volumes": [volume],
                     }, content_type="application/json")
                     self.assertEqual(response.status_code, 422, response.content)
                     result = self.client.post(JOBS, self.payload(
-                        plate_objects=[model], cura_selection=recipe, brush=brush, plate_volumes=[volume],
+                        plate_objects=[model], cura_selection=recipe, brush=brush, plate_volumes=[volume], **receipt_fields,
                     ), content_type="application/json")
                     self.assertEqual(result.status_code, 400, result.content)
             self.assertFalse(SliceJob.objects.exists())
             response = self.client.post(preview_url, {
-                **recipe, "plate_objects": [enforcer], "brush": intent, "negative_volumes": [cut],
+                **recipe, **receipt_fields, "plate_objects": [enforcer], "brush": intent, "negative_volumes": [cut],
             }, content_type="application/json")
             self.assertEqual(response.status_code, 200, response.content)
             self.assertEqual(response.json()["preview"]["cura_brush_modes"], ["support"])
             self.assertEqual(response.json()["preview"]["cura_negative_cutter_count"], 1)
             self.assertNotIn("gcode", response.json())
+            if explicit:
+                self.assertEqual(response.json()["preview"]["cura_nozzle"]["diameter_mm"], diameter)
+                self.assertEqual(response.json()["source_receipt"], receipt)
             runs = []
             for volumes in ([], [cut]):
                 saved = self.client.post(JOBS, self.payload(
                     cura_selection=recipe, plate_objects=[enforcer], brush=intent,
-                    **({"plate_volumes": volumes} if volumes else {}),
+                    **({"plate_volumes": volumes} if volumes else {}), **receipt_fields,
                 ), content_type="application/json")
                 self.assertEqual(saved.status_code, 201, saved.content)
                 job_id = saved.json()["job"]["id"]
@@ -3613,6 +3641,10 @@ class CuraJobTests(TestCase):
                 output = self.assert_library_roundtrip(job_id)
                 self.assertEqual(output.metadata["cura_source_receipt"], receipt)
                 self.assertEqual(output.metadata["cura_brush_recipe"], intent)
+                if explicit:
+                    self.assertEqual(output.metadata["cura_nozzle"]["diameter_mm"], diameter)
+                    self.assertEqual(output.metadata["cura_native_gcode_sha256"],
+                                     hashlib.sha256(native_output[-1]).hexdigest())
                 self.assertEqual([row["id"] for row in output.metadata.get("cura_plate_volumes", [])],
                                  [row["id"] for row in volumes])
                 with output.file.storage.open(output.file.name, "rb") as saved:
@@ -3626,7 +3658,7 @@ class CuraJobTests(TestCase):
             original, carved = runs
             self.assertGreater(_support(original).total(), 100)
             self.assertEqual(_support(original), _support(carved))
-            self.assertGreater(_local_model(original, center, -7, 4), 100)
+            self.assertGreater(_local_model(original, center, -7, 4), 50 if explicit else 100)
             self.assertLess(_local_model(carved, center, -7, 4), .01)
 
     @patch("core.slicer_cura_preview_api._approved_plate", return_value=(

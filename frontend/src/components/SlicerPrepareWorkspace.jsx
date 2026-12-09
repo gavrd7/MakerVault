@@ -3272,7 +3272,7 @@ export default function SlicerPrepareWorkspace({
           {curaPreviewMode.objectOverridesBlocked && " Reset unsupported Object settings or select a qualifying plain single-tool Cura plate."}
           {curaPreviewMode.nozzleBlocked && (curaPreviewMode.nozzle?.plain_only
             ? " This nozzle is verified for up to two plain models with default adhesion. Your other edits are unchanged."
-            : " This nozzle supports two plain models or one with seam paint, support paint or both, without modifiers. Return adhesion to Skirt and disable automatic supports if they are blocking another edit.")}
+            : " This nozzle supports two plain models or one with seam paint, support paint or both. A qualified manual support plate can also use one disjoint negative box. Return adhesion to Skirt and disable automatic supports if they are blocking another edit.")}
           <button type="button" className="secondary" disabled={busy} onClick={onExitCuraPreview}>Exit Cura preview</button>
         </p>}
         {curaPreviewMode && flushSettings && <div className="slicerActionStatus" role="status">
@@ -3280,6 +3280,9 @@ export default function SlicerPrepareWorkspace({
           <button type="button" className="secondary" disabled={!canEdit || busy}
             onClick={()=>onFlushSettingsChange?.(null)}>Clear directional flushing for Cura</button>
         </div>}
+        {curaDual && <p className="slicerActionStatus">
+          Cura doesn’t use MakerVault’s standby-temperature and preheat controls. Cura’s ooze shield prints an extra shell, so it isn’t used in their place.
+        </p>}
         {curaDual && curaPreviewMode.towerWidth && <label className="slicerActionStatus">
           <input type="checkbox" checked={curaPreviewMode.towerEnabled} disabled={busy || !canEdit}
             onChange={event => onCuraTowerToggle?.(event.target.checked)} />

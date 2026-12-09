@@ -18,7 +18,7 @@ from .slicer_cura_preview_contract import (
     CURA_INFILL_MODIFIER_SHAPES, CURA_NEGATIVE_CUTTER_SHAPES, MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, NOZZLE_PLACED_SCOPE, NOZZLE_BRUSH_SCOPES, PLACED_SCOPE,
     OBJECT_WALL_SCOPE, NOZZLE_OBJECT_WALL_SCOPE, NOZZLE_OBJECT_INFILL_SCOPE, NOZZLE_OBJECT_SUPPORT_SCOPE, NOZZLE_OBJECT_FUZZY_SCOPE,
     object_process_settings, validate_object_shells, validate_object_walls, validate_object_infill, validate_object_support, validate_object_fuzzy,
-    INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE, SUPPORT_CUTTER_PLACED_SCOPE,
+    INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE, SUPPORT_CUTTER_PLACED_SCOPE, NOZZLE_SUPPORT_CUTTER_SCOPE,
     PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, infill_brush_qualified, preview_machine, preview_selection, preview_tower_position,
     MAX_CURA_NOZZLE_MODELS, MAX_NOZZLE_OPTIONS, NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS,
@@ -503,9 +503,12 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     url, token = worker_settings()
     placed = isinstance(raw, tuple)
     nozzle = "variant_path" in selection or "variant_quality_path" in selection
+    nozzle_support_cutter = (nozzle and bool(cutters) and brush is not None and brush[2:4] == ("support", False)
+                             and len(cutters) == 1 and infill is None and plate_controls is None
+                             and model_adhesion is None)
     if nozzle:
         selection = preview_nozzle_recipe(selection)
-        if not placed or not 1 <= len(raw) <= MAX_CURA_NOZZLE_MODELS or cutters or infill is not None:
+        if not placed or not 1 <= len(raw) <= MAX_CURA_NOZZLE_MODELS or (cutters and not nozzle_support_cutter) or infill is not None:
             raise ValueError("Choose up to two plain models or one with seam or support paint for the signed Cura nozzle.")
         if brush is not None:
             validate_nozzle_brush_intent({"mode": brush[2], "auto_supports": brush[3]}, len(raw))
@@ -570,12 +573,13 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     if brush is not None and (not placed or dual or (len(raw) != 1 and not multi_brush)
                               or (cutters and (brush[3] or not (
                                   brush[2] == "seam" or (brush[2] == "support" and len(cutters) == 1
-                                                         and infill is None and not nozzle))))
+                                                         and infill is None and (not nozzle or nozzle_support_cutter)))))
                               or colour != ("material_2" in selection)
                               or (brush_infill and (brush[2] not in INFILL_BRUSH_SCOPES
                                                     or (brush[2] == "seam" and brush[3])))):
         raise ValueError("This Cura brush and modifier combination is not qualified.")
-    scope = (NOZZLE_OBJECT_FUZZY_SCOPE if object_fuzzy is not None else
+    scope = (NOZZLE_SUPPORT_CUTTER_SCOPE if nozzle_support_cutter else
+             NOZZLE_OBJECT_FUZZY_SCOPE if object_fuzzy is not None else
              NOZZLE_OBJECT_SUPPORT_SCOPE if object_support is not None else
              NOZZLE_CONTROLS_SCOPE if plate_controls is not None else
              NOZZLE_OBJECT_INFILL_SCOPE if object_infill is not None else
@@ -883,6 +887,7 @@ def cura_slice_preview(request):
         if not isinstance(values, dict) or set(values) not in (
                 NOZZLE_RECIPE_FIELDS | {"plate_objects", "source_receipt"},
                 NOZZLE_RECIPE_FIELDS | {"plate_objects", "source_receipt", "brush"},
+                NOZZLE_RECIPE_FIELDS | {"plate_objects", "source_receipt", "brush", "negative_volumes"},
                 NOZZLE_RECIPE_FIELDS | {"plate_objects", "source_receipt", "brush", "model_adhesion"},
                 NOZZLE_RECIPE_FIELDS | {"plate_objects", "source_receipt", "plate_controls"},
                 fields | {"asset_id"}, fields | {"plate_objects"},
@@ -955,9 +960,9 @@ def cura_slice_preview(request):
                         paint = values["brush"]
                         mode = paint.get("mode") if isinstance(paint, dict) else None
                         mixed = "infill_volume" in values
-                        if not ((mode == "seam" and bed.get(
+                        if not ((mode == "seam" and not nozzle and bed.get(
                                 "seam_cutters_infill" if mixed else "seam_cutters") is True) or (
-                                mode == "support" and not nozzle and not mixed
+                                mode == "support" and not mixed
                                 and paint.get("auto_supports") is False
                                 and bed.get("manual_support_cutter") is True)):
                             raise ValueError("This Cura profile does not qualify the paint and negative cutter combination.")
@@ -994,10 +999,11 @@ def cura_slice_preview(request):
                             not isinstance(region, dict) or region.get("kind") != "modifier"):
                         raise ValueError("Cura sparse infill requires a modifier volume.")
                     ids = [str(uuid.UUID(item["instance_id"])) for item in values["plate_objects"]]
-                    _, modifiers = prepare_cura_volumes(
+                    _, native_volumes = prepare_cura_volumes(
                         [*negative, *([region] if region is not None else [])], ids, bed,
                         brush_mode=values["brush"]["mode"] if brush is not None else None,
                     )
+                    modifiers.update(native_volumes)
                     if brush and brush[2] == "support" and negative:
                         from slicer_worker.cura_brush_sidecars import validate_manual_support_cutter
                         validate_manual_support_cutter(raw[0], *brush[:2], modifiers["cutters"][0])

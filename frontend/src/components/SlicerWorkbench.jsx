@@ -1359,7 +1359,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     const curaSeamCutters = curaVolumesFitScope && curaNegativeVolumes.length > 0 &&
       (curaInfillVolume ? curaRecipe?.bed.seam_cutters_infill === true : curaRecipe?.bed.seam_cutters === true) &&
       activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes[0] === "seam";
-    const curaManualSupportCutter = curaVolumesFitScope && !curaRecipe?.nozzle &&
+    const curaManualSupportCutter = curaVolumesFitScope && curaRecipe?.nozzle?.plain_only !== true &&
       curaRecipe?.bed.manual_support_cutter === true && !curaAutoSupports[plateId] &&
       curaVolumes.length === 1 && curaNegativeVolumes[0]?.shape === "box" &&
       activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes[0] === "support";
@@ -1471,7 +1471,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         }
         return true;
       }));
-    const nozzleBlocked = !!curaRecipe?.nozzle && (!plateObjects.length || plateObjects.length > MAX_CURA_NOZZLE_MODELS || !!curaVolumes.length ||
+    const nozzleBlocked = !!curaRecipe?.nozzle && (!plateObjects.length || plateObjects.length > MAX_CURA_NOZZLE_MODELS || (curaVolumes.length > 0 && !curaManualSupportCutter) ||
       !!curaTower?.enabled || (autoSupports && !nozzleSupport && !plainNozzleControls) ||
       (adhesion !== "skirt" && !nozzleAdhesionAvailable) || (adhesion === "raft" && !adaptiveAvailable) || plateObjects.some(item =>
         (!nozzleBrush && (item.paint_asset_id || hasCuraAnnotation(item, "seam_paint") || hasCuraAnnotation(item, "support_paint"))) ||
@@ -1525,7 +1525,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     if (nozzleBlocked) {
       throw new Error(curaRecipe?.nozzle?.plain_only
         ? "This signed Cura nozzle is qualified for up to two plain models with default adhesion. Your other edits are unchanged."
-        : "This signed Cura nozzle is qualified for two plain models or one with seam paint, support paint or both, without modifiers. Return adhesion to Skirt and disable automatic supports if they are blocking another edit.");
+        : "This signed Cura nozzle is qualified for two plain models or one with seam paint, support paint or both. A qualified manual support plate can also use one disjoint negative box. Return adhesion to Skirt and disable automatic supports if they are blocking another edit.");
     }
     if (!plateObjects.length || plateObjects.length > 12) {
       throw new Error("Cura preview supports one to twelve saved STL models on the active plate.");

@@ -2008,7 +2008,23 @@ manual enforcer paint on the signed witness profiles. Both preview and normal Sl
 require automatic supports off, no blockers, and no regional infill or other paint
 mode. The baked cutter must be outside the painted surface's XY columns, including
 under the surface. A rejected case says what to change rather than dropping an edit.
-This scope uses the qualified default-nozzle recipe; explicit variant recipes and
-additional shapes require their own witnesses. Drafts and private Library results
-retain the separate recipe, atlas and cutter provenance. None of these paths qualify
+This scope uses the qualified default-nozzle recipe or a fully qualified signed
+explicit nozzle and tool quality (not a plain-only nozzle option). The explicit
+route independently matches the source receipt and retains the signed nozzle,
+mesh, atlas and cutter provenance in drafts and private Library output. Signed
+Ender-3 generic PLA Standard 0.4 and 0.6 mm operator fixtures retain all painted
+support paths while clearing the cut. The 0.6 mm case also goes through the
+authenticated preview and queue with draft and Library reopen. Additional cutter
+shapes need separate evidence. None of these paths qualify
 printer submission.
+
+### Why the shared Ooze prevention control is not mapped to Cura's shield
+
+MakerVault's shared group controls idle tool temperature and preheat timing
+(`standby_temperature_delta`, `preheat_time`, `preheat_steps`). Signed Cura 5.14
+defines the similarly named `ooze_shield_enabled` as an **extra printed shell**
+around the model. It cannot stand in for those thermal controls. Cura's separate
+`material_standby_temperature` is an absolute temperature (not a delta or timing
+schedule); any future thermal mapping needs independent, tool-specific native
+G-code evidence. The Workbench explains the difference and does not add an
+unrequested shell or change material temperatures.
