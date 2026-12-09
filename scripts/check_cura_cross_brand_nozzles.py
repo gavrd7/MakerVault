@@ -13,7 +13,9 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from backend.core.slicer_cura_preview_contract import NOZZLE_CONTROLS_SCOPE, NOZZLE_PLACED_SCOPE, PREVIEW_PATH
+from backend.core.slicer_cura_preview_contract import (
+    NOZZLE_CONTROLS_SCOPE, NOZZLE_PLACED_SCOPE, PREVIEW_PATH, preview_nozzle_selection,
+)
 from backend.core.slicer_placed_stl import build_placed_stl
 from backend.core.tests.cura_test_transport import loopback
 from scripts.check_cura_nozzle_variant import MATERIAL, VERSION, _cube_fixture, _require, _surface_paths
@@ -130,6 +132,7 @@ def verify(store):
                 _require(finished.wait(5), "The signed nozzle handler did not finish.")
 
         results = {}
+        rejected_display_metadata = False
         for machine, (quality, _, _, _, _) in PROFILES.items():
             selection = {"version": VERSION, "machine": machine, "quality": quality, "material": MATERIAL}
             catalogue = read_installed_cura_profiles(store.parent, {
@@ -150,13 +153,20 @@ def verify(store):
                 source = option["nozzle"]
                 diameter = source["diameter_mm"]
                 _require(source["plain_only"] is True, "Advanced capabilities were not witnessed.")
-                selectors = {k: v for k, v in option.items() if k != "nozzle"}
+                # Catalogue rows also carry signed display metadata. Only
+                # the exact two recipe selectors belong in the slice request.
+                selectors = preview_nozzle_selection(option["variant_path"], option["variant_quality_path"])
                 cases[str(diameter)] = {"source": source}
                 for count in ((1,) if machine == "creality_ender3v2neo" else (1, 2)):
                     wire = dict(selection, **selectors, scope=NOZZLE_PLACED_SCOPE, receipt=receipt, models=meshes[:count])
                     status, report = request(wire)
                     _require(status == 200 and report["nozzle"] == source and report["receipt"] == receipt,
                              f"Signed {machine} {diameter} rejected: {status} {report.get('error')}")
+                    if not rejected_display_metadata:
+                        status, rejected = request(dict(wire, variant_name=option["variant_name"]))
+                        _require(status == 422 and "gcode" not in rejected,
+                                 "Display-only catalogue metadata entered the signed slice request.")
+                        rejected_display_metadata = True
                     raw = base64.b64decode(report["gcode"], validate=True)
                     digest = hashlib.sha256(raw).hexdigest()
                     _require(report["gcode_sha256"] == digest, "Native signed G-code digest changed.")
@@ -171,7 +181,8 @@ def verify(store):
                 status, report = request(dict(wire, variant_quality_path=wrong))
                 _require(status == 422 and "gcode" not in report, "Mispaired nozzle and tool quality sliced.")
             results[machine] = cases
-    return {"receipt": receipt, "machine_results": results, "printer_submission_verified": False}
+    return {"receipt": receipt, "machine_results": results,
+            "catalogue_display_metadata_rejected": rejected_display_metadata, "printer_submission_verified": False}
 
 
 if __name__ == "__main__":
