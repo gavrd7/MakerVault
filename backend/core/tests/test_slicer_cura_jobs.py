@@ -990,7 +990,9 @@ class CuraJobTests(TestCase):
                 source = choice["nozzle"]
                 self.assertEqual(source["sha256"], manifest[choice["variant_path"]])
                 self.assertEqual(source["tool_quality_sha256"], manifest[choice["variant_quality_path"]])
-                request = {**selection, **{k: v for k, v in choice.items() if k != "nozzle"},
+                # A discovery result also contains UI decoration. Replay only
+                # the two signed selectors; the slicing envelope is strict.
+                request = {**selection, **{k: choice[k] for k in ("variant_path", "variant_quality_path")},
                            "plate_objects": [dict(self.item(cube, 38), y_mm=-34)]}
                 result = self.client.post(preview_url, request, content_type="application/json")
                 self.assertEqual(result.status_code, 200, result.content[:400])
@@ -1012,6 +1014,7 @@ class CuraJobTests(TestCase):
                     _native_witness(native_output[-1], source["diameter_mm"],
                                     (plate.width / 2 + x, plate.depth / 2 + y), pair=True)
             for bad, expected in (
+                (dict(request, variant_name=choice["variant_name"]), 400),
                 (dict(request, source_receipt="0" * 64), 422),
                 (dict(request, plate_objects=[self.item(self.other_asset, 0)]), 422),
                 (dict(request, plate_objects=[self.item(cube, -40), self.item(cube, 0), self.item(cube, 32)]), 400),
