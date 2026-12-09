@@ -1367,7 +1367,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       ((adaptiveLayers || treeSupports) && adaptiveAvailable)) ?
       {adhesion, auto_supports: autoSupports, ...(adaptiveLayers && adaptiveAvailable ? {adaptive_layers: true} : {}),
         ...(treeSupports && adaptiveAvailable ? {support_structure: "tree"} : {})} : null;
-    const modelAdhesion = nozzlePaintAdhesion && adhesion !== "skirt" ? adhesion : null;
+    const modelAdhesion = nozzlePaintAdhesion && ["brim", "none"].includes(adhesion) ? adhesion : null;
     const objectSupportAvailable = plainNozzleControls && curaRecipe?.bed.object_walls === true &&
       (curaRecipe.bed.tools ?? 1) === 1 && !flushSettings;
     const objectWallAvailable = curaRecipe?.bed.object_walls === true && (curaRecipe.bed.tools ?? 1) === 1 &&
@@ -1388,7 +1388,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       }));
     const nozzleBlocked = !!curaRecipe?.nozzle && (!plateObjects.length || plateObjects.length > MAX_CURA_NOZZLE_MODELS || !!curaVolumes.length ||
       !!curaTower?.enabled || (autoSupports && !nozzleSupport && !plainNozzleControls) ||
-      (adhesion !== "skirt" && !nozzleAdhesionAvailable) || plateObjects.some(item =>
+      (adhesion !== "skirt" && !nozzleAdhesionAvailable) || (adhesion === "raft" && !adaptiveAvailable) || plateObjects.some(item =>
         (!nozzleBrush && (item.paint_asset_id || hasCuraAnnotation(item, "seam_paint") || hasCuraAnnotation(item, "support_paint"))) ||
         item.modifier_volumes?.length || objectOverridesBlocked || Number(item.z_mm || 0) !== 0 ||
         ["colour_paint", "fuzzy_skin_paint", "variable_layer_profile"]
@@ -2643,7 +2643,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       curaPreviewMode={curaRecipe ? {version: curaRecipe.version, printer: curaRecipe.printerLabel,
         tools: curaRecipe.bed.tools ?? 1, material: curaRecipe.material, material2: curaRecipe.material_2,
         towerWidth: curaTowerWidth, towerEnabled: !!curaTower?.enabled,
-        nozzle: curaRecipe.nozzle, nozzleBlocked, objectWallAvailable, objectInfillAvailable, objectSupportAvailable, objectOverridesBlocked, plainNozzleControls, nozzleAdhesionAvailable, adhesion: curaAdhesion[activePlateId] || "skirt",
+        nozzle: curaRecipe.nozzle, nozzleBlocked, objectWallAvailable, objectInfillAvailable, objectSupportAvailable, objectOverridesBlocked, plainNozzleControls, nozzleAdhesionAvailable, raftAvailable: adaptiveAvailable, adhesion: curaAdhesion[activePlateId] || "skirt",
         queueAvailable: curaQueuedSlice, batchAvailable: curaRecipe.bed.offline_queue_available, qualityLabel: curaRecipe.qualityLabel, materialLabel: curaRecipe.materialLabel,
         material2Label: curaRecipe.material2Label, brushModes: curaRecipe.bed.brush_modes || (curaRecipe.bed.colour_support ? ["support"] : []),
         autoSupports: !!curaAutoSupports[activePlateId], adaptiveLayers: !!curaAdaptiveLayers[activePlateId],

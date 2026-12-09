@@ -59,6 +59,16 @@ test("signed Cura plate adhesion is advisory until the exact nozzle recipe is re
   assert.equal(restoreCuraProjectOptions(file, {...signed, variant_path: undefined}, one).adhesion, undefined);
 });
 
+test("a native raft stays bound to its exact signed portable recipe", () => {
+  const signed = {...recipe, material_2: undefined, bed: {tools: 1, object_walls: true},
+    variant_path: "variants/nozzle.inst.cfg", variant_quality_path: "quality/tool.inst.cfg", nozzle: {diameter_mm: .4}};
+  const saved = captureCuraProjectRecipe(plates, signed, {...options, adhesion: {"plate-one": "raft"}});
+  assert.equal(saved.plate_options["plate-one"].adhesion, "raft");
+  assert.equal(captureCuraProjectRecipe(plates, null, options, saved).plate_options["plate-one"].adhesion, "raft");
+  assert.deepEqual(restoreCuraProjectOptions(saved, signed, plates).adhesion, {"plate-one": "raft"});
+  assert.equal(restoreCuraProjectOptions(saved, {...signed, sourceReceipt: "b".repeat(64)}, plates).adhesion, undefined);
+});
+
 test("archive retains adaptive intent without rebinding a different runtime or nozzle", () => {
   const signed = {...recipe, material_2: undefined, bed: {tools: 1},
     variant_path: "variants/nozzle.inst.cfg", variant_quality_path: "quality/tool.inst.cfg", nozzle: {diameter_mm: .4}};

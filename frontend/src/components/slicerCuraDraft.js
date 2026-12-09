@@ -53,7 +53,7 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
     instances.length === objects.length && new Set(instances).size === instances.length &&
     current.size === objects.length && instances.every(id => current.has(id));
   const controls = samePlainPlate && recipe.nozzle && !recipe.nozzle.plain_only &&
-    ["skirt", "brim", "none"].includes(saved.plate_controls?.adhesion) &&
+    ["skirt", "brim", "none", "raft"].includes(saved.plate_controls?.adhesion) &&
     typeof saved.plate_controls?.auto_supports === "boolean" ? saved.plate_controls : null;
   const paintedAdhesion = recipe.nozzle && !recipe.nozzle.plain_only && sameBrushModels &&
     (brush?.mode === "seam" ? brush.auto_supports === false :

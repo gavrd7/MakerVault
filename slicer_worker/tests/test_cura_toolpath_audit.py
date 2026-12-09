@@ -128,6 +128,40 @@ class CuraToolpathAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(WorkerError, "supports turned off"):
             audit_cura_prepared_nozzle(self.file, plate, .6, bounds, adhesion="none", supports=False)
 
+    def test_raft_phases_cannot_hide_model_support_or_cross_signed_clearance(self):
+        plate = CuraPlate(50, 50, 50, False, ((17, 8, 21, 10),))
+        bounds = ((7, 7, 16, 16),)
+        base = (b"G90\nM83\n;LAYER:-3\n;TYPE:SUPPORT-INTERFACE\nG0 X3 Y9 Z.3\n"
+                b"G1 X8 E1\n;LAYER:-2\n;TYPE:SUPPORT\nG0 X5 Y10 Z.5\nG1 X8 E1\n")
+        model = (b";LAYER:0\n;TYPE:WALL-OUTER\n;MESH:input\nG0 X8 Y8 Z.9\n"
+                 b"G1 X15 E1\nG1 Y15 E1\nG1 X8 E1\n")
+        support = b";TYPE:SUPPORT\nG0 X11 Y11\nG1 X12 E1\n"
+
+        def audit(raw, *, supports=False):
+            self.file.write_bytes(raw)
+            return audit_cura_prepared_nozzle(self.file, plate, .4, bounds, adhesion="raft",
+                                             supports=supports, raft_line_width=.8, raft_heights=(.3, .5))
+
+        self.assertEqual(audit(base + model), [3])
+        self.assertEqual(audit(base + model + support, supports=True), [3])
+        with self.assertRaisesRegex(WorkerError, "supports turned off"):
+            audit(base + model + support)
+        with self.assertRaisesRegex(WorkerError, "out of sequence"):
+            audit(base + model + b";LAYER:-1\n" + support)
+        with self.assertRaisesRegex(CuraPlacementError, "raft clears"):
+            audit(base.replace(b"Y9", b"Y7.7").replace(b"G1 X8", b"G1 X20", 1) + model)
+        with self.assertRaisesRegex(WorkerError, "beneath"):
+            audit(model)
+        air_gap_support = b";LAYER:-1\n;TYPE:SUPPORT\nG0 X10 Y10 Z.65\nG1 X12 E1\n"
+        with self.assertRaisesRegex(WorkerError, "supports turned off"):
+            audit(base + air_gap_support + model)
+        self.assertEqual(audit(base + air_gap_support + model, supports=True), [3])
+        descending = model + model.replace(b";LAYER:0", b";LAYER:1").replace(b"Z.9", b"Z.85")
+        with self.assertRaisesRegex(WorkerError, "increasing"):
+            audit(base + descending)
+        with self.assertRaisesRegex(CuraPlacementError, "height"):
+            audit(base + model.replace(b"Z.9", b"Z51"))
+
     def test_comment_is_not_a_tool_command(self):
         result = self._inspect(
             b"; T1\nG0 X1 Y0\nG1 X2 Y0 E1 ;T1\nM104 T1 S210\n"

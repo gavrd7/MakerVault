@@ -276,6 +276,59 @@ def _nozzle_adhesion_settings(definitions, train, quality, diameter):
     }
 
 
+# A raft is a separate deposited base, not an alias for model support.
+_NOZZLE_RAFT_LITERALS = {
+    "raft_airgap": .3, "raft_interface_layers": 1, "raft_surface_layers": 2,
+    "raft_interface_z_offset": 0.0, "raft_surface_z_offset": 0.0,
+    "raft_base_wall_count": 1, "raft_interface_wall_count": 0, "raft_surface_wall_count": 0,
+    "raft_base_flow": 100.0, "raft_interface_flow": 100.0, "raft_surface_flow": 100.0,
+    **{f"raft_{stage}_{key}": value for stage in ("base", "interface", "surface")
+       for key, value in {"margin": 15, "smoothing": 5, "infill_overlap_mm": 0}.items()},
+}
+_NOZZLE_RAFT_GRAPH = {
+    **_NOZZLE_RAFT_LITERALS,
+    "raft_margin": 15, "raft_smoothing": 5, "raft_wall_count": 1, "raft_flow": 100.0,
+    "raft_base_wall_count": "raft_wall_count",
+    "layer_0_z_overlap": "raft_airgap / 2",
+    **{f"raft_{stage}_{key}": f"raft_{key}" for stage in ("base", "interface", "surface")
+       for key in ("margin", "smoothing", "flow")},
+    **{f"raft_{stage}_infill_overlap": 0 for stage in ("base", "interface", "surface")},
+    **{f"raft_{stage}_infill_overlap_mm": f"raft_{stage}_line_width * raft_{stage}_infill_overlap / 100"
+       for stage in ("base", "interface", "surface")},
+    "raft_base_thickness": "resolveOrValue('layer_height_0') * 1.2",
+    "raft_base_line_width": "machine_nozzle_size * 2",
+    "raft_base_line_spacing": "raft_base_line_width * 2",
+    "raft_interface_thickness": "resolveOrValue('layer_height') * 1.5",
+    "raft_interface_line_width": "line_width * 2",
+    "raft_interface_line_spacing": "raft_interface_line_width + 0.2",
+    "raft_surface_thickness": "resolveOrValue('layer_height')",
+    "raft_surface_line_width": "line_width",
+    "raft_surface_line_spacing": "raft_surface_line_width",
+}
+
+
+def _nozzle_raft_settings(definitions, train, quality, diameter):
+    actual = _effective_properties(definitions, train, _NOZZLE_RAFT_GRAPH)
+    values = quality["values"]
+    if actual != _NOZZLE_RAFT_GRAPH or not values.keys().isdisjoint(_NOZZLE_RAFT_GRAPH):
+        raise WorkerError("The selected Cura nozzle needs unqualified raft settings.")
+    first = _profile_number(_literal(values.get("layer_height_0"), "float"), .04, 1)
+    height = _profile_number(_literal(values.get("layer_height"), "float"), .04, .8)
+    return {
+        **_NOZZLE_RAFT_LITERALS,
+        "layer_0_z_overlap": _NOZZLE_RAFT_LITERALS["raft_airgap"] / 2,
+        "raft_base_thickness": first * 1.2,
+        "raft_base_line_width": diameter * 2,
+        "raft_base_line_spacing": diameter * 4,
+        "raft_interface_thickness": height * 1.5,
+        "raft_interface_line_width": diameter * 2,
+        "raft_interface_line_spacing": diameter * 2 + .2,
+        "raft_surface_thickness": height,
+        "raft_surface_line_width": diameter,
+        "raft_surface_line_spacing": diameter,
+    }
+
+
 _NOZZLE_SUPPORT_GRAPH = {
     "support_structure": "normal",
     "support_type": "everywhere",
@@ -491,7 +544,7 @@ def _plain_nozzle_settings(definitions, train, quality, diameter):
 
 def _bind_nozzle_witness(resources, index, version, machine_id, trains, definitions,
                          quality_path, quality, material_paths, variant_path, variant_quality_path, *,
-                         source_receipt, catalogue_options, tree_supports=False):
+                         source_receipt, catalogue_options, tree_supports=False, raft_adhesion=False):
     from .cura_nozzle_catalogue import signed_nozzle_catalogue
     from .cura_placed_plate import _CURA_514_SHA256, _matches_appimage
 
@@ -533,6 +586,8 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
     if plain:
         if tree_supports:
             raise CuraTreeProfileError("This signed Cura nozzle is not qualified for tree supports.")
+        if raft_adhesion:
+            raise WorkerError("This signed Cura nozzle is not qualified for raft adhesion.")
         _profile_number(diameter, .3, .6)
         settings, nozzle = _plain_nozzle_settings(definitions, train, quality, diameter)
         return settings, nozzle, {**provenance, "plain_only": True}
@@ -540,18 +595,21 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
     if (expressions != _SHELL_WIDTH_ALIASES
             or not quality["values"].keys().isdisjoint((*_SHELL_WIDTH_ALIASES, "machine_nozzle_size"))):
         raise WorkerError("The selected Cura nozzle needs unqualified shell width expressions.")
+    raft = _nozzle_raft_settings(definitions, train, quality, diameter) if raft_adhesion else {}
+    raft_overlap = {"layer_0_z_overlap": raft.pop("layer_0_z_overlap")} if raft else {}
     return (
-        {"adhesion_type": "skirt"},
+        {"adhesion_type": "skirt", **raft_overlap},
         {"machine_nozzle_size": diameter, **dict.fromkeys(_SHELL_WIDTH_LEAVES, diameter),
          **_nozzle_surface_settings(definitions, train, quality, diameter),
          **_nozzle_adhesion_settings(definitions, train, quality, diameter),
+         **raft,
          **_nozzle_support_settings(definitions, train, quality, diameter, tree_supports=tree_supports)},
         provenance,
     )
 
 
 def _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
-          preserve_placement, variant_path, variant_quality_path, source_receipt, catalogue_options, tree_supports=False):
+          preserve_placement, variant_path, variant_quality_path, source_receipt, catalogue_options, tree_supports=False, raft_adhesion=False):
     root = Path(runtime)
     resources = root / "resources"
     index = read_cura_resource_manifest(root, version)
@@ -640,7 +698,7 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
         global_settings, nozzle_settings, nozzle_source = _bind_nozzle_witness(
             resources, index, version, machine_id, trains, definitions, quality_path, quality,
             material_paths, variant_path, variant_quality_path,
-            source_receipt=source_receipt, catalogue_options=catalogue_options, tree_supports=tree_supports,
+            source_receipt=source_receipt, catalogue_options=catalogue_options, tree_supports=tree_supports, raft_adhesion=raft_adhesion,
         )
         tools[0].update(nozzle_settings)
         sources["nozzle"] = nozzle_source
@@ -665,10 +723,10 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
 def bind_signed_cura_profiles(runtime, version, machine_id, extruder_count, *,
                               quality_path=None, material_paths=None, preserve_placement=False,
                               variant_path=None, variant_quality_path=None,
-                              source_receipt=None, _catalogue_options=None, _tree_supports=False):
+                              source_receipt=None, _catalogue_options=None, _tree_supports=False, _raft_adhesion=False):
     """Resolve the selected official assets, never fetch or accept preset bytes."""
     try:
         return _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
-                     preserve_placement, variant_path, variant_quality_path, source_receipt, _catalogue_options, _tree_supports)
+                     preserve_placement, variant_path, variant_quality_path, source_receipt, _catalogue_options, _tree_supports, _raft_adhesion)
     except (CuraDefinitionError, OSError) as exc:
         raise WorkerError("Selected Cura profile cannot be resolved from the signed release.") from exc

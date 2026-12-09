@@ -58,6 +58,16 @@ _NOZZLE_ADHESION_BOUNDS = {
     "brim_width": (0, 30),
     "brim_gap": (0, 5),
     "brim_line_count": (0, 100),
+    "raft_airgap": (0, 1),
+    "layer_0_z_overlap": (0, .5),
+    "raft_interface_layers": (1, 4),
+    "raft_surface_layers": (1, 4),
+    **{f"raft_{stage}_{key}": bounds for stage in ("base", "interface", "surface")
+       for key, bounds in {"thickness": (.04, 1.2), "line_width": (.1, 2), "line_spacing": (.1, 4),
+                           "margin": (0, 30), "smoothing": (0, 10), "wall_count": (0, 5),
+                           "flow": (50, 150), "infill_overlap_mm": (0, .5)}.items()},
+    "raft_interface_z_offset": (0, 0),
+    "raft_surface_z_offset": (0, 0),
 }
 _NOZZLE_SUPPORT_NUMBERS = {
     "support_line_width": (.1, 2),

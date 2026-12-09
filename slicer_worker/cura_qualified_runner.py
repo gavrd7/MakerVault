@@ -111,7 +111,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         except ValueError as exc:
             raise WorkerError(str(exc)) from exc
     if nozzle_witness and (((_placed_brush is not None) != (_prepared_nozzle_brush is not None))
-                           or (adhesion is not None and adhesion not in ("skirt", "brim", "none"))
+                           or (adhesion is not None and adhesion not in ("skirt", "brim", "none")
+                               and not (adhesion == "raft" and _nozzle_plate_controls is not None))
                            or (supports is not None and type(supports) is not bool)
                            or (_placed_models is not None and _prepared_nozzle is not True)
                            or any(option is not None for option in (
@@ -129,6 +130,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             quality_path=quality_path, material_paths=material_paths,
             preserve_placement=_placed_models is not None,
             **({"_tree_supports": True} if support_structure == "tree" else {}),
+            **({"_raft_adhesion": True} if adhesion == "raft" and nozzle_witness else {}),
             **({"variant_path": variant_path, "variant_quality_path": variant_quality_path,
                 "source_receipt": record["source_receipt_sha256"]} if nozzle_witness else {}),
         )
@@ -426,6 +428,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                     output.write(payload)
         extra_models = tuple(trailing)
         bound_options["_preserve_placement"] = True
+    if adhesion == "raft" and _nozzle_plate_controls is not None and not plate.object_wall_qualified:
+        raise WorkerError("This signed Cura release has no raft adhesion qualification.")
     if support_structure == "tree" and not plate.object_wall_qualified:
         from .cura_profile_binding import CuraTreeProfileError
 
@@ -467,6 +471,17 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             audit_options = {"adhesion": adhesion, "supports": None if (
                 _nozzle_brush_adhesion is not None and "support" in brush_mode.split("+")
             ) else supports}
+        if adhesion == "raft":
+            audit_options["raft_line_width"] = max(profile_binding.tools[0][f"raft_{stage}_line_width"]
+                                                   for stage in ("base", "interface", "surface"))
+            from itertools import accumulate
+
+            settings = profile_binding.tools[0]
+            audit_options["raft_heights"] = tuple(accumulate([
+                settings["raft_base_thickness"],
+                *[settings["raft_interface_thickness"]] * settings["raft_interface_layers"],
+                *[settings["raft_surface_thickness"]] * settings["raft_surface_layers"],
+            ]))
         if _object_support is not None:
             default_support = supports if supports is not None else profile_binding.settings.get("support_enable", False)
             # Cura may join support islands for nearby models. Keep the existing

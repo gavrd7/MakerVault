@@ -61,7 +61,7 @@ def project_recipe(value, plates):
                     or any(type(tool) is not int or tool not in (0, 1) for tool in mapping.values())):
                 raise ValueError("Invalid Cura project swatch assignments.")
         tower = entry.get("prime_tower")
-        if "adhesion" in entry and ("variant_path" not in selection or entry["adhesion"] not in ("brim", "none")):
+        if "adhesion" in entry and ("variant_path" not in selection or entry["adhesion"] not in ("brim", "none", "raft")):
             raise ValueError("Invalid signed Cura project adhesion.")
         if "adaptive_layers" in entry and ("variant_path" not in selection or type(entry["adaptive_layers"]) is not bool):
             raise ValueError("Invalid signed Cura project adaptive layers.")

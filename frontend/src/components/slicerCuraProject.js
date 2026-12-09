@@ -57,7 +57,7 @@ export function restoreCuraProjectOptions(saved, recipe, plates) {
     if (entry.adaptive_layers === true && recipe.nozzle && !recipe.nozzle.plain_only) {
       (result.adaptive ||= {})[plate.id] = true;
     }
-    if (recipe.nozzle && ["brim", "none"].includes(entry.adhesion)) {
+    if (recipe.nozzle && ["brim", "none", "raft"].includes(entry.adhesion)) {
       (result.adhesion ||= {})[plate.id] = entry.adhesion;
     }
     if (entry.prime_tower && recipe.bed.tower_width_mm) {

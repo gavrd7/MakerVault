@@ -22,13 +22,14 @@ _AXIS_TOKENS = re.compile(rb"(?:^|\s)([XYZE])\s*([^\s;]+)", re.I)
 _NUMBER = re.compile(
     rb"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?"
 )
+_LAYER = re.compile(rb"^;LAYER:(-?[0-9]{1,8})$")
 _MAX_LINE = 128 * 1024
 _MAX_TOOLS = 16
 
 
 def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _support_tool=None,
                              _observe_object_wall=None, _observe_deposition_line=None, _observe_support=None,
-                             _observe_deposition=None, _observe_flow=None):
+                             _observe_deposition=None, _observe_flow=None, _observe_layer_flow=None):
     """Report bounded per-tool deposition evidence, without running commands."""
     source = Path(path)
     if (source.is_symlink() or not source.is_file() or
@@ -44,10 +45,10 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _
     bounds = {}
     tool_commands = {}
     feature = b""
-    mesh = None
+    mesh = layer = None
     track_comments = any(value is not None for value in (
         _observe_wall, _observe_tower, _support_tool, _observe_object_wall, _observe_support,
-        _observe_deposition, _observe_flow,
+        _observe_deposition, _observe_flow, _observe_layer_flow,
     ))
     with source.open("rb") as stream:
         for line_number, line in enumerate(stream, 1):
@@ -59,6 +60,11 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _
                     feature = comment[6:].strip()
                 elif _observe_object_wall is not None and comment.startswith(b";MESH:"):
                     mesh = comment[6:].strip()
+                elif _observe_layer_flow is not None and comment.startswith(b";LAYER:"):
+                    marker = _LAYER.fullmatch(comment)
+                    if marker is None or (layer is not None and int(marker[1]) <= layer):
+                        raise WorkerError("Cura native layers are missing or out of sequence.")
+                    layer = int(marker[1])
             command = line.split(b";", 1)[0].strip().upper()
             if not command:
                 continue
@@ -122,6 +128,8 @@ def inspect_cura_gcode_tools(path, *, _observe_wall=None, _observe_tower=None, _
             last_e[active] = value if e_absolute else previous + value
             if delta <= 1e-8 or not any(abs(pos[axis] - old[axis]) > 1e-8 for axis in pos):
                 continue
+            if _observe_layer_flow is not None:
+                _observe_layer_flow(active, (old[b"X"], old[b"Y"]), (pos[b"X"], pos[b"Y"]), z, feature, layer)
             if _observe_flow is not None:
                 _observe_flow(active, (old[b"X"], old[b"Y"]), (pos[b"X"], pos[b"Y"]), z, feature, delta)
             if _observe_deposition is not None:
@@ -281,23 +289,34 @@ def _segment_intersects_rect(start, end, rect):
 
 
 def audit_cura_prepared_nozzle(path, plate, line_width, model_bounds, *, adhesion="skirt", supports=None,
-                               object_texture_mm=None):
-    """Check native placed bodies independently and keep the skirt bead on the signed bed."""
+                               object_texture_mm=None, raft_line_width=None, raft_heights=None):
+    """Audit signed bed clearance for model walls, support and selected adhesion."""
     from .cura_placed_plate import CuraPlacementError
 
     ox, oy = (plate.width / 2, plate.depth / 2) if plate.centre_origin else (0, 0)
-    radius = line_width / 2
-    margin = max(radius - .005, 0)  # Cura's decimal coordinates are rounded.
-    exclusions = [(x0 - margin, y0 - margin, x1 + margin, y1 + margin)
-                  for x0, y0, x1, y1 in plate.exclusions]
     moves = support_moves = 0
+    raft_layers = {}
+    model_layers = {}
+    is_raft = adhesion == "raft"
+    if is_raft and (raft_line_width is None or not raft_heights):
+        raise WorkerError("Cura raft audit needs reviewed width and layer settings.")
     by_name = {b"INPUT" if index == 0 else f"MODEL_{index}".encode(): index
                for index in range(len(model_bounds))}
     walls = [0] * len(model_bounds)
     if object_texture_mm is None:
         object_texture_mm = [0] * len(model_bounds)
 
-    def on_bed(points):
+    def clearance(width):
+        margin = max(width / 2 - .005, 0)  # Cura's decimal coordinates are rounded.
+        exclusions = tuple((x0 - margin, y0 - margin, x1 + margin, y1 + margin)
+                           for x0, y0, x1, y1 in plate.exclusions)
+        return margin, exclusions
+
+    normal_clearance = clearance(line_width)
+    raft_clearance = clearance(raft_line_width) if is_raft else None
+
+    def on_bed(points, guard=normal_clearance):
+        margin, exclusions = guard
         return (all(margin <= x <= plate.width - margin and margin <= y <= plate.depth - margin for x, y in points)
                 and not any(_segment_intersects_rect(*points, rect) for rect in exclusions))
 
@@ -332,10 +351,39 @@ def audit_cura_prepared_nozzle(path, plate, line_width, model_bounds, *, adhesio
         moves += int(skirt)
         support_moves += int(not skirt)
 
-    report = inspect_cura_gcode_tools(path, _observe_flow=observe, _observe_object_wall=wall)
-    if adhesion != "none" and moves < 3:
+    def layers(tool, start, end, z, feature, layer):
+        negative = layer is not None and layer < 0
+        if negative and feature not in (b"SUPPORT", b"SUPPORT-INTERFACE"):
+            raise WorkerError("Cura returned an unexpected feature in the negative layers of a raft slice.")
+        # Cura also writes ordinary supports into the negative air-gap
+        # layers ABOVE the raft. Those may not bypass the support switch
+        # or use the raft bead's rules.
+        if negative and z <= raft_heights[-1] + .005:
+            order = raft_layers.setdefault(layer, len(raft_layers))
+            if order >= len(raft_heights) or abs(z - raft_heights[order]) > .005:
+                raise WorkerError("Cura raft deposition does not match the signed layer heights.")
+            points = (start[0] + ox, start[1] + oy), (end[0] + ox, end[1] + oy)
+            if tool != 0 or not 0 < z <= plate.height or not on_bed(points, raft_clearance):
+                raise CuraPlacementError("Move the model so its signed Cura raft clears the bed edge and exclusion zones.")
+            return
+        if feature:
+            if layer is None or not 0 < z <= plate.height:
+                raise CuraPlacementError("Cura raft output exceeds the reviewed printable height or has no model layer.")
+            if feature == b"WALL-OUTER":
+                if abs(model_layers.setdefault(layer, z) - z) > .005:
+                    raise WorkerError("Cura raft output used inconsistent heights on a model layer.")
+        observe(tool, start, end, z, feature, None)
+
+    report = inspect_cura_gcode_tools(path, _observe_object_wall=wall,
+                                    **({"_observe_layer_flow": layers} if is_raft else {"_observe_flow": observe}))
+    if is_raft:
+        wall_heights = tuple(model_layers.values())
+        if (len(raft_layers) != len(raft_heights) or 0 not in model_layers or wall_heights[0] <= raft_heights[-1]
+                or any(a >= b for a, b in zip(wall_heights, wall_heights[1:]))):
+            raise WorkerError("Cura did not generate the signed raft beneath an increasing model layer schedule.")
+    if adhesion not in ("none", "raft") and moves < 3:
         raise CuraPlacementError("The prepared Cura plate has no verified room for its selected adhesion.")
-    if adhesion == "none" and not support_moves and moves:
+    if adhesion in ("none", "raft") and not support_moves and moves:
         raise WorkerError("Cura returned unexpected adhesion with supports and adhesion turned off.")
     if any(count < 3 for count in walls) or set(report["deposition_moves"]) != {0}:
         raise CuraPlacementError("Cura did not produce verified T0 walls for every prepared model.")

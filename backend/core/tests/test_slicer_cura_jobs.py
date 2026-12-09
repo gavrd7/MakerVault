@@ -294,7 +294,7 @@ class CuraJobTests(TestCase):
                       variant_quality_path="quality/vendor/pla.inst.cfg")
         item = self.item(self.asset, 12)
         plates = [{"id": "plate-a", "name": "Shell", "objects": [item], "volumes": []}]
-        options = {"plate-a": {"auto_supports": True, "adhesion": "none", "adaptive_layers": True, "support_structure": "tree"}}
+        options = {"plate-a": {"auto_supports": True, "adhesion": "raft", "adaptive_layers": True, "support_structure": "tree"}}
         exported = self.project_archive(plates, recipe, options=options)
         self.assertEqual(exported.status_code, 200, exported.content[:200])
         imported = self.import_archive(exported.content)
@@ -304,13 +304,13 @@ class CuraJobTests(TestCase):
         self.assertEqual(self.project_archive(plates, dict(recipe, variant_quality_path=None)).status_code, 422)
         self.assertEqual(self.project_archive(plates, dict(recipe, material_2=recipe["material"])).status_code, 422)
         saved = imported.json()["configuration"]["cura_project"]["plate_options"]["plate-a"]
-        self.assertEqual((saved["adhesion"], saved["auto_supports"]), ("none", True))
+        self.assertEqual((saved["adhesion"], saved["auto_supports"]), ("raft", True))
         self.assertIs(saved["adaptive_layers"], True)
         self.assertEqual(saved["support_structure"], "tree")
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"support_structure": "custom"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"adaptive_layers": 1}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, options=options).status_code, 422)
-        self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"adhesion": "raft"}}).status_code, 422)
+        self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"adhesion": "unknown"}}).status_code, 422)
         self.assertFalse(SliceJob.objects.exists())
         dispatch.assert_not_called()
         approve.assert_not_called()
@@ -1025,7 +1025,7 @@ class CuraJobTests(TestCase):
                 # The now-qualified combined scope still needs both stored masks.
                 (dict(request, brush={"mode": "seam+support", "auto_supports": False}), 422),
                 (dict(request, brush={"mode": "fuzzy", "auto_supports": False}), 400),
-                (dict(request, plate_controls={"adhesion": "raft", "auto_supports": False}), 422),
+                (dict(request, plate_controls={"adhesion": "unknown", "auto_supports": False}), 422),
             ):
                 self.assertEqual(self.client.post(preview_url, bad, content_type="application/json").status_code,
                                  expected)
@@ -1263,6 +1263,62 @@ class CuraJobTests(TestCase):
         for value in (None, True, -1, .8, 101, float("inf"), float("nan"), "60"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 object_process_settings([{"process_overrides": {"sparse_infill_density": value}}], infill=True)
+
+    def test_cura_raft_is_a_plate_style_not_a_paint_or_arbitrary_override(self):
+        from core.slicer_cura_preview_contract import validate_nozzle_brush_adhesion, validate_nozzle_plate_controls
+
+        controls = {"adhesion": "raft", "auto_supports": False}
+        self.assertEqual(validate_nozzle_plate_controls(controls, 1), controls)
+        with self.assertRaises(ValueError):
+            validate_nozzle_brush_adhesion("raft")
+        with self.assertRaises(ValueError):
+            validate_nozzle_plate_controls(dict(controls, raft_margin=0), 1)
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_raft_is_independent_of_model_support(self):
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_brush_preview import _cantilever, _stl
+        from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
+
+        self.raw = _stl(_cantilever())
+        model = self.make_asset(self.owner, "native-raft-cantilever.stl")
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
+                      variant_path=STOCK_VARIANT, variant_quality_path=STOCK_VARIANT_QUALITY)
+        with native_transport(recipe) as (receipt, _, _):
+            cases = {}
+            raft_heights = {.24, .54, .74, .94}
+            for adhesion, supports in (("none", False), ("raft", False), ("raft", True)):
+                controls = {"adhesion": adhesion, "auto_supports": supports}
+                job_id = self.create_and_start(cura_selection=recipe, source_receipt=receipt,
+                                               plate_objects=[self.item(model, 0)], plate_controls=controls)
+                completed = process_queued_job(job_id)
+                self.assertEqual(completed["status"], "completed", completed)
+                asset = self.assert_library_roundtrip(job_id)
+                self.assertEqual(asset.metadata["cura_plate_controls"], controls)
+                with asset.file.storage.open(asset.file.name, "rb") as saved:
+                    raw = saved.read().decode()
+                preview = generated_preview(raw)
+                self.assertTrue(preview["complete"])
+                self.assertFalse(preview["sampled"])
+                walls = [r for r in preview["segments"] if r[5] == "WALL-OUTER"]
+                first_z = min(r[4] for r in walls)
+                first_walls = sorted(tuple(sorted((r[:2], r[2:4]))) for r in walls if r[4] == first_z)
+                support = [r for r in preview["segments"] if r[5].startswith("SUPPORT")]
+                early = [r for r in support if r[4] in raft_heights]
+                late = [r for r in support if r[4] not in raft_heights]
+                cases[adhesion, supports] = first_z, first_walls, {r[4] for r in early}, len(late)
+            bare, raft, with_support = [cases[key] for key in (("none", False), ("raft", False), ("raft", True))]
+            self.assertFalse(bare[2])
+            self.assertEqual(bare[3], 0)
+            self.assertEqual(raft[2], raft_heights)
+            self.assertGreater(raft[0] - bare[0], .8)
+            self.assertEqual(raft[1], bare[1])
+            self.assertEqual(raft[3], 0)
+            self.assertEqual(with_support[:3], raft[:3])
+            self.assertGreater(with_support[3], 25)
+            print("Cura raft first wall (none / raft):", bare[0], raft[0],
+                  "base heights", sorted(raft[2]), "model support moves", with_support[3], flush=True)
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     def test_cura_tree_plate_controls_accept_only_native_structures(self):
         from core.slicer_cura_preview_contract import validate_nozzle_plate_controls

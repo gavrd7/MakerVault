@@ -650,7 +650,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             raise CuraPlateRejected("Move the Cura prime tower clear of models and excluded bed edges.")
         if placed and isinstance(data, dict) and data.get("reason") == "cura-plate-placement":
             if nozzle:
-                raise CuraPlateRejected("Move the model, Cura skirt or brim, and any supports clear of the bed edges and exclusion zones.")
+                raise CuraPlateRejected("Keep the model, Cura adhesion and any supports inside the build volume and clear of exclusion zones.")
             raise CuraPlateRejected("Move the models within Cura’s signed build volume and away from excluded bed edges.")
         raise ValueError("The worker could not build this Cura preview.")
     if (not isinstance(data, dict) or data.get("scope") != scope

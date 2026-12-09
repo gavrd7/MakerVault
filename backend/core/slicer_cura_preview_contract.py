@@ -238,7 +238,7 @@ def validate_nozzle_plate_controls(controls, model_count):
             or ("support_structure" in controls and controls["support_structure"] not in ("normal", "tree"))
             or ("adaptive_layers" in controls and type(controls["adaptive_layers"]) is not bool)
             or type(controls["auto_supports"]) is not bool
-            or controls["adhesion"] not in ("skirt", "brim", "none")):
+            or controls["adhesion"] not in ("skirt", "brim", "none", "raft")):
         raise ValueError("Choose verified adhesion, supports and automatic adaptive layers on one or two plain signed Cura models.")
     return controls
 

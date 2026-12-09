@@ -1721,7 +1721,11 @@ export default function SlicerPrepareWorkspace({
             <option value="skirt">Skirt</option>
             <option value="brim" disabled={!curaPreviewMode.nozzleAdhesionAvailable}>Brim</option>
             <option value="none" disabled={!curaPreviewMode.nozzleAdhesionAvailable}>None</option>
+            {(curaPreviewMode.raftAvailable || curaPreviewMode.adhesion === "raft") &&
+              <option value="raft" disabled={!curaPreviewMode.raftAvailable}>Raft</option>}
           </select>
+          {curaPreviewMode.adhesion === "raft" && !curaPreviewMode.raftAvailable &&
+            <small>Choose another adhesion style to use this Cura plate configuration.</small>}
         </label>}
         {(curaPreviewMode.objectWallAvailable || curaPreviewMode.objectSupportAvailable || objects.some(object =>
           object.process_overrides?.wall_loops != null || object.process_overrides?.sparse_infill_density != null ||

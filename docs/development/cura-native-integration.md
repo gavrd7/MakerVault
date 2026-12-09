@@ -1723,3 +1723,25 @@ local support override can request trees while global supports are off.
 Workbench draft, owner-bound queue, private Library and portable
 recipe keep the structure. This does not enable trees with selective
 paint, dual-tool plates, or physical printer submission.
+
+#### Native Cura raft adhesion
+
+Plain, single-tool Workbench plates on the reviewed signed explicit-nozzle
+stack can choose Cura's actual Raft alongside Skirt, Brim and None. The
+version-bound worker derives raft width, spacing, thickness, margins, air
+gap and first-layer overlap from the reviewed signed settings. It verifies
+the separate raft layers beneath the model, their signed bed/exclusion
+clearance and increasing model wall heights. Cura uses support labels for
+the raft and for real supports deposited in the air gap above it; negative
+layer numbers alone do not exempt those real supports from the support
+switch. The Workbench, private drafts, portable recipes, owner-bound
+queue and private Library preserve the option. Existing paint adhesion
+remains Brim or None; no admission was changed for painted, legacy,
+or dual-tool plates. Printer submission remains blocked.
+
+In the signed Cura 5.14.0, 0.4 mm cantilever witness, None starts model
+walls at 0.20 mm. Raft deposits at 0.24/0.54/0.74/0.94 mm and raises the
+first wall to 1.44 mm without moving its XY geometry. Normal/Tree support
+can additionally deposit above the raft. The reviewed overlap matters:
+the standalone default lowered the second model layer below the first;
+the derived 0.15 mm overlap restores the increasing native schedule.

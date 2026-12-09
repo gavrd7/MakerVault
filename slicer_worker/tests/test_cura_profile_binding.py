@@ -7,7 +7,8 @@ from unittest.mock import patch
 
 from slicer_worker.cura_profile_binding import (
     CuraTreeProfileError, _NOZZLE_ADHESION_GRAPH, _NOZZLE_SUPPORT_GRAPH, _NOZZLE_SURFACE_ALIASES,
-    _NOZZLE_TREE_GRAPH, _qualified_nozzle_tree, _hotend_targets, bind_signed_cura_profiles,
+    _NOZZLE_TREE_GRAPH, _NOZZLE_RAFT_GRAPH, _nozzle_raft_settings, _qualified_nozzle_tree,
+    _hotend_targets, bind_signed_cura_profiles,
 )
 from slicer_worker.cura_runner import _checked_literal
 from slicer_worker.cura_resource_manifest import create_cura_resource_manifest
@@ -136,6 +137,25 @@ top_bottom_thickness = =layer_height*5
         for value in (True, "0.5", "machine_nozzle_size", .01, 2.1, float("inf")):
             with self.subTest(value=value), self.assertRaises(WorkerError):
                 _checked_literal("wall_line_width_0", value)
+
+    def test_raft_formulas_bind_current_signed_width_height_and_overlap(self):
+        profile = {"values": {"layer_height_0": "0.2", "layer_height": "0.16"}}
+        with patch("slicer_worker.cura_profile_binding._effective_properties", return_value=_NOZZLE_RAFT_GRAPH):
+            settings = _nozzle_raft_settings({}, {}, profile, .6)
+            self.assertEqual(settings["raft_base_thickness"], .24)
+            self.assertEqual(settings["raft_interface_thickness"], .24)
+            self.assertEqual(settings["raft_surface_thickness"], .16)
+            self.assertEqual(settings["raft_base_line_spacing"], 2.4)
+            self.assertEqual(settings["raft_interface_line_spacing"], 1.4)
+            self.assertEqual(settings["layer_0_z_overlap"], .15)
+            for key, value in settings.items():
+                _checked_literal(key, value)
+            with self.assertRaisesRegex(WorkerError, "unqualified raft"):
+                _nozzle_raft_settings({}, {}, {"values": {**profile["values"], "raft_margin": "8"}}, .6)
+        with (patch("slicer_worker.cura_profile_binding._effective_properties",
+                    return_value={**_NOZZLE_RAFT_GRAPH, "raft_surface_line_spacing": "line_width / 2"}),
+              self.assertRaisesRegex(WorkerError, "unqualified raft")):
+            _nozzle_raft_settings({}, {}, profile, .6)
 
     def test_tree_support_formulas_preserve_the_signed_angle_width_and_roof_choice(self):
         source = {"support_angle": 63, "support_line_width": .6, "support_roof_enable": True,

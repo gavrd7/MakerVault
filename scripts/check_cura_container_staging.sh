@@ -120,6 +120,7 @@ docker run -d --name "$app" --network "$network" --user 911:911 --entrypoint pyt
     core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_signed_nozzle_pair_controls \
     core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_signed_object_walls \
     core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_signed_adaptive_layers \
+    core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_signed_raft \
     core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_signed_tree_support \
     core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_desktop_project_archive \
     core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.test_mobile_mixed_painted_and_plain_plate --noinput -v 2 >/dev/null
@@ -128,7 +129,7 @@ docker run -d --name "$app" --network "$network" --user 911:911 --entrypoint pyt
 # test server use their normal loopback-only setup. The runner passes exactly
 # the fifteen known test payloads over stdin; there are no public listeners,
 # Docker sockets mounted into test containers, or production credentials.
-for viewport in desktop mobile desktop-nozzle desktop-nozzle-seam-adhesion desktop-artillery-nozzle mobile-nozzle mobile-nozzle-combined mobile-nozzle-support mobile-nozzle-controls mobile-nozzle-pair-controls mobile-object-walls mobile-adaptive-layers mobile-tree-support desktop-archive mobile-mixed-seam; do
+for viewport in desktop mobile desktop-nozzle desktop-nozzle-seam-adhesion desktop-artillery-nozzle mobile-nozzle mobile-nozzle-combined mobile-nozzle-support mobile-nozzle-controls mobile-nozzle-pair-controls mobile-object-walls mobile-adaptive-layers mobile-tree-support mobile-raft desktop-archive mobile-mixed-seam; do
   request="$exchange/requests/$viewport.json"
   deadline=$((SECONDS + 480))
   while [[ ! -f $request ]]; do
