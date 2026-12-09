@@ -116,6 +116,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
     def test_mobile_signed_plate_process(self):
         self.round_trip(mobile=True, nozzle=.4, plate_controls={
             "adhesion": "none", "auto_supports": False, "sparse_infill_density": 70,
+            "sparse_infill_width_percent": 125,
             "wall_loops": 4, "top_shell_layers": 0, "bottom_shell_layers": 7, "sparse_infill_pattern": "grid",
         })
 

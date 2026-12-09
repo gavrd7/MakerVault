@@ -7,6 +7,16 @@ container staging or firmware qualification. Cura printer upload and start
 remain blocked. The dated sections below describe earlier design passes;
 their initial blockers are not the current status.
 
+### Native sparse infill line width
+
+The qualified explicit-nozzle Workbench process can set sparse infill line width
+as a percentage of the selected nozzle. The native spacing is derived from the
+same width, density and infill pattern, so changing width alone does not change
+the requested density. Wall and skin widths are separate and are not changed.
+Profile default, a whole-object density override and an explicit zero density
+keep their usual meanings. The option is kept in the private job, draft and
+portable recipe.
+
 ### Whole-object native shell counts
 
 On the qualified plain signed-nozzle path, a printable object can inherit

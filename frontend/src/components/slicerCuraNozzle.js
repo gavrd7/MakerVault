@@ -6,6 +6,7 @@ const SHA = /^[a-f0-9]{64}$/;
 export const MAX_CURA_NOZZLE_MODELS = 2;
 export const CURA_PLATE_PROCESS = Object.freeze({
   sparse_infill_density: {label: "Plate sparse infill (%)", min: 0, max: 100, step: "any"},
+  sparse_infill_width_percent: {label: "Sparse infill line width (% of nozzle)", min: 75, max: 150, step: "any"},
   wall_loops: {label: "Plate wall loops", min: 1, max: 12, step: 1},
   top_shell_layers: {label: "Top shell layers", min: 0, max: 20, step: 1},
   bottom_shell_layers: {label: "Bottom shell layers", min: 0, max: 20, step: 1},

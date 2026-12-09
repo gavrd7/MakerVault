@@ -12,7 +12,8 @@ import {fileURLToPath} from "node:url";
 import {createServer} from "vite";
 
 const CURA_PLATE_INPUTS = [
-  ["sparse_infill_density", "Plate sparse infill (%)"], ["wall_loops", "Plate wall loops"],
+  ["sparse_infill_density", "Plate sparse infill (%)"],
+  ["sparse_infill_width_percent", "Sparse infill line width (% of nozzle)"], ["wall_loops", "Plate wall loops"],
   ["top_shell_layers", "Top shell layers"], ["bottom_shell_layers", "Bottom shell layers"],
   ["layer_height", "Layer height (mm)"], ["initial_layer_print_height", "First layer height (mm)"],
   ["outer_wall_speed", "Outer wall speed (mm/s)"], ["inner_wall_speed", "Inner wall speed (mm/s)"],

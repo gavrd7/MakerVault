@@ -57,6 +57,28 @@ def infill_pattern_paths(raw, centre_x=None):
     return dict(fill), dict(angles), dict(walls)
 
 
+def sparse_line_witness(raw, z):
+    """Parallel native fill track spacing and median E/mm away from walls."""
+    from statistics import median
+
+    samples = []
+    def observe(tool, a, b, height, feature, extrusion):
+        length = math.hypot(b[0] - a[0], b[1] - a[1])
+        if feature == b"FILL" and abs(height - z) < .001 and length > 8:
+            # Orient the normal consistently even when Cura alternates lines.
+            dx, dy = ((b[0] - a[0], b[1] - a[1]) if b[0] >= a[0]
+                      else (a[0] - b[0], a[1] - b[1]))
+            samples.append(((-dy * a[0] + dx * a[1]) / length, extrusion / length))
+
+    with TemporaryDirectory(prefix="mv-cura-sparse-width-audit-") as folder:
+        path = Path(folder) / "slice.gcode"
+        path.write_bytes(raw)
+        inspect_cura_gcode_tools(path, _observe_flow=observe)
+    tracks = sorted(offset for offset, _ in samples)
+    return (median(b - a for a, b in zip(tracks, tracks[1:]) if b - a > .2),
+            median(flow for _, flow in samples))
+
+
 def exterior_surface_paths(raw):
     """Native SKIN paths by Z, with a separate control for walls and sparse fill."""
     skins, surrounding = defaultdict(list), defaultdict(float)

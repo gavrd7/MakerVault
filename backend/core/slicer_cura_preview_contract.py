@@ -258,6 +258,7 @@ CURA_EXTERIOR_SURFACE_OPTIONS = {
     "top_surface_pattern": CURA_TOP_SURFACE_PATTERNS,
     "bottom_surface_pattern": CURA_SURFACE_PATTERNS,
 }
+CURA_PLATE_WIDTHS = {"sparse_infill_width_percent": (75, 150)}
 CURA_PLATE_HEIGHTS = ("layer_height", "initial_layer_print_height")
 CURA_PLATE_SPEEDS = {
     "outer_wall_speed": (5, 150), "inner_wall_speed": (5, 150),
@@ -272,8 +273,11 @@ CURA_PLATE_SUPPORT_ADHESION = {
 CURA_PLATE_PROCESS_FIELDS = (
     "sparse_infill_density", "wall_loops", "top_shell_layers", "bottom_shell_layers",
     "skirt_loops", "support_interface_top_layers", "support_interface_bottom_layers",
-    *CURA_PLATE_HEIGHTS, *CURA_PLATE_SPEEDS, *CURA_PLATE_SUPPORT_ADHESION,
+    *CURA_PLATE_HEIGHTS, *CURA_PLATE_WIDTHS, *CURA_PLATE_SPEEDS, *CURA_PLATE_SUPPORT_ADHESION,
 )
+
+
+_CURA_PLATE_PROCESS_RANGES = CURA_PLATE_WIDTHS | CURA_PLATE_SPEEDS | CURA_PLATE_SUPPORT_ADHESION
 
 
 def cura_plate_process_settings(controls):
@@ -284,8 +288,8 @@ def cura_plate_process_settings(controls):
         value = controls[key]
         if key == "sparse_infill_density":
             value = object_infill_density(value)
-        elif key in CURA_PLATE_HEIGHTS or key in CURA_PLATE_SPEEDS or key in CURA_PLATE_SUPPORT_ADHESION:
-            low, high = (.05, .8) if key in CURA_PLATE_HEIGHTS else (CURA_PLATE_SPEEDS | CURA_PLATE_SUPPORT_ADHESION)[key]
+        elif key in CURA_PLATE_HEIGHTS or key in _CURA_PLATE_PROCESS_RANGES:
+            low, high = (.05, .8) if key in CURA_PLATE_HEIGHTS else _CURA_PLATE_PROCESS_RANGES[key]
             if type(value) not in (int, float) or not low <= value <= high:
                 raise ValueError("Cura plate process value is outside the supported range.")
             value = round(float(value), 4)

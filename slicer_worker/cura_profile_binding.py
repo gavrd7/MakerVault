@@ -302,7 +302,7 @@ def nozzle_density_settings(width, density, pattern=None):
     return {"infill_pattern": pattern, "infill_sparse_density": density, "infill_line_distance": spacing}
 
 
-def _nozzle_surface_settings(definitions, train, quality, diameter, pattern=None, density_override=None):
+def _nozzle_surface_settings(definitions, train, quality, diameter, pattern=None, density_override=None, width_percent=None):
     derived = _effective_properties(
         definitions, train, (*_NOZZLE_SURFACE_ALIASES, "infill_sparse_density"),
     )
@@ -312,16 +312,17 @@ def _nozzle_surface_settings(definitions, train, quality, diameter, pattern=None
         raise WorkerError("The selected Cura nozzle needs unqualified skin or infill expressions.")
     if density_override is not None:
         density = density_override
-    density_settings = nozzle_density_settings(diameter, density, pattern)
+    width = diameter if width_percent is None else diameter * width_percent / 100
+    density_settings = nozzle_density_settings(width, density, pattern)
     angles = {}
-    if pattern is not None or density_override is not None:
+    if pattern is not None or density_override is not None or width_percent is not None:
         if (_effective_properties(definitions, train, ("infill_angles",)).get("infill_angles") != _NOZZLE_INFILL_ANGLES
                 or "infill_angles" in quality["values"]):
             raise CuraInfillPatternProfileError("The selected signed Cura nozzle needs unqualified sparse infill angles.")
         angles["infill_angles"] = {"honeycomb": "[0,60,120]", "gyroid": "[0]"}.get(pattern, "[]")
     height = _profile_number(_literal(quality["values"].get("layer_height"), "float"), .04, .8)
     return {
-        "skin_line_width": diameter, "infill_line_width": diameter,
+        "skin_line_width": diameter, "infill_line_width": width,
         "infill_sparse_thickness": height, **density_settings, **angles,
     }
 
@@ -871,11 +872,12 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
     seam = (_nozzle_seam_settings(definitions, train, quality, seam_position)
             if seam_position is not None else {})
     density = process.get("sparse_infill_density")
-    surface = _nozzle_surface_settings(definitions, train, quality, diameter, sparse_infill_pattern, density)
+    sparse_width = process.get("sparse_infill_width_percent")
+    surface = _nozzle_surface_settings(definitions, train, quality, diameter, sparse_infill_pattern, density, sparse_width)
     counts = _nozzle_plate_counts(definitions, train, quality, process)
     plate_pattern = ({key: surface[key] for key in ("infill_pattern", "infill_angles", "infill_line_distance",
-                                                     "infill_sparse_density")}
-                     if sparse_infill_pattern is not None or density is not None else {})
+                                                     "infill_sparse_density", "infill_line_width")}
+                     if sparse_infill_pattern is not None or density is not None or sparse_width is not None else {})
     raft_overlap = {"layer_0_z_overlap": raft.pop("layer_0_z_overlap")} if raft else {}
     return (
         {"adhesion_type": "skirt", **raft_overlap, **ironing, **seam, **plate_pattern, **exterior, **counts, **heights, **speeds,

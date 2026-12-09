@@ -300,7 +300,8 @@ class CuraJobTests(TestCase):
                                "top_surface_pattern": "monotonic_lines", "bottom_surface_pattern": "concentric",
                                "sparse_infill_density": 0, "wall_loops": 4, "top_shell_layers": 0, "bottom_shell_layers": 7,
                                "support_bottom_z_distance": .4, "support_interface_top_layers": 0,
-                               "support_interface_bottom_layers": 0, "initial_layer_width_percent": 125}}
+                               "support_interface_bottom_layers": 0, "initial_layer_width_percent": 125,
+                               "sparse_infill_width_percent": 125}}
         exported = self.project_archive(plates, recipe, options=options)
         self.assertEqual(exported.status_code, 200, exported.content[:200])
         imported = self.import_archive(exported.content)
@@ -324,6 +325,7 @@ class CuraJobTests(TestCase):
         self.assertEqual((saved["top_surface_pattern"], saved["bottom_surface_pattern"]), ("monotonic_lines", "concentric"))
         self.assertEqual((saved["support_bottom_z_distance"], saved["support_interface_top_layers"]), (.4, 0))
         self.assertEqual((saved["support_interface_bottom_layers"], saved["initial_layer_width_percent"]), (0, 125))
+        self.assertEqual(saved["sparse_infill_width_percent"], 125)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"bottom_surface_pattern": "monotonic_lines"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"sparse_infill_pattern": "adaptivecubic"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"seam_position": "aligned"}}).status_code, 422)
@@ -1308,14 +1310,17 @@ class CuraJobTests(TestCase):
                            ("support_bottom_z_distance", -1), ("support_interface_top_layers", 11),
                            ("support_interface_top_layers", True), ("support_interface_top_layers", 1.5),
                            ("support_interface_bottom_layers", False), ("support_interface_bottom_layers", 11),
-                           ("initial_layer_width_percent", 151)):
+                           ("initial_layer_width_percent", 151), ("sparse_infill_width_percent", 74),
+                           ("sparse_infill_width_percent", 151), ("sparse_infill_width_percent", True)):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 validate_nozzle_plate_controls(dict(base, **{key: value}), 1)
 
     @tag("signed_cura_workbench_controls", "signed_cura_workbench_strength")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_plate_density_and_shell_counts_preserve_object_precedence(self):
-        from scripts.check_cura_nozzle_plate_controls import exterior_surface_paths, infill_pattern_fixture, infill_pattern_paths
+        from scripts.check_cura_nozzle_plate_controls import (
+            exterior_surface_paths, infill_pattern_fixture, infill_pattern_paths, sparse_line_witness,
+        )
         from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
 
         self.raw = infill_pattern_fixture()
@@ -1335,6 +1340,8 @@ class CuraJobTests(TestCase):
                 self.assertEqual(output.metadata["cura_plate_controls"], controls)
                 with output.file.storage.open(output.file.name, "rb") as stream:
                     raw = stream.read()
+                if settings.get("sparse_infill_pattern") == "lines":
+                    return sparse_line_witness(raw, z=4.), exterior_surface_paths(raw)
                 return infill_pattern_paths(raw, plate.width / 2 if len(rows) == 2 else None), exterior_surface_paths(raw)
 
             (default_fill, default_directions, _), (default_skin, default_walls) = native()
@@ -1346,6 +1353,22 @@ class CuraJobTests(TestCase):
             self.assertEqual(len(default_directions[mid]), 3)
             self.assertEqual(len(dense_directions[mid]), 1)
             self.assertGreater(dense_fill[mid], 2 * default_fill[mid])
+
+            (spacing_before, flow_before), (skins_before, walls_before) = native(
+                sparse_infill_density=20, sparse_infill_pattern="lines")
+            (spacing_after, flow_after), (skins_after, walls_after) = native(
+                sparse_infill_density=20, sparse_infill_pattern="lines", sparse_infill_width_percent=125)
+            self.assertAlmostEqual(spacing_before, 2., delta=.02)
+            self.assertAlmostEqual(spacing_after, 2.5, delta=.02)
+            self.assertAlmostEqual(flow_after / flow_before, 1.25, delta=.002)
+            self.assertEqual(skins_after.keys(), skins_before.keys())
+            for z, paths in skins_after.items():
+                self.assertEqual([(a, b) for a, b, _ in paths], [(a, b) for a, b, _ in skins_before[z]])
+                for (_, _, observed), (_, _, reference) in zip(paths, skins_before[z], strict=True):
+                    self.assertAlmostEqual(observed, reference, delta=.00004)  # G-code E rounding
+            for feature in (b"WALL-OUTER", b"WALL-INNER"):
+                self.assertAlmostEqual(walls_after[4., feature], walls_before[4., feature], delta=.03)
+            print("Signed independent sparse width:", spacing_before, spacing_after, flow_before, flow_after, flush=True)
 
             inherited = self.item(model, 44)
             overridden = dict(self.item(model, -44), process_overrides={"sparse_infill_density": 0, "wall_loops": 2})

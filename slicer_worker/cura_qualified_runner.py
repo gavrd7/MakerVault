@@ -594,12 +594,12 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 derived.update(("brim_width", "brim_line_count"))
             if any(tool_settings.get(key) != profile_binding.tools[0][key] for key in derived):
                 raise WorkerError("Cura did not use the requested native support or adhesion settings.")
-        if sparse_infill_pattern is not None or "sparse_infill_density" in plate_process:
+        if sparse_infill_pattern is not None or {"sparse_infill_density", "sparse_infill_width_percent"} & plate_process.keys():
             expected = profile_binding.tools[0]
             for scope in (settings, tool_settings):
                 if (scope.get("infill_pattern") != expected["infill_pattern"]
                         or any(scope.get(key) != expected[key] for key in ("infill_angles", "infill_line_distance",
-                                                                         "infill_sparse_density"))):
+                                                                         "infill_sparse_density", "infill_line_width"))):
                     raise WorkerError("Cura did not use the requested native sparse infill pattern.")
         if seam_position is not None:
             from .cura_profile_binding import _NOZZLE_SEAM_TYPES
