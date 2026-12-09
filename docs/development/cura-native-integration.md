@@ -39,6 +39,14 @@ adhesion overrides are retained in drafts without changing the selected
 adhesion. The existing signed printer boundary audit still checks every
 generated support and adhesion path.
 
+### Native first-layer depositing and travel feeds
+
+The qualified plain signed-nozzle plate can set first-layer depositing
+and travel speeds independently. These are Cura's first-layer leaf
+settings, not a rewrite of the general print speed or adhesion profile.
+The engine retains its native slow-layer ramp to normal motion and the
+signed machine feed limits still apply.
+
 ### Native uniform layer height and direct feed controls
 
 On the qualified plain signed-nozzle path, the normal layer height and the

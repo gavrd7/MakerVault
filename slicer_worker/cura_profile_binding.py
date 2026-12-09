@@ -749,10 +749,13 @@ _NOZZLE_PLATE_HEIGHT_MAP = {"layer_height": "layer_height", "initial_layer_print
 _NOZZLE_PLATE_SPEED_MAP = {
     "outer_wall_speed": "speed_wall_0", "inner_wall_speed": "speed_wall_x",
     "sparse_infill_speed": "speed_infill", "travel_speed": "speed_travel",
+    "initial_layer_speed": "speed_print_layer_0", "initial_layer_travel_speed": "speed_travel_layer_0",
 }
 _NOZZLE_PLATE_SPEED_GRAPH = {
     "speed_wall_0": "speed_wall", "speed_wall_x": "speed_wall", "speed_infill": "speed_print",
     "speed_travel": "150.0 if speed_print < 60 else 250.0 if speed_print > 100 else speed_print * 2.5",
+    "speed_print_layer_0": "speed_layer_0",
+    "speed_travel_layer_0": "100 if speed_layer_0 < 20 else 150 if speed_layer_0 > 30 else speed_layer_0 * 5",
 }
 
 

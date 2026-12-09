@@ -109,6 +109,31 @@ def layer_and_feed_paths(raw):
     return sorted(layers), dict(speeds), travel
 
 
+def startup_feeds(raw):
+    """Independent first-layer depositing and travel feed witnesses and native ramp."""
+    feeds, travels, extrusion_lines = defaultdict(Counter), defaultdict(Counter), set()
+    with TemporaryDirectory(prefix="mv-cura-startup-feed-") as folder:
+        path = Path(folder) / "slice.gcode"
+        path.write_bytes(raw)
+        inspect_cura_gcode_tools(path, _observe_deposition_line=lambda index, _: extrusion_lines.add(index))
+        layer, feed, feature = -1, None, b""
+        for index, row in enumerate(raw.splitlines(), 1):
+            if row.startswith(b";LAYER:"):
+                layer = int(row[7:])
+            elif row.startswith(b";TYPE:"):
+                feature = row[6:]
+            elif re.match(rb"^G0?[01] ", row):
+                if match := re.search(rb" F([0-9]+(?:[.][0-9]+)?)", row):
+                    feed = round(float(match[1]) / 60, 3)
+                if not 0 <= layer < 8 or b" X" not in row or b" Y" not in row:
+                    continue
+                if index in extrusion_lines:
+                    feeds[layer, feature][feed] += 1
+                elif b" E" not in row:
+                    travels[layer][feed] += 1
+    return feeds, travels
+
+
 def exterior_orientation(segments):
     return Counter(round(math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) % 180) % 180
                    for a, b, _ in segments if math.hypot(b[0] - a[0], b[1] - a[1]) > 2)

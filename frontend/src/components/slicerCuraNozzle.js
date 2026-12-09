@@ -15,6 +15,8 @@ export const CURA_PLATE_PROCESS = Object.freeze({
   inner_wall_speed: {label: "Inner wall speed (mm/s)", min: 5, max: 150, step: "any"},
   sparse_infill_speed: {label: "Sparse infill speed (mm/s)", min: 5, max: 150, step: "any"},
   travel_speed: {label: "Travel speed (mm/s)", min: 10, max: 300, step: "any"},
+  initial_layer_speed: {label: "First layer print speed (mm/s)", min: 5, max: 150, step: "any"},
+  initial_layer_travel_speed: {label: "First layer travel speed (mm/s)", min: 10, max: 300, step: "any"},
   support_threshold_angle: {label: "Support overhang angle (°)", min: 0, max: 89, step: "any"},
   support_top_z_distance: {label: "Top support gap (mm)", min: 0, max: 2, step: "any"},
   support_bottom_z_distance: {label: "Bottom support gap (mm)", min: 0, max: 2, step: "any", modelLanding: true},

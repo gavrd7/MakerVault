@@ -123,8 +123,10 @@ _NOZZLE_EXTERIOR_BOUNDS = {
     "speed_roofing": (1, 250), "speed_flooring": (1, 250),
 }
 _NOZZLE_PLATE_SPEED_BOUNDS = {
-    key: (5, 150) for key in ("speed_wall_0", "speed_wall_x", "speed_infill", "speed_wall_0_roofing",
-                              "speed_wall_x_roofing", "speed_wall_0_flooring", "speed_wall_x_flooring")
+    **dict.fromkeys(("speed_wall_0", "speed_wall_x", "speed_infill", "speed_wall_0_roofing",
+                     "speed_wall_x_roofing", "speed_wall_0_flooring", "speed_wall_x_flooring",
+                     "speed_print_layer_0"), (5, 150)),
+    "speed_travel_layer_0": (10, 300),
 }
 _NOZZLE_PATH_BOUNDS = {**_NOZZLE_PLATE_SPEED_BOUNDS, **_NOZZLE_EXTERIOR_BOUNDS, **_NOZZLE_ADHESION_BOUNDS, **_NOZZLE_SUPPORT_NUMBERS, **_NOZZLE_IRON_NUMBERS,
                        "z_seam_x": (0, 0), "z_seam_y": (10, 1000)}

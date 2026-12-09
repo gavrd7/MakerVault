@@ -263,6 +263,7 @@ CURA_PLATE_HEIGHTS = ("layer_height", "initial_layer_print_height")
 CURA_PLATE_SPEEDS = {
     "outer_wall_speed": (5, 150), "inner_wall_speed": (5, 150),
     "sparse_infill_speed": (5, 150), "travel_speed": (10, 300),
+    "initial_layer_speed": (5, 150), "initial_layer_travel_speed": (10, 300),
 }
 CURA_PLATE_SUPPORT_ADHESION = {
     "support_threshold_angle": (0, 89), "support_top_z_distance": (0, 2),

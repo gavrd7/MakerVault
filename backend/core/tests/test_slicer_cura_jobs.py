@@ -1300,6 +1300,7 @@ class CuraJobTests(TestCase):
                            ("initial_bottom_layers", 7), ("infill_line_distance", 1),
                            ("layer_height", .01), ("initial_layer_print_height", True),
                            ("outer_wall_speed", float("inf")), ("travel_speed", 301),
+                           ("initial_layer_speed", 0), ("initial_layer_travel_speed", float("nan")),
                            ("support_threshold_angle", 90), ("support_top_z_distance", -1),
                            ("skirt_loops", 0), ("skirt_distance", 31), ("brim_width", 0),
                            ("support_bottom_z_distance", -1), ("support_interface_top_layers", 11),
@@ -1470,6 +1471,41 @@ class CuraJobTests(TestCase):
             self.assertAlmostEqual(brim_six[3], brim_two[3], delta=.03)
             print("Signed support .2/.6 highest Z:", short[1], long[1], "skirt spans:", skirt_one[2], skirt_three[2],
                   "brim spans:", brim_two[2], brim_six[2], flush=True)
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_motion")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_startup_print_and_travel_feeds_are_independent(self):
+        from scripts.check_cura_nozzle_plate_controls import infill_pattern_fixture, startup_feeds
+        from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
+
+        self.raw = infill_pattern_fixture()
+        model = self.make_asset(self.owner, "native-startup-speed.stl")
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
+                      variant_path=STOCK_VARIANT, variant_quality_path=STOCK_VARIANT_QUALITY)
+        with native_transport(recipe) as (receipt, _, _):
+            def native(**settings):
+                controls = {"adhesion": "none", "auto_supports": False, **settings}
+                job = self.create_and_start(cura_selection=recipe, source_receipt=receipt,
+                                            plate_objects=[self.item(model, 0)], plate_controls=controls)
+                result = process_queued_job(job)
+                self.assertEqual(result["status"], "completed", (controls, result))
+                output = self.assert_library_roundtrip(job)
+                self.assertEqual(output.metadata["cura_plate_controls"], controls)
+                with output.file.storage.open(output.file.name, "rb") as file:
+                    feeds, travel = startup_feeds(file.read())
+                return [[feeds[layer, b"WALL-OUTER"].most_common(1)[0][0], travel[layer].most_common(1)[0][0]]
+                        for layer in (0, 1, 4)]
+
+            default = native()
+            print_only = native(initial_layer_speed=17)
+            travel_only = native(initial_layer_travel_speed=87)
+            combined = native(initial_layer_speed=17, initial_layer_travel_speed=87)
+            self.assertEqual(default, [[30, 60], [30, 90], [30, 120]])
+            self.assertEqual(print_only, [[17, 60], [23.5, 90], default[-1]])
+            self.assertEqual(travel_only, [[30, 87], [30, 103.5], default[-1]])
+            self.assertEqual(combined, [[17, 87], [23.5, 103.5], default[-1]])
+            print("Signed startup outer wall / XY travel feeds:", default, print_only, travel_only, combined, flush=True)
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     def test_cura_exterior_surface_controls_reject_shared_skin_or_native_settings(self):

@@ -106,6 +106,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
         self.round_trip(mobile=True, nozzle=.4, plate_controls={
             "adhesion": "none", "auto_supports": False, "layer_height": .16, "initial_layer_print_height": .24,
             "outer_wall_speed": 37, "inner_wall_speed": 43, "sparse_infill_speed": 47, "travel_speed": 131,
+            "initial_layer_speed": 17, "initial_layer_travel_speed": 87,
         })
 
     def test_mobile_signed_plate_process(self):
@@ -530,12 +531,15 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         self.assertGreater(deposition[b"SKIRT"], 1500)
                         self.assertAlmostEqual(brim_width, 35.6, delta=.05)
                     elif quality_speed:
-                        from scripts.check_cura_nozzle_plate_controls import layer_and_feed_paths
+                        from scripts.check_cura_nozzle_plate_controls import layer_and_feed_paths, startup_feeds
 
                         self.assertEqual(job.settings["cura_offline"]["plate_controls"], plate_controls)
                         self.assertEqual(persisted.settings["cura_offline"]["plate_controls"], plate_controls)
                         self.assertEqual(job.output_asset.metadata["cura_plate_controls"], plate_controls)
                         z, feeds, travel = layer_and_feed_paths(downloaded)
+                        early, early_travel = startup_feeds(downloaded)
+                        self.assertEqual(early[0, b"WALL-OUTER"].most_common(1)[0][0], 17)
+                        self.assertEqual(early_travel[0].most_common(1)[0][0], 87)
                         self.assertEqual(z[:4], [.24, .4, .56, .72])
                         self.assertEqual(feeds[b"WALL-OUTER"].most_common(1)[0][0], 37)
                         self.assertEqual(feeds[b"WALL-INNER"].most_common(1)[0][0], 43)
