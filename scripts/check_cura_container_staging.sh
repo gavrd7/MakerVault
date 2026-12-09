@@ -28,6 +28,7 @@ browser_cases=(
   mobile-ironing:test_mobile_signed_ironing
   mobile-support-placement:test_mobile_signed_support_placement
   mobile-raft:test_mobile_signed_raft
+  desktop-solid-edits:test_desktop_signed_solid_edits
   desktop-archive:test_desktop_project_archive
   mobile-mixed-seam:test_mobile_mixed_painted_and_plain_plate
 )

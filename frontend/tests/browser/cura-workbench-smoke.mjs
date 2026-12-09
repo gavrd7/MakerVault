@@ -66,7 +66,34 @@ const gcodeReport = {cura_offline: true, preview: sample, analysis: {slicer_prev
 const engine = {key: "cura", label: "UltiMaker Cura", available: false};
 const approved = {version, status: "baseline_qualified", candidate_only: true, source_receipt_sha256: receipt};
 
-async function workbenchFlow(page, origin, live = false, batch = false, archive = false, selectedNozzle = null, recipe = selection, plateControls = null, printerLabel = null, objectWalls = null, objectInfill = null, objectSupport = null, objectFuzzy = null, objectShells = null) {
+async function editSolidPlate(page) {
+  const tools = page.getByRole("toolbar", {name: "Model editing tools"});
+  const selectModel = (index, pattern) => page.getByRole("button", {name: new RegExp(`^${index}\\. .* ${pattern}`)});
+  await page.getByRole("button", {name: /^1\. editing-block/}).click();
+  await tools.getByRole("button", {name: "Drill", exact: true}).click();
+  const drill = page.getByRole("dialog", {name: "drill model geometry"});
+  await drill.getByLabel("Hole radius (mm)").fill("4.5");
+  await drill.getByLabel("Centre X (mm)").fill("5");
+  await drill.getByLabel("Centre Y (mm)").fill("2");
+  await drill.getByRole("button", {name: "Apply mesh edit"}).click();
+  await drill.waitFor({state: "hidden"});
+  await tools.getByRole("button", {name: "Cut", exact: true}).click();
+  const cut = page.getByRole("dialog", {name: "cut model geometry"});
+  await cut.getByLabel("Cut plane axis").selectOption("x");
+  await cut.getByLabel("Cut plane position (mm)").fill("-4");
+  await cut.getByLabel("Keep pieces").selectOption("both");
+  await cut.getByRole("button", {name: "Apply mesh edit"}).click();
+  await cut.waitFor({state: "hidden"});
+  for (const [index, x, y, rotation, scale] of [[1, -45, -20, 0, 90], [2, 50, 20, 37, 120]]) {
+    await selectModel(index, `cut-${index}`).click();
+    await page.getByLabel("X position (mm)", {exact: true}).fill(String(x));
+    await page.getByLabel("Y position (mm)", {exact: true}).fill(String(y));
+    await page.getByLabel("Rotation around Z (degrees)", {exact: true}).fill(String(rotation));
+    await page.getByLabel("Uniform scale (%)", {exact: true}).fill(String(scale));
+  }
+}
+
+async function workbenchFlow(page, origin, live = false, batch = false, archive = false, selectedNozzle = null, recipe = selection, plateControls = null, printerLabel = null, objectWalls = null, objectInfill = null, objectSupport = null, objectFuzzy = null, objectShells = null, solidEdits = false) {
   await page.goto(origin + "/tests/browser/cura-workbench.html");
   await page.getByText(/Cura plate loaded/).waitFor();
   assert.equal(await page.getByRole("button", {name: "Slice", exact: true}).isDisabled(), true);
@@ -110,6 +137,7 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     await page.getByRole("button", {name: "Use Cura for prepared plate"}).click();
   };
   await configure();
+  if (solidEdits) await editSolidPlate(page);
   if (selectedNozzle !== null) await page.getByText(new RegExp(`signed ${selectedNozzle} mm nozzle`)).waitFor();
   if (objectWalls !== null) {
     const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
@@ -479,13 +507,19 @@ async function exerciseLive(browser, origin, mobile) {
     const errors = [];
     const attemptedPrinterRoutes = [];
     const jobStarts = [];
+    const solidUploads = [];
+    const wasmFetches = [];
     const inspections = [];
     const mediaResponses = [];
     const rejected = [];
     page.on("pageerror", error => errors.push(error.message));
+    page.on("request", request => {
+      if (/\.wasm$/.test(new URL(request.url()).pathname)) wasmFetches.push(request.url());
+    });
     page.on("response", response => {
       const path = new URL(response.url()).pathname;
       if ((path.startsWith("/api/") || path.startsWith("/media/")) && response.status() >= 400) rejected.push([response.status(), path]);
+      if (response.status() === 201 && path === "/api/printing/slicer/meshes/temporary/") solidUploads.push(path);
       if (response.status() === 202 && /\/slicer\/jobs\/[^/]+\/start\/$/.test(path)) jobStarts.push(path);
       if (response.ok() && /\/gcode\/inspect\/$/.test(path)) inspections.push(path);
     });
@@ -500,14 +534,14 @@ async function exerciseLive(browser, origin, mobile) {
         return route.fulfill({response});
       }
       if (route.request().method() === "POST" && /^\/api\/printing\//.test(url.pathname)
-          && !/^\/api\/printing\/slicer\/(projects\/(?:export-cura|import)\/|paint-assets\/|cura-preview\/(?:placement|nozzles)\/|jobs\/(?:[^/]+\/start\/)?)$/.test(url.pathname)) {
+          && !/^\/api\/printing\/slicer\/(projects\/(?:export-cura|import)\/|meshes\/temporary\/|paint-assets\/|cura-preview\/(?:placement|nozzles)\/|jobs\/(?:[^/]+\/start\/)?)$/.test(url.pathname)) {
         attemptedPrinterRoutes.push(url.pathname);
         return route.abort();
       }
       return route.continue();
     });
     try {
-      await workbenchFlow(page, origin, true, live.batch, live.archive, live.nozzle ?? null, live.recipe || selection, live.plateControls, live.printerLabel, live.objectWalls ?? null, live.objectInfill ?? null, live.objectSupport ?? null, live.objectFuzzy ?? null, live.objectShells ?? null);
+      await workbenchFlow(page, origin, true, live.batch, live.archive, live.nozzle ?? null, live.recipe || selection, live.plateControls, live.printerLabel, live.objectWalls ?? null, live.objectInfill ?? null, live.objectSupport ?? null, live.objectFuzzy ?? null, live.objectShells ?? null, live.solidEdits === true);
     } catch (error) {
       console.error("Live Workbench alerts:", await page.getByRole("alert").allTextContents());
       console.error("Rejected API requests:", rejected);
@@ -517,7 +551,9 @@ async function exerciseLive(browser, origin, mobile) {
     assert.equal(jobStarts.length, live.batch ? 0 : 1, "batch uses one separate API request for all queued work");
     assert.ok(mediaResponses.length > 0, "the Workbench loads the owner’s STL over HTTP");
     const expectedMeshes = [live.expectedStl, live.companionStl].filter(Boolean).map(data => Buffer.from(data, "base64"));
-    for (const body of mediaResponses) {
+    assert.equal(solidUploads.length, live.solidEdits ? 3 : 0);
+    if (live.solidEdits) assert.deepEqual(wasmFetches, [], "the local solid editor uses bundled WASM");
+    for (const body of live.solidEdits ? [] : mediaResponses) {
       assert.ok(expectedMeshes.some(expected => expected.equals(body)), "the Workbench receives decrypted STL bytes");
     }
     for (const mesh of expectedMeshes) {

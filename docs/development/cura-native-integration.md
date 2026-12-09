@@ -7,6 +7,16 @@ container staging or firmware qualification. Cura printer upload and start
 remain blocked. The dated sections below describe earlier design passes;
 their initial blockers are not the current status.
 
+### Edited STL plates use the shared Workbench
+
+The authenticated browser regression drills a mesh, cuts it into two closed
+pieces, moves, rotates and scales them, saves and reopens the private draft,
+then runs a normal signed Cura SliceJob. The generated temporary STLs and
+G-code stay owner-private. The native paths preserve both model identities
+and the hole in the rotated part. The common solid editor runs on bundled
+Manifold WebAssembly in development and production, not a Cura-specific
+mesh editor or a cloud geometry service.
+
 ### Native wall and solid skin line widths
 
 The qualified explicit-nozzle process can independently set outer-wall,

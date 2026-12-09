@@ -178,8 +178,38 @@ class CuraLiveBrowserTests(LiveServerTestCase):
     def test_desktop_mixed_painted_and_plain_plate(self):
         self.round_trip(mobile=False, painted=3)
 
+    def assert_drilled_piece(self, raw):
+        import math
+
+        from core.slicer_preview import generated_preview
+
+        preview = generated_preview(raw.decode())
+        self.assertTrue(preview["complete"])
+        self.assertFalse(preview["sampled"])
+        angle = math.radians(37)
+        hole_x = 167.5 + (-math.cos(angle) - 2 * math.sin(angle)) * 1.2
+        hole_y = 137.5 + (-math.sin(angle) + 2 * math.cos(angle)) * 1.2
+        distances, walls = [], []
+        for x0, y0, x1, y1, z, feature, *_ in preview["segments"]:
+            if not 2 < z < 14 or min(x0, x1) < 144 or feature not in ("WALL-OUTER", "WALL-INNER", "FILL"):
+                continue
+            dx, dy = x1 - x0, y1 - y0
+            if dx == dy == 0:
+                continue
+            t = max(0, min(1, ((hole_x - x0) * dx + (hole_y - y0) * dy) / (dx * dx + dy * dy)))
+            distances.append(math.hypot(x0 + t * dx - hole_x, y0 + t * dy - hole_y))
+            if feature == "WALL-OUTER":
+                walls.append(math.hypot(x1 - hole_x, y1 - hole_y))
+        self.assertTrue(distances)
+        self.assertGreater(min(distances), 5)
+        self.assertGreater(sum(5.1 < r < 6.1 for r in walls), 100)
+        print(f"Signed Cura edited plate: {min(distances):.3f} mm clear radius at the transformed hole.", flush=True)
+
+    def test_desktop_signed_solid_edits(self):
+        self.round_trip(mobile=False, nozzle=.4, solid_edits=True)
+
     @patch.dict(os.environ, ENABLE)
-    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None, nozzle_pair=False, nozzle_seam=False, nozzle_support=False, plate_controls=None, model_adhesion=None, cross_brand=False, object_walls=None, object_infill=None, object_support=None, object_fuzzy=None, object_shells=None, nozzle_seam_auto=False):
+    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None, nozzle_pair=False, nozzle_seam=False, nozzle_support=False, plate_controls=None, model_adhesion=None, cross_brand=False, object_walls=None, object_infill=None, object_support=None, object_fuzzy=None, object_shells=None, nozzle_seam_auto=False, solid_edits=False):
         with TemporaryDirectory(prefix="mv-cura-browser-media-") as media, override_settings(MEDIA_ROOT=media, MEDIA_URL="/media/"):
             User = get_user_model()
             owner = User.objects.create_superuser(username="live-cura-owner")
@@ -252,6 +282,10 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             elif plate_controls is not None:
                 from scripts.check_cura_brush_preview import _cantilever, _stl
                 raw, name = _stl(_cantilever()), "plain-cantilever.stl"
+            if solid_edits:
+                from scripts.check_cura_positive_modifier import _box_stl
+
+                raw, name = bytes(_box_stl((0, 0, 8), (32, 28, 16))), "editing-block.stl"
             asset = FileAsset(owner=owner, name=name, category="mesh", metadata={"extension": ".stl", "original_name": name})
             asset.file.save(asset.name, ContentFile(raw))
             other_mesh = None
@@ -270,6 +304,8 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             if nozzle is not None:
                 positions = POSES if cross_brand else ((-44, -25), (47, 31)) if nozzle_pair else ((78, 75),) if seam_position else ((10, 10),) if nozzle_support or nozzle_seam_auto or plate_controls else ((38, -34),)
                 parts = [dict(parts[i], x_mm=x, y_mm=y, rotation_deg=0) for i, (x, y) in enumerate(positions)]
+            if solid_edits:
+                parts = [dict(parts[0], x_mm=0, y_mm=0, rotation_deg=0)]
             if other_mesh is not None:
                 parts = [dict(parts[0], **CANTILEVER_POSE), dict(parts[1], **PAIR_CUBE_POSE, asset_id=str(other_mesh.pk))]
             intent = {"plate_controls": plate_controls} if plate_controls is not None else {}
@@ -313,7 +349,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             self.assertEqual(media_path.status_code, 200)
             self.assertEqual(b"".join(media_path.streaming_content), raw)
             scenario = "mobile" if mobile else "desktop"
-            if nozzle_seam_auto:
+            if solid_edits:
+                scenario += "-solid-edits"
+            elif nozzle_seam_auto:
                 scenario += "-nozzle-seam-auto-support"
             elif support_adhesion:
                 scenario += "-plate-support-adhesion"
@@ -379,7 +417,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 with consumer:
                     status, log = run_browser({
                         "origin": self.live_server_url, "draftId": draft, "mobile": mobile, "batch": batch,
-                        "archive": archive, "nozzle": nozzle, "recipe": recipe,
+                        "archive": archive, "nozzle": nozzle, "recipe": recipe, "solidEdits": solid_edits,
                         "printerLabel": "Artillery Sidewinder X1 · Artillery" if cross_brand else None,
                         "objectWalls": object_walls, "objectInfill": object_infill, "objectSupport": object_support, "objectFuzzy": object_fuzzy, "objectShells": object_shells,
                         "plateControls": plate_controls or ({"adhesion": model_adhesion,
@@ -449,13 +487,24 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                     expected_draft[-1]["process_overrides"]["enable_support"] = object_support
                 if object_fuzzy is not None:
                     expected_draft[-1]["process_overrides"]["fuzzy_skin"] = object_fuzzy
-                self.assertEqual(persisted.settings["plate_objects"], expected_draft)
+                if not solid_edits:
+                    self.assertEqual(persisted.settings["plate_objects"], expected_draft)
                 self.assertEqual(drafts.get(pk=draft).settings["plate_objects"], parts)
                 job = SliceJob.objects.get(pk=job_id, owner=owner)
                 self.assertNotEqual(str(job.pk), draft)
                 submitted = job.settings["plate_objects"]
-                self.assertEqual([{key: row.get(key) for key in original}
-                                  for row, original in zip(submitted, parts, strict=True)], parts)
+                if solid_edits:
+                    self.assertEqual(submitted, persisted.settings["plate_objects"])
+                    self.assertEqual([(row["x_mm"], row["y_mm"], row["rotation_deg"], row["scale_percent"])
+                                      for row in submitted], [(-45, -20, 0, 90), (50, 20, 37, 120)])
+                    ids = {row["asset_id"] for row in submitted}
+                    self.assertEqual(len(ids), 2)
+                    self.assertNotIn(str(asset.pk), ids)
+                    self.assertEqual(FileAsset.objects.filter(pk__in=ids, owner=owner,
+                        metadata__slicer_temporary=True).count(), 2)
+                else:
+                    self.assertEqual([{key: row.get(key) for key in original}
+                                      for row, original in zip(submitted, parts, strict=True)], parts)
                 self.assertEqual(job.output_asset.metadata["cura_source_receipt"], receipt)
                 if painted:
                     self.assertEqual(job.output_asset.metadata["cura_brush_recipe"], intent["brush"])
@@ -476,11 +525,13 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                     self.assertIn(b";MESH:model_1", downloaded)
                 else:
                     from scripts.check_cura_prepared_nozzle import _native_witness
-                    self.assertEqual(b";MESH:model_1" in downloaded, nozzle_pair)
+                    self.assertEqual(b";MESH:model_1" in downloaded, nozzle_pair or solid_edits)
                     self.assertEqual(job.settings["cura_offline"]["selection"], recipe)
                     self.assertEqual(persisted.settings["cura_offline"]["selection"], recipe)
                     self.assertEqual(job.output_asset.metadata["cura_nozzle"]["diameter_mm"], nozzle)
                     self.assertEqual(job.output_asset.metadata["cura_nozzle"], persisted.settings["cura_offline"]["nozzle"])
+                    if solid_edits:
+                        self.assert_drilled_piece(downloaded)
                     if nozzle_seam:
                         from core.slicer_preview import generated_preview
                         from scripts.check_cura_brush_preview import _seam_starts
@@ -690,7 +741,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         from scripts.check_cura_cross_brand_nozzles import witness
                         self.assertIs(job.output_asset.metadata["cura_nozzle"]["plain_only"], True)
                         witness(downloaded, recipe["machine"], nozzle, len(parts))
-                    elif not nozzle_seam_auto:
+                    elif not nozzle_seam_auto and not solid_edits:
                         # The cantilever path has its own native support and seam witness above.
                         for part in parts:
                             _native_witness(downloaded, nozzle, (117.5 + part["x_mm"], 117.5 + part["y_mm"]),
@@ -714,5 +765,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 self.assertEqual(foreign.get(path + "source/").status_code, 404)
                 self.assertEqual(foreign.get(path + "inspect/").status_code, 404)
                 self.assertEqual(foreign.get(model["url"]).status_code, 404)
+                if solid_edits:
+                    for edited in FileAsset.objects.filter(pk__in=ids, owner=owner):
+                        self.assertEqual(self.client.get(edited.file.url).status_code, 200)
+                        self.assertEqual(foreign.get(edited.file.url).status_code, 404)
                 self.assertFalse(PrinterGcodeSubmission.objects.exists())
                 print(f"\nVerified signed Cura browser scenario: {scenario}", flush=True)
