@@ -27,6 +27,8 @@ export const CURA_PLATE_PROCESS = Object.freeze({
   support_bottom_z_distance: {label: "Bottom support gap (mm)", min: 0, max: 2, step: "any", modelLanding: true},
   support_interface_top_layers: {label: "Top support interface layers", min: 0, max: 10, step: 1},
   support_interface_bottom_layers: {label: "Bottom support interface layers", min: 0, max: 10, step: 1, modelLanding: true},
+  support_interface_top_density: {label: "Top support interface density (%)", min: 1, max: 100, step: "any"},
+  support_interface_bottom_density: {label: "Bottom support interface density (%)", min: 1, max: 100, step: "any", modelLanding: true},
   skirt_loops: {label: "Skirt loops", min: 1, max: 20, step: 1, adhesion: "skirt"},
   skirt_distance: {label: "Skirt distance (mm)", min: 0, max: 30, step: "any", adhesion: "skirt"},
   brim_width: {label: "Brim width (mm)", min: .1, max: 30, step: "any", adhesion: "brim"},

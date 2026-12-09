@@ -271,6 +271,7 @@ CURA_PLATE_SPEEDS = {
 CURA_PLATE_SUPPORT_ADHESION = {
     "support_threshold_angle": (0, 89), "support_top_z_distance": (0, 2),
     "support_bottom_z_distance": (0, 2), "initial_layer_width_percent": (80, 150),
+    "support_interface_top_density": (1, 100), "support_interface_bottom_density": (1, 100),
     "brim_width": (.1, 30), "skirt_distance": (0, 30),
 }
 CURA_PLATE_PROCESS_FIELDS = (

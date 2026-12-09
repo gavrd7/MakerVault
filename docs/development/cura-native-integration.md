@@ -17,6 +17,16 @@ signed definitions alias them. Support clearance and ironing inset follow
 the corresponding revised walls and skin rather than silently using the
 profile's original widths. Sparse infill and its density remain separate.
 
+### Native support interface density
+
+The qualified signed-nozzle support settings expose separate native top
+and bottom interface densities. The selected positive density determines
+the grid pitch at that interface, not the other interface or layer count.
+Cura can redistribute tree branches when the roof density changes, so
+the area covered by either grid may change without changing its pitch.
+Set the corresponding layer count to zero to disable that surface.
+The bottom interface applies only where supports land on a model.
+
 ### Native sparse infill line width
 
 The qualified explicit-nozzle Workbench process can set sparse infill line width

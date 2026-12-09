@@ -597,6 +597,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                                     ("support_top_z_distance", "support_top_distance"),
                                                     ("support_bottom_z_distance", "support_bottom_distance"))
                        if field in plate_process}
+            if {"support_interface_top_density", "support_interface_bottom_density"} & plate_process.keys():
+                derived.update(("support_roof_line_distance", "support_bottom_line_distance"))
             if "support_interface_top_layers" in plate_process:
                 derived.update(("support_roof_enable", "support_roof_height"))
             if "support_interface_bottom_layers" in plate_process:

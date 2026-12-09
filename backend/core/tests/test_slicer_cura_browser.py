@@ -104,6 +104,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             "support_threshold_angle": 65, "support_top_z_distance": .6,
             "support_bottom_z_distance": .4, "support_interface_top_layers": 6,
             "support_interface_bottom_layers": 0, "initial_layer_width_percent": 125,
+            "support_interface_top_density": 65, "support_interface_bottom_density": 55,
         })
 
     def test_mobile_signed_plate_quality_speed(self):

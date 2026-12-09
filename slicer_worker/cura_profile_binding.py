@@ -635,13 +635,14 @@ def _nozzle_support_settings(definitions, train, quality, diameter, *, tree_supp
         "support_brim_line_count": round(derived["support_brim_width"] /
                                          (diameter * process.get("initial_layer_width_percent", 100) / 100)),
     }
-    for side in ("roof", "bottom"):
+    for side, region in (("roof", "top"), ("bottom", "bottom")):
+        density = process.get(f"support_interface_{region}_density", derived["support_interface_density"])
         result.update({
             f"support_{side}_enable": True,
             f"support_{side}_height": 4 * layer,
             f"support_{side}_pattern": "grid",
             f"support_{side}_line_width": diameter,
-            f"support_{side}_line_distance": 200 * diameter / derived["support_interface_density"],
+            f"support_{side}_line_distance": 200 * diameter / density,
         })
     for side, field in (("roof", "support_interface_top_layers"), ("bottom", "support_interface_bottom_layers")):
         if field in process:

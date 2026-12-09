@@ -301,7 +301,9 @@ class CuraJobTests(TestCase):
                                "sparse_infill_density": 0, "wall_loops": 4, "top_shell_layers": 0, "bottom_shell_layers": 7,
                                "support_bottom_z_distance": .4, "support_interface_top_layers": 0,
                                "support_interface_bottom_layers": 0, "initial_layer_width_percent": 125,
-                               "sparse_infill_width_percent": 125, "outer_wall_width_percent": 125,
+                               "sparse_infill_width_percent": 125, "support_interface_top_density": 65,
+                               "support_interface_bottom_density": 55,
+                               "outer_wall_width_percent": 125,
                                "inner_wall_width_percent": 105, "skin_width_percent": 95}}
         exported = self.project_archive(plates, recipe, options=options)
         self.assertEqual(exported.status_code, 200, exported.content[:200])
@@ -329,6 +331,7 @@ class CuraJobTests(TestCase):
         self.assertEqual(saved["sparse_infill_width_percent"], 125)
         self.assertEqual([saved[k] for k in ("outer_wall_width_percent", "inner_wall_width_percent", "skin_width_percent")],
                          [125, 105, 95])
+        self.assertEqual((saved["support_interface_top_density"], saved["support_interface_bottom_density"]), (65, 55))
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"bottom_surface_pattern": "monotonic_lines"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"sparse_infill_pattern": "adaptivecubic"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"seam_position": "aligned"}}).status_code, 422)
@@ -1315,6 +1318,8 @@ class CuraJobTests(TestCase):
                            ("support_interface_bottom_layers", False), ("support_interface_bottom_layers", 11),
                            ("initial_layer_width_percent", 151), ("sparse_infill_width_percent", 74),
                            ("sparse_infill_width_percent", 151), ("sparse_infill_width_percent", True),
+                           ("support_interface_top_density", 0), ("support_interface_bottom_density", True),
+                           ("support_interface_top_density", 101), ("support_interface_bottom_density", float("nan")),
                            ("outer_wall_width_percent", 151), ("inner_wall_width_percent", False),
                            ("skin_width_percent", float("inf"))):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
@@ -2076,7 +2081,7 @@ class CuraJobTests(TestCase):
         from core.slicer_preview import generated_preview
         from scripts.check_cura_nozzle_plate_controls import (
             infill_pattern_fixture, long_wall_flow, support_and_adhesion_paths,
-            support_interface_planes, support_landing_fixture,
+            support_interface_lengths, support_interface_planes, support_landing_fixture,
         )
         from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
 
@@ -2106,6 +2111,7 @@ class CuraJobTests(TestCase):
             self.assertEqual(size, [35.6, 35.5])  # 15x0.4 and 12x0.5 tracks preserve 6 mm nominal brim.
 
             cave, bed = ("cavity", "SUPPORT-INTERFACE"), ("bed", "SUPPORT-INTERFACE")
+            reference, reference_planes = {}, {}
             for structure, count in (("normal", 0), ("normal", 1), ("normal", 4), ("tree", 0), ("tree", 4)):
                 raw = native(bridge, auto_supports=True, adhesion="none", support_structure=structure,
                              support_interface_bottom_layers=count)
@@ -2117,6 +2123,33 @@ class CuraJobTests(TestCase):
                 self.assertEqual(floor, [3.4, 3.6, 3.8, 4.][:count])
                 self.assertEqual(sorted(result[bed]), [9.2, 9.4, 9.6, 9.8])
                 self.assertTrue(result["cavity", "SUPPORT"])
+                if count == 4:
+                    reference[structure] = support_interface_lengths(preview["segments"], (plate.width / 2, plate.depth / 2))
+                    reference_planes[structure] = result
+            for structure, field, wanted in (("normal", "top", 65), ("normal", "bottom", 65),
+                                             ("tree", "top", 65), ("tree", "bottom", 65)):
+                raw = native(bridge, auto_supports=True, adhesion="none", support_structure=structure,
+                             support_interface_bottom_layers=4, **{f"support_interface_{field}_density": wanted})
+                preview = generated_preview(raw.decode())
+                self.assertTrue(preview["complete"])
+                self.assertFalse(preview["sampled"])
+                after = support_interface_lengths(preview["segments"], (plate.width / 2, plate.depth / 2))
+                before = reference[structure]
+                control = "bottom" if field == "top" else "top"
+                print("Signed", structure, "support", field, "density:", before, after, flush=True)
+                self.assertGreater(after[field], 1.4 * before[field])
+                if structure == "normal":
+                    self.assertAlmostEqual(after[control], before[control], delta=.01)
+                else:
+                    # Cura uses roof density to shape and split tree branches.
+                    # Both native pitches are checked during execution; the
+                    # other interface still exists but its area can change.
+                    old_planes = reference_planes[structure]
+                    planes = support_interface_planes(preview["segments"], (plate.width / 2, plate.depth / 2))
+                    observed = planes[bed] if control == "top" else {z for z in planes[cave] if z < 6}
+                    expected = old_planes[bed] if control == "top" else {z for z in old_planes[cave] if z < 6}
+                    self.assertEqual(observed, expected)
+                self.assertAlmostEqual(after["walls"], before["walls"], delta=.04)
             print("Signed first layer wall flow:", normal_flow[.2], wide_flow[.2],
                   "brim spans:", size, "support floor: 0/1/4 with bed roof unchanged", flush=True)
         self.assertFalse(PrinterGcodeSubmission.objects.exists())

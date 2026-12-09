@@ -94,7 +94,9 @@ _NOZZLE_SUPPORT_NUMBERS = {
     "support_brim_line_count": (0, 100),
     **{f"support_{side}_{key}": bounds
        for side in ("roof", "bottom")
-       for key, bounds in {"height": (0, 8), "line_width": (.1, 2), "line_distance": (0, 20)}.items()},
+       for key, bounds in {"height": (0, 8), "line_width": (.1, 2),
+                           # Two grid directions at 1% density on a .8 mm signed nozzle.
+                           "line_distance": (0, 160)}.items()},
 }
 _NOZZLE_ENUMS = {
     "brim_location": ("outside",),

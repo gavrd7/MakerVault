@@ -336,6 +336,22 @@ def support_interface_planes(segments, centre):
     return result
 
 
+def support_interface_lengths(segments, centre):
+    """Separate cavity floor and bed-facing roof interior deposition, plus model control."""
+    x, y = centre
+    result = defaultdict(float)
+    for x0, y0, x1, y1, z, feature, *_ in segments:
+        length = math.hypot(x1 - x0, y1 - y0)
+        if feature in ("WALL-OUTER", "WALL-INNER"):
+            result["walls"] += length
+        elif feature == "SUPPORT-INTERFACE":
+            if z < 6 and min(x0, x1) > x - 24.5 and max(x0, x1) < x - 8.5 and max(abs(y0 - y), abs(y1 - y)) < 8.5:
+                result["bottom"] += length
+            if z > 8 and min(x0, x1) > x + 10 and max(abs(y0 - y), abs(y1 - y)) < 14:
+                result["top"] += length
+    return dict(result)
+
+
 def support_placement_wall_fingerprint(segments):
     """Per-layer shell extents and length, independent of seam split points."""
     layers = defaultdict(list)
