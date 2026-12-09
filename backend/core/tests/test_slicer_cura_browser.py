@@ -83,7 +83,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
         self.round_trip(mobile=True, nozzle=.6, nozzle_support=True)
 
     def test_mobile_signed_nozzle_combined(self):
-        self.round_trip(mobile=True, nozzle=.6, nozzle_support="seam+support")
+        self.round_trip(mobile=True, nozzle=.4, nozzle_support="seam+support", model_adhesion="none")
 
     def test_mobile_signed_nozzle_plate_controls(self):
         self.round_trip(mobile=True, nozzle=.6, plate_controls={"adhesion": "none", "auto_supports": True})
@@ -185,6 +185,8 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                     **({"seam_paint": _brush(triangles, SEAM_LEFT)} if combined else {}),
                 }).pk)
                 intent = {"brush": {"mode": "seam+support" if combined else "support", "auto_supports": False}}
+                if model_adhesion is not None:
+                    intent["model_adhesion"] = model_adhesion
             if painted:
                 left = {0: (4, 5, 10, 11), 1: (6, 7, 8, 9)}
                 for index, row in enumerate(parts):
@@ -205,7 +207,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             self.assertEqual(b"".join(media_path.streaming_content), raw)
             scenario = "mobile" if mobile else "desktop"
             if nozzle is not None:
-                scenario += "-artillery-nozzle" if cross_brand else "-nozzle-seam-adhesion" if model_adhesion else "-nozzle-combined" if nozzle_support == "seam+support" else (
+                scenario += "-artillery-nozzle" if cross_brand else "-nozzle-seam-adhesion" if model_adhesion and nozzle_seam else "-nozzle-combined" if nozzle_support == "seam+support" else (
                     "-nozzle-support" if nozzle_support else "-nozzle-pair-controls" if nozzle_pair and plate_controls
                     else "-nozzle-controls" if plate_controls else "-nozzle"
                 )
@@ -354,8 +356,12 @@ class CuraLiveBrowserTests(LiveServerTestCase):
 
                         self.assertEqual(job.output_asset.metadata["cura_brush_recipe"], intent["brush"])
                         mode = intent["brush"]["mode"].replace("+", "-")
-                        self.assertEqual(job.settings["cura_offline"]["scope"], f"cura-offline-nozzle-{mode}-job-v1")
-                        witness = verify_support_paths(downloaded, nozzle, True)
+                        suffix = "-adhesion" if model_adhesion else ""
+                        self.assertEqual(job.settings["cura_offline"]["scope"], f"cura-offline-nozzle-{mode}{suffix}-job-v1")
+                        if model_adhesion:
+                            self.assertEqual(job.output_asset.metadata["cura_model_adhesion"], model_adhesion)
+                            self.assertEqual(job.settings["cura_offline"]["model_adhesion"], model_adhesion)
+                        witness = verify_support_paths(downloaded, nozzle, True, adhesion=model_adhesion or "skirt")
                         if nozzle_support == "seam+support":
                             self.assertGreaterEqual(witness["seam_starts"].get("left", 0), 54)
                     elif plate_controls:

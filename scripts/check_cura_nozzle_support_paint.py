@@ -36,7 +36,7 @@ SEAM_LEFT = {0: (18, 19), 1: (0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 14, 15)}
 SEAM_RIGHT = {slot ^ 1: faces for slot, faces in SEAM_LEFT.items()}
 
 
-def verify_support_paths(raw, width, enabled):
+def verify_support_paths(raw, width, enabled, *, adhesion="skirt"):
     model_segments = []
     support_segments = []
     first_outer = {}
@@ -61,12 +61,13 @@ def verify_support_paths(raw, width, enabled):
     with TemporaryDirectory(prefix="makervault-nozzle-support-paint-") as tmp:
         output = Path(tmp) / "slice.gcode"
         output.write_bytes(raw)
-        report = _auxiliary_paths(output, width, "skirt", enabled, support_only=True)
+        report = _auxiliary_paths(output, width, adhesion, enabled, support_only=adhesion == "skirt")
         inspect_cura_gcode_tools(output, _observe_flow=observe)
     _require(len(layers) == 60 and all(math.isclose(b - a, .2, abs_tol=.001)
                                        for a, b in zip(sorted(layers), sorted(layers)[1:])),
              "Support paint changed model layers.")
-    _require(skirt_layers == {.2, .4, .6}, "Support paint lost the signed model skirt.")
+    if adhesion == "skirt":
+        _require(skirt_layers == {.2, .4, .6}, "Support paint lost the signed model skirt.")
     _require(first_full_wall, "Support paint dropped the cantilever roof model walls.")
     limits = [[round(min(p[axis] for p in first_full_wall), 3), round(max(p[axis] for p in first_full_wall), 3)]
               for axis in (0, 1)]

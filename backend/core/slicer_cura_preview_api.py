@@ -20,8 +20,8 @@ from .slicer_cura_preview_contract import (
     PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, infill_brush_qualified, preview_machine, preview_selection, preview_tower_position,
     MAX_CURA_NOZZLE_MODELS, MAX_NOZZLE_OPTIONS, NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS,
-    NOZZLE_CONTROLS_SCOPE, NOZZLE_SEAM_ADHESION_SCOPE, preview_nozzle_provenance, preview_nozzle_recipe, preview_nozzle_selection,
-    validate_nozzle_brush_intent, validate_nozzle_plate_controls, validate_nozzle_seam_adhesion,
+    NOZZLE_CONTROLS_SCOPE, NOZZLE_BRUSH_ADHESION_SCOPES, preview_nozzle_provenance, preview_nozzle_recipe, preview_nozzle_selection,
+    validate_nozzle_brush_intent, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
 )
 from .slicer_engine_installer_client import installer_request
 from .slicer_execution import _read_owned_file, approved_worker_image
@@ -498,9 +498,9 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             raise ValueError("Cura plate controls require one plain signed nozzle model.")
         plate_controls = validate_nozzle_plate_controls(plate_controls, len(raw))
     if model_adhesion is not None:
-        if not nozzle or brush is None or brush[2] != "seam" or brush[3]:
-            raise ValueError("Signed Cura model adhesion with painting currently requires seam-only paint.")
-        model_adhesion = validate_nozzle_seam_adhesion(model_adhesion)
+        if not nozzle or brush is None:
+            raise ValueError("Cura model adhesion requires an exact signed nozzle and qualified paint.")
+        model_adhesion = validate_nozzle_brush_adhesion(model_adhesion)
     dual = "tools" in selection
     if dual and not placed:
         raise ValueError("Dual-tool Cura preview requires prepared models.")
@@ -531,7 +531,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
                                                     or (brush[2] == "seam" and brush[3])))):
         raise ValueError("This Cura brush and modifier combination is not qualified.")
     scope = (NOZZLE_CONTROLS_SCOPE if plate_controls is not None else
-             NOZZLE_SEAM_ADHESION_SCOPE if model_adhesion is not None else NOZZLE_BRUSH_SCOPES[brush[2]] if nozzle and brush is not None else NOZZLE_PLACED_SCOPE if nozzle else COLOUR_PAIR_PLACED_SCOPE if colour_pair else MULTI_MODEL_BRUSH_SCOPE if multi_brush else SEAM_MIXED_PLACED_SCOPE if brush_infill and cutters
+             NOZZLE_BRUSH_ADHESION_SCOPES[brush[2]] if model_adhesion is not None else NOZZLE_BRUSH_SCOPES[brush[2]] if nozzle and brush is not None else NOZZLE_PLACED_SCOPE if nozzle else COLOUR_PAIR_PLACED_SCOPE if colour_pair else MULTI_MODEL_BRUSH_SCOPE if multi_brush else SEAM_MIXED_PLACED_SCOPE if brush_infill and cutters
              else SEAM_CUTTER_PLACED_SCOPE if brush is not None and cutters
              else INFILL_BRUSH_SCOPES[brush[2]] if brush_infill
              else COLOUR_PLACED_SCOPE if colour else BRUSH_PLACED_SCOPE if brush is not None
@@ -811,9 +811,7 @@ def cura_slice_preview(request):
             if "brush" in values:
                 validate_nozzle_brush_intent(values["brush"], len(values["plate_objects"]))
             if "model_adhesion" in values:
-                validate_nozzle_seam_adhesion(values["model_adhesion"])
-                if values["brush"]["mode"] != "seam":
-                    raise ValueError("Signed Cura model adhesion with painting currently requires seam-only paint.")
+                validate_nozzle_brush_adhesion(values["model_adhesion"])
             selection = preview_nozzle_recipe({key: values[key] for key in NOZZLE_RECIPE_FIELDS})
         asset_id = uuid.UUID(values["asset_id"]) if "asset_id" in values else None
         colour = "material_2" in values and "brush" in values

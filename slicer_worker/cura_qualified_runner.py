@@ -7,7 +7,7 @@ from functools import wraps
 from pathlib import Path
 
 from backend.core.slicer_cura_preview_contract import (
-    MAX_CURA_NOZZLE_MODELS, NOZZLE_BRUSH_SCOPES, validate_nozzle_plate_controls, validate_nozzle_seam_adhesion,
+    MAX_CURA_NOZZLE_MODELS, NOZZLE_BRUSH_SCOPES, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
 )
 
 from .cura_version_store import read_qualified_cura_version, read_worker_cura_version
@@ -44,7 +44,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                timeout_seconds=300, quality_path=None,
                                material_paths=None, variant_path=None, variant_quality_path=None,
                                _preview_receipt=None, _prepared_nozzle=False, _prepared_nozzle_brush=None,
-                               _nozzle_plate_controls=None, _nozzle_seam_adhesion=None,
+                               _nozzle_plate_controls=None, _nozzle_brush_adhesion=None,
                                _placed_models=None, _placed_tools=None,
                                _placed_tower=None, _placed_cutters=(), _placed_infill=None, _placed_brush=None, _placed_colour=False,
                                _expected_infill_brush=None, _placed_model_brushes=None,
@@ -82,11 +82,11 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             _prepared_nozzle is not True or _prepared_nozzle_brush not in NOZZLE_BRUSH_SCOPES
             or _placed_brush is None or len(_placed_models) != 1):
         raise WorkerError("Signed Cura nozzle paint requires one prepared single-tool model and exact mode.")
-    if _nozzle_seam_adhesion is not None:
-        if _prepared_nozzle_brush != "seam" or _nozzle_plate_controls is not None:
-            raise WorkerError("The signed nozzle adhesion scope requires the seam-only atlas.")
+    if _nozzle_brush_adhesion is not None:
+        if _prepared_nozzle_brush not in NOZZLE_BRUSH_SCOPES or _nozzle_plate_controls is not None:
+            raise WorkerError("The signed nozzle adhesion scope requires a qualified paint atlas.")
         try:
-            adhesion = validate_nozzle_seam_adhesion(_nozzle_seam_adhesion)
+            adhesion = validate_nozzle_brush_adhesion(_nozzle_brush_adhesion)
         except ValueError as exc:
             raise WorkerError(str(exc)) from exc
     if nozzle_witness and (((_placed_brush is not None) != (_prepared_nozzle_brush is not None))
@@ -393,8 +393,12 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             profile_binding.tools[0]["skirt_brim_line_width"] * (
                 profile_binding.tools[0]["initial_layer_line_width_factor"] / 100 if plain_nozzle else 1
             ), bounds,
-            **({"adhesion": adhesion, "supports": supports}
-               if _nozzle_plate_controls is not None or _nozzle_seam_adhesion is not None else {}),
+            # An atlas can enforce support even if automatic supports are
+            # off. Keep geometry auditing without treating that as a contradiction.
+            **({"adhesion": adhesion, "supports": None if (
+                    _nozzle_brush_adhesion is not None and "support" in brush_mode.split("+")
+                ) else supports}
+               if _nozzle_plate_controls is not None or _nozzle_brush_adhesion is not None else {}),
         )
 
     if _nozzle_plate_controls is not None:
@@ -403,11 +407,11 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 or (supports and report["tool_settings"].get(0, {}).get("support_structure") != "normal")):
             raise WorkerError("Cura did not use the requested native plate controls.")
         evidence["nozzle_plate_controls"] = controls
-    if _nozzle_seam_adhesion is not None:
-        if (brush_mode != "seam" or report["controls"].get("adhesion_type") != _nozzle_seam_adhesion
-                or report["controls"].get("support_enable") is not False):
-            raise WorkerError("Cura did not use the qualified seam and model adhesion settings.")
-        evidence["nozzle_seam_adhesion"] = adhesion
+    if _nozzle_brush_adhesion is not None:
+        if (brush_mode != _prepared_nozzle_brush or report["controls"].get("adhesion_type") != adhesion
+                or report["controls"].get("support_enable") is not supports):
+            raise WorkerError("Cura did not use the qualified brush and model adhesion settings.")
+        evidence["nozzle_brush_adhesion"] = adhesion
     if colour_pair:
         from .cura_toolpath_audit import audit_cura_multi_model_colour_walls
         by_model = audit_cura_multi_model_colour_walls(

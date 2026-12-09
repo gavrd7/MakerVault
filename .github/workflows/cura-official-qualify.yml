@@ -1034,7 +1034,7 @@ jobs:
             2>&1 | tee /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
           grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
-      - name: Verify signed Cura seam and adhesion in private Library jobs
+      - name: Verify signed Cura model adhesion with seam and support painting in private Library jobs
         if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
         env:
           DJANGO_DEBUG: '1'
@@ -1049,7 +1049,7 @@ jobs:
           timeout --kill-after=15s 230s "$py" -u backend/manage.py test \
             core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_seam_adhesion --verbosity 2 \
             2>&1 | tee /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
-          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
+          grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
       - name: Verify two cross-brand signed nozzle families through Workbench and private Library
         if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}

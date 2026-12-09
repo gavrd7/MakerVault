@@ -16,14 +16,18 @@ from .slicer_cura_preview_contract import (
     COLOUR_INFILL_UNQUALIFIED, CURA_TOWER_FOOTPRINT_MM, MAX_CURA_CUTTERS, MAX_PLATE_MODELS, PREVIEW_OPT_IN, SHA256,
     dual_model_tools, infill_brush_qualified, preview_selection, preview_tower_position,
     MAX_CURA_NOZZLE_MODELS, NOZZLE_RECIPE_FIELDS, preview_nozzle_provenance, preview_nozzle_recipe, validate_nozzle_brush_intent,
-    validate_nozzle_plate_controls, validate_nozzle_seam_adhesion,
+    validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
 )
 
 CURA_JOBS_OPT_IN = "MAKERVAULT_CURA_OFFLINE_JOBS"
 _SCOPE = "cura-offline-job-v1"
 _NOZZLE_SCOPE = "cura-offline-nozzle-job-v1"
 _NOZZLE_CONTROLS_JOB_SCOPE = "cura-offline-nozzle-plate-controls-job-v1"
-_NOZZLE_SEAM_ADHESION_JOB_SCOPE = "cura-offline-nozzle-seam-adhesion-job-v1"
+_NOZZLE_BRUSH_ADHESION_JOB_SCOPES = {
+    "seam": "cura-offline-nozzle-seam-adhesion-job-v1",
+    "support": "cura-offline-nozzle-support-adhesion-job-v1",
+    "seam+support": "cura-offline-nozzle-seam-support-adhesion-job-v1",
+}
 _NOZZLE_BRUSH_JOB_SCOPES = {
     "seam": "cura-offline-nozzle-seam-job-v1",
     "support": "cura-offline-nozzle-support-job-v1",
@@ -175,7 +179,7 @@ def create_cura_draft(user, data):
     nozzle = None
     controls = model_adhesion = None
     if "model_adhesion" in data and "variant_path" not in selection:
-        raise ValueError("Choose the original signed Cura nozzle before using model adhesion with seam paint.")
+        raise ValueError("Choose the original signed Cura nozzle before using model adhesion with paint.")
     if "plate_controls" in data:
         if "variant_path" not in selection or not isinstance(rows, list):
             raise ValueError("The Cura plate controls require the signed nozzle selection.")
@@ -188,9 +192,7 @@ def create_cura_draft(user, data):
         if painted:
             validate_nozzle_brush_intent(data["brush"], len(rows))
             if "model_adhesion" in data:
-                if data["brush"]["mode"] != "seam":
-                    raise ValueError("Signed Cura model adhesion with painting currently requires seam-only paint.")
-                model_adhesion = validate_nozzle_seam_adhesion(data["model_adhesion"])
+                model_adhesion = validate_nozzle_brush_adhesion(data["model_adhesion"])
         nozzle = _approved_nozzle(selection, receipt)
         if nozzle.get("plain_only") and (painted or controls is not None):
             raise ValueError("This signed Cura nozzle qualifies for plain slicing with default native adhesion.")
@@ -240,7 +242,7 @@ def create_cura_draft(user, data):
         else:
             raise ValueError("This Cura profile does not qualify the selected painting and modifier combination.")
     elif nozzle is not None:
-        scope = (_NOZZLE_SEAM_ADHESION_JOB_SCOPE if model_adhesion is not None else
+        scope = (_NOZZLE_BRUSH_ADHESION_JOB_SCOPES[intent["mode"]] if model_adhesion is not None else
                  _NOZZLE_BRUSH_JOB_SCOPES[intent["mode"]] if painted else
                  _NOZZLE_CONTROLS_JOB_SCOPE if controls is not None else _NOZZLE_SCOPE)
     else:
@@ -342,8 +344,8 @@ def validate_cura_job(job):
     edited = "plate_volumes" in settings
     scope = private.get("scope") if isinstance(private, dict) else None
     nozzle_controls = scope == _NOZZLE_CONTROLS_JOB_SCOPE
-    nozzle_seam_adhesion = scope == _NOZZLE_SEAM_ADHESION_JOB_SCOPE
-    nozzle_painted = nozzle_seam_adhesion or scope in _NOZZLE_BRUSH_JOB_SCOPES.values()
+    nozzle_brush_adhesion = scope in _NOZZLE_BRUSH_ADHESION_JOB_SCOPES.values()
+    nozzle_painted = nozzle_brush_adhesion or scope in _NOZZLE_BRUSH_JOB_SCOPES.values()
     nozzle_scope = scope == _NOZZLE_SCOPE or nozzle_controls or nozzle_painted
     painted = nozzle_painted or scope in (_BRUSH_SCOPE, *_MODEL_BRUSH_SCOPES, *_BRUSH_VOLUME_SCOPES)
     mixed = edited and painted
@@ -351,7 +353,7 @@ def validate_cura_job(job):
     brush_fields = identity | {"brush", "brush_sha256"}
     valid_private = (((brush_fields if nozzle_painted else identity) | {"nozzle"}
                       | ({"plate_controls"} if nozzle_controls else set())
-                      | ({"model_adhesion"} if nozzle_seam_adhesion else set()),) if nozzle_scope and not edited else
+                      | ({"model_adhesion"} if nozzle_brush_adhesion else set()),) if nozzle_scope and not edited else
                      (brush_fields | {"volume_sha256"},) if mixed else
                      (brush_fields, brush_fields | {"prime_tower"}) if painted else
                      (identity | {"volume_sha256"},) if edited else
@@ -381,10 +383,10 @@ def validate_cura_job(job):
             validate_nozzle_plate_controls(private["plate_controls"], len(rows))
         if nozzle_painted:
             validate_nozzle_brush_intent(private["brush"], len(rows))
-            if nozzle_seam_adhesion:
-                validate_nozzle_seam_adhesion(private["model_adhesion"])
-                if private["brush"]["mode"] != "seam":
-                    raise ValueError("The signed Cura seam adhesion scope does not match the brush.")
+            if nozzle_brush_adhesion:
+                validate_nozzle_brush_adhesion(private["model_adhesion"])
+                if _NOZZLE_BRUSH_ADHESION_JOB_SCOPES[private["brush"]["mode"]] != scope:
+                    raise ValueError("The signed Cura model adhesion scope does not match the brush.")
             elif _NOZZLE_BRUSH_JOB_SCOPES[private["brush"]["mode"]] != private["scope"]:
                 raise ValueError("The saved Cura nozzle brush mode changed; create a new slice.")
         nozzle = preview_nozzle_provenance(selection, private["nozzle"])
@@ -465,7 +467,7 @@ def execute_cura_job(job):
     if "model_adhesion" in private:
         modifiers["model_adhesion"] = private["model_adhesion"]
     mixed = private["scope"] in _BRUSH_VOLUME_SCOPES
-    if mixed or private["scope"] in (_NOZZLE_SEAM_ADHESION_JOB_SCOPE, *_NOZZLE_BRUSH_JOB_SCOPES.values(),
+    if mixed or private["scope"] in (*_NOZZLE_BRUSH_ADHESION_JOB_SCOPES.values(), *_NOZZLE_BRUSH_JOB_SCOPES.values(),
                                     _BRUSH_SCOPE, *_MODEL_BRUSH_SCOPES):
         if private["scope"] in _SEAM_CUTTER_SCOPES:
             capability = "seam_cutters_infill" if private["scope"] == _SEAM_MIXED_SCOPE else "seam_cutters"

@@ -683,6 +683,51 @@ class CuraJobTests(TestCase):
 
     @tag("signed_cura_nozzle_seam_adhesion")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_signed_support_paint_with_model_adhesion_in_preview_queue_and_library(self):
+        from core.slicer_paint_assets import store_paint
+        from scripts.check_cura_brush_preview import _brush, _cantilever, _stl
+        from scripts.check_cura_nozzle_support_paint import SEAM_LEFT, verify_support_paths
+        from scripts.check_cura_nozzle_variant import QUALITY, MATERIAL, STOCK_VARIANT, STOCK_VARIANT_QUALITY
+
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL)
+        selection = dict(recipe, variant_path=STOCK_VARIANT, variant_quality_path=STOCK_VARIANT_QUALITY)
+        triangles = _cantilever()
+        self.raw = _stl(triangles)
+        part = self.make_asset(self.owner, "painted-adhesion.stl")
+        completed = []
+        with native_transport(recipe) as (receipt, _plate, native_output):
+            for mode, adhesion, auto in (
+                ("support", "brim", False), ("support", "none", False),
+                ("seam+support", "brim", False), ("seam+support", "none", True),
+            ):
+                asset = store_paint(self.owner, part.pk, {
+                    "support_paint": _brush(triangles, {int(auto): (12, 13)}),
+                    **({"seam_paint": _brush(triangles, SEAM_LEFT)} if mode == "seam+support" else {}),
+                })
+                item = dict(self.item(part, 10), y_mm=10, paint_asset_id=str(asset.pk))
+                brush = {"mode": mode, "auto_supports": auto}
+                request = dict(selection, source_receipt=receipt, brush=brush,
+                               model_adhesion=adhesion, plate_objects=[item])
+                response = self.client.post("/api/printing/slicer/cura-preview/", request,
+                                            content_type="application/json")
+                self.assertEqual(response.status_code, 200, response.content[:600])
+                self.assertEqual(response.json()["preview"]["cura_model_adhesion"], adhesion)
+                job = self.create_and_start(cura_selection=selection, source_receipt=receipt,
+                                            plate_objects=[item], brush=brush, model_adhesion=adhesion)
+                self.assertEqual(process_queued_job(job)["status"], "completed")
+                completed.append((job, mode, adhesion, not auto, native_output[-1]))
+        for job, mode, adhesion, enabled, native in completed:
+            asset = self.assert_library_roundtrip(job)
+            self.assertEqual(asset.metadata["cura_model_adhesion"], adhesion)
+            self.assertEqual(asset.metadata["cura_native_gcode_sha256"], hashlib.sha256(native).hexdigest())
+            with asset.file.storage.open(asset.file.name, "rb") as saved:
+                evidence = verify_support_paths(saved.read(), .4, enabled, adhesion=adhesion)
+            if mode == "seam+support":
+                self.assertGreaterEqual(evidence["seam_starts"].get("left", 0), 54)
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
+    @tag("signed_cura_nozzle_seam_adhesion")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_signed_nozzle_seam_and_adhesion_previews_and_reopens_privately(self):
         from core.slicer_paint_assets import store_paint
         from scripts.check_cura_brush_preview import _brush, _cube, _stl

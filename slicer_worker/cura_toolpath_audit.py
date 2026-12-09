@@ -289,7 +289,7 @@ def audit_cura_prepared_nozzle(path, plate, line_width, model_bounds, *, adhesio
     margin = max(radius - .005, 0)  # Cura's decimal coordinates are rounded.
     exclusions = [(x0 - margin, y0 - margin, x1 + margin, y1 + margin)
                   for x0, y0, x1, y1 in plate.exclusions]
-    moves = 0
+    moves = support_moves = 0
     by_name = {b"INPUT" if index == 0 else f"MODEL_{index}".encode(): index
                for index in range(len(model_bounds))}
     walls = [0] * len(model_bounds)
@@ -307,7 +307,7 @@ def audit_cura_prepared_nozzle(path, plate, line_width, model_bounds, *, adhesio
         walls[index] += 1
 
     def observe(tool, start, end, _z, feature, _flow):
-        nonlocal moves
+        nonlocal moves, support_moves
         skirt = feature == b"SKIRT"
         if not skirt and not (feature == b"SUPPORT" or feature.startswith(b"SUPPORT-")):
             return
@@ -321,11 +321,12 @@ def audit_cura_prepared_nozzle(path, plate, line_width, model_bounds, *, adhesio
                 or any(_segment_intersects_rect(*points, rect) for rect in exclusions)):
             raise CuraPlacementError("Move the model so its signed Cura skirt and supports clear the bed edge and exclusion zones.")
         moves += int(skirt)
+        support_moves += int(not skirt)
 
     report = inspect_cura_gcode_tools(path, _observe_flow=observe, _observe_object_wall=wall)
     if adhesion != "none" and moves < 3:
         raise CuraPlacementError("The prepared Cura plate has no verified room for its selected adhesion.")
-    if adhesion == "none" and supports is False and moves:
+    if adhesion == "none" and not support_moves and moves:
         raise WorkerError("Cura returned unexpected adhesion with supports and adhesion turned off.")
     if any(count < 3 for count in walls) or set(report["deposition_moves"]) != {0}:
         raise CuraPlacementError("Cura did not produce verified T0 walls for every prepared model.")

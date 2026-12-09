@@ -1338,14 +1338,13 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       plateObjects.length <= MAX_CURA_NOZZLE_MODELS && !curaVolumes.length && !curaTower?.enabled &&
       !activeCuraSingleBrushes.length && plateObjects.every(item => !item.paint_asset_id &&
         !otherCuraAnnotations.some(key => hasCuraAnnotation(item, key)));
-    const nozzleSeamAdhesion = !!curaRecipe?.nozzle && nozzleBrush && !curaVolumes.length &&
-      activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes[0] === "seam";
-    const nozzleAdhesionAvailable = plainNozzleControls || nozzleSeamAdhesion;
+    const nozzlePaintAdhesion = !!curaRecipe?.nozzle && nozzleBrush && !curaVolumes.length;
+    const nozzleAdhesionAvailable = plainNozzleControls || nozzlePaintAdhesion;
     const adhesion = curaAdhesion[plateId] || "skirt";
     const autoSupports = !!curaAutoSupports[plateId];
     const plateControls = plainNozzleControls && (autoSupports || adhesion !== "skirt") ?
       {adhesion, auto_supports: autoSupports} : null;
-    const modelAdhesion = nozzleSeamAdhesion && adhesion !== "skirt" ? adhesion : null;
+    const modelAdhesion = nozzlePaintAdhesion && adhesion !== "skirt" ? adhesion : null;
     const nozzleBlocked = !!curaRecipe?.nozzle && (!plateObjects.length || plateObjects.length > MAX_CURA_NOZZLE_MODELS || !!curaVolumes.length ||
       !!curaTower?.enabled || (autoSupports && !nozzleSupport && !plainNozzleControls) ||
       (adhesion !== "skirt" && !nozzleAdhesionAvailable) || plateObjects.some(item =>

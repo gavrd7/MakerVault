@@ -1575,3 +1575,21 @@ Signed Cura 5.14.0 Centauri Carbon catalogue checks distinguish PLA and PETG
 quality exposes only the authored 0.4 mm option. These are **catalogue matches**,
 not CuraEngine execution or printer submission approval. The signed tool
 quality settings remain subject to the existing execution qualification.
+
+#### Support paint and combined seam/support with model Brim or None
+
+The shared Cura Workbench now offers native Brim and None for a qualified
+single-model support-painted plate, whether or not it carries a seam mask.
+The default Skirt path is unchanged. The normal queue and draft resume
+preserve the exact brush mode, automatic-support switch, signed nozzle
+recipe and adhesion; each worker scope checks its atlas matches its mode.
+No profile or printer submission new eligibility is implied.
+
+A representative signed cantilever checks actual support geometry and
+four interface layers with a painted enforcer, first-layer Brim, no model
+adhesion where requested, and combined seam placement. Cura can still
+generate a separate support brim with model adhesion set to None; the
+fixture checks that it lies under the overhang, not around the model foot.
+A combined seam/support blocker with None and automatic supports enabled
+must leave no support or adhesion paths while keeping the painted seam.
+This is capability-based evidence, not a printer/nozzle permutation matrix.

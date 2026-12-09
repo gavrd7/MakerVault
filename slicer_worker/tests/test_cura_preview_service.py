@@ -151,6 +151,25 @@ class CuraPreviewTransportTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 preview._decode(json.dumps(wire | bad).encode(), 2 * len(STL))
 
+    def test_painted_model_adhesion_wire_has_one_exact_mode_and_model(self):
+        wire = {key: value for key, value in WIRE.items() if key != "model"}
+        wire.update(models=[WIRE["model"]], variant_path="variants/tool.inst.cfg",
+                    variant_quality_path="quality/tool.inst.cfg", model_adhesion="none",
+                    brush={"uv": "eA==", "png": "eQ==", "auto_supports": True})
+        for mode in ("support", "seam+support"):
+            payload = dict(wire, scope=preview.NOZZLE_BRUSH_ADHESION_SCOPES[mode])
+            selections, _, _ = preview._decode(json.dumps(payload).encode(), len(STL) + 2)
+            self.assertEqual(selections["_nozzle_brush"], mode)
+            self.assertEqual(selections["_nozzle_brush_adhesion"], "none")
+            self.assertEqual(selections["_brush"], (b"x", b"y", True))
+        for change in (
+            {"scope": preview.NOZZLE_BRUSH_ADHESION_SCOPES["seam"]},
+            {"scope": preview.NOZZLE_BRUSH_SCOPES["support"]}, {"model_adhesion": "raft"},
+            {"models": [WIRE["model"]] * 2}, {"plate_controls": {"adhesion": "none", "auto_supports": True}},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                preview._decode(json.dumps(payload | change).encode(), 2 * len(STL) + 2)
+
     @patch.object(preview, "run_qualified_cura_offline")
     def test_prepared_nozzle_response_requires_exact_verified_result(self, run):
         selectors = {"variant_path": "variants/model.inst.cfg",
