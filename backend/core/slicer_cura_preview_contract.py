@@ -236,8 +236,7 @@ def preview_nozzle_recipe(recipe):
 def validate_nozzle_brush_intent(brush, model_count):
     if (model_count != 1 or not isinstance(brush, dict) or set(brush) != {"mode", "auto_supports"}
             or not isinstance(brush["mode"], str) or brush["mode"] not in NOZZLE_BRUSH_SCOPES
-            or type(brush["auto_supports"]) is not bool
-            or (brush["mode"] == "seam" and brush["auto_supports"])):
+            or type(brush["auto_supports"]) is not bool):
         raise ValueError("Signed Cura nozzles qualify seam and support paint on one model.")
 
 

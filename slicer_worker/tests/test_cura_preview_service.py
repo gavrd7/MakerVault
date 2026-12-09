@@ -226,14 +226,14 @@ class CuraPreviewTransportTests(unittest.TestCase):
         wire.update(models=[WIRE["model"]], variant_path="variants/tool.inst.cfg",
                     variant_quality_path="quality/tool.inst.cfg", model_adhesion="none",
                     brush={"uv": "eA==", "png": "eQ==", "auto_supports": True})
-        for mode in ("support", "seam+support"):
+        for mode in ("seam", "support", "seam+support"):
             payload = dict(wire, scope=preview.NOZZLE_BRUSH_ADHESION_SCOPES[mode])
             selections, _, _ = preview._decode(json.dumps(payload).encode(), len(STL) + 2)
             self.assertEqual(selections["_nozzle_brush"], mode)
             self.assertEqual(selections["_nozzle_brush_adhesion"], "none")
             self.assertEqual(selections["_brush"], (b"x", b"y", True))
         for change in (
-            {"scope": preview.NOZZLE_BRUSH_ADHESION_SCOPES["seam"]},
+            {"brush": dict(wire["brush"], auto_supports=1)},
             {"scope": preview.NOZZLE_BRUSH_SCOPES["support"]}, {"model_adhesion": "raft"},
             {"models": [WIRE["model"]] * 2}, {"plate_controls": {"adhesion": "none", "auto_supports": True}},
         ):

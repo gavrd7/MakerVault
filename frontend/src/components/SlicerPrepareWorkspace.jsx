@@ -1689,7 +1689,7 @@ export default function SlicerPrepareWorkspace({
               ? "Generate automatic supports as well (including models with no support mask; blockers apply)"
               : "Generate automatic supports as well (support blockers apply)"}
           </label>}
-        {curaPreviewMode.nozzle && (curaPreviewMode.plainNozzleControls ||
+        {curaPreviewMode.nozzle && (curaPreviewMode.plainNozzleControls || curaPreviewMode.nozzleSeamAuto ||
           (curaPreviewMode.nozzleBlocked && curaPreviewMode.autoSupports &&
            !objects.some(item => item.support_paint?.regions?.length))) && <label>
           <input type="checkbox" checked={curaPreviewMode.autoSupports} disabled={busy || !canEdit}

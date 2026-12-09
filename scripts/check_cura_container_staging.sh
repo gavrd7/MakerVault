@@ -13,6 +13,7 @@ browser_cases=(
   mobile-nozzle:test_mobile_signed_nozzle
   mobile-nozzle-combined:test_mobile_signed_nozzle_combined
   mobile-nozzle-support:test_mobile_signed_nozzle_support
+  mobile-nozzle-seam-auto-support:test_mobile_signed_nozzle_seam_auto_support
   mobile-nozzle-controls:test_mobile_signed_nozzle_plate_controls
   mobile-nozzle-pair-controls:test_mobile_signed_nozzle_pair_controls
   mobile-object-walls:test_mobile_signed_object_walls

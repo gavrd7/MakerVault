@@ -223,7 +223,8 @@ test("qualified Cura brush preview stores masks and keeps automatic supports loc
   assert.match(scoped, /const brushMode = colourSupport \? "colour\+support" : brushModes.join\("\+"\)/);
   assert.match(scoped, /separatePaintedPlates\(\[\{objects: models\}\], \{force: true\}\)/);
   assert.match(scoped, /const models = volumes.length \? plateObjects.map\(\(\{modifier_volumes, \.\.\.model\}\) => model\)/);
-  assert.match(scoped, /auto_supports: brushModes.includes\("support"\) && !!curaAutoSupports\[plate.id\]/);
+  assert.match(source, /const nozzleSeamAuto = !!curaRecipe\?\.nozzle && nozzleBrush && seamOnly && !curaVolumes.length/);
+  assert.match(scoped, /auto_supports: \(nozzleSeamAuto \|\| brushModes.includes\("support"\)\) && !!curaAutoSupports\[plate.id\]/);
   assert.match(prepare, /Generate automatic supports as well/);
   assert.doesNotMatch(scoped.slice(scoped.indexOf('const result = await apiFetch("/api/printing/slicer/cura-preview/"')), /output_asset/);
 });

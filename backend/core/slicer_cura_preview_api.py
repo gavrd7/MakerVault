@@ -248,7 +248,7 @@ def _brush_swatch_tools(entries, paint):
 
 
 def _prepared_brush(user, items, bed, intent, *, colour=False, _allow_colour_only=False,
-                    _support_companion=False):
+                    _support_companion=False, _seam_auto_supports=False):
     from .slicer_api import _draft_plate_settings, _uuid
     from .slicer_cura_brush_regions import prepare_cura_brush_model
     from .slicer_paint_assets import PAINT_FIELDS, expand_painted_item
@@ -376,7 +376,7 @@ def _prepared_brush(user, items, bed, intent, *, colour=False, _allow_colour_onl
                            else bed.get("brush_modes", ()))
         if (mode not in ("seam", "support", "seam+support")
                 or any(part not in qualified_modes for part in mode.split("+"))
-                or (intent["auto_supports"] and mode == "seam")):
+                or (intent["auto_supports"] and mode == "seam" and not _seam_auto_supports)):
             raise ValueError("Cura preview needs qualified seam and/or support painting.")
     row = items[0]
     asset = FileAsset.objects.filter(pk=_uuid(row.get("asset_id")), owner=user,
@@ -953,6 +953,7 @@ def cura_slice_preview(request):
                         raise ValueError("This Cura profile does not qualify this brush with an infill modifier.")
                     raw, brush = _prepared_brush(
                         request.user, values["plate_objects"], bed, values["brush"], colour=colour,
+                        _seam_auto_supports=nozzle,
                     )
                     if colour:
                         _check_cura_colour_brush_options(selection, bed, values["brush"]["mode"],

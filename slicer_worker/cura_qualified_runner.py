@@ -287,8 +287,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 raise WorkerError("Cura brush preview is not qualified for this signed configuration.")
             uv, png, auto_supports = _placed_brush
             brush_mode = validate_cura_brush_pair(_placed_models[0], uv, png, colour=_placed_colour)
-            if _prepared_nozzle_brush is not None and (
-                    brush_mode != _prepared_nozzle_brush or (brush_mode == "seam" and auto_supports)):
+            if _prepared_nozzle_brush is not None and brush_mode != _prepared_nozzle_brush:
                 raise WorkerError("The brush atlas does not match the qualified Cura nozzle paint mode.")
             if seam_cutters and (not plate.seam_cutters_qualified or brush_mode != "seam" or auto_supports
                     or (has_infill_modifier and not plate.seam_cutters_infill_qualified)):
@@ -308,9 +307,10 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                     not plate.colour_support_qualified
                     or material_paths[0] != material_paths[1]):
                 raise WorkerError("Cura colour and support paint require the same signed material.")
-            if brush_mode in ("seam", "extruder") and (auto_supports or
-                    (profile_binding and profile_binding.settings.get("support_enable"))):
-                raise WorkerError("Combining Cura seam or colour paint with supports has not been qualified.")
+            seam_auto = _prepared_nozzle is True and _prepared_nozzle_brush == brush_mode == "seam"
+            if brush_mode in ("seam", "extruder") and not seam_auto and (
+                    auto_supports or (profile_binding and profile_binding.settings.get("support_enable"))):
+                raise WorkerError("This Cura brush scope does not qualify for automatic supports.")
             supports = auto_supports
         if model_brushes:
             from .cura_brush_sidecars import validate_cura_brush_pair

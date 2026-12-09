@@ -17,6 +17,15 @@ bottom layers. This is not a regional shell modifier or a change to other
 objects. Drafts, project archives and private Library results retain the
 selected counts.
 
+### Seam painting with automatic support
+
+A qualified explicit single-tool nozzle can combine one owned seam-painted
+model with native automatic supports, without a support paint mask.
+Skirt, Brim and None keep their existing model adhesion meanings. The
+worker binds the support switch with the seam atlas and saved job. Mirrored
+seams do not change the generated support geometry. Cutter, modifier and
+legacy multi-model combinations must still satisfy their existing scopes.
+
 ### Native first-layer line-width percentage
 
 On the qualified plain signed-nozzle path, Cura can scale first-layer

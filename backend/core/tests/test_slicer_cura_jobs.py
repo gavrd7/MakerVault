@@ -790,7 +790,7 @@ class CuraJobTests(TestCase):
                 {"model_adhesion": "raft"},
                 {"model_adhesion": None},
                 {"brush": {"mode": "seam+support", "auto_supports": False}},
-                {"brush": {"mode": "seam", "auto_supports": True}},
+                {"brush": {"mode": "seam", "auto_supports": 1}},
                 {"plate_objects": [model, self.item(cube, -40)]},
                 {"plate_controls": {"adhesion": "none", "auto_supports": False}},
             ):
@@ -851,7 +851,7 @@ class CuraJobTests(TestCase):
                 cases.append((job_id, width, output[-1]))
             for changed in (
                 {"brush": {"mode": "seam+support", "auto_supports": False}},
-                {"brush": {"mode": "seam", "auto_supports": True}},
+                {"brush": {"mode": "seam", "auto_supports": 1}},
                 {"plate_objects": [body, dict(self.item(cube, -42), y_mm=12)]},
                 {"plate_volumes": [self.volume("negative", 38, -34)]},
             ):
@@ -1753,6 +1753,65 @@ class CuraJobTests(TestCase):
             self.assertTrue(any(any(abs(x) > 5 or y < 1 for x, y in relative("nearest", side))
                                 for side in centers),
                             "Shortest did not follow a different approach from model-relative Rear")
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_motion")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_seam_only_can_use_automatic_supports(self):
+        from core.slicer_paint_assets import store_paint
+        from scripts.check_cura_brush_preview import _brush, _cantilever, _stl
+        from scripts.check_cura_nozzle_support_paint import SEAM_LEFT, SEAM_RIGHT, verify_support_paths
+        from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
+
+        tri = _cantilever()
+        self.raw = _stl(tri)
+        asset = self.make_asset(self.owner, "signed-seam-auto-support.stl")
+        plain = dict(self.item(asset, 10), y_mm=10)
+        def model(mask):
+            paint = store_paint(self.owner, asset.pk, {"seam_paint": _brush(tri, mask)})
+            return dict(plain, paint_asset_id=str(paint.pk))
+
+        left, right = model(SEAM_LEFT), model(SEAM_RIGHT)
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
+                      variant_path=STOCK_VARIANT, variant_quality_path=STOCK_VARIANT_QUALITY)
+        with native_transport(recipe) as (receipt, _, _):
+            def run(row, *, automatic, adhesion, painted=True):
+                brush = {"mode": "seam", "auto_supports": automatic}
+                intent = ({"brush": brush, **({"model_adhesion": adhesion} if adhesion != "skirt" else {})} if painted
+                          else {"plate_controls": {"adhesion": adhesion, "auto_supports": automatic}})
+                args = {"source_receipt": receipt, "plate_objects": [row], **intent}
+                job_id = self.create_and_start(cura_selection=recipe, **args)
+                completed = process_queued_job(job_id)
+                self.assertEqual(completed["status"], "completed", (intent, completed))
+                output = self.assert_library_roundtrip(job_id)
+                if painted:
+                    self.assertEqual(output.metadata["cura_brush_recipe"], brush)
+                with output.file.storage.open(output.file.name, "rb") as file:
+                    return verify_support_paths(file.read(), .4, automatic, adhesion=adhesion)
+
+            request = dict(recipe, source_receipt=receipt, plate_objects=[left],
+                           brush={"mode": "seam", "auto_supports": True}, model_adhesion="none")
+            response = self.client.post("/api/printing/slicer/cura-preview/", request, content_type="application/json")
+            self.assertEqual(response.status_code, 200, response.content[:500])
+            self.assertEqual(response.json()["preview"]["cura_brush_modes"], ["seam"])
+            self.assertGreater(response.json()["preview"]["feature_counts"]["SUPPORT"], 20)
+            default = run(plain, automatic=True, adhesion="skirt", painted=False)
+            toward_left = run(left, automatic=True, adhesion="skirt")
+            toward_right = run(right, automatic=True, adhesion="skirt")
+            alternate = run(left, automatic=True, adhesion="brim")
+            off = run(left, automatic=False, adhesion="none")
+            self.assertGreaterEqual(toward_left["seam_starts"]["left"], 54)
+            self.assertGreaterEqual(toward_right["seam_starts"]["right"], 54)
+            self.assertEqual(toward_left["seam_starts"], off["seam_starts"])
+            self.assertEqual(alternate["seam_starts"], toward_left["seam_starts"])
+            self.assertEqual({x["support_geometry_sha256"] for x in (default, toward_left, toward_right)},
+                             {default["support_geometry_sha256"]})
+            self.assertEqual(toward_left["native_model_wall_bounds_mm"], default["native_model_wall_bounds_mm"])
+            legacy = {k: v for k, v in request.items() if k not in ("variant_path", "variant_quality_path", "model_adhesion")}
+            rejected = self.client.post("/api/printing/slicer/cura-preview/", legacy, content_type="application/json")
+            self.assertEqual(rejected.status_code, 400)
+            print("Signed seam plus automatic support reopens:", toward_left["seam_starts"],
+                  toward_right["seam_starts"], "same support paths", flush=True)
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     def test_cura_ironing_is_a_bounded_plate_control(self):

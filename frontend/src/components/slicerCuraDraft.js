@@ -58,8 +58,7 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
   const process = recipe.bed.object_walls === true ? curaPlateProcess(controls) : {};
   const exterior = recipe.bed.object_walls === true ? curaExteriorPatterns(controls) : {};
   const paintedAdhesion = recipe.nozzle && !recipe.nozzle.plain_only && sameBrushModels &&
-    (brush?.mode === "seam" ? brush.auto_supports === false :
-      ["support", "seam+support"].includes(brush?.mode) && typeof brush.auto_supports === "boolean") &&
+    ["seam", "support", "seam+support"].includes(brush?.mode) && typeof brush.auto_supports === "boolean" &&
     ["brim", "none"].includes(saved.model_adhesion) ? saved.model_adhesion : null;
   return {tools, autoSupports: controls ? controls.auto_supports :
     (colourSupportPlate && sameColourPlate ? saved.brush : brush)?.auto_supports === true, swatches,

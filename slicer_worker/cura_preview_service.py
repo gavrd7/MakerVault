@@ -185,7 +185,7 @@ def _decode(raw, model_limit):
         if (len(models) != 1 or not isinstance(paint, dict)
                 or set(paint) not in ({"uv", "png"}, {"uv", "png", "auto_supports"})
                 or type(paint.get("auto_supports", False)) is not bool
-                or ((nozzle_brush == "seam" or seam_cutters or scope == INFILL_BRUSH_SCOPES["seam"]) and paint.get("auto_supports"))
+                or ((seam_cutters or scope == INFILL_BRUSH_SCOPES["seam"]) and paint.get("auto_supports"))
                 or (colour and "auto_supports" in paint
                     and selection["material"] != selection["material_2"])):
             raise ValueError("Cura brush preview needs one model with a UV and PNG pair.")

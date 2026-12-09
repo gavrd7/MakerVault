@@ -84,12 +84,13 @@ def _prepare_job_volumes(volumes, rows, bed, *, brush_mode=None):
     return prepare_cura_volumes(volumes, [str(uuid.UUID(row["instance_id"])) for row in rows], bed, brush_mode=brush_mode)
 
 
-def _brush_intent(value, rows, *, colour=False):
+def _brush_intent(value, rows, *, colour=False, seam_auto_supports=False):
     fields = {"mode", "auto_supports", "swatches"} if colour else {"mode", "auto_supports"}
     modes = _COLOUR_BRUSH_MODES if colour else _SINGLE_BRUSH_MODES
     if (not isinstance(value, dict) or set(value) != fields
             or value["mode"] not in modes or type(value["auto_supports"]) is not bool
-            or (value["mode"] in ("seam", "colour") and value["auto_supports"])
+            or (value["auto_supports"] and (value["mode"] == "colour" or
+                (value["mode"] == "seam" and not seam_auto_supports)))
             or not isinstance(rows, list)
             or not 1 <= len(rows) <= MAX_PLATE_MODELS
             or any(not isinstance(row, dict) or ("paint_asset_id" in row and (
@@ -215,7 +216,7 @@ def create_cura_draft(user, data):
     # The same owner-scoped preparation used by the signed Workbench preview
     # rejects unsupported edits. Bind the exact prepared bytes so a changed
     # source between enqueue and execution cannot silently change the result.
-    intent = _brush_intent(data["brush"], rows, colour=colour) if painted else None
+    intent = _brush_intent(data["brush"], rows, colour=colour, seam_auto_supports=nozzle is not None) if painted else None
     if colour:
         options = dict(selection, **({"prime_tower": tower} if tower is not None else {}))
         _check_cura_colour_brush_options(options, bed, intent["mode"], model_count=len(rows))
@@ -226,7 +227,7 @@ def create_cura_draft(user, data):
                                                fuzzy=object_controls and nozzle is not None,
                                                shells=object_controls and nozzle is not None)
     if painted:
-        models, brush = _prepared_brush(user, rows, bed, intent, colour=colour)
+        models, brush = _prepared_brush(user, rows, bed, intent, colour=colour, _seam_auto_supports=nozzle is not None)
     else:
         models = _prepared_models(user, rows, bed, dual=dual, **process_settings)
     volumes, modifiers = _prepare_job_volumes(
@@ -425,7 +426,7 @@ def validate_cura_job(job):
                    or not SHA256.fullmatch(private["volume_sha256"])):
         raise ValueError("Invalid saved Cura modifier plate.")
     if painted:
-        _brush_intent(private["brush"], rows, colour="material_2" in selection)
+        _brush_intent(private["brush"], rows, colour="material_2" in selection, seam_auto_supports=nozzle_painted)
         colour_pair = private["scope"] == _COLOUR_PAIR_JOB_SCOPE
         if ((len(rows) > 1) != model_brushes or (model_brushes and (
                 edited or ("material_2" in selection) != colour_pair
@@ -499,7 +500,8 @@ def execute_cura_job(job):
             raise ValueError("This signed Cura runtime no longer qualifies for painting with infill.")
         if dual:
             _check_cura_colour_brush_options(selection, bed, private["brush"]["mode"], model_count=len(rows))
-        models, brush = _prepared_brush(job.owner, rows, bed, private["brush"], colour=dual)
+        models, brush = _prepared_brush(job.owner, rows, bed, private["brush"], colour=dual,
+                                        _seam_auto_supports="variant_path" in selection)
         if _brush_digest(brush, selection.get("prime_tower")) != private["brush_sha256"]:
             raise ValueError("Cura painting changed; create a new slice.")
         modifiers["brush"] = brush

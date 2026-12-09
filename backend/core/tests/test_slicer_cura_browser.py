@@ -95,6 +95,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
     def test_desktop_signed_nozzle_seam_adhesion(self):
         self.round_trip(mobile=False, nozzle=.4, nozzle_seam=True, model_adhesion="brim")
 
+    def test_mobile_signed_nozzle_seam_auto_support(self):
+        self.round_trip(mobile=True, nozzle=.4, nozzle_seam=True, nozzle_seam_auto=True, model_adhesion="none")
+
     def test_mobile_signed_plate_support_adhesion(self):
         self.round_trip(mobile=True, nozzle=.4, plate_controls={
             "adhesion": "brim", "auto_supports": False, "brim_width": 6,
@@ -173,7 +176,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
         self.round_trip(mobile=False, painted=3)
 
     @patch.dict(os.environ, ENABLE)
-    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None, nozzle_pair=False, nozzle_seam=False, nozzle_support=False, plate_controls=None, model_adhesion=None, cross_brand=False, object_walls=None, object_infill=None, object_support=None, object_fuzzy=None, object_shells=None):
+    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None, nozzle_pair=False, nozzle_seam=False, nozzle_support=False, plate_controls=None, model_adhesion=None, cross_brand=False, object_walls=None, object_infill=None, object_support=None, object_fuzzy=None, object_shells=None, nozzle_seam_auto=False):
         with TemporaryDirectory(prefix="mv-cura-browser-media-") as media, override_settings(MEDIA_ROOT=media, MEDIA_URL="/media/"):
             User = get_user_model()
             owner = User.objects.create_superuser(username="live-cura-owner")
@@ -202,7 +205,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 from core.slicer_paint_assets import store_paint
                 from scripts.check_cura_brush_preview import _brush, _cantilever, _cube, _stl
 
-                triangles = _cantilever() if nozzle_support else _cube()
+                triangles = _cantilever() if nozzle_support or nozzle_seam_auto else _cube()
                 raw, name = _stl(triangles), "painted-cube.stl"
             adaptive = (plate_controls or {}).get("adaptive_layers") is True
             tree = (plate_controls or {}).get("support_structure") == "tree"
@@ -262,16 +265,19 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 for x in ((-45, 0, 45) if painted == 3 else (-45, 45))
             ]
             if nozzle is not None:
-                positions = POSES if cross_brand else ((-44, -25), (47, 31)) if nozzle_pair else ((78, 75),) if seam_position else ((10, 10),) if nozzle_support or plate_controls else ((38, -34),)
+                positions = POSES if cross_brand else ((-44, -25), (47, 31)) if nozzle_pair else ((78, 75),) if seam_position else ((10, 10),) if nozzle_support or nozzle_seam_auto or plate_controls else ((38, -34),)
                 parts = [dict(parts[i], x_mm=x, y_mm=y, rotation_deg=0) for i, (x, y) in enumerate(positions)]
             if other_mesh is not None:
                 parts = [dict(parts[0], **CANTILEVER_POSE), dict(parts[1], **PAIR_CUBE_POSE, asset_id=str(other_mesh.pk))]
             intent = {"plate_controls": plate_controls} if plate_controls is not None else {}
             if nozzle_seam:
+                from scripts.check_cura_nozzle_support_paint import SEAM_LEFT
+
+                mask = SEAM_LEFT if nozzle_seam_auto else {0: (4, 5, 10, 11), 1: (6, 7, 8, 9)}
                 parts[0]["paint_asset_id"] = str(store_paint(owner, asset.pk, {
-                    "seam_paint": _brush(triangles, {0: (4, 5, 10, 11), 1: (6, 7, 8, 9)}),
+                    "seam_paint": _brush(triangles, mask),
                 }).pk)
-                intent = {"brush": {"mode": "seam", "auto_supports": False}}
+                intent = {"brush": {"mode": "seam", "auto_supports": nozzle_seam_auto}}
                 if model_adhesion is not None:
                     intent["model_adhesion"] = model_adhesion
             if nozzle_support:
@@ -304,7 +310,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             self.assertEqual(media_path.status_code, 200)
             self.assertEqual(b"".join(media_path.streaming_content), raw)
             scenario = "mobile" if mobile else "desktop"
-            if support_adhesion:
+            if nozzle_seam_auto:
+                scenario += "-nozzle-seam-auto-support"
+            elif support_adhesion:
                 scenario += "-plate-support-adhesion"
             elif quality_speed:
                 scenario += "-plate-quality-speed"
@@ -371,7 +379,8 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         "archive": archive, "nozzle": nozzle, "recipe": recipe,
                         "printerLabel": "Artillery Sidewinder X1 · Artillery" if cross_brand else None,
                         "objectWalls": object_walls, "objectInfill": object_infill, "objectSupport": object_support, "objectFuzzy": object_fuzzy, "objectShells": object_shells,
-                        "plateControls": plate_controls or ({"adhesion": model_adhesion} if model_adhesion else None),
+                        "plateControls": plate_controls or ({"adhesion": model_adhesion,
+                            **({"auto_supports": True} if nozzle_seam_auto else {})} if model_adhesion else None),
                         "expectedStl": base64.b64encode(raw).decode("ascii"),
                         **({"companionStl": base64.b64encode(cube_raw).decode("ascii")} if other_mesh is not None else {}),
                         "sessionCookie": settings.SESSION_COOKIE_NAME,
@@ -477,13 +486,21 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         scope = "cura-offline-nozzle-seam-adhesion-job-v1" if model_adhesion else "cura-offline-nozzle-seam-job-v1"
                         self.assertEqual(job.settings["cura_offline"]["scope"], scope)
                         if model_adhesion:
-                            from scripts.check_cura_nozzle_seam_adhesion import verify_seam_adhesion
-
                             self.assertEqual(job.output_asset.metadata["cura_model_adhesion"], model_adhesion)
                             self.assertEqual(job.settings["cura_offline"]["model_adhesion"], model_adhesion)
-                            verify_seam_adhesion(downloaded, nozzle, model_adhesion)
-                        starts = _seam_starts(generated_preview(downloaded.decode()), (155.5, 83.5), minimum=40)
-                        self.assertGreaterEqual(starts["left"], 48)
+                        if nozzle_seam_auto:
+                            from scripts.check_cura_nozzle_support_paint import verify_support_paths
+
+                            self.assertEqual(persisted.settings["cura_offline"]["brush"], intent["brush"])
+                            witness = verify_support_paths(downloaded, nozzle, True, adhesion=model_adhesion)
+                            self.assertGreaterEqual(witness["seam_starts"]["left"], 54)
+                        else:
+                            if model_adhesion:
+                                from scripts.check_cura_nozzle_seam_adhesion import verify_seam_adhesion
+
+                                verify_seam_adhesion(downloaded, nozzle, model_adhesion)
+                            starts = _seam_starts(generated_preview(downloaded.decode()), (155.5, 83.5), minimum=40)
+                            self.assertGreaterEqual(starts["left"], 48)
                     if nozzle_support:
                         from scripts.check_cura_nozzle_support_paint import verify_support_paths
 
@@ -670,7 +687,8 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         from scripts.check_cura_cross_brand_nozzles import witness
                         self.assertIs(job.output_asset.metadata["cura_nozzle"]["plain_only"], True)
                         witness(downloaded, recipe["machine"], nozzle, len(parts))
-                    else:
+                    elif not nozzle_seam_auto:
+                        # The cantilever path has its own native support and seam witness above.
                         for part in parts:
                             _native_witness(downloaded, nozzle, (117.5 + part["x_mm"], 117.5 + part["y_mm"]),
                                             pair=nozzle_pair)
