@@ -1985,3 +1985,23 @@ both Normal and Tree. An open shelf is not a valid negative control for
 Tree: real bed-rooted branches can reach around it. Painted placement
 semantics and other signed profile families are not broadened by this
 change. No firmware or printer submission is qualified here.
+
+### Signed support-paint and cutter boundaries
+
+The isolated operator fixture `scripts/check_cura_support_cutter.py` compares spatial
+deposition on Cura 5.14.0 using the actual signed Ender-3 and Ender-3 V2 Neo profiles,
+Workbench-prepared support atlases and the existing native nonprinting cutter role:
+
+- With a manual enforcer on a cantilever, a disjoint stem cutter removes all model
+  deposition in the clipped cavity witness (over 434 mm of original extrusion path)
+  and preserves every painted support segment (1,666/1,667 respectively).
+- Moving the cutter to the painted edge of the Ender-3 cantilever still clears the
+  model deposition, but changes 25 support segments. This is not evidence that
+  overlapping cuts preserve the same painted support behaviour.
+- With automatic supports on and a painted blocker above the cantilever, the blocker
+  still leaves the original overhang free of support. The new stem cavity itself
+  receives 392 support segments on each profile. This is separate from manual paint
+  and cannot inherit its acceptance.
+
+The fixture records native behavior only. It does not change Workbench, preview or
+queue admission, and does not qualify any printer submission.

@@ -38,6 +38,7 @@ on:
       - 'scripts/check_cura_rounded_cutters.py'
       - 'scripts/check_cura_positive_modifier.py'
       - 'scripts/check_cura_brush_preview.py'
+      - 'scripts/check_cura_support_cutter.py'
       - 'scripts/check_cura_mixed_volumes.py'
       - 'slicer_worker/cura_placed_plate.py'
       - 'scripts/check_cura_firmware_evidence.py'
@@ -399,6 +400,16 @@ jobs:
           timeout 300s /tmp/mv-cura/profile-binding-venv/bin/python \
             scripts/check_cura_brush_preview.py --cross-brand --store /tmp/mv-cura/cura-versions \
             | tee /tmp/mv-cura/native-cura-cross-brand-brush.json
+      - name: Compare native painted support paths with and without a negative cutter
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_support_cutter.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-support-cutter.json
       - name: Verify native Cura colour brush routing on six signed printer profiles
         if: ${{ env.CURA_VERSION == '5.14.0' }}
         env:
@@ -864,6 +875,7 @@ jobs:
             /tmp/mv-cura/native-cura-rounded-cutters.json
             /tmp/mv-cura/native-cura-brush-preview.txt
             /tmp/mv-cura/native-cura-brush-worker.json
+            /tmp/mv-cura/native-cura-support-cutter.json
             /tmp/mv-cura/native-cura-cross-brand-brush.json
             /tmp/mv-cura/native-cura-layer-schedule.json
             /tmp/mv-cura/native-cura-colour-worker.json
