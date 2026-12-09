@@ -848,13 +848,34 @@ class CuraJobTests(TestCase):
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_combined_brushes_and_infill_reopen_in_private_library(self):
-        from core.slicer_preview import generated_preview
-        from scripts.check_cura_brush_preview import MACHINES, POSITION
-        from scripts.check_cura_positive_modifier import _inside_length
+        from scripts.check_cura_brush_preview import MACHINES
 
-        for machine in MACHINES:
-            recipe = dict(SELECTION, machine=machine)
+        self._assert_signed_combined_brush_infill(MACHINES)
+
+    @tag("signed_cura_kobra_brush_infill")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_kobra_combined_brushes_and_infill(self):
+        self._assert_signed_combined_brush_infill(("anycubic_kobra",))
+
+    def _assert_signed_combined_brush_infill(self, machines):
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_brush_preview import BRUSH_LAYER_HEIGHT_MM, POSITION
+        from scripts.check_cura_positive_modifier import VOLUME_WITNESS_SELECTIONS, _inside_length
+
+        for machine in machines:
+            quality, material = VOLUME_WITNESS_SELECTIONS[machine]
+            recipe = dict(SELECTION, machine=machine, quality=quality, material=material)
             with self.subTest(machine=machine), native_transport(recipe) as (receipt, plate, _):
+                layer_height = BRUSH_LAYER_HEIGHT_MM[machine]
+                if machine == "anycubic_kobra":
+                    self.assertTrue(plate.seam_infill_qualified)
+                    self.assertTrue(plate.support_infill_qualified)
+                    self.assertTrue(plate.seam_support_infill_qualified)
+                    self.assertFalse(plate.seam_cutters_qualified)
+                    self.assertFalse(plate.seam_cutters_infill_qualified)
+                    self.assertFalse(plate.rounded_seam_cutters_infill_qualified)
+                    self.assertFalse(plate.two_model_brush_qualified)
+                    self.assertEqual(plate.multi_model_brush_limit, 0)
                 cx, cy = plate.width / 2 + POSITION["x_mm"], plate.depth / 2 + POSITION["y_mm"]
                 witnesses = ((cx - 8, cy - 2.3, cx - 6, cy + 2.3),
                              (cx - 8, cy + 5, cx - 6, cy + 8))
@@ -891,7 +912,7 @@ class CuraJobTests(TestCase):
                                 starts.setdefault(row[4], row[0])
                             elif row[5].startswith("SUPPORT"):
                                 supports.append(tuple(row))
-                        self.assertGreater(len(starts), 85)
+                        self.assertGreater(len(starts), int(10.3 / layer_height))
                         correct = sum((x < cx - 8) == left for x in starts.values())
                         self.assertGreater(correct, .85 * len(starts))
                         shells = [preview["feature_counts"][key] for key in ("WALL-OUTER", "WALL-INNER", "SKIN")]
@@ -903,7 +924,7 @@ class CuraJobTests(TestCase):
                             if blocked:
                                 self.assertEqual(supports, [])
                             else:
-                                self.assertGreater(len(supports), 1000)
+                                self.assertGreater(len(supports), int(120 / layer_height))
                         else:
                             expected_supports, expected_shells, previous_infill = baseline[blocked]
                             self.assertEqual(sorted(supports), expected_supports)
@@ -1222,13 +1243,24 @@ class CuraJobTests(TestCase):
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_seam_and_infill_job_and_library_reopen(self):
+        from scripts.check_cura_brush_preview import MACHINES
+
+        self._assert_signed_seam_infill(MACHINES)
+
+    @tag("signed_cura_kobra_brush_infill")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_kobra_seam_and_infill(self):
+        self._assert_signed_seam_infill(("anycubic_kobra",))
+
+    def _assert_signed_seam_infill(self, machines):
         from core.slicer_preview import generated_preview
-        from scripts.check_cura_brush_preview import MACHINES, POSITION, _seam_starts
-        from scripts.check_cura_positive_modifier import _inside_length
+        from scripts.check_cura_brush_preview import BRUSH_LAYER_HEIGHT_MM, POSITION, _seam_starts
+        from scripts.check_cura_positive_modifier import VOLUME_WITNESS_SELECTIONS, _inside_length
 
         intent = {"mode": "seam", "auto_supports": False}
-        for machine in MACHINES:
-            recipe = dict(SELECTION, machine=machine)
+        for machine in machines:
+            quality, material = VOLUME_WITNESS_SELECTIONS[machine]
+            recipe = dict(SELECTION, machine=machine, quality=quality, material=material)
             with self.subTest(machine=machine), native_transport(recipe) as (receipt, plate, _output):
                 center = (plate.width / 2 + POSITION["x_mm"], plate.depth / 2 + POSITION["y_mm"])
                 observations = {}
@@ -1252,7 +1284,7 @@ class CuraJobTests(TestCase):
                     self.assertTrue(preview["complete"])
                     self.assertFalse(preview["sampled"])
                     self.assertFalse(preview["feature_counts"].get("SUPPORT"))
-                    starts = _seam_starts(preview, center)
+                    starts = _seam_starts(preview, center, int(7.3 / BRUSH_LAYER_HEIGHT_MM[machine]))
                     expected = "left" if left else "right"
                     self.assertGreater(starts[expected], .9 * starts.total())
                     targets = []
@@ -1263,7 +1295,7 @@ class CuraJobTests(TestCase):
                                            if path[5] == "FILL" and 2.2 <= path[4] <= 7.8))
                     walls = [preview["feature_counts"][kind] for kind in ("WALL-OUTER", "WALL-INNER", "SKIN")]
                     observations[label] = (targets, walls)
-                if machine == MACHINES[0]:
+                if machine == machines[0]:
                     # Exercise the genuine read-only fallback separately
                     # from the queued, persistent path.
                     count = FileAsset.objects.count()
@@ -1292,17 +1324,28 @@ class CuraJobTests(TestCase):
 
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_support_and_infill_preserve_enforcers_and_blockers(self):
+        from scripts.check_cura_brush_preview import MACHINES
+
+        self._assert_signed_support_infill(MACHINES)
+
+    @tag("signed_cura_kobra_brush_infill")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_kobra_support_and_infill(self):
+        self._assert_signed_support_infill(("anycubic_kobra",))
+
+    def _assert_signed_support_infill(self, machines):
         from core.slicer_paint_assets import store_paint
         from core.slicer_preview import generated_preview
-        from scripts.check_cura_brush_preview import MACHINES, POSITION, _brush, _cantilever, _stl
-        from scripts.check_cura_positive_modifier import _inside_length
+        from scripts.check_cura_brush_preview import BRUSH_LAYER_HEIGHT_MM, POSITION, _brush, _cantilever, _stl
+        from scripts.check_cura_positive_modifier import VOLUME_WITNESS_SELECTIONS, _inside_length
 
         triangles = _cantilever()
         self.raw = _stl(triangles)
         asset = self.make_asset(self.owner, "support-infill-cantilever.stl")
         item = {**self.item(asset, POSITION["x_mm"]), **POSITION}
-        for machine in MACHINES:
-            recipe = dict(SELECTION, machine=machine)
+        for machine in machines:
+            quality, material = VOLUME_WITNESS_SELECTIONS[machine]
+            recipe = dict(SELECTION, machine=machine, quality=quality, material=material)
             with self.subTest(machine=machine), native_transport(recipe) as (receipt, plate, _output):
                 cx, cy = plate.width / 2 + POSITION["x_mm"], plate.depth / 2 + POSITION["y_mm"]
                 witnesses = ((cx - 8, cy - 2.3, cx - 6, cy + 2.3),
@@ -1345,7 +1388,7 @@ class CuraJobTests(TestCase):
                                 if label == "blocker":
                                     self.assertFalse(supports)
                                 else:
-                                    self.assertGreater(len(supports), 1000)
+                                    self.assertGreater(len(supports), int(120 / BRUSH_LAYER_HEIGHT_MM[machine]))
                                 continue
                             self.assertEqual(output.metadata["cura_plate_volumes"][0]["settings"]["sparse_infill_density"],
                                              density)

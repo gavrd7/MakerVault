@@ -177,6 +177,14 @@ _BRUSH_NATIVE_PREVIEW = {
 }
 
 
+# New brush/infill witnesses certify each composition independently from
+# brush-only, multi-model, and cutters. All three cases currently
+# come from the signed single-tool Kobra with the official PLA process.
+_BRUSH_INFILL_NATIVE_PREVIEW = {
+    ("5.14.0", "anycubic_kobra"): (_CURA_514_SHA256, frozenset({"seam", "support", "seam+support"})),
+}
+
+
 _COLOUR_NATIVE_PREVIEW = {
     ("5.14.0", machine): _CURA_514_SHA256
     for machine in ("ultimaker_s3", "ultimaker_s5", "ultimaker_s7", "ultimaker_s8", "ultimaker3", "ultimaker3_extended")
@@ -273,8 +281,11 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
         runtime, receipt, _COLOUR_TOWER_NATIVE_PREVIEW.get((version, machine)),
     )
     colour_pair = colour_qualified and (version, machine) == ("5.14.0", "ultimaker_s5")
-    qualified_brush_infill = (brush_qualified and infill_qualified and version == "5.14.0"
-                              and machine in ("creality_ender3", "creality_ender3v2neo"))
+    ender_brush_infill = (brush_qualified and infill_qualified and version == "5.14.0"
+                          and machine in ("creality_ender3", "creality_ender3v2neo"))
+    appimage, modes = _BRUSH_INFILL_NATIVE_PREVIEW.get((version, machine), (None, ()))
+    if not (brush_qualified and infill_qualified and _matches_appimage(runtime, receipt, appimage)):
+        modes = ()
     seam_cutters = (brush_qualified and cutters_qualified and version == "5.14.0"
                     and machine in ("creality_ender3", "creality_ender3v2neo"))
     rounded_infill = cutters_qualified and infill_qualified and _matches_appimage(
@@ -283,7 +294,7 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
     rounded_seam = seam_cutters and _matches_appimage(
         runtime, receipt, _ROUNDED_SEAM_NATIVE_PREVIEW.get((version, machine)),
     )
-    rounded_seam_infill = rounded_seam and rounded_infill and qualified_brush_infill and _matches_appimage(
+    rounded_seam_infill = rounded_seam and rounded_infill and ender_brush_infill and _matches_appimage(
         runtime, receipt, _ROUNDED_SEAM_INFILL_NATIVE_PREVIEW.get((version, machine)),
     )
     return CuraPlate(width, depth, height, centre_origin, exclusions, tool_count,
@@ -291,15 +302,15 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
                      colour_qualified, colour_tower,
                      colour_qualified and version == "5.14.0" and machine == "ultimaker_s5",
                      rounded_cutters_infill_qualified=rounded_infill,
-                     seam_infill_qualified=qualified_brush_infill,
-                     support_infill_qualified=qualified_brush_infill,
-                     seam_support_infill_qualified=qualified_brush_infill,
+                     seam_infill_qualified=ender_brush_infill or "seam" in modes,
+                     support_infill_qualified=ender_brush_infill or "support" in modes,
+                     seam_support_infill_qualified=ender_brush_infill or "seam+support" in modes,
                      seam_cutters_qualified=seam_cutters,
                      rounded_seam_cutters_qualified=rounded_seam,
-                     seam_cutters_infill_qualified=qualified_brush_infill and cutters_qualified,
+                     seam_cutters_infill_qualified=ender_brush_infill and cutters_qualified,
                      rounded_seam_cutters_infill_qualified=rounded_seam_infill,
-                     two_model_brush_qualified=qualified_brush_infill,
-                     multi_model_brush_limit=MAX_PLATE_MODELS if qualified_brush_infill else 0,
+                     two_model_brush_qualified=ender_brush_infill,
+                     multi_model_brush_limit=MAX_PLATE_MODELS if ender_brush_infill else 0,
                      colour_pair_qualified=colour_pair,
                      colour_pair_tower_qualified=colour_pair and colour_tower,
                      colour_pair_support_qualified=colour_pair,

@@ -100,7 +100,7 @@ def _preview(machine, receipt, plate, triangles, *, mode=None, by_slot=None, aut
     return preview
 
 
-def _seam_starts(preview, center, minimum):
+def _seam_starts(preview, center, minimum=60):
     starts = {}
     for row in preview["segments"]:
         if row[5] == "WALL-OUTER":

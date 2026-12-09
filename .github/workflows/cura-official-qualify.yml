@@ -335,7 +335,7 @@ jobs:
           # slower hosted runner. Keep individual native deadlines unchanged.
           timeout --kill-after=15s 1800s "$py" -u backend/manage.py test \
             core.tests.test_slicer_cura_jobs --exclude-tag signed_cura_rounded_seam_infill \
-            --exclude-tag signed_cura_cross_brand_paint --verbosity 2 \
+            --exclude-tag signed_cura_cross_brand_paint --exclude-tag signed_cura_kobra_brush_infill --verbosity 2 \
             2>&1 | tee /tmp/mv-cura/native-cura-library-tests.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-library-tests.txt
       - name: Verify signed Cura rounded cutters, seam and infill in private jobs
@@ -355,7 +355,7 @@ jobs:
             2>&1 | tee /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
           grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
-      - name: Verify signed Cura cross-brand brush jobs and Library reopen
+      - name: Verify signed Cura cross-brand brush and Kobra infill jobs and Library reopen
         if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
         env:
           DJANGO_DEBUG: '1'
@@ -367,10 +367,11 @@ jobs:
           set -euo pipefail
           py=/tmp/mv-cura/profile-binding-venv/bin/python
           export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
-          timeout --kill-after=15s 300s "$py" -u backend/manage.py test \
-            core.tests.test_slicer_cura_jobs --tag signed_cura_cross_brand_paint --verbosity 2 \
+          timeout --kill-after=15s 600s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_cross_brand_paint \
+            --tag signed_cura_kobra_brush_infill --verbosity 2 \
             2>&1 | tee /tmp/mv-cura/native-cura-cross-brand-brush-jobs.txt
-          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-cross-brand-brush-jobs.txt
+          grep -q '^Ran 4 tests ' /tmp/mv-cura/native-cura-cross-brand-brush-jobs.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-cross-brand-brush-jobs.txt
       - name: Verify authenticated signed Cura artwork and procedural fallback
         if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}

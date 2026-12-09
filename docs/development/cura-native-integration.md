@@ -1257,7 +1257,24 @@ recipes rather than requiring the Ender layer count on every printer.
 Owner-bound SliceJobs save and reopen the same paint recipe and native
 preview in the private Library.
 
-This does not qualify additional material or nozzle variants, painting
-with modifiers, or multi-model brushes on those printers. K1 Max is a
+This standalone evidence does not qualify additional material or nozzle
+variants, painting with modifiers, or multi-model brushes on those printers. K1 Max is a
 separate signed machine and not a substitute for K1 or K2. No printer
 transfer or starting is enabled by this evidence.
+
+#### Kobra single-model painting with regional infill
+
+A separate composition witness extends the signed Cura 5.14.0 Anycubic
+Kobra to one regional box infill modifier with seam paint, support
+paint or both together. The native queue fixtures use the official
+0.20 mm Kobra PLA process and generic PLA material. The painted cube
+changes exterior seam sides at the same density. The cantilever checks
+manual support, automatic support and a blocker on the actual overhang.
+The compared 0% and 80% cases change infill inside the region without
+changing adjacent infill or matching support paths. The owner can reopen
+the native output and exact edit intent in the private Library.
+
+This is independent of cutter/paint and multi-model brush capabilities.
+It is not evidence for those combinations, other Kobra models or printer
+submission. A250 and K1 Max retain their standalone paint and volume
+capabilities until this composition is verified on those exact profiles.
