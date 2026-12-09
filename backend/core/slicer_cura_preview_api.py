@@ -489,6 +489,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
         if brush is not None:
             validate_nozzle_brush_intent({"mode": brush[2], "auto_supports": brush[3]}, len(raw))
         preview_nozzle_provenance(selection, expected_nozzle)
+        if expected_nozzle.get("plain_only") and (brush is not None or plate_controls is not None or model_adhesion is not None):
+            raise ValueError("This signed Cura nozzle qualifies for plain slicing with default native adhesion.")
     elif expected_nozzle is not None:
         raise ValueError("Missing signed Cura nozzle recipe.")
     if plate_controls is not None:
@@ -826,7 +828,10 @@ def cura_slice_preview(request):
                 if nozzle:
                     if receipt != values["source_receipt"]:
                         raise ValueError("The signed Cura source changed. Choose the version and profiles again.")
-                    modifiers["expected_nozzle"] = _approved_nozzle(selection, receipt)
+                    approved = _approved_nozzle(selection, receipt)
+                    if approved.get("plain_only") and {"brush", "plate_controls", "model_adhesion"}.intersection(values):
+                        raise ValueError("This signed Cura nozzle qualifies for plain slicing with default native adhesion.")
+                    modifiers["expected_nozzle"] = approved
                     if "plate_controls" in values:
                         modifiers["plate_controls"] = validate_nozzle_plate_controls(
                             values["plate_controls"], len(values["plate_objects"]),

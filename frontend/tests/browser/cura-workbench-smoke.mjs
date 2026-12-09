@@ -47,7 +47,7 @@ const gcodeReport = {cura_offline: true, preview: sample, analysis: {slicer_prev
 const engine = {key: "cura", label: "UltiMaker Cura", available: false};
 const approved = {version, status: "baseline_qualified", candidate_only: true, source_receipt_sha256: receipt};
 
-async function workbenchFlow(page, origin, live = false, batch = false, archive = false, selectedNozzle = null, recipe = selection, plateControls = null) {
+async function workbenchFlow(page, origin, live = false, batch = false, archive = false, selectedNozzle = null, recipe = selection, plateControls = null, printerLabel = null) {
   await page.goto(origin + "/tests/browser/cura-workbench.html");
   await page.getByText(/Cura plate loaded/).waitFor();
   assert.equal(await page.getByRole("button", {name: "Slice", exact: true}).isDisabled(), true);
@@ -64,8 +64,8 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
       if (live) await page.getByLabel("Search official resources").fill(query);
       await page.getByRole("button", {name: "Search candidates"}).click();
     };
-    await search(machine);
-    await page.getByRole("button", {name: live ? "Creality Ender-3 / Ender-3 v2 · Creality3D" : "Ender-3 · Creality"}).click();
+    await search(recipe.machine);
+    await page.getByRole("button", {name: printerLabel || (live ? "Creality Ender-3 / Ender-3 v2 · Creality3D" : "Ender-3 · Creality")}).click();
     await page.getByLabel("Profile category").selectOption("instances");
     await search(recipe.quality);
     const pick = (resource, name) => (live
@@ -365,7 +365,7 @@ async function exerciseLive(browser, origin, mobile) {
       return route.continue();
     });
     try {
-      await workbenchFlow(page, origin, true, live.batch, live.archive, live.nozzle ?? null, live.recipe || selection, live.plateControls);
+      await workbenchFlow(page, origin, true, live.batch, live.archive, live.nozzle ?? null, live.recipe || selection, live.plateControls, live.printerLabel);
     } catch (error) {
       console.error("Live Workbench alerts:", await page.getByRole("alert").allTextContents());
       console.error("Rejected API requests:", rejected);

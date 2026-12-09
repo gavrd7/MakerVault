@@ -192,6 +192,8 @@ def create_cura_draft(user, data):
                     raise ValueError("Signed Cura model adhesion with painting currently requires seam-only paint.")
                 model_adhesion = validate_nozzle_seam_adhesion(data["model_adhesion"])
         nozzle = _approved_nozzle(selection, receipt)
+        if nozzle.get("plain_only") and (painted or controls is not None):
+            raise ValueError("This signed Cura nozzle qualifies for plain slicing with default native adhesion.")
     colour = painted and dual
     assign_tools = dual and not colour
     if edited and dual:
@@ -386,6 +388,8 @@ def validate_cura_job(job):
             elif _NOZZLE_BRUSH_JOB_SCOPES[private["brush"]["mode"]] != private["scope"]:
                 raise ValueError("The saved Cura nozzle brush mode changed; create a new slice.")
         nozzle = preview_nozzle_provenance(selection, private["nozzle"])
+        if nozzle.get("plain_only") and (nozzle_painted or nozzle_controls):
+            raise ValueError("The saved Cura nozzle does not qualify for advanced plate edits.")
         diameter = Decimal(str(nozzle["diameter_mm"]))
         if (job.process_preset != selection["quality"][:200]
                 or job.filament_preset != selection["material"][:200]):

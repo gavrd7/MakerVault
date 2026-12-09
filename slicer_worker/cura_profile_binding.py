@@ -58,8 +58,26 @@ _NOZZLE_WITNESS = {
 }
 
 
-def qualified_cura_nozzle_selectors(version, machine, quality_path, material_path):
+# Witness cohorts identify the tested machine and material/process stack.
+# For these cohorts the exact variant/tool-quality pairs are joined using
+# signed metadata, not constructed from a manufacturer name or a diameter.
+_PLAIN_NOZZLE_WITNESSES = {
+    ("5.14.0", "artillery_sidewinder_x1", "quality/artillery/artillery_global_standard.inst.cfg"): (.4, .6),
+    ("5.14.0", "sovol_sv06", "quality/sovol/sovol_planetary_global_standard.inst.cfg"): (.4, .6),
+}
+_GENERIC_PLA_175 = "materials/generic_pla_175.xml.fdm_material"
+
+
+def _plain_nozzle_diameters(version, machine, quality_path, material_path):
+    return _PLAIN_NOZZLE_WITNESSES.get((version, machine, quality_path), ()) if material_path == _GENERIC_PLA_175 else ()
+
+
+def qualified_cura_nozzle_selectors(version, machine, quality_path, material_path, *, runtime=None):
     """Enumerate only recipes with measured native evidence; caller must still bind signed bytes."""
+    if runtime is not None and _plain_nozzle_diameters(version, machine, quality_path, material_path):
+        resources = Path(runtime) / "resources"
+        index = read_cura_resource_manifest(runtime, version)
+        return _plain_nozzle_selectors(resources, index, version, machine, quality_path, material_path)
     return tuple(
         (variant, tool_quality)
         for (release, printer, _), (variant, quality, tool_quality, material) in _NOZZLE_WITNESS.items()
@@ -373,12 +391,122 @@ def _nozzle_support_settings(definitions, train, quality, diameter):
     return result
 
 
+_LINE_ONLY_DISTANCE = (
+    "0 if infill_sparse_density == 0 else (infill_line_width * 100) / infill_sparse_density * "
+    "(2 if infill_pattern == 'grid' else (3 if infill_pattern == 'triangles' or infill_pattern == 'trihexagon' or "
+    "infill_pattern == 'cubic' or infill_pattern == 'cubicsubdiv' else (2 if infill_pattern == 'tetrahedral' or "
+    "infill_pattern == 'quarter_cubic' else (1 if infill_pattern == 'cross' or infill_pattern == 'cross_3d' else 1))))"
+)
+_WALL_COUNT_EXPRESSION = (
+    "1 if magic_spiralize else max(1, round((wall_thickness - wall_line_width_0) / "
+    "wall_line_width_x) + 1) if wall_thickness != 0 else 0"
+)
+
+
+def _plain_nozzle_selectors(resources, index, version, machine, quality_path, material_path):
+    diameters = _plain_nozzle_diameters(version, machine, quality_path, material_path)
+    if not diameters:
+        return ()
+    quality = parse_instance(_read_signed(resources, index, quality_path, 256 * 1024))
+    # The signed Cura distribution groups quality and variant definitions
+    # for these families in corresponding resource directories. Use that
+    # boundary to bound IO, then require exact content relationships.
+    namespace = quality_path.split("/")[1]
+    prefixes = f"variants/{namespace}/", f"quality/{namespace}/"
+    variants, tool_qualities = {}, {}
+    paths = sorted(path for path in index if path.startswith(prefixes) and path.endswith(".inst.cfg"))
+    if len(paths) > 1500:
+        raise WorkerError("The Cura nozzle catalogue exceeds its resource budget.")
+    for path in paths:
+        item = parse_instance(_read_signed(resources, index, path, 256 * 1024))
+        meta = item["metadata"]
+        if (path.startswith(prefixes[0]) and item["type"] == "variant" and item["definition"] == machine
+                and meta.get("hardware_type") == "nozzle" and set(item["values"]) == {"machine_nozzle_size"}):
+            diameter = _profile_number(_literal(item["values"]["machine_nozzle_size"], "float"), .1, 2)
+            if diameter in diameters:
+                variants.setdefault(item["name"], []).append((path, diameter))
+        elif (path.startswith(prefixes[1]) and item["type"] == "quality" and item["definition"] == quality["definition"]
+              and meta.get("quality_type") == quality["metadata"].get("quality_type")
+              and meta.get("material") == "generic_pla" and meta.get("variant") and not item["values"]):
+            tool_qualities.setdefault(meta["variant"], []).append(path)
+    pairs, used = [], set()
+    for name, choices in variants.items():
+        quals = tool_qualities.get(name, [])
+        if len(choices) == len(quals) == 1:
+            variant, diameter = choices[0]
+            if diameter in used:
+                raise WorkerError("Ambiguous Cura tool profiles for the same nozzle diameter.")
+            used.add(diameter)
+            pairs.append((variant, quals[0]))
+    return tuple(pairs)
+
+
+def _plain_nozzle_settings(definitions, train, quality, diameter):
+    values = quality["values"]
+    shells = _effective_properties(definitions, train, _SHELL_WIDTH_ALIASES)
+    line = shells.pop("line_width")
+    derived_aliases = {k: v for k, v in _SHELL_WIDTH_ALIASES.items() if k != "line_width"}
+    if shells != derived_aliases or line not in ("machine_nozzle_size", "machine_nozzle_size * 1.1"):
+        raise WorkerError("The signed Cura nozzle has unqualified path-width expressions.")
+    width = round(diameter * (1.1 if line.endswith("* 1.1") else 1), 8)
+    surface = _effective_properties(definitions, train, (*_NOZZLE_SURFACE_ALIASES, "infill_sparse_density"))
+    density = _profile_number(_literal(surface.pop("infill_sparse_density"), "float"), 1, 100)
+    if surface == _NOZZLE_SURFACE_ALIASES:
+        pattern = "lines" if density > 50 else "cubic"
+    elif surface == {**_NOZZLE_SURFACE_ALIASES, "infill_pattern": "'lines'", "infill_line_distance": _LINE_ONLY_DISTANCE}:
+        pattern = "lines"
+    else:
+        raise WorkerError("The selected Cura nozzle has unqualified skin or infill settings.")
+    adhesion = _effective_properties(definitions, train, _NOZZLE_ADHESION_GRAPH)
+    factor = _profile_number(adhesion.pop("initial_layer_line_width_factor"), 80, 200)
+    gap = _profile_number(adhesion.pop("skirt_gap"), 0, 25)
+    tracks = adhesion.pop("skirt_line_count")
+    style = adhesion.pop("adhesion_type")
+    varied = {"initial_layer_line_width_factor", "skirt_gap", "skirt_line_count", "adhesion_type"}
+    if (adhesion != {k: v for k, v in _NOZZLE_ADHESION_GRAPH.items() if k not in varied}
+            or style not in ("'skirt'", "'none' if support_enable else 'skirt'")
+            or type(tracks) is not int or not 1 <= tracks <= 12):
+        raise WorkerError("The signed Cura nozzle has unqualified native skirt settings.")
+    if (not values.keys().isdisjoint((*_SHELL_WIDTH_ALIASES, *_NOZZLE_SURFACE_ALIASES, *_NOZZLE_ADHESION_GRAPH,
+                                    "infill_sparse_density", "machine_nozzle_size", "top_layers", "bottom_layers",
+                                    "wall_line_count", "support_enable"))
+            or values.get("wall_thickness") not in ("=line_width*2", "=line_width*3")
+            or values.get("top_bottom_thickness") not in ("=layer_height_0+layer_height*3", "=layer_height_0+layer_height*4")):
+        raise WorkerError("The selected Cura quality needs unqualified wall or surface precedence.")
+    closing = _effective_properties(definitions, train, ("wall_line_count", "top_layers", "bottom_layers",
+                                                        "top_thickness", "bottom_thickness"))
+    if (closing != {"wall_line_count": _WALL_COUNT_EXPRESSION,
+                    "top_layers": "math.ceil(round(top_thickness / resolveOrValue('layer_height'), 4))",
+                    "bottom_layers": "math.ceil(round(bottom_thickness / resolveOrValue('layer_height'), 4))",
+                    "top_thickness": "top_bottom_thickness", "bottom_thickness": "top_bottom_thickness"}):
+        raise WorkerError("The selected Cura stack has unqualified native wall or surface formulas.")
+    layer = _profile_number(_literal(values.get("layer_height"), "float"), .04, .8)
+    first = _profile_number(_literal(values.get("layer_height_0"), "float"), .04, 1)
+    multiplier = int(values["top_bottom_thickness"][-1])
+    layers = math.ceil(round((first + layer * multiplier) / layer, 4))
+    return (
+        {"adhesion_type": "skirt", "support_enable": False, "wall_line_count": int(values["wall_thickness"][-1]),
+         "top_layers": layers, "bottom_layers": layers},
+        {"machine_nozzle_size": diameter, **dict.fromkeys(_SHELL_WIDTH_LEAVES, width),
+         "skin_line_width": width, "infill_line_width": width, "infill_sparse_thickness": layer,
+         "infill_pattern": pattern, "infill_sparse_density": density,
+         "infill_line_distance": width * 100 / density * (1 if pattern == "lines" else 3),
+         "skirt_brim_line_width": width, "initial_layer_line_width_factor": factor, "skirt_line_count": tracks,
+         "skirt_gap": gap, "skirt_height": 3 if gap > 0 else 1,
+         "skirt_brim_minimal_length": adhesion["skirt_brim_minimal_length"]},
+    )
+
+
 def _bind_nozzle_witness(resources, index, version, machine_id, trains, definitions,
                          quality_path, quality, material_paths, variant_path, variant_quality_path):
     expected = _NOZZLE_WITNESS.get((version, machine_id, variant_path)) if isinstance(variant_path, str) else None
     selected = (variant_path, quality_path, variant_quality_path,
                 material_paths.get(0) if isinstance(material_paths, dict) else None)
-    if expected is None or selected != expected or set(trains) != {"0"}:
+    material = selected[-1]
+    plain = _plain_nozzle_diameters(version, machine_id, quality_path, material)
+    if (set(trains) != {"0"} or (selected != expected and
+            (not plain or (variant_path, variant_quality_path) not in
+             _plain_nozzle_selectors(resources, index, version, machine_id, quality_path, material)))):
         raise WorkerError("This Cura nozzle, material and process combination is not qualified.")
     variant = parse_instance(_read_signed(resources, index, variant_path, 256 * 1024))
     tool_quality = parse_instance(_read_signed(resources, index, variant_quality_path, 256 * 1024))
@@ -394,17 +522,22 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
         raise WorkerError("The signed Cura nozzle or quality needs unsupported setting precedence.")
     diameter = _profile_number(_literal(variant["values"]["machine_nozzle_size"], "float"), .1, 2)
     train = _lineage(resources, index, trains["0"], train=True)
+    provenance = {"resource": variant_path, "sha256": index[variant_path], "diameter_mm": diameter,
+                  "tool_quality_resource": variant_quality_path, "tool_quality_sha256": index[variant_quality_path]}
+    if plain:
+        settings, nozzle = _plain_nozzle_settings(definitions, train, quality, diameter)
+        return settings, nozzle, {**provenance, "plain_only": True}
     expressions = _effective_properties(definitions, train, _SHELL_WIDTH_ALIASES)
     if (expressions != _SHELL_WIDTH_ALIASES
             or not quality["values"].keys().isdisjoint((*_SHELL_WIDTH_ALIASES, "machine_nozzle_size"))):
         raise WorkerError("The selected Cura nozzle needs unqualified shell width expressions.")
     return (
+        {"adhesion_type": "skirt"},
         {"machine_nozzle_size": diameter, **dict.fromkeys(_SHELL_WIDTH_LEAVES, diameter),
          **_nozzle_surface_settings(definitions, train, quality, diameter),
          **_nozzle_adhesion_settings(definitions, train, quality, diameter),
          **_nozzle_support_settings(definitions, train, quality, diameter)},
-        {"resource": variant_path, "sha256": index[variant_path], "diameter_mm": diameter,
-         "tool_quality_resource": variant_quality_path, "tool_quality_sha256": index[variant_quality_path]},
+        provenance,
     )
 
 
@@ -495,15 +628,16 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
         sources["materials"][tool] = {"resource": material_path, "sha256": index[material_path],
                                        "exact_machine_match": material.exact_machine_match}
     if variant_path is not None or variant_quality_path is not None:
-        nozzle_settings, nozzle_source = _bind_nozzle_witness(
+        global_settings, nozzle_settings, nozzle_source = _bind_nozzle_witness(
             resources, index, version, machine_id, trains, definitions, quality_path, quality,
             material_paths, variant_path, variant_quality_path,
         )
         tools[0].update(nozzle_settings)
         sources["nozzle"] = nozzle_source
-        sources["quality"]["not_mapped"].remove("support_interface_height")
-        # The signed Ender-3 expression chooses skirt, not the CLI fallback brim.
-        settings["adhesion_type"] = "skirt"
+        resolved_quality = ({"top_bottom_thickness", "wall_thickness"} if nozzle_source.get("plain_only") else
+                            {"support_interface_height"})
+        sources["quality"]["not_mapped"] = sorted(set(sources["quality"]["not_mapped"]) - resolved_quality)
+        settings.update(global_settings)
     if len(beds) > 1:
         raise WorkerError("Selected Cura materials disagree on the one shared bed temperature.")
     if beds:

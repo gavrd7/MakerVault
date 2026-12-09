@@ -109,6 +109,9 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             preserve_placement=_placed_models is not None,
             **({"variant_path": variant_path, "variant_quality_path": variant_quality_path} if nozzle_witness else {}),
         )
+    plain_nozzle = bool(nozzle_witness and profile_binding.sources["nozzle"].get("plain_only"))
+    if plain_nozzle and (adhesion is not None or supports is not None or _prepared_nozzle_brush is not None):
+        raise WorkerError("This signed Cura nozzle qualifies only for plain plates with default native adhesion.")
     if layer_height is None:
         layer_height = profile_binding.settings.get("layer_height") if profile_binding else None
         if layer_height is None and quality_path is not None:
@@ -385,7 +388,10 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         from .cura_toolpath_audit import audit_cura_prepared_nozzle
 
         evidence["nozzle_model_wall_moves"] = audit_cura_prepared_nozzle(
-            Path(scratch_root) / "output.gcode", plate, profile_binding.tools[0]["skirt_brim_line_width"], bounds,
+            Path(scratch_root) / "output.gcode", plate,
+            profile_binding.tools[0]["skirt_brim_line_width"] * (
+                profile_binding.tools[0]["initial_layer_line_width_factor"] / 100 if plain_nozzle else 1
+            ), bounds,
             **({"adhesion": adhesion, "supports": supports}
                if _nozzle_plate_controls is not None or _nozzle_seam_adhesion is not None else {}),
         )

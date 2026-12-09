@@ -18,7 +18,8 @@ export function curaNozzleFields(recipe) {
 export function sameCuraNozzle(a, b) {
   return !!a && !!b && Number.isFinite(a.diameter_mm) &&
     SHA.test(a.sha256 || "") && SHA.test(a.tool_quality_sha256 || "") &&
-    SOURCE_KEYS.every(key => a[key] === b[key]);
+    SOURCE_KEYS.every(key => a[key] === b[key]) && a.plain_only === b.plain_only &&
+    (a.plain_only === undefined || a.plain_only === true);
 }
 
 export function curaNozzleRequest(recipe, sourceReceipt) {

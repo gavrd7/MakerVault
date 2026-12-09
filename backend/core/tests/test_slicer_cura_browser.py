@@ -95,6 +95,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
     def test_desktop_signed_nozzle_seam_adhesion(self):
         self.round_trip(mobile=False, nozzle=.4, nozzle_seam=True, model_adhesion="brim")
 
+    def test_desktop_artillery_signed_nozzle(self):
+        self.round_trip(mobile=False, nozzle=.6, nozzle_pair=True, cross_brand=True)
+
     def test_desktop_batch(self):
         self.round_trip(mobile=False, batch=True)
 
@@ -111,12 +114,12 @@ class CuraLiveBrowserTests(LiveServerTestCase):
         self.round_trip(mobile=False, painted=3)
 
     @patch.dict(os.environ, ENABLE)
-    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None, nozzle_pair=False, nozzle_seam=False, nozzle_support=False, plate_controls=None, model_adhesion=None):
+    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None, nozzle_pair=False, nozzle_seam=False, nozzle_support=False, plate_controls=None, model_adhesion=None, cross_brand=False):
         with TemporaryDirectory(prefix="mv-cura-browser-media-") as media, override_settings(MEDIA_ROOT=media, MEDIA_URL="/media/"):
             User = get_user_model()
             owner = User.objects.create_superuser(username="live-cura-owner")
             other = User.objects.create_superuser(username="other-live-cura-owner")
-            printer = Printer.objects.create(owner=owner, name="Live test printer", model="Ender-3")
+            printer = Printer.objects.create(owner=owner, name="Live test printer", model="Artillery Sidewinder X1" if cross_brand else "Ender-3")
             raw = (ROOT / "slicer_worker/fixtures/tetrahedron.stl").read_bytes()
             name = "tetrahedron.stl"
             recipe = SELECTION
@@ -129,6 +132,13 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
                               variant_path=variant, variant_quality_path=tool_quality)
                 raw, name = _cube_fixture(), "nozzle-cube.stl"
+            if cross_brand:
+                from scripts.check_cura_cross_brand_nozzles import POSES, PROFILES
+
+                machine = "artillery_sidewinder_x1"
+                recipe = dict(recipe, machine=machine, quality=PROFILES[machine][0],
+                              variant_path="variants/artillery/artillery_sidewinder_x1_0.6.inst.cfg",
+                              variant_quality_path="quality/artillery/PLA/artillery_0.6_PLA_standard.inst.cfg")
             if painted or nozzle_seam or nozzle_support:
                 from core.slicer_paint_assets import store_paint
                 from scripts.check_cura_brush_preview import _brush, _cantilever, _cube, _stl
@@ -154,7 +164,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 for x in ((-45, 0, 45) if painted == 3 else (-45, 45))
             ]
             if nozzle is not None:
-                positions = ((-44, -25), (47, 31)) if nozzle_pair else ((10, 10),) if nozzle_support or plate_controls else ((38, -34),)
+                positions = POSES if cross_brand else ((-44, -25), (47, 31)) if nozzle_pair else ((10, 10),) if nozzle_support or plate_controls else ((38, -34),)
                 parts = [dict(parts[i], x_mm=x, y_mm=y, rotation_deg=0) for i, (x, y) in enumerate(positions)]
             if other_mesh is not None:
                 parts = [dict(parts[0], **CANTILEVER_POSE), dict(parts[1], **PAIR_CUBE_POSE, asset_id=str(other_mesh.pk))]
@@ -195,7 +205,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             self.assertEqual(b"".join(media_path.streaming_content), raw)
             scenario = "mobile" if mobile else "desktop"
             if nozzle is not None:
-                scenario += "-nozzle-seam-adhesion" if model_adhesion else "-nozzle-combined" if nozzle_support == "seam+support" else (
+                scenario += "-artillery-nozzle" if cross_brand else "-nozzle-seam-adhesion" if model_adhesion else "-nozzle-combined" if nozzle_support == "seam+support" else (
                     "-nozzle-support" if nozzle_support else "-nozzle-pair-controls" if nozzle_pair and plate_controls
                     else "-nozzle-controls" if plate_controls else "-nozzle"
                 )
@@ -235,6 +245,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                     status, log = run_browser({
                         "origin": self.live_server_url, "draftId": draft, "mobile": mobile, "batch": batch,
                         "archive": archive, "nozzle": nozzle, "recipe": recipe,
+                        "printerLabel": "Artillery Sidewinder X1 · Artillery" if cross_brand else None,
                         "plateControls": plate_controls or ({"adhesion": model_adhesion} if model_adhesion else None),
                         "expectedStl": base64.b64encode(raw).decode("ascii"),
                         **({"companionStl": base64.b64encode(cube_raw).decode("ascii")} if other_mesh is not None else {}),
@@ -354,6 +365,10 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         self.assertEqual(job.output_asset.metadata["cura_plate_controls"], plate_controls)
                         verify = verify_pair_paths if nozzle_pair else verify_paths
                         verify(downloaded, nozzle, plate_controls["adhesion"], plate_controls["auto_supports"])
+                    elif cross_brand:
+                        from scripts.check_cura_cross_brand_nozzles import witness
+                        self.assertIs(job.output_asset.metadata["cura_nozzle"]["plain_only"], True)
+                        witness(downloaded, recipe["machine"], nozzle, len(parts))
                     else:
                         for part in parts:
                             _native_witness(downloaded, nozzle, (117.5 + part["x_mm"], 117.5 + part["y_mm"]),

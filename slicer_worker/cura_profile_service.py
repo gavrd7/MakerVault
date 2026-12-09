@@ -130,7 +130,8 @@ def _read_installed_nozzle_recipes(root, payload):
 
         if not listing:
             return {**result, "nozzle": bind(recipe["variant_path"], recipe["variant_quality_path"])}
-        selectors = qualified_cura_nozzle_selectors(version, recipe["machine"], recipe["quality"], recipe["material"])
+        selectors = qualified_cura_nozzle_selectors(version, recipe["machine"], recipe["quality"], recipe["material"],
+                                                   runtime=runtime)
         if len(selectors) > MAX_NOZZLE_OPTIONS:
             raise WorkerError("Too many qualified Cura nozzle options.")
         options = [{"variant_path": variant, "variant_quality_path": tool_quality,

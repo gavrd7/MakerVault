@@ -805,6 +805,54 @@ class CuraJobTests(TestCase):
             print(f"Signed Cura nozzle {width:g} seam-painted private output reopened: {dict(starts)}")
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
+    @tag("signed_cura_cross_brand_nozzles")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_cross_brand_nozzle_discovery_preview_and_private_library(self):
+        from scripts.check_cura_cross_brand_nozzles import POSES, PROFILES, witness
+        from scripts.check_cura_nozzle_variant import MATERIAL, _cube_fixture
+
+        self.raw = _cube_fixture()
+        cube = self.make_asset(self.owner, "cross-brand-nozzle-cube.stl")
+        parts = [dict(self.item(cube, x), y_mm=y) for x, y in POSES]
+        completed = []
+        for machine, (quality, *_expected) in PROFILES.items():
+            recipe = dict(SELECTION, machine=machine, quality=quality, material=MATERIAL)
+            with native_transport(recipe) as (receipt, _plate, output):
+                source = dict(recipe, source_receipt=receipt)
+                options = self.client.post("/api/printing/slicer/cura-preview/nozzles/", source,
+                                           content_type="application/json")
+                self.assertEqual(options.status_code, 200, options.content[:400])
+                choices = options.json()["nozzle_options"]
+                self.assertEqual([choice["nozzle"]["diameter_mm"] for choice in choices], [.4, .6])
+                for choice in choices:
+                    provenance = choice["nozzle"]
+                    self.assertTrue(provenance["plain_only"])
+                    width = provenance["diameter_mm"]
+                    chosen = dict(recipe, variant_path=choice["variant_path"], variant_quality_path=choice["variant_quality_path"])
+                    rows = parts if width == .6 else parts[:1]
+                    data = dict(chosen, source_receipt=receipt, plate_objects=rows)
+                    result = self.client.post("/api/printing/slicer/cura-preview/", data, content_type="application/json")
+                    self.assertEqual(result.status_code, 200, result.content[:450])
+                    self.assertEqual(result.json()["preview"]["cura_nozzle"], provenance)
+                    witness(output[-1], machine, width, len(rows))
+                    unsupported = dict(data, plate_controls={"adhesion": "brim", "auto_supports": False})
+                    response = self.client.post("/api/printing/slicer/cura-preview/", unsupported, content_type="application/json")
+                    self.assertEqual(response.status_code, 422, response.content)
+                    response = self.client.post(JOBS, self.payload(cura_selection=chosen, source_receipt=receipt,
+                        plate_objects=rows, plate_controls=unsupported["plate_controls"]), content_type="application/json")
+                    self.assertEqual(response.status_code, 400, response.content)
+                    job = self.create_and_start(cura_selection=chosen, source_receipt=receipt, plate_objects=rows)
+                    self.assertEqual(process_queued_job(job)["status"], "completed")
+                    completed.append((job, machine, width, provenance, output[-1], len(rows)))
+        for job, machine, width, provenance, raw, count in completed:
+            asset = self.assert_library_roundtrip(job)
+            self.assertEqual(asset.metadata["cura_nozzle"], provenance)
+            self.assertEqual(asset.metadata["cura_native_gcode_sha256"], hashlib.sha256(raw).hexdigest())
+            with asset.file.storage.open(asset.file.name, "rb") as native:
+                report = witness(native.read(), machine, width, count)
+            print(f"Signed {machine} {width:g} mm reopened: {report['models']}")
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
     @tag("signed_cura_nozzle_jobs")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_nozzle_options_and_transient_preview_share_the_same_installed_recipe(self):

@@ -35,7 +35,7 @@ def _require(condition, failure):
         raise ValueError(failure)
 
 
-def _surface_paths(gcode_path, width, infill_spacing, *, region=None):
+def _surface_paths(gcode_path, width, infill_spacing, *, region=None, last_regular_fill_z=None):
     """Infer path widths from positive-E XY runs and measure parallel tracks."""
     features = (b"SKIN", b"FILL")
     filament_area = math.pi * (1.75 / 2) ** 2
@@ -47,7 +47,8 @@ def _surface_paths(gcode_path, width, infill_spacing, *, region=None):
         length = math.hypot(dx, dy)
         # Skip the first-layer flow policy and short connectors. Keep each
         # direction and layer separate so phases cannot look like tiny gaps.
-        if feature not in features or length < 4 or z < .6:
+        if (feature not in features or length < 4 or z < .6
+                or (feature == b"FILL" and last_regular_fill_z is not None and z > last_regular_fill_z)):
             return
         if region is not None and not all(region[0] <= x <= region[2] and region[1] <= y <= region[3]
                                          for x, y in (start, end)):

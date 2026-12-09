@@ -1332,9 +1332,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         curaRecipe.material === curaRecipe.material_2 &&
         (!curaTower?.enabled || curaRecipe.bed.colour_support_tower))));
 
-    const nozzleBrush = curaQueuedBrush;
+    const nozzleBrush = curaQueuedBrush && curaRecipe?.nozzle?.plain_only !== true;
     const nozzleSupport = nozzleBrush && activeCuraSingleBrushes.includes("support");
-    const plainNozzleControls = !!curaRecipe?.nozzle && plateObjects.length > 0 &&
+    const plainNozzleControls = !!curaRecipe?.nozzle && !curaRecipe.nozzle.plain_only && plateObjects.length > 0 &&
       plateObjects.length <= MAX_CURA_NOZZLE_MODELS && !curaVolumes.length && !curaTower?.enabled &&
       !activeCuraSingleBrushes.length && plateObjects.every(item => !item.paint_asset_id &&
         !otherCuraAnnotations.some(key => hasCuraAnnotation(item, key)));
@@ -1370,7 +1370,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     const {curaVolumesFitScope, curaNegativeVolumes: negativeVolumes, curaInfillVolume: infillVolume,
       curaBrushInfill, curaSeamCutters, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked, plateControls, modelAdhesion} = curaPlateAdmission(plateObjects, volumes, curaTower, plate.id);
     if (nozzleBlocked) {
-      throw new Error("This signed Cura nozzle is qualified for two plain models or one with seam paint, support paint or both, without modifiers. Return adhesion to Skirt and disable automatic supports if they are blocking another edit.");
+      throw new Error(curaRecipe?.nozzle?.plain_only
+        ? "This signed Cura nozzle is qualified for up to two plain models with default adhesion. Your other edits are unchanged."
+        : "This signed Cura nozzle is qualified for two plain models or one with seam paint, support paint or both, without modifiers. Return adhesion to Skirt and disable automatic supports if they are blocking another edit.");
     }
     if (!plateObjects.length || plateObjects.length > 12) {
       throw new Error("Cura preview supports one to twelve saved STL models on the active plate.");

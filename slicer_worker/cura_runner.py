@@ -48,6 +48,8 @@ _SIMPLE_SETTINGS = frozenset({
 })
 _NOZZLE_ADHESION_BOUNDS = {
     "skirt_brim_line_width": (.1, 2),
+    "top_layers": (1, 20),
+    "bottom_layers": (1, 20),
     "initial_layer_line_width_factor": (1, 200),
     "skirt_line_count": (0, 20),
     "skirt_height": (1, 20),
@@ -103,7 +105,7 @@ def _checked_literal(key, value):
             raise WorkerError("Cura path width, spacing or height is outside the reviewed literal bounds.")
     if key in _NOZZLE_PATH_BOUNDS:
         lower, upper = _NOZZLE_PATH_BOUNDS[key]
-        is_count = key.endswith("_count") or key == "skirt_height"
+        is_count = key.endswith(("_count", "_layers")) or key == "skirt_height"
         if ((type(value) is not int if is_count else type(value) not in (int, float))
                 or not math.isfinite(value) or not lower <= value <= upper):
             raise WorkerError("Cura support or adhesion setting is outside the reviewed literal bounds.")

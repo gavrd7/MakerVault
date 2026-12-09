@@ -1485,3 +1485,31 @@ adhesion tracks. The named wall bounds, 0.20 mm layer schedule, surface
 widths and regional pitch stayed consistent. Support-paint and compound
 adhesion combinations beyond this scope still need native evidence;
 printer submission remains disabled.
+
+#### Cross-printer nozzles: Artillery Sidewinder X1 and Sovol SV06
+
+Nozzle compatibility is a property of the selected signed printer,
+variant, material and process. These two printer families now join
+the existing qualified Ender-3 nozzle recipes. On Cura 5.14.0 the
+installer joins each printer's signed nozzle definition to the signed
+tool-quality metadata for the selected family, nozzle name, Generic
+PLA and Standard quality. The separately measured 0.4/0.6 mm evidence
+opens these recipes on plain one- or two-model plates only. Catalogue
+variants without that evidence are not substituted or enabled. This
+does not equate interchangeable nozzles with independent toolheads.
+
+The worker uses the selected printer's actual expression branch rather
+than copying Ender-3 widths or infill. Artillery measured 0.44/0.66 mm
+skin and infill lines, cubic pitch 6.60/9.90 mm and three walls. Sovol
+measured 0.40/0.60 mm, line pitch 2.67/4.00 mm and two walls; the actual
+final infill-to-roof transition at Z=9.00 mm deposited narrower lines
+(0.24/0.36 mm) and was measured separately from regular sparse infill.
+Both produced fifty layers at 0.20 mm and retained each requested
+model centre, default native skirt, verified nozzle and quality hashes
+and original G-code. Workbench preserves the nozzle and signed source
+through draft reopen, owner-bound slicing and a private Library file.
+
+Painted models, modifiers and explicit support/adhesion changes are
+not qualified on these new nozzle recipes yet. The prior Ender-3
+scopes retain their capabilities and no other printer is silently used.
+Neither printer is qualified for submission by this change.

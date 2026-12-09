@@ -1660,6 +1660,10 @@ export default function SlicerPrepareWorkspace({
       <div className="slicerProcessQuickSelect">
         <strong>Quality</strong><span>{curaPreviewMode.qualityLabel}</span>
         {curaPreviewMode.nozzle && <><strong>Signed nozzle</strong><span>{curaPreviewMode.nozzle.diameter_mm} mm</span></>}
+        {curaPreviewMode.nozzle?.plain_only && <small>
+          This nozzle is verified for plain plates with Cura's default adhesion. Painting and other optional edits
+          have not been qualified with this nozzle profile.
+        </small>}
         <strong>{curaDual ? "T0 material" : "Material"}</strong><span>{curaPreviewMode.materialLabel}</span>
         {curaDual && <><strong>T1 material</strong><span>{curaPreviewMode.material2Label}</span></>}
         <small>Edits for other slicer engines do not apply here.</small>
@@ -3076,8 +3080,9 @@ export default function SlicerPrepareWorkspace({
         {curaPreviewMode && <p className="slicerActionStatus" role="status">
           Cura {curaPreviewMode.version} · {curaPreviewMode.printer}{curaPreviewMode.nozzle &&
             ` · signed ${curaPreviewMode.nozzle.diameter_mm} mm nozzle`}. Preview only, using signed Cura profiles.
-          {curaPreviewMode.nozzleBlocked &&
-            " This nozzle supports two plain models or one with seam paint, support paint or both, without modifiers. Return adhesion to Skirt and disable automatic supports if they are blocking another edit."}
+          {curaPreviewMode.nozzleBlocked && (curaPreviewMode.nozzle?.plain_only
+            ? " This nozzle is verified for up to two plain models with default adhesion. Your other edits are unchanged."
+            : " This nozzle supports two plain models or one with seam paint, support paint or both, without modifiers. Return adhesion to Skirt and disable automatic supports if they are blocking another edit.")}
           <button type="button" className="secondary" disabled={busy} onClick={onExitCuraPreview}>Exit Cura preview</button>
         </p>}
         {curaDual && curaPreviewMode.towerWidth && <label className="slicerActionStatus">

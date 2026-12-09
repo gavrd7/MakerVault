@@ -152,8 +152,9 @@ def validate_nozzle_plate_controls(controls, model_count):
 
 def preview_nozzle_provenance(selection, source):
     """Require the exact signed resource selectors and digest for both resources."""
-    if (not isinstance(source, dict)
-            or set(source) != {"resource", "sha256", "diameter_mm", "tool_quality_resource", "tool_quality_sha256"}
+    fields = {"resource", "sha256", "diameter_mm", "tool_quality_resource", "tool_quality_sha256"}
+    if (not isinstance(source, dict) or set(source) not in (fields, fields | {"plain_only"})
+            or ("plain_only" in source and source["plain_only"] is not True)
             or source["resource"] != selection["variant_path"]
             or source["tool_quality_resource"] != selection["variant_quality_path"]
             or any(not isinstance(source[key], str) or not SHA256.fullmatch(source[key])
