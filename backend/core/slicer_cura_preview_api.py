@@ -663,6 +663,9 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             raise CuraPlateRejected("Keep each negative cutter inside the bed, overlapping but not covering the whole model.")
         if infill is not None and isinstance(data, dict) and data.get("reason") == "cura-volume-placement":
             raise CuraPlateRejected("Keep the infill modifier inside the bed and overlapping the model.")
+        if placed and isinstance(data, dict) and data.get("reason") == "cura-tower-deposition":
+            raise CuraPlateRejected("Cura could not deposit the prime tower with both tools. "
+                                    "Try a lower minimum volume or change the tool assignments.")
         if placed and isinstance(data, dict) and data.get("reason") == "cura-tower-placement":
             raise CuraPlateRejected("Move the Cura prime tower clear of models and excluded bed edges.")
         if placed and isinstance(data, dict) and data.get("reason") == "cura-plate-placement":

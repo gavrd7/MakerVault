@@ -390,6 +390,10 @@ def audit_cura_prepared_nozzle(path, plate, line_width, model_bounds, *, adhesio
     return walls
 
 
+class CuraTowerDepositionError(WorkerError):
+    """The native tower did not deposit for both logical tools."""
+
+
 def audit_cura_prime_tower(path, region, *, offsets, clear_support=False):
     """Verify native tower deposition for both tools in the requested footprint."""
     from backend.core.slicer_cura_preview_contract import CURA_TOWER_DIAMETER_MM
@@ -420,7 +424,7 @@ def audit_cura_prime_tower(path, region, *, offsets, clear_support=False):
                            _support_tool=0 if clear_support else None,
                            _observe_support=support if clear_support else None)
     if min(counts) < 3:
-        raise WorkerError("Requested Cura prime tower was not verified for both tools.")
+        raise CuraTowerDepositionError("Requested Cura prime tower was not verified for both tools.")
     if any(hi[i] - lo[i] < CURA_TOWER_DIAMETER_MM - 2
            or abs(lo[i] + hi[i] - region[i] - region[i + 2]) > 2 for i in range(2)):
         raise WorkerError("Cura prime tower did not span its expected native centre and diameter.")

@@ -21,6 +21,7 @@ from backend.core.slicer_cura_preview_contract import (
 
 from .combined_service import WORKER_UID
 from .cura_placed_plate import CuraVolumePlacementError, CuraPlacementError, CuraTowerPlacementError
+from .cura_toolpath_audit import CuraTowerDepositionError
 from .cura_profile_binding import (
     CuraExteriorSurfaceProfileError, CuraInfillPatternProfileError, CuraIroningProfileError,
     CuraPlateProcessProfileError, CuraSeamProfileError, CuraTreeProfileError,
@@ -405,6 +406,8 @@ def serve_cura_preview(handler, slot):
         return handler._json(422, {"reason": "cura-output-budget"})
     except CuraVolumePlacementError as exc:
         return handler._json(422, {"reason": "cura-volume-placement", "message": str(exc)})
+    except CuraTowerDepositionError:
+        return handler._json(422, {"reason": "cura-tower-deposition"})
     except CuraTowerPlacementError:
         return handler._json(422, {"reason": "cura-tower-placement"})
     except CuraPlacementError:

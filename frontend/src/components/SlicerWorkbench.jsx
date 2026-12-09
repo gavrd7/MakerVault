@@ -233,8 +233,23 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const curaTowerWidth = curaRecipe?.bed?.tower_width_mm;
   const setCuraTowerPosition = useCallback(position => {
     setCuraTowers(current => current[activePlateId]?.enabled ? ({
-      ...current, [activePlateId]: {enabled: true, position},
+      ...current, [activePlateId]: {enabled: true, position: {
+        x: position.x, y: position.y,
+        ...(current[activePlateId].position?.tools ? {tools: current[activePlateId].position.tools} : {}),
+      }},
     }) : current);
+  }, [activePlateId]);
+  const setCuraTowerTool = useCallback((tool, key, value) => {
+    setCuraTowers(current => {
+      const tower = current[activePlateId];
+      if (!tower?.enabled || !tower.position) return current;
+      const tools = [0, 1].map(index => ({...tower.position.tools?.[index]}));
+      if (value == null) delete tools[tool][key];
+      else tools[tool][key] = value;
+      const {x, y} = tower.position;
+      const position = Object.keys(tools[0]).length || Object.keys(tools[1]).length ? {x, y, tools} : {x, y};
+      return {...current, [activePlateId]: {...tower, position}};
+    });
   }, [activePlateId]);
   const toggleCuraTower = useCallback(enabled => {
     setCuraTowers(current => ({...current, [activePlateId]: {
@@ -2732,7 +2747,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       onResumeCuraDraft={!curaRecipe && form.engine === "cura" && openedCuraDraft.current ? resumeSignedCuraDraft : undefined}
       curaPreviewMode={curaRecipe ? {version: curaRecipe.version, printer: curaRecipe.printerLabel,
         tools: curaRecipe.bed.tools ?? 1, material: curaRecipe.material, material2: curaRecipe.material_2,
-        towerWidth: curaTowerWidth, towerEnabled: !!curaTower?.enabled,
+        towerWidth: curaTowerWidth, towerEnabled: !!curaTower?.enabled, towerPosition: curaTower?.position,
         nozzle: curaRecipe.nozzle, nozzleBlocked, objectWallAvailable, objectInfillAvailable, objectSupportAvailable, objectOverridesBlocked, plainNozzleControls, nozzleAdhesionAvailable, nozzleSeamAuto, raftAvailable: adaptiveAvailable, adhesion: curaAdhesion[activePlateId] || "skirt",
         queueAvailable: curaQueuedSlice, batchAvailable: curaRecipe.bed.offline_queue_available, qualityLabel: curaRecipe.qualityLabel, materialLabel: curaRecipe.materialLabel,
         material2Label: curaRecipe.material2Label, brushModes: curaRecipe.bed.brush_modes || (curaRecipe.bed.colour_support ? ["support"] : []),
@@ -2766,7 +2781,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       onCuraIroning={ironing => setCuraIroning(current => ({...current, [activePlateId]: ironing}))}
       onCuraAdaptiveLayers={enabled => setCuraAdaptiveLayers(current => ({...current, [activePlateId]: enabled}))}
       onCuraAdhesion={adhesion => setCuraAdhesion(current => ({...current, [activePlateId]: adhesion}))}
-      onCuraTowerToggle={toggleCuraTower}
+      onCuraTowerToggle={toggleCuraTower} onCuraTowerTool={setCuraTowerTool}
       curaModelTools={curaModelTools}
       onCuraModelTool={(id, tool) => setCuraModelTools(current => ({...current, [id]: tool}))}
       onExitCuraPreview={() => {setCuraRecipe(null); setError(""); setNotice("");}}

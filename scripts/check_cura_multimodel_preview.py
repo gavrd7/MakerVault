@@ -1,5 +1,6 @@
 """Exercise the real prepared Cura preview worker with a signed, qualified store."""
 import argparse
+from collections import Counter
 import base64
 import json
 import os
@@ -11,6 +12,7 @@ from backend.core.slicer_preview import generated_preview
 from slicer_worker import combined_service, cura_preview_service
 from slicer_worker.cura_placed_plate import CuraTowerPlacementError, signed_cura_plate
 from slicer_worker.cura_version_store import read_qualified_cura_version
+from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
 
 VERSION = "5.14.0"
 CASES = {
@@ -21,6 +23,43 @@ CASES = {
     "ultimaker3": ("ultimaker3", "um3", 18),
     "ultimaker3_extended": ("ultimaker3", "um3", 18),
 }
+
+
+def tower_tool_witness(path, plate, position):
+    """Collect native per-tool tower flow, wall moves, and in-tower travels."""
+    extrusion, walls = Counter(), Counter()
+
+    def observe(tool, a, b, z, feature, amount):
+        if z > .6 and feature == b"PRIME-TOWER":
+            extrusion[tool] += amount
+        elif feature == b"WALL-OUTER":
+            walls[tool] += 1
+
+    inspect_cura_gcode_tools(path, _observe_flow=observe)
+    moves = Counter()
+    xy, tool, z = (0., 0.), 0, 0.
+    left, bottom = position["x"] - 2, position["y"] - 2
+    with Path(path).open("rb") as stream:
+        for line in stream:
+            tokens = line.split(b";", 1)[0].split()
+            if not tokens:
+                continue
+            mode = tokens[0]
+            if mode in (b"T0", b"T1"):
+                tool = int(mode[1:])
+            elif mode == b"G91":
+                raise AssertionError("Unexpected relative XY in signed S5 tower witness.")
+            elif mode in (b"G0", b"G1", b"G92"):
+                axes = {token[:1]: float(token[1:]) for token in tokens[1:] if token[:1] in (b"X", b"Y", b"Z")}
+                z = axes.get(b"Z", z)
+                previous, xy = xy, (axes.get(b"X", xy[0]), axes.get(b"Y", xy[1]))
+                if mode != b"G0" or not .6 < z < 9.8 or previous == xy:
+                    continue
+                dx, dy = plate.tool_offsets[tool]
+                a, b = ((round(x + dx, 3), round(y + dy, 3)) for x, y in (previous, xy))
+                if all(left <= x <= left + 44 and bottom <= y <= bottom + 44 for x, y in (a, b)):
+                    moves[tool, z, a, b] += 1
+    return extrusion, walls, moves
 
 
 def verify_printer(runtime, receipt, source, machine, quality, offset):

@@ -16,7 +16,7 @@ import re
 import signal
 import subprocess
 
-from backend.core.slicer_cura_preview_contract import CURA_SPARSE_INFILL_PATTERNS
+from backend.core.slicer_cura_preview_contract import CURA_SPARSE_INFILL_PATTERNS, CURA_TOWER_VOLUME_MAX_MM3
 
 from .runner import (
     MAX_GCODE_BYTES, MAX_MODEL_BYTES, DEFAULT_TIMEOUT_SECONDS,
@@ -45,6 +45,7 @@ _SIMPLE_SETTINGS = frozenset({
     "magic_fuzzy_skin_enabled", "adaptive_layer_height_enabled",
     "adaptive_layer_height_variation", "prime_tower_enable",
     "prime_tower_position_x", "prime_tower_position_y",
+    "prime_tower_min_volume", "prime_tower_wipe_enabled",
     "wall_line_width_0", "wall_line_width_x", "machine_nozzle_size", "skin_line_width",
     "infill_line_width", "infill_sparse_thickness", "infill_pattern", "infill_line_distance", "infill_angles",
 })
@@ -149,6 +150,11 @@ _MESH_FLAGS = frozenset({"cutting_mesh", "infill_mesh", "anti_overhang_mesh", "s
 def _checked_literal(key, value):
     if not isinstance(key, str) or key not in _SIMPLE_SETTINGS or not _SETTING.fullmatch(key):
         raise WorkerError("Unsupported Cura offline setting.")
+    if key == "prime_tower_min_volume" and (
+            type(value) not in (int, float) or not 0 <= value <= CURA_TOWER_VOLUME_MAX_MM3):
+        raise WorkerError("Invalid Cura prime tower minimum volume.")
+    if key == "prime_tower_wipe_enabled" and type(value) is not bool:
+        raise WorkerError("Invalid Cura prime tower wipe.")
     if key in ("wall_line_width_0", "wall_line_width_x", "machine_nozzle_size", "skin_line_width",
                "infill_line_width", "infill_sparse_thickness", "infill_line_distance"):
         lower, upper = ((0, 1000) if key == "infill_line_distance" else

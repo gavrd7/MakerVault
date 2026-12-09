@@ -367,9 +367,36 @@ def preview_infill_density(value):
     return round(float(value), 4)
 
 
+# Upper transport bound from the reviewed tower cross-section and maximum
+# native layer height. Actual dual deposition, not this bound, decides fit.
+CURA_TOWER_VOLUME_MAX_MM3 = math.ceil(math.pi * (CURA_TOWER_DIAMETER_MM / 2) ** 2 * .8)
+
+
 def preview_tower_position(value):
-    if (not isinstance(value, dict) or set(value) != {"x", "y"} or any(
-            type(n) not in (int, float) or not 0 <= n <= 1000 or not math.isfinite(n)
-            for n in value.values())):
+    axes = {"x", "y"}
+    if (not isinstance(value, dict) or set(value) not in (axes, axes | {"tools"}) or any(
+            type(value[k]) not in (int, float) or not 0 <= value[k] <= 1000 for k in axes)):
         raise ValueError("Choose a finite Cura prime tower position on the build plate.")
-    return {axis: round(float(value[axis]), 3) for axis in ("x", "y")}
+    result = {axis: round(float(value[axis]), 3) for axis in ("x", "y")}
+    if "tools" in value:
+        rows = value["tools"]
+        if not isinstance(rows, list) or len(rows) != 2:
+            raise ValueError("Choose Cura prime tower settings separately for T0 and T1.")
+        tools = []
+        for row in rows:
+            if not isinstance(row, dict) or row.keys() - {"min_volume_mm3", "wipe_inactive_nozzle"}:
+                raise ValueError("Use only native Cura volume and wipe controls for the prime tower.")
+            tool = {}
+            if "min_volume_mm3" in row:
+                volume = row["min_volume_mm3"]
+                if type(volume) not in (int, float) or not 0 <= volume <= CURA_TOWER_VOLUME_MAX_MM3:
+                    raise ValueError(f"Cura prime tower minimum volume must be between 0 and {CURA_TOWER_VOLUME_MAX_MM3} mm³.")
+                tool["min_volume_mm3"] = round(float(volume), 3)
+            if "wipe_inactive_nozzle" in row:
+                if type(row["wipe_inactive_nozzle"]) is not bool:
+                    raise ValueError("Choose on or off for the Cura prime tower wipe.")
+                tool["wipe_inactive_nozzle"] = row["wipe_inactive_nozzle"]
+            tools.append(tool)
+        if any(tools):
+            result["tools"] = tools
+    return result

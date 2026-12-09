@@ -79,7 +79,7 @@ export default function SlicerPrepareWorkspace({
   processProfiles = [], onSelectProcessProfile, onResetProcessSettings,
   printerDetails, nozzleMm, selectedPlateType = "Native / profile default",
   localAssets = [], onLocalAssetsChange, onPlateIssuesChange, plateIssues = null,
-  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports, onCuraSupportStructure, onCuraSupportPlacement, onCuraSparseInfillPattern, onCuraProcess, onCuraExterior, onCuraSeamPosition, onCuraIroning, onCuraAdaptiveLayers, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
+  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraTowerTool, onCuraAutoSupports, onCuraSupportStructure, onCuraSupportPlacement, onCuraSparseInfillPattern, onCuraProcess, onCuraExterior, onCuraSeamPosition, onCuraIroning, onCuraAdaptiveLayers, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
 }) {
   const editorRef = useRef(null);
   const [sceneHeight, setSceneHeight] = useState(0);
@@ -3281,6 +3281,35 @@ export default function SlicerPrepareWorkspace({
             ? (!curaPreviewMode.colourTower && " · turn off for colour paint")
             : !curaBothToolsUsed && " · requires both tools"}
         </label>}
+        {curaDual && curaPreviewMode.towerEnabled && curaPreviewMode.towerPosition && <fieldset className="slicerActionStatus">
+          <legend>Cura prime tower</legend>
+          {[0, 1].map(tool => {
+            const options = curaPreviewMode.towerPosition.tools?.[tool] || {};
+            return <div key={tool}>
+              <label>T{tool} minimum volume per layer (mm³)
+                <input key={options.min_volume_mm3 ?? "profile-default"} type="number" min={0} max={252}
+                  step="any" placeholder="Profile default" defaultValue={options.min_volume_mm3 ?? ""}
+                  disabled={busy || !canEdit} onBlur={event => {
+                    const input = event.currentTarget;
+                    if (input.validity.badInput || (input.value && !input.validity.valid)) {
+                      input.value = options.min_volume_mm3 ?? "";
+                      return;
+                    }
+                    onCuraTowerTool?.(tool, "min_volume_mm3", input.value === "" ? null : Number(Number(input.value).toFixed(3)));
+                  }} />
+              </label>
+              <label>After T{tool} primes, wipe the other nozzle
+                <select value={options.wipe_inactive_nozzle == null ? "" : String(options.wipe_inactive_nozzle)}
+                  disabled={busy || !canEdit}
+                  onChange={event => onCuraTowerTool?.(tool, "wipe_inactive_nozzle",
+                    event.target.value === "" ? null : event.target.value === "true")}>
+                  <option value="">Profile default</option><option value="true">On</option><option value="false">Off</option>
+                </select>
+              </label>
+            </div>;
+          })}
+          <small>Cura plans the actual tower. A slice is rejected if both tools cannot deposit in the requested tower.</small>
+        </fieldset>}
         {curaColourActive && <fieldset className="slicerActionStatus">
           <legend>Assign painted Cura swatches</legend>
           <p>T0 prints the unpainted base. Assign at least one region on each painted model to T1. These are Cura tools, not printer bays.</p>

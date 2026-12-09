@@ -417,7 +417,7 @@ class CuraJobTests(TestCase):
                          quality="quality/ultimaker_s5/um_s5_global_Normal_Quality.inst.cfg",
                          material=material, material_2=material)
         parts = [self.item(self.asset, -45), self.item(self.asset, 45)]
-        tower = {"x": 55, "y": 60}
+        tower = {"x": 55, "y": 60, "tools": [{"min_volume_mm3": 12}, {"wipe_inactive_nozzle": False}]}
         options = {"plate-colour": {"tools": {part["instance_id"]: index for index, part in enumerate(parts)},
                                     "prime_tower": tower}}
         plates = [{"id": "plate-colour", "name": "Dual", "objects": parts, "volumes": []}]
@@ -4481,6 +4481,98 @@ class CuraJobTests(TestCase):
             self.assertEqual(result.status_code, 422, result.content)
             self.assertNotIn("gcode", result.json())
             self.assertEqual(output, [])
+
+    def test_prime_tower_controls_are_fixed_two_tool_native_literals(self):
+        from core.slicer_cura_preview_contract import preview_tower_position
+
+        x_y = {"x": 55, "y": 60}
+        self.assertEqual(preview_tower_position(dict(x_y, tools=[{}, {}])), x_y)
+        controls = [{"min_volume_mm3": 0, "wipe_inactive_nozzle": False}, {}]
+        self.assertEqual(preview_tower_position(dict(x_y, tools=controls)), dict(x_y, tools=controls))
+        for bad in (None, {}, [{}], [{}, {}, {}], [{"min_volume_mm3": True}, {}],
+                    [{"min_volume_mm3": float("inf")}, {}], [{"min_volume_mm3": 253}, {}],
+                    [{}, {"wipe_inactive_nozzle": 0}], [{"flush_into_tool": 1}, {}]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                preview_tower_position(dict(x_y, tools=bad))
+
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_strength")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_s5_prime_tower_controls_change_native_toolpaths(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from scripts.check_cura_multimodel_preview import tower_tool_witness
+        from scripts.check_cura_positive_modifier import _box_stl
+
+        recipe = self.colour_selection()
+        self.raw = bytes(_box_stl((0, 0, 5), (20, 20, 10)))
+        model = self.make_asset(self.owner, "two-tool-native-tower.stl")
+        rows = [dict(self.item(model, x), y_mm=12, rotation_deg=0, scale_percent=100) for x in (-43, 43)]
+        plan = [{"instance_id": row["instance_id"], "tool": tool} for tool, row in enumerate(rows)]
+        position = {"x": 55, "y": 60}
+        with native_transport(recipe) as (receipt, plate, native), TemporaryDirectory() as tmp:
+            path = Path(tmp) / "slice.gcode"
+
+            def preview(tower, expected=200):
+                response = self.client.post("/api/printing/slicer/cura-preview/", {
+                    **recipe, "plate_objects": rows, "tool_assignments": plan, "prime_tower": tower,
+                }, content_type="application/json")
+                self.assertEqual(response.status_code, expected, response.content[:600])
+                if expected != 200:
+                    self.assertNotIn("preview", response.json())
+                    self.assertIn("lower minimum volume", response.json()["error"])
+                    return
+                self.assertGreater(min(response.json()["preview"]["cura_prime_tower_evidence"]), 100)
+                path.write_bytes(native[-1])
+                return tower_tool_witness(path, plate, position)
+
+            baseline, walls, moves = preview(position)
+            for tool in (0, 1):
+                selected = [{}, {}]
+                selected[tool] = {"wipe_inactive_nozzle": False}
+                observed, observed_walls, observed_moves = preview(dict(position, tools=selected))
+                self.assertEqual(observed, baseline)
+                self.assertEqual(observed_walls, walls)
+                self.assertEqual(set(key[0] for key in moves - observed_moves), {1 - tool})
+                self.assertGreater(sum((moves - observed_moves).values()), 40)
+                self.assertFalse(observed_moves - moves)
+
+                selected[tool] = {"min_volume_mm3": 12}
+                changed, same_walls, _ = preview(dict(position, tools=selected))
+                self.assertEqual(same_walls, walls)
+                self.assertGreater(changed[tool], 1.5 * baseline[tool])
+                self.assertGreater(changed[1-tool], 50)
+
+            too_large = dict(position, tools=[{"min_volume_mm3": 35}, {}])
+            preview(too_large, 422)
+            failed = self.create_and_start(cura_selection=recipe, source_receipt=receipt, plate_objects=rows,
+                                           tool_assignments=plan, prime_tower=too_large)
+            self.assertEqual(process_queued_job(failed)["status"], "failed")
+            self.assertIsNone(SliceJob.objects.get(pk=failed).output_asset_id)
+
+            tower = dict(position, tools=[{"min_volume_mm3": 12}, {"wipe_inactive_nozzle": False}])
+            preview(tower)
+            expected_bytes = native[-1]
+            job_id = self.create_and_start(cura_selection=recipe, source_receipt=receipt, plate_objects=rows,
+                                           tool_assignments=plan, prime_tower=tower)
+            self.assertEqual(process_queued_job(job_id)["status"], "completed")
+            asset = self.assert_library_roundtrip(job_id)
+            self.assertEqual(asset.metadata["cura_recipe"]["prime_tower"], tower)
+            with asset.file.storage.open(asset.file.name, "rb") as saved:
+                archived = saved.read()
+            self.assertEqual(archived, native[-1])
+            # Cura puts a per-invocation UUID in the G-code comments.
+            def without_uuid(raw):
+                return [line for line in raw.splitlines() if not line.startswith(b";SLICE_UUID:")]
+            self.assertEqual(without_uuid(archived), without_uuid(expected_bytes))
+
+            painted = self.colour_fixture()
+            intent = {"mode": "colour", "auto_supports": False, "swatches": [{"slot": 0, "tool": 1}]}
+            painted_job = self.create_and_start(cura_selection=recipe, source_receipt=receipt,
+                plate_objects=[painted], brush=intent, prime_tower=tower)
+            self.assertEqual(process_queued_job(painted_job)["status"], "completed")
+            self.assertEqual(self.assert_library_roundtrip(painted_job).metadata["cura_recipe"]["prime_tower"], tower)
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     def native_roundtrip(self, recipe, dual=False, tower=None):
         with native_transport(recipe) as (receipt, plate, native_output):

@@ -905,7 +905,7 @@ jobs:
           - suite: library
           - suite: workbench-strength
             test_tag: signed_cura_workbench_strength
-            test_count: 8
+            test_count: 9
           - suite: workbench-motion
             test_tag: signed_cura_workbench_motion
             test_count: 12

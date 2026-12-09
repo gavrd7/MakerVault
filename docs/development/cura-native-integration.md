@@ -17,6 +17,18 @@ Profile default, a whole-object density override and an explicit zero density
 keep their usual meanings. The option is kept in the private job, draft and
 portable recipe.
 
+### Native prime-tower minimum volume and wipe
+
+For a qualified two-tool prime tower, each logical tool can inherit its native
+default or set its minimum tower purge volume per layer in mm³. Cura plans
+the actual path, so changing one minimum can affect both tools. This is not
+a directional flush matrix. Each tool can also choose whether Cura wipes
+the other nozzle after it primes. A signed S5 witness measured independent
+settings, unchanged model walls and wipe travel near the tower. Both tools
+must still deposit in the requested footprint; the app returns no G-code
+when that native audit fails. The options follow the tower in drafts,
+portable plates and private Library records.
+
 ### Whole-object native shell counts
 
 On the qualified plain signed-nozzle path, a printable object can inherit

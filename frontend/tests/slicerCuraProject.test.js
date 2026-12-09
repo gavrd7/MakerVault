@@ -13,7 +13,7 @@ const recipe = {version: "5.14.0", machine: "ultimaker_s5", material: "pla", mat
   sourceReceipt: "a".repeat(64), bed: {tools: 2, colour_brush: true, colour_support: true, tower_width_mm: 40}};
 const key = curaSwatchKey(paint, 0);
 const options = {tools: {second: 0, first: 1, removed: 0}, swatches: {[key]: 1},
-  supports: {"plate-two": true}, towers: {"plate-one": {enabled: true, position: {x: 130, y: 170}}}};
+  supports: {"plate-two": true}, towers: {"plate-one": {enabled: true, position: {x: 130, y: 170, tools: [{min_volume_mm3: 12}, {wipe_inactive_nozzle: false}]}}}};
 
 test("Cura archives keep per-plate tower/support and stable tool and swatch assignments", () => {
   const saved = captureCuraProjectRecipe(plates, recipe, options);

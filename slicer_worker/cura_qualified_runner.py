@@ -3,12 +3,14 @@
 Neither this runner nor the preview transport qualifies printer submission. This bridge exists to test the actual installed, receipt-bound
 runtime instead of a manually selected executable or an arbitrary path.
 """
+from dataclasses import replace
 from functools import wraps
 import math
 from pathlib import Path
 
 from backend.core.slicer_cura_preview_contract import (
-    MAX_CURA_NOZZLE_MODELS, NOZZLE_BRUSH_SCOPES, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
+    MAX_CURA_NOZZLE_MODELS, NOZZLE_BRUSH_SCOPES, preview_tower_position,
+    validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
 )
 
 from .cura_version_store import read_qualified_cura_version, read_worker_cura_version
@@ -165,6 +167,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             layer_height = 0.2
     bound_options = {"_profile_binding": profile_binding} if profile_binding else {}
     regions = tower_region = None
+    tower_controls = None
     if _placed_tower is not None and (_placed_models is None or extruder_count != 2):
         raise WorkerError("Cura preview prime towers require prepared dual-tool models.")
     brush_mode = None
@@ -412,7 +415,18 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 tower_ok = plate.colour_pair_tower_qualified if colour_pair else plate.colour_tower_qualified
             if _placed_colour and not tower_ok:
                 raise WorkerError("Colour paint and a prime tower are not qualified for this signed Cura profile.")
+            _placed_tower = preview_tower_position(_placed_tower)
             prime_tower_xy, tower_region = native_prime_tower(plate, _placed_tower, bounds)
+            if "tools" in _placed_tower:
+                if profile_binding is None or set(profile_binding.tools) != {0, 1}:
+                    raise WorkerError("Cura prime tower controls need two signed native tools.")
+                keys = {"min_volume_mm3": "prime_tower_min_volume", "wipe_inactive_nozzle": "prime_tower_wipe_enabled"}
+                tower_controls = {tool: {keys[key]: value for key, value in row.items()}
+                                  for tool, row in enumerate(_placed_tower["tools"])}
+                profile_binding = replace(profile_binding, tools={
+                    tool: {**settings, **tower_controls[tool]} for tool, settings in profile_binding.tools.items()
+                })
+                bound_options["_profile_binding"] = profile_binding
             prime_tower = True
         if has_volumes:
             # Qualified support masks may explicitly request automatic
@@ -677,6 +691,10 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         )
         evidence["placed_tool_offsets"] = plate.tool_offsets
     if tower_region is not None:
+        if tower_controls is not None and any(
+                report["tool_settings"].get(tool, {}).get(key) != value
+                for tool, controls in tower_controls.items() for key, value in controls.items()):
+            raise WorkerError("Cura did not apply the requested native per-tool prime tower settings.")
         from .cura_toolpath_audit import audit_cura_prime_tower
         evidence["prime_tower_evidence"] = audit_cura_prime_tower(
             Path(scratch_root) / "output.gcode", tower_region, offsets=plate.tool_offsets,

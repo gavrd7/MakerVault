@@ -7,7 +7,7 @@ const selection = {version: "5.14.0", machine: "ultimaker_s5", quality: "normal"
   material: "pla", material_2: "pla"};
 const receipt = "a".repeat(64);
 const recipe = {...selection, sourceReceipt: receipt, bed: {tower_width_mm: 40, colour_tower: true}};
-const saved = {selection, receipt, instances: ["left", "right"], tools: [1, 0], prime_tower: {x: 55, y: 60}};
+const saved = {selection, receipt, instances: ["left", "right"], tools: [1, 0], prime_tower: {x: 55, y: 60, tools: [{min_volume_mm3: 12}, {wipe_inactive_nozzle: false}]}};
 const model = instance_id => ({instance_id});
 
 test("dual Cura draft restores tools by instance and only restores tower on the complete plate", () => {
