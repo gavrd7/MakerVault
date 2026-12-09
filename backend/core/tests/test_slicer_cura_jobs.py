@@ -1083,7 +1083,9 @@ class CuraJobTests(TestCase):
             self.assertEqual(process_queued_job(unsafe)["status"], "failed")
             bad = SliceJob.objects.get(pk=unsafe)
             self.assertIsNone(bad.output_asset_id)
-            self.assertIn("skirt", bad.message)
+            self.assertIn("Cura adhesion", bad.message)
+            self.assertIn("inside the build volume", bad.message)
+            self.assertIn("clear of exclusion zones", bad.message)
             for malformed in (
                 {"cura_selection": dict(selection, variant_quality_path=STOCK_VARIANT_QUALITY)},
                 {"source_receipt": "0" * 64},
