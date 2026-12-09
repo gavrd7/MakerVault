@@ -1,4 +1,5 @@
 import {curaPlateProcess, curaExteriorPatterns, exactSavedCuraNozzle, isCuraSparseInfillPattern, MAX_CURA_NOZZLE_MODELS} from "./slicerCuraNozzle.js";
+import {curaToolStandby} from "./slicerCuraStandby.js";
 import {curaSwatchKey} from "./slicerCuraColour.js";
 
 // Reapply routing only to the original instances on the exact signed recipe.
@@ -60,7 +61,9 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
   const paintedAdhesion = recipe.nozzle && !recipe.nozzle.plain_only && sameBrushModels &&
     ["seam", "support", "seam+support"].includes(brush?.mode) && typeof brush.auto_supports === "boolean" &&
     ["brim", "none"].includes(saved.model_adhesion) ? saved.model_adhesion : null;
-  return {tools, autoSupports: controls ? controls.auto_supports :
+  const standby = (recipe.bed.tool_standby === true && (completeDualPlate ||
+    sameColourPlate || ["colour", "colour+support"].includes(brush?.mode))) ? curaToolStandby(saved.tool_standby) : null;
+  return {tools, ...(standby ? {standby} : {}), autoSupports: controls ? controls.auto_supports :
     (colourSupportPlate && sameColourPlate ? saved.brush : brush)?.auto_supports === true, swatches,
     ...(Object.keys(exterior).length ? {exterior} : {}),
     ...(Object.keys(process).length ? {process} : {}),

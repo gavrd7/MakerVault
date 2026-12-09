@@ -182,3 +182,14 @@ test("portable Spiral vase intent follows the matching signed Cura recipe, not a
   assert.deepEqual(restoreCuraProjectOptions(saved, signed, one).spiral, {"plate-one": true});
   assert.equal(restoreCuraProjectOptions(saved, {...signed, variant_quality_path: "quality/other.inst.cfg"}, one).spiral, undefined);
 });
+
+test("Cura portable standby is separate from tower and is restored only on exact source", () => {
+  const enabled = {...recipe, bed: {...recipe.bed, tool_standby: true}};
+  const standby = {"plate-one": [null, 165]};
+  const archive = captureCuraProjectRecipe(plates, enabled, {...options, standby});
+  assert.deepEqual(archive.plate_options["plate-one"].tool_standby, standby["plate-one"]);
+  assert.equal(archive.plate_options["plate-two"].tool_standby, undefined);
+  assert.deepEqual(restoreCuraProjectOptions(archive, enabled, plates).standby, standby);
+  assert.equal(restoreCuraProjectOptions(archive, recipe, plates).standby, undefined);
+  assert.equal(restoreCuraProjectOptions(archive, {...enabled, sourceReceipt: "b".repeat(64)}, plates).standby, undefined);
+});

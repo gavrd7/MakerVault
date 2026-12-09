@@ -940,10 +940,28 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
     )
 
 
+class CuraStandbyProfileError(WorkerError):
+    """Standby cannot safely be applied to this signed tool/material stack."""
+
+
+def _independent_nozzle_heaters(machine, train):
+    share, temp, flavor = "machine_extruders_share_heater", "machine_nozzle_temp_enabled", "machine_gcode_flavor"
+    expected = share, temp, flavor
+    effective = _effective_properties(machine, train, expected)
+    literal = _effective_properties(machine, train, expected, cli_defaults=True)
+    # Recognise only the exact signed S5 declaration and Griffin value,
+    # not a general evaluation of Uranium expressions.
+    enabled = effective[temp] if temp in effective else None
+    effective_on = enabled is True or (
+        enabled == 'machine_gcode_flavor != "UltiGCode"' and effective.get(flavor) == literal.get(flavor) == "Griffin"
+    )
+    return effective_on and literal.get(temp) is True and effective.get(share) is False and literal.get(share) is False
+
+
 def _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
           preserve_placement, variant_path, variant_quality_path, source_receipt, catalogue_options,
           tree_supports=False, raft_adhesion=False, buildplate_supports=False, ironing_type=None,
-          seam_position=None, sparse_infill_pattern=None, top_surface_pattern=None, bottom_surface_pattern=None, plate_process=None, adhesion_mode=None, spiral_vase=False):
+          seam_position=None, sparse_infill_pattern=None, top_surface_pattern=None, bottom_surface_pattern=None, plate_process=None, adhesion_mode=None, spiral_vase=False, tool_standby=None):
     root = Path(runtime)
     resources = root / "resources"
     index = read_cura_resource_manifest(root, version)
@@ -957,6 +975,14 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
             or not isinstance(trains, dict)
             or set(trains) != {str(i) for i in range(extruder_count)}):
         raise WorkerError("Profile-bound Cura fixture requires the exact native tool topology.")
+    if tool_standby is not None:
+        from backend.core.slicer_cura_preview_contract import preview_tool_standby
+        try:
+            tool_standby = preview_tool_standby(tool_standby)
+        except ValueError as exc:
+            raise CuraStandbyProfileError(str(exc)) from exc
+        if extruder_count != 2 or not isinstance(material_paths, dict) or set(material_paths) != {0, 1}:
+            raise CuraStandbyProfileError("Cura standby needs two independently heated tools and signed materials.")
     settings, tools, sources = {}, {}, {"machine": machine_id, "quality": None, "materials": {}}
     quality_has_width_override = False
     quality = None
@@ -1024,6 +1050,13 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
             **_hotend_targets(definitions, train_definitions, print_temp),
             **({} if quality_has_width_override else _native_shell_widths(definitions, train_definitions)),
         }
+        if tool_standby is not None:
+            target = tool_standby[tool]
+            if not _independent_nozzle_heaters(definitions, train_definitions) or (
+                    target is not None and target > print_temp):
+                raise CuraStandbyProfileError("Cura standby cannot exceed this tool's signed print temperature or use a shared heater.")
+            if target is not None:
+                tools[tool]["material_standby_temperature"] = target
         if "material_bed_temperature" in values:
             beds.add(_profile_number(values["material_bed_temperature"], 0, 150))
         sources["materials"][tool] = {"resource": material_path, "sha256": index[material_path],
@@ -1063,12 +1096,12 @@ def bind_signed_cura_profiles(runtime, version, machine_id, extruder_count, *,
                               variant_path=None, variant_quality_path=None,
                               source_receipt=None, _catalogue_options=None, _tree_supports=False, _raft_adhesion=False,
                               _buildplate_supports=False, _ironing_type=None, _seam_position=None, _sparse_infill_pattern=None,
-                              _top_surface_pattern=None, _bottom_surface_pattern=None, _plate_process=None, _adhesion_mode=None, _spiral_vase=False):
+                              _top_surface_pattern=None, _bottom_surface_pattern=None, _plate_process=None, _adhesion_mode=None, _spiral_vase=False, _tool_standby=None):
     """Resolve the selected official assets, never fetch or accept preset bytes."""
     try:
         return _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
                      preserve_placement, variant_path, variant_quality_path, source_receipt, _catalogue_options, _tree_supports, _raft_adhesion,
                      _buildplate_supports, _ironing_type, _seam_position, _sparse_infill_pattern,
-                     _top_surface_pattern, _bottom_surface_pattern, _plate_process, _adhesion_mode, _spiral_vase)
+                     _top_surface_pattern, _bottom_surface_pattern, _plate_process, _adhesion_mode, _spiral_vase, _tool_standby)
     except (CuraDefinitionError, OSError) as exc:
         raise WorkerError("Selected Cura profile cannot be resolved from the signed release.") from exc

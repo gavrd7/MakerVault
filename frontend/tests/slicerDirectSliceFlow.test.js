@@ -182,7 +182,7 @@ test("the Cura preview branch uses the active prepared plate without creating a 
   assert.match(prepare, /\(!curaPreviewMode \|\| curaPreviewMode.batchAvailable\) && sliceMenuOpen/);
 });
 
-test("Cura requires an explicit tool for each model and both tools only for a prime tower", () => {
+test("Cura requires an explicit tool for each model and both tools for a prime tower or standby", () => {
   const prepare = fs.readFileSync(path.join(root, "src/components/SlicerPrepareWorkspace.jsx"), "utf8");
   const scoped = source.slice(source.indexOf("async function prepareCuraPlate"), source.indexOf("async function saveDraft"));
   assert.match(scoped, /instance_id: item.instance_id, tool: curaModelTools\[item.instance_id\]/);
@@ -191,7 +191,7 @@ test("Cura requires an explicit tool for each model and both tools only for a pr
   assert.doesNotMatch(scoped.slice(scoped.indexOf('const result = await apiFetch("/api/printing/slicer/cura-preview/"')), /output_asset/);
   assert.match(prepare, /Cura tool for model /);
   assert.match(prepare, /objects.length >= 1 && objects.length <= 12/);
-  assert.match(prepare, /!curaPreviewMode.towerEnabled \|\| curaBothToolsUsed/);
+  assert.match(prepare, /!\(curaPreviewMode.towerEnabled \|\| curaPreviewMode.standby\) \|\| curaBothToolsUsed/);
   assert.match(scoped, /Use both Cura tools or turn off the prime tower/);
   assert.match(prepare, /objects.every\(item => \[0, 1\].includes/);
   assert.match(scoped, /assignments.some\(row => row.tool !== 0 && row.tool !== 1\)/);

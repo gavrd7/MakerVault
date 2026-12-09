@@ -20,7 +20,7 @@ from .slicer_cura_preview_contract import (
     object_process_settings, validate_object_shells, validate_object_walls, validate_object_infill, validate_object_support, validate_object_fuzzy,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE, SUPPORT_CUTTER_WIRE_SCOPES,
     PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
-    CURA_TOWER_FOOTPRINT_MM, dual_model_tools, infill_brush_qualified, preview_machine, preview_selection, preview_tower_position,
+    CURA_TOWER_FOOTPRINT_MM, dual_model_tools, infill_brush_qualified, preview_machine, preview_selection, preview_tower_position, preview_tool_standby,
     MAX_CURA_NOZZLE_MODELS, MAX_NOZZLE_OPTIONS, NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS,
     NOZZLE_CONTROLS_SCOPE, NOZZLE_BRUSH_ADHESION_SCOPES, preview_nozzle_provenance, preview_nozzle_recipe, preview_nozzle_selection,
     validate_nozzle_brush_intent, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
@@ -79,9 +79,10 @@ def _approved_plate(identity):
                 {"tools", "tower_width_mm", "colour_brush", "colour_tower", "colour_support", "colour_pair", "colour_pair_tower",
                  "multi_model_colour_limit", "colour_pair_support", "colour_support_tower",
                  "colour_pair_support_tower", "multi_model_colour_support_limit",
-                 "mixed_model_colour_support", "colour_plain_companions", "colour_support_companions"} if "tools" in bed
+                 "mixed_model_colour_support", "colour_plain_companions", "colour_support_companions", "tool_standby"} if "tools" in bed
                 else {"negative_cutter_limit", "negative_cutter_shapes", "rounded_cutters_infill", "rounded_seam_cutters", "rounded_seam_cutters_infill", "infill_modifier", "infill_modifier_shapes", "object_walls", "brush_modes", "seam_infill", "support_infill", "seam_support_infill", "seam_cutters", "seam_cutters_infill", "manual_support_cutter", "auto_blocker_cutter", "auto_enforcer_cutter", "two_model_brush", "multi_model_brush_limit"}
             )
+            or ("tool_standby" in bed and bed["tool_standby"] is not True)
             or ("multi_model_brush_limit" in bed and (
                     type(bed["multi_model_brush_limit"]) is not int
                     or not 2 <= bed["multi_model_brush_limit"] <= MAX_PLATE_MODELS
@@ -450,7 +451,7 @@ def _check_cura_colour_brush_options(selection, bed, mode, *, model_count=1):
         raise ValueError("Cura colour and support paint need the same signed material on both tools.")
 
 
-def _ordered_tool_assignments(items, assignments, *, require_both=False):
+def _ordered_tool_assignments(items, assignments, *, require_both=False, standby=False):
     if (not isinstance(items, list) or not 1 <= len(items) <= MAX_PLATE_MODELS or not isinstance(assignments, list)
             or len(assignments) != len(items) or any(not isinstance(row, dict)
                                            or set(row) != {"instance_id", "tool"} for row in assignments)):
@@ -460,7 +461,7 @@ def _ordered_tool_assignments(items, assignments, *, require_both=False):
         mapped = {str(uuid.UUID(row["instance_id"])): row["tool"] for row in assignments}
         if len(set(ids)) != len(items) or set(ids) != set(mapped):
             raise ValueError("Tool assignments no longer match the active Cura plate.")
-        return dual_model_tools([mapped[model] for model in ids], require_both=require_both)
+        return dual_model_tools([mapped[model] for model in ids], require_both=require_both, standby=standby)
     except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError("Invalid Cura model tool assignment.") from exc
 
@@ -683,6 +684,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             raise CuraPlateRejected("Keep each negative cutter inside the bed, overlapping but not covering the whole model.")
         if infill is not None and isinstance(data, dict) and data.get("reason") == "cura-volume-placement":
             raise CuraPlateRejected("Keep the infill modifier inside the bed and overlapping the model.")
+        if placed and isinstance(data, dict) and data.get("reason") == "cura-standby-profile":
+            raise CuraPlateRejected("Cura standby requires independently heated tools and cannot exceed either selected tool's signed print temperature.")
         if placed and isinstance(data, dict) and data.get("reason") == "cura-tower-deposition":
             raise CuraPlateRejected("Cura could not deposit the prime tower with both tools. "
                                     "Try a lower minimum volume or change the tool assignments.")
@@ -722,6 +725,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             or hashlib.sha256(gcode).hexdigest() != data.get("gcode_sha256")):
         raise ValueError("Cura preview output integrity check failed.")
     preview = generated_preview(gcode.decode("utf-8", errors="strict"))
+    if "tool_standby" in selection:
+        preview["cura_tool_standby"] = preview_tool_standby(data["tool_standby"])
     if object_shells is not None:
         preview["cura_object_shells"] = object_shells
     if object_fuzzy is not None:
@@ -894,7 +899,12 @@ def cura_slice_preview(request):
             raise ValueError("Invalid Cura preview input.")
         values = json.loads(request.body)
         fields = {"version", "machine", "quality", "material"}
-        if not isinstance(values, dict) or set(values) not in (
+        standby = isinstance(values, dict) and "tool_standby" in values
+        if standby and ("material_2" not in values or "variant_path" in values
+                        or not {"plate_objects", "source_receipt"} <= set(values)
+                        or not isinstance(values["source_receipt"], str) or not SHA256.fullmatch(values["source_receipt"])):
+            raise ValueError("Cura standby requires a prepared dual-tool plate and exact source receipt.")
+        if not isinstance(values, dict) or (set(values) - ({"tool_standby", "source_receipt"} if standby else set())) not in (
                 NOZZLE_RECIPE_FIELDS | {"plate_objects", "source_receipt"},
                 NOZZLE_RECIPE_FIELDS | {"plate_objects", "source_receipt", "brush"},
                 NOZZLE_RECIPE_FIELDS | {"plate_objects", "source_receipt", "brush", "negative_volumes"},
@@ -955,9 +965,13 @@ def cura_slice_preview(request):
                         )
                 if "model_adhesion" in values:
                     modifiers["model_adhesion"] = values["model_adhesion"]
+                if standby:
+                    if values["source_receipt"] != receipt or bed.get("tool_standby") is not True:
+                        raise ValueError("This selection does not qualify for signed Cura standby.")
+                    selection["tool_standby"] = preview_tool_standby(values["tool_standby"])
                 if dual:
                     selection["tools"] = _ordered_tool_assignments(
-                        values["plate_objects"], values["tool_assignments"], require_both="prime_tower" in values,
+                        values["plate_objects"], values["tool_assignments"], require_both="prime_tower" in values, standby=standby,
                     )
                 if "prime_tower" in values:
                     if bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM:
@@ -1045,6 +1059,6 @@ def cura_slice_preview(request):
     # SliceJob or Library records and do not return a printable G-code file.
     response = JsonResponse({"preview_only": True, "engine": "cura", "preview": preview,
                              **({"bed": bed} if bed is not None else {}),
-                             **({"source_receipt": receipt} if nozzle else {})})
+                             **({"source_receipt": receipt} if nozzle or standby else {})})
     response["Cache-Control"] = "no-store"
     return response

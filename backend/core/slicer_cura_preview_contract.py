@@ -364,13 +364,14 @@ def preview_nozzle_provenance(selection, source):
     return source
 
 
-def dual_model_tools(value, *, model_count=None, require_both=False):
+def dual_model_tools(value, *, model_count=None, require_both=False, standby=False):
     if (not isinstance(value, (tuple, list)) or not 1 <= len(value) <= MAX_PLATE_MODELS
             or (model_count is not None and len(value) != model_count)
             or any(type(tool) is not int or tool not in (0, 1) for tool in value)):
         raise ValueError("Assign every prepared Cura model to T0 or T1.")
-    if require_both and set(value) != {0, 1}:
-        raise ValueError("The Cura prime tower requires models assigned to both T0 and T1.")
+    if (require_both or standby) and set(value) != {0, 1}:
+        purpose = "standby control" if standby else "prime tower"
+        raise ValueError(f"The Cura {purpose} requires models assigned to both T0 and T1.")
     return list(value)
 
 
@@ -390,6 +391,14 @@ def preview_infill_density(value):
 # Upper transport bound from the reviewed tower cross-section and maximum
 # native layer height. Actual dual deposition, not this bound, decides fit.
 CURA_TOWER_VOLUME_MAX_MM3 = math.ceil(math.pi * (CURA_TOWER_DIAMETER_MM / 2) ** 2 * .8)
+
+
+def preview_tool_standby(value):
+    """An explicit absolute Celsius target for T0 and/or T1; null inherits."""
+    if (not isinstance(value, list) or len(value) != 2 or all(v is None for v in value)
+            or any(v is not None and (type(v) not in (int, float) or not 0 <= v <= 350) for v in value)):
+        raise ValueError("Choose a Cura standby temperature from 0 to 350 °C for T0 or T1.")
+    return list(value)
 
 
 def preview_tower_position(value):

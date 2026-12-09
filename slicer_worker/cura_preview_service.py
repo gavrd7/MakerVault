@@ -16,7 +16,7 @@ from backend.core.slicer_cura_preview_contract import (
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE, SUPPORT_CUTTER_PLACED_SCOPE, NOZZLE_SUPPORT_CUTTER_SCOPE, AUTO_BLOCKER_CUTTER_SCOPE, NOZZLE_AUTO_BLOCKER_CUTTER_SCOPE, SUPPORT_CUTTER_WIRE_SCOPES,
     MAX_CURA_NOZZLE_MODELS, NOZZLE_PLACED_SCOPE, NOZZLE_SEAM_SCOPE, NOZZLE_SUPPORT_SCOPE, NOZZLE_BRUSH_SCOPES, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, TWO_MODEL_BRUSH_SCOPE, MULTI_MODEL_BRUSH_SCOPE,
     NOZZLE_CONTROLS_SCOPE, NOZZLE_BRUSH_ADHESION_SCOPES, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
-    dual_model_tools, preview_infill_density, preview_nozzle_provenance, preview_nozzle_selection, preview_selection, preview_tower_position,
+    dual_model_tools, preview_infill_density, preview_nozzle_provenance, preview_nozzle_selection, preview_selection, preview_tower_position, preview_tool_standby,
 )
 
 from .cura_toolpath_audit import CuraSpiralPathError
@@ -27,6 +27,7 @@ from .cura_profile_binding import (
     CuraExteriorSurfaceProfileError, CuraInfillPatternProfileError, CuraIroningProfileError,
     CuraPlateProcessProfileError, CuraSeamProfileError, CuraTreeProfileError,
 )
+from .cura_profile_binding import CuraStandbyProfileError
 from .cura_qualified_runner import CuraAdaptiveProfileError, run_qualified_cura_offline
 from .engine_registry import ENGINE_STORE
 from .resource_budget import gcode_output_budget, model_input_budget
@@ -116,6 +117,8 @@ def _decode(raw, model_limit):
         fields.add("material_2")
     if (dual or colour or colour_pair) and "prime_tower" in request:
         fields.add("prime_tower")
+    if (dual or colour or colour_pair) and "tool_standby" in request:
+        fields.add("tool_standby")
     if ((not placed and scope != PREVIEW_SCOPE)
             or set(request) != common | fields or ((dual or colour or colour_pair) and request["material_2"] is None)):
         raise ValueError("Invalid Cura preview request scope.")
@@ -149,8 +152,10 @@ def _decode(raw, model_limit):
         selection["_nozzle_brush_adhesion"] = validate_nozzle_brush_adhesion(request["model_adhesion"])
     if dual:
         selection["tools"] = dual_model_tools(
-            request["tools"], model_count=len(models), require_both="prime_tower" in request,
+            request["tools"], model_count=len(models), require_both="prime_tower" in request, standby="tool_standby" in request,
         )
+    if "tool_standby" in request:
+        selection["tool_standby"] = preview_tool_standby(request["tool_standby"])
     if (dual or colour or colour_pair) and "prime_tower" in request:
         selection["prime_tower"] = preview_tower_position(request["prime_tower"])
     volumes = request["cutters"] if negative else []
@@ -304,6 +309,7 @@ def _slice(selection, receipt, stl):
             **({"_prepared_nozzle_brush": nozzle_brush} if nozzle_brush is not None else {}),
             **({"_nozzle_plate_controls": nozzle_controls} if nozzle_controls is not None else {}),
             **({"_nozzle_brush_adhesion": nozzle_brush_adhesion} if nozzle_brush_adhesion is not None else {}),
+            **({"_tool_standby": selection["tool_standby"]} if "tool_standby" in selection else {}),
             **({"_placed_tower": selection["prime_tower"]} if "prime_tower" in selection else {}),
             **({"_placed_models": stl} if placed else {}),
             **({"_placed_cutters": cutters} if cutters else {}),
@@ -368,6 +374,7 @@ def _slice(selection, receipt, stl):
             **({"plate_controls": report["nozzle_plate_controls"]} if nozzle_controls is not None else {}),
             **({"model_adhesion": report["nozzle_brush_adhesion"]} if nozzle_brush_adhesion is not None else {}),
             **nozzle_provenance, **selection, "receipt": receipt,
+            **({"tool_standby": report["tool_standby"]} if "tool_standby" in selection else {}),
             "gcode_sha256": hashlib.sha256(gcode).hexdigest(),
             "gcode": base64.b64encode(gcode).decode("ascii"),
         }
@@ -422,6 +429,8 @@ def serve_cura_preview(handler, slot):
         return handler._json(422, {"reason": "cura-output-budget"})
     except CuraVolumePlacementError as exc:
         return handler._json(422, {"reason": "cura-volume-placement", "message": str(exc)})
+    except CuraStandbyProfileError:
+        return handler._json(422, {"reason": "cura-standby-profile"})
     except CuraTowerDepositionError:
         return handler._json(422, {"reason": "cura-tower-deposition"})
     except CuraTowerPlacementError:

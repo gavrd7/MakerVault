@@ -79,7 +79,7 @@ export default function SlicerPrepareWorkspace({
   processProfiles = [], onSelectProcessProfile, onResetProcessSettings,
   printerDetails, nozzleMm, selectedPlateType = "Native / profile default",
   localAssets = [], onLocalAssetsChange, onPlateIssuesChange, plateIssues = null,
-  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraTowerTool, onCuraAutoSupports, onCuraSupportStructure, onCuraSupportPlacement, onCuraSparseInfillPattern, onCuraProcess, onCuraExterior, onCuraSeamPosition, onCuraIroning, onCuraAdaptiveLayers, onCuraSpiralVase, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
+  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraTowerTool, onCuraStandbyTool, onCuraAutoSupports, onCuraSupportStructure, onCuraSupportPlacement, onCuraSparseInfillPattern, onCuraProcess, onCuraExterior, onCuraSeamPosition, onCuraIroning, onCuraAdaptiveLayers, onCuraSpiralVase, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
 }) {
   const editorRef = useRef(null);
   const [sceneHeight, setSceneHeight] = useState(0);
@@ -1036,7 +1036,7 @@ export default function SlicerPrepareWorkspace({
     objects.some(item => curaModelTools[item.instance_id] === 1);
   const curaToolsReady = !curaDual || curaColourActive || (objects.length >= 1 && objects.length <= 12 &&
     objects.every(item => [0, 1].includes(curaModelTools[item.instance_id])) &&
-    (!curaPreviewMode.towerEnabled || curaBothToolsUsed));
+    (!(curaPreviewMode.towerEnabled || curaPreviewMode.standby) || curaBothToolsUsed));
   const activePlateReady = canEdit && !!objects.length && !busy;
   const conflictsBlockSlice = !plateIssues || plateIssues.signature !== JSON.stringify(objects) ||
     plateIssues.issues.length > 0;
@@ -3294,8 +3294,25 @@ export default function SlicerPrepareWorkspace({
             onClick={()=>onFlushSettingsChange?.(null)}>Clear directional flushing for Cura</button>
         </div>}
         {curaDual && <p className="slicerActionStatus">
-          Cura doesn’t use MakerVault’s standby-temperature and preheat controls. Cura’s ooze shield prints an extra shell, so it isn’t used in their place.
+          Cura doesn’t use the shared standby offset or preheat schedule. Its ooze shield prints an extra shell, so it isn’t used in their place.
         </p>}
+        {curaDual && curaPreviewMode.standbyAvailable && <fieldset className="slicerActionStatus">
+          <legend>Cura standby temperature</legend>
+          <small>For parked nozzles when both tools are used. Leave blank for the Cura default. A target can’t exceed that tool’s signed print temperature. Cura still manages preheating.</small>
+          {curaPreviewMode.standby && !curaBothToolsUsed && !curaColourActive &&
+            <small role="status">Assign models to both tools or clear the standby temperatures.</small>}
+          {[0, 1].map(tool => <label key={tool}>T{tool} (°C)
+            <input type="number" min={0} max={350} step="any" placeholder="Default"
+              value={curaPreviewMode.standby?.[tool] ?? ""}
+              disabled={busy || !canEdit || (!curaBothToolsUsed && !curaColourActive && curaPreviewMode.standby?.[tool] == null)}
+              onChange={event => {
+                const input = event.currentTarget;
+                if (input.value === "" || input.validity.valid) {
+                  onCuraStandbyTool?.(tool, input.value === "" ? null : input.valueAsNumber);
+                }
+              }} />
+          </label>)}
+        </fieldset>}
         {curaDual && curaPreviewMode.towerWidth && <label className="slicerActionStatus">
           <input type="checkbox" checked={curaPreviewMode.towerEnabled} disabled={busy || !canEdit}
             onChange={event => onCuraTowerToggle?.(event.target.checked)} />

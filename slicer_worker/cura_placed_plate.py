@@ -71,6 +71,7 @@ class CuraPlate:
     manual_support_cutter_qualified: bool = False
     auto_blocker_cutter_qualified: bool = False
     auto_enforcer_cutter_qualified: bool = False
+    standby_qualified: bool = False
 
     def public(self):
         # Use the same conservative bounds as placement admission. Only the
@@ -84,6 +85,7 @@ class CuraPlate:
                 "center_origin": self.centre_origin,
                 **({"exclusion_rects_mm": visible_exclusions} if visible_exclusions else {}),
                 **({"tools": self.tools} if self.tools == 2 else {}),
+                **({"tool_standby": True} if self.standby_qualified else {}),
                 **({"tower_width_mm": CURA_TOWER_FOOTPRINT_MM} if self.tower_qualified else {}),
                 **({"negative_cutter_limit": MAX_CURA_CUTTERS,
                     "negative_cutter_shapes": list(CURA_NEGATIVE_CUTTER_SHAPES)} if self.cutters_qualified else {}),
@@ -326,6 +328,8 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
                      offsets, tower_qualified, cutters_qualified, infill_qualified, brush_qualified,
                      colour_qualified, colour_tower,
                      colour_qualified and version == "5.14.0" and machine == "ultimaker_s5",
+                     standby_qualified=(tool_count == 2 and (version, machine) == ("5.14.0", "ultimaker_s5")
+                                        and _matches_appimage(runtime, receipt, _CURA_514_SHA256)),
                      object_wall_qualified=(tool_count == 1 and version == "5.14.0"
                                             and _matches_appimage(runtime, receipt, _CURA_514_SHA256)),
                      rounded_cutters_infill_qualified=rounded_infill,

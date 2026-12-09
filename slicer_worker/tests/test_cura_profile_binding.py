@@ -470,6 +470,24 @@ material = generic_pla
         with self.assertRaises(WorkerError):
             _hotend_targets(defs, {}, 100)
 
+    def test_standby_requires_effective_and_cli_independent_heaters(self):
+        from slicer_worker.cura_profile_binding import _independent_nozzle_heaters
+
+        props = {"machine_extruders_share_heater": {"default_value": False},
+                 "machine_nozzle_temp_enabled": {"default_value": True}}
+        config = {"version": 2, "name": "Machine", "settings": props}
+        machine = {"base": json.dumps(config)}
+        self.assertTrue(_independent_nozzle_heaters(machine, {}))
+        for setting in ({"value": True}, {"default_value": True, "value": False}, {"value": "depends_on_tool"}):
+            overrides = {"machine_extruders_share_heater": setting}
+            train = {"tool": json.dumps({"version": 2, "name": "Tool", "overrides": overrides})}
+            self.assertFalse(_independent_nozzle_heaters(machine, train))
+        self.assertFalse(_independent_nozzle_heaters({}, {}))
+        for val in (True, "165", float("nan"), float("inf"), 10**400, -1, 351):
+            with self.subTest(val=val), self.assertRaises(WorkerError):
+                _checked_literal("material_standby_temperature", val)
+        self.assertEqual(_checked_literal("material_standby_temperature", 0), "material_standby_temperature=0")
+
     def test_material_never_bypasses_tool_or_diameter_constraints(self):
         with self.assertRaises(WorkerError):
             self.bind(material_paths={1: MATERIAL})

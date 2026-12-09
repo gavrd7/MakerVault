@@ -27,6 +27,8 @@ import { spoolMaterial, chooseSuggestedProfile, defaultOfficialSearch, suggestOf
 import { availableSlicerPrintConnections, preferredSlicerPrintConnection } from "./slicerPrintRouting";
 import { profilesForEngineVersion, isInternalNativeProfile, readableNativeProfile } from "./slicerSavedProfileFilter";
 
+import {curaToolStandby} from "./slicerCuraStandby.js";
+
 const isOfflineCuraJob = job => job.engine === "cura" || !!job.settings?.cura_offline;
 
 function SlicerJobThumbnail({ job }) {
@@ -175,6 +177,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const [curaRecipe, setCuraRecipe] = useState(null);
   const [curaModelTools, setCuraModelTools] = useState({});
   const [curaTowers, setCuraTowers] = useState({});
+  const [curaStandby, setCuraStandby] = useState({});
   const [curaAutoSupports, setCuraAutoSupports] = useState({});
   const [curaAdaptiveLayers, setCuraAdaptiveLayers] = useState({});
   const [curaSpiralVase, setCuraSpiralVase] = useState({});
@@ -232,6 +235,13 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const primeTower=activePlate?.prime_tower||null;
   const curaTower = curaTowers[activePlateId];
   const curaTowerWidth = curaRecipe?.bed?.tower_width_mm;
+  function setCuraStandbyTool(tool, target) {
+    setCuraStandby(current => {
+      const next = [...(current[activePlateId] || [null, null])];
+      next[tool] = target;
+      return {...current, [activePlateId]: curaToolStandby(next)};
+    });
+  }
   const setCuraTowerPosition = useCallback(position => {
     setCuraTowers(current => current[activePlateId]?.enabled ? ({
       ...current, [activePlateId]: {enabled: true, position: {
@@ -356,6 +366,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         setCuraAdhesion({});
         setCuraSwatchAssignments({});
         setCuraTowers({});
+        setCuraStandby({});
         setProjectPlates([{id:plateId,name:"Plate 1",objects:[instance],volumes:[]}]);
         setActivePlateId(plateId);
         setPlateValidation(null);
@@ -402,6 +413,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       setCuraAdhesion({});
       setCuraSwatchAssignments({});
       setCuraTowers({});
+      setCuraStandby({});
       setFlushSettings(null);
       setSlotFilamentProfiles([]);
       setPrusaNativeTools(null);
@@ -595,6 +607,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setOpenedCuraProject(null);
     setCuraRecipe(null);
     setCuraTowers({});
+    setCuraStandby({});
     setCuraModelTools({});
     setCuraSwatchAssignments({});
     setCuraAutoSupports({});
@@ -937,6 +950,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       curaRecipe?.bed.tools === recipe.bed.tools && curaRecipe?.variant_path === recipe.variant_path &&
       curaRecipe?.variant_quality_path === recipe.variant_quality_path;
     setCuraRecipe(recipe);
+    if (unchangedPrinter && (curaRecipe.material !== recipe.material ||
+        curaRecipe.material_2 !== recipe.material_2 || curaRecipe.quality !== recipe.quality)) setCuraStandby({});
     const pending = openedCuraProject?.recipe;
     let projectMatched = false;
     if (openedCuraProject) {
@@ -956,6 +971,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       setCuraAdhesion(saved.adhesion || {});
       setCuraSwatchAssignments(saved.swatches);
       setCuraTowers(saved.towers);
+      setCuraStandby(saved.standby || {});
       setOpenedCuraProject(null);
     } else if (!unchangedPrinter) {
       const restored = restoreCuraDraftOptions(openedCuraDraft.current, recipe, plateObjects);
@@ -972,6 +988,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       setCuraProcess(restored.process ? {[activePlateId]: restored.process} : {});
       setCuraAdhesion(restored.adhesion ? {[activePlateId]: restored.adhesion} : {});
       setCuraSwatchAssignments(restored.swatches);
+      setCuraStandby(restored.standby ? {[activePlateId]: restored.standby} : {});
       setCuraTowers(restored.tower ? {[activePlateId]: {enabled: true, position: restored.tower}} : {});
     }
     const changedReceipt = openedCuraDraft.current?.receipt &&
@@ -1085,6 +1102,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setCuraModelTools({});
     setCuraSwatchAssignments({});
     setCuraTowers({});
+    setCuraStandby({});
     openedCuraDraft.current = job.engine === "cura" && savedCura?.selection ? {
       ...savedCura, instances: savedObjects.map(item => item.instance_id),
     } : null;
@@ -1625,7 +1643,12 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     if (dual && !colourBrush && assignments.some(row => row.tool !== 0 && row.tool !== 1)) {
       throw new Error("Assign every Cura model to T0 or T1.");
     }
-    if (curaTower?.enabled && !colourBrush && !(assignments.some(row => row.tool === 0) && assignments.some(row => row.tool === 1))) {
+    const bothTools = assignments.some(row => row.tool === 0) && assignments.some(row => row.tool === 1);
+    const standby = curaToolStandby(curaStandby[plate.id]);
+    if (standby && (!dual || curaRecipe.bed.tool_standby !== true || (!colourBrush && !bothTools))) {
+      throw new Error("Cura standby needs both signed tools in use. Clear both standby fields or assign both tools.");
+    }
+    if (curaTower?.enabled && !colourBrush && !bothTools) {
       throw new Error("Use both Cura tools or turn off the prime tower.");
     }
     if (curaTower?.enabled && (!dual || !curaTowerWidth || !curaTower.position)) {
@@ -1647,7 +1670,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       ...(plateControls ? {plate_controls: plateControls} : {}),
       ...(modelAdhesion ? {model_adhesion: modelAdhesion} : {}),
       ...(dual && !colourBrush ? {tool_assignments: assignments} : {}),
-      ...(curaTower?.enabled ? {prime_tower: curaTower.position} : {})};
+      ...(curaTower?.enabled ? {prime_tower: curaTower.position} : {}),
+      ...(standby ? {tool_standby: standby} : {})};
     return {draft, negativeVolumes, infillVolume, dual, colourBrush};
   }
 
@@ -1753,7 +1777,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       }
       const result = await apiFetch("/api/printing/slicer/cura-preview/", {
         method: "POST", body: {...curaBatchIdentity().cura_selection, plate_objects: draft.plate_objects,
-          ...(curaRecipe.nozzle ? {source_receipt: curaRecipe.sourceReceipt} : {}),
+          ...(curaRecipe.nozzle || draft.tool_standby ? {source_receipt: curaRecipe.sourceReceipt} : {}),
+          ...(draft.tool_standby ? {tool_standby: draft.tool_standby} : {}),
           ...(negativeVolumes.length ? {negative_volumes: negativeVolumes} : {}),
           ...(infillVolume ? {infill_volume: infillVolume} : {}),
           ...(draft.brush ? {brush: draft.brush} : {}),
@@ -1783,6 +1808,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             .some(key => result.preview.cura_plate_controls?.[key] !== draft.plate_controls[key]))) {
         throw new Error("The Cura preview did not retain the selected plate settings.");
       }
+      if (draft.tool_standby && (result.source_receipt !== curaRecipe.sourceReceipt ||
+          JSON.stringify(result.preview.cura_tool_standby) !== JSON.stringify(draft.tool_standby))) {
+        throw new Error("The Cura preview did not confirm the selected standby temperatures.");
+      }
       if (draft.model_adhesion && result.preview.cura_model_adhesion !== draft.model_adhesion) {
         throw new Error("The Cura preview did not retain the selected model adhesion.");
       }
@@ -1803,7 +1832,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         id: plate.id, name: plate.name, objects: plate.objects, volumes: plate.volumes || [],
       })));
       const recipe = captureCuraProjectRecipe(projectPlates, curaRecipe,
-        {tools: curaModelTools, swatches: curaSwatchAssignments, supports: curaAutoSupports, supportStructure: curaSupportStructure, supportPlacement: curaSupportPlacement, ironing: curaIroning, seamPosition: curaSeamPosition, sparseInfillPattern: curaSparseInfillPattern, exterior: curaExterior, process: curaProcess, adaptive: curaAdaptiveLayers, spiral: curaSpiralVase, towers: curaTowers, adhesion: curaAdhesion},
+        {tools: curaModelTools, swatches: curaSwatchAssignments, supports: curaAutoSupports, supportStructure: curaSupportStructure, supportPlacement: curaSupportPlacement, ironing: curaIroning, seamPosition: curaSeamPosition, sparseInfillPattern: curaSparseInfillPattern, exterior: curaExterior, process: curaProcess, adaptive: curaAdaptiveLayers, spiral: curaSpiralVase, towers: curaTowers, adhesion: curaAdhesion, standby: curaStandby},
         openedCuraProject?.recipe);
       const archive = await apiFetch("/api/printing/slicer/projects/export-cura/", {
         method: "POST", responseType: "blob", compressJson: true,
@@ -2783,6 +2812,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       onResumeCuraDraft={!curaRecipe && form.engine === "cura" && openedCuraDraft.current ? resumeSignedCuraDraft : undefined}
       curaPreviewMode={curaRecipe ? {version: curaRecipe.version, printer: curaRecipe.printerLabel,
         tools: curaRecipe.bed.tools ?? 1, material: curaRecipe.material, material2: curaRecipe.material_2,
+        standbyAvailable: curaRecipe.bed.tool_standby === true, standby: curaStandby[activePlateId],
         towerWidth: curaTowerWidth, towerEnabled: !!curaTower?.enabled, towerPosition: curaTower?.position,
         nozzle: curaRecipe.nozzle, nozzleBlocked, objectWallAvailable, objectInfillAvailable, objectSupportAvailable, objectOverridesBlocked, plainNozzleControls, nozzleAdhesionAvailable, nozzleSeamAuto, raftAvailable: adaptiveAvailable, adhesion: curaAdhesion[activePlateId] || "skirt",
         queueAvailable: curaQueuedSlice, batchAvailable: curaRecipe.bed.offline_queue_available, qualityLabel: curaRecipe.qualityLabel, materialLabel: curaRecipe.materialLabel,
@@ -2819,6 +2849,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       onCuraSpiralVase={enabled => setCuraSpiralVase(current => ({...current, [activePlateId]: enabled}))}
       onCuraAdaptiveLayers={enabled => setCuraAdaptiveLayers(current => ({...current, [activePlateId]: enabled}))}
       onCuraAdhesion={adhesion => setCuraAdhesion(current => ({...current, [activePlateId]: adhesion}))}
+      onCuraStandbyTool={setCuraStandbyTool}
       onCuraTowerToggle={toggleCuraTower} onCuraTowerTool={setCuraTowerTool}
       curaModelTools={curaModelTools}
       onCuraModelTool={(id, tool) => setCuraModelTools(current => ({...current, [id]: tool}))}

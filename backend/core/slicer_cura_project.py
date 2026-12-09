@@ -3,7 +3,7 @@
 from .slicer_cura_preview_contract import (
     CURA_EXTERIOR_SURFACE_OPTIONS, CURA_IRONING_MODES, CURA_PLATE_PROCESS_FIELDS, CURA_SEAM_POSITIONS,
     CURA_SPARSE_INFILL_PATTERNS, NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS, SHA256,
-    cura_plate_process_settings, preview_nozzle_recipe, preview_selection, preview_tower_position,
+    cura_plate_process_settings, preview_nozzle_recipe, preview_selection, preview_tower_position, preview_tool_standby,
 )
 
 
@@ -45,7 +45,7 @@ def project_recipe(value, plates):
     cleaned = {}
     for plate_id, entry in options.items():
         allowed = {
-            "tools", "swatches", "auto_supports", "prime_tower", "adhesion", "adaptive_layers", "spiral_vase",
+            "tools", "swatches", "auto_supports", "prime_tower", "tool_standby", "adhesion", "adaptive_layers", "spiral_vase",
             "support_structure", "support_placement", "ironing_type", "seam_position",
             "sparse_infill_pattern", *CURA_EXTERIOR_SURFACE_OPTIONS, *CURA_PLATE_PROCESS_FIELDS,
         }
@@ -65,6 +65,9 @@ def project_recipe(value, plates):
             if (not isinstance(mapping, dict) or not set(mapping) <= {str(i) for i in range(len(palette))}
                     or any(type(tool) is not int or tool not in (0, 1) for tool in mapping.values())):
                 raise ValueError("Invalid Cura project swatch assignments.")
+        if "tool_standby" in entry and "material_2" not in selection:
+            raise ValueError("Saved Cura standby requires two tools.")
+        standby = preview_tool_standby(entry["tool_standby"]) if "tool_standby" in entry else None
         tower = entry.get("prime_tower")
         if "adhesion" in entry and ("variant_path" not in selection or entry["adhesion"] not in ("brim", "none", "raft")):
             raise ValueError("Invalid signed Cura project adhesion.")
@@ -106,6 +109,7 @@ def project_recipe(value, plates):
                              **({"spiral_vase": True} if "spiral_vase" in entry else {}),
                              **({"adaptive_layers": entry["adaptive_layers"]} if "adaptive_layers" in entry else {}),
                              "auto_supports": entry.get("auto_supports", False),
+                             **({"tool_standby": standby} if standby is not None else {}),
                              **({"adhesion": entry["adhesion"]} if "adhesion" in entry else {}),
                              **({"prime_tower": preview_tower_position(tower)} if tower is not None else {})}
     return {"selection": selection, "receipt": receipt, "plate_options": cleaned}

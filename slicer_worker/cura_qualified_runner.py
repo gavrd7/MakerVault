@@ -68,7 +68,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                _preview_receipt=None, _prepared_nozzle=False, _prepared_nozzle_brush=None,
                                _nozzle_plate_controls=None, _nozzle_brush_adhesion=None,
                                _placed_models=None, _placed_tools=None,
-                               _placed_tower=None, _placed_cutters=(), _placed_infill=None, _placed_brush=None, _placed_colour=False,
+                               _tool_standby=None, _placed_tower=None, _placed_cutters=(), _placed_infill=None, _placed_brush=None, _placed_colour=False,
                                _expected_infill_brush=None, _expected_cutter_brush=None, _placed_model_brushes=None,
                                _expanded_model_brushes=False, _object_walls=None, _object_infill=None, _object_support=None, _object_fuzzy=None, _object_shells=None, _runtime_lease_fd=None):
     """Slice a candidate fixture only when the store passes source admission.
@@ -146,6 +146,10 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                _placed_infill, _placed_model_brushes,
                            )) or (_placed_cutters and not nozzle_support_cutter) or _placed_colour or extra_models):
         raise WorkerError("The Cura nozzle witness supports only plain models or its qualified brush scopes.")
+    if _tool_standby is not None and (_preview_receipt is None or extruder_count != 2
+            or not isinstance(_placed_models, tuple) or quality_path is None):
+        from .cura_profile_binding import CuraStandbyProfileError
+        raise CuraStandbyProfileError("Cura standby requires a signed prepared dual-tool plate.")
     profile_binding = None
     if quality_path is not None or material_paths is not None or nozzle_witness:
         from .cura_profile_binding import bind_signed_cura_profiles
@@ -156,7 +160,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             **({"_tree_supports": True} if support_structure == "tree" else {}),
             **({"_buildplate_supports": True} if support_placement == "buildplate" else {}),
             _top_surface_pattern=top_surface_pattern, _bottom_surface_pattern=bottom_surface_pattern,
-            _plate_process=plate_process, _adhesion_mode=adhesion, _spiral_vase=spiral_vase,
+            _plate_process=plate_process, _adhesion_mode=adhesion, _spiral_vase=spiral_vase, _tool_standby=_tool_standby,
             **({"_sparse_infill_pattern": sparse_infill_pattern} if sparse_infill_pattern is not None else {}),
             **({"_seam_position": seam_position} if seam_position is not None else {}),
             **({"_ironing_type": ironing_type} if ironing_type is not None else {}),
@@ -274,13 +278,16 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             else:
                 try:
                     tools = dual_model_tools(
-                        _placed_tools, model_count=len(_placed_models), require_both=_placed_tower is not None,
+                        _placed_tools, model_count=len(_placed_models), require_both=_placed_tower is not None, standby=_tool_standby is not None,
                     )
                 except ValueError as exc:
                     raise WorkerError(str(exc)) from None
             if not isinstance(material_paths, dict) or set(material_paths) != set(tools):
                 raise WorkerError("Choose a signed Cura material for each assigned native tool.")
             plate = signed_cura_plate(runtime, version, machine_id, receipt=_preview_receipt)
+            if _tool_standby is not None and not plate.standby_qualified:
+                from .cura_profile_binding import CuraStandbyProfileError
+                raise CuraStandbyProfileError("This signed Cura version and printer do not qualify for standby.")
             if plate.tools != 2:
                 raise WorkerError("This Cura printer does not qualify for dual-tool preview.")
         else:
@@ -568,6 +575,9 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             or report.get("candidate_only") is not True):
         raise WorkerError("Installed Cura candidate did not complete normally.")
     evidence = {"brush_modes": brush_mode.split("+")} if brush_mode else {}
+    if _tool_standby is not None:
+        evidence["tool_standby"] = [profile_binding.tools[tool].get("material_standby_temperature")
+                                    for tool in (0, 1)]
     if _prepared_nozzle is True:
         from .cura_toolpath_audit import audit_cura_prepared_nozzle
 

@@ -350,3 +350,16 @@ test("Spiral vase resumes only on the exact signed nozzle draft and same model",
   assert.equal(restoreCuraDraftOptions(draft, {...current, sourceReceipt: "b".repeat(64)}, [model("left")]).spiralVase, undefined);
   assert.equal(restoreCuraDraftOptions(draft, {...current, nozzle: {plain_only: true}}, [model("left")]).spiralVase, undefined);
 });
+
+test("standby draft restores explicit zero and defaults only on the exact signed two-tool plate", () => {
+  const options = {...saved, tool_standby: [0, null]};
+  const qualified = {...recipe, bed: {...recipe.bed, tool_standby: true}};
+  const both = [model("left"), model("right")];
+  assert.deepEqual(restoreCuraDraftOptions(options, qualified, both).standby, [0, null]);
+  assert.equal(restoreCuraDraftOptions(options, qualified, [both[0]]).standby, undefined);
+  assert.equal(restoreCuraDraftOptions(options, recipe, both).standby, undefined);
+  assert.equal(restoreCuraDraftOptions(options, {...qualified, sourceReceipt: "b".repeat(64)}, both).standby, undefined);
+  for (const value of [[null, null], [NaN, null], [null, true], [351, null], [-1, null]]) {
+    assert.equal(restoreCuraDraftOptions({...options, tool_standby: value}, qualified, both).standby, undefined);
+  }
+});

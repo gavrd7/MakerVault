@@ -45,7 +45,7 @@ _SIMPLE_SETTINGS = frozenset({
     "magic_fuzzy_skin_enabled", "magic_spiralize", "smooth_spiralized_contours", "adaptive_layer_height_enabled",
     "adaptive_layer_height_variation", "prime_tower_enable",
     "prime_tower_position_x", "prime_tower_position_y",
-    "prime_tower_min_volume", "prime_tower_wipe_enabled",
+    "prime_tower_min_volume", "prime_tower_wipe_enabled", "material_standby_temperature",
     "wall_line_width_0", "wall_line_width_x", "machine_nozzle_size", "skin_line_width",
     "roofing_line_width", "flooring_line_width",
     "infill_line_width", "infill_sparse_thickness", "infill_pattern", "infill_line_distance", "infill_angles",
@@ -153,6 +153,9 @@ _MESH_FLAGS = frozenset({"cutting_mesh", "infill_mesh", "anti_overhang_mesh", "s
 def _checked_literal(key, value):
     if not isinstance(key, str) or key not in _SIMPLE_SETTINGS or not _SETTING.fullmatch(key):
         raise WorkerError("Unsupported Cura offline setting.")
+    if key == "material_standby_temperature" and (
+            type(value) not in (int, float) or not 0 <= value <= 350):
+        raise WorkerError("Invalid Cura standby temperature.")
     if key == "prime_tower_min_volume" and (
             type(value) not in (int, float) or not 0 <= value <= CURA_TOWER_VOLUME_MAX_MM3):
         raise WorkerError("Invalid Cura prime tower minimum volume.")
@@ -322,6 +325,8 @@ def cura_offline_command(binary, workdir, resource_root, *,
         raise WorkerError("Cura offline settings are invalid.")
     if any(not isinstance(key, str) for key in settings):
         raise WorkerError("Invalid Cura offline setting key.")
+    if "material_standby_temperature" in settings:
+        raise WorkerError("Cura standby must be scoped to a native tool.")
     if "machine_extruder_count" in settings:
         if type(settings["machine_extruder_count"]) is not int or settings["machine_extruder_count"] != extruder_count:
             raise WorkerError("Cura machine extruder count does not match the fixture.")

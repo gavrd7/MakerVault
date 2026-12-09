@@ -14,7 +14,7 @@ from django.db import transaction
 from .models import FileAsset, Printer, SliceJob
 from .slicer_cura_preview_contract import (
     COLOUR_INFILL_UNQUALIFIED, CURA_TOWER_FOOTPRINT_MM, MAX_CURA_CUTTERS, MAX_PLATE_MODELS, PREVIEW_OPT_IN, SHA256,
-    dual_model_tools, infill_brush_qualified, preview_selection, preview_tower_position,
+    dual_model_tools, infill_brush_qualified, preview_selection, preview_tower_position, preview_tool_standby,
     MAX_CURA_NOZZLE_MODELS, NOZZLE_RECIPE_FIELDS, preview_nozzle_provenance, preview_nozzle_recipe, validate_nozzle_brush_intent,
     validate_nozzle_plate_controls, validate_nozzle_brush_adhesion, object_process_settings, validate_object_shells, validate_object_walls, validate_object_infill, validate_object_support, validate_object_fuzzy,
 )
@@ -158,7 +158,7 @@ def create_cura_draft(user, data):
     if not user.is_superuser or not cura_jobs_enabled():
         raise ValueError("Private Cura SliceJobs are not enabled for this account.")
     fields = {"engine", "printer_id", "cura_selection", "plate_objects"}
-    optional = {"plate_label", "source_receipt"}
+    optional = {"plate_label", "source_receipt", "tool_standby"}
     if (not isinstance(data, dict)
             or set(data) - optional not in (fields, fields | {"plate_volumes"}, fields | {"brush"},
                                  fields | {"brush", "plate_volumes"}, fields | {"plate_controls"},
@@ -228,12 +228,17 @@ def create_cura_draft(user, data):
         raise ValueError("Cura modifier SliceJobs require a qualified single-tool profile.")
     if bed.get("tools", 1) != (2 if dual else 1) or assign_tools != ("tool_assignments" in data):
         raise ValueError("Give each model an explicit tool for a qualified dual-tool Cura Library slice.")
+    standby = None
+    if "tool_standby" in data:
+        if not dual or expected_receipt is None or bed.get("tool_standby") is not True:
+            raise ValueError("This selection does not qualify for signed Cura standby.")
+        standby = preview_tool_standby(data["tool_standby"])
     tower = None
     if "prime_tower" in data:
         if not dual or bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM:
             raise ValueError("The signed Cura profile does not qualify for a Library prime tower.")
         tower = preview_tower_position(data["prime_tower"])
-    tools = _ordered_tool_assignments(rows, data["tool_assignments"], require_both=tower is not None) if assign_tools else None
+    tools = _ordered_tool_assignments(rows, data["tool_assignments"], require_both=tower is not None, standby=standby is not None) if assign_tools else None
     # The same owner-scoped preparation used by the signed Workbench preview
     # rejects unsupported edits. Bind the exact prepared bytes so a changed
     # source between enqueue and execution cannot silently change the result.
@@ -305,6 +310,7 @@ def create_cura_draft(user, data):
                              **({"volume_sha256": _volume_digest(modifiers)} if edited else {}),
                              **({"brush": intent, "brush_sha256": _brush_digest(brush, tower)} if painted else {}),
                              **({"tools": tools} if assign_tools else {}),
+                             **({"tool_standby": standby} if standby is not None else {}),
                              **({"prime_tower": tower} if tower is not None else {})},
         },
     )
@@ -320,7 +326,7 @@ def save_cura_plate_batch(user, data):
 
     common_fields = {"engine", "printer_id", "cura_selection", "source_receipt"}
     plate_fields = {"plate_label", "plate_objects", "plate_volumes", "brush", "tool_assignments", "prime_tower",
-                    "plate_controls", "model_adhesion"}
+                    "plate_controls", "model_adhesion", "tool_standby"}
     if (not isinstance(data, dict) or set(data) != common_fields | {"plates", "start"}
             or data["engine"] != "cura" or type(data["start"]) is not bool
             or not isinstance(data["plates"], list) or not 1 <= len(data["plates"]) <= 8
@@ -400,6 +406,9 @@ def validate_cura_job(job):
         valid_private = (identity | object_keys | ({"nozzle"} if nozzle_scope else set()),)
     elif nozzle_controls and object_keys:
         valid_private = (identity | object_keys | {"nozzle", "plate_controls"},)
+    has_standby = isinstance(private, dict) and "tool_standby" in private
+    if has_standby and not edited and not nozzle_scope:
+        valid_private = tuple(fields | {"tool_standby"} for fields in valid_private)
     _plate_label(settings.get("plate_label", "Plate 1"))
     if (set(settings) - {"plate_label"} != (base | {"plate_volumes"} if edited else base)
             or settings["workflow"] != "interactive" or settings["save_gcode_to_library"] is not True
@@ -488,9 +497,13 @@ def validate_cura_job(job):
             raise ValueError("Invalid saved Cura painted plate.")
     if ("material_2" in selection and not painted) != ("tools" in private):
         raise ValueError("Saved Cura tool assignments are missing or invalid.")
+    if has_standby:
+        if "material_2" not in selection:
+            raise ValueError("Saved Cura standby requires two signed tools.")
+        selection["tool_standby"] = preview_tool_standby(private["tool_standby"])
     if "tools" in private:
         selection["tools"] = dual_model_tools(private["tools"], model_count=len(rows),
-                                              require_both="prime_tower" in private)
+                                              require_both="prime_tower" in private, standby=has_standby)
     if "prime_tower" in private:
         selection["prime_tower"] = preview_tower_position(private["prime_tower"])
     if (selection["version"] != job.engine_version or selection["machine"] != job.printer_preset
@@ -511,7 +524,8 @@ def execute_cura_job(job):
     receipt, bed = _approved_plate({key: selection[key] for key in ("version", "machine")})
     dual = "material_2" in selection
     if (receipt != private["receipt"] or bed.get("tools", 1) != (2 if dual else 1)
-            or ("prime_tower" in selection and bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM)):
+            or ("prime_tower" in selection and bed.get("tower_width_mm") != CURA_TOWER_FOOTPRINT_MM)
+            or ("tool_standby" in selection and bed.get("tool_standby") is not True)):
         raise ValueError("The installed Cura qualification changed; create a new slice.")
     expected_nozzle = private.get("nozzle")
     if expected_nozzle is not None and _approved_nozzle(selection, receipt) != expected_nozzle:
@@ -568,7 +582,7 @@ def execute_cura_job(job):
         raise SlicerWorkerError(str(exc)) from exc
     if dual:
         raw, offsets = output
-        return store_generated_gcode(job.pk, raw, cura_visualisation={
+        return store_generated_gcode(job.pk, raw, cura_tool_standby=selection.get("tool_standby"), cura_visualisation={
             "bed_size_mm": bed["size_mm"], "tool_offsets": offsets,
         })
     return store_generated_gcode(job.pk, output, **({"cura_nozzle": expected_nozzle} if expected_nozzle is not None else {}),

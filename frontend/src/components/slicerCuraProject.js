@@ -1,3 +1,4 @@
+import {curaToolStandby} from "./slicerCuraStandby.js";
 import {curaPaintedSwatches, curaSwatchKey} from "./slicerCuraColour.js";
 import {curaPlateProcess, curaExteriorPatterns, isCuraSparseInfillPattern} from "./slicerCuraNozzle.js";
 
@@ -24,6 +25,7 @@ export function captureCuraProjectRecipe(plates, live, options, archived) {
         .filter(([, assigned]) => isTool(assigned)));
       if (Object.keys(mapping).length) swatches[id] = mapping;
     }
+    const standby = curaToolStandby(live ? (live.bed.tool_standby && options.standby?.[plate.id]) : old?.tool_standby);
     const tower = live ? (options.towers[plate.id]?.enabled ? options.towers[plate.id].position : null)
       : old?.prime_tower;
     const adhesion = live ? (live.nozzle ? options.adhesion?.[plate.id] : null) : old?.adhesion;
@@ -47,7 +49,7 @@ export function captureCuraProjectRecipe(plates, live, options, archived) {
       ...(adaptive === true ? {adaptive_layers: true} : {}),
       ...(adhesion && adhesion !== "skirt" ? {adhesion} : {}),
       auto_supports: live ? !!options.supports[plate.id] : old?.auto_supports === true,
-      ...(tower ? {prime_tower: tower} : {})};
+      ...(tower ? {prime_tower: tower} : {}), ...(standby ? {tool_standby: standby} : {})};
   }
   return {selection, receipt: live?.sourceReceipt || archived.receipt, plate_options: plateOptions};
 }
@@ -92,6 +94,8 @@ export function restoreCuraProjectOptions(saved, recipe, plates) {
     if (recipe.nozzle && ["brim", "none", "raft"].includes(entry.adhesion)) {
       (result.adhesion ||= {})[plate.id] = entry.adhesion;
     }
+    const standby = recipe.bed.tool_standby === true && curaToolStandby(entry.tool_standby);
+    if (standby) (result.standby ||= {})[plate.id] = standby;
     if (entry.prime_tower && recipe.bed.tower_width_mm) {
       result.towers[plate.id] = {enabled: true, position: entry.prime_tower};
     }

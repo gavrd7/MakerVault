@@ -2031,16 +2031,25 @@ authenticated preview and queue with draft and Library reopen. Additional cutter
 shapes need separate evidence. None of these paths qualify
 printer submission.
 
-### Why the shared Ooze prevention control is not mapped to Cura's shield
+### Independent Cura standby temperatures
 
-MakerVault's shared group controls idle tool temperature and preheat timing
-(`standby_temperature_delta`, `preheat_time`, `preheat_steps`). Signed Cura 5.14
-defines the similarly named `ooze_shield_enabled` as an **extra printed shell**
-around the model. It cannot stand in for those thermal controls. Cura's separate
-`material_standby_temperature` is an absolute temperature (not a delta or timing
-schedule); any future thermal mapping needs independent, tool-specific native
-G-code evidence. The Workbench explains the difference and does not add an
-unrequested shell or change material temperatures.
+On the qualified signed Cura 5.14.0 UltiMaker S5, the shared Workbench offers
+optional absolute parked-nozzle temperatures for T0 and T1. Both native tools
+must be in use. A blank value retains the existing Cura Engine default, and
+each override must not exceed that tool’s signed material print target. Both
+tool-heater definitions, the approved runtime receipt, and the signed material
+selection are checked before slicing. The value follows the owner-bound draft,
+portable project, normal SliceJob and private Library. It is not a printer
+submission qualification.
+
+Signed native controls exercised tool assignments with a native tower and
+colour painting without a tower. Changing one parked temperature did not
+change the other heater command schedule, active waits or bed temperature;
+both tools still deposited on their intended paths. A short idle interval
+does not have to reach the requested target. Do not treat this as shared
+MakerVault standby-offset, manual preheat timing, or shared-heater support.
+The native Cura ooze shield prints an extra shell and is not enabled in place
+of those controls.
 
 ### Spiral vase with a native continuous outer wall
 

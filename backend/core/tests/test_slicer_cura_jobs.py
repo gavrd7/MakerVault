@@ -37,6 +37,162 @@ GCODE = b";FLAVOR:Marlin\n;LAYER:0\nG0 X10 Y10 Z0.2\n;TYPE:WALL-OUTER\nG1 X18 Y1
 
 @patch.dict(os.environ, ENABLE)
 class CuraJobTests(TestCase):
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_motion")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_s5_standby_is_independent_and_receipt_bound(self):
+        from collections import Counter, defaultdict
+        from math import dist
+        from tempfile import TemporaryDirectory
+
+        from scripts.check_cura_brush_preview import _cube, _stl
+        from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
+
+        recipe = self.colour_selection()
+
+        def shapes(scale):
+            return [[(x * scale, y * scale, z) for x, y, z in row] for row in _cube()]
+
+        self.raw = _stl(shapes(3.5))
+        model = self.make_asset(self.owner, "two-long-standby-models.stl")
+        rows = [self.item(model, x) for x in (-50, 50)]
+        assignments = [{"instance_id": row["instance_id"], "tool": index} for index, row in enumerate(rows)]
+        stand = [None, 165]
+        options = {"plate_objects": rows, "tool_assignments": assignments, "prime_tower": {"x": 55, "y": 195}}
+        with native_transport(recipe) as (receipt, plate, native), TemporaryDirectory() as tmp:
+            path = Path(tmp) / "slice.gcode"
+            self.assertIs(plate.public()["tool_standby"], True)
+
+            def preview(values, extra=None, expected=200):
+                r = self.client.post("/api/printing/slicer/cura-preview/", {**recipe, **values, **(extra or {})},
+                                     content_type="application/json")
+                self.assertEqual(r.status_code, expected, r.content[:500])
+                return r.json()
+
+            def audit(raw):
+                commands, selects, length, flow = Counter(), Counter(), Counter(), Counter()
+                active, body = 0, False
+                for row in raw.decode().splitlines():
+                    if row == ";LAYER:0":
+                        body = True
+                    parts = row.split(";", 1)[0].split()
+                    if not parts:
+                        continue
+                    command, *args = parts
+                    if command in ("T0", "T1"):
+                        active = int(command[1:])
+                        selects[active] += 1
+                    if body and command in ("M104", "M109", "M190"):
+                        params = {arg[0]: arg[1:] for arg in args if len(arg) > 1}
+                        if "S" in params:
+                            commands[command, -1 if command == "M190" else int(params.get("T", active)),
+                                     float(params["S"])] += 1
+                path.write_bytes(raw)
+                bounds, layers = {}, defaultdict(set)
+
+                def observe(tool, a, b, z, feature, amount):
+                    length[tool, feature] += dist(a, b)
+                    flow[tool, feature] += amount
+                    if feature == b"WALL-OUTER":
+                        layers[tool].add(z)
+                        box = bounds.setdefault(tool, [float("inf"), float("inf"), -float("inf"), -float("inf")])
+                        for x, y in (a, b):
+                            box[:] = min(box[0], x), min(box[1], y), max(box[2], x), max(box[3], y)
+
+                inspect_cura_gcode_tools(path, _observe_flow=observe)
+                return commands, selects, length, flow, bounds, layers
+
+            def compare(before, after, tool, *, long_dwell=True):
+                self.assertEqual(before[1], after[1])
+                self.assertGreater(min(after[1].values()), 20)
+                if long_dwell:
+                    self.assertGreater(after[0]["M104", tool, 165], 20)
+                self.assertFalse(after[0]["M104", 1-tool, 165])
+                self.assertFalse(before[0]["M104", tool, 165])
+                controls = lambda x: {key: count for key, count in x.items() if key[0] != "M104"}
+                self.assertEqual(controls(before[0]), controls(after[0]))
+                parked = lambda x: sorted(temp for (command, index, temp), count in x.items()
+                                           if command == "M104" and index == 1-tool for _ in range(count))
+                if long_dwell:
+                    self.assertEqual(parked(before[0]), parked(after[0]))
+                else:
+                    # On the small plate Cura interpolates parked commands
+                    # around the same default target. Signed repeats vary by
+                    # 0.1 °C without changing active waits or command counts.
+                    old, new = parked(before[0]), parked(after[0])
+                    self.assertEqual(len(old), len(new))
+                    for a, b in zip(old, new, strict=True):
+                        self.assertAlmostEqual(a, b, delta=.5)
+                self.assertEqual(set(before[4]), {0, 1})
+                self.assertEqual(set(after[4]), {0, 1})
+                self.assertEqual(before[5], after[5])
+                for tool_index in (0, 1):
+                    for a, b in zip(before[4][tool_index], after[4][tool_index], strict=True):
+                        self.assertAlmostEqual(a, b, delta=.02)
+                if long_dwell:
+                    for old, new in zip(before[2:4], after[2:4], strict=True):
+                        self.assertEqual(old.keys(), new.keys())
+                        for key in old:
+                            self.assertAlmostEqual(new[key], old[key], delta=max(abs(old[key]) * .002, .001))
+
+            before = preview(options)
+            self.assertNotIn("cura_tool_standby", before["preview"])
+            baseline = audit(native[-1])
+            self.assertGreater(min(baseline[3][tool, b"PRIME-TOWER"] for tool in (0, 1)), 5)
+            for change, expected in (({"tool_standby": stand}, 400),
+                                     ({"tool_standby": stand, "source_receipt": "a" * 64}, 422),
+                                     ({"tool_standby": [True, None], "source_receipt": receipt}, 422),
+                                     ({"tool_standby": [250, None], "source_receipt": receipt}, 422)):
+                preview(options, change, expected)
+            preview(dict(options, tool_assignments=[dict(slot, tool=0) for slot in assignments]),
+                    {"tool_standby": stand, "source_receipt": receipt}, 422)
+
+            result = preview(options, {"tool_standby": stand, "source_receipt": receipt})
+            self.assertEqual(result["source_receipt"], receipt)
+            self.assertEqual(result["preview"]["cura_tool_standby"], stand)
+            compare(baseline, audit(native[-1]), 1)
+            result = preview(options, {"tool_standby": [165, None], "source_receipt": receipt})
+            self.assertEqual(result["preview"]["cura_tool_standby"], [165, None])
+            compare(baseline, audit(native[-1]), 0)
+            job = self.create_and_start(cura_selection=recipe, source_receipt=receipt, tool_standby=stand, **options)
+            self.assertEqual(process_queued_job(job)["status"], "completed")
+            asset = self.assert_library_roundtrip(job)
+            self.assertEqual(asset.metadata["cura_tool_standby"], stand)
+            self.assertEqual(asset.metadata["cura_source_receipt"], receipt)
+            self.assertEqual(asset.metadata["cura_native_gcode_sha256"], hashlib.sha256(native[-1]).hexdigest())
+            with asset.file.storage.open(asset.file.name, "rb") as file:
+                self.assertIn(native[-1], file.read())
+            compare(baseline, audit(native[-1]), 1)
+
+            project_plates = [{"id": "plate-standby", "name": "Dual", "objects": rows, "volumes": []}]
+            project_options = {"plate-standby": {"tools": {row["instance_id"]: i for i, row in enumerate(rows)},
+                                                  "tool_standby": stand}}
+            package = self.project_archive(project_plates, recipe, receipt, project_options)
+            self.assertEqual(package.status_code, 200, package.content[:500])
+            imported = self.import_archive(package.content)
+            self.assertEqual(imported.status_code, 201, imported.content)
+            restored = imported.json()["configuration"]["cura_project"]
+            self.assertEqual(restored["plate_options"]["plate-standby"]["tool_standby"], stand)
+            self.assertEqual(restored["receipt"], receipt)
+
+            # The smaller signed paint witness stays within the normal
+            # preview budget. A short idle interval may not reach the target;
+            # verify exact binding, both tools' native wall footprints and
+            # layers, and absence of misrouted heat. Do not assume identical
+            # path segmentation from Cura's short painted-planner runs.
+            colour = {"plate_objects": [self.colour_fixture()],
+                      "brush": {"mode": "colour", "auto_supports": False, "swatches": [{"slot": 0, "tool": 1}]}}
+            preview(colour)
+            baseline = audit(native[-1])
+            result = preview(colour, {"tool_standby": [165, None], "source_receipt": receipt})
+            self.assertEqual(result["preview"]["cura_tool_standby"], [165, None])
+            compare(baseline, audit(native[-1]), 0, long_dwell=False)
+            job = self.create_and_start(cura_selection=recipe, source_receipt=receipt, tool_standby=[165, None], **colour)
+            self.assertEqual(process_queued_job(job)["status"], "completed")
+            asset = self.assert_library_roundtrip(job)
+            self.assertEqual(asset.metadata["cura_tool_standby"], [165, None])
+            compare(baseline, audit(native[-1]), 0, long_dwell=False)
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
     def test_library_visualisation_rejects_oversized_and_nonfinite_coordinates(self):
         from core.slicer_cura_library_preview import validate_visualisation
 

@@ -86,6 +86,7 @@ def generated_slice_name(job):
 
 def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fallback=True,
                           cura_visualisation=None, cura_nozzle=None, cura_plate_controls=None, cura_model_adhesion=None,
+                          cura_tool_standby=None,
                           cura_object_walls=None, cura_object_infill=None, cura_object_support=None, cura_object_fuzzy=None, cura_object_shells=None):
     """Called by the approved worker dispatcher after a verified slice result.
 
@@ -124,6 +125,8 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                     raise SlicerOutputError("Cura nozzle provenance changed before saving the output.")
                 if cura_plate_controls != provenance.get("plate_controls"):
                     raise SlicerOutputError("Cura plate controls changed before saving the output.")
+                if cura_tool_standby != provenance.get("tool_standby"):
+                    raise SlicerOutputError("Cura standby temperatures changed before saving the output.")
                 if cura_model_adhesion != provenance.get("model_adhesion"):
                     raise SlicerOutputError("Cura model adhesion changed before saving the output.")
                 if cura_object_fuzzy != provenance.get("object_fuzzy"):
@@ -208,9 +211,10 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                     "source_review": report.get("target_review", {}),
                     **({"cura_offline_native": True, "printer_submission_verified": False,
                         "cura_recipe": selection, "cura_source_receipt": provenance["receipt"],
-                        **({"cura_nozzle": cura_nozzle,
-                            "cura_native_gcode_sha256": hashlib.sha256(original_raw).hexdigest()}
-                           if cura_nozzle is not None else {}),
+                        **({"cura_nozzle": cura_nozzle} if cura_nozzle is not None else {}),
+                        **({"cura_tool_standby": cura_tool_standby} if cura_tool_standby is not None else {}),
+                        **({"cura_native_gcode_sha256": hashlib.sha256(original_raw).hexdigest()}
+                           if cura_nozzle is not None or cura_tool_standby is not None else {}),
                         **({"cura_plate_volumes": job.settings["plate_volumes"],
                             "cura_volume_sha256": provenance["volume_sha256"]}
                            if "volume_sha256" in provenance else {}),
